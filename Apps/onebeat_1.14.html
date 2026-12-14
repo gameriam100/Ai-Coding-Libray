@@ -630,7 +630,6 @@ header{display:flex;gap:8px;align-items:center}.tabs{flex:1}
 .hintbar button{flex:none;min-height:38px;padding:0 11px;border:0;border-radius:10px;background:var(--cell);color:var(--mute);font-weight:700;font-size:13px}
 .hintbar .ha{background:var(--acc);color:#fff}
 .hintbar .hx{min-width:34px;padding:0}
-.hintbar .hj{min-width:38px;padding:0;font-size:16px}
 .cell.flash{outline:3px solid var(--acc);outline-offset:-3px;position:relative;z-index:2}
 </style>
 </head>
@@ -2893,7 +2892,7 @@ const BeatHead = (() => {
 
 /* Hints: one short tappable tip at a time (Beat page + Timeline). Fix buttons change the song; X hides a tip. */
 const Hints = (() => {
-  const gone = new Set(); let jumpI = 0, tJump = 0;
+  const gone = new Set(); let jumpI = 0;
   const once = () => state.hintOff || (state.hintOff = []);
   function show(B, list) {
     if (list) B.list = list.filter(h => !gone.has(h.id) && !(h.once && once().includes(h.id)));
@@ -2901,15 +2900,14 @@ const Hints = (() => {
     let i = L.findIndex(h => h.id === B.id); if (i < 0) { i = 0; B.id = L[0].id; }
     const h = L[i];
     B.el.className = 'hintbar ' + (h.warn ? 'warn' : 'tip');
-    B.el.innerHTML = `<span class="hi">${h.warn ? '⚠️' : '💡'}</span><div class="ht"><b>${esc(h.title)}</b><small>${esc(h.detail || '')}</small></div>${h.jump ? '<button class="hj" aria-label="Show where">📍</button>' : ''}${h.act ? `<button class="ha">${esc(h.act.label)}</button>` : ''}${L.length > 1 ? `<button class="hn" aria-label="Next tip">${i + 1}/${L.length}</button>` : ''}<button class="hx" aria-label="Hide tip">✕</button>`;
+    B.el.innerHTML = `<span class="hi">${h.warn ? '⚠️' : '💡'}</span><div class="ht"><b>${esc(h.title)}</b><small>${esc(h.detail || '')}</small></div>${h.act ? `<button class="ha">${esc(h.act.label)}</button>` : ''}${L.length > 1 ? `<button class="hn" aria-label="Next tip">${i + 1}/${L.length}</button>` : ''}<button class="hx" aria-label="Hide tip">✕</button>`;
   }
   function bar(el) {
     const B = { el, list: [], id: null };
     el.addEventListener('click', e => {
       const t = e.target.closest('button'); if (!t) return;
       const i = Math.max(0, B.list.findIndex(h => h.id === B.id)), h = B.list[i]; if (!h) return;
-      if (t.classList.contains('hj')) h.jump();
-      else if (t.classList.contains('ha')) h.act.run();
+      if (t.classList.contains('ha')) h.act.run();
       else if (t.classList.contains('hn')) { B.id = B.list[(i + 1) % B.list.length].id; show(B); }
       else if (t.classList.contains('hx')) { if (h.once) { once().push(h.id); Store.save(); } else gone.add(h.id); B.list = B.list.filter(x => x.id !== h.id); B.id = null; show(B); }
     });
@@ -2939,81 +2937,29 @@ const Hints = (() => {
     if (!notes.length && !hasDr) L.push({ id: 'empty', once: 1, title: 'Tap the grid to add a note', detail: 'Each square is one step in time' });
     show(bb, L);
   }
-  /* Timeline hints = music mix checks across lanes: clashing notes, clashing scales, muddy lows, look-alike sounds, loudness, drums */
-  const BAD = new Set([1, 6, 11]);
-  const octOf = b => (INSTRUMENTS[b.inst] || {}).oct || 0;
-  const pcs = b => new Set(scaleOf(b).map(x => x % 12));
-  const symDiff = (a, c) => [...a].filter(x => !c.has(x)).length + [...c].filter(x => !a.has(x)).length;
-  const reg = b => { const r = b.notes.filter(x => x !== null), sc = scaleOf(b); return r.length ? r.reduce((t, x) => t + sc[x], 0) / r.length + 12 * octOf(b) : null; };
-  const sounding = (b, loc) => {
-    for (let i = Math.min(loc, b.notes.length - 1); i >= 0 && i > loc - 16; i--) {
-      const r = b.notes[i]; if (r !== null && loc < i + Math.max(1, b.len[i] || 1)) return { i, r, p: scaleOf(b)[r] + 12 * octOf(b) };
-    }
-    return null;
-  };
-  const setInst = (b, n) => { b.inst = n; b.insts = [n]; b.path.fill(null); loadSamples(INSTRUMENTS[n]); };
-  function jump(t) {
-    Lanes.seek(t);
-    const ph = $('#ln-ph'), sc = $('#ln-scroll');
-    if (ph && sc) sc.scrollLeft = Math.max(0, parseFloat(ph.style.left || 0) - 140);
-  }
   function timeline() {
     const lanes = state.lanes; if (!lanes) return;
-    const CL = Lanes.CL, L = [], save = () => { Store.save(); Lanes.render(); };
-    if (!lanes.some(l => l.clips.some(c => getBeat(c.b)))) {
+    const CL = Lanes.CL, L = [], R = state.region || {}, save = () => { Store.save(); Lanes.render(); };
+    const clips = lanes.flatMap((l, i) => l.clips.filter(c => getBeat(c.b)).map(c => ({ c, l, i })));
+    if (!clips.length) {
       L.push({ id: 't-empty', title: 'Add a beat to a lane', detail: 'Tap an empty spot on a lane', act: { label: 'Add beat', run() { Picker.open(id => { lanes[0].clips.push({ id: uid(), b: id, s: 0, l: beatDuration(getBeat(id)), fit: 1 }); save(); }); } } });
       return show(tb, L);
     }
-    const solo = lanes.some(l => l.solo);
-    const act = lanes.map((l, i) => ({ l, i, cs: l.clips.filter(c => getBeat(c.b)) })).filter(x => x.cs.length && (solo ? x.l.solo : !x.l.mute));
-    const ov = (a, z) => a.s < z.s + CL(z) && z.s < a.s + CL(a);
-    const pairs = [];
-    for (let x = 0; x < act.length; x++) for (let y = x + 1; y < act.length; y++) act[x].cs.forEach(a => act[y].cs.forEach(z => { if (ov(a, z)) pairs.push({ a, z, i: act[x].i, j: act[y].i }); }));
-    // 1) notes that clash between lanes
-    const clashes = [], seen = new Set(), total = Math.min(Lanes.end(), 800);
-    for (let t = 0; t < total; t++) {
-      const v = [];
-      act.forEach(x => x.cs.forEach(c => { const b = getBeat(c.b), loc = t - c.s; if (loc < 0 || loc >= CL(c) || loc >= b.notes.length) return; const n = sounding(b, loc); if (n) v.push({ ...n, lane: x.i, b }); }));
-      for (let p = 0; p < v.length; p++) for (let q = p + 1; q < v.length; q++) {
-        if (v[p].lane === v[q].lane || !BAD.has(Math.abs(v[p].p - v[q].p) % 12)) continue;
-        const key = `${v[p].b.id}:${v[p].i}|${v[q].b.id}:${v[q].i}|${v[p].lane}-${v[q].lane}`;
-        if (!seen.has(key)) { seen.add(key); clashes.push({ t, v, p, q }); }
+    for (const [i, l] of lanes.entries()) {
+      const cs = l.clips.filter(c => getBeat(c.b)).sort((x, y) => x.s - y.s);
+      for (let k = 1; k < cs.length; k++) {
+        const a = cs[k - 1], z = cs[k];
+        if (a.s + CL(a) > z.s) { L.push({ id: 'ov:' + z.id, warn: 1, title: `Lane ${i + 1}: clips overlap`, detail: 'Two beats play at once on one lane', act: { label: 'Fix', run() { z.s = a.s + CL(a); save(); } } }); break; }
       }
     }
-    if (clashes.length) {
-      const k = clashes[tJump % clashes.length], tgt = k.v[k.q], others = k.v.filter((_, j) => j !== k.q);
-      const near = [...Array(ROWS).keys()].filter(r => r !== tgt.r).sort((m, n) => Math.abs(m - tgt.r) - Math.abs(n - tgt.r))
-        .find(r => { const p = scaleOf(tgt.b)[r] + 12 * octOf(tgt.b); return others.every(o => !BAD.has(Math.abs(p - o.p) % 12)); });
-      L.push({ id: 'clash', warn: 1, title: clashes.length > 1 ? `${clashes.length} notes clash between lanes` : 'Two lanes clash', detail: `Lane ${k.v[k.p].lane + 1} + Lane ${tgt.lane + 1} at ${formatTimecode(k.t)}`,
-        jump() { jump(k.t); tJump++; timeline(); },
-        act: near !== undefined && !tgt.b.path[tgt.i] ? { label: 'Retune', run() { tgt.b.notes[tgt.i] = near; save(); } } : undefined });
-    }
-    // 2) lanes playing together in different scales
-    const sc = pairs.find(p => p.a.b !== p.z.b && p.a.b.scale !== p.z.b.scale && symDiff(pcs(p.a.b), pcs(p.z.b)) >= 3);
-    if (sc) L.push({ id: 'sc:' + sc.a.id + sc.z.id, warn: 1, title: `Lane ${sc.i + 1} & ${sc.j + 1} use different scales`, detail: `${SCALES[sc.a.b.scale].name} + ${SCALES[sc.z.b.scale].name} can sound off`,
-      jump() { jump(sc.z.s); }, act: { label: `Use ${SCALES[sc.a.b.scale].name}`, run() { sc.z.b.scale = sc.a.b.scale; save(); } } });
-    // 3) two low sounds together = muddy
-    const used = new Set(act.flatMap(x => x.cs.map(c => getBeat(c.b).inst)));
-    const pick = (low, not) => INSTRUMENTS.findIndex((p, n) => !not.has(n) && (low ? (p.oct || 0) >= 0 : true) && !used.has(n)) >= 0 ? INSTRUMENTS.findIndex((p, n) => !not.has(n) && (low ? (p.oct || 0) >= 0 : true) && !used.has(n)) : INSTRUMENTS.findIndex((p, n) => !not.has(n) && (low ? (p.oct || 0) >= 0 : true));
-    const lo = pairs.find(p => { const x = reg(p.a.b), y = reg(p.z.b); return x !== null && y !== null && x < 0 && y < 0; });
-    if (lo) { const n = pick(true, new Set([lo.a.b.inst, lo.z.b.inst])); L.push({ id: 'low:' + lo.a.id + lo.z.id, title: `Lane ${lo.i + 1} & ${lo.j + 1} are both low`, detail: 'Two bass sounds together can sound muddy', jump() { jump(lo.z.s); }, act: n >= 0 ? { label: 'Brighten', run() { setInst(lo.z.b, n); save(); } } : undefined }); }
-    // 4) same instrument playing together
-    const same = pairs.find(p => p.a.b.inst === p.z.b.inst && p !== lo);
-    if (same) { const n = pick(false, new Set([same.a.b.inst])); L.push({ id: 'same:' + same.a.id + same.z.id, title: `Lane ${same.i + 1} & ${same.j + 1} sound alike`, detail: 'Different sounds blend more cleanly', jump() { jump(same.z.s); }, act: n >= 0 ? { label: 'Change sound', run() { setInst(same.z.b, n); save(); } } : undefined }); }
-    // 5) too many full-volume lanes
-    if (act.length >= 3 && act.some(x => x.l.vol > 0.8)) L.push({ id: 'loud', title: `${act.length} lanes near full volume`, detail: 'Lower each lane so the mix stays clear', act: { label: 'Balance', run() { const g = Math.round(100 / Math.sqrt(act.length)) / 100; act.forEach(x => { x.l.vol = Math.min(x.l.vol, g); }); save(); } } });
-    // 6) no drums anywhere
-    const noDr = !act.some(x => x.cs.some(c => getBeat(c.b).dr.some(r => r.some(Boolean))));
-    if (noDr && (act.length >= 2 || Lanes.end() >= 8)) L.push({ id: 'drums', title: 'No drums in the mix', detail: 'A steady beat holds the lanes together', act: { label: 'Add drums', run() {
-      const d = newBeat(nextTag()); d.title = 'Drum groove';
-      for (let i = 0; i < d.notes.length; i += 4) d.dr[0][i] = 1;
-      for (let i = 4; i < d.notes.length; i += 8) d.dr[1][i] = 1;
-      for (let i = 0; i < d.notes.length; i += 2) d.dr[2][i] = 1;
-      state.beats.push(d);
-      const bd = beatDuration(d), cl = []; for (let t = 0; t < Lanes.end() && cl.length < 64; t += bd) cl.push({ id: uid(), b: d.id, s: t, l: bd, fit: 1 });
-      lanes.push({ id: uid(), mute: 0, solo: 0, vol: 0.8, clips: cl }); save();
-    } } });
-    if (!L.length && act.length >= 2) L.push({ id: 'ok', title: 'Mix sounds balanced', detail: 'No clashes found between lanes' });
+    if (lanes.some(l => l.solo)) L.push({ id: 'solo', title: 'Solo is on', detail: 'Only soloed lanes play', act: { label: 'Clear solo', run() { lanes.forEach(l => { l.solo = 0; }); save(); } } });
+    lanes.forEach((l, i) => { if (l.mute && l.clips.length) L.push({ id: 'mute:' + l.id, title: `Lane ${i + 1} is muted`, detail: 'Tap M to hear it', act: { label: 'Unmute', run() { l.mute = 0; save(); } } }); });
+    if (R.on) L.push({ id: 'loop', title: 'Loop is on', detail: 'Only the highlighted part plays', act: { label: 'Loop off', run() { state.region.on = 0; save(); } } });
+    const cut = clips.find(x => x.c.fit === 0 && CL(x.c) < beatDuration(getBeat(x.c.b)));
+    if (cut) L.push({ id: 'cut:' + cut.c.id, title: 'A clip cuts off notes', detail: `Lane ${cut.i + 1} plays only part of its beat`, act: { label: 'Fit', run() { cut.c.fit = 1; save(); } } });
+    const first = Math.min(...clips.map(x => x.c.s));
+    if (first >= 8) L.push({ id: 'late', title: 'Silence at the start', detail: `First clip starts ${first} steps in`, act: { label: 'Move to start', run() { clips.forEach(x => { x.c.s -= first; }); save(); } } });
+    if (lanes.length === 1) L.push({ id: 'lane', title: 'Layer sounds', detail: 'Add a lane to play beats together', act: { label: 'Add lane', run() { lanes.push({ id: uid(), mute: 0, solo: 0, vol: 1, clips: [] }); save(); } } });
     L.push({ id: 't-edit', once: 1, title: 'Double-tap a clip to edit it', detail: 'Drag its right edge to resize' });
     L.push({ id: 't-ruler', once: 1, title: 'Play from anywhere', detail: 'Tap the time ruler, then press play' });
     show(tb, L);
