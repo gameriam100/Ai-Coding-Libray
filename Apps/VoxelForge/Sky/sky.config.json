@@ -93,12 +93,12 @@
         "color": "#B8D1FF",
         "angularRadius": 0.013,
         "phaseOffset": 0.12
-      }
       },
       "stars": {
         "enabled": true,
         "color": "#F3F6FF",
         "intensity": 0.85
       }
+    }
   }
 }
