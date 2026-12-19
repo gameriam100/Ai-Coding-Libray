@@ -1,5 +1,115 @@
 # VoxelForge Diagnostic Results
 
+## Run 07 — 19 December 2026, 18:17:48 UTC
+
+| Field | Value |
+|---|---|
+| App version | 1.5.67 |
+| Operating system | Windows 11 build 22631 (reported as Microsoft Windows 10.0.22631) |
+| CPU / GPU | Intel Core i5-1155G7, 8 logical processors / Intel Iris Xe Graphics |
+| Graphics API | OpenGL |
+| Viewport / refresh | 1266 × 742 / 60 Hz |
+| World / render distance | 1,506 blocks, 71 populated chunks / 384 blocks |
+| VSync / cap / render scale | On / 60 FPS / 100% |
+| Test | Complete: 9 render tests, 8 CPU tests, 9 resource samples |
+
+### Main results
+
+| Measurement | Result |
+|---|---:|
+| Rolling renderer FPS / last callback interval | 87 / 39.83 ms |
+| Current scene frame average / P95 | 5.6 / 9.8 ms |
+| All-passes frame average / P95 | 9.0 / 16.7 ms |
+| All-passes renderer CPU / GPU | 0.23 / 3.80 ms |
+| Grid renderer CPU / GPU | 0.10 / 1.38 ms |
+| WPF callback full-benchmark average / max / samples | 0.43 / 4.91 ms / 33 |
+| Dispatcher queue wait full-benchmark average / max / samples | 92.19 / 511.44 ms / 38 |
+| Dispatcher queue wait latest-window average / samples | 240.56 ms / 1 |
+| Process CPU average / peak | 6.6% / 10.5% |
+| System CPU average / peak | 8.0% / 13.1% |
+| Working set peak / private bytes peak | 351.8 / 214.3 MB |
+| Managed heap peak | 14.3 MB |
+| Process GPU engine peak | 71% |
+| Dedicated VRAM / shared GPU memory peak | Unavailable / 4.0 GB |
+| System RAM load maximum | 40% |
+| Audio active voices / maximum voices | 0 / 24 |
+| Audio callback average / maximum | 0.018 / 2.344 ms |
+
+### Isolated render stages
+
+| Stage | Frames | CPU ms | GPU ms | Frame avg / P95 ms |
+|---|---:|---:|---:|---:|
+| Current scene | 562 | 0.24 | 2.76 | 5.6 / 9.8 |
+| Sky | 77 | 0.05 | 0.20 | 9.9 / 17.2 |
+| Void | 146 | 0.10 | 0.59 | 4.9 / 16.7 |
+| Floor | 242 | 0.09 | 0.45 | 3.2 / 8.6 |
+| Grid | 167 | 0.10 | 1.38 | 4.2 / 8.5 |
+| Blocks/chunks | 169 | 0.12 | 0.33 | 4.4 / 14.1 |
+| Particles | 113 | 0.05 | 0.20 | 6.7 / 16.8 |
+| Editor overlays | 117 | 0.08 | 0.25 | 6.2 / 16.7 |
+| All passes | 84 | 0.23 | 3.80 | 9.0 / 16.7 |
+
+### Synthetic CPU tests
+
+| Test | Average ms | Allocation | Vertices |
+|---|---:|---:|---:|
+| Current mesh settings | 1.18 | 869.5 KB | 5,940 |
+| Greedy meshing off | 1.75 | 1.6 MB | 9,900 |
+| Hidden-face culling off | 1.91 | 897.7 KB | 8,916 |
+| Ambient occlusion off | 0.98 | 869.7 KB | 5,940 |
+| Sunlight shading off | 1.05 | 869.5 KB | 5,940 |
+| Grid detail 1 | 0.56 | 83.4 KB | 1,136 |
+| Grid detail 2 | 0.44 | 167.3 KB | 2,268 |
+| Grid detail 3 | 0.32 | 331.2 KB | 4,536 |
+
+### Latest one-second workload window
+
+| Workload | Average | Samples |
+|---|---:|---:|
+| Simulation | 0.04 ms | 21 |
+| Camera update | 0.01 ms | 8 |
+| Editing | 0.00 ms | 0 |
+| Particle update | 0.00 ms | 0 |
+| Chunk mesh build / queue wait | 0.00 / 0.00 ms | 0 / 0 |
+| Chunk visibility / grid preparation | 0.00 / 0.00 ms | 0 / 0 |
+| WPF callback | 0.43 ms | 33 |
+| Dispatcher queue wait | 240.56 ms | 1 |
+| Render snapshot preparation | 0.00 ms | 32 |
+
+### Findings
+
+| Priority | Finding | Evidence | Confidence |
+|---|---|---|---|
+| 1 | Dispatcher queue delays remain variable and substantial. | Full benchmark average/max 92.19/511.44 ms across 38 samples; latest-window sample 240.56 ms. | High that long waits occurred; one sample cannot establish the latest-window trend. |
+| 2 | WPF callback durations increased compared with Run 06, but remain much shorter than the queue-wait maximum. | Average/max 0.43/4.91 ms across 33 samples, versus 0.27/0.56 ms across 96 samples in Run 06. | High for measured values; 33 samples make the max sensitive to a single event. |
+| 3 | All-pass GPU time and frame P95 are higher than Run 06. | GPU 3.80 vs 1.33 ms; frame P95 16.7 vs 9.1 ms. | Medium; GPU timing, workload and sample counts vary, so repeat before optimizing a stage. |
+| 4 | Grid GPU time is higher than Run 06 but below Run 05. | 1.38 ms vs 0.88 ms in Run 06 and 2.42 ms in Run 05. | Medium; validate with repeat captures. |
+| 5 | Synthetic mesh CPU times are much lower than Run 06. | Current settings 1.18 ms vs 4.97 ms; AO-off 0.98 ms vs 1.76 ms. | High that the reported values differ; low confidence in a performance change because the synthetic test is sensitive to run conditions. |
+| 6 | No live chunk rebuild or edit work was measured in this phase window. | Edit, mesh, queue, visibility and grid samples are all zero. | High. |
+
+### Comparison with Run 06
+
+- World blocks increased from 1,485 to 1,506; populated chunks, viewport, refresh, render distance, VSync, cap and scale match.
+- Full-benchmark dispatcher average/max increased from 60.14/484.22 ms to 92.19/511.44 ms. Both runs have 38 samples.
+- Latest-window queue wait increased from 3.25 to 240.56 ms, but both latest-window values have only one sample.
+- WPF callback average/max increased from 0.27/0.56 ms (96 samples) to 0.43/4.91 ms (33 samples). The different sample counts mean the maxima are not directly comparable as distributions.
+- All-pass GPU time increased from 1.33 to 3.80 ms, and frame P95 from 9.1 to 16.7 ms. Repeat under controlled conditions before attributing this to a code regression.
+- Grid GPU time increased from 0.88 to 1.38 ms.
+- Current-settings synthetic mesh time fell from 4.97 to 1.18 ms, demonstrating substantial run-to-run variability. Do not infer a code improvement from this single comparison.
+- Run 07 did not capture chunk meshing or editing samples, unlike Run 06's 31 mesh samples.
+
+### Step 1 next actions
+
+1. Continue dispatcher investigation with timestamped post/execute samples and correlation against WPF callback duration. Do not change thread priorities based on aggregate measurements alone.
+2. Repeat the benchmark to determine whether Run 07's higher all-pass GPU time and frame P95 persist.
+3. Repeat synthetic mesh tests under controlled conditions; the Run 06/07 spread is too large for a reliable regression claim.
+4. Perform a short, repeatable block-place/break test to collect edit and chunk rebuild samples.
+5. Capture normal gameplay after the world settles, without forced benchmark invalidation.
+
+Do not disable greedy meshing, hidden-face culling, or ambient occlusion based on these results.
+
+---
+
 ## Run 06 — 19 December 2026, 18:16:08 UTC
 
 | Field | Value |
