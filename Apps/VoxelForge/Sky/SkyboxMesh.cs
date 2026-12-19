@@ -33,6 +33,10 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly int _moonDirectionLocation;
     private readonly int _sunColorLocation;
     private readonly int _moonColorLocation;
+    private readonly int _sunEnabledLocation;
+    private readonly int _moonEnabledLocation;
+    private readonly bool _sunEnabled;
+    private readonly bool _moonEnabled;
     private readonly float _moonPhaseOffset;
     private readonly bool _voidTransitionEnabled;
     private readonly Vector3 _voidColor;
@@ -63,6 +67,8 @@ internal sealed class SkyboxMesh : IDisposable
         _voidTransitionStart = (float)voidTransition.GetProperty("startElevation").GetDouble();
         _voidTransitionEnd = (float)voidTransition.GetProperty("endElevation").GetDouble();
         JsonElement celestial = skybox.GetProperty("celestial");
+        _sunEnabled = celestial.GetProperty("sun").GetProperty("enabled").GetBoolean();
+        _moonEnabled = celestial.GetProperty("moon").GetProperty("enabled").GetBoolean();
         _moonPhaseOffset = (float)celestial.GetProperty("moon").GetProperty("phaseOffset").GetDouble();
         if (!float.IsFinite(_moonPhaseOffset) || _moonPhaseOffset < 0f || _moonPhaseOffset > 1f)
             throw new InvalidDataException("Moon phaseOffset must be between 0 and 1.");
@@ -103,6 +109,8 @@ internal sealed class SkyboxMesh : IDisposable
         _moonDirectionLocation = GL.GetUniformLocation(_program, "uMoonDirection");
         _sunColorLocation = GL.GetUniformLocation(_program, "uSunColor");
         _moonColorLocation = GL.GetUniformLocation(_program, "uMoonColor");
+        _sunEnabledLocation = GL.GetUniformLocation(_program, "uSunEnabled");
+        _moonEnabledLocation = GL.GetUniformLocation(_program, "uMoonEnabled");
 
         float[] vertices = CreateCubeVertices();
         _vao = GL.GenVertexArray();
@@ -170,6 +178,8 @@ internal sealed class SkyboxMesh : IDisposable
         GL.Uniform3(_moonDirectionLocation, moonDirection.X, moonDirection.Y, moonDirection.Z);
         GL.Uniform3(_sunColorLocation, 1.0f, 0.91f, 0.68f);
         GL.Uniform3(_moonColorLocation, 0.72f, 0.82f, 1.0f);
+        GL.Uniform1(_sunEnabledLocation, _sunEnabled ? 1 : 0);
+        GL.Uniform1(_moonEnabledLocation, _moonEnabled ? 1 : 0);
 
         GL.Disable(EnableCap.DepthTest);
         GL.DepthMask(false);
