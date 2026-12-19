@@ -67,6 +67,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private bool _clearChunksPending;
 
     private int _blockProgram;
+    private int _skyProgram;
+    private int _skyResolutionLoc;
     private int _lineProgram;
     private int _particleProgram;
     private int _particleVao;
@@ -497,12 +499,19 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         try
         {
             long skyPassStart = collectDiagnostics && quality.DrawSkyPass ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-            GL.ClearColor(
-                quality.DrawSkyPass ? 0.42f : 0.018f,
-                quality.DrawSkyPass ? 0.68f : 0.028f,
-                quality.DrawSkyPass ? 0.91f : 0.045f,
-                1.0f);
+            GL.ClearColor(0.42f, 0.68f, 0.91f, 1.0f);
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
+            if (quality.DrawSkyPass)
+            {
+                GL.Disable(EnableCap.DepthTest);
+                GL.UseProgram(_skyProgram);
+                GL.Uniform2(_skyResolutionLoc, renderWidth, renderHeight);
+                GL.BindVertexArray(_presentVao);
+                GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+                GL.BindVertexArray(0);
+                GL.Enable(EnableCap.DepthTest);
+                GL.Clear(ClearBufferMask.DepthBufferBit);
+            }
             if (skyPassStart != 0)
                 skyPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - skyPassStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
@@ -718,7 +727,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 _presentProgram = CreateProgram(PresentVertexShader, PresentFragmentShader);
                 break;
             case 6:
+                _skyProgram = CreateProgram(SkyVertexShader, SkyFragmentShader);
+                break;
+            case 7:
                 InitializeRendererResources();
+                _skyResolutionLoc = GL.GetUniformLocation(_skyProgram, "uResolution");
                 _initialized = true;
                 break;
             default:
@@ -1314,8 +1327,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
         GL.Uniform1(_blockAtlasLoc, 0);
         GL.Uniform1(_blockAtmosphereLoc, atmosphericFade ? 1 : 0);
-        float atmosphereStart = Math.Max(1f, (float)renderDistance * 0.78f);
-        float atmosphereEnd = Math.Max(atmosphereStart + 1f, (float)renderDistance * 0.985f);
+        // Blend distant chunks into the sky across the outer portion of the range.
+        float atmosphereStart = Math.Max(1f, (float)renderDistance * 0.72f);
+        float atmosphereEnd = Math.Max(atmosphereStart + 1f, (float)renderDistance * 0.995f);
         GL.Uniform1(_blockAtmosphereStartSquaredLoc, atmosphereStart * atmosphereStart);
         GL.Uniform1(_blockAtmosphereEndSquaredLoc, atmosphereEnd * atmosphereEnd);
 
@@ -1334,16 +1348,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         float orthoHalfWidth = camera.Orthographic ? camera.OrthographicWidth * 0.5f : 0f;
         float orthoHalfHeight = camera.Orthographic ? orthoHalfWidth / Math.Max(0.01f, aspect) : 0f;
 
-        // The setting is expressed in 16x16x16 chunk sections. Apply the same
-        // spherical radius on X, Y, and Z so vertical sections above and below
-        // the camera are clipped exactly like horizontal sections. Chunk-center
-        // inclusion is strict: no chunk center outside the selected radius is drawn.
-        int maxChunkDistance = Math.Clamp((int)Math.Round(renderDistance / 16.0), 4, 62);
-        long maxChunkDistanceSquared = (long)maxChunkDistance * maxChunkDistance;
-        int cameraChunkX = (int)MathF.Floor(camera.Position.X / 16f);
-        int cameraChunkY = (int)MathF.Floor(camera.Position.Y / 16f);
-        int cameraChunkZ = (int)MathF.Floor(camera.Position.Z / 16f);
-
+        // Chunk bounds, rather than rounded integer chunk coordinates, define
+        // the cutoff so sections can enter the atmospheric fade zone smoothly.
         // First reject whole 64-block regions. Only surviving regions perform
         // per-chunk tests and dictionary lookups. Region bounds remain conservative.
         foreach (var region in visibleRegions)
@@ -1356,12 +1362,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
             foreach (var chunk in region.Chunks)
             {
-                long chunkDx = (long)chunk.Key.X - cameraChunkX;
-                long chunkDy = (long)chunk.Key.Y - cameraChunkY;
-                long chunkDz = (long)chunk.Key.Z - cameraChunkZ;
-                if (chunkDx * chunkDx + chunkDy * chunkDy + chunkDz * chunkDz > maxChunkDistanceSquared)
-                    continue;
-
                 Vector3 chunkDelta = chunk.Center - camera.Position;
                 float maxDistance = (float)renderDistance + ChunkBoundingRadius;
                 if (chunkDelta.LengthSquared > maxDistance * maxDistance) continue;
@@ -1777,6 +1777,46 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private sealed record RenderRegionBucket(Vector3 Center, float Radius, RenderChunkEntry[] Chunks);
     private sealed record ChunkGpuMesh(int Vao, int Vbo, int VertexCount, int CapacityBytes);
 
+    private const string SkyVertexShader = """
+        #version 330 core
+        void main()
+        {
+            vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+            gl_Position = vec4(p * 2.0 - 1.0, 1.0, 1.0);
+        }
+        """;
+
+    private const string SkyFragmentShader = """
+        #version 330 core
+        uniform vec2 uResolution;
+        out vec4 FragColor;
+        float hash(vec2 p)
+        {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        }
+        float noise(vec2 p)
+        {
+            vec2 i = floor(p), f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                       mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        void main()
+        {
+            vec2 uv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
+            float height = smoothstep(0.0, 1.0, uv.y);
+            vec3 sky = mix(vec3(0.76, 0.86, 0.93), vec3(0.20, 0.48, 0.78), height);
+            vec2 cloudUv = vec2(uv.x * uResolution.x / max(uResolution.y, 1.0), uv.y) * vec2(5.0, 2.6);
+            float clouds = noise(cloudUv) * 0.58 + noise(cloudUv * 2.1) * 0.28 + noise(cloudUv * 4.3) * 0.14;
+            float cloudBand = smoothstep(0.55, 0.78, clouds) * smoothstep(0.18, 0.55, uv.y);
+            float sunDistance = length((uv - vec2(0.78, 0.76)) * vec2(uResolution.x / max(uResolution.y, 1.0), 1.0));
+            float sunGlow = exp(-sunDistance * 5.5) * 0.34;
+            sky = mix(sky, vec3(1.0, 0.96, 0.83), sunGlow);
+            sky = mix(sky, vec3(0.91, 0.95, 0.98), cloudBand * 0.48);
+            FragColor = vec4(sky, 1.0);
+        }
+        """;
+
     private const string PresentVertexShader = """
         #version 330 core
         out vec2 vUv;
@@ -1857,8 +1897,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             {
                 vec3 toCamera = vWorldPosition - uCameraPosition;
                 float distanceSquared = dot(toCamera, toCamera);
-                float atmosphericFade = smoothstep(uAtmosphereStartSquared, uAtmosphereEndSquared, distanceSquared) * 0.05;
-                vec3 horizonHaze = vec3(0.58, 0.75, 0.86);
+                float atmosphericFade = smoothstep(uAtmosphereStartSquared, uAtmosphereEndSquared, distanceSquared);
+                vec3 horizonHaze = vec3(0.70, 0.81, 0.89);
                 litColor = mix(litColor, horizonHaze, atmosphericFade);
             }
             FragColor = vec4(litColor, texel.a);
