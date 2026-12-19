@@ -514,10 +514,13 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         {
             long skyPassStart = collectDiagnostics && quality.DrawSkyPass ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             GL.ClearColor(0.42f, 0.68f, 0.91f, 1.0f);
-            GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
-            if (quality.DrawSkyPass)
+            SkyboxMesh? skybox = quality.DrawSkyPass ? _skyboxMesh : null;
+            GL.Clear(skybox is not null
+                ? ClearBufferMask.ColorBufferBit
+                : ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
+            if (skybox is not null)
             {
-                _skyboxMesh?.Draw(camera, renderWidth, renderHeight, (float)renderDistance);
+                skybox.Draw(camera, renderWidth, renderHeight, (float)renderDistance);
                 _lastTotalDrawCalls++;
                 GL.Clear(ClearBufferMask.DepthBufferBit);
             }
