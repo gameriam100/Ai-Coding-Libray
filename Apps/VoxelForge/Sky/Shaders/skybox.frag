@@ -9,13 +9,14 @@ uniform float uCloudRenderDistance;
 uniform vec3 uVoidColor;
 uniform float uVoidTransitionStart;
 uniform float uVoidTransitionEnd;
+uniform int uVoidTransitionEnabled;
 uniform vec3 uZenithColor;
 uniform vec3 uHorizonColor;
 uniform vec3 uUpperHorizonColor;
-uniform vec3 uVoidColor;
-uniform float uVoidTransitionStart;
-uniform float uVoidTransitionEnd;
-uniform int uVoidTransitionEnabled;
+uniform vec3 uSunDirection;
+uniform vec3 uMoonDirection;
+uniform vec3 uSunColor;
+uniform vec3 uMoonColor;
 
 out vec4 FragColor;
 
@@ -75,8 +76,7 @@ void main()
     vec3 lowerSky = mix(uHorizonColor, uUpperHorizonColor, horizonToBand);
     vec3 skyColor = mix(lowerSky, uZenithColor, bandToZenith);
 
-    // Stage D: blend the lower hemisphere into the void with a soft,
-    // configurable elevation band instead of a hard horizon cutoff.
+    // Stage D: world-space lower-sky transition remains stable as the camera rotates.
     if (uVoidTransitionEnabled != 0)
     {
         float voidBlend = 1.0 - smoothstep(
@@ -84,14 +84,20 @@ void main()
         skyColor = mix(skyColor, uVoidColor, clamp(voidBlend, 0.0, 1.0));
     }
 
-    // Stage D: blend the lower hemisphere into the configured world void.
-    // The transition is tied to world elevation, not camera pitch, so it remains
-    // stable while looking around and does not introduce a screen-space seam.
-    if (uVoidTransitionStart > uVoidTransitionEnd)
-    {
-        float voidBlend = 1.0 - smoothstep(uVoidTransitionEnd, uVoidTransitionStart, worldDirection.y);
-        skyColor = mix(skyColor, uVoidColor, voidBlend);
-    }
+    // Stage E: a soft-edged sun disc, visible only above the horizon.
+    float sunDot = dot(worldDirection, normalize(uSunDirection));
+    float sunDisc = smoothstep(cos(0.020), cos(0.010), sunDot);
+    float sunVisibility = smoothstep(-0.035, 0.025, uSunDirection.y);
+    skyColor = mix(skyColor, uSunColor, sunDisc * sunVisibility);
+
+    // Stage F: a softly antialiased moon with a phase-dependent terminator.
+    float moonDot = dot(worldDirection, normalize(uMoonDirection));
+    float moonDisc = smoothstep(cos(0.024), cos(0.013), moonDot);
+    float moonVisibility = smoothstep(-0.035, 0.025, uMoonDirection.y);
+    vec3 moonSurfaceNormal = normalize(-uMoonDirection);
+    float moonIllumination = smoothstep(-0.10, 0.10, dot(moonSurfaceNormal, normalize(uSunDirection)));
+    float moonLight = moonDisc * moonVisibility * moonIllumination;
+    skyColor = mix(skyColor, uMoonColor, moonLight);
 
     // Adaptive world-space ray marching retains the existing clouds and keeps
     // their apparent positions stable as the camera moves and turns.
