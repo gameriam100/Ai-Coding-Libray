@@ -101,7 +101,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _voidVertexCount;
     private int _atlasTexture;
     private int _atlasLayers;
-    private float _skyTime;
     private int _blockModelLoc, _blockViewLoc, _blockProjectionLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc, _blockAtmosphereLoc;
     private int _blockAtmosphereStartSquaredLoc, _blockAtmosphereEndSquaredLoc;
     private bool _atlasNearestFilter = true;
@@ -109,7 +108,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _overlayProgram, _overlayViewLoc, _overlayProjectionLoc;
     private int _overlayDistanceFadeEnabledLoc, _overlayFadeOriginLoc, _overlayFadeStartSquaredLoc, _overlayFadeEndSquaredLoc;
     private int _presentProgram, _presentTextureLoc, _presentVao;
-    private int _skyProgram, _skyViewLoc, _skyProjectionLoc, _skyCubeScaleLoc, _skyTimeLoc, _skyVao, _skyVbo;
     private int _scaledFramebuffer, _scaledColorTexture, _scaledDepthBuffer;
     private int _scaledWidth, _scaledHeight;
     private bool _scaledFramebufferUnavailable;
@@ -365,8 +363,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     public void Render(in RenderFrameSnapshot frame)
     {
         if (_disposed || _graphicsResourcesReleased || frame.PixelWidth <= 0 || frame.PixelHeight <= 0) return;
-        TimeSpan delta = frame.Delta;
-        _skyTime = (_skyTime + (float)delta.TotalMilliseconds) % 100_000_000f;
         RenderCameraState camera = frame.Camera;
         int pixelWidth = frame.PixelWidth, pixelHeight = frame.PixelHeight;
         if (pixelWidth != _lastViewportPixelWidth || pixelHeight != _lastViewportPixelHeight)
@@ -500,7 +496,15 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         double editorOverlayPassCpuMilliseconds = 0;
         try
         {
+            long skyPassStart = collectDiagnostics && quality.DrawSkyPass ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+            GL.ClearColor(
+                quality.DrawSkyPass ? 0.42f : 0.018f,
+                quality.DrawSkyPass ? 0.68f : 0.028f,
+                quality.DrawSkyPass ? 0.91f : 0.045f,
+                1.0f);
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
+            if (skyPassStart != 0)
+                skyPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - skyPassStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
             float aspect = renderWidth / (float)renderHeight;
             Matrix4 view = Matrix4.LookAt(camera.Position, camera.Position + camera.Forward, camera.Up);
@@ -515,13 +519,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             GL.DepthFunc(DepthFunction.Lequal);
             GL.Disable(EnableCap.CullFace);
 
-            if (quality.DrawSkyPass)
-            {
-                long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                DrawSkybox(camera, aspect);
-                if (collectDiagnostics)
-                    skyPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            }
 
             // Diagnostic pass switches temporarily isolate scene layers without
             // changing saved graphics settings or rebuilding any geometry.
@@ -721,9 +718,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 _presentProgram = CreateProgram(PresentVertexShader, PresentFragmentShader);
                 break;
             case 6:
-                _skyProgram = CreateProgram(SkyVertexShader, SkyFragmentShader);
-                break;
-            case 7:
                 InitializeRendererResources();
                 _initialized = true;
                 break;
@@ -759,13 +753,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private void InitializeRendererResources()
     {
         _presentTextureLoc = GL.GetUniformLocation(_presentProgram, "uSource");
-        _skyViewLoc = GL.GetUniformLocation(_skyProgram, "uRotationView");
-        _skyProjectionLoc = GL.GetUniformLocation(_skyProgram, "uProjection");
-        _skyCubeScaleLoc = GL.GetUniformLocation(_skyProgram, "uCubeScale");
-        _skyTimeLoc = GL.GetUniformLocation(_skyProgram, "uTime");
-        _skyVao = GL.GenVertexArray();
-        _skyVbo = GL.GenBuffer();
-        InitializeSkyboxGeometry();
         _presentVao = GL.GenVertexArray();
         _gridColorVao = GL.GenVertexArray();
         _gridColorVbo = GL.GenBuffer();
@@ -1241,68 +1228,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     public bool HasPendingUploads =>
         Volatile.Read(ref _pendingGpuWork) != 0 || _renderPreparation.HasCompleted;
 
-    private void InitializeSkyboxGeometry()
-    {
-        // A large static cube centered at the world origin. The sky pass uses a
-        // rotation-only view matrix, so camera translation never moves this geometry.
-        const float h = 10000f;
-        float[] vertices =
-        [
-            -h,-h,-h,  h,-h,-h,  h, h,-h,  h, h,-h, -h, h,-h, -h,-h,-h,
-            -h,-h, h,  h,-h, h,  h, h, h,  h, h, h, -h, h, h, -h,-h, h,
-            -h,-h,-h, -h, h,-h, -h, h, h, -h, h, h, -h,-h, h, -h,-h,-h,
-             h,-h,-h,  h, h,-h,  h, h, h,  h, h, h,  h,-h, h,  h,-h,-h,
-            -h,-h,-h, -h,-h, h,  h,-h, h,  h,-h, h,  h,-h,-h, -h,-h,-h,
-            -h, h,-h, -h, h, h,  h, h, h,  h, h, h,  h, h,-h, -h, h,-h
-        ];
-        GL.BindVertexArray(_skyVao);
-        GL.BindBuffer(BufferTarget.ArrayBuffer, _skyVbo);
-        GL.BufferData(BufferTarget.ArrayBuffer, vertices.Length * sizeof(float), vertices, BufferUsageHint.StaticDraw);
-        GL.EnableVertexAttribArray(0);
-        GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, 3 * sizeof(float), 0);
-        GL.BindBuffer(BufferTarget.ArrayBuffer, 0);
-        GL.BindVertexArray(0);
-    }
-
-    private void DrawSkybox(RenderCameraState camera, float aspect)
-    {
-        // The static sky cube is fixed at the world origin. Removing camera translation
-        // gives the standard skybox behavior: rotation changes the view, movement does not.
-        const float skyNear = 0.1f;
-        const float skyFar = 20000.0f;
-        float verticalFov = camera.Orthographic ? 0f :
-            2f * MathF.Atan(MathF.Tan(camera.FieldOfViewRadians * 0.5f) / Math.Max(0.01f, aspect));
-        Matrix4 projection = camera.Orthographic
-            ? Matrix4.CreateOrthographic(camera.OrthographicWidth, camera.OrthographicWidth / Math.Max(0.01f, aspect), skyNear, skyFar)
-            : Matrix4.CreatePerspectiveFieldOfView(verticalFov, aspect, skyNear, skyFar);
-        Vector3 direction = camera.Forward.LengthSquared > 1e-10f ? Vector3.Normalize(camera.Forward) : -Vector3.UnitZ;
-        Vector3 up = camera.Up.LengthSquared > 1e-10f ? Vector3.Normalize(camera.Up) : Vector3.UnitY;
-        Matrix4 rotationOnlyView = Matrix4.LookAt(Vector3.Zero, direction, up);
-
-        GL.Enable(EnableCap.DepthTest);
-        GL.DepthFunc(DepthFunction.Lequal);
-        GL.DepthMask(false);
-        GL.Disable(EnableCap.Blend);
-        // The camera is inside the cube. Back-face culling would discard the
-        // interior surfaces; draw the 36 sky vertices without face culling.
-        GL.Disable(EnableCap.CullFace);
-        GL.UseProgram(_skyProgram);
-        GL.UniformMatrix4(_skyViewLoc, true, ref rotationOnlyView);
-        GL.UniformMatrix4(_skyProjectionLoc, true, ref projection);
-        // Keep the same fixed cube scale in every orthographic view as well;
-        // projection changes cannot make the sky depend on render distance.
-        float cubeScale = camera.Orthographic ? 65536f : 1f;
-        GL.Uniform1(_skyCubeScaleLoc, cubeScale);
-        GL.Uniform1(_skyTimeLoc, _skyTime);
-        GL.BindVertexArray(_skyVao);
-        GL.DrawArrays(PrimitiveType.Triangles, 0, 36);
-        _lastTotalDrawCalls++;
-        GL.BindVertexArray(0);
-        GL.DepthMask(true);
-        GL.Disable(EnableCap.CullFace);
-        GL.DepthFunc(DepthFunction.Lequal);
-    }
-
     private void DrawVoid(Matrix4 view, Matrix4 projection)
     {
         if (_voidVertexCount <= 0) return;
@@ -1758,8 +1683,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         DeleteVertexArraySafe(ref _voidVao);
         DeleteBufferSafe(ref _voidVbo);
         DeleteVertexArraySafe(ref _presentVao);
-        DeleteVertexArraySafe(ref _skyVao);
-        DeleteBufferSafe(ref _skyVbo);
         DeleteVertexArraySafe(ref _overlayLineVao);
         DeleteBufferSafe(ref _overlayLineVbo);
         DeleteVertexArraySafe(ref _previewVao);
@@ -1775,7 +1698,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         DeleteProgramSafe(ref _particleProgram);
         DeleteProgramSafe(ref _overlayProgram);
         DeleteProgramSafe(ref _presentProgram);
-        DeleteProgramSafe(ref _skyProgram);
 
         _floorVertexCount = 0;
         _voidVertexCount = 0;
@@ -1851,92 +1773,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private readonly record struct RenderChunkEntry(GraphicsChunkKey Key, Vector3 Center, Matrix4 Model);
     private sealed record RenderRegionBucket(Vector3 Center, float Radius, RenderChunkEntry[] Chunks);
     private sealed record ChunkGpuMesh(int Vao, int Vbo, int VertexCount, int CapacityBytes);
-
-    private const string SkyVertexShader = """
-        #version 330 core
-        layout(location = 0) in vec3 aPosition;
-        uniform mat4 uRotationView;
-        uniform mat4 uProjection;
-        uniform float uCubeScale;
-        out vec3 vDirection;
-        void main()
-        {
-            vDirection = aPosition;
-            vec4 clip = uProjection * uRotationView * vec4(aPosition * uCubeScale, 1.0);
-            gl_Position = clip.xyww;
-        }
-        """;
-
-    private const string SkyFragmentShader = """
-        #version 330 core
-        in vec3 vDirection;
-        uniform float uTime;
-        out vec4 FragColor;
-        float hash31(vec3 p)
-        {
-            p = fract(p * 0.1031);
-            p += dot(p, p.yzx + 33.33);
-            return fract((p.x + p.y) * p.z);
-        }
-        float noise31(vec3 p)
-        {
-            vec3 i = floor(p);
-            vec3 f = fract(p);
-            f = f * f * (3.0 - 2.0 * f);
-            float n000 = hash31(i + vec3(0.0,0.0,0.0));
-            float n100 = hash31(i + vec3(1.0,0.0,0.0));
-            float n010 = hash31(i + vec3(0.0,1.0,0.0));
-            float n110 = hash31(i + vec3(1.0,1.0,0.0));
-            float n001 = hash31(i + vec3(0.0,0.0,1.0));
-            float n101 = hash31(i + vec3(1.0,0.0,1.0));
-            float n011 = hash31(i + vec3(0.0,1.0,1.0));
-            float n111 = hash31(i + vec3(1.0,1.0,1.0));
-            float x00 = mix(n000,n100,f.x);
-            float x10 = mix(n010,n110,f.x);
-            float x01 = mix(n001,n101,f.x);
-            float x11 = mix(n011,n111,f.x);
-            return mix(mix(x00,x10,f.y),mix(x01,x11,f.y),f.z);
-        }
-        float fbm31(vec3 p)
-        {
-            float value = 0.0;
-            float amplitude = 0.56;
-            for (int i=0;i<3;i++)
-            {
-                value += noise31(p) * amplitude;
-                p = p * 2.02 + vec3(13.7,7.1,19.3);
-                amplitude *= 0.5;
-            }
-            return value;
-        }
-        void main()
-        {
-            vec3 direction = normalize(vDirection);
-            float height = direction.y;
-            float gradient = smoothstep(-0.18,0.94,height);
-            vec3 skyColor = mix(vec3(0.64,0.81,0.91),vec3(0.19,0.47,0.82),gradient);
-            float haze = exp(-abs(height-0.035)*12.0);
-            skyColor = mix(skyColor,vec3(0.79,0.88,0.93),haze*0.20);
-            vec3 sunDirection = normalize(vec3(-0.38,0.42,0.82));
-            float sunGlow = pow(max(dot(direction,sunDirection),0.0),22.0);
-            skyColor += vec3(0.13,0.12,0.075)*sunGlow;
-            vec3 wind = vec3(uTime*0.0017,0.0,uTime*0.00085);
-            float broad = fbm31(direction*4.25+wind);
-            float detail = fbm31(direction*8.5+wind*1.65+vec3(5.2,11.4,3.7));
-            float density = broad*0.76+detail*0.24;
-            float cloudBand = smoothstep(0.075,0.23,height)*(1.0-smoothstep(0.54,0.68,height));
-            float fringe = smoothstep(0.445,0.535,density)*(1.0-smoothstep(0.615,0.715,density))*cloudBand;
-            float clouds = smoothstep(0.505,0.615,density)*cloudBand;
-            float shade = smoothstep(0.48,0.74,density);
-            skyColor = mix(skyColor,vec3(0.79,0.875,0.93),fringe*0.22);
-            vec3 cloudColor = mix(vec3(0.66,0.76,0.84),vec3(0.985,0.995,1.0),shade);
-            cloudColor -= vec3(0.035,0.045,0.055)*(1.0-shade);
-            skyColor = mix(skyColor,cloudColor,clouds*0.88);
-            float horizonBlend = smoothstep(-0.30,-0.02,height);
-            skyColor = mix(vec3(0.008,0.016,0.032),skyColor,horizonBlend);
-            FragColor = vec4(skyColor,1.0);
-        }
-        """;
 
     private const string PresentVertexShader = """
         #version 330 core
