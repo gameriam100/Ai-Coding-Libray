@@ -113,6 +113,11 @@ jobs:
           }
           if (-not $skyFragment.Contains("smoothstep(0.24, 0.88, elevation)")) { throw "Stage C blue-sky transition to zenith is missing." }
           if ($skyConfig.skybox.voidTransition.enabled -ne $true) { throw "Stage D void transition must be enabled." }
+          if ($skyConfig.skybox.voidTransition.startElevation -le $skyConfig.skybox.voidTransition.endElevation) { throw "Stage D void transition elevations must form a descending blend band." }
+          if (-not $skyMesh.Contains("_voidTransitionEnabledLocation")) { throw "Stage D void transition uniform is not wired to the skybox." }
+          if (-not $skyFragment.Contains("uVoidTransitionEnabled")) { throw "Stage D void transition shader toggle is missing." }
+          if (-not $skyFragment.Contains("skyColor = mix(skyColor, uVoidColor")) { throw "Stage D lower hemisphere is not blended into the void." }
+          if ($skyConfig.skybox.voidTransition.enabled -ne $true) { throw "Stage D void transition must be enabled." }
           if ($skyConfig.skybox.voidTransition.startElevation -ge 0 -or $skyConfig.skybox.voidTransition.endElevation -ge $skyConfig.skybox.voidTransition.startElevation) { throw "Stage D void transition elevations are invalid." }
           if (-not $mesh.Contains("uVoidTransitionStart") -or -not $mesh.Contains("uVoidTransitionEnd")) { throw "Stage D void transition uniforms are missing from the skybox mesh." }
           if (-not $skyFragment.Contains("voidBlend = 1.0 - smoothstep")) { throw "Stage D lower-sky-to-void blend is missing." }
