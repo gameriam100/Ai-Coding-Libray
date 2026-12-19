@@ -112,31 +112,31 @@ jobs:
             if ($frame.zenith -ne "#2F7FEA" -or $frame.upperHorizon -ne "#78B9F5" -or $frame.horizon -ne "#C9E8FF") { throw "Stage C daytime sky must use a blue zenith, lighter upper sky, and pale horizon." }
           }
           if (-not $skyFragment.Contains("smoothstep(0.24, 0.88, elevation)")) { throw "Stage C blue-sky transition to zenith is missing." }
-          if ($skyConfig.skybox.voidTransition.enabled -ne $true) { throw "Stage D void transition must be enabled." }
-          if ($skyConfig.skybox.voidTransition.startElevation -le $skyConfig.skybox.voidTransition.endElevation) { throw "Stage D void transition elevations must form a descending blend band." }
+          if ($skyConfig.skybox.voidTransition.enabled -ne $false) { throw "The lower-sky void transition must remain disabled." }
+          
           if (-not $skyMesh.Contains("_voidTransitionEnabledLocation")) { throw "Stage D void transition uniform is not wired to the skybox." }
-          if (-not $skyFragment.Contains("uVoidTransitionEnabled")) { throw "Stage D void transition shader toggle is missing." }
-          if (-not $skyFragment.Contains("skyColor = mix(skyColor, uVoidColor")) { throw "Stage D lower hemisphere is not blended into the void." }
+          if ($skyFragment.Contains("uVoidTransitionEnabled")) { throw "Void transition shader code must be removed." }
+          
           if ($skyConfig.skybox.voidTransition.enabled -ne $true) { throw "Stage D void transition must be enabled." }
-          if ($skyConfig.skybox.voidTransition.startElevation -ge 0 -or $skyConfig.skybox.voidTransition.endElevation -ge $skyConfig.skybox.voidTransition.startElevation) { throw "Stage D void transition elevations are invalid." }
-          if (-not $mesh.Contains("uVoidTransitionStart") -or -not $mesh.Contains("uVoidTransitionEnd")) { throw "Stage D void transition uniforms are missing from the skybox mesh." }
-          if (-not $skyFragment.Contains("voidBlend = 1.0 - smoothstep")) { throw "Stage D lower-sky-to-void blend is missing." }
-          if (-not $skyMesh.Contains("GL.Uniform1(_voidTransitionEnabledLocation")) { throw "Stage D enable flag is not uploaded to the shader." }
+          
+          
+          
+          
           if (-not $skyFragment.Contains("uSunDirection") -or -not $skyFragment.Contains("sunDisc")) { throw "Stage E sun disc shader is missing." }
           if (-not $skyMesh.Contains("_sunDirectionLocation")) { throw "Stage E sun direction is not wired from the day clock." }
           if (-not $skyFragment.Contains("moonIllumination") -or -not $skyFragment.Contains("moonDisc")) { throw "Stage F moon phase/disc shader is missing." }
           if (-not $skyMesh.Contains("_moonPhaseOffset")) { throw "Stage F moon phase configuration is not loaded." }
           if (-not $skyMesh.Contains("GL.Uniform1(_sunEnabledLocation") -or -not $skyMesh.Contains("GL.Uniform1(_moonEnabledLocation")) { throw "Celestial enable flags are not uploaded." }
           if ($skyConfig.skybox.celestial.moon.phaseOffset -lt 0 -or $skyConfig.skybox.celestial.moon.phaseOffset -gt 1) { throw "Stage F moon phase offset is invalid." }
-          if ($skyConfig.skybox.celestial.sun.angularRadius -le 0 -or $skyConfig.skybox.celestial.moon.angularRadius -le 0) { throw "Celestial angular radii must be positive." }
+          if ($skyConfig.skybox.celestial.sun.angularRadius -lt 0.02 -or $skyConfig.skybox.celestial.moon.angularRadius -lt 0.026) { throw "Sun and moon must remain at least twice their original angular size." }
           if ($skyConfig.skybox.celestial.stars.enabled -ne $true) { throw "Stage G star field must be enabled." }
           if ($skyConfig.skybox.celestial.stars.intensity -lt 0 -or $skyConfig.skybox.celestial.stars.intensity -gt 2) { throw "Stage G star intensity is invalid." }
-          if (-not $skyFragment.Contains("starGrid") -or -not $skyFragment.Contains("starVisibility") -or -not $skyFragment.Contains("twinkle")) { throw "Stage G star field shader is missing." }
+          if (-not $skyFragment.Contains("starCell") -or -not $skyFragment.Contains("hash3") -or -not $skyFragment.Contains("twinkle")) { throw "Stage G sparse 3D randomized star field is missing." }
           if (-not $skyMesh.Contains("_starsEnabledLocation") -or -not $skyMesh.Contains("GL.Uniform1(_skyTimeLocation")) { throw "Stage G star uniforms are not wired to the sky clock." }
           if ($skyConfig.skybox.clouds.enabled -ne $true) { throw "Stage H cloud rendering must be enabled." }
           if ($skyConfig.skybox.clouds.topHeight -le $skyConfig.skybox.clouds.baseHeight) { throw "Stage H cloud layer height range is invalid." }
           if ($skyConfig.skybox.clouds.coverage -lt 0 -or $skyConfig.skybox.clouds.coverage -gt 1) { throw "Stage H cloud coverage is invalid." }
-          if (-not $skyFragment.Contains("uCloudDriftSpeed") -or -not $skyFragment.Contains("cloudCellDensity")) { throw "Stage H configurable drifting cloud shader is missing." }
+          if (-not $skyFragment.Contains("uCloudDriftSpeed") -or -not $skyFragment.Contains("cloudDensity") -or $skyFragment.Contains("for (int i = 0; i < 512")) { throw "Stage H optimized smooth cloud shader is missing." }
           if (-not $skyMesh.Contains("_cloudDriftSpeedLocation")) { throw "Stage H cloud configuration is not wired to the shader." }
           if ($skyConfig.skybox.lighting.enabled -ne $true) { throw "Stage I day/night lighting must be enabled." }
           if ($skyConfig.skybox.lighting.ambientNight -ge $skyConfig.skybox.lighting.ambientDay) { throw "Stage I night ambient light must be lower than daytime ambient light." }
