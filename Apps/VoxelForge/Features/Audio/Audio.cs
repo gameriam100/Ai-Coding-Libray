@@ -20,17 +20,38 @@ public partial class MainWindow
 {
     private void InitializePositionalAudio()
     {
-        try
+        _ = Task.Run(() =>
         {
-            _positionalAudio = new PositionalAudioEngine();
-            _positionalAudio.SetMasterVolume((float)_effectsVolume);
-        }
-        catch (Exception ex)
-        {
-            _positionalAudio = null;
-            StatusToastText.Text = $"Audio output unavailable: {ex.GetBaseException().Message}";
-            StatusToast.Visibility = Visibility.Visible;
-        }
+            PositionalAudioEngine? audio = null;
+            Exception? error = null;
+            try { audio = new PositionalAudioEngine(); }
+            catch (Exception ex) { error = ex; }
+
+            try
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                {
+                    if (_renderShutdown.IsCancellationRequested || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+                    {
+                        audio?.Dispose();
+                        return;
+                    }
+
+                    _positionalAudio = audio;
+                    if (audio is not null)
+                        audio.SetMasterVolume((float)_effectsVolume);
+                    else if (error is not null)
+                    {
+                        StatusToastText.Text = $"Audio output unavailable: {error.GetBaseException().Message}";
+                        StatusToast.Visibility = Visibility.Visible;
+                    }
+                }));
+            }
+            catch (InvalidOperationException)
+            {
+                audio?.Dispose();
+            }
+        });
     }
 
     private void EmitEditFeedback(

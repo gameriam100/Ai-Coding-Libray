@@ -1,9 +1,9 @@
 @echo off
 setlocal EnableExtensions
-title Build VoxelForge 1.5.53
+title VoxelForge 1.5.54 - Incremental Publish
 
 echo ================================================
-echo   VoxelForge 1.5.53 - Single Build and Publish
+echo   VoxelForge 1.5.54 - Incremental Publish
 echo ================================================
 echo.
 
@@ -48,13 +48,7 @@ dotnet restore "%~dp0VoxelForge.Native.csproj" -r %RID%
 if errorlevel 1 goto :failed
 
 echo.
-echo Compiling Release...
-dotnet build "%~dp0VoxelForge.Native.csproj" --configuration Release --runtime %RID% --no-restore
-if errorlevel 1 goto :failed
-
-echo.
-echo Publishing single-file executable...
-if exist "%~dp0artifacts\VoxelForge-EXE" rmdir /s /q "%~dp0artifacts\VoxelForge-EXE"
+echo Incremental single-pass publish (keeps local bin and obj caches)...
 dotnet publish "%~dp0VoxelForge.Native.csproj" ^
 --configuration Release ^
 --runtime %RID% ^
@@ -75,7 +69,7 @@ echo SUCCESS: Release build and publish completed.
 echo Runtime: %RID%
 echo Executable: %~dp0artifacts\VoxelForge-EXE\VoxelForge.exe
 echo.
-echo This is the only supported build entry point. It performs restore, compilation and publish.
+echo This performs one incremental publish. Existing bin, obj, and publish output are retained.
 echo.
 pause
 exit /b 0

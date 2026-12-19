@@ -964,6 +964,49 @@ public partial class MainWindow
         if (!_chunkStreamingTimer.IsEnabled) _chunkStreamingTimer.Start();
     }
 
+    private void RequestChunkPrioritySort(int cameraChunkX, int cameraChunkY, int cameraChunkZ)
+    {
+        RenderChunkKey[] keys = _cellsByChunk.Keys.ToArray();
+        int revision = ++_chunkPrioritySortRevision;
+        _chunkPrioritySortPending = true;
+        _chunkStreamingTimer.Stop();
+
+        _ = Task.Run(() =>
+        {
+            Array.Sort(keys, (left, right) =>
+            {
+                long leftX = (long)left.X - cameraChunkX;
+                long leftY = (long)left.Y - cameraChunkY;
+                long leftZ = (long)left.Z - cameraChunkZ;
+                long rightX = (long)right.X - cameraChunkX;
+                long rightY = (long)right.Y - cameraChunkY;
+                long rightZ = (long)right.Z - cameraChunkZ;
+                long leftDistance = leftX * leftX + leftY * leftY + leftZ * leftZ;
+                long rightDistance = rightX * rightX + rightY * rightY + rightZ * rightZ;
+                int comparison = leftDistance.CompareTo(rightDistance);
+                if (comparison != 0) return comparison;
+                comparison = left.Y.CompareTo(right.Y);
+                if (comparison != 0) return comparison;
+                comparison = left.Z.CompareTo(right.Z);
+                return comparison != 0 ? comparison : left.X.CompareTo(right.X);
+            });
+
+            try
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                {
+                    if (revision != _chunkPrioritySortRevision || _renderShutdown.IsCancellationRequested)
+                        return;
+                    _cachedRenderChunkKeys = keys;
+                    _chunkPrioritySortPending = false;
+                    _chunkBuildQueueDirty = true;
+                    UpdateChunkVisibility();
+                }));
+            }
+            catch (InvalidOperationException) { }
+        });
+    }
+
     private void UpdateChunkVisibility(bool force = false)
     {
         if (!_openGlAvailable) return;
@@ -1003,21 +1046,15 @@ public partial class MainWindow
         // not sort or rebuild the world's chunk list.
         if (manifestChanged || cameraChunkChanged || rangeChanged || force)
         {
-            _cachedRenderChunkKeys = _cellsByChunk.Keys
-                .OrderBy(key =>
-                {
-                    double dx = key.X - cameraChunkX;
-                    double dy = key.Y - cameraChunkY;
-                    double dz = key.Z - cameraChunkZ;
-                    return dx * dx + dy * dy + dz * dz;
-                })
-                .ToArray();
             _lastStreamCameraChunkX = cameraChunkX;
             _lastStreamCameraChunkY = cameraChunkY;
             _lastStreamCameraChunkZ = cameraChunkZ;
             _lastStreamRenderRadius = radiusChunks;
             _chunkBuildQueueDirty = true;
+            RequestChunkPrioritySort(cameraChunkX, cameraChunkY, cameraChunkZ);
         }
+
+        if (_chunkPrioritySortPending) return;
 
         if (!manifestChanged && !cameraChunkChanged && !rangeChanged && !force &&
             (!_chunkBuildQueueDirty || _chunkStreamingTimer.IsEnabled))

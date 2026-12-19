@@ -124,6 +124,7 @@ public partial class MainWindow
             }
             _renderCoordinator.Publish(in frameSnapshot);
             bool renderedFrame = _renderCoordinator.RenderLatestOnContextThread();
+            if (_renderBackend.IsInitializationPending) RequestViewportRender();
             if (!_benchmarkRunning)
                 ApplyEmergencyQualityFallbackIfNeeded(_renderBackend.LastFrameMetrics);
             if (renderedFrame)

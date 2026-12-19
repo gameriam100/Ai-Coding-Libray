@@ -77,6 +77,7 @@ internal interface IVoxelRenderBackend : IDisposable
     long GridBufferUploadCount { get; }
     long PresentationFramebufferQueryCount { get; }
     bool HasPendingUploads { get; }
+    bool IsInitializationPending { get; }
     int PendingChunkUploadCount { get; }
     event Action? RenderWorkReady;
     RenderFrameMetrics LastFrameMetrics { get; }

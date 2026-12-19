@@ -31,7 +31,7 @@ public partial class MainWindow
 
         UpdateStats();
         UpdateCamera();
-        UpdateChunkVisibility(true);
+        if (_editorStateInitialized) UpdateChunkVisibility(true);
         UpdateResourceMonitorLifecycle();
         OpenGlViewport.Focus();
     }
@@ -89,10 +89,13 @@ public partial class MainWindow
         _performancePhases.SetEnabled(false);
         _positionalAudio?.Dispose();
         _positionalAudio = null;
-        SaveProjectToAutosave();
+        if (_editorStateInitialized)
+        {
+            SaveProjectToAutosave();
+            SaveQuickAccess();
+            PersistWaypoints();
+        }
         SaveUserSettings();
-        SaveQuickAccess();
-        PersistWaypoints();
         if (_isInteractive) ExitInteractiveMode();
     }
 

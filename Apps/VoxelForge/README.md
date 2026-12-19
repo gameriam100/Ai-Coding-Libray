@@ -1,10 +1,10 @@
 # VoxelForge
 
-**Version declared by the checked-in project:** 1.5.53  
+**Version:** 1.5.54  
 **Technology:** C#, .NET 10, WPF, OpenGL  
 **Platform:** Windows x64 and ARM64
 
-This folder contains the complete VoxelForge source project. The previous README described this as 1.5.54, but the checked-in project, XAML title, and build script identify the source as 1.5.53. The version label is left unchanged until the actual 1.5.54 source is present.
+This folder contains the complete VoxelForge source project. The build script performs a single incremental publish and retains local `bin/`, `obj/`, and publish output. Keep these local build caches between updates; they are intentionally excluded from Git.
 
 ## Start here
 

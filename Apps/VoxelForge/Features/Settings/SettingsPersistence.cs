@@ -193,20 +193,21 @@ public partial class MainWindow
         UpdateSpeedButtonStyles();
     }
 
-    private bool TryLoadAutosave()
+    private Task<ProjectDto?> ReadAutosaveAsync()
     {
-        try
+        return Task.Run(() =>
         {
-            if (!File.Exists(AutosavePath)) return false;
-            var dto = JsonSerializer.Deserialize<ProjectDto>(File.ReadAllText(AutosavePath), JsonOptions);
-            if (dto is null) return false;
-            dto.Blocks ??= [];
-            if (dto.Blocks.Count == 0 && dto.ChunkCount == 0) return false;
-            ApplyProjectDto(dto);
-            AutoSaveStatus.Text = "Restored last autosave";
-            return true;
-        }
-        catch { return false; }
+            try
+            {
+                if (!File.Exists(AutosavePath)) return null;
+                var dto = JsonSerializer.Deserialize<ProjectDto>(File.ReadAllText(AutosavePath), JsonOptions);
+                if (dto is null) return null;
+                dto.Blocks ??= [];
+                if (dto.Blocks.Count == 0 && dto.ChunkCount == 0) return null;
+                return dto;
+            }
+            catch { return null; }
+        });
     }
 
     private bool IsPlayerRecentlyActive()

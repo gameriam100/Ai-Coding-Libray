@@ -79,6 +79,7 @@ internal sealed class RenderBackendCoordinator
 
         Interlocked.Exchange(ref _lastSnapshotAgeMicroseconds, ageUs);
         _backend.Render(in snapshot);
+        if (_backend.IsInitializationPending) return false;
         Interlocked.Increment(ref _renderCalls);
         return true;
     }

@@ -130,6 +130,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private float[] _pendingSelectionFill = Array.Empty<float>();
     private bool _overlayLinesPending, _previewSurfacesPending, _selectionFillPending;
     private bool _initialized;
+    private int _initializationStage;
     private bool _disposed;
     private bool _graphicsResourcesReleased;
     private int _lastChunkDrawCalls;
@@ -168,6 +169,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     public bool IsSoftwareRenderer { get; private set; }
     public bool GpuTimerQueriesSupported => _gpuTimerQueriesSupported;
     public bool GpuTimerQueriesInitialized => _gpuTimerQueriesInitializationAttempted;
+    public bool IsInitializationPending => !_initialized;
     public long GridPreparationRequestCount => Interlocked.Read(ref _gridPreparationRequestCount);
     public long GridBufferUploadCount => Interlocked.Read(ref _gridBufferUploadCount);
     public int PendingChunkUploadCount
@@ -391,7 +393,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _lastBufferOrphanCount = 0;
         _lastBufferOrphanedBytes = 0;
         _lastGridBuildMilliseconds = 0;
-        EnsureInitialized();
+        if (!EnsureInitialized()) return;
         double gpuMillisecondsCompleted = 0;
         int gpuSamplesCompleted = 0;
         double uploadCpuMilliseconds = 0;
@@ -692,13 +694,49 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.Enable(EnableCap.DepthTest);
     }
 
-    private void EnsureInitialized()
+    private bool EnsureInitialized()
     {
-        if (_initialized) return;
+        if (_initialized) return true;
+        switch (_initializationStage)
+        {
+            case 0:
+                InitializeGraphicsCapabilities();
+                break;
+            case 1:
+                _blockProgram = CreateProgram(BlockVertexShader, BlockFragmentShader);
+                break;
+            case 2:
+                _lineProgram = CreateProgram(LineVertexShader, LineFragmentShader);
+                break;
+            case 3:
+                _particleProgram = CreateProgram(ParticleVertexShader, ParticleFragmentShader);
+                break;
+            case 4:
+                _overlayProgram = CreateProgram(OverlayVertexShader, OverlayFragmentShader);
+                break;
+            case 5:
+                _presentProgram = CreateProgram(PresentVertexShader, PresentFragmentShader);
+                break;
+            case 6:
+                _skyProgram = CreateProgram(SkyVertexShader, SkyFragmentShader);
+                break;
+            case 7:
+                InitializeRendererResources();
+                _initialized = true;
+                break;
+            default:
+                return _initialized;
+        }
+        _initializationStage++;
+        return _initialized;
+    }
+
+    private void InitializeGraphicsCapabilities()
+    {
         GpuVendor = GL.GetString(StringName.Vendor) ?? "Unknown";
         GpuRenderer = GL.GetString(StringName.Renderer) ?? "Unknown";
         GraphicsApiVersion = GL.GetString(StringName.Version) ?? "Unknown";
-        ShadingLanguageVersion = GL.GetString((StringName)0x8B8C) ?? "Unknown"; // GL_SHADING_LANGUAGE_VERSION
+        ShadingLanguageVersion = GL.GetString((StringName)0x8B8C) ?? "Unknown";
         try { GL.GetInteger(GetPName.MaxTextureSize, out int maxTextureSize); MaximumTextureSize = maxTextureSize; } catch { MaximumTextureSize = 0; }
         try { GL.GetInteger(GetPName.MaxSamples, out int maxSamples); MaximumSamples = maxSamples; } catch { MaximumSamples = 0; }
         try { GL.GetInteger((GetPName)0x821B, out int major); OpenGlMajorVersion = major; } catch { OpenGlMajorVersion = 0; }
@@ -713,13 +751,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         bool minimumVersion = SupportsRequiredOpenGl;
         GraphicsCapabilitiesSummary =
             $"OpenGL {OpenGlMajorVersion}.{OpenGlMinorVersion} {(IsCoreProfile ? "core" : "non-core/unknown profile")} · minimum 3.3: {(minimumVersion ? "supported" : "NOT CONFIRMED")} · driver: {GraphicsApiVersion} · GLSL: {ShadingLanguageVersion} · max texture: {MaximumTextureSize:N0}px · max renderbuffer: {MaximumRenderbufferSize:N0}px · max vertex attributes: {MaximumVertexAttributes} · driver max MSAA: {MaximumSamples} · active context samples: {ActiveSamples} · GPU timer queries: lazy diagnostics-only initialization" + (IsSoftwareRenderer ? " · WARNING: SOFTWARE RENDERER DETECTED." : ".");
-        _blockProgram = CreateProgram(BlockVertexShader, BlockFragmentShader);
-        _lineProgram = CreateProgram(LineVertexShader, LineFragmentShader);
-        _particleProgram = CreateProgram(ParticleVertexShader, ParticleFragmentShader);
-        _overlayProgram = CreateProgram(OverlayVertexShader, OverlayFragmentShader);
-        _presentProgram = CreateProgram(PresentVertexShader, PresentFragmentShader);
+    }
+
+    private void InitializeRendererResources()
+    {
         _presentTextureLoc = GL.GetUniformLocation(_presentProgram, "uSource");
-        _skyProgram = CreateProgram(SkyVertexShader, SkyFragmentShader);
         _skyViewLoc = GL.GetUniformLocation(_skyProgram, "uRotationView");
         _skyProjectionLoc = GL.GetUniformLocation(_skyProgram, "uProjection");
         _skyCubeScaleLoc = GL.GetUniformLocation(_skyProgram, "uCubeScale");
@@ -774,7 +810,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.DepthFunc(DepthFunction.Lequal);
         GL.Disable(EnableCap.CullFace);
         GL.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
-        _initialized = true;
     }
 
     private void InitializeGpuTimerQueries()

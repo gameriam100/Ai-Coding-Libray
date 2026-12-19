@@ -83,6 +83,10 @@ public partial class MainWindow : Window
     private long _publishedChunkManifestRevision = -1;
     private RenderChunkKey[] _cachedRenderChunkKeys = Array.Empty<RenderChunkKey>();
     private bool _chunkBuildQueueDirty = true;
+    private int _chunkPrioritySortRevision;
+    private bool _chunkPrioritySortPending;
+    private bool _editorInitializationStarted;
+    private bool _editorStateInitialized;
     private int _activeChunkBuildJobs;
     private string? _lastPreviewSignature;
     private DateTime _lastPreviewBuild = DateTime.MinValue;
@@ -465,7 +469,7 @@ public partial class MainWindow : Window
         {
             _renderBackend.NotifyViewportResized();
             UpdateCamera();
-            UpdateChunkVisibility(true);
+            if (_editorStateInitialized) UpdateChunkVisibility(true);
             UpdateCursorClip();
         };
         LocationChanged += (_, _) =>
@@ -473,23 +477,8 @@ public partial class MainWindow : Window
             UpdateCursorClip();
             UpdateFramePacingSettings();
         };
-        LoadQuickAccess();
-        LoadStructures();
-        LoadWaypoints();
-        InitializeWorldView();
-        // ApplyProjectDto already builds the restored world's meshes. Only build here
-        // when creating the starter world, avoiding the previous double full-world rebuild.
-        if (!TryLoadAutosave())
-        {
-            CreateStarterBuild();
-            RebuildWorldVisuals();
-        }
-        SyncUiFromState();
-        UpdateSelectionInfo();
-        UpdateStats();
-        RenderQuickAccess();
-        PopulateBlockPalette();
-        SwitchTab(_activeTab);
+        ContentRendered += (_, _) =>
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(InitializeEditorAfterFirstPaint));
         _editTimer.Tick += EditTimer_Tick;
         _renderPacingTimer.Tick += (_, _) =>
         {
@@ -506,7 +495,6 @@ public partial class MainWindow : Window
             _orbitCameraUpdatePending = false;
             UpdateCamera();
         };
-        InitializePositionalAudio();
         _autosaveTimer.Tick += AutosaveTimer_Tick;
         _particleTimer.Tick += ParticleTimer_Tick;
         Deactivated += (_, _) =>
@@ -541,18 +529,59 @@ public partial class MainWindow : Window
             _chunkStreamingTimer.Stop();
             UpdateChunkVisibility();
         };
-        _autosaveTimer.Start();
         // Movement, edit-queue and particle timers are started only while active.
         Loaded += (_, _) =>
         {
             UpdateCamera();
             UpdateSelectionActionDescription();
             UpdateSelectionPickBanner();
-            UpdateChunkVisibility(true);
+            if (_editorStateInitialized) UpdateChunkVisibility(true);
             if (_openGlAvailable) OpenGlViewport.InvalidateVisual();
             OpenGlViewport.Focus();
             UpdateFramePacingSettings();
         };
+    }
+
+    private async void InitializeEditorAfterFirstPaint()
+    {
+        if (_editorInitializationStarted || _renderShutdown.IsCancellationRequested) return;
+        _editorInitializationStarted = true;
+        LoadQuickAccess();
+        LoadStructures();
+        LoadWaypoints();
+        InitializeWorldView();
+
+        ProjectDto? autosave = await ReadAutosaveAsync();
+        if (_renderShutdown.IsCancellationRequested) return;
+        bool restored = false;
+        if (autosave is not null)
+        {
+            try
+            {
+                ApplyProjectDto(autosave);
+                AutoSaveStatus.Text = "Restored last autosave";
+                restored = true;
+            }
+            catch { }
+        }
+        if (!restored)
+        {
+            _voxels.Clear();
+            _smallVoxels.Clear();
+            _collisionOccupancy.Clear();
+            CreateStarterBuild();
+            RebuildWorldVisuals();
+        }
+
+        SyncUiFromState();
+        UpdateSelectionInfo();
+        UpdateStats();
+        RenderQuickAccess();
+        PopulateBlockPalette();
+        SwitchTab(_activeTab);
+        _editorStateInitialized = true;
+        _autosaveTimer.Start();
+        InitializePositionalAudio();
     }
 
     private static List<BlockDefinition> CreateBlockRegistry()
