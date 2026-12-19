@@ -36,23 +36,23 @@
       {
         "time": 0.30,
         "name": "morning",
-        "zenith": "#3F8CFF",
-        "upperHorizon": "#BFE3FF",
-        "horizon": "#BFE3FF"
+        "zenith": "#2F7FEA",
+        "upperHorizon": "#78B9F5",
+        "horizon": "#C9E8FF"
       },
       {
         "time": 0.50,
         "name": "noon",
-        "zenith": "#3F8CFF",
-        "upperHorizon": "#BFE3FF",
-        "horizon": "#BFE3FF"
+        "zenith": "#2F7FEA",
+        "upperHorizon": "#78B9F5",
+        "horizon": "#C9E8FF"
       },
       {
         "time": 0.70,
         "name": "afternoon",
-        "zenith": "#3F8CFF",
-        "upperHorizon": "#BFE3FF",
-        "horizon": "#BFE3FF"
+        "zenith": "#2F7FEA",
+        "upperHorizon": "#78B9F5",
+        "horizon": "#C9E8FF"
       },
       {
         "time": 0.75,
