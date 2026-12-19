@@ -105,6 +105,12 @@ jobs:
           if ($skyConfig.skybox.renderBeforeWorld -ne $true) { throw "Skybox config must render before world geometry." }
           if ($skyConfig.skybox.applyFog -ne $false) { throw "Fog must not be applied to the skybox." }
           if ($skyConfig.skybox.colorKeyframes.Count -ne 9) { throw "Expected nine configured time-of-day sky keyframes." }
+          $daySky = @($skyConfig.skybox.colorKeyframes | Where-Object { $_.name -in @("morning", "noon", "afternoon") })
+          if ($daySky.Count -ne 3) { throw "Stage C requires morning, noon, and afternoon sky palettes." }
+          foreach ($frame in $daySky) {
+            if ($frame.zenith -ne "#2F7FEA" -or $frame.upperHorizon -ne "#78B9F5" -or $frame.horizon -ne "#C9E8FF") { throw "Stage C daytime sky must use a blue zenith, lighter upper sky, and pale horizon." }
+          }
+          if (-not $skyFragment.Contains("smoothstep(0.24, 0.88, elevation)")) { throw "Stage C blue-sky transition to zenith is missing." }
           if (-not $clock.Contains('using System.IO;')) { throw "Sky clock must import System.IO for config loading." }
           if (-not $clock.Contains('public double getTime()')) { throw "Stage A getTime API is missing." }
           Write-Host "Menu, Stage A clock, cube skybox, keyframe gradient, and cloud preservation checks passed."
