@@ -87,26 +87,26 @@ jobs:
           if ($window -notmatch 'Width="478" CornerRadius="12"') { throw "Editor menu width regressed." }
           if ($window -notmatch 'ColumnDefinition Width="104"') { throw "Navigation rail width regressed." }
           if ($window -notmatch 'ColumnDefinition Width="374"') { throw "Editor content width regressed." }
-          if ($renderer -notmatch '_skyboxMesh = new SkyboxMesh\(\)') { throw "Cube skybox is not initialized by the renderer." }
-          if ($renderer -notmatch '_skyboxMesh\?\.Draw\(camera, renderWidth, renderHeight,') { throw "Cube skybox is not drawn in the sky pass." }
-          if ($skyMesh -notmatch 'Matrix4\.LookAt\(Vector3\.Zero, forward, up\)') { throw "Skybox view transform must omit camera translation." }
-          if ($skyMesh -notmatch 'GL\.DepthMask\(false\)') { throw "Skybox must disable depth writes." }
-          if ($skyMesh -notmatch 'GL\.Disable\(EnableCap\.DepthTest\)') { throw "Skybox must render before world depth." }
-          if ($skyMesh -notmatch '_clock\.getTime\(\)') { throw "Skybox colors must be driven by Stage A clock." }
-          if ($skyMesh -notmatch 'Vector3\.Lerp') { throw "Skybox keyframe colors must interpolate smoothly." }
-          if ($skyVertex -notmatch 'gl_Position = clip\.xyww') { throw "Cube skybox must render at far depth." }
-          if ($skyFragment -notmatch 'uZenithColor|uHorizonColor') { throw "Sky gradient uniforms are missing." }
-          if ($skyFragment -notmatch 'smoothstep\(0\.0, 0\.24, elevation\)') { throw "Vertical sky gradient is missing." }
+          if (-not $renderer.Contains('_skyboxMesh = new SkyboxMesh()')) { throw "Cube skybox is not initialized by the renderer." }
+          if (-not $renderer.Contains('_skyboxMesh?.Draw(camera, renderWidth, renderHeight,')) { throw "Cube skybox is not drawn in the sky pass." }
+          if (-not $skyMesh.Contains('Matrix4.LookAt(Vector3.Zero, forward, up)')) { throw "Skybox view transform must omit camera translation." }
+          if (-not $skyMesh.Contains('GL.DepthMask(false)')) { throw "Skybox must disable depth writes." }
+          if (-not $skyMesh.Contains('GL.Disable(EnableCap.DepthTest)')) { throw "Skybox must render before world depth." }
+          if (-not $skyMesh.Contains('_clock.getTime()')) { throw "Skybox colors must be driven by Stage A clock." }
+          if (-not $skyMesh.Contains('Vector3.Lerp')) { throw "Skybox keyframe colors must interpolate smoothly." }
+          if (-not $skyVertex.Contains('gl_Position = clip.xyww')) { throw "Cube skybox must render at far depth." }
+          if (-not ($skyFragment.Contains('uZenithColor') -and $skyFragment.Contains('uHorizonColor'))) { throw "Sky gradient uniforms are missing." }
+          if (-not $skyFragment.Contains('smoothstep(0.0, 0.24, elevation)')) { throw "Vertical sky gradient is missing." }
           if ($skyFragment -notmatch 'cloudCellDensity') { throw "Existing 3D cloud rendering was lost during skybox migration." }
-          if ($skyFragment -notmatch 'uCloudRenderDistance') { throw "Cloud sampling must respect configured render distance." }
+          if (-not $skyFragment.Contains('uCloudRenderDistance')) { throw "Cloud sampling must respect configured render distance." }
           if ($skyConfig.skybox.type -ne "cube") { throw "Skybox configuration must select cube mode." }
           if ($skyConfig.skybox.followCameraPosition -ne $true) { throw "Skybox must follow camera position." }
           if ($skyConfig.skybox.depthWrite -ne $false) { throw "Skybox config must disable depth writes." }
           if ($skyConfig.skybox.renderBeforeWorld -ne $true) { throw "Skybox config must render before world geometry." }
           if ($skyConfig.skybox.applyFog -ne $false) { throw "Fog must not be applied to the skybox." }
           if ($skyConfig.skybox.colorKeyframes.Count -ne 9) { throw "Expected nine configured time-of-day sky keyframes." }
-          if ($clock -notmatch 'using System\.IO;') { throw "Sky clock must import System.IO for config loading." }
-          if ($clock -notmatch 'public double getTime\(\)') { throw "Stage A getTime API is missing." }
+          if (-not $clock.Contains('using System.IO;')) { throw "Sky clock must import System.IO for config loading." }
+          if (-not $clock.Contains('public double getTime()')) { throw "Stage A getTime API is missing." }
           Write-Host "Menu, Stage A clock, cube skybox, keyframe gradient, and cloud preservation checks passed."
 
 
