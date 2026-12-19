@@ -145,9 +145,8 @@ internal sealed class SkyboxMesh : IDisposable
         GL.Uniform3(_cameraPositionLocation, camera.Position.X, camera.Position.Y, camera.Position.Z);
         GL.Uniform1(_cloudRenderDistanceLocation, Math.Clamp(renderDistance, 64f, 1024f));
         GL.Uniform3(_voidColorLocation, _voidColor.X, _voidColor.Y, _voidColor.Z);
-        GL.Uniform1(_voidTransitionStartLocation, _voidTransitionStart);
-        GL.Uniform1(_voidTransitionEndLocation, _voidTransitionEnd);
-        GL.Uniform1(_voidTransitionEnabledLocation, _voidTransitionEnabled ? 1 : 0);
+        GL.Uniform1(_voidTransitionStartLocation, _voidTransitionEnabled ? _voidTransitionStart : -1.0f);
+        GL.Uniform1(_voidTransitionEndLocation, _voidTransitionEnabled ? _voidTransitionEnd : -1.0f);
 
         GL.Disable(EnableCap.DepthTest);
         GL.DepthMask(false);
