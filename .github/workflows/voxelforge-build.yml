@@ -152,7 +152,7 @@ jobs:
           if (-not $skyMesh.Contains('public void SetTimeSpeed(double multiplier)')) { throw "Sky clock runtime speed setter is missing." }
           if (-not $renderer.Contains('public void SetSkyTime(double normalizedTime)')) { throw "Renderer time control bridge is missing." }
           if (-not (Test-Path "Sky/sky.config.json")) { throw "Sky configuration is missing." }
-          if ($skyConfig.skybox.Contains("voidTransition")) { throw "Void transition settings must be removed." }
+          if ($skyConfig.skybox.PSObject.Properties.Name -contains "voidTransition") { throw "Void transition settings must be removed." }
           Write-Host "Menu, Stages A-I sky/cloud/lighting, and Settings time controls passed."
 
 
