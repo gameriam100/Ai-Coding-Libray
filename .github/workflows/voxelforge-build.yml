@@ -99,7 +99,7 @@ jobs:
           if (-not $skyMesh.Contains('Vector3.Lerp')) { throw "Skybox keyframe colors must interpolate smoothly." }
           if (-not $skyVertex.Contains('gl_Position = clip.xyww')) { throw "Cube skybox must render at far depth." }
           if (-not ($skyFragment.Contains('uZenithColor') -and $skyFragment.Contains('uHorizonColor'))) { throw "Sky gradient uniforms are missing." }
-          if (-not $skyFragment.Contains('smoothstep(0.0, 0.24, elevation)')) { throw "Vertical sky gradient is missing." }
+          if (-not $skyFragment.Contains('smoothstep(-0.18, 0.22, elevation)')) { throw "Vertical sky gradient is missing." }
           if (-not $skyFragment.Contains('cloudNoise') -or -not $skyFragment.Contains('distanceToLayer')) { throw "Optimized procedural cloud layer is missing." }
           if ($skyFragment.Contains('for (int i = 0; i < 512;')) { throw "Expensive cloud ray marching must not return." }
           if (-not $skyFragment.Contains('uCloudRenderDistance')) { throw "Cloud sampling must respect configured render distance." }
