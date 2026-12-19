@@ -404,6 +404,7 @@ public partial class MainWindow : Window
         _resourceMetricsTimer.Tick += ResourceMetricsTimer_Tick;
         _skyTimeUiTimer.Tick += SkyTimeUiTimer_Tick;
         _skyTimeUiTimer.Start();
+        Closed += (_, _) => _skyTimeUiTimer.Stop();
         _performancePhases.SetEnabled(false);
         _playerSimulation = new PlayerSimulationService(
             _pendingRawMouse,
