@@ -491,6 +491,17 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         }
 
         GL.Viewport(0, 0, renderWidth, renderHeight);
+
+        // GLWpfControl and other render passes may leave framebuffer state behind.
+        // Establish a known state before clearing/drawing the fullscreen background:
+        // scissor and color masks also affect glClear, not only subsequent draw calls.
+        GL.Disable(EnableCap.ScissorTest);
+        GL.Disable(EnableCap.StencilTest);
+        GL.Disable(EnableCap.Blend);
+        GL.Disable(EnableCap.CullFace);
+        GL.ColorMask(true, true, true, true);
+        GL.DepthMask(true);
+
         int activeGpuQuery = collectGpuDiagnostics ? BeginGpuTimerQuery() : -1;
         double skyPassCpuMilliseconds = 0;
         double voidPassCpuMilliseconds = 0;
@@ -513,6 +524,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
                 GL.BindVertexArray(0);
                 GL.Enable(EnableCap.DepthTest);
+                GL.DepthFunc(DepthFunction.Lequal);
+                GL.DepthMask(true);
                 GL.Clear(ClearBufferMask.DepthBufferBit);
             }
             if (skyPassStart != 0)
@@ -1812,7 +1825,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         void main()
         {
             vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-            gl_Position = vec4(p * 2.0 - 1.0, 1.0, 1.0);
+            // Depth testing is disabled for the background; keep the triangle
+            // inside the clip volume instead of placing it exactly on the far plane.
+            gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
         }
         """;
 
