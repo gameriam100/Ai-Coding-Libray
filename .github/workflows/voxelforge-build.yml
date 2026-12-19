@@ -133,9 +133,18 @@ jobs:
           if ($skyConfig.skybox.celestial.stars.intensity -lt 0 -or $skyConfig.skybox.celestial.stars.intensity -gt 2) { throw "Stage G star intensity is invalid." }
           if (-not $skyFragment.Contains("starGrid") -or -not $skyFragment.Contains("starVisibility") -or -not $skyFragment.Contains("twinkle")) { throw "Stage G star field shader is missing." }
           if (-not $skyMesh.Contains("_starsEnabledLocation") -or -not $skyMesh.Contains("GL.Uniform1(_skyTimeLocation")) { throw "Stage G star uniforms are not wired to the sky clock." }
+          if ($skyConfig.skybox.clouds.enabled -ne $true) { throw "Stage H cloud rendering must be enabled." }
+          if ($skyConfig.skybox.clouds.topHeight -le $skyConfig.skybox.clouds.baseHeight) { throw "Stage H cloud layer height range is invalid." }
+          if ($skyConfig.skybox.clouds.coverage -lt 0 -or $skyConfig.skybox.clouds.coverage -gt 1) { throw "Stage H cloud coverage is invalid." }
+          if (-not $skyFragment.Contains("uCloudDriftSpeed") -or -not $skyFragment.Contains("cloudCellDensity")) { throw "Stage H configurable drifting cloud shader is missing." }
+          if (-not $skyMesh.Contains("_cloudDriftSpeedLocation")) { throw "Stage H cloud configuration is not wired to the shader." }
+          if ($skyConfig.skybox.lighting.enabled -ne $true) { throw "Stage I day/night lighting must be enabled." }
+          if ($skyConfig.skybox.lighting.ambientNight -ge $skyConfig.skybox.lighting.ambientDay) { throw "Stage I night ambient light must be lower than daytime ambient light." }
+          if (-not $skyMesh.Contains("GetLightingState()") -or -not $renderer.Contains("_blockAmbientLoc")) { throw "Stage I dynamic voxel lighting is not wired to the renderer." }
+          if (-not $renderer.Contains("uDirectIntensity") -or -not $renderer.Contains("uSunColor")) { throw "Stage I directional and warm sunlight shader terms are missing." }
           if (-not $clock.Contains('using System.IO;')) { throw "Sky clock must import System.IO for config loading." }
           if (-not $clock.Contains('public double getTime()')) { throw "Stage A getTime API is missing." }
-          Write-Host "Menu, Stages A-G sky, and cloud preservation checks passed."
+          Write-Host "Menu, Stages A-I sky, cloud, and lighting checks passed."
 
 
       - name: Check benchmark fixtures
