@@ -6,6 +6,9 @@ uniform vec3 uCameraUp;
 uniform vec3 uCameraForward;
 uniform vec3 uCameraPosition;
 uniform float uCloudRenderDistance;
+uniform vec3 uVoidColor;
+uniform float uVoidTransitionStart;
+uniform float uVoidTransitionEnd;
 uniform vec3 uZenithColor;
 uniform vec3 uHorizonColor;
 uniform vec3 uUpperHorizonColor;
@@ -67,6 +70,15 @@ void main()
     float bandToZenith = smoothstep(0.24, 0.88, elevation);
     vec3 lowerSky = mix(uHorizonColor, uUpperHorizonColor, horizonToBand);
     vec3 skyColor = mix(lowerSky, uZenithColor, bandToZenith);
+
+    // Stage D: blend the lower hemisphere into the configured world void.
+    // The transition is tied to world elevation, not camera pitch, so it remains
+    // stable while looking around and does not introduce a screen-space seam.
+    if (uVoidTransitionStart > uVoidTransitionEnd)
+    {
+        float voidBlend = 1.0 - smoothstep(uVoidTransitionEnd, uVoidTransitionStart, worldDirection.y);
+        skyColor = mix(skyColor, uVoidColor, voidBlend);
+    }
 
     // Adaptive world-space ray marching retains the existing clouds and keeps
     // their apparent positions stable as the camera moves and turns.
