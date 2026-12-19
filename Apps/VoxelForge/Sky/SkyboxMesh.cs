@@ -28,6 +28,7 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly int _voidColorLocation;
     private readonly int _voidTransitionStartLocation;
     private readonly int _voidTransitionEndLocation;
+    private readonly int _voidTransitionEnabledLocation;
     private readonly bool _voidTransitionEnabled;
     private readonly Vector3 _voidColor;
     private readonly float _voidTransitionStart;
@@ -88,6 +89,7 @@ internal sealed class SkyboxMesh : IDisposable
         _voidColorLocation = GL.GetUniformLocation(_program, "uVoidColor");
         _voidTransitionStartLocation = GL.GetUniformLocation(_program, "uVoidTransitionStart");
         _voidTransitionEndLocation = GL.GetUniformLocation(_program, "uVoidTransitionEnd");
+        _voidTransitionEnabledLocation = GL.GetUniformLocation(_program, "uVoidTransitionEnabled");
 
         float[] vertices = CreateCubeVertices();
         _vao = GL.GenVertexArray();
@@ -145,7 +147,7 @@ internal sealed class SkyboxMesh : IDisposable
         GL.Uniform3(_voidColorLocation, _voidColor.X, _voidColor.Y, _voidColor.Z);
         GL.Uniform1(_voidTransitionStartLocation, _voidTransitionStart);
         GL.Uniform1(_voidTransitionEndLocation, _voidTransitionEnd);
-        GL.Uniform1(GL.GetUniformLocation(_program, "uVoidTransitionEnabled"), _voidTransitionEnabled ? 1 : 0);
+        GL.Uniform1(_voidTransitionEnabledLocation, _voidTransitionEnabled ? 1 : 0);
 
         GL.Disable(EnableCap.DepthTest);
         GL.DepthMask(false);
