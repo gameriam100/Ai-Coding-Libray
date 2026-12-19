@@ -19,6 +19,8 @@ uniform vec3 uSunColor;
 uniform vec3 uMoonColor;
 uniform int uSunEnabled;
 uniform int uMoonEnabled;
+uniform float uSunAngularRadius;
+uniform float uMoonAngularRadius;
 
 out vec4 FragColor;
 
@@ -90,7 +92,7 @@ void main()
     if (uSunEnabled != 0)
     {
         float sunDot = dot(worldDirection, normalize(uSunDirection));
-        float sunDisc = smoothstep(cos(0.020), cos(0.010), sunDot);
+        float sunDisc = smoothstep(cos(uSunAngularRadius * 1.8), cos(uSunAngularRadius), sunDot);
         float sunVisibility = smoothstep(-0.035, 0.025, uSunDirection.y);
         skyColor = mix(skyColor, uSunColor, sunDisc * sunVisibility);
     }
@@ -99,7 +101,7 @@ void main()
     if (uMoonEnabled != 0)
     {
         float moonDot = dot(worldDirection, normalize(uMoonDirection));
-        float moonDisc = smoothstep(cos(0.024), cos(0.013), moonDot);
+        float moonDisc = smoothstep(cos(uMoonAngularRadius * 1.8), cos(uMoonAngularRadius), moonDot);
         float moonVisibility = smoothstep(-0.035, 0.025, uMoonDirection.y);
         float moonIllumination = smoothstep(-0.10, 0.10, dot(-normalize(worldDirection), normalize(uSunDirection)));
         float moonLight = moonDisc * moonVisibility * moonIllumination;
