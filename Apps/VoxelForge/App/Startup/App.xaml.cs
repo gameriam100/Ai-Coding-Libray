@@ -43,6 +43,8 @@ public partial class App : Application
             }
         }
 
+        DiagnosticResultMaintenance.CleanupPreviousResults();
+
         var mainWindow = new MainWindow();
         MainWindow = mainWindow;
         mainWindow.Show();

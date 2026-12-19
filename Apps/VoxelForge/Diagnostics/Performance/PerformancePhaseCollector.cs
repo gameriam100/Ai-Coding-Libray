@@ -46,6 +46,8 @@ internal sealed class PerformancePhaseCollector
     private int _dispatcherProbeSamples;
     private long _dispatcherBenchmarkTotalTicks, _dispatcherBenchmarkMaximumTicks;
     private int _dispatcherBenchmarkSamples;
+    private long _dispatcherBackgroundTotalTicks, _dispatcherBackgroundMaximumTicks;
+    private int _dispatcherBackgroundSamples;
     private long _wpfCallbackTicks, _wpfCallbackMaximumTicks;
     private int _wpfCallbackSamples;
     private long _frameIntervalTicks, _frameIntervalMaximumTicks;
@@ -114,6 +116,9 @@ internal sealed class PerformancePhaseCollector
         Interlocked.Exchange(ref _dispatcherBenchmarkTotalTicks, 0);
         Interlocked.Exchange(ref _dispatcherBenchmarkMaximumTicks, 0);
         Interlocked.Exchange(ref _dispatcherBenchmarkSamples, 0);
+        Interlocked.Exchange(ref _dispatcherBackgroundTotalTicks, 0);
+        Interlocked.Exchange(ref _dispatcherBackgroundMaximumTicks, 0);
+        Interlocked.Exchange(ref _dispatcherBackgroundSamples, 0);
     }
 
     public DispatcherQueueWaitSummary GetDispatcherQueueWaitSummary()
@@ -125,6 +130,26 @@ internal sealed class PerformancePhaseCollector
             samples == 0 ? 0 : ToMilliseconds(total) / samples,
             ToMilliseconds(maximum),
             samples);
+    }
+
+    public DispatcherQueueWaitSummary GetDispatcherBackgroundQueueWaitSummary()
+    {
+        long total = Interlocked.Read(ref _dispatcherBackgroundTotalTicks);
+        long maximum = Interlocked.Read(ref _dispatcherBackgroundMaximumTicks);
+        int samples = Volatile.Read(ref _dispatcherBackgroundSamples);
+        return new DispatcherQueueWaitSummary(
+            samples == 0 ? 0 : ToMilliseconds(total) / samples,
+            ToMilliseconds(maximum),
+            samples);
+    }
+
+    public void RecordDispatcherBackgroundLateness(double milliseconds)
+    {
+        if (!IsEnabled) return;
+        long ticks = ToStopwatchTicks(milliseconds);
+        Interlocked.Add(ref _dispatcherBackgroundTotalTicks, ticks);
+        Interlocked.Increment(ref _dispatcherBackgroundSamples);
+        AtomicMax(ref _dispatcherBackgroundMaximumTicks, ticks);
     }
 
     public void RecordDispatcherLateness(double milliseconds)
