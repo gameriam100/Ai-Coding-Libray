@@ -73,6 +73,12 @@ jobs:
             throw "Published VoxelForge.exe was not created."
           }
           Get-Item $exe | Select-Object FullName, Length
+          $skyAssets = Join-Path "${{ runner.temp }}" "VoxelForge-EXE/Sky"
+          foreach ($asset in @("sky.config.json", "Shaders/skybox.vert", "Shaders/skybox.frag")) {
+            if (-not (Test-Path (Join-Path $skyAssets $asset))) {
+              throw "Published sky asset is missing beside VoxelForge.exe: $asset"
+            }
+          }
 
       - name: Check menu and sky regressions
         shell: pwsh
@@ -91,14 +97,17 @@ jobs:
           if (-not $renderer.Contains('_skyboxMesh = new SkyboxMesh()')) { throw "Cube skybox is not initialized by the renderer." }
           if (-not $renderer.Contains('_skyboxMesh?.Draw(camera, renderWidth, renderHeight,')) { throw "Cube skybox is not drawn in the sky pass." }
           if (-not $skyMesh.Contains('Matrix4.LookAt(Vector3.Zero, forward, up)')) { throw "Skybox view transform must omit camera translation." }
+          if (-not $skyFragment.Contains('vec3 worldDirection = normalize(vCubeDirection)')) { throw "Sky directions must remain world-anchored without a second camera-basis rotation." }
+          if ($skyFragment.Contains('uCameraRight') -or $skyFragment.Contains('uCameraForward')) { throw "Duplicate camera basis transforms must not be applied in the sky shader." }
           if (-not $skyMesh.Contains('GL.DepthMask(false)')) { throw "Skybox must disable depth writes." }
           if (-not $skyMesh.Contains('GL.Disable(EnableCap.DepthTest)')) { throw "Skybox must render before world depth." }
           if (-not $skyMesh.Contains('_clock.getTime()')) { throw "Skybox colors must be driven by Stage A clock." }
           if (-not $skyMesh.Contains('Vector3.Lerp')) { throw "Skybox keyframe colors must interpolate smoothly." }
           if (-not $skyVertex.Contains('gl_Position = clip.xyww')) { throw "Cube skybox must render at far depth." }
           if (-not ($skyFragment.Contains('uZenithColor') -and $skyFragment.Contains('uHorizonColor'))) { throw "Sky gradient uniforms are missing." }
-          if (-not $skyFragment.Contains('smoothstep(0.0, 0.24, elevation)')) { throw "Vertical sky gradient is missing." }
-          if ($skyFragment -notmatch 'cloudCellDensity') { throw "Existing 3D cloud rendering was lost during skybox migration." }
+          if (-not $skyFragment.Contains('smoothstep(-0.18, 0.22, elevation)')) { throw "Vertical sky gradient is missing." }
+          if (-not $skyFragment.Contains('cloudNoise') -or -not $skyFragment.Contains('distanceToLayer')) { throw "Optimized procedural cloud layer is missing." }
+          if ($skyFragment.Contains('for (int i = 0; i < 512;')) { throw "Expensive cloud ray marching must not return." }
           if (-not $skyFragment.Contains('uCloudRenderDistance')) { throw "Cloud sampling must respect configured render distance." }
           if ($skyConfig.skybox.type -ne "cube") { throw "Skybox configuration must select cube mode." }
           if ($skyConfig.skybox.followCameraPosition -ne $true) { throw "Skybox must follow camera position." }
@@ -112,16 +121,8 @@ jobs:
             if ($frame.zenith -ne "#2F7FEA" -or $frame.upperHorizon -ne "#78B9F5" -or $frame.horizon -ne "#C9E8FF") { throw "Stage C daytime sky must use a blue zenith, lighter upper sky, and pale horizon." }
           }
           if (-not $skyFragment.Contains("smoothstep(0.24, 0.88, elevation)")) { throw "Stage C blue-sky transition to zenith is missing." }
-          if ($skyConfig.skybox.voidTransition.enabled -ne $true) { throw "Stage D void transition must be enabled." }
-          if ($skyConfig.skybox.voidTransition.startElevation -le $skyConfig.skybox.voidTransition.endElevation) { throw "Stage D void transition elevations must form a descending blend band." }
-          if (-not $skyMesh.Contains("_voidTransitionEnabledLocation")) { throw "Stage D void transition uniform is not wired to the skybox." }
-          if (-not $skyFragment.Contains("uVoidTransitionEnabled")) { throw "Stage D void transition shader toggle is missing." }
-          if (-not $skyFragment.Contains("skyColor = mix(skyColor, uVoidColor")) { throw "Stage D lower hemisphere is not blended into the void." }
-          if ($skyConfig.skybox.voidTransition.enabled -ne $true) { throw "Stage D void transition must be enabled." }
-          if ($skyConfig.skybox.voidTransition.startElevation -ge 0 -or $skyConfig.skybox.voidTransition.endElevation -ge $skyConfig.skybox.voidTransition.startElevation) { throw "Stage D void transition elevations are invalid." }
-          if (-not $mesh.Contains("uVoidTransitionStart") -or -not $mesh.Contains("uVoidTransitionEnd")) { throw "Stage D void transition uniforms are missing from the skybox mesh." }
-          if (-not $skyFragment.Contains("voidBlend = 1.0 - smoothstep")) { throw "Stage D lower-sky-to-void blend is missing." }
-          if (-not $skyMesh.Contains("GL.Uniform1(_voidTransitionEnabledLocation")) { throw "Stage D enable flag is not uploaded to the shader." }
+          if ($null -ne $skyConfig.skybox.voidTransition) { throw "Void transition must remain removed." }
+          if ($skyMesh.Contains("_voidTransitionEnabled") -or $skyFragment.Contains("uVoidTransitionEnabled")) { throw "Void transition renderer code must remain removed." }
           if (-not $skyFragment.Contains("uSunDirection") -or -not $skyFragment.Contains("sunDisc")) { throw "Stage E sun disc shader is missing." }
           if (-not $skyMesh.Contains("_sunDirectionLocation")) { throw "Stage E sun direction is not wired from the day clock." }
           if (-not $skyFragment.Contains("moonIllumination") -or -not $skyFragment.Contains("moonDisc")) { throw "Stage F moon phase/disc shader is missing." }
@@ -131,7 +132,9 @@ jobs:
           if ($skyConfig.skybox.celestial.sun.angularRadius -le 0 -or $skyConfig.skybox.celestial.moon.angularRadius -le 0) { throw "Celestial angular radii must be positive." }
           if ($skyConfig.skybox.celestial.stars.enabled -ne $true) { throw "Stage G star field must be enabled." }
           if ($skyConfig.skybox.celestial.stars.intensity -lt 0 -or $skyConfig.skybox.celestial.stars.intensity -gt 2) { throw "Stage G star intensity is invalid." }
-          if (-not $skyFragment.Contains("starGrid") -or -not $skyFragment.Contains("starVisibility") -or -not $skyFragment.Contains("twinkle")) { throw "Stage G star field shader is missing." }
+          if (-not $skyFragment.Contains("starCell") -or -not $skyFragment.Contains("starDirection") -or -not $skyFragment.Contains("twinkle")) { throw "Stage G randomized 3D star field shader is missing." }
+          if ($skyConfig.skybox.celestial.stars.density -gt 0.01) { throw "Star density must stay sparse." }
+          if ($skyConfig.skybox.celestial.sun.angularRadius -lt 0.02 -or $skyConfig.skybox.celestial.moon.angularRadius -lt 0.026) { throw "Sun and moon must be at least twice their original size." }
           if (-not $skyMesh.Contains("_starsEnabledLocation") -or -not $skyMesh.Contains("GL.Uniform1(_skyTimeLocation")) { throw "Stage G star uniforms are not wired to the sky clock." }
           if ($skyConfig.skybox.clouds.enabled -ne $true) { throw "Stage H cloud rendering must be enabled." }
           if ($skyConfig.skybox.clouds.topHeight -le $skyConfig.skybox.clouds.baseHeight) { throw "Stage H cloud layer height range is invalid." }
@@ -151,7 +154,9 @@ jobs:
           if (-not $skyMesh.Contains('public void SetTimeSpeed(double multiplier)')) { throw "Sky clock runtime speed setter is missing." }
           if (-not $renderer.Contains('public void SetSkyTime(double normalizedTime)')) { throw "Renderer time control bridge is missing." }
           if (-not (Test-Path "Sky/sky.config.json")) { throw "Sky configuration is missing." }
-          Write-Host "Menu, Stages A-I sky/cloud/lighting, and Settings time controls passed."
+          $project = Get-Content "VoxelForge.Native.csproj" -Raw
+          if (-not $project.Contains('CopyToPublishDirectory="PreserveNewest"') -or -not $project.Contains('ExcludeFromSingleFile="true"')) { throw "Sky assets must be copied beside the published single-file executable." }
+          Write-Host "Menu, randomized sky, optimized clouds, Settings time controls, and publish asset checks passed."
 
 
       - name: Check benchmark fixtures
