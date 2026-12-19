@@ -1,28 +1,20 @@
 # VoxelForge
 
-**Current source baseline:** 1.5.54 — Skybox Visual Fix  
+**Version declared by the checked-in project:** 1.5.53  
 **Technology:** C#, .NET 10, WPF, OpenGL  
-**Platform:** Windows x64
+**Platform:** Windows x64 and ARM64
 
-This folder is the home for the VoxelForge application in the app library.
+This folder contains the complete VoxelForge source project. The previous README described this as 1.5.54, but the checked-in project, XAML title, and build script identify the source as 1.5.53. The version label is left unchanged until the actual 1.5.54 source is present.
 
-## Project layout
+## Start here
 
-The modular source is organized into:
-- `App/Startup` — application initialization
-- `Core/` — shared world, concurrency, rendering, and performance systems
-- `Features/` — blocks, camera, editing, player, projects, rendering, settings, audio, and world features
-- `Diagnostics/` — performance benchmarks and resource monitoring
-- `Platform/` — input and graphics platform services
-- `UI/Windows` — WPF windows and window lifecycle
-- `Documentation/` — architecture, guides, and update history
+- Open `VoxelForge.Native.sln` in Visual Studio, or run `Build-EXE.bat` on Windows.
+- Read `Documentation/Architecture/PROJECT_STRUCTURE.md` for the source map.
+- Read `Documentation/Guides/RESOURCE_DIAGNOSTICS_GUIDE.txt` for performance reports and benchmark interpretation.
+- Read `Documentation/History/UPDATE_HISTORY.txt` for the update history.
 
-## Build
+## Main folders
 
-Open `VoxelForge.Native.sln` in Visual Studio with the .NET 10 SDK and Windows desktop development workload, or run `Build-EXE.bat` on Windows.
+`App` contains startup; `UI` contains WPF windows; `Features` contains editor systems; `Core` contains shared engine services; `Platform` contains Windows and hardware integration; `Diagnostics` contains profiling and resource monitoring; `Documentation` contains architecture and guides.
 
-Keep generated `bin/` and `obj/` folders, compiled executables, local world data, and user settings out of source control.
-
-## Release baseline
-
-The source package for version 1.5.54 is maintained as the initial baseline for this folder. Subsequent updates should commit only changed source files and related assets.
+Generated `bin/`, `obj/`, and `artifacts/` output is excluded from source control. User worlds and settings stay under the local application-data folder, not in this source tree.
