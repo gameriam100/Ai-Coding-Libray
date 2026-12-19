@@ -87,9 +87,23 @@ public partial class MainWindow
         if (e.Key == Key.Escape && _isInteractive) { ExitInteractiveMode(); e.Handled = true; return; }
         if (e.Key == Key.E && Keyboard.FocusedElement is not TextBox)
         {
-            // ComboBox focus must not trap the inventory/brush-menu shortcut.
-            // Text fields remain exempt so typing the letter E is safe.
-            if (!e.IsRepeat) ToggleSidebar();
+            if (!e.IsRepeat)
+            {
+                if (_isInteractive)
+                {
+                    if (_interactiveMenuOpen) CloseInteractiveMenu();
+                    else OpenInteractiveMenu();
+                }
+                else if (GuiPanel.Visibility == Visibility.Visible)
+                {
+                    EnterInteractiveMode();
+                }
+                else
+                {
+                    GuiPanel.Visibility = Visibility.Visible;
+                    UpdateViewportHudVisibility();
+                }
+            }
             e.Handled = true;
             return;
         }
