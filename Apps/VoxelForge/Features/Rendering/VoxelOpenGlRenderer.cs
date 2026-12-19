@@ -68,7 +68,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private int _blockProgram;
     private int _skyProgram;
-    private int _skyForwardLoc, _skyRightLoc, _skyUpLoc, _skyTanHalfHorizontalLoc, _skyAspectLoc;
+    private int _skyForwardLoc, _skyRightLoc, _skyUpLoc, _skyCameraPositionLoc, _skyTanHalfHorizontalLoc, _skyAspectLoc;
     private int _lineProgram;
     private int _particleProgram;
     private int _particleVao;
@@ -527,6 +527,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 GL.Uniform3(_skyForwardLoc, skyForward.X, skyForward.Y, skyForward.Z);
                 GL.Uniform3(_skyRightLoc, skyRight.X, skyRight.Y, skyRight.Z);
                 GL.Uniform3(_skyUpLoc, skyUp.X, skyUp.Y, skyUp.Z);
+                GL.Uniform3(_skyCameraPositionLoc, camera.Position.X, camera.Position.Y, camera.Position.Z);
                 GL.Uniform1(_skyTanHalfHorizontalLoc, camera.Orthographic ? 1f : MathF.Tan(camera.FieldOfViewRadians * 0.5f));
                 GL.Uniform1(_skyAspectLoc, renderWidth / (float)Math.Max(1, renderHeight));
                 GL.BindVertexArray(_presentVao);
@@ -749,6 +750,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 _skyForwardLoc = GL.GetUniformLocation(_skyProgram, "uCameraForward");
                 _skyRightLoc = GL.GetUniformLocation(_skyProgram, "uCameraRight");
                 _skyUpLoc = GL.GetUniformLocation(_skyProgram, "uCameraUp");
+                _skyCameraPositionLoc = GL.GetUniformLocation(_skyProgram, "uCameraPosition");
                 _skyTanHalfHorizontalLoc = GL.GetUniformLocation(_skyProgram, "uTanHalfHorizontal");
                 _skyAspectLoc = GL.GetUniformLocation(_skyProgram, "uAspect");
                 break;
@@ -1853,9 +1855,57 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         uniform vec3 uCameraForward;
         uniform vec3 uCameraRight;
         uniform vec3 uCameraUp;
+        uniform vec3 uCameraPosition;
         uniform float uTanHalfHorizontal;
         uniform float uAspect;
         out vec4 FragColor;
+
+        float hashCloudCell(vec2 p)
+        {
+            p = fract(p * vec2(127.1, 311.7));
+            p += dot(p, p + 19.19);
+            return fract(p.x * p.y);
+        }
+
+        // A cloud cell is a compact 3D ellipsoid. Adjacent cells are separated
+        // by clear sky, producing individual cumulus chunks rather than a sheet.
+        float cloudCellDensity(vec3 worldPos)
+        {
+            const float cellSize = 24.0;
+            const float cloudBase = 52.0;
+            const float cloudTop = 66.0;
+            vec2 cell = floor(worldPos.xz / cellSize);
+            float density = 0.0;
+
+            for (int z = -1; z <= 1; ++z)
+            {
+                for (int x = -1; x <= 1; ++x)
+                {
+                    vec2 id = cell + vec2(float(x), float(z));
+                    float seed = hashCloudCell(id);
+                    // Leave some cells empty so the formations read as separate
+                    // floating cloud clusters with fly-through gaps.
+                    if (seed < 0.30) continue;
+
+                    vec2 jitter = vec2(hashCloudCell(id + 13.7), hashCloudCell(id + 41.3));
+                    vec2 center = (id + 0.20 + jitter * 0.60) * cellSize;
+                    float radiusX = mix(6.0, 10.0, hashCloudCell(id + 7.1));
+                    float radiusZ = mix(6.0, 10.0, hashCloudCell(id + 29.4));
+                    float centerY = cloudBase + 3.0 + hashCloudCell(id + 61.8) * 5.0;
+                    float radiusY = mix(4.2, 6.2, hashCloudCell(id + 83.2));
+
+                    vec3 q = vec3(
+                        (worldPos.x - center.x) / radiusX,
+                        (worldPos.y - centerY) / radiusY,
+                        (worldPos.z - center.y) / radiusZ);
+                    float d = length(q);
+                    float lobe = 1.0 - smoothstep(0.68, 1.02, d);
+                    density = max(density, lobe);
+                }
+            }
+            return density;
+        }
+
         void main()
         {
             vec2 screen = vUv * 2.0 - 1.0;
@@ -1864,8 +1914,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 uCameraRight * (screen.x * uTanHalfHorizontal) +
                 uCameraUp * (screen.y * uTanHalfHorizontal / max(uAspect, 0.01)));
 
-            // Sky colour is evaluated from the world-space view ray, not screen
-            // position, so turning or moving the player cannot drag the sun/clouds.
             float altitude = clamp(ray.y, -0.08, 1.0);
             vec3 horizon = vec3(0.76, 0.87, 0.96);
             vec3 zenith = vec3(0.18, 0.43, 0.72);
@@ -1873,26 +1921,50 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             float horizonBand = exp(-pow((altitude - 0.025) * 7.0, 2.0));
             sky += vec3(0.035, 0.045, 0.055) * horizonBand;
 
-            // World-anchored cloud banks. Their pattern is sampled from the
-            // ray direction, so the formations remain fixed while the camera turns.
-            float cloudA = sin(ray.x * 10.5 + sin(ray.z * 7.0 + ray.y * 3.0) * 1.35);
-            float cloudB = sin(ray.z * 8.2 - ray.x * 5.4 + ray.y * 4.2);
-            float cloudC = cos((ray.x + ray.z) * 5.8 - ray.y * 6.5);
-            float cloudField = cloudA * 0.43 + cloudB * 0.37 + cloudC * 0.20;
-            float cloudAltitude = smoothstep(0.10, 0.22, altitude) *
-                (1.0 - smoothstep(0.72, 0.90, altitude));
-            float cloudMask = smoothstep(-0.10, 0.20, cloudField) * cloudAltitude;
-            float cloudLight = smoothstep(-0.12, 0.58, cloudField);
-            vec3 cloudColor = mix(vec3(0.70, 0.80, 0.89), vec3(0.96, 0.97, 0.98), cloudLight);
-            sky = mix(sky, cloudColor, cloudMask * 0.82);
+            // Ray-march a finite 3D cloud layer in world space. The camera
+            // position is part of the ray, so clouds have real parallax and
+            // can be viewed from underneath, beside, or above while flying.
+            const float cloudBase = 52.0;
+            const float cloudTop = 66.0;
+            if (abs(ray.y) > 0.0005)
+            {
+                float t0 = (cloudBase - uCameraPosition.y) / ray.y;
+                float t1 = (cloudTop - uCameraPosition.y) / ray.y;
+                float rayStart = max(min(t0, t1), 0.0);
+                float rayEnd = max(t0, t1);
+                if (rayEnd > rayStart)
+                {
+                    float segmentLength = min(rayEnd - rayStart, 900.0);
+                    const int STEPS = 12;
+                    float stepLength = segmentLength / float(STEPS);
+                    float opacity = 0.0;
+                    vec3 cloudLighting = vec3(0.0);
 
-            // A small, world-fixed sun halo replaces the oversized screen-space
-            // white bloom that appeared to follow the player/camera.
-            vec3 sunDirection = normalize(vec3(-0.42, 0.48, -0.77));
-            float sunAlignment = max(dot(ray, sunDirection), 0.0);
-            float sunHalo = pow(sunAlignment, 18.0) * 0.055;
-            float sunCore = pow(sunAlignment, 180.0) * 0.30;
-            sky = mix(sky, vec3(1.0, 0.94, 0.78), sunHalo + sunCore);
+                    for (int i = 0; i < STEPS; ++i)
+                    {
+                        float t = rayStart + (float(i) + 0.5) * stepLength;
+                        vec3 samplePos = uCameraPosition + ray * t;
+                        float density = cloudCellDensity(samplePos);
+                        if (density > 0.015)
+                        {
+                            float heightShade = clamp((samplePos.y - cloudBase) / (cloudTop - cloudBase), 0.0, 1.0);
+                            float sampleAlpha = density * 0.20;
+                            float remaining = 1.0 - opacity;
+                            cloudLighting += vec3(0.88, 0.92, 0.96) *
+                                mix(0.72, 1.0, heightShade) * sampleAlpha * remaining;
+                            opacity += sampleAlpha * remaining;
+                            if (opacity > 0.96) break;
+                        }
+                    }
+                    if (opacity > 0.0)
+                    {
+                        vec3 cloudColor = cloudLighting / max(opacity, 0.001);
+                        sky = mix(sky, cloudColor, opacity);
+                    }
+                }
+            }
+
+            // Sun intentionally disabled until a proper world-space sun is added.
             FragColor = vec4(sky, 1.0);
         }
         """;
