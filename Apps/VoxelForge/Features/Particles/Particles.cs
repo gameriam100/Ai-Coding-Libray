@@ -110,7 +110,6 @@ public partial class MainWindow
             edit.IsFadeIn = !breaking;
             _particles.Add(edit);
         }
-        }
     }
 
     private Color SampleParticleTextureColor(BlockDefinition block, (int X, int Y, int Z) face)
