@@ -84,7 +84,8 @@ public partial class MainWindow
         _renderPacingTimer.Stop();
         _orbitCameraUpdateTimer.Stop();
         _orbitCameraUpdatePending = false;
-        _dispatcherLatencyProbe.Stop();
+        StopDispatcherLatencyProbe();
+        _dispatcherLatencyProbe.Dispose();
         _workerSchedulerWindowTimer.Stop();
         _performancePhases.SetEnabled(false);
         _positionalAudio?.Dispose();

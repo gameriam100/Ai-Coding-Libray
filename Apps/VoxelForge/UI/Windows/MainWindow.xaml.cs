@@ -207,7 +207,9 @@ public partial class MainWindow : Window
     private readonly PlayerMotionMailbox _playerSnapshotMailbox = new();
     private readonly PerformancePhaseCollector _performancePhases = new();
     private readonly PerformanceDiagnosticsTracker _performanceDiagnostics;
-    private readonly DispatcherTimer _dispatcherLatencyProbe = new(DispatcherPriority.Input) { Interval = TimeSpan.FromSeconds(1) };
+    private readonly System.Threading.Timer _dispatcherLatencyProbe;
+    private int _dispatcherProbeQueued;
+    private int _dispatcherLatencyProbeRunning;
     private readonly DispatcherTimer _workerSchedulerWindowTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _resourceMetricsTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private SystemResourceMonitor? _systemResourceMonitor;
@@ -215,7 +217,6 @@ public partial class MainWindow : Window
     private DateTime _lastPerformancePhaseWindowUtc;
     private readonly DispatcherTimer _orbitCameraUpdateTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(8) };
     private bool _orbitCameraUpdatePending;
-    private long _nextDispatcherProbeTimestamp;
     private int _viewportInvalidationPending;
     private RawMouseInputService _rawMouseInput = null!;
     private PlayerSimulationService _playerSimulation = null!;
@@ -373,6 +374,7 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        _dispatcherLatencyProbe = new System.Threading.Timer(DispatcherLatencyProbe_TimerTick, null, Timeout.Infinite, Timeout.Infinite);
         // Give event handlers a valid selection before XAML initialization fires control events.
         SelectedBlock = _blocks.FirstOrDefault(b => b.Id == "grass_block")
             ?? _blocks.FirstOrDefault()
@@ -397,7 +399,6 @@ public partial class MainWindow : Window
             if (_benchmarkRunning)
                 _performancePhases.RecordLayoutUpdated();
         };
-        _dispatcherLatencyProbe.Tick += DispatcherLatencyProbe_Tick;
         _workerSchedulerWindowTimer.Tick += WorkerSchedulerWindowTimer_Tick;
         _resourceMetricsTimer.Tick += ResourceMetricsTimer_Tick;
         _performancePhases.SetEnabled(false);

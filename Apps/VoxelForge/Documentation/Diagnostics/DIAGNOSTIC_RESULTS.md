@@ -1,5 +1,14 @@
 # VoxelForge Diagnostic Results
 
+## 1.5.63 — Dispatcher queue probe update
+
+- Replaced the WPF DispatcherTimer probe with a one-second background timer that posts one Input-priority callback at a time.
+- The recorded value is elapsed time from posting the callback to its execution. This is WPF dispatcher queue wait, not physical display delay or total operating-system scheduling delay.
+- The single-pending-callback guard prevents a backed-up dispatcher from accumulating an unbounded queue of diagnostic callbacks.
+- This change does not alter rendering cadence, world data, chunk loading, or editing behavior.
+- **Verification pending:** capture a new report after installing 1.5.63. Confirm the dispatcher queue-delay sample count is nonzero and record average/maximum values.
+
+
 This file is the running, human-readable log for Step 1. Add new runs newest-first.
 Raw timestamped JSON baselines remain under `%LOCALAPPDATA%\\VoxelForge` on the test PC.
 
@@ -98,10 +107,10 @@ Raw timestamped JSON baselines remain under `%LOCALAPPDATA%\\VoxelForge` on the 
 ### Step 1 next actions
 
 1. **1.5.62 — reporting fix:** read the version from assembly metadata; label rolling FPS separately from the last renderer callback interval.
-2. **Ordinary gameplay capture:** use the same scene and viewport, VSync on, and no benchmark running; capture the header after the world settles.
-3. **VSync comparison:** repeat with VSync off and FPS Unlimited, changing no other setting.
-4. **Frame-tail tracing:** if P95 spikes persist, time WPF queue delay, GLWpfControl callback start/end, and presentation separately before modifying scheduling.
-5. **Grid/AO profiling:** use the same fixture and viewport; measure grid preparation/upload, then actual world rebuilds with AO on and off.
+2. **Next capture:** use the same scene and viewport, run the diagnostic test, and check that the 1.5.63 dispatcher queue-delay sample count is populated.
+3. **Ordinary gameplay comparison:** record FPS and last callback interval outside the forced-render benchmark after the world settles.
+4. **VSync comparison:** repeat with VSync off and FPS Unlimited, changing no other setting.
+5. **Frame-tail tracing:** if P95 spikes persist, time WPF queue wait, GLWpfControl callback start/end, and presentation separately before modifying scheduling.
 6. **Editing test:** perform a short repeatable place/break sequence so edit, chunk mesh and queue-wait timings are captured.
 
 Do not globally disable AO, greedy meshing, or face culling based only on synthetic tests. Do not change block placement or world architecture yet.

@@ -1,3 +1,4 @@
+1.5.63 | Replaced dispatcher timer with a bounded background queue-delay probe.
 1.5.62 | Fixed compact report version label and clarified FPS interval readings.
 1.5.61 | Moved dispatcher probe to input priority; recorded diagnostic baseline.
 1.5.60 - Added compact ChatGPT report copying while retaining full saved baselines.

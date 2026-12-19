@@ -181,11 +181,7 @@ public partial class MainWindow
         _performancePhases.SetEnabled(true);
         if (!_workerSchedulerWindowTimer.IsEnabled)
             _workerSchedulerWindowTimer.Start();
-        if (!_dispatcherLatencyProbe.IsEnabled)
-        {
-            _nextDispatcherProbeTimestamp = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency;
-            _dispatcherLatencyProbe.Start();
-        }
+        StartDispatcherLatencyProbe();
     }
 
     private void WorkerSchedulerWindowTimer_Tick(object? sender, EventArgs e)
@@ -198,7 +194,7 @@ public partial class MainWindow
         if (!HasPendingChunkWork())
         {
             _workerSchedulerWindowTimer.Stop();
-            _dispatcherLatencyProbe.Stop();
+            StopDispatcherLatencyProbe();
             _performancePhases.SetEnabled(false);
             return;
         }
@@ -207,21 +203,52 @@ public partial class MainWindow
         OnPerformancePhaseWindowCompleted(phaseWindow);
     }
 
-    private void DispatcherLatencyProbe_Tick(object? sender, EventArgs e)
+    private void StartDispatcherLatencyProbe()
     {
-        if (!_benchmarkRunning && !_workerSchedulerWindowTimer.IsEnabled)
+        if (Interlocked.Exchange(ref _dispatcherLatencyProbeRunning, 1) != 0) return;
+        try
         {
-            _dispatcherLatencyProbe.Stop();
+            _dispatcherLatencyProbe.Change(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        }
+        catch (ObjectDisposedException)
+        {
+            Interlocked.Exchange(ref _dispatcherLatencyProbeRunning, 0);
+        }
+    }
+
+    private void StopDispatcherLatencyProbe()
+    {
+        Interlocked.Exchange(ref _dispatcherLatencyProbeRunning, 0);
+        try { _dispatcherLatencyProbe.Change(Timeout.Infinite, Timeout.Infinite); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private void DispatcherLatencyProbe_TimerTick(object? state)
+    {
+        if (Volatile.Read(ref _dispatcherLatencyProbeRunning) == 0 ||
+            _renderShutdown.IsCancellationRequested || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
             return;
-        }
-        long now = System.Diagnostics.Stopwatch.GetTimestamp();
-        long expected = Interlocked.Read(ref _nextDispatcherProbeTimestamp);
-        if (IsActive && WindowState != System.Windows.WindowState.Minimized && expected > 0)
+        if (Interlocked.Exchange(ref _dispatcherProbeQueued, 1) != 0) return;
+
+        long postedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
         {
-            double latenessMs = Math.Max(0, (now - expected) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
-            _performancePhases.RecordDispatcherLateness(latenessMs);
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+            {
+                Interlocked.Exchange(ref _dispatcherProbeQueued, 0);
+                if (Volatile.Read(ref _dispatcherLatencyProbeRunning) == 0 ||
+                    !IsActive || WindowState == System.Windows.WindowState.Minimized)
+                    return;
+
+                double queueDelayMs = (System.Diagnostics.Stopwatch.GetTimestamp() - postedAt) *
+                    1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                _performancePhases.RecordDispatcherLateness(queueDelayMs);
+            }));
         }
-        Interlocked.Exchange(ref _nextDispatcherProbeTimestamp, now + System.Diagnostics.Stopwatch.Frequency);
+        catch (InvalidOperationException)
+        {
+            Interlocked.Exchange(ref _dispatcherProbeQueued, 0);
+        }
     }
 
     private void RenderBackend_RenderWorkReady() => RequestViewportRender();

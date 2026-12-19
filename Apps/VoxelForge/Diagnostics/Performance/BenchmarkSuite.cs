@@ -100,11 +100,7 @@ public partial class MainWindow
         _resourceMetricsTimer.Start();
         if (_systemResourceMonitor?.Latest is { } initialResourceSample)
             _benchmarkResourceSamples.Add(initialResourceSample);
-        if (!_dispatcherLatencyProbe.IsEnabled)
-        {
-            _nextDispatcherProbeTimestamp = Stopwatch.GetTimestamp() + Stopwatch.Frequency;
-            _dispatcherLatencyProbe.Start();
-        }
+        StartDispatcherLatencyProbe();
 
         Dictionary<string, int> layerBases = new(_blockLayerBases, StringComparer.Ordinal);
         CancellationToken benchmarkToken = benchmarkCancellation.Token;
@@ -288,7 +284,7 @@ public partial class MainWindow
         _resourceMetricsTimer.Stop();
         _systemResourceMonitor?.Dispose();
         _systemResourceMonitor = null;
-        _dispatcherLatencyProbe.Stop();
+        StopDispatcherLatencyProbe();
         if (HasPendingChunkWork())
             EnsureWorkerSchedulerSampling();
         else
@@ -316,7 +312,7 @@ public partial class MainWindow
         PerformancePhaseSnapshot phase = report.InGamePhases;
         lines.Add($"Workloads avg ms/samples: sim {phase.SimulationAverageMs:0.00}/{phase.SimulationSamples} · camera {phase.CameraUpdateAverageMs:0.00}/{phase.CameraUpdateSamples} · edit {phase.EditTickAverageMs:0.00}/{phase.EditTickSamples} · particles {phase.ParticleTickAverageMs:0.00}/{phase.ParticleTickSamples}");
         lines.Add($"Chunks/grid avg ms/samples: mesh {phase.ChunkMeshBuildAverageMs:0.00}/{phase.ChunkMeshBuildSamples} · queue {phase.ChunkMeshQueueAverageMs:0.00}/{phase.ChunkMeshQueueSamples} · visibility {phase.ChunkVisibilityAverageMs:0.00}/{phase.ChunkVisibilitySamples} · grid {phase.GridPreparationAverageMs:0.00}/{phase.GridPreparationSamples}");
-        lines.Add($"UI/render avg ms/samples: WPF {phase.WpfCallbackAverageMs:0.00}/{phase.WpfCallbackSamples} · dispatcher late {phase.DispatcherLatenessAverageMs:0.00}/{phase.DispatcherProbeSamples} · snapshot {phase.RenderSnapshotPreparationAverageMs:0.00}/{phase.RenderSnapshotPreparationSamples}");
+        lines.Add($"UI/render avg ms/samples: WPF {phase.WpfCallbackAverageMs:0.00}/{phase.WpfCallbackSamples} · dispatcher queue wait {phase.DispatcherLatenessAverageMs:0.00}/{phase.DispatcherProbeSamples} · snapshot {phase.RenderSnapshotPreparationAverageMs:0.00}/{phase.RenderSnapshotPreparationSamples}");
         if (report.ResourceSamples.Count > 0)
         {
             var samples = report.ResourceSamples;

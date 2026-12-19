@@ -1,4 +1,4 @@
-VoxelForge 1.5.62 - Diagnostic Version Label Fix
+VoxelForge 1.5.63 - Dispatcher Queue Probe Fix
 
 WHERE DIAGNOSTICS ARE
 - The compact diagnostics HUD is always in the top-right corner of the viewport, outside the E menu.
@@ -37,7 +37,7 @@ FRAME PACING AND CPU
 - Frame intervals are Stopwatch intervals between successful OpenGL renderer calls, not physical display scan-out measurements.
 - A low process CPU percentage is normal when the scene has little simulation or chunk work. Do not add artificial CPU work to raise utilization; focus on frame-time consistency and actual task duration.
 - Copy compact includes benchmark averages and peak resource values only; it omits per-second resource histories and detailed frame sample arrays. It also records the detected display refresh rate and separates rolling FPS from the last renderer callback interval.
-- Dispatcher lateness uses an Input-priority timer; always check the sample count. Zero samples mean no valid delay result was captured.
+- Dispatcher queue delay is measured by a background timer posting to an Input-priority UI callback. It measures time waiting in the WPF dispatcher queue, not total OS scheduling delay. Always check the sample count; zero means no valid delay result was captured.
 - The compact report version is read from assembly metadata to prevent mismatches.
 - Save baseline retains the complete JSON report for deeper comparisons.
 - The HUD updates at 4 Hz rather than every render frame to avoid triggering WPF layout work on every frame.
