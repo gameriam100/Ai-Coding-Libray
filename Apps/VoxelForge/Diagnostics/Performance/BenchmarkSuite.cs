@@ -328,7 +328,7 @@ public partial class MainWindow
             lines.Add("Resource sampling: no complete one-second sample was captured.");
         lines.Add($"Audio: {report.Audio.ActiveVoices}/{report.Audio.MaximumVoices} voices · callbacks {report.Audio.OutputCallbacks:N0} · avg/max {report.Audio.AverageCallbackMilliseconds:0.000}/{report.Audio.MaximumCallbackMilliseconds:0.000} ms");
         lines.Add("Frame intervals are renderer submission intervals, not monitor scan-out. The benchmark forces one viewport invalidation per WPF composition tick.");
-        lines.Add("Dispatcher lateness uses an Input-priority one-second probe; interpret it with its sample count.");
+        lines.Add("Dispatcher queue wait is sampled every 250 ms by a background timer posting Input-priority callbacks. Only one callback can be pending at a time; sample counts describe the final one-second phase window.");
         lines.Add("Per-stage RAM cannot be separated by the OS; resource samples show whole-app usage. GPU timing/counters depend on driver support.");
         return string.Join(Environment.NewLine, lines);
     }

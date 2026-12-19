@@ -1,5 +1,119 @@
 # VoxelForge Diagnostic Results
 
+## Run 03 — 19 December 2026, 17:50:14 UTC
+
+## Run 03 — 19 December 2026, 17:50:14 UTC
+
+| Field | Value |
+|---|---|
+| App version | 1.5.63 |
+| Operating system | Windows 11 build 22631 (reported as Microsoft Windows 10.0.22631) |
+| CPU / GPU | Intel Core i5-1155G7, 8 logical processors / Intel Iris Xe Graphics |
+| Graphics API | OpenGL |
+| Viewport / refresh | 1536 × 793 / 60 Hz |
+| World / render distance | 1,424 blocks, 71 populated chunks / 384 blocks |
+| VSync / cap / render scale | On / 60 FPS / 100% |
+| Test | Complete: 9 render stages, 8 CPU tests, 8 resource samples |
+
+### Main results
+
+| Measurement | Result |
+|---|---:|
+| Rolling FPS / last callback interval | 22 FPS / 8.33 ms |
+| Current scene frame average / P95 | 5.3 / 9.2 ms |
+| All-passes frame average / P95 | 3.9 / 6.4 ms |
+| Grid frame average / P95 | 3.6 / 6.3 ms |
+| Block/chunk frame average / P95 | 3.6 / 8.4 ms |
+| All-passes renderer CPU / GPU | 0.20 / 1.77 ms |
+| Grid renderer CPU / GPU | 0.10 / 1.24 ms |
+| WPF callback average / samples | 0.22 ms / 108 |
+| Dispatcher queue wait / samples | 171.78 ms / 1 |
+| Process CPU average / peak | 7.7% / 9.0% |
+| System CPU average / peak | 11.6% / 22.0% |
+| Working set peak / private bytes peak | 360.2 / 221.8 MB |
+| Managed heap peak | 12.6 MB |
+| Process GPU engine peak | 70% |
+| Dedicated VRAM / shared GPU memory peak | Unavailable / 4.4 GB |
+| System RAM load maximum | 44% |
+| Audio active voices / maximum voices | 0 / 24 |
+| Audio callback average / maximum | 0.009 / 2.390 ms |
+
+### Isolated render stages
+
+| Stage | Frames | CPU ms | GPU ms | Frame avg / P95 ms |
+|---|---:|---:|---:|---:|
+| Current scene | 409 | 0.26 | 2.60 | 5.3 / 9.2 |
+| Sky | 208 | 0.04 | 0.15 | 3.6 / 7.8 |
+| Void | 197 | 0.09 | 0.36 | 3.6 / 7.1 |
+| Floor | 215 | 0.10 | 0.41 | 3.5 / 7.3 |
+| Grid | 234 | 0.10 | 1.24 | 3.6 / 6.3 |
+| Blocks/chunks | 197 | 0.16 | 0.41 | 3.6 / 8.4 |
+| Particles | 208 | 0.04 | 0.20 | 3.6 / 7.2 |
+| Editor overlays | 207 | 0.09 | 0.22 | 3.6 / 8.4 |
+| All passes | 209 | 0.20 | 1.77 | 3.9 / 6.4 |
+
+### Synthetic CPU tests
+
+| Test | Average ms | Allocation | Vertices |
+|---|---:|---:|---:|
+| Current mesh settings | 1.45 | 869.5 KB | 5,940 |
+| Greedy meshing off | 2.26 | 1.6 MB | 9,900 |
+| Hidden-face culling off | 2.01 | 897.7 KB | 8,916 |
+| Ambient occlusion off | 0.85 | 869.5 KB | 5,940 |
+| Sunlight shading off | 1.11 | 869.5 KB | 5,940 |
+| Grid detail 1 | 0.05 | 83.4 KB | 1,136 |
+| Grid detail 2 | 0.18 | 165.9 KB | 2,268 |
+| Grid detail 3 | 0.18 | 331.2 KB | 4,536 |
+
+### Latest one-second workload window
+
+| Workload | Average | Samples |
+|---|---:|---:|
+| Simulation | 0.16 ms | 51 |
+| Camera update | 0.01 ms | 51 |
+| Editing / particles | 0.00 ms | 0 / 0 |
+| Chunk mesh build / queue wait | 0.00 ms | 0 / 0 |
+| Chunk visibility / grid preparation | 0.00 ms | 0 / 0 |
+| WPF callback | 0.22 ms | 108 |
+| Dispatcher queue wait | 171.78 ms | 1 |
+| Render snapshot preparation | 0.00 ms | 107 |
+
+### Findings
+
+| Priority | Finding | Evidence | Confidence |
+|---|---|---|---|
+| 1 | Forced-benchmark frame intervals improved substantially over Run 02. | Same 1536 × 793 viewport, 60 Hz refresh, VSync on, 60 FPS cap, 100% scale, 1,424 blocks and 71 chunks. All-pass average/P95 fell from 8.3/18.3 ms to 3.9/6.4 ms. | High for this benchmark comparison; does not establish normal gameplay presentation rate. |
+| 2 | Earlier grid and block frame-tail spikes did not recur in this capture. | Grid P95 6.3 ms vs 33.0 ms; block/chunk P95 8.4 ms vs 34.3 ms in Run 02. | High for the two benchmark captures; cause of Run 02 spikes remains unproven. |
+| 3 | Grid remains the largest isolated GPU pass. | Grid GPU time 1.24 ms, compared with 1.77 ms for all passes. | Medium; isolated stage timings do not add exactly to the all-pass total. |
+| 4 | Ambient occlusion still adds synthetic mesh cost. | AO off reduced the current-settings mesh test from 1.45 ms to 0.85 ms, about 41%. | Medium; this is synthetic data, not a real world chunk rebuild. |
+| 5 | Dispatcher queue wait needs another measurement. | One sample measured 171.78 ms. The report stores the latest one-second phase window, while the current probe fires once per second. | Low for any conclusion about sustained UI delay; one sample cannot establish a typical queue wait. |
+| 6 | Real edit and chunk-build costs remain unmeasured. | Edit, mesh-build, queue-wait and visibility samples were zero in this phase window. | High. |
+
+### Comparison with Run 02
+
+- The two captures match the reported viewport, 60 Hz display refresh, VSync/cap, render scale, world block count, populated chunk count and render distance.
+- Current scene average/P95 improved from 10.2/17.8 ms to 5.3/9.2 ms.
+- All-pass average/P95 improved from 8.3/18.3 ms to 3.9/6.4 ms.
+- Grid average/P95 improved from 9.6/33.0 ms to 3.6/6.3 ms.
+- Block/chunk average/P95 improved from 8.4/34.3 ms to 3.6/8.4 ms.
+- All-pass GPU time decreased from 2.55 ms to 1.77 ms; grid GPU time decreased from 1.86 ms to 1.24 ms.
+- These are benchmark callback intervals. The benchmark forces viewport invalidation on WPF composition ticks, so this is not a direct normal-gameplay or physical display scan-out comparison.
+- The 22 FPS rolling header and 8.33 ms last callback describe different sampling windows; they should not be treated as the same measurement.
+- The dispatcher queue-wait sample count is one because the probe and phase window both run on a one-second interval. Its 171.78 ms value is a single observation, not an average across the full benchmark.
+- The latest phase window includes camera and simulation activity, but no edit, chunk mesh, or chunk queue samples. The user did not perform a measured place/break workload during this capture.
+- Memory remains around 360 MB working set. GPU process-engine peak reached 70%; dedicated VRAM was unavailable and shared GPU memory peaked at 4.4 GB.
+
+### Step 1 next actions
+
+1. **1.5.64 — improve queue sampling:** probe every 250 ms while retaining a single-pending-callback guard, producing up to four queue-delay samples per one-second phase window. Correct the report footer to describe the actual queue-wait measurement.
+2. **Verify dispatcher queue wait:** run the same test and inspect the new sample count and average. Treat a high single sample separately from a consistently high average.
+3. **Normal gameplay capture:** collect FPS and callback intervals outside the forced-render benchmark after the world settles.
+4. **VSync comparison:** repeat with VSync off and FPS Unlimited, changing no other setting.
+5. **Editing test:** during a benchmark, place and break a short row of blocks so edit, mesh-build and queue measurements are populated.
+
+Do not disable greedy meshing or hidden-face culling based on these results. Do not change block placement, world data, or renderer architecture yet.
+
+
 ## 1.5.63 — Dispatcher queue probe update
 
 - Replaced the WPF DispatcherTimer probe with a one-second background timer that posts one Input-priority callback at a time.

@@ -208,7 +208,7 @@ public partial class MainWindow
         if (Interlocked.Exchange(ref _dispatcherLatencyProbeRunning, 1) != 0) return;
         try
         {
-            _dispatcherLatencyProbe.Change(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+            _dispatcherLatencyProbe.Change(TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(250));
         }
         catch (ObjectDisposedException)
         {
