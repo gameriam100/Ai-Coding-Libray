@@ -6,24 +6,14 @@ using System.Windows.Threading;
 namespace VoxelForge.Native;
 
 internal sealed record DispatcherPriorityLatencySummary(
-    string Priority,
-    int Samples,
-    int SkippedSamples,
-    double MinimumMilliseconds,
-    double AverageMilliseconds,
-    double P50Milliseconds,
-    double P95Milliseconds,
-    double MaximumMilliseconds);
+    string Priority, int Samples, int SkippedSamples,
+    double MinimumMilliseconds, double AverageMilliseconds,
+    double P50Milliseconds, double P95Milliseconds, double MaximumMilliseconds);
 
 internal sealed record DispatcherPriorityDiagnostics(
-    DateTime CapturedAtUtc,
-    int ProbeIntervalMilliseconds,
+    DateTime CapturedAtUtc, int ProbeIntervalMilliseconds,
     IReadOnlyList<DispatcherPriorityLatencySummary> Priorities);
 
-/// <summary>
-/// Measures queue delay independently at several WPF dispatcher priorities.
-/// A bounded sample buffer keeps percentile reporting useful without unbounded growth.
-/// </summary>
 internal sealed class DispatcherPrioritySampler
 {
     private sealed class PrioritySlot
@@ -41,7 +31,6 @@ internal sealed class DispatcherPrioritySampler
                 System.Threading.Interlocked.Increment(ref _skipped);
                 return;
             }
-
             long queuedAt = System.Diagnostics.Stopwatch.GetTimestamp();
             try
             {
@@ -58,18 +47,10 @@ internal sealed class DispatcherPrioritySampler
                         }
                         onSample(priority, delay);
                     }
-                    finally
-                    {
-                        System.Threading.Interlocked.Exchange(ref _queued, 0);
-                    }
+                    finally { System.Threading.Interlocked.Exchange(ref _queued, 0); }
                 }));
             }
             catch (InvalidOperationException)
-            {
-                System.Threading.Interlocked.Exchange(ref _queued, 0);
-                System.Threading.Interlocked.Increment(ref _skipped);
-            }
-            catch (ObjectDisposedException)
             {
                 System.Threading.Interlocked.Exchange(ref _queued, 0);
                 System.Threading.Interlocked.Increment(ref _skipped);
@@ -81,14 +62,11 @@ internal sealed class DispatcherPrioritySampler
             double[] values;
             lock (_gate) values = _samples.ToArray();
             Array.Sort(values);
-            return new DispatcherPriorityLatencySummary(
-                name,
-                values.Length,
+            return new DispatcherPriorityLatencySummary(name, values.Length,
                 System.Threading.Volatile.Read(ref _skipped),
                 values.Length == 0 ? 0 : values[0],
                 values.Length == 0 ? 0 : values.Average(),
-                Percentile(values, 0.50),
-                Percentile(values, 0.95),
+                Percentile(values, 0.50), Percentile(values, 0.95),
                 values.Length == 0 ? 0 : values[^1]);
         }
 

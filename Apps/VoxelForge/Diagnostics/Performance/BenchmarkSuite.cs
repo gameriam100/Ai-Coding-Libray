@@ -620,7 +620,7 @@ public partial class MainWindow
             _brushMode = originalBrushMode;
             _brushSize = originalBrushSize;
             _brushShape = originalBrushShape;
-            SelectBlock(originalBlock.Id);
+            SelectedBlock = originalBlock;
             OpenGlViewport?.InvalidateVisual();
         }
         return results;
