@@ -12,6 +12,10 @@ on:
       - ".github/workflows/voxelforge-build.yml"
   workflow_dispatch:
 
+defaults:
+  run:
+    working-directory: Apps/VoxelForge
+
 permissions:
   contents: read
 
@@ -29,14 +33,14 @@ jobs:
           dotnet-version: "10.0.x"
 
       - name: Restore
-        run: dotnet restore Apps/VoxelForge/VoxelForge.Native.sln -r win-x64
+        run: dotnet restore VoxelForge.Native.csproj -r win-x64
 
       - name: Compile Release
-        run: dotnet build Apps/VoxelForge/VoxelForge.Native.sln --configuration Release --runtime win-x64 --no-restore
+        run: dotnet build VoxelForge.Native.csproj --configuration Release --runtime win-x64 --no-restore
 
       - name: Publish EXE
         run: >
-          dotnet publish Apps/VoxelForge/VoxelForge.Native.csproj
+          dotnet publish VoxelForge.Native.csproj
           --configuration Release
           --runtime win-x64
           --self-contained true
@@ -48,7 +52,7 @@ jobs:
           -p:PublishReadyToRun=false
           -p:DebugType=None
           -p:DebugSymbols=false
-          -o "${{ runner.temp }}\\VoxelForge-EXE"
+          -o "${{ runner.temp }}\VoxelForge-EXE"
 
       - name: Check executable
         shell: pwsh
@@ -62,7 +66,7 @@ jobs:
       - name: Check benchmark fixtures
         shell: pwsh
         run: |
-          $root = "Apps/VoxelForge/Documentation/Benchmarks"
+          $root = "Documentation/Benchmarks"
           $empty = Get-Content "$root/BaselineScene_Empty.json" -Raw | ConvertFrom-Json
           $standard = Get-Content "$root/BaselineScene_Standard.json" -Raw | ConvertFrom-Json
           if ($empty.Blocks.Count -ne 0) { throw "Empty fixture must contain zero blocks." }
