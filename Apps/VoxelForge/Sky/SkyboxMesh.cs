@@ -29,6 +29,11 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly int _voidTransitionStartLocation;
     private readonly int _voidTransitionEndLocation;
     private readonly int _voidTransitionEnabledLocation;
+    private readonly int _sunDirectionLocation;
+    private readonly int _moonDirectionLocation;
+    private readonly int _sunColorLocation;
+    private readonly int _moonColorLocation;
+    private readonly float _moonPhaseOffset;
     private readonly bool _voidTransitionEnabled;
     private readonly Vector3 _voidColor;
     private readonly float _voidTransitionStart;
@@ -57,6 +62,10 @@ internal sealed class SkyboxMesh : IDisposable
         _voidColor = ParseColor(voidTransition.GetProperty("color").GetString());
         _voidTransitionStart = (float)voidTransition.GetProperty("startElevation").GetDouble();
         _voidTransitionEnd = (float)voidTransition.GetProperty("endElevation").GetDouble();
+        JsonElement celestial = skybox.GetProperty("celestial");
+        _moonPhaseOffset = (float)celestial.GetProperty("moon").GetProperty("phaseOffset").GetDouble();
+        if (!float.IsFinite(_moonPhaseOffset) || _moonPhaseOffset < 0f || _moonPhaseOffset > 1f)
+            throw new InvalidDataException("Moon phaseOffset must be between 0 and 1.");
         if (_voidTransitionStart <= _voidTransitionEnd || _voidTransitionStart > 0f || _voidTransitionEnd < -1f)
             throw new InvalidDataException("Void transition elevations must satisfy -1 <= end < start <= 0.");
         _keyframes = skybox.GetProperty("colorKeyframes")
@@ -90,6 +99,10 @@ internal sealed class SkyboxMesh : IDisposable
         _voidTransitionStartLocation = GL.GetUniformLocation(_program, "uVoidTransitionStart");
         _voidTransitionEndLocation = GL.GetUniformLocation(_program, "uVoidTransitionEnd");
         _voidTransitionEnabledLocation = GL.GetUniformLocation(_program, "uVoidTransitionEnabled");
+        _sunDirectionLocation = GL.GetUniformLocation(_program, "uSunDirection");
+        _moonDirectionLocation = GL.GetUniformLocation(_program, "uMoonDirection");
+        _sunColorLocation = GL.GetUniformLocation(_program, "uSunColor");
+        _moonColorLocation = GL.GetUniformLocation(_program, "uMoonColor");
 
         float[] vertices = CreateCubeVertices();
         _vao = GL.GenVertexArray();
@@ -132,7 +145,12 @@ internal sealed class SkyboxMesh : IDisposable
         Matrix4 viewRotation = Matrix4.LookAt(Vector3.Zero, forward, up);
         Matrix4 viewProjection = viewRotation * projection;
 
-        (Vector3 zenith, Vector3 horizon, Vector3 upperHorizon) = SampleColors(_clock.getTime());
+        double skyTime = _clock.getTime();
+        (Vector3 zenith, Vector3 horizon, Vector3 upperHorizon) = SampleColors(skyTime);
+        float sunAngle = (float)((skyTime - 0.25) * Math.PI * 2.0);
+        Vector3 sunDirection = Vector3.Normalize(new Vector3(MathF.Cos(sunAngle), MathF.Sin(sunAngle), 0.0f));
+        float moonAngle = sunAngle + MathF.PI + _moonPhaseOffset * MathF.PI * 2.0f;
+        Vector3 moonDirection = Vector3.Normalize(new Vector3(MathF.Cos(moonAngle), MathF.Sin(moonAngle), 0.0f));
 
         GL.UseProgram(_program);
         GL.UniformMatrix4(_viewProjectionLocation, true, ref viewProjection);
@@ -147,6 +165,11 @@ internal sealed class SkyboxMesh : IDisposable
         GL.Uniform3(_voidColorLocation, _voidColor.X, _voidColor.Y, _voidColor.Z);
         GL.Uniform1(_voidTransitionStartLocation, _voidTransitionEnabled ? _voidTransitionStart : -1.0f);
         GL.Uniform1(_voidTransitionEndLocation, _voidTransitionEnabled ? _voidTransitionEnd : -1.0f);
+        GL.Uniform1(_voidTransitionEnabledLocation, _voidTransitionEnabled ? 1 : 0);
+        GL.Uniform3(_sunDirectionLocation, sunDirection.X, sunDirection.Y, sunDirection.Z);
+        GL.Uniform3(_moonDirectionLocation, moonDirection.X, moonDirection.Y, moonDirection.Z);
+        GL.Uniform3(_sunColorLocation, 1.0f, 0.91f, 0.68f);
+        GL.Uniform3(_moonColorLocation, 0.72f, 0.82f, 1.0f);
 
         GL.Disable(EnableCap.DepthTest);
         GL.DepthMask(false);
