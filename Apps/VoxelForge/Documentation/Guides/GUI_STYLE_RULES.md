@@ -4,6 +4,12 @@ These standards apply to every editor screen and new control.
 
 ## Visual system
 
+- Current native GUI baseline: VoxelForge 1.5.56. Preserve the original HTML editor interaction model when native controls are revised; do not redesign selection workflows independently.
+- Keep the main menu 1.25× the former 478-pixel width (598 pixels) unless a smaller responsive layout is required.
+- Use rounded-square controls: 8-pixel button corners, 10-pixel cards, and 14-pixel outer menu corners.
+- Use distinct, intuitive, colored symbols for navigation and common actions; every icon-only control must retain a tooltip and accessible action name.
+- Do not compress labels to fit. Wrap them or allocate more width.
+
 - Typeface: Segoe UI for interface text; Consolas only for coordinates and numeric values.
 - Primary text: `#172033`; normal text: `#334155`; secondary labels: `#64748B`; metadata: `#94A3B8`.
 - Canvas: `#EEF2F7`; panel: `#FFFFFF`; section surface: `#F7F9FC`; border: `#DBE3EC`.
@@ -35,6 +41,7 @@ These standards apply to every editor screen and new control.
 - Pinned mode keeps the menu open while viewport editing remains available.
 - Selection uses right-click Pos 1 followed by right-click Pos 2. The next pair starts with a new Pos 1.
 - The Selection page shows concise position and volume progress, not a paragraph describing each action.
+- Do not show explanatory filler such as “Fills every block position inside the selected volume.” Keep operation labels and controls concise.
 
 ## Layout
 
