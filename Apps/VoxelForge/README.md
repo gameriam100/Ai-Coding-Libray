@@ -6,6 +6,10 @@
 
 This folder contains the complete VoxelForge source project. The build script performs a single incremental publish and retains local `bin/`, `obj/`, and publish output. Keep these local build caches between updates; they are intentionally excluded from Git.
 
+## Native runtime boundary
+
+VoxelForge is implemented as a native Windows application in C# on .NET 10, using WPF for its desktop UI and OpenTK/OpenGL for rendering. NAudio provides audio playback. The original HTML editor is a reference for expected appearance and interaction only; it is not loaded, embedded, called, or required at runtime. VoxelForge has no HTML/JavaScript application layer, WebView/browser control, or browser-engine dependency. New application features must be implemented in the native C# project.
+
 ## Start here
 
 - Open `VoxelForge.Native.sln` in Visual Studio, or run `Build-EXE.bat` on Windows.
