@@ -29,6 +29,9 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly int _voidTransitionStartLocation;
     private readonly int _voidTransitionEndLocation;
     private readonly bool _voidTransitionEnabled;
+    private readonly Vector3 _voidColor;
+    private readonly float _voidTransitionStart;
+    private readonly float _voidTransitionEnd;
     private readonly SkyTimeSystem _clock;
     private readonly SkyColorKeyframe[] _keyframes;
     private bool _disposed;
@@ -50,10 +53,10 @@ internal sealed class SkyboxMesh : IDisposable
         JsonElement skybox = config.RootElement.GetProperty("skybox");
         JsonElement voidTransition = skybox.GetProperty("voidTransition");
         _voidTransitionEnabled = voidTransition.GetProperty("enabled").GetBoolean();
-        Vector3 voidColor = ParseColor(voidTransition.GetProperty("color").GetString());
-        float voidTransitionStart = (float)voidTransition.GetProperty("startElevation").GetDouble();
-        float voidTransitionEnd = (float)voidTransition.GetProperty("endElevation").GetDouble();
-        if (voidTransitionStart <= voidTransitionEnd || voidTransitionStart > 0f || voidTransitionEnd < -1f)
+        _voidColor = ParseColor(voidTransition.GetProperty("color").GetString());
+        _voidTransitionStart = (float)voidTransition.GetProperty("startElevation").GetDouble();
+        _voidTransitionEnd = (float)voidTransition.GetProperty("endElevation").GetDouble();
+        if (_voidTransitionStart <= _voidTransitionEnd || _voidTransitionStart > 0f || _voidTransitionEnd < -1f)
             throw new InvalidDataException("Void transition elevations must satisfy -1 <= end < start <= 0.");
         _keyframes = skybox.GetProperty("colorKeyframes")
             .EnumerateArray()
@@ -139,9 +142,10 @@ internal sealed class SkyboxMesh : IDisposable
         GL.Uniform3(_upperHorizonLocation, upperHorizon.X, upperHorizon.Y, upperHorizon.Z);
         GL.Uniform3(_cameraPositionLocation, camera.Position.X, camera.Position.Y, camera.Position.Z);
         GL.Uniform1(_cloudRenderDistanceLocation, Math.Clamp(renderDistance, 64f, 1024f));
-        GL.Uniform3(_voidColorLocation, voidColor.X, voidColor.Y, voidColor.Z);
-        GL.Uniform1(_voidTransitionStartLocation, _voidTransitionEnabled ? voidTransitionStart : -1.0f);
-        GL.Uniform1(_voidTransitionEndLocation, _voidTransitionEnabled ? voidTransitionEnd : -1.0f);
+        GL.Uniform3(_voidColorLocation, _voidColor.X, _voidColor.Y, _voidColor.Z);
+        GL.Uniform1(_voidTransitionStartLocation, _voidTransitionStart);
+        GL.Uniform1(_voidTransitionEndLocation, _voidTransitionEnd);
+        GL.Uniform1(GL.GetUniformLocation(_program, "uVoidTransitionEnabled"), _voidTransitionEnabled ? 1 : 0);
 
         GL.Disable(EnableCap.DepthTest);
         GL.DepthMask(false);
