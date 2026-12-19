@@ -1,7 +1,7 @@
 #version 330 core
 in vec3 vCubeDirection;
 
- uniform vec3 uCameraPosition;
+uniform vec3 uCameraPosition;
 uniform float uCloudRenderDistance;
 uniform vec3 uZenithColor;
 uniform vec3 uHorizonColor;
@@ -73,7 +73,7 @@ void main()
 
     float elevation = worldDirection.y;
     float horizonToBand = smoothstep(-0.18, 0.22, elevation);
-    float bandToZenith = smoothstep(0.22, 0.88, elevation);
+    float bandToZenith = smoothstep(0.24, 0.88, elevation);
     vec3 lowerSky = mix(uHorizonColor, uUpperHorizonColor, horizonToBand);
     vec3 skyColor = mix(lowerSky, uZenithColor, bandToZenith);
 
@@ -132,7 +132,8 @@ void main()
             vec3 cloudPosition = uCameraPosition + worldDirection * distanceToLayer;
             vec2 drift = vec2(uSkyTime * uCloudDriftSpeed,
                               uSkyTime * uCloudDriftSpeed * 0.37);
-            vec2 cloudUv = (cloudPosition.xz - drift) / max(8.0, uCloudCellSize);
+            float cloudCellDensity = max(8.0, uCloudCellSize);
+            vec2 cloudUv = (cloudPosition.xz - drift) / cloudCellDensity;
             float cloudField = cloudNoise(cloudUv);
             float cloudMask = smoothstep(0.61 - uCloudCoverage * 0.25,
                                          0.73 - uCloudCoverage * 0.18, cloudField);
