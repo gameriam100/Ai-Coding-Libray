@@ -25,6 +25,10 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly int _upperHorizonLocation;
     private readonly int _cameraPositionLocation;
     private readonly int _cloudRenderDistanceLocation;
+    private readonly int _voidColorLocation;
+    private readonly int _voidTransitionStartLocation;
+    private readonly int _voidTransitionEndLocation;
+    private readonly bool _voidTransitionEnabled;
     private readonly SkyTimeSystem _clock;
     private readonly SkyColorKeyframe[] _keyframes;
     private bool _disposed;
@@ -44,6 +48,13 @@ internal sealed class SkyboxMesh : IDisposable
 
         using JsonDocument config = JsonDocument.Parse(File.ReadAllText(configPath));
         JsonElement skybox = config.RootElement.GetProperty("skybox");
+        JsonElement voidTransition = skybox.GetProperty("voidTransition");
+        _voidTransitionEnabled = voidTransition.GetProperty("enabled").GetBoolean();
+        Vector3 voidColor = ParseColor(voidTransition.GetProperty("color").GetString());
+        float voidTransitionStart = (float)voidTransition.GetProperty("startElevation").GetDouble();
+        float voidTransitionEnd = (float)voidTransition.GetProperty("endElevation").GetDouble();
+        if (voidTransitionStart <= voidTransitionEnd || voidTransitionStart > 0f || voidTransitionEnd < -1f)
+            throw new InvalidDataException("Void transition elevations must satisfy -1 <= end < start <= 0.");
         _keyframes = skybox.GetProperty("colorKeyframes")
             .EnumerateArray()
             .Select(item => new SkyColorKeyframe(
@@ -71,6 +82,9 @@ internal sealed class SkyboxMesh : IDisposable
         _upperHorizonLocation = GL.GetUniformLocation(_program, "uUpperHorizonColor");
         _cameraPositionLocation = GL.GetUniformLocation(_program, "uCameraPosition");
         _cloudRenderDistanceLocation = GL.GetUniformLocation(_program, "uCloudRenderDistance");
+        _voidColorLocation = GL.GetUniformLocation(_program, "uVoidColor");
+        _voidTransitionStartLocation = GL.GetUniformLocation(_program, "uVoidTransitionStart");
+        _voidTransitionEndLocation = GL.GetUniformLocation(_program, "uVoidTransitionEnd");
 
         float[] vertices = CreateCubeVertices();
         _vao = GL.GenVertexArray();
@@ -125,6 +139,9 @@ internal sealed class SkyboxMesh : IDisposable
         GL.Uniform3(_upperHorizonLocation, upperHorizon.X, upperHorizon.Y, upperHorizon.Z);
         GL.Uniform3(_cameraPositionLocation, camera.Position.X, camera.Position.Y, camera.Position.Z);
         GL.Uniform1(_cloudRenderDistanceLocation, Math.Clamp(renderDistance, 64f, 1024f));
+        GL.Uniform3(_voidColorLocation, voidColor.X, voidColor.Y, voidColor.Z);
+        GL.Uniform1(_voidTransitionStartLocation, _voidTransitionEnabled ? voidTransitionStart : -1.0f);
+        GL.Uniform1(_voidTransitionEndLocation, _voidTransitionEnabled ? voidTransitionEnd : -1.0f);
 
         GL.Disable(EnableCap.DepthTest);
         GL.DepthMask(false);
