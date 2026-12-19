@@ -1,10 +1,7 @@
 #version 330 core
 in vec3 vCubeDirection;
 
-uniform vec3 uCameraRight;
-uniform vec3 uCameraUp;
-uniform vec3 uCameraForward;
-uniform vec3 uCameraPosition;
+ uniform vec3 uCameraPosition;
 uniform float uCloudRenderDistance;
 uniform vec3 uZenithColor;
 uniform vec3 uHorizonColor;
@@ -69,12 +66,10 @@ float cloudNoise(vec2 p)
 
 void main()
 {
-    // Convert the camera-local cube ray into a world-space direction. The
-    // sky has no camera translation, so its celestial landmarks stay fixed.
-    vec3 worldDirection = normalize(
-        uCameraRight * vCubeDirection.x +
-        uCameraUp * vCubeDirection.y -
-        uCameraForward * vCubeDirection.z);
+    // Cube vertices are already expressed in world axes. The view matrix
+    // rotates the cube for the camera; applying the camera basis again here
+    // would rotate the sky twice and make it swim as the camera turns.
+    vec3 worldDirection = normalize(vCubeDirection);
 
     float elevation = worldDirection.y;
     float horizonToBand = smoothstep(-0.18, 0.22, elevation);
