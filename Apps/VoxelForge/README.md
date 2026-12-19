@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.57  
+**Version:** 1.5.58  
 **Technology:** C#, .NET 10, WPF, OpenGL  
 **Platform:** Windows x64 and ARM64
 
@@ -15,6 +15,7 @@ VoxelForge is implemented as a native Windows application in C# on .NET 10, usin
 - Open `VoxelForge.Native.sln` in Visual Studio, or run `Build-EXE.bat` on Windows.
 - Read `Documentation/Architecture/PROJECT_STRUCTURE.md` for the source map.
 - Read `Documentation/Architecture/ENGINE_REWRITE_PLAN.md` for the staged 10-step engine rewrite.
+- Read `Documentation/Benchmarks/STEP1_BASELINE_AND_FEATURE_CHECKLIST.md` for benchmark fixtures, capture steps, and the feature regression checklist.
 - Read `Documentation/Guides/RESOURCE_DIAGNOSTICS_GUIDE.txt` for performance reports and benchmark interpretation.
 - Read `Documentation/History/UPDATE_HISTORY.txt` for the update history.
 
