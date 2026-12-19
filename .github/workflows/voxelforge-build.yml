@@ -85,6 +85,7 @@ jobs:
         run: |
           $window = Get-Content "UI/Windows/MainWindow.xaml" -Raw
           $renderer = Get-Content "Features/Rendering/VoxelOpenGlRenderer.cs" -Raw
+          $world = Get-Content "Features/World/World.cs" -Raw
           $skyMesh = Get-Content "Sky/SkyboxMesh.cs" -Raw
           $mesh = $skyMesh
           $particles = Get-Content "Features/Particles/Particles.cs" -Raw
@@ -103,6 +104,8 @@ jobs:
           if (-not $renderer.Contains('if (dither >= uChunkFade) discard;')) { throw "Chunk fades must use the depth-writing dither path." }
           $chunkDraw = [regex]::Match($renderer, 'private void DrawChunkGpuMesh\(.*?\n    \}', [System.Text.RegularExpressions.RegexOptions]::Singleline).Value
           if (-not $chunkDraw -or $chunkDraw.Contains('EnableCap.Blend') -or $chunkDraw.Contains('DepthMask(false)')) { throw "Chunk draws must not toggle blending or disable depth writes per chunk." }
+          if (-not $renderer.Contains('long fadeStart = isNewMesh') -or $renderer.Contains('mesh.LastVisibleFrame != drawFrame - 1')) { throw "Chunk fades must start on mesh upload and must not restart when camera visibility changes." }
+          if (-not ($world.Contains('if (_isInteractive) return _cameraEye;') -and $world.Contains('return _focus;'))) { throw "Orbit chunk streaming must stay anchored to the stable world focus." }
           if (-not ($particles.Contains('BlockEditFadeSeconds = 0.4') -and $particles.Contains('edit.MaxLife = BlockEditFadeSeconds'))) { throw "Block edit fade duration must be 0.4 seconds." }
           if (-not ($particles.Contains('_particleTimer.Start()') -and $particles.Contains('_lastParticleTick = DateTime.UtcNow'))) { throw "Block edit particles must start their timer without inheriting stale elapsed time." }
           if (-not $skyMesh.Contains('Matrix4.LookAt(Vector3.Zero, forward, up)')) { throw "Skybox view transform must omit camera translation." }
