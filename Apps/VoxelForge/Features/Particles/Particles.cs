@@ -18,6 +18,8 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
+    private const double BlockEditFadeSeconds = 0.4;
+
     private bool IsCellInsideCurrentView(Cell cell)
     {
         Point3D center = new(cell.X + 0.5, cell.Y + 0.5, cell.Z + 0.5);
@@ -103,7 +105,7 @@ public partial class MainWindow
             edit.Color = block.Color;
             edit.Size = 1.0;
             edit.Age = 0;
-            edit.MaxLife = 0.15;
+            edit.MaxLife = BlockEditFadeSeconds;
             edit.Gravity = 0;
             edit.Drag = 0;
             edit.IsEditAnimation = true;
