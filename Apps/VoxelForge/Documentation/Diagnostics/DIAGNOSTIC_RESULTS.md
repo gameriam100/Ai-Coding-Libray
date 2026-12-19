@@ -3,6 +3,109 @@
 This file is the running, human-readable log for Step 1. Add new runs newest-first.
 Raw timestamped JSON baselines remain under `%LOCALAPPDATA%\\VoxelForge` on the test PC.
 
+## Run 02 — 19 December 2026, 17:30:48 UTC
+
+| Field | Value |
+|---|---|
+| Reported app version | 1.5.60 (hardcoded label defect; this capture contains the 1.5.61 refresh, P95 and Input-probe fields) |
+| Build check for 1.5.61 | Windows Release build and EXE publish passed |
+| OS / CPU / GPU | Windows 11 build 22631 / Intel i5-1155G7, 8 logical processors / Intel Iris Xe |
+| Viewport / refresh | 1536 × 793 / 60 Hz |
+| World / render distance | 1,424 blocks, 71 chunks / 384 blocks |
+| VSync / cap / scale | On / 60 FPS / 100% |
+| Test | Complete: 9 render stages, 8 CPU tests, 9 resource samples |
+
+### Main results
+
+| Measurement | Result |
+|---|---:|
+| Rolling FPS / last callback interval | 27 FPS / 8.02 ms |
+| Current scene frame average / P95 | 10.2 / 17.8 ms |
+| All-passes frame average / P95 | 8.3 / 18.3 ms |
+| Grid frame average / P95 | 9.6 / 33.0 ms |
+| Blocks frame average / P95 | 8.4 / 34.3 ms |
+| All-passes renderer CPU / GPU | 0.22 / 2.55 ms |
+| Grid renderer CPU / GPU | 0.13 / 1.86 ms |
+| WPF callback average / samples | 0.24 ms / 10 |
+| Dispatcher lateness / samples | No sample / 0 |
+| Process CPU average / peak | 9.0% / 12.7% |
+| System CPU average / peak | 11.7% / 15.6% |
+| Working set peak / private bytes peak | 365.5 / 226.2 MB |
+| Managed heap peak | 11.9 MB |
+| Shared GPU memory peak / dedicated VRAM | 4.5 GB / unavailable |
+| Audio active voices / max callback | 0 / 3.391 ms |
+
+### Isolated render stages
+
+| Stage | Frames | CPU ms | GPU ms | Frame avg / P95 ms |
+|---|---:|---:|---:|---:|
+| Current scene | 70 | 0.28 | 2.92 | 10.2 / 17.8 |
+| Sky | 116 | 0.06 | 0.28 | 6.4 / 16.9 |
+| Void | 110 | 0.12 | 0.65 | 6.8 / 17.4 |
+| Floor | 146 | 0.12 | 0.47 | 5.1 / 14.9 |
+| Grid | 84 | 0.13 | 1.86 | 9.6 / 33.0 |
+| Blocks/chunks | 88 | 0.17 | 0.52 | 8.4 / 34.3 |
+| Particles | 127 | 0.04 | 0.25 | 6.0 / 16.8 |
+| Editor overlays | 117 | 0.04 | 0.25 | 6.3 / 16.7 |
+| All passes | 108 | 0.22 | 2.55 | 8.3 / 18.3 |
+
+### Synthetic CPU tests
+
+| Test | Average ms | Allocation | Vertices |
+|---|---:|---:|---:|
+| Current mesh settings | 4.50 | 869.5 KB | 5,940 |
+| Greedy meshing off | 6.98 | 1.6 MB | 9,900 |
+| Hidden-face culling off | 8.53 | 897.7 KB | 8,916 |
+| Ambient occlusion off | 1.99 | 870.7 KB | 5,940 |
+| Sunlight shading off | 4.70 | 870.6 KB | 5,940 |
+| Grid detail 1 | 0.05 | 83.4 KB | 1,136 |
+| Grid detail 2 | 0.11 | 165.9 KB | 2,268 |
+| Grid detail 3 | 0.47 | 331.2 KB | 4,536 |
+
+### Live workload samples
+
+| Workload | Average | Samples |
+|---|---:|---:|
+| Simulation | 0.19 ms | 7 |
+| Camera update | 0.01 ms | 4 |
+| Editing / particles | 0.00 ms | 0 / 0 |
+| Chunk mesh / queue / visibility | 0.00 ms | 0 / 0 / 0 |
+| Grid preparation | 0.00 ms | 0 |
+| WPF callback | 0.24 ms | 10 |
+| Dispatcher lateness | Not measured | 0 |
+
+### Findings
+
+| Priority | Finding | Evidence | Confidence |
+|---|---|---|---|
+| 1 | Frame-interval spikes need investigation. | Grid P95 33.0 ms; block P95 34.3 ms; all-pass CPU/GPU 0.22/2.55 ms. | Medium; benchmark forces composition-driven rendering and does not measure monitor scan-out. |
+| 2 | Dispatcher timing is inconclusive. | Input-priority probe collected zero samples. Zero means missing data, not zero delay. | High. |
+| 3 | AO is a repeatable synthetic mesh cost. | AO off: 4.50 to 1.99 ms (about 56% lower); Run 01 showed the same direction. | Medium; actual world rebuilds are unmeasured. |
+| 4 | Grid deserves a controlled follow-up. | Grid GPU 1.86 ms and P95 33.0 ms. | Medium-low; isolated stages do not prove grid causes the frame-tail spike. |
+| 5 | Preserve greedy meshing and face culling. | Disabling either increases synthetic mesh time and vertex count. | High for this synthetic test. |
+| 6 | Real editing and streaming costs remain unknown. | Edit, chunk build and queue samples are zero. | High. |
+
+### Comparison with Run 01
+
+- Both captures used VSync on and a 60 FPS cap, but viewport sizes differed: 1266 × 742 vs 1536 × 793. They are not a strict controlled comparison.
+- Current-mesh synthetic time changed from 4.99 to 4.50 ms; AO-off changed from 1.72 to 1.99 ms. AO remains more expensive when enabled in both runs.
+- All-pass GPU changed from 1.65 to 2.55 ms; grid GPU changed from 0.97 to 1.86 ms. Profile grid further, but do not rewrite it yet.
+- Rolling FPS and last callback interval describe different time windows. The 27 FPS and 8.02 ms values are not contradictory measurements of the same interval.
+- Dispatcher sample count is zero, so this run cannot confirm or exclude dispatcher stalls.
+- Working set remains similar at about 360–366 MB. Intel Iris Xe is integrated graphics; unavailable dedicated VRAM is not a fault by itself. Shared GPU memory is driver-reported system memory usage, not dedicated VRAM.
+- GitHub Actions passed the 1.5.61 Windows Release build and EXE publish.
+
+### Step 1 next actions
+
+1. **1.5.62 — reporting fix:** read the version from assembly metadata; label rolling FPS separately from the last renderer callback interval.
+2. **Ordinary gameplay capture:** use the same scene and viewport, VSync on, and no benchmark running; capture the header after the world settles.
+3. **VSync comparison:** repeat with VSync off and FPS Unlimited, changing no other setting.
+4. **Frame-tail tracing:** if P95 spikes persist, time WPF queue delay, GLWpfControl callback start/end, and presentation separately before modifying scheduling.
+5. **Grid/AO profiling:** use the same fixture and viewport; measure grid preparation/upload, then actual world rebuilds with AO on and off.
+6. **Editing test:** perform a short repeatable place/break sequence so edit, chunk mesh and queue-wait timings are captured.
+
+Do not globally disable AO, greedy meshing, or face culling based only on synthetic tests. Do not change block placement or world architecture yet.
+
 ## Run 01 — 19 December 2026, 17:22:58 UTC
 
 | Field | Value |

@@ -137,7 +137,7 @@ public partial class MainWindow
         {
             ReportSchema = "VoxelForge.PerformanceReport.v8",
             CapturedAtUtc = DateTime.UtcNow,
-            ApplicationVersion = "1.5.61",
+            ApplicationVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "unknown",
             Build = new
             {
                 Configuration = "Release",
@@ -380,15 +380,16 @@ public partial class MainWindow
         RenderFrameMetrics frame = _renderBackend.LastFrameMetrics;
         SystemResourceSnapshot? sample = _lastBenchmarkResourceSnapshot ?? _systemResourceMonitor?.Latest;
 
+        string applicationVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "unknown";
         var lines = new List<string>
         {
             "VOXELFORGE DIAGNOSTICS (COMPACT)",
             $"Captured: {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC",
-            $"Version: 1.5.60 | OS: {RuntimeInformation.OSDescription}",
+            $"Version: {applicationVersion} | OS: {RuntimeInformation.OSDescription}",
             $"CPU: {CpuHardware.ProcessorName} | {Environment.ProcessorCount} logical processors",
             $"GPU: {_renderBackend.GpuVendor} {_renderBackend.GpuRenderer} | {_renderBackend.ApiName}",
             $"World: {_voxels.Count:N0} blocks | {_cellsByChunk.Count:N0} populated chunks | render distance {_renderDistanceBlocks} blocks",
-            $"Viewport: {OpenGlViewport.ActualWidth:0} x {OpenGlViewport.ActualHeight:0} | refresh {_displayRefreshRate} Hz | FPS {_measuredFps:0} | frame {frame.FrameCallbackIntervalMilliseconds:0.00} ms | render CPU {frame.CpuMilliseconds:0.00} ms",
+            $"Viewport: {OpenGlViewport.ActualWidth:0} x {OpenGlViewport.ActualHeight:0} | refresh {_displayRefreshRate} Hz | rolling FPS {_measuredFps:0} | last callback {frame.FrameCallbackIntervalMilliseconds:0.00} ms | render CPU {frame.CpuMilliseconds:0.00} ms",
             $"Settings: VSync={_verticalSyncEnabled} | FPS cap={_maxFrameRate} | scale={_renderResolutionScale:0.00} | greedy={_greedyMeshingEnabled} | face-cull={_blockFaceCullingEnabled} | AO={_blockAmbientOcclusionEnabled} | sunlight={_blockSunlightShadingEnabled}",
             $"Memory: working set {FormatResourceBytes(process.WorkingSet64)} | private {FormatResourceBytes(process.PrivateMemorySize64)} | managed {FormatResourceBytes(GC.GetTotalMemory(false))} | threads {process.Threads.Count}"
         };
