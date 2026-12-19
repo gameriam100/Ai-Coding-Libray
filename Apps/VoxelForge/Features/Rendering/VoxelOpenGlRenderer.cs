@@ -68,7 +68,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private int _blockProgram;
     private int _skyProgram;
-    private int _skyForwardLoc, _skyRightLoc, _skyUpLoc, _skyCameraPositionLoc, _skyTanHalfHorizontalLoc, _skyAspectLoc;
+    private int _skyForwardLoc, _skyRightLoc, _skyUpLoc, _skyCameraPositionLoc, _skyTanHalfHorizontalLoc, _skyAspectLoc, _skyRenderDistanceLoc;
     private int _lineProgram;
     private int _particleProgram;
     private int _particleVao;
@@ -530,6 +530,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 GL.Uniform3(_skyCameraPositionLoc, camera.Position.X, camera.Position.Y, camera.Position.Z);
                 GL.Uniform1(_skyTanHalfHorizontalLoc, camera.Orthographic ? 1f : MathF.Tan(camera.FieldOfViewRadians * 0.5f));
                 GL.Uniform1(_skyAspectLoc, renderWidth / (float)Math.Max(1, renderHeight));
+                GL.Uniform1(_skyRenderDistanceLoc, Math.Clamp(renderDistance, 64f, 1024f));
                 GL.BindVertexArray(_presentVao);
                 GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
                 GL.BindVertexArray(0);
@@ -753,6 +754,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 _skyCameraPositionLoc = GL.GetUniformLocation(_skyProgram, "uCameraPosition");
                 _skyTanHalfHorizontalLoc = GL.GetUniformLocation(_skyProgram, "uTanHalfHorizontal");
                 _skyAspectLoc = GL.GetUniformLocation(_skyProgram, "uAspect");
+                _skyRenderDistanceLoc = GL.GetUniformLocation(_skyProgram, "uCloudRenderDistance");
                 break;
             case 7:
                 InitializeRendererResources();
@@ -1858,6 +1860,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         uniform vec3 uCameraPosition;
         uniform float uTanHalfHorizontal;
         uniform float uAspect;
+        uniform float uCloudRenderDistance;
         out vec4 FragColor;
 
         float hashCloudCell(vec2 p)
@@ -1867,13 +1870,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             return fract(p.x * p.y);
         }
 
-        // A cloud cell is a compact 3D ellipsoid. Adjacent cells are separated
-        // by clear sky, producing individual cumulus chunks rather than a sheet.
+        // Sparse, square-edged 3D cloud blocks. The vertical and horizontal
+        // faces are softened slightly so they read as clouds, not hard cubes.
         float cloudCellDensity(vec3 worldPos)
         {
-            const float cellSize = 24.0;
+            const float cellSize = 52.0;
             const float cloudBase = 52.0;
-            const float cloudTop = 66.0;
             vec2 cell = floor(worldPos.xz / cellSize);
             float density = 0.0;
 
@@ -1883,24 +1885,22 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 {
                     vec2 id = cell + vec2(float(x), float(z));
                     float seed = hashCloudCell(id);
-                    // Leave some cells empty so the formations read as separate
-                    // floating cloud clusters with fly-through gaps.
-                    if (seed < 0.30) continue;
+                    if (seed < 0.78) continue;
 
                     vec2 jitter = vec2(hashCloudCell(id + 13.7), hashCloudCell(id + 41.3));
-                    vec2 center = (id + 0.20 + jitter * 0.60) * cellSize;
-                    float radiusX = mix(6.0, 10.0, hashCloudCell(id + 7.1));
-                    float radiusZ = mix(6.0, 10.0, hashCloudCell(id + 29.4));
-                    float centerY = cloudBase + 3.0 + hashCloudCell(id + 61.8) * 5.0;
-                    float radiusY = mix(4.2, 6.2, hashCloudCell(id + 83.2));
+                    vec2 centerXZ = (id + 0.20 + jitter * 0.60) * cellSize;
+                    float halfX = mix(7.0, 12.0, hashCloudCell(id + 7.1));
+                    float halfZ = mix(7.0, 12.0, hashCloudCell(id + 29.4));
+                    float centerY = cloudBase + 4.0 + hashCloudCell(id + 61.8) * 5.0;
+                    float halfY = mix(2.8, 4.2, hashCloudCell(id + 83.2));
 
-                    vec3 q = vec3(
-                        (worldPos.x - center.x) / radiusX,
-                        (worldPos.y - centerY) / radiusY,
-                        (worldPos.z - center.y) / radiusZ);
-                    float d = length(q);
-                    float lobe = 1.0 - smoothstep(0.68, 1.02, d);
-                    density = max(density, lobe);
+                    vec3 q = abs(vec3(
+                        (worldPos.x - centerXZ.x) / halfX,
+                        (worldPos.y - centerY) / halfY,
+                        (worldPos.z - centerXZ.y) / halfZ));
+                    float boxDistance = max(q.x, max(q.y, q.z));
+                    float edge = 1.0 - smoothstep(0.78, 1.04, boxDistance);
+                    density = max(density, edge);
                 }
             }
             return density;
@@ -1921,9 +1921,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             float horizonBand = exp(-pow((altitude - 0.025) * 7.0, 2.0));
             sky += vec3(0.035, 0.045, 0.055) * horizonBand;
 
-            // Ray-march a finite 3D cloud layer in world space. The camera
-            // position is part of the ray, so clouds have real parallax and
-            // can be viewed from underneath, beside, or above while flying.
+            // Clouds are sampled only inside the configured world render distance.
+            // Their sparse grid leaves large clear-sky gaps and a visible sky tint.
             const float cloudBase = 52.0;
             const float cloudTop = 66.0;
             if (abs(ray.y) > 0.0005)
@@ -1931,11 +1930,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 float t0 = (cloudBase - uCameraPosition.y) / ray.y;
                 float t1 = (cloudTop - uCameraPosition.y) / ray.y;
                 float rayStart = max(min(t0, t1), 0.0);
-                float rayEnd = max(t0, t1);
+                float rayEnd = min(max(t0, t1), uCloudRenderDistance);
                 if (rayEnd > rayStart)
                 {
-                    float segmentLength = min(rayEnd - rayStart, 900.0);
-                    const int STEPS = 12;
+                    const int STEPS = 16;
+                    float segmentLength = rayEnd - rayStart;
                     float stepLength = segmentLength / float(STEPS);
                     float opacity = 0.0;
                     vec3 cloudLighting = vec3(0.0);
@@ -1947,24 +1946,22 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                         float density = cloudCellDensity(samplePos);
                         if (density > 0.015)
                         {
-                            float heightShade = clamp((samplePos.y - cloudBase) / (cloudTop - cloudBase), 0.0, 1.0);
-                            float sampleAlpha = density * 0.20;
+                            float sampleAlpha = density * 0.105;
                             float remaining = 1.0 - opacity;
-                            cloudLighting += vec3(0.88, 0.92, 0.96) *
-                                mix(0.72, 1.0, heightShade) * sampleAlpha * remaining;
+                            cloudLighting += vec3(0.98, 0.99, 1.0) * sampleAlpha * remaining;
                             opacity += sampleAlpha * remaining;
-                            if (opacity > 0.96) break;
+                            if (opacity > 0.72) break;
                         }
                     }
                     if (opacity > 0.0)
                     {
                         vec3 cloudColor = cloudLighting / max(opacity, 0.001);
-                        sky = mix(sky, cloudColor, opacity);
+                        sky = mix(sky, cloudColor, min(opacity, 0.72));
                     }
                 }
             }
 
-            // Sun intentionally disabled until a proper world-space sun is added.
+            // Sun intentionally disabled.
             FragColor = vec4(sky, 1.0);
         }
         """;
