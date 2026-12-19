@@ -126,6 +126,7 @@ jobs:
           if (-not $skyMesh.Contains("_sunDirectionLocation")) { throw "Stage E sun direction is not wired from the day clock." }
           if (-not $skyFragment.Contains("moonIllumination") -or -not $skyFragment.Contains("moonDisc")) { throw "Stage F moon phase/disc shader is missing." }
           if (-not $skyMesh.Contains("_moonPhaseOffset")) { throw "Stage F moon phase configuration is not loaded." }
+          if (-not $skyMesh.Contains("GL.Uniform1(_sunEnabledLocation") -or -not $skyMesh.Contains("GL.Uniform1(_moonEnabledLocation")) { throw "Celestial enable flags are not uploaded." }
           if ($skyConfig.skybox.celestial.moon.phaseOffset -lt 0 -or $skyConfig.skybox.celestial.moon.phaseOffset -gt 1) { throw "Stage F moon phase offset is invalid." }
           if (-not $clock.Contains('using System.IO;')) { throw "Sky clock must import System.IO for config loading." }
           if (-not $clock.Contains('public double getTime()')) { throw "Stage A getTime API is missing." }
