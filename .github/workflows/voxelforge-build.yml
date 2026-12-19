@@ -79,35 +79,36 @@ jobs:
         run: |
           $window = Get-Content "UI/Windows/MainWindow.xaml" -Raw
           $renderer = Get-Content "Features/Rendering/VoxelOpenGlRenderer.cs" -Raw
+          $skyMesh = Get-Content "Sky/SkyboxMesh.cs" -Raw
+          $skyVertex = Get-Content "Sky/Shaders/skybox.vert" -Raw
+          $skyFragment = Get-Content "Sky/Shaders/skybox.frag" -Raw
+          $skyConfig = Get-Content "Sky/sky.config.json" -Raw | ConvertFrom-Json
+          $clock = Get-Content "Sky/SkyTimeSystem.cs" -Raw
           if ($window -notmatch 'Width="478" CornerRadius="12"') { throw "Editor menu width regressed." }
           if ($window -notmatch 'ColumnDefinition Width="104"') { throw "Navigation rail width regressed." }
           if ($window -notmatch 'ColumnDefinition Width="374"') { throw "Editor content width regressed." }
-          if ($renderer -notmatch 'private const string SkyFragmentShader') { throw "Sky fragment shader is missing." }
-          if ($renderer -notmatch 'vUv\s*=\s*p\s*\*\s*0\.5') { throw "Sky vertex shader must provide interpolated fullscreen UVs." }
-          if ($renderer -notmatch 'uCameraForward|uCameraRight|uCameraUp') { throw "Sky shader must receive camera orientation for world-space sky rendering." }
-          if ($renderer -notmatch 'vec3 ray = normalize\(') { throw "Sky shader must reconstruct world-space view rays." }
-          if ($renderer -notmatch 'uCameraPosition') { throw "3D cloud rendering must use the camera world position." }
-          if ($renderer -notmatch 'float cloudCellDensity\(vec3 worldPos\)') { throw "3D cloud chunk density function is missing." }
-          if ($renderer -notmatch 'ceil\(segmentLength / 2\.0\)') { throw "High-resolution adaptive cloud ray marching is missing." }
-          if ($renderer -notmatch 'i < 512') { throw "Cloud ray marching maximum sample count is missing." }
-          if ($renderer -notmatch 'pixelJitter') { throw "Cloud sampling must be jittered to avoid visible ray bands." }
-          if ($renderer -notmatch 'smoothstep\(-0\.22, 0\.28, ray\.y\)') { throw "Sky gradient must transition near the void horizon." }
-          if ($renderer -match 'horizonBand') { throw "Artificial horizon banding must remain removed." }
-          if ($renderer -notmatch 'uCloudRenderDistance') { throw "Cloud sampling must respect configured render distance." }
-          if ($renderer -notmatch 'Math\.Clamp\(renderDistance, 64f, 1024f\)') { throw "Cloud render distance uniform is not bounded." }
-          if ($renderer -notmatch 'float boxDistance = max\(q\.x, max\(q\.y, q\.z\)\)') { throw "Square 3D cloud chunks are missing." }
-          if ($renderer -notmatch 'if \(seed < 0\.55\) continue') { throw "Cloud population must remain sparse." }
-          if ($renderer -notmatch 'density \* 0\.22') { throw "Clouds must remain visibly translucent." }
-          if ($renderer -notmatch 'const float cloudBase = 34\.0') { throw "Cloud layer base is missing." }
-          if ($renderer -notmatch 'const float cloudTop = 48\.0') { throw "Cloud layer top is missing." }
-          if ($renderer -match 'sunDirection|sunHalo|sunCore') { throw "Sun rendering should remain disabled for now." }
-          if ($renderer -match 'uResolution|gl_FragCoord\.xy\s*/') { throw "Screen-space sky coordinates were reintroduced." }
-          if ($renderer -match 'noise31|fbm31') { throw "Expensive noise-based sky shader was reintroduced." }
-          if ($renderer -notmatch 'GL\.Disable\(EnableCap\.ScissorTest\)') { throw "Sky pass does not clear inherited scissor state." }
-          if ($renderer -notmatch 'GL\.ColorMask\(true, true, true, true\)') { throw "Sky pass does not restore color writes." }
-          if ($renderer -notmatch 'gl_Position = vec4\(p \* 2\.0 - 1\.0, 0\.0, 1\.0\)') { throw "Fullscreen sky triangle is outside the expected clip depth." }
-          if ($renderer -notmatch 'GL\.ClearColor\(0\.42f, 0\.68f, 0\.91f, 1\.0f\)') { throw "Sky fallback clear color is missing." }
-          Write-Host "Compact menu, sky, cloud, and framebuffer-state checks passed."
+          if ($renderer -notmatch '_skyboxMesh = new SkyboxMesh\(\)') { throw "Cube skybox is not initialized by the renderer." }
+          if ($renderer -notmatch '_skyboxMesh\?\.Draw\(camera, renderWidth, renderHeight,') { throw "Cube skybox is not drawn in the sky pass." }
+          if ($skyMesh -notmatch 'Matrix4\.LookAt\(Vector3\.Zero, forward, up\)') { throw "Skybox view transform must omit camera translation." }
+          if ($skyMesh -notmatch 'GL\.DepthMask\(false\)') { throw "Skybox must disable depth writes." }
+          if ($skyMesh -notmatch 'GL\.Disable\(EnableCap\.DepthTest\)') { throw "Skybox must render before world depth." }
+          if ($skyMesh -notmatch '_clock\.getTime\(\)') { throw "Skybox colors must be driven by Stage A clock." }
+          if ($skyMesh -notmatch 'Vector3\.Lerp') { throw "Skybox keyframe colors must interpolate smoothly." }
+          if ($skyVertex -notmatch 'gl_Position = clip\.xyww') { throw "Cube skybox must render at far depth." }
+          if ($skyFragment -notmatch 'uZenithColor|uHorizonColor') { throw "Sky gradient uniforms are missing." }
+          if ($skyFragment -notmatch 'smoothstep\(0\.0, 0\.24, elevation\)') { throw "Vertical sky gradient is missing." }
+          if ($skyFragment -notmatch 'cloudCellDensity') { throw "Existing 3D cloud rendering was lost during skybox migration." }
+          if ($skyFragment -notmatch 'uCloudRenderDistance') { throw "Cloud sampling must respect configured render distance." }
+          if ($skyConfig.skybox.type -ne "cube") { throw "Skybox configuration must select cube mode." }
+          if ($skyConfig.skybox.followCameraPosition -ne $true) { throw "Skybox must follow camera position." }
+          if ($skyConfig.skybox.depthWrite -ne $false) { throw "Skybox config must disable depth writes." }
+          if ($skyConfig.skybox.renderBeforeWorld -ne $true) { throw "Skybox config must render before world geometry." }
+          if ($skyConfig.skybox.applyFog -ne $false) { throw "Fog must not be applied to the skybox." }
+          if ($skyConfig.skybox.colorKeyframes.Count -ne 9) { throw "Expected nine configured time-of-day sky keyframes." }
+          if ($clock -notmatch 'using System\.IO;') { throw "Sky clock must import System.IO for config loading." }
+          if ($clock -notmatch 'public double getTime\(\)') { throw "Stage A getTime API is missing." }
+          Write-Host "Menu, Stage A clock, cube skybox, keyframe gradient, and cloud preservation checks passed."
+
 
       - name: Check benchmark fixtures
         shell: pwsh
