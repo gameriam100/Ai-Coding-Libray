@@ -68,7 +68,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private int _blockProgram;
     private int _skyProgram;
-    private int _skyResolutionLoc;
     private int _lineProgram;
     private int _particleProgram;
     private int _particleVao;
@@ -519,7 +518,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             {
                 GL.Disable(EnableCap.DepthTest);
                 GL.UseProgram(_skyProgram);
-                GL.Uniform2(_skyResolutionLoc, renderWidth, renderHeight);
                 GL.BindVertexArray(_presentVao);
                 GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
                 GL.BindVertexArray(0);
@@ -740,7 +738,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 break;
             case 7:
                 InitializeRendererResources();
-                _skyResolutionLoc = GL.GetUniformLocation(_skyProgram, "uResolution");
                 _initialized = true;
                 break;
             default:
@@ -1822,48 +1819,50 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private const string SkyVertexShader = """
         #version 330 core
+        out vec2 vUv;
         void main()
         {
+            // Fullscreen triangle: interpolate normalized UVs directly. Do not
+            // derive sky coordinates from gl_FragCoord or a resolution uniform:
+            // host framebuffer scaling can otherwise collapse the sky to zenith.
             vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-            // Depth testing is disabled for the background; keep the triangle
-            // inside the clip volume instead of placing it exactly on the far plane.
+            vUv = p * 0.5;
             gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
         }
         """;
 
     private const string SkyFragmentShader = """
         #version 330 core
-        uniform vec2 uResolution;
+        in vec2 vUv;
         out vec4 FragColor;
         void main()
         {
-            vec2 uv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
-            float aspect = uResolution.x / max(uResolution.y, 1.0);
-            float h = clamp(uv.y, 0.0, 1.0);
+            vec2 uv = clamp(vUv, 0.0, 1.0);
+            float h = uv.y;
 
-            // Smooth horizon-to-zenith gradient with a brighter atmospheric band.
-            vec3 horizon = vec3(0.72, 0.84, 0.93);
+            // A visible horizon-to-zenith gradient independent of framebuffer size.
+            vec3 horizon = vec3(0.78, 0.88, 0.96);
             vec3 zenith = vec3(0.13, 0.39, 0.70);
             vec3 sky = mix(horizon, zenith, pow(h, 0.82));
-            float horizonGlow = exp(-pow((h - 0.10) * 10.0, 2.0)) * 0.16;
+            float horizonGlow = exp(-pow((h - 0.10) * 10.0, 2.0)) * 0.18;
             sky += vec3(0.20, 0.17, 0.12) * horizonGlow;
 
-            // Low-frequency, soft-edged cloud masses. No high-frequency
-            // oscillations, which previously produced horizontal striping.
-            vec2 p = vec2(uv.x * aspect, uv.y) * vec2(3.0, 2.0);
-            float cloudA = sin(p.x * 2.1 + sin(p.y * 2.4) * 0.8);
-            float cloudB = sin(p.x * 1.25 - p.y * 1.7 + 0.7);
-            float cloudC = cos(p.x * 0.72 + p.y * 2.2);
-            float cloudField = cloudA * 0.48 + cloudB * 0.34 + cloudC * 0.18;
-            float cloudMask = smoothstep(0.10, 0.52, cloudField) *
-                smoothstep(0.08, 0.22, h) * (1.0 - smoothstep(0.72, 0.94, h));
-            float cloudLight = smoothstep(-0.10, 0.72, cloudField);
-            vec3 cloudColor = mix(vec3(0.70, 0.80, 0.88), vec3(1.0, 0.99, 0.96), cloudLight);
-            sky = mix(sky, cloudColor, cloudMask * 0.78);
+            // Broad, soft cloud banks across the middle of the visible sky.
+            vec2 p = uv * vec2(5.2, 2.6);
+            float cloudA = sin(p.x * 2.0 + sin(p.y * 2.1) * 0.9);
+            float cloudB = sin(p.x * 1.15 - p.y * 1.6 + 0.7);
+            float cloudC = cos(p.x * 0.68 + p.y * 2.0);
+            float cloudField = cloudA * 0.46 + cloudB * 0.36 + cloudC * 0.18;
+            float cloudBand = smoothstep(0.06, 0.20, h) *
+                (1.0 - smoothstep(0.70, 0.90, h));
+            float cloudMask = smoothstep(-0.02, 0.34, cloudField) * cloudBand;
+            float cloudLight = smoothstep(-0.18, 0.62, cloudField);
+            vec3 cloudColor = mix(vec3(0.72, 0.82, 0.90), vec3(1.0, 0.99, 0.97), cloudLight);
+            sky = mix(sky, cloudColor, cloudMask * 0.88);
 
-            float sunDistance = length((uv - vec2(0.78, 0.78)) * vec2(aspect, 1.0));
-            float sunGlow = exp(-sunDistance * 4.0) * 0.26;
-            sky = mix(sky, vec3(1.0, 0.95, 0.80), sunGlow);
+            float sunDistance = length(uv - vec2(0.78, 0.78));
+            float sunGlow = exp(-sunDistance * 4.0) * 0.24;
+            sky = mix(sky, vec3(1.0, 0.95, 0.82), sunGlow);
             FragColor = vec4(sky, 1.0);
         }
         """;
