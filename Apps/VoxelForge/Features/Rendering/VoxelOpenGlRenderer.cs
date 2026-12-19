@@ -67,9 +67,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private bool _clearChunksPending;
 
     private int _blockProgram;
-    private int _skyProgram;
     private SkyboxMesh? _skyboxMesh;
-    private int _skyForwardLoc, _skyRightLoc, _skyUpLoc, _skyCameraPositionLoc, _skyTanHalfHorizontalLoc, _skyAspectLoc, _skyRenderDistanceLoc;
     private int _lineProgram;
     private int _particleProgram;
     private int _particleVao;
@@ -1733,7 +1731,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
         _skyboxMesh?.Dispose();
         _skyboxMesh = null;
-        DeleteProgramSafe(ref _skyProgram);
         DeleteProgramSafe(ref _blockProgram);
         DeleteProgramSafe(ref _lineProgram);
         DeleteProgramSafe(ref _particleProgram);
@@ -1815,138 +1812,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private sealed record RenderRegionBucket(Vector3 Center, float Radius, RenderChunkEntry[] Chunks);
     private sealed record ChunkGpuMesh(int Vao, int Vbo, int VertexCount, int CapacityBytes,
         long FadeStartTimestamp = 0, long LastVisibleFrame = 0);
-
-    private const string SkyVertexShader = """
-        #version 330 core
-        out vec2 vUv;
-        void main()
-        {
-            // Fullscreen triangle: interpolate normalized UVs directly. Do not
-            // derive sky coordinates from gl_FragCoord or a resolution uniform:
-            // host framebuffer scaling can otherwise collapse the sky to zenith.
-            vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-            vUv = p * 0.5;
-            gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-        }
-        """;
-
-    private const string SkyFragmentShader = """
-        #version 330 core
-        in vec2 vUv;
-        uniform vec3 uCameraForward;
-        uniform vec3 uCameraRight;
-        uniform vec3 uCameraUp;
-        uniform vec3 uCameraPosition;
-        uniform float uTanHalfHorizontal;
-        uniform float uAspect;
-        uniform float uCloudRenderDistance;
-        out vec4 FragColor;
-
-        float hashCloudCell(vec2 p)
-        {
-            p = fract(p * vec2(127.1, 311.7));
-            p += dot(p, p + 19.19);
-            return fract(p.x * p.y);
-        }
-
-        // Sparse, clearly visible square cloud chunks in a fixed world-space grid.
-        float cloudCellDensity(vec3 worldPos)
-        {
-            const float cellSize = 64.0;
-            const float cloudBase = 34.0;
-            vec2 cell = floor(worldPos.xz / cellSize);
-            float density = 0.0;
-
-            for (int z = -1; z <= 1; ++z)
-            {
-                for (int x = -1; x <= 1; ++x)
-                {
-                    vec2 id = cell + vec2(float(x), float(z));
-                    float seed = hashCloudCell(id);
-                    // About 38 percent of cells contain clouds: enough to see,
-                    // while leaving broad clear-sky corridors for flying.
-                    if (seed < 0.55) continue;
-
-                    vec2 jitter = vec2(hashCloudCell(id + 13.7), hashCloudCell(id + 41.3));
-                    vec2 centerXZ = (id + 0.20 + jitter * 0.60) * cellSize;
-                    float halfX = mix(12.0, 18.0, hashCloudCell(id + 7.1));
-                    float halfZ = mix(12.0, 18.0, hashCloudCell(id + 29.4));
-                    float centerY = cloudBase + 4.0 + hashCloudCell(id + 61.8) * 5.0;
-                    float halfY = mix(3.5, 5.0, hashCloudCell(id + 83.2));
-
-                    vec3 q = abs(vec3(
-                        (worldPos.x - centerXZ.x) / halfX,
-                        (worldPos.y - centerY) / halfY,
-                        (worldPos.z - centerXZ.y) / halfZ));
-                    float boxDistance = max(q.x, max(q.y, q.z));
-                    float edge = 1.0 - smoothstep(0.82, 1.04, boxDistance);
-                    density = max(density, edge);
-                }
-            }
-            return density;
-        }
-
-        void main()
-        {
-            vec2 screen = vUv * 2.0 - 1.0;
-            vec3 ray = normalize(
-                uCameraForward +
-                uCameraRight * (screen.x * uTanHalfHorizontal) +
-                uCameraUp * (screen.y * uTanHalfHorizontal / max(uAspect, 0.01)));
-
-            // Keep the light atmospheric band down at the visible void/sky edge.
-            // The blue gradient then rises from that boundary into the zenith.
-            float horizonT = smoothstep(-0.22, 0.28, ray.y);
-            vec3 horizon = vec3(0.76, 0.87, 0.96);
-            vec3 zenith = vec3(0.18, 0.43, 0.72);
-            vec3 sky = mix(horizon, zenith, pow(horizonT, 0.78));
-
-            // Use enough samples that small 3D cloud boxes cannot be skipped
-            // when the view ray crosses a long, shallow segment of the cloud layer.
-            const float cloudBase = 34.0;
-            const float cloudTop = 48.0;
-            if (abs(ray.y) > 0.0005)
-            {
-                float t0 = (cloudBase - uCameraPosition.y) / ray.y;
-                float t1 = (cloudTop - uCameraPosition.y) / ray.y;
-                float rayStart = max(min(t0, t1), 0.0);
-                float rayEnd = min(max(t0, t1), uCloudRenderDistance);
-                if (rayEnd > rayStart)
-                {
-                    float segmentLength = rayEnd - rayStart;
-                    int steps = int(clamp(ceil(segmentLength / 2.0), 24.0, 512.0));
-                    float stepLength = segmentLength / float(steps);
-                    float opacity = 0.0;
-                    vec3 cloudLighting = vec3(0.0);
-
-                    for (int i = 0; i < 512; ++i)
-                    {
-                        if (i >= steps) break;
-                        float pixelJitter = fract(sin(dot(vUv, vec2(127.1, 311.7))) * 43758.5453);
-                        float t = rayStart + (float(i) + pixelJitter) * stepLength;
-                        vec3 samplePos = uCameraPosition + ray * t;
-                        float density = cloudCellDensity(samplePos);
-                        if (density > 0.015)
-                        {
-                            float sampleAlpha = density * 0.22;
-                            float remaining = 1.0 - opacity;
-                            cloudLighting += vec3(0.98, 0.99, 1.0) * sampleAlpha * remaining;
-                            opacity += sampleAlpha * remaining;
-                            if (opacity > 0.90) break;
-                        }
-                    }
-                    if (opacity > 0.0)
-                    {
-                        vec3 cloudColor = cloudLighting / max(opacity, 0.001);
-                        sky = mix(sky, cloudColor, min(opacity, 0.90));
-                    }
-                }
-            }
-
-            // Sun intentionally disabled.
-            FragColor = vec4(sky, 1.0);
-        }
-        """;
 
     private const string PresentVertexShader = """
         #version 330 core
