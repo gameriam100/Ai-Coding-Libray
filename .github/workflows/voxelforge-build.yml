@@ -113,7 +113,7 @@ jobs:
             if ($frame.zenith -ne "#2F7FEA" -or $frame.upperHorizon -ne "#78B9F5" -or $frame.horizon -ne "#C9E8FF") { throw "Stage C daytime sky must use a blue zenith, lighter upper sky, and pale horizon." }
           }
           if (-not $skyFragment.Contains("smoothstep(0.24, 0.88, elevation)")) { throw "Stage C blue-sky transition to zenith is missing." }
-          if ($skyConfig.skybox.Contains("voidTransition")) { throw "Void transition must remain removed." }
+          if ($null -ne $skyConfig.skybox.voidTransition) { throw "Void transition must remain removed." }
           if ($skyMesh.Contains("_voidTransitionEnabled") -or $skyFragment.Contains("uVoidTransitionEnabled")) { throw "Void transition renderer code must remain removed." }
           if (-not $skyFragment.Contains("uSunDirection") -or -not $skyFragment.Contains("sunDisc")) { throw "Stage E sun disc shader is missing." }
           if (-not $skyMesh.Contains("_sunDirectionLocation")) { throw "Stage E sun direction is not wired from the day clock." }
