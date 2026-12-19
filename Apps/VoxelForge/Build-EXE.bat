@@ -1,5 +1,6 @@
 @echo off
 setlocal EnableExtensions
+cd /d "%~dp0"
 title VoxelForge 1.5.58 - Incremental Publish
 
 echo ================================================
