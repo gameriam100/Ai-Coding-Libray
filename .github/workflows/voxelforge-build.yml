@@ -80,6 +80,7 @@ jobs:
           $window = Get-Content "UI/Windows/MainWindow.xaml" -Raw
           $renderer = Get-Content "Features/Rendering/VoxelOpenGlRenderer.cs" -Raw
           $skyMesh = Get-Content "Sky/SkyboxMesh.cs" -Raw
+          $mesh = $skyMesh
           $skyVertex = Get-Content "Sky/Shaders/skybox.vert" -Raw
           $skyFragment = Get-Content "Sky/Shaders/skybox.frag" -Raw
           $skyConfig = Get-Content "Sky/sky.config.json" -Raw | ConvertFrom-Json
@@ -111,9 +112,13 @@ jobs:
             if ($frame.zenith -ne "#2F7FEA" -or $frame.upperHorizon -ne "#78B9F5" -or $frame.horizon -ne "#C9E8FF") { throw "Stage C daytime sky must use a blue zenith, lighter upper sky, and pale horizon." }
           }
           if (-not $skyFragment.Contains("smoothstep(0.24, 0.88, elevation)")) { throw "Stage C blue-sky transition to zenith is missing." }
+          if ($skyConfig.skybox.voidTransition.enabled -ne $true) { throw "Stage D void transition must be enabled." }
+          if ($skyConfig.skybox.voidTransition.startElevation -ge 0 -or $skyConfig.skybox.voidTransition.endElevation -ge $skyConfig.skybox.voidTransition.startElevation) { throw "Stage D void transition elevations are invalid." }
+          if (-not $mesh.Contains("uVoidTransitionStart") -or -not $mesh.Contains("uVoidTransitionEnd")) { throw "Stage D void transition uniforms are missing from the skybox mesh." }
+          if (-not $skyFragment.Contains("voidBlend = 1.0 - smoothstep")) { throw "Stage D lower-sky-to-void blend is missing." }
           if (-not $clock.Contains('using System.IO;')) { throw "Sky clock must import System.IO for config loading." }
           if (-not $clock.Contains('public double getTime()')) { throw "Stage A getTime API is missing." }
-          Write-Host "Menu, Stage A clock, cube skybox, keyframe gradient, and cloud preservation checks passed."
+          Write-Host "Menu, Stage A clock, Stage B cube skybox, Stage C blue sky, Stage D void transition, and cloud preservation checks passed."
 
 
       - name: Check benchmark fixtures
