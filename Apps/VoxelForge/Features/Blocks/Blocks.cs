@@ -27,6 +27,7 @@ public partial class MainWindow
 
     private void SwitchTab(string tab)
     {
+        bool selectionToolWasActive = IsSelectionToolActive();
         _activeTab = tab;
         SectionBlocks.Visibility = tab == "blocks" ? Visibility.Visible : Visibility.Collapsed;
         SectionBrush.Visibility = tab == "brush" ? Visibility.Visible : Visibility.Collapsed;
@@ -49,8 +50,14 @@ public partial class MainWindow
         SetNavigationButtonState(NavSettings, tab);
         SetNavigationButtonState(NavExport, tab);
         SetNavigationButtonState(NavKeybinds, tab);
-        UpdateSelectionVisual();
-        UpdatePreview(_lastPreviewPoint);
+        // Selection overlays and hover previews only depend on whether a selection
+        // tool is active. Avoid rebuilding geometry and ray-picking on unrelated
+        // tab changes (for example Blocks -> Brush -> Settings).
+        if (selectionToolWasActive != IsSelectionToolActive())
+        {
+            UpdateSelectionVisual();
+            UpdatePreview(_lastPreviewPoint);
+        }
     }
 
     private static readonly SolidColorBrush ActiveNavigationBackground = CreateFrozenNavigationBrush(Color.FromRgb(234, 242, 255));
