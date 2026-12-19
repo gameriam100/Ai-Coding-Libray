@@ -17,10 +17,7 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly int _vao;
     private readonly int _vbo;
     private readonly int _viewProjectionLocation;
-    private readonly int _cameraRightLocation;
-    private readonly int _cameraUpLocation;
-    private readonly int _cameraForwardLocation;
-    private readonly int _zenithLocation;
+     private readonly int _zenithLocation;
     private readonly int _horizonLocation;
     private readonly int _upperHorizonLocation;
     private readonly int _cameraPositionLocation;
@@ -171,10 +168,7 @@ internal sealed class SkyboxMesh : IDisposable
         _program = CreateProgram(vertexSource, fragmentSource);
 
         _viewProjectionLocation = GL.GetUniformLocation(_program, "uViewProjection");
-        _cameraRightLocation = GL.GetUniformLocation(_program, "uCameraRight");
-        _cameraUpLocation = GL.GetUniformLocation(_program, "uCameraUp");
-        _cameraForwardLocation = GL.GetUniformLocation(_program, "uCameraForward");
-        _zenithLocation = GL.GetUniformLocation(_program, "uZenithColor");
+         _zenithLocation = GL.GetUniformLocation(_program, "uZenithColor");
         _horizonLocation = GL.GetUniformLocation(_program, "uHorizonColor");
         _upperHorizonLocation = GL.GetUniformLocation(_program, "uUpperHorizonColor");
         _cameraPositionLocation = GL.GetUniformLocation(_program, "uCameraPosition");
@@ -223,12 +217,7 @@ internal sealed class SkyboxMesh : IDisposable
         Vector3 up = camera.Up.LengthSquared > 1e-8f
             ? Vector3.Normalize(camera.Up)
             : Vector3.UnitY;
-        Vector3 right = Vector3.Cross(forward, up);
-        if (right.LengthSquared < 1e-8f) right = Vector3.UnitX;
-        else right.Normalize();
-        up = Vector3.Normalize(Vector3.Cross(right, forward));
-
-        float aspect = width / (float)Math.Max(1, height);
+         float aspect = width / (float)Math.Max(1, height);
         float horizontalTan = camera.Orthographic
             ? 1f
             : MathF.Tan(camera.FieldOfViewRadians * 0.5f);
@@ -251,10 +240,7 @@ internal sealed class SkyboxMesh : IDisposable
 
         GL.UseProgram(_program);
         GL.UniformMatrix4(_viewProjectionLocation, true, ref viewProjection);
-        GL.Uniform3(_cameraRightLocation, right.X, right.Y, right.Z);
-        GL.Uniform3(_cameraUpLocation, up.X, up.Y, up.Z);
-        GL.Uniform3(_cameraForwardLocation, forward.X, forward.Y, forward.Z);
-        GL.Uniform3(_zenithLocation, zenith.X, zenith.Y, zenith.Z);
+         GL.Uniform3(_zenithLocation, zenith.X, zenith.Y, zenith.Z);
         GL.Uniform3(_horizonLocation, horizon.X, horizon.Y, horizon.Z);
         GL.Uniform3(_upperHorizonLocation, upperHorizon.X, upperHorizon.Y, upperHorizon.Z);
         GL.Uniform3(_cameraPositionLocation, camera.Position.X, camera.Position.Y, camera.Position.Z);
