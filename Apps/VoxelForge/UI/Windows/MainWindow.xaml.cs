@@ -839,6 +839,8 @@ public partial class MainWindow : Window
         public double MaxLife { get; set; }
         public double Gravity { get; set; }
         public double Drag { get; set; }
+        public bool IsEditAnimation { get; set; }
+        public bool IsFadeIn { get; set; }
     }
 
     private sealed class BedrockWriter : IDisposable

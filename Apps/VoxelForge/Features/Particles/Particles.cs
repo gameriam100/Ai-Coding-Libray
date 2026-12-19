@@ -88,7 +88,30 @@ public partial class MainWindow
             particle.MaxLife = breaking ? 0.38 + Random.Shared.NextDouble() * 0.30 : 0.22 + Random.Shared.NextDouble() * 0.20;
             particle.Gravity = breaking ? 4.8 : 3.7;
             particle.Drag = breaking ? 0.95 : 1.45;
+            particle.IsEditAnimation = false;
+            particle.IsFadeIn = false;
             _particles.Add(particle);
+        }
+
+        // A short, block-sized edit animation is separate from the chunk mesh.
+        // It never changes the alpha or fade state of neighbouring blocks.
+        if (_particles.Count < maxParticles)
+        {
+            var edit = _particlePool.Count > 0 ? _particlePool.Pop() : new ParticleState();
+            edit.Position = new Vector3D(cell.X + 0.5, cell.Y + 0.5, cell.Z + 0.5);
+            edit.Velocity = new Vector3D(0, 0, 0);
+            edit.Rotation = new Vector3D(0, 0, 0);
+            edit.Spin = new Vector3D(0, 0, 0);
+            edit.Color = block.Color;
+            edit.Size = 1.0;
+            edit.Age = 0;
+            edit.MaxLife = 0.15;
+            edit.Gravity = 0;
+            edit.Drag = 0;
+            edit.IsEditAnimation = true;
+            edit.IsFadeIn = !breaking;
+            _particles.Add(edit);
+        }
         }
     }
 
@@ -138,12 +161,18 @@ public partial class MainWindow
         {
             var p = _particles[i];
             double lifeRatio = Math.Clamp(1.0 - p.Age / Math.Max(0.001, p.MaxLife), 0.0, 1.0);
-            double scale = p.Size * (lifeRatio < 0.22 ? lifeRatio / 0.22 : 1.0);
+            double progress = 1.0 - lifeRatio;
+            double scale = p.IsEditAnimation
+                ? p.IsFadeIn ? 0.18 + 0.82 * progress : 1.0 - 0.82 * progress
+                : p.Size * (lifeRatio < 0.22 ? lifeRatio / 0.22 : 1.0);
+            float alpha = p.IsEditAnimation
+                ? (float)(p.IsFadeIn ? progress : lifeRatio)
+                : 1f;
             // Original Three.js particle material is opaque; particles fade by shrinking,
             // not by alpha blending. Keep the same solid pixel-color cubes in the native renderer.
             _particleUploadBuffer[i] = new ParticleInstance(
                 (float)p.Position.X, (float)p.Position.Y, (float)p.Position.Z, (float)Math.Max(0.001, scale),
-                p.Color.R / 255f, p.Color.G / 255f, p.Color.B / 255f, 1f,
+                p.Color.R / 255f, p.Color.G / 255f, p.Color.B / 255f, alpha,
                 (float)p.Rotation.X, (float)p.Rotation.Y, (float)p.Rotation.Z);
         }
         _renderBackend.SetParticles(_particleUploadBuffer, uploadCount);

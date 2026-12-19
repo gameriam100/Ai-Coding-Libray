@@ -106,7 +106,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _blockModelLoc, _blockViewLoc, _blockProjectionLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc, _blockAtmosphereLoc;
     private int _blockChunkFadeLoc;
     private long _chunkDrawFrame;
-    private const double ChunkAppearFadeSeconds = 0.38;
+    private const double ChunkAppearFadeSeconds = 0.15;
     private int _blockAtmosphereStartSquaredLoc, _blockAtmosphereEndSquaredLoc;
     private bool _atlasNearestFilter = true;
     private int _lineModelLoc, _lineViewLoc, _lineProjectionLoc, _lineColorLoc;
@@ -1534,13 +1534,22 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.UseProgram(_particleProgram);
         GL.UniformMatrix4(_particleViewLoc, true, ref view);
         GL.UniformMatrix4(_particleProjectionLoc, true, ref projection);
-        // Particle cubes are opaque, texture-sampled color fragments. Keep depth
-        // testing and depth writes enabled, matching the original reference appearance in the native renderer.
+        // Edit-animation cubes use alpha; ordinary debris remains fully opaque.
         GL.Enable(EnableCap.DepthTest);
-        GL.DepthMask(true);
-        GL.Disable(EnableCap.Blend);
+        bool hasTransparentParticles = false;
+        for (int i = 0; i < visible; i++)
+            if (_particleUploadScratch[i * ParticleFloatsPerInstance + 7] < 0.999f) { hasTransparentParticles = true; break; }
+        GL.DepthMask(!hasTransparentParticles);
+        if (hasTransparentParticles)
+        {
+            GL.Enable(EnableCap.Blend);
+            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+        }
+        else GL.Disable(EnableCap.Blend);
         GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, 36, visible);
         _lastTotalDrawCalls++;
+        GL.DepthMask(true);
+        GL.Disable(EnableCap.Blend);
         GL.BindVertexArray(0);
     }
 
@@ -1813,23 +1822,30 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         {
             vec2 uv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
             float aspect = uResolution.x / max(uResolution.y, 1.0);
-            float height = smoothstep(0.0, 1.0, uv.y);
-            vec3 sky = mix(vec3(0.78, 0.87, 0.94), vec3(0.16, 0.43, 0.73), height);
+            float h = clamp(uv.y, 0.0, 1.0);
 
-            // Broad analytic cloud wisps avoid high-frequency noise that can
-            // alias into horizontal scanline-like bands on low-resolution GPUs.
-            vec2 p = vec2(uv.x * aspect, uv.y);
-            float waveA = sin(p.x * 5.2 + sin(p.y * 5.0) * 1.4);
-            float waveB = sin(p.x * 8.1 - p.y * 3.8 + sin(p.x * 2.3) * 0.8);
-            float waveC = sin(p.x * 2.7 + p.y * 7.0);
-            float cloudField = waveA * 0.48 + waveB * 0.30 + waveC * 0.22;
-            float cloudBand = smoothstep(0.40, 0.88, cloudField) *
-                smoothstep(0.12, 0.34, uv.y) * (1.0 - smoothstep(0.72, 0.94, uv.y));
+            // Smooth horizon-to-zenith gradient with a brighter atmospheric band.
+            vec3 horizon = vec3(0.72, 0.84, 0.93);
+            vec3 zenith = vec3(0.13, 0.39, 0.70);
+            vec3 sky = mix(horizon, zenith, pow(h, 0.82));
+            float horizonGlow = exp(-pow((h - 0.10) * 10.0, 2.0)) * 0.16;
+            sky += vec3(0.20, 0.17, 0.12) * horizonGlow;
 
-            float sunDistance = length((uv - vec2(0.78, 0.76)) * vec2(aspect, 1.0));
-            float sunGlow = exp(-sunDistance * 5.0) * 0.30;
-            sky = mix(sky, vec3(1.0, 0.96, 0.84), sunGlow);
-            sky = mix(sky, vec3(0.94, 0.97, 1.0), cloudBand * 0.38);
+            // Low-frequency, soft-edged cloud masses. No high-frequency
+            // oscillations, which previously produced horizontal striping.
+            vec2 p = vec2(uv.x * aspect, uv.y) * vec2(3.0, 2.0);
+            float cloudA = sin(p.x * 2.1 + sin(p.y * 2.4) * 0.8);
+            float cloudB = sin(p.x * 1.25 - p.y * 1.7 + 0.7);
+            float cloudC = cos(p.x * 0.72 + p.y * 2.2);
+            float cloudField = cloudA * 0.48 + cloudB * 0.34 + cloudC * 0.18;
+            float cloudMask = smoothstep(0.48, 0.82, cloudField) *
+                smoothstep(0.13, 0.30, h) * (1.0 - smoothstep(0.68, 0.88, h));
+            float cloudLight = smoothstep(0.30, 0.90, cloudField);
+            sky = mix(sky, mix(vec3(0.78, 0.86, 0.93), vec3(1.0), cloudLight * 0.55), cloudMask * 0.58);
+
+            float sunDistance = length((uv - vec2(0.78, 0.78)) * vec2(aspect, 1.0));
+            float sunGlow = exp(-sunDistance * 4.0) * 0.26;
+            sky = mix(sky, vec3(1.0, 0.95, 0.80), sunGlow);
             FragColor = vec4(sky, 1.0);
         }
         """;
