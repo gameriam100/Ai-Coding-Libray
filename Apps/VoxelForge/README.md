@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.56  
+**Version:** 1.5.57  
 **Technology:** C#, .NET 10, WPF, OpenGL  
 **Platform:** Windows x64 and ARM64
 
