@@ -110,6 +110,18 @@ public partial class MainWindow
             Point3D gridCenter = _isInteractive ? _cameraEye : _focus;
             OpenTK.Mathematics.Vector2 gridAnchor = new((float)gridCenter.X, (float)gridCenter.Z);
             bool collectGpuDiagnostics = diagnosticsActive;
+            if (!collectGpuDiagnostics && _renderBackend.HasPendingUploads)
+            {
+                // Sample sparsely under upload pressure; OpenGL timer queries are nonblocking.
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                long sampleInterval = System.Diagnostics.Stopwatch.Frequency / 8;
+                if (_lastUploadGpuTimingSampleTimestamp == 0 ||
+                    now - _lastUploadGpuTimingSampleTimestamp >= sampleInterval)
+                {
+                    _lastUploadGpuTimingSampleTimestamp = now;
+                    collectGpuDiagnostics = true;
+                }
+            }
             if (_benchmarkRunning && _benchmarkCollectRenderSamples)
                 renderQuality = ApplyBenchmarkRenderQuality(renderQuality);
             var frameSnapshot = new RenderFrameSnapshot(

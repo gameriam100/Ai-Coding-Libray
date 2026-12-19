@@ -237,6 +237,7 @@ public partial class MainWindow : Window
     private bool _showEditorGrid = true;
     private int _gridDetail = 2;
     private long _lastRenderTimestamp;
+    private long _lastUploadGpuTimingSampleTimestamp;
     private bool _renderRequestDeferred;
     private long _fpsWindowStartTimestamp;
     private long _lastSuccessfulRenderTimestamp;
