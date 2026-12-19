@@ -41,15 +41,36 @@ public partial class MainWindow
             "blocks" => "Blocks", "brush" => "Brush", "selection" => "Selection", "structures" => "Structures",
             "waypoints" => "Waypoints", "settings" => "Settings", "export" => "Export", _ => "Keybinds"
         };
-        foreach (var item in new[] { NavBlocks, NavBrush, NavSelection, NavStructures, NavWaypoints, NavSettings, NavExport, NavKeybinds })
-        {
-            bool active = Equals(item.Tag, tab);
-            item.Background = active ? new SolidColorBrush(Color.FromRgb(234, 242, 255)) : Brushes.Transparent;
-            item.BorderBrush = active ? new SolidColorBrush(Color.FromRgb(147, 197, 253)) : Brushes.Transparent;
-            item.Foreground = active ? new SolidColorBrush(Color.FromRgb(29, 78, 216)) : new SolidColorBrush(Color.FromRgb(100, 116, 139));
-        }
+        SetNavigationButtonState(NavBlocks, tab);
+        SetNavigationButtonState(NavBrush, tab);
+        SetNavigationButtonState(NavSelection, tab);
+        SetNavigationButtonState(NavStructures, tab);
+        SetNavigationButtonState(NavWaypoints, tab);
+        SetNavigationButtonState(NavSettings, tab);
+        SetNavigationButtonState(NavExport, tab);
+        SetNavigationButtonState(NavKeybinds, tab);
         UpdateSelectionVisual();
         UpdatePreview(_lastPreviewPoint);
+    }
+
+    private static readonly SolidColorBrush ActiveNavigationBackground = CreateFrozenNavigationBrush(Color.FromRgb(234, 242, 255));
+    private static readonly SolidColorBrush ActiveNavigationBorder = CreateFrozenNavigationBrush(Color.FromRgb(147, 197, 253));
+    private static readonly SolidColorBrush ActiveNavigationForeground = CreateFrozenNavigationBrush(Color.FromRgb(29, 78, 216));
+    private static readonly SolidColorBrush InactiveNavigationForeground = CreateFrozenNavigationBrush(Color.FromRgb(100, 116, 139));
+
+    private static SolidColorBrush CreateFrozenNavigationBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private static void SetNavigationButtonState(Button button, string activeTab)
+    {
+        bool active = Equals(button.Tag, activeTab);
+        button.Background = active ? ActiveNavigationBackground : Brushes.Transparent;
+        button.BorderBrush = active ? ActiveNavigationBorder : Brushes.Transparent;
+        button.Foreground = active ? ActiveNavigationForeground : InactiveNavigationForeground;
     }
 
     private void TogglePin_Click(object sender, RoutedEventArgs e)
