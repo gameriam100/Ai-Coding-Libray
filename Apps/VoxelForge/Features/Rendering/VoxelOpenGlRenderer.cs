@@ -68,6 +68,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private int _blockProgram;
     private int _skyProgram;
+    private int _skyForwardLoc, _skyRightLoc, _skyUpLoc, _skyTanHalfHorizontalLoc, _skyAspectLoc;
     private int _lineProgram;
     private int _particleProgram;
     private int _particleVao;
@@ -518,6 +519,16 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             {
                 GL.Disable(EnableCap.DepthTest);
                 GL.UseProgram(_skyProgram);
+                Vector3 skyForward = camera.Forward.LengthSquared > 1e-8f ? Vector3.Normalize(camera.Forward) : -Vector3.UnitZ;
+                Vector3 skyRight = Vector3.Cross(skyForward, camera.Up);
+                if (skyRight.LengthSquared < 1e-8f) skyRight = Vector3.UnitX;
+                else skyRight.Normalize();
+                Vector3 skyUp = Vector3.Normalize(Vector3.Cross(skyRight, skyForward));
+                GL.Uniform3(_skyForwardLoc, skyForward.X, skyForward.Y, skyForward.Z);
+                GL.Uniform3(_skyRightLoc, skyRight.X, skyRight.Y, skyRight.Z);
+                GL.Uniform3(_skyUpLoc, skyUp.X, skyUp.Y, skyUp.Z);
+                GL.Uniform1(_skyTanHalfHorizontalLoc, camera.Orthographic ? 1f : MathF.Tan(camera.FieldOfViewRadians * 0.5f));
+                GL.Uniform1(_skyAspectLoc, renderWidth / (float)Math.Max(1, renderHeight));
                 GL.BindVertexArray(_presentVao);
                 GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
                 GL.BindVertexArray(0);
@@ -735,6 +746,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 break;
             case 6:
                 _skyProgram = CreateProgram(SkyVertexShader, SkyFragmentShader);
+                _skyForwardLoc = GL.GetUniformLocation(_skyProgram, "uCameraForward");
+                _skyRightLoc = GL.GetUniformLocation(_skyProgram, "uCameraRight");
+                _skyUpLoc = GL.GetUniformLocation(_skyProgram, "uCameraUp");
+                _skyTanHalfHorizontalLoc = GL.GetUniformLocation(_skyProgram, "uTanHalfHorizontal");
+                _skyAspectLoc = GL.GetUniformLocation(_skyProgram, "uAspect");
                 break;
             case 7:
                 InitializeRendererResources();
@@ -1834,35 +1850,49 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private const string SkyFragmentShader = """
         #version 330 core
         in vec2 vUv;
+        uniform vec3 uCameraForward;
+        uniform vec3 uCameraRight;
+        uniform vec3 uCameraUp;
+        uniform float uTanHalfHorizontal;
+        uniform float uAspect;
         out vec4 FragColor;
         void main()
         {
-            vec2 uv = clamp(vUv, 0.0, 1.0);
-            float h = uv.y;
+            vec2 screen = vUv * 2.0 - 1.0;
+            vec3 ray = normalize(
+                uCameraForward +
+                uCameraRight * (screen.x * uTanHalfHorizontal) +
+                uCameraUp * (screen.y * uTanHalfHorizontal / max(uAspect, 0.01)));
 
-            // A visible horizon-to-zenith gradient independent of framebuffer size.
-            vec3 horizon = vec3(0.78, 0.88, 0.96);
-            vec3 zenith = vec3(0.13, 0.39, 0.70);
-            vec3 sky = mix(horizon, zenith, pow(h, 0.82));
-            float horizonGlow = exp(-pow((h - 0.10) * 10.0, 2.0)) * 0.18;
-            sky += vec3(0.20, 0.17, 0.12) * horizonGlow;
+            // Sky colour is evaluated from the world-space view ray, not screen
+            // position, so turning or moving the player cannot drag the sun/clouds.
+            float altitude = clamp(ray.y, -0.08, 1.0);
+            vec3 horizon = vec3(0.76, 0.87, 0.96);
+            vec3 zenith = vec3(0.18, 0.43, 0.72);
+            vec3 sky = mix(horizon, zenith, pow(max(altitude, 0.0), 0.72));
+            float horizonBand = exp(-pow((altitude - 0.025) * 7.0, 2.0));
+            sky += vec3(0.035, 0.045, 0.055) * horizonBand;
 
-            // Broad, soft cloud banks across the middle of the visible sky.
-            vec2 p = uv * vec2(5.2, 2.6);
-            float cloudA = sin(p.x * 2.0 + sin(p.y * 2.1) * 0.9);
-            float cloudB = sin(p.x * 1.15 - p.y * 1.6 + 0.7);
-            float cloudC = cos(p.x * 0.68 + p.y * 2.0);
-            float cloudField = cloudA * 0.46 + cloudB * 0.36 + cloudC * 0.18;
-            float cloudBand = smoothstep(0.06, 0.20, h) *
-                (1.0 - smoothstep(0.70, 0.90, h));
-            float cloudMask = smoothstep(-0.02, 0.34, cloudField) * cloudBand;
-            float cloudLight = smoothstep(-0.18, 0.62, cloudField);
-            vec3 cloudColor = mix(vec3(0.72, 0.82, 0.90), vec3(1.0, 0.99, 0.97), cloudLight);
-            sky = mix(sky, cloudColor, cloudMask * 0.88);
+            // World-anchored cloud banks. Their pattern is sampled from the
+            // ray direction, so the formations remain fixed while the camera turns.
+            float cloudA = sin(ray.x * 10.5 + sin(ray.z * 7.0 + ray.y * 3.0) * 1.35);
+            float cloudB = sin(ray.z * 8.2 - ray.x * 5.4 + ray.y * 4.2);
+            float cloudC = cos((ray.x + ray.z) * 5.8 - ray.y * 6.5);
+            float cloudField = cloudA * 0.43 + cloudB * 0.37 + cloudC * 0.20;
+            float cloudAltitude = smoothstep(0.10, 0.22, altitude) *
+                (1.0 - smoothstep(0.72, 0.90, altitude));
+            float cloudMask = smoothstep(-0.10, 0.20, cloudField) * cloudAltitude;
+            float cloudLight = smoothstep(-0.12, 0.58, cloudField);
+            vec3 cloudColor = mix(vec3(0.70, 0.80, 0.89), vec3(0.96, 0.97, 0.98), cloudLight);
+            sky = mix(sky, cloudColor, cloudMask * 0.82);
 
-            float sunDistance = length(uv - vec2(0.78, 0.78));
-            float sunGlow = exp(-sunDistance * 4.0) * 0.24;
-            sky = mix(sky, vec3(1.0, 0.95, 0.82), sunGlow);
+            // A small, world-fixed sun halo replaces the oversized screen-space
+            // white bloom that appeared to follow the player/camera.
+            vec3 sunDirection = normalize(vec3(-0.42, 0.48, -0.77));
+            float sunAlignment = max(dot(ray, sunDirection), 0.0);
+            float sunHalo = pow(sunAlignment, 18.0) * 0.055;
+            float sunCore = pow(sunAlignment, 180.0) * 0.30;
+            sky = mix(sky, vec3(1.0, 0.94, 0.78), sunHalo + sunCore);
             FragColor = vec4(sky, 1.0);
         }
         """;
