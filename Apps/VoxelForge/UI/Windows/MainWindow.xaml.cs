@@ -211,6 +211,8 @@ public partial class MainWindow : Window
     private int _dispatcherLatencyProbeRunning;
     private readonly DispatcherTimer _workerSchedulerWindowTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _resourceMetricsTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _skyTimeUiTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
+    private bool _updatingSkyTimeUi;
     private SystemResourceMonitor? _systemResourceMonitor;
     private PerformancePhaseSnapshot _lastPerformancePhaseWindow;
     private DateTime _lastPerformancePhaseWindowUtc;
@@ -400,6 +402,8 @@ public partial class MainWindow : Window
         };
         _workerSchedulerWindowTimer.Tick += WorkerSchedulerWindowTimer_Tick;
         _resourceMetricsTimer.Tick += ResourceMetricsTimer_Tick;
+        _skyTimeUiTimer.Tick += SkyTimeUiTimer_Tick;
+        _skyTimeUiTimer.Start();
         _performancePhases.SetEnabled(false);
         _playerSimulation = new PlayerSimulationService(
             _pendingRawMouse,
