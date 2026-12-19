@@ -13,6 +13,7 @@ VoxelForge is implemented as a native Windows application in C# on .NET 10, usin
 ## Start here
 
 - Open `VoxelForge.Native.sln` in Visual Studio, or run `Build-EXE.bat` on Windows.
+- GitHub Actions runs a Windows Release build, EXE publish, and benchmark-fixture check when VoxelForge files change.
 - Read `Documentation/Architecture/PROJECT_STRUCTURE.md` for the source map.
 - Read `Documentation/Architecture/ENGINE_REWRITE_PLAN.md` for the staged 10-step engine rewrite.
 - Read `Documentation/Benchmarks/STEP1_BASELINE_AND_FEATURE_CHECKLIST.md` for benchmark fixtures, capture steps, and the feature regression checklist.
