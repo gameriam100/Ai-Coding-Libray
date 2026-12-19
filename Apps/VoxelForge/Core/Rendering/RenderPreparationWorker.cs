@@ -142,14 +142,9 @@ internal sealed class RenderPreparationWorker : IDisposable
         float regionHalf = request.RegionChunkSpan * 8f;
         float centerX = request.AnchorChunkX * 16f + regionHalf;
         float centerZ = request.AnchorChunkZ * 16f + regionHalf;
-        // The editor grid is only useful near the build focus. Capping its visible
-        // range avoids rasterizing hundreds of long, faint lines on integrated GPUs,
-        // while the floor/void horizon remains independently extended below.
-        const double maximumGridDistance = 256.0;
-        float gridRenderDistance = (float)Math.Min(request.RenderDistance, maximumGridDistance);
-        // Include the full cached-region offset so moving within a cache region never
-        // exposes a grid edge before the grid's own distance fade reaches zero.
-        float radius = Math.Max(64f, gridRenderDistance + regionHalf + 24f);
+        // Keep grid geometry available through the full chunk render range. Its
+        // shader uses the exact same distance fade interval as chunk atmosphere.
+        float radius = Math.Max(64f, (float)request.RenderDistance + regionHalf + 24f);
         float minX = MathF.Floor((centerX - radius) / gridStep) * gridStep;
         float maxX = MathF.Ceiling((centerX + radius) / gridStep) * gridStep;
         float minZ = MathF.Floor((centerZ - radius) / gridStep) * gridStep;
