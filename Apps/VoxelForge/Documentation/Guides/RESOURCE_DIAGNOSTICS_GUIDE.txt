@@ -1,4 +1,4 @@
-VoxelForge 1.5.53 - Diagnostics and In-Game Benchmark
+VoxelForge 1.5.58 - Diagnostics and In-Game Benchmark
 
 WHERE DIAGNOSTICS ARE
 - The compact diagnostics HUD is always in the top-right corner of the viewport, outside the E menu.
@@ -10,8 +10,9 @@ RUN A FULL TEST
 1. Open a world and let it settle into the scene you want to test.
 2. Click Run tests in the top-right HUD.
 3. The suite measures CPU block-mesh variants and grid-generation variants, then isolates Current scene, Sky, Void, Floor, Grid, Blocks/Chunks, Particles, Editor overlays, and All render passes.
-4. The results appear under the HUD buttons. Click Copy report to copy the complete JSON report.
+4. The results appear under the HUD buttons. Click Copy report to copy the complete JSON report, or Save baseline to write a timestamped JSON file under %LOCALAPPDATA%\\VoxelForge.
 5. Compare reports after changing one option under Settings > Rendering and optimizations at a time.
+6. For architecture-rewrite comparisons, use the repeatable Empty and Standard fixtures and the exact capture procedure in Documentation/Benchmarks/STEP1_BASELINE_AND_FEATURE_CHECKLIST.md.
 
 WHAT THE TEST REPORTS
 - Per render stage: average renderer CPU time, isolated pass CPU time, GPU timer-query time when supported, frame interval average/P95, allocations per frame, total draw calls, and uploaded bytes per frame.
