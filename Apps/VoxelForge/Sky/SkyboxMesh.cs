@@ -289,6 +289,14 @@ internal sealed class SkyboxMesh : IDisposable
         GL.DepthFunc(DepthFunction.Lequal);
     }
 
+    public double GetTime() => _clock.getTime();
+
+    public double GetTimeSpeed() => _clock.Speed;
+
+    public void SetTime(double normalizedTime) => _clock.setTime(normalizedTime);
+
+    public void SetTimeSpeed(double multiplier) => _clock.setSpeed(multiplier);
+
     public (Vector3 SunDirection, float AmbientIntensity, float DirectIntensity, Vector3 SunColor) GetLightingState()
     {
         double skyTime = _clock.getTime();

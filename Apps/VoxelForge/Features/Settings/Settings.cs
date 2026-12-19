@@ -265,4 +265,41 @@ public partial class MainWindow
         SaveUserSettings();
     }
 
+
+    private void SkyTimeUiTimer_Tick(object? sender, EventArgs e)
+    {
+        double? time = _renderBackend.GetSkyTime();
+        if (time is null) return;
+        double hours = time.Value * 24.0;
+        SkyTimeValue.Text = $"{(int)hours:00}:{(int)Math.Floor((hours - Math.Floor(hours)) * 60):00}";
+        if (!SkyTimeSlider.IsMouseCaptureWithin)
+        {
+            _updatingSkyTimeUi = true;
+            SkyTimeSlider.Value = hours >= 24 ? 0 : hours;
+            _updatingSkyTimeUi = false;
+        }
+    }
+
+    private void SkyTimeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_updatingSkyTimeUi || _suppressUiEvents || !IsLoaded) return;
+        _renderBackend.SetSkyTime(Math.Clamp(SkyTimeSlider.Value / 24.0, 0.0, 0.999999));
+        SkyTimeUiTimer_Tick(this, EventArgs.Empty);
+    }
+
+    private void SkyTimePreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || !double.TryParse(button.Tag?.ToString(),
+            System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double phase)) return;
+        _renderBackend.SetSkyTime(phase);
+        SkyTimeUiTimer_Tick(this, EventArgs.Empty);
+    }
+
+    private void SkyTimeSpeed_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressUiEvents || SkyTimeSpeedBox.SelectedItem is not ComboBoxItem item ||
+            !double.TryParse(item.Tag?.ToString(), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out double speed)) return;
+        _renderBackend.SetSkyTimeSpeed(speed);
+    }
 }

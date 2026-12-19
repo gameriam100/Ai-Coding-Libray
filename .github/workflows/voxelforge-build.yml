@@ -144,7 +144,14 @@ jobs:
           if (-not $renderer.Contains("uDirectIntensity") -or -not $renderer.Contains("uSunColor")) { throw "Stage I directional and warm sunlight shader terms are missing." }
           if (-not $clock.Contains('using System.IO;')) { throw "Sky clock must import System.IO for config loading." }
           if (-not $clock.Contains('public double getTime()')) { throw "Stage A getTime API is missing." }
-          Write-Host "Menu, Stages A-I sky, cloud, and lighting checks passed."
+          if (-not $window.Contains('Header="World time and day/night"')) { throw "World time controls must be in Settings." }
+          if (-not $window.Contains('x:Name="SkyTimeSlider"') -or -not $window.Contains('SkyTimePreset_Click')) { throw "Settings time slider or presets are missing." }
+          if (-not $window.Contains('x:Name="SkyTimeSpeedBox"')) { throw "Settings clock speed selector is missing." }
+          if (-not $skyMesh.Contains('public void SetTime(double normalizedTime)')) { throw "Sky clock runtime time setter is missing." }
+          if (-not $skyMesh.Contains('public void SetTimeSpeed(double multiplier)')) { throw "Sky clock runtime speed setter is missing." }
+          if (-not $renderer.Contains('public void SetSkyTime(double normalizedTime)')) { throw "Renderer time control bridge is missing." }
+          if (-not (Test-Path "Sky/sky.config.json")) { throw "Sky configuration is missing." }
+          Write-Host "Menu, Stages A-I sky/cloud/lighting, and Settings time controls passed."
 
 
       - name: Check benchmark fixtures

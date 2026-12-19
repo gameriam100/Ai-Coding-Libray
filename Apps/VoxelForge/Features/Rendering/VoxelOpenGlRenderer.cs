@@ -1248,6 +1248,14 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _renderPreparation.WorkCompleted += _renderPreparationReadyHandler;
     }
 
+    public double? GetSkyTime() => _skyboxMesh?.GetTime();
+
+    public double? GetSkyTimeSpeed() => _skyboxMesh?.GetTimeSpeed();
+
+    public void SetSkyTime(double normalizedTime) => _skyboxMesh?.SetTime(normalizedTime);
+
+    public void SetSkyTimeSpeed(double multiplier) => _skyboxMesh?.SetTimeSpeed(multiplier);
+
     public bool HasPendingUploads =>
         Volatile.Read(ref _pendingGpuWork) != 0 || _renderPreparation.HasCompleted;
 
