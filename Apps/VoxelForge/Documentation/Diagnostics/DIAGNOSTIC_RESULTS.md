@@ -2,8 +2,6 @@
 
 ## Run 03 — 19 December 2026, 17:50:14 UTC
 
-## Run 03 — 19 December 2026, 17:50:14 UTC
-
 | Field | Value |
 |---|---|
 | App version | 1.5.63 |
@@ -100,7 +98,7 @@
 - These are benchmark callback intervals. The benchmark forces viewport invalidation on WPF composition ticks, so this is not a direct normal-gameplay or physical display scan-out comparison.
 - The 22 FPS rolling header and 8.33 ms last callback describe different sampling windows; they should not be treated as the same measurement.
 - The dispatcher queue-wait sample count is one because the probe and phase window both run on a one-second interval. Its 171.78 ms value is a single observation, not an average across the full benchmark.
-- The latest phase window includes camera and simulation activity, but no edit, chunk mesh, or chunk queue samples. The user did not perform a measured place/break workload during this capture.
+- The latest phase window includes camera and simulation activity, but no edit, chunk mesh, or chunk queue samples. The report cannot distinguish an idle edit system from an edit workload that was not recorded in this phase window.
 - Memory remains around 360 MB working set. GPU process-engine peak reached 70%; dedicated VRAM was unavailable and shared GPU memory peaked at 4.4 GB.
 
 ### Step 1 next actions
