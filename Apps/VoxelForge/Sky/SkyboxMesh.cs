@@ -38,6 +38,10 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly bool _sunEnabled;
     private readonly bool _moonEnabled;
     private readonly float _moonPhaseOffset;
+    private readonly Vector3 _sunColor;
+    private readonly Vector3 _moonColor;
+    private readonly float _sunAngularRadius;
+    private readonly float _moonAngularRadius;
     private readonly bool _voidTransitionEnabled;
     private readonly Vector3 _voidColor;
     private readonly float _voidTransitionStart;
@@ -69,7 +73,15 @@ internal sealed class SkyboxMesh : IDisposable
         JsonElement celestial = skybox.GetProperty("celestial");
         _sunEnabled = celestial.GetProperty("sun").GetProperty("enabled").GetBoolean();
         _moonEnabled = celestial.GetProperty("moon").GetProperty("enabled").GetBoolean();
-        _moonPhaseOffset = (float)celestial.GetProperty("moon").GetProperty("phaseOffset").GetDouble();
+        JsonElement sunConfig = celestial.GetProperty("sun");
+        JsonElement moonConfig = celestial.GetProperty("moon");
+        _sunColor = ParseColor(sunConfig.GetProperty("color").GetString());
+        _moonColor = ParseColor(moonConfig.GetProperty("color").GetString());
+        _sunAngularRadius = (float)sunConfig.GetProperty("angularRadius").GetDouble();
+        _moonAngularRadius = (float)moonConfig.GetProperty("angularRadius").GetDouble();
+        _moonPhaseOffset = (float)moonConfig.GetProperty("phaseOffset").GetDouble();
+        if (_sunAngularRadius <= 0f || _sunAngularRadius >= 0.1f || _moonAngularRadius <= 0f || _moonAngularRadius >= 0.1f)
+            throw new InvalidDataException("Celestial angular radii must be greater than zero and less than 0.1 radians.");
         if (!float.IsFinite(_moonPhaseOffset) || _moonPhaseOffset < 0f || _moonPhaseOffset > 1f)
             throw new InvalidDataException("Moon phaseOffset must be between 0 and 1.");
         if (_voidTransitionStart <= _voidTransitionEnd || _voidTransitionStart > 0f || _voidTransitionEnd < -1f)
@@ -176,8 +188,10 @@ internal sealed class SkyboxMesh : IDisposable
         GL.Uniform1(_voidTransitionEnabledLocation, _voidTransitionEnabled ? 1 : 0);
         GL.Uniform3(_sunDirectionLocation, sunDirection.X, sunDirection.Y, sunDirection.Z);
         GL.Uniform3(_moonDirectionLocation, moonDirection.X, moonDirection.Y, moonDirection.Z);
-        GL.Uniform3(_sunColorLocation, 1.0f, 0.91f, 0.68f);
-        GL.Uniform3(_moonColorLocation, 0.72f, 0.82f, 1.0f);
+        GL.Uniform3(_sunColorLocation, _sunColor.X, _sunColor.Y, _sunColor.Z);
+        GL.Uniform3(_moonColorLocation, _moonColor.X, _moonColor.Y, _moonColor.Z);
+        GL.Uniform1(GL.GetUniformLocation(_program, "uSunAngularRadius"), _sunAngularRadius);
+        GL.Uniform1(GL.GetUniformLocation(_program, "uMoonAngularRadius"), _moonAngularRadius);
         GL.Uniform1(_sunEnabledLocation, _sunEnabled ? 1 : 0);
         GL.Uniform1(_moonEnabledLocation, _moonEnabled ? 1 : 0);
 
