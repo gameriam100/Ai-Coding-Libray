@@ -1,0 +1,242 @@
+using System.Globalization;
+using System.Text.Json;
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+
+namespace VoxelForge.Native;
+
+/// <summary>
+/// Camera-centered cube skybox for the Stage B sky system.
+/// Translation is removed from the view transform; the cube follows the
+/// camera position but its world-up gradient is unaffected by camera roll.
+/// </summary>
+internal sealed class SkyboxMesh : IDisposable
+{
+    private readonly int _program;
+    private readonly int _vao;
+    private readonly int _vbo;
+    private readonly int _viewProjectionLocation;
+    private readonly int _cameraRightLocation;
+    private readonly int _cameraUpLocation;
+    private readonly int _cameraForwardLocation;
+    private readonly int _zenithLocation;
+    private readonly int _horizonLocation;
+    private readonly int _upperHorizonLocation;
+    private readonly SkyTimeSystem _clock;
+    private readonly SkyColorKeyframe[] _keyframes;
+    private bool _disposed;
+
+    public SkyboxMesh()
+    {
+        string skyDirectory = Path.Combine(AppContext.BaseDirectory, "Sky");
+        string configPath = Path.Combine(skyDirectory, "sky.config.json");
+        string shaderDirectory = Path.Combine(skyDirectory, "Shaders");
+        string vertexPath = Path.Combine(shaderDirectory, "skybox.vert");
+        string fragmentPath = Path.Combine(shaderDirectory, "skybox.frag");
+
+        if (!File.Exists(configPath))
+            throw new FileNotFoundException("Sky configuration was not copied to the application output.", configPath);
+        if (!File.Exists(vertexPath) || !File.Exists(fragmentPath))
+            throw new FileNotFoundException("Skybox shader files were not copied to the application output.", vertexPath);
+
+        using JsonDocument config = JsonDocument.Parse(File.ReadAllText(configPath));
+        JsonElement skybox = config.RootElement.GetProperty("skybox");
+        _keyframes = skybox.GetProperty("colorKeyframes")
+            .EnumerateArray()
+            .Select(item => new SkyColorKeyframe(
+                item.GetProperty("time").GetDouble(),
+                ParseColor(item.GetProperty("zenith").GetString()),
+                ParseColor(item.GetProperty("horizon").GetString()),
+                ParseColor(item.GetProperty("upperHorizon").GetString())))
+            .OrderBy(item => item.Time)
+            .ToArray();
+
+        if (_keyframes.Length < 2)
+            throw new InvalidDataException("Skybox requires at least two color keyframes.");
+
+        _clock = SkyTimeSystem.Load(configPath);
+        string vertexSource = File.ReadAllText(vertexPath);
+        string fragmentSource = File.ReadAllText(fragmentPath);
+        _program = CreateProgram(vertexSource, fragmentSource);
+
+        _viewProjectionLocation = GL.GetUniformLocation(_program, "uViewProjection");
+        _cameraRightLocation = GL.GetUniformLocation(_program, "uCameraRight");
+        _cameraUpLocation = GL.GetUniformLocation(_program, "uCameraUp");
+        _cameraForwardLocation = GL.GetUniformLocation(_program, "uCameraForward");
+        _zenithLocation = GL.GetUniformLocation(_program, "uZenithColor");
+        _horizonLocation = GL.GetUniformLocation(_program, "uHorizonColor");
+        _upperHorizonLocation = GL.GetUniformLocation(_program, "uUpperHorizonColor");
+
+        float[] vertices = CreateCubeVertices();
+        _vao = GL.GenVertexArray();
+        _vbo = GL.GenBuffer();
+        GL.BindVertexArray(_vao);
+        GL.BindBuffer(BufferTarget.ArrayBuffer, _vbo);
+        GL.BufferData(BufferTarget.ArrayBuffer, vertices.Length * sizeof(float), vertices, BufferUsageHint.StaticDraw);
+        GL.EnableVertexAttribArray(0);
+        GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, 3 * sizeof(float), 0);
+        GL.BindBuffer(BufferTarget.ArrayBuffer, 0);
+        GL.BindVertexArray(0);
+    }
+
+    public void Draw(RenderCameraState camera, int width, int height)
+    {
+        if (_disposed || width <= 0 || height <= 0) return;
+
+        Vector3 forward = camera.Forward.LengthSquared > 1e-8f
+            ? Vector3.Normalize(camera.Forward)
+            : -Vector3.UnitZ;
+        Vector3 up = camera.Up.LengthSquared > 1e-8f
+            ? Vector3.Normalize(camera.Up)
+            : Vector3.UnitY;
+        Vector3 right = Vector3.Cross(forward, up);
+        if (right.LengthSquared < 1e-8f) right = Vector3.UnitX;
+        else right.Normalize();
+        up = Vector3.Normalize(Vector3.Cross(right, forward));
+
+        float aspect = width / (float)Math.Max(1, height);
+        float horizontalTan = camera.Orthographic
+            ? 1f
+            : MathF.Tan(camera.FieldOfViewRadians * 0.5f);
+        float verticalFov = 2f * MathF.Atan(horizontalTan / Math.Max(0.01f, aspect));
+        Matrix4 projection = Matrix4.CreatePerspectiveFieldOfView(
+            Math.Clamp(verticalFov, 0.05f, MathF.PI - 0.05f),
+            aspect, 0.05f, 10f);
+
+        // Translation is deliberately zero: the skybox is camera-centered and
+        // cannot reveal parallax or move when the player travels through the world.
+        Matrix4 viewRotation = Matrix4.LookAt(Vector3.Zero, forward, up);
+        Matrix4 viewProjection = viewRotation * projection;
+
+        (Vector3 zenith, Vector3 horizon, Vector3 upperHorizon) = SampleColors(_clock.getTime());
+
+        GL.UseProgram(_program);
+        GL.UniformMatrix4(_viewProjectionLocation, false, ref viewProjection);
+        GL.Uniform3(_cameraRightLocation, right.X, right.Y, right.Z);
+        GL.Uniform3(_cameraUpLocation, up.X, up.Y, up.Z);
+        GL.Uniform3(_cameraForwardLocation, forward.X, forward.Y, forward.Z);
+        GL.Uniform3(_zenithLocation, zenith.X, zenith.Y, zenith.Z);
+        GL.Uniform3(_horizonLocation, horizon.X, horizon.Y, horizon.Z);
+        GL.Uniform3(_upperHorizonLocation, upperHorizon.X, upperHorizon.Y, upperHorizon.Z);
+
+        GL.Disable(EnableCap.DepthTest);
+        GL.DepthMask(false);
+        GL.Disable(EnableCap.CullFace);
+        GL.BindVertexArray(_vao);
+        GL.DrawArrays(PrimitiveType.Triangles, 0, 36);
+        GL.BindVertexArray(0);
+        GL.DepthMask(true);
+        GL.Enable(EnableCap.DepthTest);
+        GL.DepthFunc(DepthFunction.Lequal);
+    }
+
+    private (Vector3 Zenith, Vector3 Horizon, Vector3 UpperHorizon) SampleColors(double time)
+    {
+        double t = ((time % 1.0) + 1.0) % 1.0;
+        int nextIndex = Array.FindIndex(_keyframes, frame => frame.Time > t);
+        SkyColorKeyframe previous;
+        SkyColorKeyframe next;
+        double sampleTime = t;
+
+        if (nextIndex < 0)
+        {
+            previous = _keyframes[^1];
+            next = _keyframes[0] with { Time = 1.0 };
+        }
+        else if (nextIndex == 0)
+        {
+            previous = _keyframes[^1] with { Time = _keyframes[^1].Time - 1.0 };
+            next = _keyframes[0];
+            sampleTime -= 1.0;
+        }
+        else
+        {
+            previous = _keyframes[nextIndex - 1];
+            next = _keyframes[nextIndex];
+        }
+
+        float blend = (float)Math.Clamp(
+            (sampleTime - previous.Time) / Math.Max(1e-6, next.Time - previous.Time), 0.0, 1.0);
+        // Smoothstep interpolation avoids visible color pops at keyframes.
+        blend = blend * blend * (3f - 2f * blend);
+        return (
+            Vector3.Lerp(previous.Zenith, next.Zenith, blend),
+            Vector3.Lerp(previous.Horizon, next.Horizon, blend),
+            Vector3.Lerp(previous.UpperHorizon, next.UpperHorizon, blend));
+    }
+
+    private static Vector3 ParseColor(string? hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex) || hex.Length != 7 || hex[0] != '#')
+            throw new InvalidDataException($"Invalid sky color '{hex}'. Expected #RRGGBB.");
+
+        int r = int.Parse(hex.AsSpan(1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        int g = int.Parse(hex.AsSpan(3, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        int b = int.Parse(hex.AsSpan(5, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        return new Vector3(r / 255f, g / 255f, b / 255f);
+    }
+
+    private static int CreateProgram(string vertexSource, string fragmentSource)
+    {
+        int vertex = CompileShader(ShaderType.VertexShader, vertexSource);
+        int fragment = CompileShader(ShaderType.FragmentShader, fragmentSource);
+        int program = GL.CreateProgram();
+        GL.AttachShader(program, vertex);
+        GL.AttachShader(program, fragment);
+        GL.LinkProgram(program);
+        GL.GetProgram(program, GetProgramParameterName.LinkStatus, out int linked);
+        string log = GL.GetProgramInfoLog(program);
+        GL.DetachShader(program, vertex);
+        GL.DetachShader(program, fragment);
+        GL.DeleteShader(vertex);
+        GL.DeleteShader(fragment);
+        if (linked == 0)
+        {
+            GL.DeleteProgram(program);
+            throw new InvalidOperationException($"Skybox shader link failed: {log}");
+        }
+        return program;
+    }
+
+    private static int CompileShader(ShaderType type, string source)
+    {
+        int shader = GL.CreateShader(type);
+        GL.ShaderSource(shader, source);
+        GL.CompileShader(shader);
+        GL.GetShader(shader, ShaderParameter.CompileStatus, out int compiled);
+        if (compiled == 0)
+        {
+            string log = GL.GetShaderInfoLog(shader);
+            GL.DeleteShader(shader);
+            throw new InvalidOperationException($"Skybox {type} compilation failed: {log}");
+        }
+        return shader;
+    }
+
+    private static float[] CreateCubeVertices()
+    {
+        // 12 triangles, six faces. Winding is intentionally irrelevant because
+        // the sky pass disables face culling and depth writes.
+        return
+        [
+            -1,-1,-1,  -1, 1,-1,   1, 1,-1,  -1,-1,-1,   1, 1,-1,   1,-1,-1,
+             1,-1, 1,   1, 1, 1,  -1, 1, 1,   1,-1, 1,  -1, 1, 1,  -1,-1, 1,
+            -1,-1, 1,  -1, 1, 1,  -1, 1,-1,  -1,-1, 1,  -1, 1,-1,  -1,-1,-1,
+             1,-1,-1,   1, 1,-1,   1, 1, 1,   1,-1,-1,   1, 1, 1,   1,-1, 1,
+            -1, 1,-1,  -1, 1, 1,   1, 1, 1,  -1, 1,-1,   1, 1, 1,   1, 1,-1,
+            -1,-1, 1,  -1,-1,-1,   1,-1,-1,  -1,-1, 1,   1,-1,-1,   1,-1, 1
+        ];
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        if (_vao != 0) GL.DeleteVertexArray(_vao);
+        if (_vbo != 0) GL.DeleteBuffer(_vbo);
+        if (_program != 0) GL.DeleteProgram(_program);
+    }
+
+    private readonly record struct SkyColorKeyframe(
+        double Time, Vector3 Zenith, Vector3 Horizon, Vector3 UpperHorizon);
+}
