@@ -11,12 +11,6 @@
     "depthWrite": false,
     "renderBeforeWorld": true,
     "applyFog": false,
-    "voidTransition": {
-      "enabled": true,
-      "color": "#101923",
-      "startElevation": -0.025,
-      "endElevation": -0.32
-    },
     "colorKeyframes": [
       {
         "time": 0,
@@ -86,28 +80,29 @@
       "sun": {
         "enabled": true,
         "color": "#FFE9AD",
-        "angularRadius": 0.01
+        "angularRadius": 0.02
       },
       "moon": {
         "enabled": true,
         "color": "#B8D1FF",
-        "angularRadius": 0.013,
+        "angularRadius": 0.026,
         "phaseOffset": 0.12
       },
       "stars": {
         "enabled": true,
         "color": "#F3F6FF",
-        "intensity": 0.85
+        "intensity": 0.42,
+        "density": 0.008
       }
     },
     "clouds": {
       "enabled": true,
-      "baseHeight": 34,
-      "topHeight": 48,
-      "cellSize": 64,
-      "coverage": 0.48,
-      "opacity": 0.24,
-      "driftSpeed": 18,
+      "baseHeight": 42,
+      "topHeight": 58,
+      "cellSize": 96,
+      "coverage": 0.38,
+      "opacity": 0.18,
+      "driftSpeed": 4,
       "color": "#F7FAFF"
     },
     "lighting": {
