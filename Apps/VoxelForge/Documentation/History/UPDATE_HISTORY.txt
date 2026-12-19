@@ -1,3 +1,4 @@
+1.5.59 - Restored compact menu and replaced expensive clouds with solid sky.
 Step 1 - Added Windows CI build, EXE publish, and fixture validation.
 1.5.58 - Added repeatable benchmark fixtures, feature regression checklist, and report saving.
 1.5.57 - Confirmed native C#/.NET 10 WPF + OpenGL runtime; HTML remains reference-only. Documented the no-browser/no-JavaScript architecture boundary and aligned project assembly metadata.
