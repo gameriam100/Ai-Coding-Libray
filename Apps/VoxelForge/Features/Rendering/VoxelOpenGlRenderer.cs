@@ -1036,7 +1036,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             UploadPinned(TextureTarget.Texture2DArray, atlasPixels, (ptr) =>
                 GL.TexSubImage3D(TextureTarget.Texture2DArray, 0, 0, 0, 0,
                     TextureSize, TextureSize, atlasLayerCount, PixelFormat.Bgra, PixelType.UnsignedByte, ptr));
-            GL.GenerateMipmap(TextureTarget.Texture2DArray);
+            GL.GenerateMipmap(GenerateMipmapTarget.Texture2DArray);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.NearestMipmapNearest);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMaxLevel, 4);
