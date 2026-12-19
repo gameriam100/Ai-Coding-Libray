@@ -1,0 +1,7 @@
+{
+  "mode": "realTimeLoop",
+  "dayLengthSeconds": 1200.0,
+  "initialTime": 0.0,
+  "speedMultiplier": 1.0,
+  "autoAdvance": true
+}
