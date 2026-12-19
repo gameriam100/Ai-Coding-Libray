@@ -121,6 +121,12 @@ jobs:
           if ($skyConfig.skybox.voidTransition.startElevation -ge 0 -or $skyConfig.skybox.voidTransition.endElevation -ge $skyConfig.skybox.voidTransition.startElevation) { throw "Stage D void transition elevations are invalid." }
           if (-not $mesh.Contains("uVoidTransitionStart") -or -not $mesh.Contains("uVoidTransitionEnd")) { throw "Stage D void transition uniforms are missing from the skybox mesh." }
           if (-not $skyFragment.Contains("voidBlend = 1.0 - smoothstep")) { throw "Stage D lower-sky-to-void blend is missing." }
+          if (-not $skyMesh.Contains("GL.Uniform1(_voidTransitionEnabledLocation")) { throw "Stage D enable flag is not uploaded to the shader." }
+          if (-not $skyFragment.Contains("uSunDirection") -or -not $skyFragment.Contains("sunDisc")) { throw "Stage E sun disc shader is missing." }
+          if (-not $skyMesh.Contains("_sunDirectionLocation")) { throw "Stage E sun direction is not wired from the day clock." }
+          if (-not $skyFragment.Contains("moonIllumination") -or -not $skyFragment.Contains("moonDisc")) { throw "Stage F moon phase/disc shader is missing." }
+          if (-not $skyMesh.Contains("_moonPhaseOffset")) { throw "Stage F moon phase configuration is not loaded." }
+          if ($skyConfig.skybox.celestial.moon.phaseOffset -lt 0 -or $skyConfig.skybox.celestial.moon.phaseOffset -gt 1) { throw "Stage F moon phase offset is invalid." }
           if (-not $clock.Contains('using System.IO;')) { throw "Sky clock must import System.IO for config loading." }
           if (-not $clock.Contains('public double getTime()')) { throw "Stage A getTime API is missing." }
           Write-Host "Menu, Stage A clock, Stage B cube skybox, Stage C blue sky, Stage D void transition, and cloud preservation checks passed."
