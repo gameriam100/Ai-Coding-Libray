@@ -263,7 +263,7 @@ public partial class MainWindow
                 _lastEditTick = DateTime.UtcNow;
                 if (placing) _editTimer.Start();
                 else _editTimer.Start();
-                if (placing && (!manualSingleBlock || _placeSpeed is "normal" or "fast"))
+                if (placing && (!manualSingleBlock || _strokeCenterCells.Count <= 1 || _placeSpeed is "normal" or "fast"))
                     FlushEditQueue(queue, true, immediateBuild: true);
                 else if (!placing) FlushEditQueue(queue, false, immediateBuild: true);
                 changed = true;
