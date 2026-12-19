@@ -74,6 +74,18 @@ jobs:
           }
           Get-Item $exe | Select-Object FullName, Length
 
+      - name: Check menu and sky regressions
+        shell: pwsh
+        run: |
+          $window = Get-Content "UI/Windows/MainWindow.xaml" -Raw
+          $renderer = Get-Content "Features/Rendering/VoxelOpenGlRenderer.cs" -Raw
+          if ($window -notmatch 'Width="478" CornerRadius="12"') { throw "Editor menu width regressed." }
+          if ($window -notmatch 'ColumnDefinition Width="104"') { throw "Navigation rail width regressed." }
+          if ($window -notmatch 'ColumnDefinition Width="374"') { throw "Editor content width regressed." }
+          if ($renderer -match 'DrawSkybox|SkyFragmentShader|noise31|fbm31') { throw "Expensive sky shader was reintroduced." }
+          if ($renderer -notmatch '0\.42f : 0\.018f') { throw "Solid sky clear color is missing." }
+          Write-Host "Compact menu and solid sky checks passed."
+
       - name: Check benchmark fixtures
         shell: pwsh
         run: |
