@@ -1,9 +1,9 @@
 @echo off
 setlocal EnableExtensions
-title VoxelForge 1.5.55 - Incremental Publish
+title VoxelForge 1.5.57 - Incremental Publish
 
 echo ================================================
-echo   VoxelForge 1.5.55 - Incremental Publish
+echo   VoxelForge 1.5.57 - Incremental Publish
 echo ================================================
 echo.
 
@@ -67,12 +67,28 @@ if errorlevel 1 goto :failed
 echo.
 echo SUCCESS: Release build and publish completed.
 echo Runtime: %RID%
-echo Executable: %~dp0artifacts\VoxelForge-EXE\VoxelForge.exe
+set "EXE_PATH=%~dp0artifacts\VoxelForge-EXE\VoxelForge.exe"
+echo Executable: %EXE_PATH%
+echo.
+if not exist "%EXE_PATH%" (
+echo ERROR: The publish completed but VoxelForge.exe was not found.
+goto :failed
+)
+echo Launching VoxelForge...
+start "" "%EXE_PATH%"
+if errorlevel 1 goto :launch_failed
+echo VoxelForge has been started.
 echo.
 echo This performs one incremental publish. Existing bin, obj, and publish output are retained.
+exit /b 0
+
+:launch_failed
+echo.
+echo ERROR: The build succeeded, but Windows could not launch VoxelForge.exe.
+echo Executable: %EXE_PATH%
 echo.
 pause
-exit /b 0
+exit /b 1
 
 :failed
 echo.
