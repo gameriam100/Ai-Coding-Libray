@@ -6,10 +6,6 @@ uniform vec3 uCameraUp;
 uniform vec3 uCameraForward;
 uniform vec3 uCameraPosition;
 uniform float uCloudRenderDistance;
-uniform vec3 uVoidColor;
-uniform float uVoidTransitionStart;
-uniform float uVoidTransitionEnd;
-uniform int uVoidTransitionEnabled;
 uniform vec3 uZenithColor;
 uniform vec3 uHorizonColor;
 uniform vec3 uUpperHorizonColor;
@@ -24,6 +20,7 @@ uniform float uMoonAngularRadius;
 uniform int uStarsEnabled;
 uniform vec3 uStarColor;
 uniform float uStarIntensity;
+uniform float uStarDensity;
 uniform float uSkyTime;
 uniform int uCloudsEnabled;
 uniform float uCloudBaseHeight;
@@ -36,69 +33,55 @@ uniform vec3 uCloudColor;
 
 out vec4 FragColor;
 
-float hashCloudCell(vec2 p)
+float hash21(vec2 p)
 {
-    p = fract(p * vec2(127.1, 311.7));
-    p += dot(p, p + 19.19);
-    return fract(p.x * p.y);
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
 }
 
-// Stage H: configurable, slowly drifting world-space cloud cells.
-float cloudCellDensity(vec3 worldPos)
+float hash31(vec3 p)
 {
-    vec2 cell = floor(worldPos.xz / uCloudCellSize);
-    float density = 0.0;
+    p = fract(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
 
-    for (int z = -1; z <= 1; ++z)
-    {
-        for (int x = -1; x <= 1; ++x)
-        {
-            vec2 id = cell + vec2(float(x), float(z));
-            float seed = hashCloudCell(id);
-            if (seed < 1.0 - uCloudCoverage) continue;
+float valueNoise(vec2 p)
+{
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
 
-            vec2 jitter = vec2(hashCloudCell(id + 13.7), hashCloudCell(id + 41.3));
-            vec2 centerXZ = (id + 0.20 + jitter * 0.60) * uCloudCellSize;
-            float halfX = uCloudCellSize * mix(0.19, 0.29, hashCloudCell(id + 7.1));
-            float halfZ = uCloudCellSize * mix(0.19, 0.29, hashCloudCell(id + 29.4));
-            float cloudThickness = uCloudTopHeight - uCloudBaseHeight;
-            float centerY = uCloudBaseHeight + cloudThickness * (0.25 + hashCloudCell(id + 61.8) * 0.50);
-            float halfY = cloudThickness * mix(0.18, 0.30, hashCloudCell(id + 83.2));
-
-            vec3 q = abs(vec3(
-                (worldPos.x - centerXZ.x) / halfX,
-                (worldPos.y - centerY) / halfY,
-                (worldPos.z - centerXZ.y) / halfZ));
-            float boxDistance = max(q.x, max(q.y, q.z));
-            float edge = 1.0 - smoothstep(0.78, 1.06, boxDistance);
-            density = max(density, edge);
-        }
-    }
-    return density;
+float cloudNoise(vec2 p)
+{
+    float n = valueNoise(p) * 0.57;
+    n += valueNoise(p * 2.03 + 17.4) * 0.28;
+    n += valueNoise(p * 4.07 - 9.2) * 0.15;
+    return n;
 }
 
 void main()
 {
+    // Convert the camera-local cube ray into a world-space direction. The
+    // sky has no camera translation, so its celestial landmarks stay fixed.
     vec3 worldDirection = normalize(
         uCameraRight * vCubeDirection.x +
         uCameraUp * vCubeDirection.y -
         uCameraForward * vCubeDirection.z);
 
-    float elevation = clamp(worldDirection.y, 0.0, 1.0);
-    float horizonToBand = smoothstep(0.0, 0.24, elevation);
-    float bandToZenith = smoothstep(0.24, 0.88, elevation);
+    float elevation = worldDirection.y;
+    float horizonToBand = smoothstep(-0.18, 0.22, elevation);
+    float bandToZenith = smoothstep(0.22, 0.88, elevation);
     vec3 lowerSky = mix(uHorizonColor, uUpperHorizonColor, horizonToBand);
     vec3 skyColor = mix(lowerSky, uZenithColor, bandToZenith);
 
-    // Stage D: world-space lower-sky transition remains stable as the camera rotates.
-    if (uVoidTransitionEnabled != 0)
-    {
-        float voidBlend = 1.0 - smoothstep(
-            uVoidTransitionEnd, uVoidTransitionStart, worldDirection.y);
-        skyColor = mix(skyColor, uVoidColor, clamp(voidBlend, 0.0, 1.0));
-    }
-
-    // Stage E: a soft-edged sun disc, visible only above the horizon.
     if (uSunEnabled != 0)
     {
         float sunDot = dot(worldDirection, normalize(uSunDirection));
@@ -107,88 +90,68 @@ void main()
         skyColor = mix(skyColor, uSunColor, sunDisc * sunVisibility);
     }
 
-    // Stage F: a softly antialiased moon with a phase-dependent terminator.
     if (uMoonEnabled != 0)
     {
         float moonDot = dot(worldDirection, normalize(uMoonDirection));
         float moonDisc = smoothstep(cos(uMoonAngularRadius * 1.8), cos(uMoonAngularRadius), moonDot);
         float moonVisibility = smoothstep(-0.035, 0.025, uMoonDirection.y);
-        float moonIllumination = smoothstep(-0.10, 0.10, dot(-normalize(worldDirection), normalize(uSunDirection)));
-        float moonLight = moonDisc * moonVisibility * moonIllumination;
-        skyColor = mix(skyColor, uMoonColor, moonLight);
+        float moonIllumination = smoothstep(-0.10, 0.10,
+            dot(-normalize(worldDirection), normalize(uSunDirection)));
+        skyColor = mix(skyColor, uMoonColor, moonDisc * moonVisibility * moonIllumination);
     }
 
-    // Stage G: deterministic spherical star field, revealed gradually as daylight fades.
+    // Sparse stars use a 3D direction-space cell hash rather than a latitude /
+    // longitude grid, avoiding visible rows and reducing the number of stars.
     if (uStarsEnabled != 0)
     {
-        const float TWO_PI = 6.28318530718;
-        vec2 starUv = vec2(
-            atan(worldDirection.z, worldDirection.x) / TWO_PI + 0.5,
-            asin(clamp(worldDirection.y, -1.0, 1.0)) / 3.14159265359 + 0.5);
-        vec2 starGrid = starUv * vec2(720.0, 360.0);
-        vec2 starCell = floor(starGrid);
-        vec2 localCell = fract(starGrid);
-        float starSeed = hashCloudCell(starCell + 91.7);
-        float starVisibility = 1.0 - smoothstep(-0.18, 0.12, uSunDirection.y);
-        if (starSeed > 0.988)
+        vec3 starCell = floor(worldDirection * 42.0);
+        float starSeed = hash31(starCell + 91.7);
+        if (starSeed < uStarDensity)
         {
-            vec2 starPosition = vec2(
-                hashCloudCell(starCell + 17.1),
-                hashCloudCell(starCell + 53.9));
-            float starRadius = mix(0.08, 0.20, hashCloudCell(starCell + 31.4));
-            float starDistance = length(localCell - starPosition);
-            float starDisc = 1.0 - smoothstep(starRadius * 0.45, starRadius, starDistance);
-            float twinkleRate = mix(1.2, 3.8, hashCloudCell(starCell + 71.2));
-            float twinklePhase = hashCloudCell(starCell + 11.6) * TWO_PI;
-            float twinkle = 0.72 + 0.28 * sin(uSkyTime * TWO_PI * twinkleRate + twinklePhase);
-            float starAlpha = starDisc * starVisibility * twinkle * uStarIntensity;
-            skyColor = mix(skyColor, uStarColor, clamp(starAlpha, 0.0, 1.0));
+            vec3 jitter = vec3(
+                hash31(starCell + 17.1),
+                hash31(starCell + 53.9),
+                hash31(starCell + 31.4));
+            vec3 starDirection = normalize((starCell + mix(vec3(0.28), vec3(0.72), jitter)) / 42.0);
+            float starDot = dot(worldDirection, starDirection);
+            float starRadius = mix(0.0010, 0.0018, hash31(starCell + 7.3));
+            float starDisc = smoothstep(cos(starRadius * 0.45), cos(starRadius), starDot);
+            float starVisibility = 1.0 - smoothstep(-0.18, 0.12, uSunDirection.y);
+            float twinkleRate = mix(0.8, 2.2, hash31(starCell + 71.2));
+            float twinklePhase = hash31(starCell + 11.6) * 6.2831853;
+            float twinkle = 0.82 + 0.18 * sin(uSkyTime * 6.2831853 * twinkleRate + twinklePhase);
+            skyColor = mix(skyColor, uStarColor,
+                starDisc * starVisibility * twinkle * uStarIntensity);
         }
     }
 
-    // Adaptive world-space ray marching retains the existing clouds and keeps
-    // their apparent positions stable as the camera moves and turns.
-    if (uCloudsEnabled != 0 && abs(worldDirection.y) > 0.0005)
+    // One intersection and three inexpensive noise octaves replace hundreds
+    // of ray-march samples. The cloud layer is world-space stable and drifts
+    // slowly with the sky clock.
+    if (uCloudsEnabled != 0 && worldDirection.y > 0.035)
     {
-        float t0 = (uCloudBaseHeight - uCameraPosition.y) / worldDirection.y;
-        float t1 = (uCloudTopHeight - uCameraPosition.y) / worldDirection.y;
-        float rayStart = max(min(t0, t1), 0.0);
-        float rayEnd = min(max(t0, t1), uCloudRenderDistance);
-        if (rayEnd > rayStart)
+        float cloudHeight = (uCloudBaseHeight + uCloudTopHeight) * 0.5;
+        float distanceToLayer = (cloudHeight - uCameraPosition.y) / worldDirection.y;
+        if (distanceToLayer > 0.0 && distanceToLayer < uCloudRenderDistance)
         {
-            float segmentLength = rayEnd - rayStart;
-            int steps = int(clamp(ceil(segmentLength / 2.0), 24.0, 512.0));
-            float stepLength = segmentLength / float(steps);
-            float opacity = 0.0;
-            vec3 cloudLighting = vec3(0.0);
+            vec3 cloudPosition = uCameraPosition + worldDirection * distanceToLayer;
+            vec2 drift = vec2(uSkyTime * uCloudDriftSpeed,
+                              uSkyTime * uCloudDriftSpeed * 0.37);
+            vec2 cloudUv = (cloudPosition.xz - drift) / max(8.0, uCloudCellSize);
+            float cloudField = cloudNoise(cloudUv);
+            float cloudMask = smoothstep(0.61 - uCloudCoverage * 0.25,
+                                         0.73 - uCloudCoverage * 0.18, cloudField);
+            float cloudAlpha = cloudMask * uCloudOpacity;
 
-            for (int i = 0; i < 512; ++i)
-            {
-                if (i >= steps) break;
-                float pixelJitter = fract(sin(dot(gl_FragCoord.xy, vec2(127.1, 311.7))) * 43758.5453);
-                float t = rayStart + (float(i) + pixelJitter) * stepLength;
-                vec3 samplePos = uCameraPosition + worldDirection * t;
-                vec2 cloudDrift = vec2(uSkyTime * uCloudDriftSpeed, uSkyTime * uCloudDriftSpeed * 0.37);
-                float density = cloudCellDensity(samplePos - vec3(cloudDrift.x, 0.0, cloudDrift.y));
-                if (density > 0.015)
-                {
-                    float sampleAlpha = density * uCloudOpacity;
-                    float remaining = 1.0 - opacity;
-                    float cloudDaylight = smoothstep(-0.12, 0.16, uSunDirection.y);
-                    vec3 nightCloudLight = uCloudColor * 0.24;
-                    vec3 dayCloudLight = uCloudColor * (0.82 + 0.18 * max(uSunDirection.y, 0.0));
-                    vec3 sunsetTint = mix(vec3(1.0), uSunColor, (1.0 - cloudDaylight) * 0.30);
-                    vec3 sampleLight = mix(nightCloudLight, dayCloudLight * sunsetTint, cloudDaylight);
-                    cloudLighting += sampleLight * sampleAlpha * remaining;
-                    opacity += sampleAlpha * remaining;
-                    if (opacity > 0.90) break;
-                }
-            }
-            if (opacity > 0.0)
-            {
-                vec3 cloudColor = cloudLighting / max(opacity, 0.001);
-                skyColor = mix(skyColor, cloudColor, min(opacity, 0.90));
-            }
+            float daylight = smoothstep(-0.12, 0.20, uSunDirection.y);
+            float twilight = (1.0 - smoothstep(0.08, 0.48, abs(uSunDirection.y))) *
+                             (1.0 - daylight * 0.55);
+            vec3 nightCloud = vec3(0.19, 0.24, 0.36);
+            vec3 dayCloud = uCloudColor * (0.86 + 0.14 * max(uSunDirection.y, 0.0));
+            vec3 duskCloud = mix(vec3(0.82, 0.39, 0.31), uCloudColor, 0.18);
+            vec3 cloudLighting = mix(nightCloud, dayCloud, daylight);
+            cloudLighting = mix(cloudLighting, duskCloud, clamp(twilight, 0.0, 0.85));
+            skyColor = mix(skyColor, cloudLighting, cloudAlpha);
         }
     }
 
