@@ -39,11 +39,32 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly int _starColorLocation;
     private readonly int _starIntensityLocation;
     private readonly int _skyTimeLocation;
+    private readonly int _cloudsEnabledLocation;
+    private readonly int _cloudBaseHeightLocation;
+    private readonly int _cloudTopHeightLocation;
+    private readonly int _cloudCellSizeLocation;
+    private readonly int _cloudCoverageLocation;
+    private readonly int _cloudOpacityLocation;
+    private readonly int _cloudDriftSpeedLocation;
+    private readonly int _cloudColorLocation;
     private readonly bool _sunEnabled;
     private readonly bool _moonEnabled;
     private readonly bool _starsEnabled;
     private readonly Vector3 _starColor;
     private readonly float _starIntensity;
+    private readonly bool _cloudsEnabled;
+    private readonly float _cloudBaseHeight;
+    private readonly float _cloudTopHeight;
+    private readonly float _cloudCellSize;
+    private readonly float _cloudCoverage;
+    private readonly float _cloudOpacity;
+    private readonly float _cloudDriftSpeed;
+    private readonly Vector3 _cloudColor;
+    private readonly bool _lightingEnabled;
+    private readonly float _ambientDay;
+    private readonly float _ambientNight;
+    private readonly float _directIntensity;
+    private readonly Vector3 _lightingSunColor;
     private readonly float _moonPhaseOffset;
     private readonly Vector3 _sunColor;
     private readonly Vector3 _moonColor;
@@ -88,6 +109,31 @@ internal sealed class SkyboxMesh : IDisposable
         _starIntensity = (float)starsConfig.GetProperty("intensity").GetDouble();
         if (!float.IsFinite(_starIntensity) || _starIntensity < 0f || _starIntensity > 2f)
             throw new InvalidDataException("Star intensity must be between 0 and 2.");
+        JsonElement cloudsConfig = skybox.GetProperty("clouds");
+        _cloudsEnabled = cloudsConfig.GetProperty("enabled").GetBoolean();
+        _cloudBaseHeight = (float)cloudsConfig.GetProperty("baseHeight").GetDouble();
+        _cloudTopHeight = (float)cloudsConfig.GetProperty("topHeight").GetDouble();
+        _cloudCellSize = (float)cloudsConfig.GetProperty("cellSize").GetDouble();
+        _cloudCoverage = (float)cloudsConfig.GetProperty("coverage").GetDouble();
+        _cloudOpacity = (float)cloudsConfig.GetProperty("opacity").GetDouble();
+        _cloudDriftSpeed = (float)cloudsConfig.GetProperty("driftSpeed").GetDouble();
+        _cloudColor = ParseColor(cloudsConfig.GetProperty("color").GetString());
+        if (!float.IsFinite(_cloudBaseHeight) || !float.IsFinite(_cloudTopHeight) || _cloudTopHeight <= _cloudBaseHeight ||
+            !float.IsFinite(_cloudCellSize) || _cloudCellSize < 8f || _cloudCellSize > 512f ||
+            !float.IsFinite(_cloudCoverage) || _cloudCoverage < 0f || _cloudCoverage > 1f ||
+            !float.IsFinite(_cloudOpacity) || _cloudOpacity < 0f || _cloudOpacity > 1f ||
+            !float.IsFinite(_cloudDriftSpeed) || _cloudDriftSpeed < 0f || _cloudDriftSpeed > 256f)
+            throw new InvalidDataException("Cloud settings contain values outside their supported ranges.");
+        JsonElement lightingConfig = skybox.GetProperty("lighting");
+        _lightingEnabled = lightingConfig.GetProperty("enabled").GetBoolean();
+        _ambientDay = (float)lightingConfig.GetProperty("ambientDay").GetDouble();
+        _ambientNight = (float)lightingConfig.GetProperty("ambientNight").GetDouble();
+        _directIntensity = (float)lightingConfig.GetProperty("directIntensity").GetDouble();
+        _lightingSunColor = ParseColor(lightingConfig.GetProperty("sunColor").GetString());
+        if (!float.IsFinite(_ambientDay) || !float.IsFinite(_ambientNight) || !float.IsFinite(_directIntensity) ||
+            _ambientDay < 0f || _ambientDay > 1.5f || _ambientNight < 0f || _ambientNight > 1.5f ||
+            _directIntensity < 0f || _directIntensity > 1.5f)
+            throw new InvalidDataException("Lighting intensities must be between 0 and 1.5.");
         _sunColor = ParseColor(sunConfig.GetProperty("color").GetString());
         _moonColor = ParseColor(moonConfig.GetProperty("color").GetString());
         _sunAngularRadius = (float)sunConfig.GetProperty("angularRadius").GetDouble();
@@ -140,6 +186,14 @@ internal sealed class SkyboxMesh : IDisposable
         _starColorLocation = GL.GetUniformLocation(_program, "uStarColor");
         _starIntensityLocation = GL.GetUniformLocation(_program, "uStarIntensity");
         _skyTimeLocation = GL.GetUniformLocation(_program, "uSkyTime");
+        _cloudsEnabledLocation = GL.GetUniformLocation(_program, "uCloudsEnabled");
+        _cloudBaseHeightLocation = GL.GetUniformLocation(_program, "uCloudBaseHeight");
+        _cloudTopHeightLocation = GL.GetUniformLocation(_program, "uCloudTopHeight");
+        _cloudCellSizeLocation = GL.GetUniformLocation(_program, "uCloudCellSize");
+        _cloudCoverageLocation = GL.GetUniformLocation(_program, "uCloudCoverage");
+        _cloudOpacityLocation = GL.GetUniformLocation(_program, "uCloudOpacity");
+        _cloudDriftSpeedLocation = GL.GetUniformLocation(_program, "uCloudDriftSpeed");
+        _cloudColorLocation = GL.GetUniformLocation(_program, "uCloudColor");
 
         float[] vertices = CreateCubeVertices();
         _vao = GL.GenVertexArray();
@@ -215,6 +269,14 @@ internal sealed class SkyboxMesh : IDisposable
         GL.Uniform3(_starColorLocation, _starColor.X, _starColor.Y, _starColor.Z);
         GL.Uniform1(_starIntensityLocation, _starIntensity);
         GL.Uniform1(_skyTimeLocation, (float)skyTime);
+        GL.Uniform1(_cloudsEnabledLocation, _cloudsEnabled ? 1 : 0);
+        GL.Uniform1(_cloudBaseHeightLocation, _cloudBaseHeight);
+        GL.Uniform1(_cloudTopHeightLocation, _cloudTopHeight);
+        GL.Uniform1(_cloudCellSizeLocation, _cloudCellSize);
+        GL.Uniform1(_cloudCoverageLocation, _cloudCoverage);
+        GL.Uniform1(_cloudOpacityLocation, _cloudOpacity);
+        GL.Uniform1(_cloudDriftSpeedLocation, _cloudDriftSpeed);
+        GL.Uniform3(_cloudColorLocation, _cloudColor.X, _cloudColor.Y, _cloudColor.Z);
 
         GL.Disable(EnableCap.DepthTest);
         GL.DepthMask(false);
@@ -225,6 +287,18 @@ internal sealed class SkyboxMesh : IDisposable
         GL.DepthMask(true);
         GL.Enable(EnableCap.DepthTest);
         GL.DepthFunc(DepthFunction.Lequal);
+    }
+
+    public (Vector3 SunDirection, float AmbientIntensity, float DirectIntensity, Vector3 SunColor) GetLightingState()
+    {
+        double skyTime = _clock.getTime();
+        float sunAngle = (float)((skyTime - 0.25) * Math.PI * 2.0);
+        Vector3 sunDirection = Vector3.Normalize(new Vector3(MathF.Cos(sunAngle), MathF.Sin(sunAngle), 0.0f));
+        float daylight = Math.Clamp((sunDirection.Y + 0.12f) / 0.28f, 0f, 1f);
+        daylight = daylight * daylight * (3f - 2f * daylight);
+        float ambient = _lightingEnabled ? _ambientNight + (_ambientDay - _ambientNight) * daylight : 0.78f;
+        float direct = _lightingEnabled ? _directIntensity * daylight : 0.22f;
+        return (sunDirection, ambient, direct, _lightingEnabled ? _lightingSunColor : Vector3.One);
     }
 
     private (Vector3 Zenith, Vector3 Horizon, Vector3 UpperHorizon) SampleColors(double time)
