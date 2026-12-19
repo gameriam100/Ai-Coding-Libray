@@ -100,7 +100,11 @@ jobs:
           if (-not $renderer.Contains('ChunkFadeInSeconds = 0.8')) { throw "Chunk fade-in duration must be 0.8 seconds." }
           if (-not $renderer.Contains('ChunkFadeOutSeconds = 0.8')) { throw "Chunk fade-out duration must be 0.8 seconds." }
           if (-not $renderer.Contains('FadeOutStartTimestamp = System.Diagnostics.Stopwatch.GetTimestamp()')) { throw "Removed visible chunks must begin a timed fade-out." }
+          if (-not $renderer.Contains('if (dither >= uChunkFade) discard;')) { throw "Chunk fades must use the depth-writing dither path." }
+          $chunkDraw = [regex]::Match($renderer, 'private void DrawChunkGpuMesh\(.*?\n    \}', [System.Text.RegularExpressions.RegexOptions]::Singleline).Value
+          if (-not $chunkDraw -or $chunkDraw.Contains('EnableCap.Blend') -or $chunkDraw.Contains('DepthMask(false)')) { throw "Chunk draws must not toggle blending or disable depth writes per chunk." }
           if (-not ($particles.Contains('BlockEditFadeSeconds = 0.4') -and $particles.Contains('edit.MaxLife = BlockEditFadeSeconds'))) { throw "Block edit fade duration must be 0.4 seconds." }
+          if (-not ($particles.Contains('_particleTimer.Start()') -and $particles.Contains('_lastParticleTick = DateTime.UtcNow'))) { throw "Block edit particles must start their timer without inheriting stale elapsed time." }
           if (-not $skyMesh.Contains('Matrix4.LookAt(Vector3.Zero, forward, up)')) { throw "Skybox view transform must omit camera translation." }
           if (-not $skyFragment.Contains('vec3 worldDirection = normalize(vCubeDirection)')) { throw "Sky directions must remain world-anchored without a second camera-basis rotation." }
           if ($skyFragment.Contains('uCameraRight') -or $skyFragment.Contains('uCameraForward')) { throw "Duplicate camera basis transforms must not be applied in the sky shader." }

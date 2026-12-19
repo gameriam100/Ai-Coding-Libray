@@ -39,6 +39,8 @@ public partial class MainWindow
 
     private void SpawnParticleBurst(Cell cell, BlockDefinition block, bool breaking)
     {
+        if (!_particlesEnabled) return;
+
         const int maxParticles = 1024;
         int burstCount = breaking ? 4 : 3;
         Span<(int X, int Y, int Z)> openFaces = stackalloc (int, int, int)[6];
@@ -111,6 +113,12 @@ public partial class MainWindow
             edit.IsEditAnimation = true;
             edit.IsFadeIn = !breaking;
             _particles.Add(edit);
+        }
+
+        if (_particles.Count > 0 && !_particleTimer.IsEnabled)
+        {
+            _lastParticleTick = DateTime.UtcNow;
+            _particleTimer.Start();
         }
     }
 

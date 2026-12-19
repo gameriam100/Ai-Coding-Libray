@@ -1395,6 +1395,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         // Chunk appearance is animated when a chunk first becomes visible, not
         // based on its distance from the camera.
         GL.Uniform1(_blockAtmosphereLoc, 0);
+        GL.Disable(EnableCap.Blend);
+        GL.DepthMask(true);
         long drawFrame = ++_chunkDrawFrame;
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
 
@@ -1484,19 +1486,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     {
         GL.UniformMatrix4(_blockModelLoc, true, ref model);
         GL.Uniform1(_blockChunkFadeLoc, opacity);
-        if (opacity < 1f)
-        {
-            GL.Enable(EnableCap.Blend);
-            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
-            GL.DepthMask(false);
-        }
         GL.BindVertexArray(mesh.Vao);
         GL.DrawArrays(PrimitiveType.Triangles, 0, mesh.VertexCount);
-        if (opacity < 1f)
-        {
-            GL.DepthMask(true);
-            GL.Disable(EnableCap.Blend);
-        }
         _lastChunkDrawCalls++;
         _lastTotalDrawCalls++;
     }
@@ -2003,7 +1994,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 vec3 horizonHaze = vec3(0.70, 0.81, 0.89);
                 litColor = mix(litColor, horizonHaze, atmosphericFade);
             }
-            FragColor = vec4(litColor, texel.a * uChunkFade);
+            if (uChunkFade < 1.0)
+            {
+                float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+                if (dither >= uChunkFade) discard;
+            }
+            FragColor = vec4(litColor, texel.a);
         }
         """;
 
