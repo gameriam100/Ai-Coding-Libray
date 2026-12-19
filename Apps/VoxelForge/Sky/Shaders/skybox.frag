@@ -129,7 +129,7 @@ void main()
             vec2 starPosition = vec2(
                 hashCloudCell(starCell + 17.1),
                 hashCloudCell(starCell + 53.9));
-            float starRadius = mix(0.025, 0.075, hashCloudCell(starCell + 31.4));
+            float starRadius = mix(0.08, 0.20, hashCloudCell(starCell + 31.4));
             float starDistance = length(localCell - starPosition);
             float starDisc = 1.0 - smoothstep(starRadius * 0.45, starRadius, starDistance);
             float twinkleRate = mix(1.2, 3.8, hashCloudCell(starCell + 71.2));
