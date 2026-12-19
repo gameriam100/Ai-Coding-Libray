@@ -115,6 +115,8 @@ public partial class MainWindow
         StartDispatcherLatencyProbe();
 
         Dictionary<string, int> layerBases = new(_blockLayerBases, StringComparer.Ordinal);
+        try { _benchmarkCpuResults.AddRange(RunGuiDiagnosticSuite()); }
+        catch (Exception ex) { _benchmarkCpuResults.Add(new CpuBenchmarkResult("GUI diagnostic failed: " + ex.GetType().Name, 0, 0, 0, 0)); }
         CancellationToken benchmarkToken = benchmarkCancellation.Token;
         bool greedy = _greedyMeshingEnabled;
         bool faceCull = _blockFaceCullingEnabled;
@@ -315,7 +317,7 @@ public partial class MainWindow
                 {
                     SaveAutomatedBaselineCapture(_automatedBaselineScene, _automatedBaselineRunIndex);
                     _automatedBaselineRunsRemaining--;
-                    BenchmarkStatusText.Text = $"Step 1 capture {_automatedBaselineRunIndex}/3 saved";
+                    BenchmarkStatusText.Text = $"Full diagnostic capture {_automatedBaselineRunIndex}/3 saved";
                 }
                 catch (Exception ex)
                 {
@@ -329,7 +331,7 @@ public partial class MainWindow
                             RunBenchmark_Click(this, new RoutedEventArgs());
                     }));
                 else
-                    BenchmarkStatusText.Text = $"Step 1 captures saved: {_automatedBaselineScene} (3/3)";
+                    BenchmarkStatusText.Text = $"Full diagnostic captures saved: {_automatedBaselineScene} (3/3)";
             }
             else
             {
@@ -344,14 +346,28 @@ public partial class MainWindow
 
     private void SaveAutomatedBaselineCapture(string scene, int runIndex)
     {
-        Directory.CreateDirectory(AppDataFolder);
+        string outputFolder = ResolveDiagnosticOutputFolder();
+        Directory.CreateDirectory(outputFolder);
         string timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        string path = Path.Combine(AppDataFolder, $"step1-{scene}-run-{runIndex:00}-{timestamp}.json");
+        string path = Path.Combine(outputFolder, $"diagnostic-{scene}-run-{runIndex:00}-{timestamp}.json");
         string json = System.Text.Json.JsonSerializer.Serialize(CreatePerformanceReport(),
             new System.Text.Json.JsonSerializerOptions(JsonOptions) { WriteIndented = true });
         File.WriteAllText(path, json);
     }
 
+    private string ResolveDiagnosticOutputFolder()
+    {
+        foreach (string start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
+        {
+            DirectoryInfo? directory = new DirectoryInfo(start);
+            for (int depth = 0; directory is not null && depth < 10; depth++, directory = directory.Parent)
+            {
+                if (Directory.Exists(Path.Combine(directory.FullName, ".git")) && Directory.Exists(Path.Combine(directory.FullName, "Apps", "VoxelForge")))
+                    return Path.Combine(directory.FullName, "Apps", "VoxelForge", "Diagnostics", "Results");
+            }
+        }
+        return Path.Combine(AppDataFolder, "Diagnostics", "Results");
+    }
     private static string BuildBenchmarkSummary(BenchmarkReport report)
     {
         var lines = new List<string>
@@ -434,6 +450,26 @@ public partial class MainWindow
         results.Add(MeasureMeshVariant("Mesh: sunlight shading off", key, cells, localOccupancy, sunlightSnapshot,
             layerBases, greedy, faceCull, ao, false, cancellationToken));
 
+        foreach (string profile in new[] { "solid", "hollow-shell", "sparse", "dense" })
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var profileCells = new List<BlockCellSnapshot>(1728);
+            var profileOccupancy = new byte[18 * 18 * 18];
+            for (int z = 2; z < 14; z++)
+            for (int y = 2; y < 14; y++)
+            for (int x = 2; x < 14; x++)
+            {
+                bool boundary = x is 2 or 13 || y is 2 or 13 || z is 2 or 13;
+                int hash = (x * 13 + y * 7 + z * 3) % 11;
+                bool include = profile switch { "solid" => true, "hollow-shell" => boundary, "sparse" => hash == 0 || hash == 3, _ => hash != 0 };
+                if (!include) continue;
+                profileCells.Add(new BlockCellSnapshot(new Cell(x, y, z), blockId));
+                profileOccupancy[(x + 1) + 18 * ((y + 1) + 18 * (z + 1))] = 1;
+            }
+            results.Add(MeasureMeshVariant("Mesh profile: " + profile, key, profileCells, profileOccupancy, sunlightSnapshot, layerBases, greedy, faceCull, ao, sunlight, cancellationToken));
+        }
+        results.Add(MeasureSyntheticBlockEditBenchmark(cancellationToken));
+
         cancellationToken.ThrowIfCancellationRequested();
         for (int detail = 0; detail <= 2; detail++)
         {
@@ -463,6 +499,64 @@ public partial class MainWindow
         return results;
     }
 
+    private List<CpuBenchmarkResult> RunGuiDiagnosticSuite()
+    {
+        var results = new List<CpuBenchmarkResult>();
+        string originalTab = _activeTab;
+        string[] tabs = ["blocks", "brush", "selection", "structures", "waypoints", "settings", "export", "keybinds"];
+        try
+        {
+            foreach (string tab in tabs) SwitchTab(tab);
+            UpdateLayout();
+            const int iterations = 5;
+            long ticks = 0, allocated = 0;
+            int visualNodes = 0;
+            for (int iteration = 0; iteration < iterations; iteration++)
+            {
+                long allocationStart = GC.GetAllocatedBytesForCurrentThread();
+                long start = Stopwatch.GetTimestamp();
+                foreach (string tab in tabs) SwitchTab(tab);
+                UpdateLayout();
+                visualNodes = CountVisualNodes(this);
+                ticks += Stopwatch.GetTimestamp() - start;
+                allocated += GC.GetAllocatedBytesForCurrentThread() - allocationStart;
+            }
+            results.Add(new CpuBenchmarkResult("GUI: tab switching + WPF layout", ticks * 1000.0 / Stopwatch.Frequency / iterations, allocated / iterations, visualNodes, iterations));
+            results.Add(new CpuBenchmarkResult("GUI: visual tree nodes", 0, 0, visualNodes, 1));
+        }
+        finally { SwitchTab(originalTab); UpdateLayout(); }
+        return results;
+    }
+
+    private static int CountVisualNodes(DependencyObject root)
+    {
+        int count = 1;
+        int children = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < children; i++) count += CountVisualNodes(VisualTreeHelper.GetChild(root, i));
+        return count;
+    }
+
+    private static CpuBenchmarkResult MeasureSyntheticBlockEditBenchmark(CancellationToken cancellationToken)
+    {
+        const int iterations = 5, editCount = 4096;
+        long elapsedTicks = 0, allocatedBytes = 0;
+        int finalCount = 0;
+        for (int iteration = 0; iteration < iterations + 1; iteration++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var world = new Dictionary<Cell, string>(editCount);
+            long allocationStart = GC.GetAllocatedBytesForCurrentThread();
+            long start = Stopwatch.GetTimestamp();
+            for (int i = 0; i < editCount; i++) world[new Cell(i % 64, (i / 64) % 32, i / 2048)] = "stone";
+            for (int i = 0; i < editCount; i += 2) world.Remove(new Cell(i % 64, (i / 64) % 32, i / 2048));
+            for (int i = 0; i < editCount; i += 2) world[new Cell(i % 64, (i / 64) % 32, i / 2048)] = "stone";
+            long elapsed = Stopwatch.GetTimestamp() - start;
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - allocationStart;
+            finalCount = world.Count;
+            if (iteration > 0) { elapsedTicks += elapsed; allocatedBytes += allocated; }
+        }
+        return new CpuBenchmarkResult("Blocks: synthetic place/break/replace (4,096)", elapsedTicks * 1000.0 / Stopwatch.Frequency / iterations, allocatedBytes / iterations, finalCount, iterations);
+    }
     private static CpuBenchmarkResult MeasureMeshVariant(string name, RenderChunkKey key,
         List<BlockCellSnapshot> sourceCells, byte[] occupancy, SunlightOccupancySnapshot sunlightSnapshot,
         IReadOnlyDictionary<string, int> layerBases, bool greedy, bool faceCull, bool ao, bool sunlight,

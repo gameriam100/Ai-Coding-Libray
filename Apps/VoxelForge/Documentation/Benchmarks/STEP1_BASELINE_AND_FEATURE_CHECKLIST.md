@@ -37,13 +37,13 @@ This is a test profile, not a recommendation for everyday use. Record any settin
 ## 3. Repeatable capture procedure
 
 1. Record the VoxelForge commit, build configuration, Windows version, CPU, GPU, driver version, installed RAM, display resolution/refresh rate, and whether the app is running from the Release publish.
-2. Start VoxelForge and open `BaselineScene_Empty.json`. Wait 30 seconds after the scene settles, then select **Run Step 1 ×3**. The diagnostic runner executes the benchmark three times and automatically saves three separate JSON reports.
-3. Open `BaselineScene_Standard.json`. Wait until chunk streaming has settled. Confirm in the diagnostics report that `QueueDirty` is false, active mesh jobs are zero, pending chunk uploads are zero, and visible chunk meshes have finished building. Select **Run Step 1 ×3** to save three separate reports for the standard scene. The automated sequence runs in one application session; it does not restart VoxelForge between captures.
+2. Start VoxelForge and open `BaselineScene_Empty.json`. Wait 30 seconds after the scene settles, then select **Run Full Tests ×3**. The diagnostic runner executes the full automated suite three times and automatically saves three separate JSON reports. Each run includes the render-pass suite, grid generation, multiple deterministic block-mesh topologies, synthetic block place/break/replace operations, and WPF tab/layout traversal.
+3. Open `BaselineScene_Standard.json`. Wait until chunk streaming has settled. Confirm in the diagnostics report that `QueueDirty` is false, active mesh jobs are zero, pending chunk uploads are zero, and visible chunk meshes have finished building. Select **Run Step 1 ×3** to save three separate reports for the standard scene. The automated sequence runs in one application session; it does not restart VoxelForge between captures. In a source checkout, reports are written to `Apps/VoxelForge/Diagnostics/Results/`. In a published installation without a detectable source checkout, reports are written to `%LOCALAPPDATA%\\VoxelForge\\Diagnostics\\Results\\`.
 4. For each fixture, compare the median of the three runs rather than selecting the best run. Preserve all three JSON reports.
 5. Complete the functional checklist below. Mark each test Pass, Fail, or Not Run and record a short note for every failure.
 6. Repeat the same procedure after each rewrite milestone. Keep the original baseline reports unchanged.
 
-**Saved report location:** `%LOCALAPPDATA%\VoxelForge\step1-{scene}-run-{NN}-YYYYMMDD-HHMMSS.json`. The runner saves each completed capture automatically. The **Save baseline** and **Copy compact** controls remain available for manual exports and sharing.
+**Saved report location:** `%LOCALAPPDATA%\VoxelForge\step1-{scene}-run-{NN}-YYYYMMDD-HHMMSS.json`. The runner saves each completed capture automatically. The JSON files include environment/build metadata, the full benchmark report, CPU workload measurements, render-stage measurements, WPF/dispatcher metrics, resource samples, and audio diagnostics. The **Save baseline** and **Copy compact** controls remain available for manual exports and sharing.
 
 ## 4. Measurements to compare
 
@@ -149,4 +149,4 @@ Use the standard fixture unless a test explicitly calls for the empty fixture. M
 
 ## 6. Baseline result status
 
-**Capture status:** Automated three-run capture is available for the currently loaded scene. Run it once with the empty fixture and once with the standard fixture. The runner saves each completed report automatically. It does not automate the visual/interaction regression checklist below, and it does not restart the application between captures. Numerical baseline values remain pending until the six reports are produced and reviewed. A rewrite step must not claim a performance improvement until its reports have been compared against these baseline captures.
+**Capture status:** Automated full-suite three-run capture is available for the currently loaded scene. Run it once with the empty fixture and once with the standard fixture. The runner saves each completed report automatically, including synthetic block-edit and GUI layout diagnostics. It does not automate the visual/interaction regression checklist below, and it does not restart the application between captures. Numerical baseline values remain pending until the six reports are produced and reviewed. A rewrite step must not claim a performance improvement until its reports have been compared against these baseline captures.
