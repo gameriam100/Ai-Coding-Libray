@@ -1,4 +1,4 @@
-VoxelForge 1.5.60 - Compact Diagnostics and In-Game Benchmark
+VoxelForge 1.5.61 - Dispatcher Probe and Diagnostic Results
 
 WHERE DIAGNOSTICS ARE
 - The compact diagnostics HUD is always in the top-right corner of the viewport, outside the E menu.
@@ -36,7 +36,8 @@ FRAME PACING AND CPU
 - With VSync enabled, WPF composition is the only presentation clock. The software FPS cap is used only when VSync is disabled; running two independent pacing clocks can create uneven frame intervals.
 - Frame intervals are Stopwatch intervals between successful OpenGL renderer calls, not physical display scan-out measurements.
 - A low process CPU percentage is normal when the scene has little simulation or chunk work. Do not add artificial CPU work to raise utilization; focus on frame-time consistency and actual task duration.
-- Copy compact includes benchmark averages and peak resource values only; it omits per-second resource histories and detailed frame sample arrays.
+- Copy compact includes benchmark averages and peak resource values only; it omits per-second resource histories and detailed frame sample arrays. It also records the detected display refresh rate.
+- Dispatcher lateness now uses an Input-priority timer so it can measure delays relevant to user input; always check the sample count.
 - Save baseline retains the complete JSON report for deeper comparisons.
 - The HUD updates at 4 Hz rather than every render frame to avoid triggering WPF layout work on every frame.
 

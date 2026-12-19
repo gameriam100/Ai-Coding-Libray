@@ -310,7 +310,7 @@ public partial class MainWindow
             $"Render tests: {report.RenderTests.Count} · CPU tests: {report.CpuTests.Count}"
         };
         foreach (var result in report.RenderTests)
-            lines.Add($"{result.Name}: CPU {result.AverageCpuMilliseconds:0.00} ms (pass {result.PassCpuMilliseconds:0.00}) · GPU {FormatBenchmarkGpu(result.AverageGpuMilliseconds)} · {result.AverageFrameMilliseconds:0.0} ms/frame · alloc {FormatResourceBytes((ulong)Math.Max(0, result.AverageAllocatedBytes))}/frame · {result.AverageDrawCalls:0.0} draws · {FormatResourceBytes((ulong)Math.Max(0, result.AverageUploadedBytes))}/frame");
+            lines.Add($"{result.Name}: {result.Frames} frames · CPU {result.AverageCpuMilliseconds:0.00} ms (pass {result.PassCpuMilliseconds:0.00}) · GPU {FormatBenchmarkGpu(result.AverageGpuMilliseconds)} · frame {result.AverageFrameMilliseconds:0.0}/{result.P95FrameMilliseconds:0.0} ms avg/p95 · alloc {FormatResourceBytes((ulong)Math.Max(0, result.AverageAllocatedBytes))}/frame · {result.AverageDrawCalls:0.0} draws · {FormatResourceBytes((ulong)Math.Max(0, result.AverageUploadedBytes))}/frame");
         foreach (var result in report.CpuTests)
             lines.Add($"{result.Name}: {result.AverageMilliseconds:0.00} ms · {FormatResourceBytes(result.AverageAllocatedBytes)} allocated · {result.OutputVertices:N0} vertices");
         PerformancePhaseSnapshot phase = report.InGamePhases;
@@ -331,7 +331,8 @@ public partial class MainWindow
         else
             lines.Add("Resource sampling: no complete one-second sample was captured.");
         lines.Add($"Audio: {report.Audio.ActiveVoices}/{report.Audio.MaximumVoices} voices · callbacks {report.Audio.OutputCallbacks:N0} · avg/max {report.Audio.AverageCallbackMilliseconds:0.000}/{report.Audio.MaximumCallbackMilliseconds:0.000} ms");
-        lines.Add("Frame intervals are measured between successful renderer submissions, not monitor scan-out. Benchmark rendering is requested once per WPF composition tick.");
+        lines.Add("Frame intervals are renderer submission intervals, not monitor scan-out. The benchmark forces one viewport invalidation per WPF composition tick.");
+        lines.Add("Dispatcher lateness uses an Input-priority one-second probe; interpret it with its sample count.");
         lines.Add("Per-stage RAM cannot be separated by the OS; resource samples show whole-app usage. GPU timing/counters depend on driver support.");
         return string.Join(Environment.NewLine, lines);
     }

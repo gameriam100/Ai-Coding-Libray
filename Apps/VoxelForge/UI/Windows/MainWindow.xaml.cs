@@ -207,7 +207,7 @@ public partial class MainWindow : Window
     private readonly PlayerMotionMailbox _playerSnapshotMailbox = new();
     private readonly PerformancePhaseCollector _performancePhases = new();
     private readonly PerformanceDiagnosticsTracker _performanceDiagnostics;
-    private readonly DispatcherTimer _dispatcherLatencyProbe = new(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _dispatcherLatencyProbe = new(DispatcherPriority.Input) { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _workerSchedulerWindowTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _resourceMetricsTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private SystemResourceMonitor? _systemResourceMonitor;

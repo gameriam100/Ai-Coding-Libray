@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.60  
+**Version:** 1.5.61  
 **Technology:** C#, .NET 10, WPF, OpenGL  
 **Platform:** Windows x64 and ARM64
 
@@ -18,6 +18,7 @@ VoxelForge is implemented as a native Windows application in C# on .NET 10, usin
 - Read `Documentation/Architecture/ENGINE_REWRITE_PLAN.md` for the staged 10-step engine rewrite.
 - Read `Documentation/Benchmarks/STEP1_BASELINE_AND_FEATURE_CHECKLIST.md` for benchmark fixtures, capture steps, and the feature regression checklist.
 - Read `Documentation/Guides/RESOURCE_DIAGNOSTICS_GUIDE.txt` for performance reports and benchmark interpretation.
+- Read `Documentation/Diagnostics/DIAGNOSTIC_RESULTS.md` for the recorded Step 1 diagnostic results and priority list.
 - Read `Documentation/History/UPDATE_HISTORY.txt` for the update history.
 
 ## Main folders

@@ -1,3 +1,4 @@
+1.5.61 | Moved dispatcher probe to input priority; recorded diagnostic baseline.
 1.5.60 - Added compact ChatGPT report copying while retaining full saved baselines.
 1.5.59 - Restored compact menu and replaced expensive clouds with solid sky.
 Step 1 - Added Windows CI build, EXE publish, and fixture validation.
