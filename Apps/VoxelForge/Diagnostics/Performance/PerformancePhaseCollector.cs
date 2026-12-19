@@ -24,6 +24,8 @@ internal readonly record struct PerformancePhaseSnapshot(
 /// Collects inexpensive timing counters from simulation, mesh/grid workers, and WPF.
 /// Producers use atomic counters only; no UI or renderer thread waits on a measurement lock.
 /// </summary>
+internal readonly record struct DispatcherQueueWaitSummary(double AverageMilliseconds, double MaximumMilliseconds, int Samples);
+
 internal sealed class PerformancePhaseCollector
 {
     private int _enabled;
@@ -42,6 +44,8 @@ internal sealed class PerformancePhaseCollector
     private int _renderSnapshotPreparationSamples;
     private long _dispatcherLatenessTicks, _dispatcherLatenessMaximumTicks;
     private int _dispatcherProbeSamples;
+    private long _dispatcherBenchmarkTotalTicks, _dispatcherBenchmarkMaximumTicks;
+    private int _dispatcherBenchmarkSamples;
     private long _wpfCallbackTicks, _wpfCallbackMaximumTicks;
     private int _wpfCallbackSamples;
     private long _frameIntervalTicks, _frameIntervalMaximumTicks;
@@ -105,10 +109,32 @@ internal sealed class PerformancePhaseCollector
         Record(milliseconds, ref _renderSnapshotPreparationTicks, ref _renderSnapshotPreparationMaximumTicks, ref _renderSnapshotPreparationSamples);
     }
 
+    public void ResetDispatcherQueueWaitSummary()
+    {
+        Interlocked.Exchange(ref _dispatcherBenchmarkTotalTicks, 0);
+        Interlocked.Exchange(ref _dispatcherBenchmarkMaximumTicks, 0);
+        Interlocked.Exchange(ref _dispatcherBenchmarkSamples, 0);
+    }
+
+    public DispatcherQueueWaitSummary GetDispatcherQueueWaitSummary()
+    {
+        long total = Interlocked.Read(ref _dispatcherBenchmarkTotalTicks);
+        long maximum = Interlocked.Read(ref _dispatcherBenchmarkMaximumTicks);
+        int samples = Volatile.Read(ref _dispatcherBenchmarkSamples);
+        return new DispatcherQueueWaitSummary(
+            samples == 0 ? 0 : ToMilliseconds(total) / samples,
+            ToMilliseconds(maximum),
+            samples);
+    }
+
     public void RecordDispatcherLateness(double milliseconds)
     {
         if (!IsEnabled) return;
+        long ticks = ToStopwatchTicks(milliseconds);
         Record(milliseconds, ref _dispatcherLatenessTicks, ref _dispatcherLatenessMaximumTicks, ref _dispatcherProbeSamples);
+        Interlocked.Add(ref _dispatcherBenchmarkTotalTicks, ticks);
+        Interlocked.Increment(ref _dispatcherBenchmarkSamples);
+        AtomicMax(ref _dispatcherBenchmarkMaximumTicks, ticks);
     }
 
     public void RecordWpfCallback(double milliseconds)

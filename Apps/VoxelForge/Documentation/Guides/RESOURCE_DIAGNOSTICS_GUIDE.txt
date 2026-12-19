@@ -1,4 +1,4 @@
-VoxelForge 1.5.64 - Queue Sampling and Run 03
+VoxelForge 1.5.65 - Full Benchmark Queue Statistics
 
 WHERE DIAGNOSTICS ARE
 - The compact diagnostics HUD is always in the top-right corner of the viewport, outside the E menu.
@@ -37,7 +37,7 @@ FRAME PACING AND CPU
 - Frame intervals are Stopwatch intervals between successful OpenGL renderer calls, not physical display scan-out measurements.
 - A low process CPU percentage is normal when the scene has little simulation or chunk work. Do not add artificial CPU work to raise utilization; focus on frame-time consistency and actual task duration.
 - Copy compact includes benchmark averages and peak resource values only; it omits per-second resource histories and detailed frame sample arrays. It also records the detected display refresh rate and separates rolling FPS from the last renderer callback interval.
-- Dispatcher queue wait is measured by a background timer posting Input-priority callbacks every 250 ms. Only one callback can be pending at a time. The report summarizes the latest one-second phase window, so expect up to four samples; zero means no valid sample was captured.
+- Dispatcher queue wait is measured by a background timer posting Input-priority callbacks every 250 ms. Only one callback can be pending at a time. The benchmark summary reports average, maximum and sample count across the full benchmark; the phase line separately reports the latest one-second window.
 - The compact report version is read from assembly metadata to prevent mismatches.
 - Save baseline retains the complete JSON report for deeper comparisons.
 - The HUD updates at 4 Hz rather than every render frame to avoid triggering WPF layout work on every frame.

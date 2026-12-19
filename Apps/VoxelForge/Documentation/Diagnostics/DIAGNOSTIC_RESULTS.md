@@ -1,5 +1,111 @@
 # VoxelForge Diagnostic Results
 
+## Run 04 — 19 December 2026, 18:01:39 UTC
+
+| Field | Value |
+|---|---|
+| App version | 1.5.64 |
+| Operating system | Windows 11 build 22631 (reported as Microsoft Windows 10.0.22631) |
+| CPU / GPU | Intel Core i5-1155G7, 8 logical processors / Intel Iris Xe Graphics |
+| Graphics API | OpenGL |
+| Viewport / refresh | 1266 × 742 / 60 Hz |
+| World / render distance | 1,423 blocks, 71 populated chunks / 384 blocks |
+| VSync / cap / render scale | On / 60 FPS / 100% |
+| Test | Complete: 9 render stages, 8 CPU tests, 9 resource samples |
+
+### Main results
+
+| Measurement | Result |
+|---|---:|
+| Rolling renderer FPS / last callback interval | 109 / 32.30 ms |
+| Current scene frame average / P95 | 5.0 / 11.9 ms |
+| All-passes frame average / P95 | 4.1 / 6.0 ms |
+| Grid frame average / P95 | 3.5 / 7.2 ms |
+| Block/chunk frame average / P95 | 3.5 / 6.8 ms |
+| All-passes renderer CPU / GPU | 0.26 / 2.01 ms |
+| Grid renderer CPU / GPU | 0.12 / 0.31 ms |
+| WPF callback average / samples | 0.21 ms / 205 |
+| Dispatcher queue wait / latest-window samples | 315.89 ms / 3 |
+| Process CPU average / peak | 10.8% / 15.1% |
+| System CPU average / peak | 15.4% / 27.0% |
+| Working set peak / private bytes peak | 353.6 / 215.6 MB |
+| Managed heap peak | 13.4 MB |
+| Process GPU engine peak | 62% |
+| Dedicated VRAM / shared GPU memory peak | Unavailable / 2.5 GB |
+| System RAM load maximum | 45% |
+| Audio active voices / maximum voices | 0 / 24 |
+| Audio callback average / maximum | 0.025 / 3.223 ms |
+
+### Isolated render stages
+
+| Stage | Frames | CPU ms | GPU ms | Frame avg / P95 ms |
+|---|---:|---:|---:|---:|
+| Current scene | 242 | 0.23 | 1.74 | 5.0 / 11.9 |
+| Sky | 215 | 0.05 | 0.16 | 3.4 / 7.2 |
+| Void | 176 | 0.10 | 0.46 | 4.2 / 8.0 |
+| Floor | 220 | 0.11 | 0.45 | 3.4 / 7.1 |
+| Grid | 209 | 0.12 | 0.31 | 3.5 / 7.2 |
+| Blocks/chunks | 213 | 0.22 | 0.29 | 3.5 / 6.8 |
+| Particles | 214 | 0.05 | 0.11 | 3.5 / 7.2 |
+| Editor overlays | 204 | 0.11 | 0.13 | 3.6 / 7.7 |
+| All passes | 541 | 0.26 | 2.01 | 4.1 / 6.0 |
+
+### Synthetic CPU tests
+
+| Test | Average ms | Allocation | Vertices |
+|---|---:|---:|---:|
+| Current mesh settings | 1.39 | 869.5 KB | 5,940 |
+| Greedy meshing off | 1.67 | 1.6 MB | 9,900 |
+| Hidden-face culling off | 2.23 | 897.7 KB | 8,916 |
+| Ambient occlusion off | 0.82 | 869.8 KB | 5,940 |
+| Sunlight shading off | 0.90 | 869.5 KB | 5,940 |
+| Grid detail 1 | 0.10 | 83.4 KB | 1,136 |
+| Grid detail 2 | 0.21 | 165.9 KB | 2,268 |
+| Grid detail 3 | 0.63 | 331.2 KB | 4,536 |
+
+### Latest one-second workload window
+
+| Workload | Average | Samples |
+|---|---:|---:|
+| Simulation | 0.07 ms | 110 |
+| Camera update | 0.01 ms | 108 |
+| Editing / particles | 0.00 ms | 0 / 0 |
+| Chunk mesh build / queue wait | 0.00 ms | 0 / 0 |
+| Chunk visibility / grid preparation | 0.00 ms | 0 / 0 |
+| WPF callback | 0.21 ms | 205 |
+| Dispatcher queue wait | 315.89 ms | 3 |
+| Render snapshot preparation | 0.00 ms | 204 |
+
+### Findings
+
+| Priority | Finding | Evidence | Confidence |
+|---|---|---|---|
+| 1 | Rendering itself remains relatively inexpensive in this benchmark. | All-pass CPU/GPU 0.26/2.01 ms; all-pass frame average/P95 4.1/6.0 ms. | High for this forced-render benchmark, not normal monitor scan-out. |
+| 2 | Dispatcher queue wait is still unusually high. | Latest one-second phase window averaged 315.89 ms over 3 Input-priority samples. | Medium that queue delay occurred; low about its frequency or duration across the full test because only one second is summarized and no maximum is shown. |
+| 3 | Grid is no longer a large isolated GPU cost in this run. | Grid GPU time 0.31 ms, down from Run 03's 1.24 ms. | High for these isolated captures, but viewport sizes differ. |
+| 4 | Ambient occlusion remains a synthetic mesh cost. | AO off reduced current-settings mesh time from 1.39 to 0.82 ms, about 41%. | Medium; actual world chunk rebuilds remain unmeasured. |
+| 5 | Real editing and chunk costs remain unknown. | Edit, mesh build and chunk queue all reported zero samples. | High. |
+| 6 | The header FPS is not physical display FPS. | 109 rolling renderer callbacks per second on a reported 60 Hz display, while the last callback interval was 32.30 ms. | High that the header is not a display scan-out measurement. |
+
+### Comparison notes
+
+- Run 04 used 1266 × 742, while Run 03 used 1536 × 793. Do not interpret their render-time differences as a controlled performance improvement or regression.
+- Run 04 matches Run 01's reported viewport and refresh rate, but software/report versions and benchmark sampling methods differ.
+- All-pass GPU time was 2.01 ms; grid GPU time was 0.31 ms. The grid does not currently appear to be the main renderer cost.
+- The 109 rolling FPS value and 32.30 ms last callback interval describe different windows. Renderer callback counts are not actual display refresh or scan-out measurements.
+- The 315.89 ms dispatcher queue-wait average is calculated from only three samples in the final one-second phase window. The report did not include their maximum or full-benchmark average.
+- Working set peaked at 353.6 MB. Dedicated VRAM was unavailable on the integrated Intel GPU; shared GPU memory is not dedicated VRAM.
+
+### Step 1 next actions
+
+1. **1.5.65 — full-window queue statistics:** record dispatcher queue-wait average, maximum and sample count across the entire benchmark, not only its final one-second phase window.
+2. **Verify queue delay:** rerun the same viewport and world; compare full-benchmark average and maximum. If the delay remains high, add targeted WPF dispatcher callback tracing before changing thread priorities.
+3. **Editing test:** place and break a short row of blocks during a benchmark so editing, chunk mesh and queue measurements populate.
+4. **Normal gameplay capture:** record renderer callback behavior after the world settles without the forced-composition benchmark.
+5. **VSync comparison:** repeat with VSync off and FPS Unlimited, with all other settings unchanged.
+
+Do not disable greedy meshing, hidden-face culling, or ambient occlusion globally based only on these synthetic tests. Do not change block placement or renderer architecture until the missing workloads are measured.
+
 ## Run 03 — 19 December 2026, 17:50:14 UTC
 
 | Field | Value |
