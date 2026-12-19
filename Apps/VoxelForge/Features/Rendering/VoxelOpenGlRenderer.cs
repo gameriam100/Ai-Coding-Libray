@@ -518,7 +518,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
             if (quality.DrawSkyPass)
             {
-                _skyboxMesh?.Draw(camera, renderWidth, renderHeight);
+                _skyboxMesh?.Draw(camera, renderWidth, renderHeight, (float)renderDistance);
                 _lastTotalDrawCalls++;
                 GL.Clear(ClearBufferMask.DepthBufferBit);
             }
