@@ -16,6 +16,10 @@ defaults:
   run:
     working-directory: Apps/VoxelForge
 
+concurrency:
+  group: voxelforge-build-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -31,6 +35,13 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
+
+      - name: Check SDK
+        shell: pwsh
+        run: |
+          $version = dotnet --version
+          if (-not $version.StartsWith("10.")) { throw "Expected .NET 10 SDK, found $version." }
+          Write-Host "Using .NET SDK $version"
 
       - name: Restore
         run: dotnet restore VoxelForge.Native.csproj -r win-x64
