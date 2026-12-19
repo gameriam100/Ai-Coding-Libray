@@ -1874,7 +1874,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         float cloudCellDensity(vec3 worldPos)
         {
             const float cellSize = 64.0;
-            const float cloudBase = 48.0;
+            const float cloudBase = 34.0;
             vec2 cell = floor(worldPos.xz / cellSize);
             float density = 0.0;
 
@@ -1886,7 +1886,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                     float seed = hashCloudCell(id);
                     // About 38 percent of cells contain clouds: enough to see,
                     // while leaving broad clear-sky corridors for flying.
-                    if (seed < 0.62) continue;
+                    if (seed < 0.55) continue;
 
                     vec2 jitter = vec2(hashCloudCell(id + 13.7), hashCloudCell(id + 41.3));
                     vec2 centerXZ = (id + 0.20 + jitter * 0.60) * cellSize;
@@ -1921,13 +1921,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             vec3 horizon = vec3(0.76, 0.87, 0.96);
             vec3 zenith = vec3(0.18, 0.43, 0.72);
             vec3 sky = mix(horizon, zenith, pow(horizonT, 0.78));
-            float horizonBand = exp(-pow((ray.y + 0.10) * 6.0, 2.0));
-            sky += vec3(0.025, 0.035, 0.045) * horizonBand;
 
             // Use enough samples that small 3D cloud boxes cannot be skipped
             // when the view ray crosses a long, shallow segment of the cloud layer.
-            const float cloudBase = 48.0;
-            const float cloudTop = 62.0;
+            const float cloudBase = 34.0;
+            const float cloudTop = 48.0;
             if (abs(ray.y) > 0.0005)
             {
                 float t0 = (cloudBase - uCameraPosition.y) / ray.y;
@@ -1937,30 +1935,31 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 if (rayEnd > rayStart)
                 {
                     float segmentLength = rayEnd - rayStart;
-                    int steps = int(clamp(ceil(segmentLength / 3.0), 16.0, 384.0));
+                    int steps = int(clamp(ceil(segmentLength / 2.0), 24.0, 512.0));
                     float stepLength = segmentLength / float(steps);
                     float opacity = 0.0;
                     vec3 cloudLighting = vec3(0.0);
 
-                    for (int i = 0; i < 384; ++i)
+                    for (int i = 0; i < 512; ++i)
                     {
                         if (i >= steps) break;
-                        float t = rayStart + (float(i) + 0.5) * stepLength;
+                        float pixelJitter = fract(sin(dot(vUv, vec2(127.1, 311.7))) * 43758.5453);
+                        float t = rayStart + (float(i) + pixelJitter) * stepLength;
                         vec3 samplePos = uCameraPosition + ray * t;
                         float density = cloudCellDensity(samplePos);
                         if (density > 0.015)
                         {
-                            float sampleAlpha = density * 0.16;
+                            float sampleAlpha = density * 0.22;
                             float remaining = 1.0 - opacity;
                             cloudLighting += vec3(0.98, 0.99, 1.0) * sampleAlpha * remaining;
                             opacity += sampleAlpha * remaining;
-                            if (opacity > 0.82) break;
+                            if (opacity > 0.90) break;
                         }
                     }
                     if (opacity > 0.0)
                     {
                         vec3 cloudColor = cloudLighting / max(opacity, 0.001);
-                        sky = mix(sky, cloudColor, min(opacity, 0.82));
+                        sky = mix(sky, cloudColor, min(opacity, 0.90));
                     }
                 }
             }
