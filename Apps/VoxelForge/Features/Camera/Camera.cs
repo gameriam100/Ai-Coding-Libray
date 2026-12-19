@@ -432,14 +432,14 @@ public partial class MainWindow
         (double rawDx, double rawDy) = _pendingRawMouse.Consume();
         if (Math.Abs(rawDx) + Math.Abs(rawDy) <= 0.001) return false;
 
-        // Match the HTML pointer-lock path exactly: 100% sensitivity is 0.15 degrees
+        // Match the original reference pointer-lock feel: 100% sensitivity is 0.15 degrees
         // per unadjusted relative mouse count. Raw Input counts are device-relative,
         // so no WPF-DIP or display-DPI conversion is applied.
         // Match Minecraft Java's sensitivity curve: f=(s*0.6)+0.2; gain=f^3*8.
         // Minecraft's displayed percentage is normalized setting × 200; 100% is s=0.5.
         double curve = _mouseSensitivity * 0.6 + 0.2;
         double minecraftGain = curve * curve * curve * 8.0;
-        const double radiansPerCount = HtmlMouseDegreesPerRawCount * Math.PI / 180.0;
+        const double radiansPerCount = ReferenceMouseDegreesPerRawCount * Math.PI / 180.0;
         double lookGain = radiansPerCount * minecraftGain;
         _yaw -= rawDx * lookGain;
         _pitch = Math.Clamp(_pitch - rawDy * lookGain,
