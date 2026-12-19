@@ -1,0 +1,45 @@
+VOXELFORGE DIAGNOSTICS (COMPACT)
+Captured: 2026-12-19 18:34:13 UTC
+Version: 1.5.67 | OS: Microsoft Windows 10.0.22631
+CPU: 11th Gen Intel(R) Core(TM) i5-1155G7 @ 2.50GHz | 8 logical processors
+GPU: Intel Intel(R) Iris(R) Xe Graphics | OpenGL
+World: 1,772 blocks | 83 populated chunks | render distance 384 blocks
+Viewport: 1536 x 793 | refresh 60 Hz | rolling FPS 118 | last callback 2.49 ms | render CPU 0.18 ms
+Settings: VSync=True | FPS cap=60 | scale=1.00 | greedy=True | face-cull=True | AO=True | sunlight=False
+Memory: working set 393.1 MB | private 243.8 MB | managed 19.1 MB | threads 26
+Usage: app CPU 6.3% | system CPU 7.4% | app GPU 56.8% | dedicated VRAM 0.0 B
+
+BENCHMARK COMPLETE
+Render tests: 9 · CPU tests: 8
+Current scene: 265 frames · CPU 0.17 ms (pass 0.17) · GPU 0.81 ms · frame 2.8/5.2 ms avg/p95 · alloc 25.0 B/frame · 9.0 draws · 22.0 KB/frame
+Sky pass: 350 frames · CPU 0.05 ms (pass 0.02) · GPU 0.20 ms · frame 2.1/4.1 ms avg/p95 · alloc 26.0 B/frame · 0.0 draws · 22.5 KB/frame
+Void pass: 390 frames · CPU 0.09 ms (pass 0.04) · GPU 0.25 ms · frame 1.9/3.7 ms avg/p95 · alloc 26.0 B/frame · 1.0 draws · 22.6 KB/frame
+Floor pass: 425 frames · CPU 0.09 ms (pass 0.04) · GPU 0.18 ms · frame 1.8/3.1 ms avg/p95 · alloc 26.0 B/frame · 1.0 draws · 22.6 KB/frame
+Grid pass: 379 frames · CPU 0.09 ms (pass 0.04) · GPU 0.36 ms · frame 2.0/3.4 ms avg/p95 · alloc 26.0 B/frame · 1.0 draws · 22.6 KB/frame
+Block/chunk pass: 329 frames · CPU 0.12 ms (pass 0.07) · GPU 0.39 ms · frame 2.3/4.7 ms avg/p95 · alloc 26.0 B/frame · 6.0 draws · 22.3 KB/frame
+Particle pass: 320 frames · CPU 0.05 ms (pass 0.00) · GPU 0.25 ms · frame 2.3/5.0 ms avg/p95 · alloc 26.0 B/frame · 0.0 draws · 22.4 KB/frame
+Editor overlay pass: 318 frames · CPU 0.05 ms (pass 0.00) · GPU 0.25 ms · frame 2.4/4.9 ms avg/p95 · alloc 26.0 B/frame · 0.0 draws · 22.4 KB/frame
+All render passes: 273 frames · CPU 0.16 ms (pass 0.16) · GPU 0.80 ms · frame 2.7/4.9 ms avg/p95 · alloc 25.0 B/frame · 9.0 draws · 22.0 KB/frame
+Mesh: current settings: 1.03 ms · 869.5 KB allocated · 5,940 vertices
+Mesh: greedy meshing off: 2.11 ms · 1.6 MB allocated · 9,900 vertices
+Mesh: hidden-face culling off: 1.39 ms · 897.7 KB allocated · 8,916 vertices
+Mesh: ambient occlusion off: 0.78 ms · 869.5 KB allocated · 5,940 vertices
+Mesh: sunlight shading off: 1.16 ms · 869.5 KB allocated · 5,940 vertices
+Grid generation: detail 1: 0.05 ms · 83.2 KB allocated · 1,136 vertices
+Grid generation: detail 2: 0.08 ms · 165.8 KB allocated · 2,268 vertices
+Grid generation: detail 3: 0.29 ms · 331.1 KB allocated · 4,536 vertices
+Workloads avg ms/samples: sim 0.04/62 · camera 0.00/0 · edit 0.00/0 · particles 0.00/0
+Chunks/grid avg ms/samples: mesh 0.25/164 · queue 0.00/164 · visibility 0.02/8 · grid 0.00/0
+Dispatcher queue wait full benchmark avg/max/samples: 3.19/11.32 ms/36
+WPF callback full benchmark avg/max/samples: 0.16/0.31 ms/359
+UI/render latest-window avg ms/samples: WPF 0.16/359 · dispatcher queue wait 8.08/4 · snapshot 0.00/358
+Resources (10 samples): app CPU avg/max 5.6/8.0% · system CPU 6.5/8.8%
+RAM: working set peak 409.7 MB · private 262.4 MB · managed heap 24.6 MB
+GPU: process engine peak 57% · dedicated VRAM peak N/A · shared GPU peak 102.8 GB
+System RAM load max 41%
+Audio: 0/24 voices · callbacks 173,942 · avg/max 0.007/2.634 ms
+Frame intervals are renderer submission intervals, not monitor scan-out. The benchmark forces one viewport invalidation per WPF composition tick.
+Dispatcher queue wait is sampled every 250 ms by a background timer posting Input-priority callbacks. Only one callback can be pending at a time; sample counts describe the final one-second phase window.
+Per-stage RAM cannot be separated by the OS; resource samples show whole-app usage. GPU timing/counters depend on driver support.
+
+Full raw samples and detailed measurements remain available through Save baseline.
