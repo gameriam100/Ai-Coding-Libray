@@ -77,6 +77,10 @@ internal interface IVoxelRenderBackend : IDisposable
     long GridBufferUploadCount { get; }
     long PresentationFramebufferQueryCount { get; }
     bool HasPendingUploads { get; }
+    double? GetSkyTime();
+    double? GetSkyTimeSpeed();
+    void SetSkyTime(double normalizedTime);
+    void SetSkyTimeSpeed(double multiplier);
     bool IsInitializationPending { get; }
     int PendingChunkUploadCount { get; }
     event Action? RenderWorkReady;
