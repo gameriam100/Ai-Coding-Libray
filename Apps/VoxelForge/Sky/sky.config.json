@@ -11,12 +11,6 @@
     "depthWrite": false,
     "renderBeforeWorld": true,
     "applyFog": false,
-    "voidTransition": {
-      "enabled": false,
-      "color": "#101923",
-      "startElevation": -0.025,
-      "endElevation": -0.32
-    },
     "colorKeyframes": [
       {
         "time": 0,
