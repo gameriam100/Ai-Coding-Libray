@@ -83,6 +83,9 @@ jobs:
           if ($window -notmatch 'ColumnDefinition Width="104"') { throw "Navigation rail width regressed." }
           if ($window -notmatch 'ColumnDefinition Width="374"') { throw "Editor content width regressed." }
           if ($renderer -notmatch 'private const string SkyFragmentShader') { throw "Sky fragment shader is missing." }
+          if ($renderer -notmatch 'vUv\s*=\s*p\s*\*\s*0\.5') { throw "Sky vertex shader must provide interpolated fullscreen UVs." }
+          if ($renderer -notmatch 'vec2 uv = clamp\(vUv, 0\.0, 1\.0\)') { throw "Sky fragment shader must use interpolated UVs." }
+          if ($renderer -match 'uResolution|gl_FragCoord\.xy\s*/') { throw "Sky shader must not depend on framebuffer-size uniforms for its UVs." }
           if ($renderer -notmatch 'cloudMask\s*=\s*smoothstep') { throw "Procedural cloud mask is missing." }
           if ($renderer -notmatch 'cloudColor\s*=\s*mix') { throw "Cloud shading is missing." }
           if ($renderer -match 'noise31|fbm31') { throw "Expensive noise-based sky shader was reintroduced." }
