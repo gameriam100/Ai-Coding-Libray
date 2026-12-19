@@ -103,16 +103,17 @@ internal sealed class SkyboxMesh : IDisposable
             _starColor = starsConfig.TryGetProperty("color", out JsonElement starColor)
                 ? ParseColor(starColor.GetString()) : new Vector3(0.95f, 0.96f, 1f);
             _starIntensity = starsConfig.TryGetProperty("intensity", out JsonElement starIntensity)
-                ? (float)starIntensity.GetDouble() : 0.85f;
+                ? (float)starIntensity.GetDouble() : 0.42f;
+            _starDensity = starsConfig.TryGetProperty("density", out JsonElement starDensity)
+                ? (float)starDensity.GetDouble() : 0.008f;
         }
         else
         {
             _starsEnabled = true;
             _starColor = new Vector3(0.95f, 0.96f, 1f);
             _starIntensity = 0.42f;
+            _starDensity = 0.008f;
         }
-        _starDensity = starsConfig.TryGetProperty("density", out JsonElement starDensity)
-            ? (float)starDensity.GetDouble() : 0.008f;
         if (!float.IsFinite(_starDensity) || _starDensity < 0f || _starDensity > 0.05f)
             throw new InvalidDataException("Star density must be between 0 and 0.05.");
         if (!float.IsFinite(_starIntensity) || _starIntensity < 0f || _starIntensity > 2f)
