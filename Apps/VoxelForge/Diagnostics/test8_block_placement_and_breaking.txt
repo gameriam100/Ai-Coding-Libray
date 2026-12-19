@@ -1,0 +1,19 @@
+VOXELFORGE INTERACTIVE TEST 8 — BLOCK PLACEMENT AND BREAKING
+Purpose: Measure real editing work, including input, edit ticks, chunk rebuilds, queueing, GPU uploads, and visual feedback.
+Setup:
+- Open BaselineScene_Standard.json and wait until chunk streaming and mesh jobs settle.
+- Keep the standard benchmark settings and use the same viewport size for each run.
+- Start with a clear, repeatable area near the center of the world.
+Procedure:
+1. Capture 30 seconds standing still and looking at the target area.
+2. Place 100 blocks in a compact 10×10 patch using single-block placement.
+3. Break those same 100 blocks.
+4. Repeat placement and breaking using a brush size of 4, then a brush size of 8.
+5. Repeat with particles and place/break sounds enabled, then disabled.
+6. Run the benchmark after the scene settles and save the report.
+Record:
+- Edit tick average/max and sample count; mesh build/queue/visibility samples; pending uploads; chunk jobs; CPU/GPU/frame intervals; allocations; draw calls; working set.
+Pass criteria:
+- No missing or duplicated blocks, stuck preview, unbounded queue, or persistent input delay.
+- Edit and chunk pipeline sample counts must be non-zero during the editing interval. If zero, mark the measurement as NOT CAPTURED rather than treating it as zero cost.
+- Compare three runs and retain all reports. Do not compare runs with different edit counts or scene contents.

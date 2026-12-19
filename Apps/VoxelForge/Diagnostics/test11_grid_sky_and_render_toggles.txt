@@ -1,0 +1,18 @@
+VOXELFORGE INTERACTIVE TEST 11 — GRID, SKY, AND RENDER TOGGLES
+Purpose: Verify and compare the major world render layers and their visibility controls.
+Setup:
+- Open BaselineScene_Standard.json and wait for chunk streaming to settle.
+- Use the same camera pose, viewport dimensions, and render distance for each comparison.
+Procedure:
+1. Look upward at the sky for 30 seconds; record the Sky pass.
+2. Look down at the grid with no blocks centered in view for 30 seconds; record the Grid pass.
+3. Look at the floor/void horizon for 30 seconds.
+4. Look directly at close blocks for 30 seconds, then at the full structure from far away for 30 seconds.
+5. Toggle grid visibility off/on five times and cycle grid detail through all available levels.
+6. Repeat with all render layers enabled and run the automated benchmark.
+Record:
+- Sky, void, floor, grid, block/chunk, particle, editor-overlay, current-scene, and all-pass results.
+- Grid preparation time and sample count, draw calls, GPU timer-query results, frame intervals, and CPU time.
+Pass criteria:
+- No gaps, z-fighting, sudden grid pop, sky seams, missing block faces, or incorrect layer visibility.
+- GPU values marked N/A are unsupported measurements, not zero. Frame intervals are renderer submission intervals, not monitor scan-out.

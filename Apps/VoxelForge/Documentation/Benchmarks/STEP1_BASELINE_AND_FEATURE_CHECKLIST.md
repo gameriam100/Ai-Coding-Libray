@@ -134,6 +134,19 @@ Use the standard fixture unless a test explicitly calls for the empty fixture. M
 - [ ] Run tests completes all CPU and render stages.
 - [ ] Copy report and Save baseline produce valid JSON diagnostics reports.
 
+### Block workload performance scenarios
+
+- [ ] Run the block placement/breaking scenario in `Diagnostics/test8_block_placement_and_breaking.txt`; verify edit tick, mesh build, queue, upload, and frame measurements are populated.
+- [ ] Run the dense-world scenario in `Diagnostics/test9_dense_block_scene.txt`; compare visible chunk count, draw calls, GPU time, mesh throughput, and memory after streaming settles.
+- [ ] Repeat close-up and wide block views with the same fixture and camera positions; compare results across three captures rather than one.
+
+### GUI and editor workload scenarios
+
+- [ ] Run `Diagnostics/test10_gui_panels_tabs_and_tools.txt`; exercise each main tab, palette categories, settings expanders, and tool changes while the standard scene remains loaded.
+- [ ] Run `Diagnostics/test11_grid_sky_and_render_toggles.txt`; compare sky-only, grid-only, floor/void, blocks-only, and all-pass views, then toggle grid visibility and grid detail.
+- [ ] Run `Diagnostics/test12_combined_editor_stress.txt`; combine GUI navigation, camera movement, block edits, selection overlays, and effects to capture interaction costs.
+- [ ] Record WPF callback and dispatcher wait alongside render CPU/GPU values. GUI tests are interactive workload captures, not isolated GPU-pass measurements; do not attribute whole-frame costs to the GUI alone.
+
 ## 6. Baseline result status
 
 **Capture status:** Automated three-run capture is available for the currently loaded scene. Run it once with the empty fixture and once with the standard fixture. The runner saves each completed report automatically. It does not automate the visual/interaction regression checklist below, and it does not restart the application between captures. Numerical baseline values remain pending until the six reports are produced and reviewed. A rewrite step must not claim a performance improvement until its reports have been compared against these baseline captures.

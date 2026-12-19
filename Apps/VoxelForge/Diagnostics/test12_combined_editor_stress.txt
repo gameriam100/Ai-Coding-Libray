@@ -1,0 +1,16 @@
+VOXELFORGE INTERACTIVE TEST 12 — COMBINED EDITOR STRESS
+Purpose: Capture a representative mixed workload rather than isolated rendering passes.
+Setup:
+- Open BaselineScene_Standard.json and wait for chunk streaming to settle.
+- Keep the same render settings and viewport dimensions for all runs.
+Procedure:
+1. For 60 seconds, alternate GUI tabs and settings expanders while slowly rotating the camera.
+2. For 60 seconds, move through the scene, place and break blocks, and switch block types.
+3. For 30 seconds, use selection/preview overlays and change brush size and shape.
+4. Repeat with particles and audio enabled, then disabled.
+5. Let the world settle for 30 seconds and run the automated benchmark.
+Record:
+- WPF callback/dispatcher wait, simulation/camera/edit/particle samples, chunk mesh/queue/visibility/grid samples, all render-pass CPU/GPU/frame values, draw calls, uploads, allocations, and memory.
+Pass criteria:
+- No input stalls, lost edits, stuck overlays, runaway chunk queue, or progressive memory growth across repeated identical runs.
+- Run at least three times. Compare medians and inspect sample counts; do not infer a leak from a single short capture.
