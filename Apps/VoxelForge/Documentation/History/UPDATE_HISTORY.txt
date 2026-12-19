@@ -1,3 +1,4 @@
+1.5.57 - Replaced generic E-key sidebar toggle with explicit menu/gameplay transitions to preserve the current first-person camera pose.
 VoxelForge Update History
 Each update description contains exactly ten words.
 
