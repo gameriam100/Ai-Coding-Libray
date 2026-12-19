@@ -22,6 +22,11 @@
     <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
   <ItemGroup>
+    <None Update="Sky\sky.config.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Sky\Shaders\skybox.vert" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Sky\Shaders\skybox.frag" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ApplicationDefinition Include="App/Startup/App.xaml" />
     <Page Include="UI/Windows/MainWindow.xaml" />
     <Compile Update="App/Startup/App.xaml.cs">

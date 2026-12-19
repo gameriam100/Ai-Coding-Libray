@@ -3,5 +3,78 @@
   "dayLengthSeconds": 1200.0,
   "initialTime": 0.0,
   "speedMultiplier": 1.0,
-  "autoAdvance": true
+  "autoAdvance": true,
+  "skybox": {
+    "type": "cube",
+    "followCameraPosition": true,
+    "followCameraRotation": false,
+    "depthWrite": false,
+    "renderBeforeWorld": true,
+    "applyFog": false,
+    "colorKeyframes": [
+      {
+        "time": 0.00,
+        "name": "night",
+        "zenith": "#050A1F",
+        "upperHorizon": "#0A1235",
+        "horizon": "#12204A"
+      },
+      {
+        "time": 0.20,
+        "name": "dawn",
+        "zenith": "#273E78",
+        "upperHorizon": "#B06AB3",
+        "horizon": "#D98779"
+      },
+      {
+        "time": 0.25,
+        "name": "sunrise",
+        "zenith": "#496EAF",
+        "upperHorizon": "#B06AB3",
+        "horizon": "#FF9A5C"
+      },
+      {
+        "time": 0.30,
+        "name": "morning",
+        "zenith": "#3F8CFF",
+        "upperHorizon": "#BFE3FF",
+        "horizon": "#BFE3FF"
+      },
+      {
+        "time": 0.50,
+        "name": "noon",
+        "zenith": "#3F8CFF",
+        "upperHorizon": "#BFE3FF",
+        "horizon": "#BFE3FF"
+      },
+      {
+        "time": 0.70,
+        "name": "afternoon",
+        "zenith": "#3F8CFF",
+        "upperHorizon": "#BFE3FF",
+        "horizon": "#BFE3FF"
+      },
+      {
+        "time": 0.75,
+        "name": "sunset",
+        "zenith": "#496EAF",
+        "upperHorizon": "#B06AB3",
+        "horizon": "#FF9A5C"
+      },
+      {
+        "time": 0.80,
+        "name": "dusk",
+        "zenith": "#273E78",
+        "upperHorizon": "#B06AB3",
+        "horizon": "#D98779"
+      },
+      {
+        "time": 1.00,
+        "name": "night",
+        "zenith": "#050A1F",
+        "upperHorizon": "#0A1235",
+        "horizon": "#12204A"
+      }
+    ]
+  }
 }
