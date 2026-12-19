@@ -11,10 +11,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.67</Version>
+    <Version>1.5.68</Version>
     <AssemblyVersion>1.5.67.0</AssemblyVersion>
     <FileVersion>1.5.67.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.67 - full benchmark WPF callback and dispatcher statistics</InformationalVersion>
+    <InformationalVersion>VoxelForge 1.5.67 - automated three-run Step 1 baseline capture</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>

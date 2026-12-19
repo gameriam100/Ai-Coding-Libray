@@ -68,6 +68,9 @@ public partial class MainWindow
     private bool _benchmarkCompositionRenderingAttached;
     private SystemResourceSnapshot? _lastBenchmarkResourceSnapshot;
     private CancellationTokenSource? _benchmarkCancellation;
+    private int _automatedBaselineRunsRemaining;
+    private int _automatedBaselineRunIndex;
+    private string _automatedBaselineScene = "custom";
 
     private void InitializeBenchmarkSuite()
     {
@@ -77,6 +80,13 @@ public partial class MainWindow
     private async void RunBenchmark_Click(object sender, RoutedEventArgs e)
     {
         if (_benchmarkRunning || !_openGlAvailable || _renderShutdown.IsCancellationRequested) return;
+
+        if (_automatedBaselineRunsRemaining == 0)
+        {
+            _automatedBaselineRunsRemaining = 3;
+            _automatedBaselineRunIndex = 0;
+            _automatedBaselineScene = _voxels.Count == 0 ? "empty" : "standard-or-custom";
+        }
 
         _benchmarkRunning = true;
         _benchmarkCollectRenderSamples = false;
@@ -295,9 +305,50 @@ public partial class MainWindow
         StopBenchmarkButton.Visibility = Visibility.Collapsed;
         BenchmarkStatusText.Text = completed ? "Tests complete" : reason ?? "Tests stopped";
         BenchmarkResultsText.Text = BuildBenchmarkSummary(_lastBenchmarkReport);
+        if (_automatedBaselineRunsRemaining > 0)
+        {
+            if (completed)
+            {
+                _automatedBaselineRunIndex++;
+                try
+                {
+                    SaveAutomatedBaselineCapture(_automatedBaselineScene, _automatedBaselineRunIndex);
+                    _automatedBaselineRunsRemaining--;
+                    BenchmarkStatusText.Text = $"Step 1 capture {_automatedBaselineRunIndex}/3 saved";
+                }
+                catch (Exception ex)
+                {
+                    _automatedBaselineRunsRemaining = 0;
+                    BenchmarkStatusText.Text = $"Baseline save failed: {ex.Message}";
+                }
+                if (_automatedBaselineRunsRemaining > 0)
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                    {
+                        if (!_benchmarkRunning && !_renderShutdown.IsCancellationRequested)
+                            RunBenchmark_Click(this, new RoutedEventArgs());
+                    }));
+                else
+                    BenchmarkStatusText.Text = $"Step 1 captures saved: {_automatedBaselineScene} (3/3)";
+            }
+            else
+            {
+                _automatedBaselineRunsRemaining = 0;
+                BenchmarkStatusText.Text = "Automated baseline sequence stopped; partial report retained in memory.";
+            }
+        }
         _benchmarkCancellation?.Dispose();
         _benchmarkCancellation = null;
         OpenGlViewport?.InvalidateVisual();
+    }
+
+    private void SaveAutomatedBaselineCapture(string scene, int runIndex)
+    {
+        Directory.CreateDirectory(AppDataFolder);
+        string timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+        string path = Path.Combine(AppDataFolder, $"step1-{scene}-run-{runIndex:00}-{timestamp}.json");
+        string json = System.Text.Json.JsonSerializer.Serialize(CreatePerformanceReport(),
+            new System.Text.Json.JsonSerializerOptions(JsonOptions) { WriteIndented = true });
+        File.WriteAllText(path, json);
     }
 
     private static string BuildBenchmarkSummary(BenchmarkReport report)

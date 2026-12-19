@@ -1,6 +1,6 @@
 # Step 1 — Baseline Capture and Feature Regression Checklist
 
-**Target build:** VoxelForge 1.5.58  
+**Target build:** VoxelForge 1.5.68  
 **Purpose:** Record the current application's behavior and performance before changing its architecture.
 
 This document is the reference checklist for the staged rewrite. The fixtures and procedures are repeatable, but numeric performance results must be captured on the Windows machine that runs VoxelForge. No hardware measurements are fabricated or pre-filled here.
@@ -37,13 +37,13 @@ This is a test profile, not a recommendation for everyday use. Record any settin
 ## 3. Repeatable capture procedure
 
 1. Record the VoxelForge commit, build configuration, Windows version, CPU, GPU, driver version, installed RAM, display resolution/refresh rate, and whether the app is running from the Release publish.
-2. Start VoxelForge and open `BaselineScene_Empty.json`. Wait 30 seconds after the scene settles. Run **Run tests**, wait for **Tests complete**, then select **Save baseline**. Repeat three times, restarting the app between runs.
-3. Open `BaselineScene_Standard.json`. Wait until chunk streaming has settled before testing. In the saved diagnostics report, check that `QueueDirty` is false, active mesh jobs are zero, pending chunk uploads are zero, and the visible chunk meshes have finished building. Run **Run tests** and **Save baseline** three times, restarting between runs.
+2. Start VoxelForge and open `BaselineScene_Empty.json`. Wait 30 seconds after the scene settles, then select **Run Step 1 ×3**. The diagnostic runner executes the benchmark three times and automatically saves three separate JSON reports.
+3. Open `BaselineScene_Standard.json`. Wait until chunk streaming has settled. Confirm in the diagnostics report that `QueueDirty` is false, active mesh jobs are zero, pending chunk uploads are zero, and visible chunk meshes have finished building. Select **Run Step 1 ×3** to save three separate reports for the standard scene. The automated sequence runs in one application session; it does not restart VoxelForge between captures.
 4. For each fixture, compare the median of the three runs rather than selecting the best run. Preserve all three JSON reports.
 5. Complete the functional checklist below. Mark each test Pass, Fail, or Not Run and record a short note for every failure.
 6. Repeat the same procedure after each rewrite milestone. Keep the original baseline reports unchanged.
 
-**Saved report location:** `%LOCALAPPDATA%\VoxelForge\performance-baseline-YYYYMMDD-HHMMSS.json`. The **Copy report** button remains available for sharing a report.
+**Saved report location:** `%LOCALAPPDATA%\VoxelForge\step1-{scene}-run-{NN}-YYYYMMDD-HHMMSS.json`. The runner saves each completed capture automatically. The **Save baseline** and **Copy compact** controls remain available for manual exports and sharing.
 
 ## 4. Measurements to compare
 
@@ -62,7 +62,7 @@ Interpretation rules: unavailable GPU counters are not zero; CPU work performed 
 
 ## 5. Feature regression checklist
 
-Use the standard fixture unless a test explicitly calls for the empty fixture. Mark each item only after manually verifying it on the baseline build and again after each migration that could affect it.
+Use the standard fixture unless a test explicitly calls for the empty fixture. Mark each item only after verifying it on the baseline build and again after each migration that could affect it. These UI, interaction, audio, and external-format checks remain manual; the benchmark button does not mark them passed.
 
 ### Application and project lifecycle
 
@@ -136,4 +136,4 @@ Use the standard fixture unless a test explicitly calls for the empty fixture. M
 
 ## 6. Baseline result status
 
-**Capture status:** Pending execution on the target Windows machine. The app's benchmark suite and repeatable fixtures are prepared, but numerical baseline values are intentionally blank until actual runs are saved. A rewrite step must not claim a performance improvement until its reports have been compared against these baseline captures.
+**Capture status:** Automated three-run capture is available for the currently loaded scene. Run it once with the empty fixture and once with the standard fixture. The runner saves each completed report automatically. It does not automate the visual/interaction regression checklist below, and it does not restart the application between captures. Numerical baseline values remain pending until the six reports are produced and reviewed. A rewrite step must not claim a performance improvement until its reports have been compared against these baseline captures.

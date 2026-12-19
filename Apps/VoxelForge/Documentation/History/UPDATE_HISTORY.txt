@@ -1,3 +1,4 @@
+1.5.68 | Automated three-run baseline capture and per-run diagnostic report file saving.
 1.5.67 | Added full-benchmark WPF callback statistics beside dispatcher queue delays for comparison.
 1.5.66 | Recorded Run 05 and identified dispatcher delay for targeted follow-up.
 1.5.65 | Added full-benchmark dispatcher queue-wait averages, maxima, and total sample counts.
