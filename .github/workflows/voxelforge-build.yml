@@ -1,0 +1,72 @@
+name: VoxelForge Windows Build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Apps/VoxelForge/**"
+      - ".github/workflows/voxelforge-build.yml"
+  pull_request:
+    paths:
+      - "Apps/VoxelForge/**"
+      - ".github/workflows/voxelforge-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify
+    runs-on: windows-latest
+    steps:
+      - name: Get source
+        uses: actions/checkout@v4
+
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        run: dotnet restore Apps/VoxelForge/VoxelForge.Native.sln -r win-x64
+
+      - name: Compile Release
+        run: dotnet build Apps/VoxelForge/VoxelForge.Native.sln --configuration Release --runtime win-x64 --no-restore
+
+      - name: Publish EXE
+        run: >
+          dotnet publish Apps/VoxelForge/VoxelForge.Native.csproj
+          --configuration Release
+          --runtime win-x64
+          --self-contained true
+          --no-restore
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:PublishTrimmed=false
+          -p:PublishReadyToRun=false
+          -p:DebugType=None
+          -p:DebugSymbols=false
+          -o "${{ runner.temp }}\\VoxelForge-EXE"
+
+      - name: Check executable
+        shell: pwsh
+        run: |
+          $exe = Join-Path "${{ runner.temp }}" "VoxelForge-EXE/VoxelForge.exe"
+          if (-not (Test-Path $exe)) {
+            throw "Published VoxelForge.exe was not created."
+          }
+          Get-Item $exe | Select-Object FullName, Length
+
+      - name: Check benchmark fixtures
+        shell: pwsh
+        run: |
+          $root = "Apps/VoxelForge/Documentation/Benchmarks"
+          $empty = Get-Content "$root/BaselineScene_Empty.json" -Raw | ConvertFrom-Json
+          $standard = Get-Content "$root/BaselineScene_Standard.json" -Raw | ConvertFrom-Json
+          if ($empty.Blocks.Count -ne 0) { throw "Empty fixture must contain zero blocks." }
+          if ($standard.Blocks.Count -ne 7152) { throw "Standard fixture block count is incorrect." }
+          $unique = @($standard.Blocks | ForEach-Object { "$($_.X),$($_.Y),$($_.Z)" } | Sort-Object -Unique)
+          if ($unique.Count -ne 7152) { throw "Standard fixture contains duplicate coordinates." }
+          Write-Host "Fixtures valid: empty=0, standard=$($standard.Blocks.Count), unique=$($unique.Count)"
