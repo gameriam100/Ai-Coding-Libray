@@ -148,26 +148,7 @@ internal sealed class RenderPreparationWorker : IDisposable
         float minZ = request.AnchorChunkZ * 16f;
         float maxZ = minZ + 16f;
 
-        // The ground is a visual horizon plane. Extend it well beyond the camera's
-        // far clip so the plane edge itself can never become a visible horizon line.
-        // This is only six static vertices, so keep it comfortably beyond both
-        // perspective and orthographic far planes. The plane edge must never be
-        // the visible horizon; render distance limits chunks and grid separately.
-        float groundRadius = Math.Max(65536f, (float)request.RenderDistance * 4f + regionHalf + 64f);
-        float groundMinX = centerX - groundRadius;
-        float groundMaxX = centerX + groundRadius;
-        float groundMinZ = centerZ - groundRadius;
-        float groundMaxZ = centerZ + groundRadius;
-        float[]? floorVertices = null;
-        if (request.DrawFloor)
-        {
-            const float floorY = -0.025f;
-            floorVertices =
-            [
-                groundMinX, floorY, groundMinZ, groundMaxX, floorY, groundMinZ, groundMaxX, floorY, groundMaxZ,
-                groundMinX, floorY, groundMinZ, groundMaxX, floorY, groundMaxZ, groundMinX, floorY, groundMaxZ
-            ];
-        }
+        // No artificial ground plane is generated; the world remains open below.
 
         float[]? voidVertices = null;
         if (request.DrawVoid)

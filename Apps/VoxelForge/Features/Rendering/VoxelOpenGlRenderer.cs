@@ -538,13 +538,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 if (collectDiagnostics)
                     voidPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
-            if (quality.DrawFloorPass && _floorVertexCount > 0)
-            {
-                long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                DrawFloor(view, projection);
-                if (collectDiagnostics)
-                    floorPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            }
             if (quality.DrawGridPass && _gridColorVertexCount > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
