@@ -1800,29 +1800,27 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         #version 330 core
         uniform vec2 uResolution;
         out vec4 FragColor;
-        float hash(vec2 p)
-        {
-            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-        }
-        float noise(vec2 p)
-        {
-            vec2 i = floor(p), f = fract(p);
-            f = f * f * (3.0 - 2.0 * f);
-            return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-                       mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-        }
         void main()
         {
             vec2 uv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
+            float aspect = uResolution.x / max(uResolution.y, 1.0);
             float height = smoothstep(0.0, 1.0, uv.y);
-            vec3 sky = mix(vec3(0.76, 0.86, 0.93), vec3(0.20, 0.48, 0.78), height);
-            vec2 cloudUv = vec2(uv.x * uResolution.x / max(uResolution.y, 1.0), uv.y) * vec2(5.0, 2.6);
-            float clouds = noise(cloudUv) * 0.58 + noise(cloudUv * 2.1) * 0.28 + noise(cloudUv * 4.3) * 0.14;
-            float cloudBand = smoothstep(0.55, 0.78, clouds) * smoothstep(0.18, 0.55, uv.y);
-            float sunDistance = length((uv - vec2(0.78, 0.76)) * vec2(uResolution.x / max(uResolution.y, 1.0), 1.0));
-            float sunGlow = exp(-sunDistance * 5.5) * 0.34;
-            sky = mix(sky, vec3(1.0, 0.96, 0.83), sunGlow);
-            sky = mix(sky, vec3(0.91, 0.95, 0.98), cloudBand * 0.48);
+            vec3 sky = mix(vec3(0.78, 0.87, 0.94), vec3(0.16, 0.43, 0.73), height);
+
+            // Broad analytic cloud wisps avoid high-frequency noise that can
+            // alias into horizontal scanline-like bands on low-resolution GPUs.
+            vec2 p = vec2(uv.x * aspect, uv.y);
+            float waveA = sin(p.x * 5.2 + sin(p.y * 5.0) * 1.4);
+            float waveB = sin(p.x * 8.1 - p.y * 3.8 + sin(p.x * 2.3) * 0.8);
+            float waveC = sin(p.x * 2.7 + p.y * 7.0);
+            float cloudField = waveA * 0.48 + waveB * 0.30 + waveC * 0.22;
+            float cloudBand = smoothstep(0.40, 0.88, cloudField) *
+                smoothstep(0.12, 0.34, uv.y) * (1.0 - smoothstep(0.72, 0.94, uv.y));
+
+            float sunDistance = length((uv - vec2(0.78, 0.76)) * vec2(aspect, 1.0));
+            float sunGlow = exp(-sunDistance * 5.0) * 0.30;
+            sky = mix(sky, vec3(1.0, 0.96, 0.84), sunGlow);
+            sky = mix(sky, vec3(0.94, 0.97, 1.0), cloudBand * 0.38);
             FragColor = vec4(sky, 1.0);
         }
         """;
