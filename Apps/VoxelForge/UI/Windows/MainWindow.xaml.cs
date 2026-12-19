@@ -208,7 +208,6 @@ public partial class MainWindow : Window
     private readonly PerformancePhaseCollector _performancePhases = new();
     private readonly PerformanceDiagnosticsTracker _performanceDiagnostics;
     private readonly System.Threading.Timer _dispatcherLatencyProbe;
-    private int _dispatcherProbeQueued;
     private int _dispatcherLatencyProbeRunning;
     private readonly DispatcherTimer _workerSchedulerWindowTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _resourceMetricsTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };

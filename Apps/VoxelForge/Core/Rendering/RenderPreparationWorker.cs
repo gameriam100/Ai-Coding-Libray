@@ -154,7 +154,7 @@ internal sealed class RenderPreparationWorker : IDisposable
         if (request.DrawVoid)
         {
             const float voidY = -10.12f;
-            float voidRadius = groundRadius + 96f;
+            float voidRadius = (float)request.RenderDistance + regionHalf + 96f;
             float voidMinX = centerX - voidRadius, voidMaxX = centerX + voidRadius;
             float voidMinZ = centerZ - voidRadius, voidMaxZ = centerZ + voidRadius;
             voidVertices =
@@ -196,7 +196,7 @@ internal sealed class RenderPreparationWorker : IDisposable
             request.Revision,
             combined.ToArray(),
             0,
-            floorVertices,
+            null,
             voidVertices,
             (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency);
     }
