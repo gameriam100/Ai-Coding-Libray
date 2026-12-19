@@ -360,7 +360,7 @@ public partial class MainWindow
     }
 
     // This reproduces the original VoxelForge 16x16 pixel texture generator. The
-    // seed and pixel recipes intentionally match the Three.js version so native
+    // seed and pixel recipes intentionally match the original visual reference so native
     // blocks keep the same stone, dirt, sand, cobble, wool and concrete patterns.
     private static BitmapSource MakeTexture(string type, string baseHex)
     {
