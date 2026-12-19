@@ -1,8 +1,8 @@
 {
   "mode": "realTimeLoop",
-  "dayLengthSeconds": 1200.0,
-  "initialTime": 0.0,
-  "speedMultiplier": 1.0,
+  "dayLengthSeconds": 1200,
+  "initialTime": 0,
+  "speedMultiplier": 1,
   "autoAdvance": true,
   "skybox": {
     "type": "cube",
@@ -19,14 +19,14 @@
     },
     "colorKeyframes": [
       {
-        "time": 0.00,
+        "time": 0,
         "name": "night",
         "zenith": "#050A1F",
         "upperHorizon": "#0A1235",
         "horizon": "#12204A"
       },
       {
-        "time": 0.20,
+        "time": 0.2,
         "name": "dawn",
         "zenith": "#273E78",
         "upperHorizon": "#B06AB3",
@@ -40,21 +40,21 @@
         "horizon": "#FF9A5C"
       },
       {
-        "time": 0.30,
+        "time": 0.3,
         "name": "morning",
         "zenith": "#2F7FEA",
         "upperHorizon": "#78B9F5",
         "horizon": "#C9E8FF"
       },
       {
-        "time": 0.50,
+        "time": 0.5,
         "name": "noon",
         "zenith": "#2F7FEA",
         "upperHorizon": "#78B9F5",
         "horizon": "#C9E8FF"
       },
       {
-        "time": 0.70,
+        "time": 0.7,
         "name": "afternoon",
         "zenith": "#2F7FEA",
         "upperHorizon": "#78B9F5",
@@ -68,19 +68,32 @@
         "horizon": "#FF9A5C"
       },
       {
-        "time": 0.80,
+        "time": 0.8,
         "name": "dusk",
         "zenith": "#273E78",
         "upperHorizon": "#B06AB3",
         "horizon": "#D98779"
       },
       {
-        "time": 1.00,
+        "time": 1,
         "name": "night",
         "zenith": "#050A1F",
         "upperHorizon": "#0A1235",
         "horizon": "#12204A"
       }
-    ]
+    ],
+    "celestial": {
+      "sun": {
+        "enabled": true,
+        "color": "#FFE9AD",
+        "angularRadius": 0.01
+      },
+      "moon": {
+        "enabled": true,
+        "color": "#B8D1FF",
+        "angularRadius": 0.013,
+        "phaseOffset": 0.12
+      }
+    }
   }
 }
