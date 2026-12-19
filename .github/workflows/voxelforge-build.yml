@@ -86,11 +86,14 @@ jobs:
           if ($renderer -notmatch 'vUv\s*=\s*p\s*\*\s*0\.5') { throw "Sky vertex shader must provide interpolated fullscreen UVs." }
           if ($renderer -notmatch 'uCameraForward|uCameraRight|uCameraUp') { throw "Sky shader must receive camera orientation for world-space sky rendering." }
           if ($renderer -notmatch 'vec3 ray = normalize\(') { throw "Sky shader must reconstruct world-space view rays." }
-          if ($renderer -notmatch 'dot\(ray, sunDirection\)') { throw "Sunlight must be anchored to a world-space direction." }
-          if ($renderer -notmatch 'cloudField') { throw "World-space cloud formations are missing." }
-          if ($renderer -match 'uResolution|gl_FragCoord\.xy\s*/|length\(uv - vec2') { throw "Screen-space sky coordinates or sun glow were reintroduced." }
-          if ($renderer -notmatch 'cloudMask\s*=\s*smoothstep') { throw "Procedural cloud mask is missing." }
-          if ($renderer -notmatch 'cloudColor\s*=\s*mix') { throw "Cloud shading is missing." }
+          if ($renderer -notmatch 'uCameraPosition') { throw "3D cloud rendering must use the camera world position." }
+          if ($renderer -notmatch 'float cloudCellDensity\(vec3 worldPos\)') { throw "3D cloud chunk density function is missing." }
+          if ($renderer -notmatch 'const int STEPS = 26') { throw "Volumetric cloud ray marching is missing." }
+          if ($renderer -notmatch 'const float cloudBase = 52\.0') { throw "Cloud layer base is missing." }
+          if ($renderer -notmatch 'const float cloudTop = 66\.0') { throw "Cloud layer top is missing." }
+          if ($renderer -notmatch 'if \(seed < 0\.30\) continue') { throw "Cloud chunks must retain open gaps for flight." }
+          if ($renderer -match 'sunDirection|sunHalo|sunCore') { throw "Sun rendering should remain disabled for now." }
+          if ($renderer -match 'uResolution|gl_FragCoord\.xy\s*/') { throw "Screen-space sky coordinates were reintroduced." }
           if ($renderer -match 'noise31|fbm31') { throw "Expensive noise-based sky shader was reintroduced." }
           if ($renderer -notmatch 'GL\.Disable\(EnableCap\.ScissorTest\)') { throw "Sky pass does not clear inherited scissor state." }
           if ($renderer -notmatch 'GL\.ColorMask\(true, true, true, true\)') { throw "Sky pass does not restore color writes." }
