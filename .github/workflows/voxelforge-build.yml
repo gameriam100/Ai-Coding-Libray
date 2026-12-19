@@ -88,7 +88,9 @@ jobs:
           if ($renderer -notmatch 'vec3 ray = normalize\(') { throw "Sky shader must reconstruct world-space view rays." }
           if ($renderer -notmatch 'uCameraPosition') { throw "3D cloud rendering must use the camera world position." }
           if ($renderer -notmatch 'float cloudCellDensity\(vec3 worldPos\)') { throw "3D cloud chunk density function is missing." }
-          if ($renderer -notmatch 'const int STEPS = 16') { throw "Volumetric cloud ray marching is missing." }
+          if ($renderer -notmatch 'ceil\(segmentLength / 3\.0\)') { throw "Adaptive cloud ray marching is missing." }
+          if ($renderer -notmatch 'i < 384') { throw "Cloud ray marching maximum sample count is missing." }
+          if ($renderer -notmatch 'smoothstep\(-0\.22, 0\.28, ray\.y\)') { throw "Sky gradient must transition near the void horizon." }
           if ($renderer -notmatch 'uCloudRenderDistance') { throw "Cloud sampling must respect configured render distance." }
           if ($renderer -notmatch 'Math\.Clamp\(renderDistance, 64f, 1024f\)') { throw "Cloud render distance uniform is not bounded." }
           if ($renderer -notmatch 'float boxDistance = max\(q\.x, max\(q\.y, q\.z\)\)') { throw "Square 3D cloud chunks are missing." }
