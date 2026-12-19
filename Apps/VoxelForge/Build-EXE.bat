@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title VoxelForge 1.5.58 - Incremental Publish
+title VoxelForge 1.5.59 - Incremental Publish
 
 echo ================================================
-echo   VoxelForge 1.5.58 - Incremental Publish
+echo   VoxelForge 1.5.59 - Incremental Publish
 echo ================================================
 echo.
 
