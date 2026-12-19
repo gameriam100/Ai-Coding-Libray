@@ -73,6 +73,12 @@ jobs:
             throw "Published VoxelForge.exe was not created."
           }
           Get-Item $exe | Select-Object FullName, Length
+          $skyAssets = Join-Path "${{ runner.temp }}" "VoxelForge-EXE/Sky"
+          foreach ($asset in @("sky.config.json", "Shaders/skybox.vert", "Shaders/skybox.frag")) {
+            if (-not (Test-Path (Join-Path $skyAssets $asset))) {
+              throw "Published sky asset is missing beside VoxelForge.exe: $asset"
+            }
+          }
 
       - name: Check menu and sky regressions
         shell: pwsh
