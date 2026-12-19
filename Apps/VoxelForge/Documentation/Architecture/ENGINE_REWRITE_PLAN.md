@@ -16,7 +16,7 @@ Rebuild VoxelForge as a simpler, modular native C# application with predictable 
 
 ## Step 1 — Record the current behavior and performance baseline
 
-**Implementation status:** The repeatable empty/standard project fixtures, benchmark capture protocol, and feature regression checklist have been added. The diagnostics HUD now exposes the existing saved-report exporter. Numeric baseline capture is still pending execution on the target Windows machine; do not mark Step 1 complete until three runs per fixture have been saved.
+**Implementation status:** The repeatable empty/standard project fixtures, benchmark capture protocol, and feature regression checklist have been added. The diagnostics HUD now exposes the existing saved-report exporter. Numeric baseline capture is still pending execution on the target Windows machine; do not mark Step 1 complete until three runs per fixture have been saved. A Windows GitHub Actions build gate now checks Release compilation, EXE publishing, and fixture validity; it does not replace GUI testing.
 
 **Build:** Create a feature inventory and repeatable test scenes from the current application. Record startup time, idle CPU/GPU use, memory use, frame time, chunk-build time, edit latency, and save/load time. Add regression checks for camera controls, menu transitions, selection, block editing, undo/redo, render distance, and exports.
 
