@@ -1,0 +1,1400 @@
+using Microsoft.Win32;
+using System.IO;
+using System.Collections.ObjectModel;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+using System.Windows.Interop;
+using System.Windows.Threading;
+
+namespace VoxelForge.Native;
+
+public partial class MainWindow
+{
+    private void BeginVoxelStroke(bool placing, HitInfo hit, Cell startCell, Point pointer)
+    {
+        ClearVoxelStrokeState(clearGeometry: false);
+        _strokeActive = true;
+        _strokeIsPlacement = placing;
+        _strokeStartCell = startCell;
+        _strokeLastCenter = startCell;
+        _lastPreviewPoint = pointer;
+        _strokeFaceLockActive = _brushMode != "Drawing";
+        _strokeFaceNormal = placing && _lastPlacementResolution is SmartPlacementResolver.Result initialResolution
+            ? initialResolution.FaceNormal
+            : hit.Normal;
+        if (_strokeFaceNormal.LengthSquared < 1e-10) _strokeFaceNormal = new Vector3D(0, 1, 0);
+        _strokeFaceNormal.Normalize();
+        _strokeFaceAxis = DominantAxis(_strokeFaceNormal);
+        double normalComponent = VectorAxisValue(_strokeFaceNormal, _strokeFaceAxis);
+        _strokeFaceSign = normalComponent < 0 ? -1 : 1;
+        _strokeBreakAxisCell = AxisCell(hit.Cell, _strokeFaceAxis);
+        _strokePlacementAxisCell = hit.IsFloor
+            ? AxisCell(hit.Cell, _strokeFaceAxis)
+            : _strokeBreakAxisCell + _strokeFaceSign;
+        double hitAxis = PointAxisValue(hit.Point, _strokeFaceAxis);
+        int hitAxisCell = AxisCell(hit.Cell, _strokeFaceAxis);
+        _strokeFacePlane = hit.IsFloor
+            ? hitAxis
+            : (_strokeFaceSign > 0 ? hitAxisCell + 1.0 : hitAxisCell);
+        _strokeLineAxis = null;
+        _strokePreviewTruncated = false;
+        _strokeCenterCells.Clear();
+        _strokeCenterSet.Clear();
+        _strokePreviewCells.Clear();
+        AddStrokeCenter(startCell);
+        UpdateActiveStrokePreview();
+    }
+
+    private void AddStrokeSegment(Cell target, bool placing)
+    {
+        if (!_strokeActive || _strokeLastCenter is not Cell previous || previous == target) return;
+        if (_strokePreviewTruncated)
+        {
+            _strokeLastCenter = target;
+            return;
+        }
+        IEnumerable<Cell> path;
+        bool fullPath = _brushMode == "Drawing" || Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift) || !placing;
+        if (fullPath)
+        {
+            path = TraceVoxelLine(previous, target);
+        }
+        else
+        {
+            int span = Math.Max(Math.Abs(target.X - previous.X),
+                Math.Max(Math.Abs(target.Y - previous.Y), Math.Abs(target.Z - previous.Z)));
+            int bridgeLimit = _brushMode == "Paint" ? 1 : _placeSpeed == "fast" ? 3 : 1;
+            path = span <= bridgeLimit ? TraceVoxelLine(previous, target) : new[] { target };
+        }
+
+        foreach (Cell center in path)
+        {
+            if (_strokeCenterCells.Count >= MaximumStrokePreviewCells)
+            {
+                _strokePreviewTruncated = true;
+                break;
+            }
+            AddStrokeCenter(center);
+        }
+        _strokeLastCenter = target;
+        UpdateActiveStrokePreview();
+    }
+
+    private void AddStrokeCenter(Cell center)
+    {
+        if (!_strokeCenterSet.Add(center)) return;
+        _strokeCenterCells.Add(center);
+        foreach (Cell cell in GetBrushCells(center))
+        {
+            if (_strokePreviewCells.Count >= MaximumStrokePreviewCells)
+            {
+                _strokePreviewTruncated = true;
+                break;
+            }
+            _strokePreviewCells.Add(cell);
+        }
+    }
+
+    private Cell ConstrainStrokeTarget(Cell target)
+    {
+        bool shift = Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift);
+        if (!shift || _strokeStartCell is not Cell start)
+        {
+            _strokeShiftLockActive = false;
+            _strokeLineAxis = null;
+            _strokeLineAnchorCell = null;
+            return target;
+        }
+
+        if (!_strokeShiftLockActive)
+        {
+            _strokeShiftLockActive = true;
+            _strokeLineAxis = null;
+            _strokeLineAnchorCell = _strokeLastCenter ?? start;
+        }
+
+        Cell anchor = _strokeLineAnchorCell ?? start;
+        int planeAxis = _brushMode == "Drawing" && _drawingAxis is not null
+            ? _drawingAxis switch { "x" => 0, "y" => 1, _ => 2 }
+            : _strokeFaceAxis;
+        int axisA = planeAxis == 0 ? 1 : 0;
+        int axisB = planeAxis == 2 ? 1 : 2;
+        if (planeAxis == 1) { axisA = 0; axisB = 2; }
+
+        int deltaA = AxisCell(target, axisA) - AxisCell(anchor, axisA);
+        int deltaB = AxisCell(target, axisB) - AxisCell(anchor, axisB);
+        if (_strokeLineAxis is null && Math.Abs(deltaA) + Math.Abs(deltaB) > 0)
+            _strokeLineAxis = Math.Abs(deltaA) >= Math.Abs(deltaB) ? axisA : axisB;
+
+        int lineAxis = _strokeLineAxis ?? axisA;
+        int heldAxis = lineAxis == axisA ? axisB : axisA;
+        target = SetAxisCell(target, planeAxis, AxisCell(anchor, planeAxis));
+        target = SetAxisCell(target, heldAxis, AxisCell(anchor, heldAxis));
+        return target;
+    }
+
+    private static int DominantAxis(Vector3D normal)
+    {
+        double x = Math.Abs(normal.X), y = Math.Abs(normal.Y), z = Math.Abs(normal.Z);
+        return y >= x && y >= z ? 1 : x >= z ? 0 : 2;
+    }
+
+    private static int AxisCell(Cell value, int axis) => axis switch { 0 => value.X, 1 => value.Y, _ => value.Z };
+
+    private static Cell SetAxisCell(Cell value, int axis, int coordinate) => axis switch
+    {
+        0 => value with { X = coordinate },
+        1 => value with { Y = coordinate },
+        _ => value with { Z = coordinate }
+    };
+
+    private Cell? ResolveFaceLockedStrokeTarget(Point point)
+    {
+        if (!_strokeActive || !_strokeFaceLockActive || _strokeStartCell is not Cell start) return null;
+        var ray = GetRay(point);
+        if (ray is null) return null;
+        double origin = PointAxisValue(ray.Value.Origin, _strokeFaceAxis);
+        double direction = VectorAxisValue(ray.Value.Direction, _strokeFaceAxis);
+        if (Math.Abs(direction) < 1e-8) return null;
+        bool paintTarget = _strokeIsPlacement && _brushMode == "Paint";
+        double plane = _strokeIsPlacement && !paintTarget
+            ? _strokeFacePlane
+            : AxisCell(start, _strokeFaceAxis) + 0.5;
+        double t = (plane - origin) / direction;
+        if (t <= 0 || !double.IsFinite(t)) return null;
+        Point3D projected = ray.Value.Origin + ray.Value.Direction * t;
+        int x = (int)Math.Floor(projected.X);
+        int y = (int)Math.Floor(projected.Y);
+        int z = (int)Math.Floor(projected.Z);
+        int normalCell = _strokeIsPlacement && !paintTarget ? _strokePlacementAxisCell : _strokeBreakAxisCell;
+        if (_strokeFaceAxis == 0) x = normalCell;
+        else if (_strokeFaceAxis == 1) y = normalCell;
+        else z = normalCell;
+        var cell = new Cell(x, y, z);
+        return InBounds(cell) ? cell : null;
+    }
+
+    private void UpdateActiveStrokePreview()
+    {
+        if (!_strokeActive) return;
+        var validCells = new HashSet<Cell>();
+        var invalidCells = new HashSet<Cell>();
+        var breakTargets = new HashSet<Cell>();
+        foreach (Cell cell in _strokePreviewCells)
+        {
+            bool valid;
+            if (_strokeIsPlacement)
+            {
+                valid = InBounds(cell) && (_brushMode == "Paint"
+                    ? _voxels.TryGetValue(cell, out var existing) && existing.Id != SelectedBlock.Id
+                    : CanPlaceCell(cell));
+                if (valid) validCells.Add(cell); else invalidCells.Add(cell);
+            }
+            else
+            {
+                valid = InBounds(cell) && _voxels.ContainsKey(cell);
+                if (valid) breakTargets.Add(cell); else invalidCells.Add(cell);
+            }
+        }
+
+        var vertices = BuildPreviewSurfaceVertices(
+            validCells, PreviewValidColor,
+            invalidCells, PreviewInvalidColor,
+            null, PreviewWarningColor,
+            breakTargets, PreviewBreakTargetColor);
+        _renderBackend.SetPreviewSurfaces(vertices);
+        OpenGlViewport?.InvalidateVisual();
+        string modifier = Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift) ? " · SHIFT LINE LOCK" : "";
+        string cap = _strokePreviewTruncated ? " · PREVIEW LIMIT REACHED" : "";
+        UpdatePlacementHint(invalidCells.Count == 0, false,
+            $"STROKE PREVIEW · {_strokeCenterCells.Count} path cells · {_strokePreviewCells.Count} brush cells{modifier}{cap} · release to commit");
+    }
+
+    private void CommitActiveVoxelStroke()
+    {
+        if (!_strokeActive)
+        {
+            ClearVoxelStrokeState(clearGeometry: true);
+            return;
+        }
+
+        if (_strokePreviewTruncated)
+        {
+            ShowStatus("Stroke exceeded the preview safety limit. No blocks were changed; shorten the stroke and try again.");
+            ClearVoxelStrokeState(clearGeometry: true);
+            return;
+        }
+
+        bool placing = _strokeIsPlacement;
+        bool drawing = _brushMode == "Drawing";
+        bool changed = false;
+        if (placing && drawing)
+        {
+            var cells = _strokePreviewCells.Where(InBounds).Where(CanPlaceCell).ToList();
+            if (cells.Count > 0)
+            {
+                CaptureStrokeUndo();
+                foreach (Cell cell in cells) SetVoxel(cell, SelectedBlock);
+                RefreshChunksForCells(cells, immediateBuild: true);
+                EmitEditFeedback(cells, placing: true);
+                ScheduleAutosave();
+                changed = true;
+            }
+        }
+        else
+        {
+            Queue<Cell> queue = placing ? _placeQueue : _breakQueue;
+            HashSet<Cell> queued = placing ? _placeQueueSet : _breakQueueSet;
+            foreach (Cell center in _strokeCenterCells)
+                if (queued.Add(center)) queue.Enqueue(center);
+            if (queue.Count > 0)
+            {
+                _lastEditTick = DateTime.UtcNow;
+                if (placing) _editTimer.Start();
+                else _editTimer.Start();
+                if (placing && (_placeSpeed is "normal" or "fast")) FlushEditQueue(queue, true, immediateBuild: true);
+                else if (!placing) FlushEditQueue(queue, false, immediateBuild: true);
+                changed = true;
+            }
+        }
+
+        if (!changed && _strokePreviewCells.Count > 0)
+        {
+            Cell? first = _strokeCenterCells.Count > 0 ? _strokeCenterCells[0] : null;
+            if (placing && first is Cell blocked && !CanPlaceCell(blocked)) ShowStatus(GetPlacementBlockerMessage(blocked));
+            else if (_strokePreviewTruncated) ShowStatus("Stroke preview reached its safety limit. Shorten the stroke and try again.");
+        }
+        ClearVoxelStrokeState(clearGeometry: true);
+        _lastPreviewSignature = null;
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
+    }
+
+    private void ClearVoxelStrokeState(bool clearGeometry)
+    {
+        _strokeActive = false;
+        _strokeIsPlacement = false;
+        _strokeFaceLockActive = false;
+        _strokeStartCell = null;
+        _strokeLastCenter = null;
+        _strokeLineAxis = null;
+        _strokeShiftLockActive = false;
+        _strokeLineAnchorCell = null;
+        _strokeCenterCells.Clear();
+        _strokeCenterSet.Clear();
+        _strokePreviewCells.Clear();
+        _strokePreviewTruncated = false;
+        if (clearGeometry) _renderBackend.SetPreviewSurfaces(Array.Empty<float>());
+    }
+
+    private static IEnumerable<Cell> TraceVoxelLine(Cell start, Cell end)
+    {
+        int x = start.X, y = start.Y, z = start.Z;
+        int dx = end.X - start.X, dy = end.Y - start.Y, dz = end.Z - start.Z;
+        if (dx == 0 && dy == 0 && dz == 0) yield break;
+        int sx = Math.Sign(dx), sy = Math.Sign(dy), sz = Math.Sign(dz);
+        double txDelta = sx == 0 ? double.PositiveInfinity : 1.0 / Math.Abs(dx);
+        double tyDelta = sy == 0 ? double.PositiveInfinity : 1.0 / Math.Abs(dy);
+        double tzDelta = sz == 0 ? double.PositiveInfinity : 1.0 / Math.Abs(dz);
+        double tx = sx == 0 ? double.PositiveInfinity : 0.5 / Math.Abs(dx);
+        double ty = sy == 0 ? double.PositiveInfinity : 0.5 / Math.Abs(dy);
+        double tz = sz == 0 ? double.PositiveInfinity : 0.5 / Math.Abs(dz);
+        int maxSteps = Math.Abs(dx) + Math.Abs(dy) + Math.Abs(dz) + 3;
+        for (int step = 0; step < maxSteps && (x != end.X || y != end.Y || z != end.Z); step++)
+        {
+            double next = Math.Min(tx, Math.Min(ty, tz));
+            if (tx <= next + 1e-10) { x += sx; tx += txDelta; }
+            if (ty <= next + 1e-10) { y += sy; ty += tyDelta; }
+            if (tz <= next + 1e-10) { z += sz; tz += tzDelta; }
+            yield return new Cell(x, y, z);
+        }
+    }
+
+    private void EditTimer_Tick(object? sender, EventArgs e)
+    {
+        long started = _benchmarkRunning ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        try { EditTimer_TickCore(sender, e); }
+        finally
+        {
+            if (started > 0)
+                _performancePhases.RecordEditTick((System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+        }
+    }
+
+    private void EditTimer_TickCore(object? sender, EventArgs e)
+    {
+        if (_interactiveMenuOpen && !_isInteractive)
+        {
+            CancelActiveEditStroke();
+            return;
+        }
+        if (_placeQueue.Count == 0 && _breakQueue.Count == 0)
+        {
+            _editTimer.Stop();
+            if (!_rightDragging && !_leftDragging)
+            {
+                _strokeUndoCaptured = false;
+                _drawingAxis = null;
+            }
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        double dt = Math.Clamp((now - _lastEditTick).TotalSeconds, 0.001, 0.05);
+        _lastEditTick = now;
+        bool worldChanged = false;
+        if (_placeQueue.Count > 0)
+        {
+            _placeAccumulator += dt;
+            double cadence = _placeSpeed switch { "very-slow" => 0.42, "slow" => 0.12, "fast" => 0.008, _ => 0.016 };
+            int processed = 0;
+            while (_placeAccumulator >= cadence && processed < 8 && _placeQueue.Count > 0)
+            {
+                _placeAccumulator -= cadence;
+                var cell = _placeQueue.Dequeue();
+                _placeQueueSet.Remove(cell);
+                worldChanged |= ApplyPlaceAt(cell, rebuild: false);
+                processed++;
+            }
+        }
+        if (_leftDragging && _breakQueue.Count > 0)
+        {
+            _breakAccumulator += dt;
+            double cadence = _buildSpeed switch { "very-slow" => 0.24, "slow" => 0.12, "fast" => 0.008, _ => 0.016 };
+            int processed = 0;
+            while (_breakAccumulator >= cadence && processed < 8 && _breakQueue.Count > 0)
+            {
+                _breakAccumulator -= cadence;
+                var cell = _breakQueue.Dequeue();
+                _breakQueueSet.Remove(cell);
+                worldChanged |= ApplyBreakAt(cell, rebuild: false);
+                processed++;
+            }
+        }
+
+        // Batch cells reached during the input tick and rebuild only affected 16×16×16 render chunks.
+        if (worldChanged && _pendingRenderCells.Count > 0)
+        {
+            var changedCells = _pendingRenderCells.ToArray();
+            _pendingRenderCells.Clear();
+            RefreshChunksForCells(changedCells, immediateBuild: true);
+        }
+        if (_placeQueue.Count == 0 && _breakQueue.Count == 0)
+        {
+            _editTimer.Stop();
+            if (!_rightDragging && !_leftDragging)
+            {
+                _strokeUndoCaptured = false;
+                _drawingAxis = null;
+            }
+        }
+    }
+
+    private void FlushEditQueue(Queue<Cell> queue, bool place, bool immediateBuild = true)
+    {
+        if (_interactiveMenuOpen && !_isInteractive)
+        {
+            queue.Clear();
+            if (place) _placeQueueSet.Clear(); else _breakQueueSet.Clear();
+            return;
+        }
+        bool changed = false;
+        while (queue.Count > 0)
+        {
+            var cell = queue.Dequeue();
+            if (place)
+            {
+                _placeQueueSet.Remove(cell);
+                changed |= ApplyPlaceAt(cell, rebuild: false);
+            }
+            else
+            {
+                _breakQueueSet.Remove(cell);
+                changed |= ApplyBreakAt(cell, rebuild: false);
+            }
+        }
+        if (changed && _pendingRenderCells.Count > 0)
+        {
+            var changedCells = _pendingRenderCells.ToArray();
+            _pendingRenderCells.Clear();
+            RefreshChunksForCells(changedCells, immediateBuild);
+        }
+        if (_placeQueue.Count == 0 && _breakQueue.Count == 0) _editTimer.Stop();
+    }
+
+    private void StartDrawingPlane(HitInfo hit)
+    {
+        if (_drawingPlane == "Floor")
+        {
+            _drawingAxis = "y";
+            _drawingPlaneCoordinate = hit.Cell.Y + 0.5;
+        }
+        else
+        {
+            var n = hit.Normal;
+            _drawingAxis = Math.Abs(n.X) >= Math.Abs(n.Z) ? "x" : "z";
+            _drawingPlaneCoordinate = (_drawingAxis == "x" ? hit.Cell.X : hit.Cell.Z) + 0.5;
+        }
+    }
+
+    private Cell? ResolvePlaceTarget(Point point, HitInfo? hit)
+    {
+        _lastPlacementResolution = null;
+        if (_brushMode == "Drawing" && _drawingAxis is not null)
+            return GetDrawingPlaneTarget(point);
+        if (_strokeActive && _strokeIsPlacement && _strokeFaceLockActive)
+            return ResolveFaceLockedStrokeTarget(point);
+        if (hit is null) return null;
+        if (_brushMode == "Paint") return hit.Cell;
+
+        var resolution = ResolveSmartPlacement(hit, point, gridSize: 1.0);
+        _lastPlacementResolution = resolution;
+        return new Cell(resolution.X, resolution.Y, resolution.Z);
+    }
+
+    private double ComputeCameraVerticalBuildIntent(Vector3D rayDirection)
+    {
+        if (rayDirection.LengthSquared < 1e-10) return 0;
+        rayDirection.Normalize();
+        double cameraDownness = Math.Clamp(-rayDirection.Y, 0.0, 1.0);
+        double motionVertical = 0.0;
+        double motionHorizontal = 0.0;
+        long motionStamp = Interlocked.Read(ref _lastPointerMotionTimestamp);
+        if (motionStamp > 0 && System.Diagnostics.Stopwatch.GetElapsedTime(motionStamp).TotalMilliseconds <= 180)
+        {
+            double dx = _lastPointerDeltaX;
+            double dy = _lastPointerDeltaY;
+            double magnitude = Math.Sqrt(dx * dx + dy * dy);
+            if (magnitude > 0.5)
+            {
+                Vector3D look = rayDirection;
+                Vector3D worldUp = new(0, 1, 0);
+                Vector3D right = Vector3D.CrossProduct(look, worldUp);
+                if (right.LengthSquared < 1e-8) right = new Vector3D(Math.Cos(_yaw), 0, -Math.Sin(_yaw));
+                right.Normalize();
+                Vector3D viewUp = Vector3D.CrossProduct(right, look);
+                viewUp.Normalize();
+                Vector3D cursorMotion = right * dx - viewUp * dy;
+                motionVertical = Math.Clamp(cursorMotion.Y / magnitude, -1.0, 1.0);
+                motionHorizontal = Math.Clamp(Math.Abs(dx) / magnitude, 0.0, 1.0);
+            }
+        }
+        return Math.Clamp(cameraDownness * 0.72 + motionVertical * 0.40 - motionHorizontal * 0.12, 0.0, 1.0);
+    }
+
+    private SmartPlacementResolver.Result ResolveSmartPlacement(HitInfo hit, Point point, double gridSize)
+    {
+        var ray = GetRay(point);
+        Vector3D rayDirection = ray?.Direction ?? new Vector3D(0, 0, -1);
+        bool exactFaceOverride = Keyboard.IsKeyDown(Key.LeftAlt) || Keyboard.IsKeyDown(Key.RightAlt);
+        double verticalIntent = ComputeCameraVerticalBuildIntent(rayDirection);
+        return SmartPlacementResolver.Resolve(
+            hit.Cell.X, hit.Cell.Y, hit.Cell.Z,
+            hit.Point, hit.Normal, rayDirection,
+            gridSize, snapRadius: 0.22,
+            enabled: true,
+            overrideAssist: exactFaceOverride,
+            isFloor: hit.IsFloor,
+            verticalBuildingAssist: true,
+            verticalIntentScore: verticalIntent);
+    }
+
+    private MicroCell ResolveAdjacentMicroCell(HitInfo hit, Point point, out bool assisted)
+    {
+        if (hit.SmallCell is not { } micro)
+        {
+            assisted = false;
+            return GetAdjacentMicroCell(hit);
+        }
+        if (hit.IsFloor)
+        {
+            assisted = false;
+            return micro;
+        }
+
+        var ray = GetRay(point);
+        Vector3D rayDirection = ray?.Direction ?? new Vector3D(0, 0, -1);
+        bool exactFaceOverride = Keyboard.IsKeyDown(Key.LeftAlt) || Keyboard.IsKeyDown(Key.RightAlt);
+        var scaledHitPoint = new Point3D(hit.Point.X * 16.0, hit.Point.Y * 16.0, hit.Point.Z * 16.0);
+        var resolution = SmartPlacementResolver.Resolve(
+            micro.X, micro.Y, micro.Z,
+            scaledHitPoint, hit.Normal, rayDirection,
+            gridSize: 1.0, snapRadius: 0.22,
+            enabled: true,
+            overrideAssist: exactFaceOverride,
+            isFloor: false,
+            verticalBuildingAssist: true,
+            verticalIntentScore: ComputeCameraVerticalBuildIntent(rayDirection));
+        assisted = resolution.Assisted;
+        return new MicroCell(resolution.X, resolution.Y, resolution.Z);
+    }
+
+    private Cell? ResolveBreakTarget(Point point, HitInfo? hit)
+    {
+        if (_brushMode == "Drawing" && _drawingAxis is not null)
+            return GetDrawingPlaneTarget(point);
+        if (_strokeActive && !_strokeIsPlacement && _strokeFaceLockActive)
+            return ResolveFaceLockedStrokeTarget(point);
+        if (hit is null) return null;
+        return hit.Cell;
+    }
+
+    private Cell? GetDrawingPlaneTarget(Point point)
+    {
+        var ray = GetRay(point);
+        if (ray is null || _drawingAxis is null) return null;
+        double origin = _drawingAxis switch { "x" => ray.Value.Origin.X, "y" => ray.Value.Origin.Y, _ => ray.Value.Origin.Z };
+        double direction = _drawingAxis switch { "x" => ray.Value.Direction.X, "y" => ray.Value.Direction.Y, _ => ray.Value.Direction.Z };
+        if (Math.Abs(direction) < 1e-7) return null;
+        double t = (_drawingPlaneCoordinate - origin) / direction;
+        if (t <= 0 || !double.IsFinite(t)) return null;
+        var hit = ray.Value.Origin + ray.Value.Direction * t;
+        int x = (int)Math.Floor(hit.X);
+        int y = (int)Math.Floor(hit.Y);
+        int z = (int)Math.Floor(hit.Z);
+        if (_drawingAxis == "x") x = (int)Math.Floor(_drawingPlaneCoordinate);
+        if (_drawingAxis == "y") y = (int)Math.Floor(_drawingPlaneCoordinate);
+        if (_drawingAxis == "z") z = (int)Math.Floor(_drawingPlaneCoordinate);
+        var cell = new Cell(x, y, z);
+        return InBounds(cell) ? cell : null;
+    }
+
+    private Ray3D? GetRay(Point point)
+    {
+        if (CurrentCamera is not Camera camera || OpenGlViewport.ActualWidth <= 0 || OpenGlViewport.ActualHeight <= 0) return null;
+        if (camera is PerspectiveCamera perspective)
+        {
+            var look = perspective.LookDirection; look.Normalize();
+            var up = perspective.UpDirection; up.Normalize();
+            var right = Vector3D.CrossProduct(look, up);
+            if (right.LengthSquared < 1e-8) right = new Vector3D(Math.Cos(_yaw), 0, -Math.Sin(_yaw));
+            right.Normalize();
+            var trueUp = Vector3D.CrossProduct(right, look);
+            if (trueUp.LengthSquared < 1e-8) trueUp = new Vector3D(0, 0, -1);
+            trueUp.Normalize();
+            double aspect = OpenGlViewport.ActualWidth / OpenGlViewport.ActualHeight;
+            double scale = Math.Tan(perspective.FieldOfView * Math.PI / 360.0);
+            double nx = (point.X / OpenGlViewport.ActualWidth) * 2 - 1;
+            double ny = 1 - (point.Y / OpenGlViewport.ActualHeight) * 2;
+            // WPF FieldOfView is horizontal. The corresponding vertical tangent is tanH / aspect.
+            var direction = look + right * (nx * scale) + trueUp * (ny * scale / aspect);
+            direction.Normalize();
+            return new Ray3D(perspective.Position, direction);
+        }
+        if (camera is OrthographicCamera orthographic)
+        {
+            var look = orthographic.LookDirection; look.Normalize();
+            var up = orthographic.UpDirection; up.Normalize();
+            var right = Vector3D.CrossProduct(look, up);
+            if (right.LengthSquared < 1e-8) right = new Vector3D(Math.Cos(_yaw), 0, -Math.Sin(_yaw));
+            right.Normalize();
+            var trueUp = Vector3D.CrossProduct(right, look);
+            if (trueUp.LengthSquared < 1e-8) trueUp = new Vector3D(0, 0, -1);
+            trueUp.Normalize();
+            double nx = (point.X / OpenGlViewport.ActualWidth) * 2 - 1;
+            double ny = 1 - (point.Y / OpenGlViewport.ActualHeight) * 2;
+            double aspect = OpenGlViewport.ActualWidth / OpenGlViewport.ActualHeight;
+            var origin = orthographic.Position + right * (nx * orthographic.Width / 2) + trueUp * (ny * orthographic.Width / (2 * aspect));
+            return new Ray3D(origin, look);
+        }
+        return null;
+    }
+
+    private static bool ClipRaySlab(
+        double origin, double direction, double minimum, double maximum,
+        Vector3D minimumNormal, Vector3D maximumNormal,
+        ref double enter, ref double exit, ref Vector3D enterNormal)
+    {
+        if (Math.Abs(direction) < 1e-12)
+            return origin >= minimum && origin <= maximum;
+
+        double tMinimum = (minimum - origin) / direction;
+        double tMaximum = (maximum - origin) / direction;
+        Vector3D nearNormal = minimumNormal;
+        if (tMinimum > tMaximum)
+        {
+            (tMinimum, tMaximum) = (tMaximum, tMinimum);
+            nearNormal = maximumNormal;
+        }
+        if (tMinimum > enter)
+        {
+            enter = tMinimum;
+            enterNormal = nearNormal;
+        }
+        exit = Math.Min(exit, tMaximum);
+        return enter <= exit;
+    }
+
+    private HitInfo? GetHit(Point point)
+    {
+        if (_smallBlocksMode) return GetSmallBlockHit(point);
+        var ray = GetRay(point);
+        if (ray is null) return null;
+
+        Point3D origin = ray.Value.Origin;
+        Vector3D direction = ray.Value.Direction;
+        if (direction.LengthSquared < 1e-12) return null;
+        direction.Normalize();
+
+        // Orbit/editor mode is a build workspace, not a first-person tool.
+        // Keep configured reach limits for interactive play only; otherwise a
+        // close-to-limit block can become unclickable as a stack grows.
+        double reach = !_isInteractive || _infiniteRange || _twoDMode
+            ? double.PositiveInfinity
+            : _blockRange;
+        HitInfo? blockHit = null;
+        double enter = double.NegativeInfinity;
+        double exit = reach;
+        Vector3D enterNormal = new();
+
+        bool intersectsWorld =
+            ClipRaySlab(origin.Y, direction.Y, 0, WorldHeight, new Vector3D(0, -1, 0), new Vector3D(0, 1, 0), ref enter, ref exit, ref enterNormal) &&
+            exit >= 0;
+
+        if (intersectsWorld)
+        {
+            bool startsInsideWorld = origin.Y >= 0 && origin.Y < WorldHeight;
+            if (startsInsideWorld) enterNormal = new Vector3D();
+            double currentT = Math.Max(0, enter);
+            Point3D startPoint = origin + direction * (currentT + 1e-7);
+            int x = (int)Math.Floor(startPoint.X);
+            int y = (int)Math.Floor(startPoint.Y);
+            int z = (int)Math.Floor(startPoint.Z);
+            int stepX = Math.Sign(direction.X), stepY = Math.Sign(direction.Y), stepZ = Math.Sign(direction.Z);
+            double deltaX = stepX == 0 ? double.PositiveInfinity : Math.Abs(1.0 / direction.X);
+            double deltaY = stepY == 0 ? double.PositiveInfinity : Math.Abs(1.0 / direction.Y);
+            double deltaZ = stepZ == 0 ? double.PositiveInfinity : Math.Abs(1.0 / direction.Z);
+            double maxX = stepX > 0 ? (x + 1 - origin.X) / direction.X : stepX < 0 ? (x - origin.X) / direction.X : double.PositiveInfinity;
+            double maxY = stepY > 0 ? (y + 1 - origin.Y) / direction.Y : stepY < 0 ? (y - origin.Y) / direction.Y : double.PositiveInfinity;
+            double maxZ = stepZ > 0 ? (z + 1 - origin.Z) / direction.Z : stepZ < 0 ? (z - origin.Z) / direction.Z : double.PositiveInfinity;
+            Vector3D normal = enterNormal;
+            double traceReach = double.IsFinite(reach) ? reach : 4096.0;
+            int maxSteps = (int)Math.Clamp(Math.Ceiling(traceReach * 3.0) + 32.0, 64.0, 12288.0);
+
+            for (int step = 0; step < maxSteps && currentT <= exit + 1e-7 && currentT <= traceReach; step++)
+            {
+                var cell = new Cell(x, y, z);
+                if (InBounds(cell) && _voxels.ContainsKey(cell))
+                {
+                    if (normal.LengthSquared < 1e-8)
+                    {
+                        if (Math.Abs(direction.Y) >= Math.Abs(direction.X) && Math.Abs(direction.Y) >= Math.Abs(direction.Z)) normal = new Vector3D(0, -Math.Sign(direction.Y), 0);
+                        else if (Math.Abs(direction.X) >= Math.Abs(direction.Z)) normal = new Vector3D(-Math.Sign(direction.X), 0, 0);
+                        else normal = new Vector3D(0, 0, -Math.Sign(direction.Z));
+                    }
+                    blockHit = new HitInfo(cell, normal, origin + direction * currentT, false, currentT);
+                    break;
+                }
+
+                // Advance through the nearest voxel boundary. This is a constant-time dictionary lookup per crossed cell,
+                // instead of asking WPF to ray-test every rendered mesh on every mouse movement.
+                double nearestBoundary = Math.Min(maxX, Math.Min(maxY, maxZ));
+                bool verticalEdgeTie = Math.Abs(maxY - nearestBoundary) <= 1e-9 && Math.Abs(direction.Y) > 0.08;
+                if (verticalEdgeTie)
+                {
+                    // Treat a near-exact edge/corner crossing as one event. Advance
+                    // every tied axis together so the ray never steps backward in T
+                    // and cannot select the side-adjacent cell before the upper cell.
+                    currentT = nearestBoundary;
+                    if (Math.Abs(maxX - nearestBoundary) <= 1e-9) { maxX += deltaX; x += stepX; }
+                    if (Math.Abs(maxY - nearestBoundary) <= 1e-9) { maxY += deltaY; y += stepY; }
+                    if (Math.Abs(maxZ - nearestBoundary) <= 1e-9) { maxZ += deltaZ; z += stepZ; }
+                    normal = new Vector3D(0, -stepY, 0);
+                }
+                else if (maxX <= maxY && maxX <= maxZ)
+                {
+                    currentT = maxX; maxX += deltaX; x += stepX; normal = new Vector3D(-stepX, 0, 0);
+                }
+                else if (maxY <= maxZ)
+                {
+                    currentT = maxY; maxY += deltaY; y += stepY; normal = new Vector3D(0, -stepY, 0);
+                }
+                else
+                {
+                    currentT = maxZ; maxZ += deltaZ; z += stepZ; normal = new Vector3D(0, 0, -stepZ);
+                }
+            }
+        }
+
+        // The floor guide is at Y=-0.035; expose it as the placement surface when no voxel is hit first.
+        if (Math.Abs(direction.Y) > 1e-12)
+        {
+            double floorT = (-0.035 - origin.Y) / direction.Y;
+            if (floorT >= 0 && floorT <= reach && (blockHit is null || floorT < blockHit.Distance))
+            {
+                Point3D floorPoint = origin + direction * floorT;
+                int floorX = (int)Math.Floor(floorPoint.X);
+                int floorZ = (int)Math.Floor(floorPoint.Z);
+                if (Math.Abs((long)floorX) <= MaxHorizontalBlockCoordinate && Math.Abs((long)floorZ) <= MaxHorizontalBlockCoordinate)
+                    return new HitInfo(new Cell(floorX, 0, floorZ), new Vector3D(0, 1, 0), floorPoint, true, floorT);
+            }
+        }
+        return blockHit;
+    }
+
+    private HitInfo? GetSmallBlockHit(Point point)
+    {
+        var ray = GetRay(point);
+        if (ray is null) return null;
+        Point3D worldOrigin = ray.Value.Origin;
+        Vector3D direction = ray.Value.Direction;
+        if (direction.LengthSquared < 1e-12) return null;
+        direction.Normalize();
+        Point3D origin = new(worldOrigin.X * 16, worldOrigin.Y * 16, worldOrigin.Z * 16);
+        double reach = !_isInteractive || _infiniteRange || _twoDMode
+            ? double.PositiveInfinity
+            : _blockRange * 16;
+        double enter = double.NegativeInfinity, exit = reach;
+        Vector3D enterNormal = new();
+        bool intersects =
+            ClipRaySlab(origin.Y, direction.Y, 0, WorldHeight * 16, new Vector3D(0, -1, 0), new Vector3D(0, 1, 0), ref enter, ref exit, ref enterNormal) && exit >= 0;
+        HitInfo? blockHit = null;
+        if (intersects)
+        {
+            bool startsInside = origin.Y >= 0 && origin.Y < WorldHeight * 16;
+            if (startsInside) enterNormal = new Vector3D();
+            double currentT = Math.Max(0, enter);
+            Point3D start = origin + direction * (currentT + 1e-7);
+            int x = (int)Math.Floor(start.X), y = (int)Math.Floor(start.Y), z = (int)Math.Floor(start.Z);
+            int sx = Math.Sign(direction.X), sy = Math.Sign(direction.Y), sz = Math.Sign(direction.Z);
+            double dx = sx == 0 ? double.PositiveInfinity : Math.Abs(1.0 / direction.X);
+            double dy = sy == 0 ? double.PositiveInfinity : Math.Abs(1.0 / direction.Y);
+            double dz = sz == 0 ? double.PositiveInfinity : Math.Abs(1.0 / direction.Z);
+            double mx = sx > 0 ? (x + 1 - origin.X) / direction.X : sx < 0 ? (x - origin.X) / direction.X : double.PositiveInfinity;
+            double my = sy > 0 ? (y + 1 - origin.Y) / direction.Y : sy < 0 ? (y - origin.Y) / direction.Y : double.PositiveInfinity;
+            double mz = sz > 0 ? (z + 1 - origin.Z) / direction.Z : sz < 0 ? (z - origin.Z) / direction.Z : double.PositiveInfinity;
+            Vector3D normal = enterNormal;
+            double traceReach = double.IsFinite(reach) ? reach : 65536.0;
+            int maxSteps = (int)Math.Clamp(Math.Ceiling(traceReach * 3.0) + 32.0, 128.0, 196608.0);
+            for (int step = 0; step < maxSteps && currentT <= exit + 1e-7 && currentT <= traceReach; step++)
+            {
+                var micro = new MicroCell(x, y, z);
+                var blockCell = ToBlockCell(micro);
+                if (InMicroBounds(micro) && (_smallVoxels.ContainsKey(micro) || _voxels.ContainsKey(blockCell)))
+                {
+                    if (normal.LengthSquared < 1e-8)
+                    {
+                        if (Math.Abs(direction.Y) >= Math.Abs(direction.X) && Math.Abs(direction.Y) >= Math.Abs(direction.Z)) normal = new Vector3D(0, -Math.Sign(direction.Y), 0);
+                        else if (Math.Abs(direction.X) >= Math.Abs(direction.Z)) normal = new Vector3D(-Math.Sign(direction.X), 0, 0);
+                        else normal = new Vector3D(0, 0, -Math.Sign(direction.Z));
+                    }
+                    Point3D hitPoint = worldOrigin + direction * (currentT / 16.0);
+                    blockHit = new HitInfo(blockCell, normal, hitPoint, false, currentT / 16.0, micro);
+                    break;
+                }
+                double nearestBoundary = Math.Min(mx, Math.Min(my, mz));
+                bool verticalEdgeTie = Math.Abs(my - nearestBoundary) <= 1e-9 && Math.Abs(direction.Y) > 0.08;
+                if (verticalEdgeTie)
+                {
+                    // Mirror the full-size voxel DDA: consume all boundaries that
+                    // are effectively simultaneous, preferring the vertical face.
+                    currentT = nearestBoundary;
+                    if (Math.Abs(mx - nearestBoundary) <= 1e-9) { mx += dx; x += sx; }
+                    if (Math.Abs(my - nearestBoundary) <= 1e-9) { my += dy; y += sy; }
+                    if (Math.Abs(mz - nearestBoundary) <= 1e-9) { mz += dz; z += sz; }
+                    normal = new Vector3D(0, -sy, 0);
+                }
+                else if (mx <= my && mx <= mz) { currentT = mx; mx += dx; x += sx; normal = new Vector3D(-sx, 0, 0); }
+                else if (my <= mz) { currentT = my; my += dy; y += sy; normal = new Vector3D(0, -sy, 0); }
+                else { currentT = mz; mz += dz; z += sz; normal = new Vector3D(0, 0, -sz); }
+            }
+        }
+        if (Math.Abs(direction.Y) > 1e-12)
+        {
+            double floorT = (-0.035 - worldOrigin.Y) / direction.Y;
+            if (floorT >= 0 && floorT <= reach / 16.0 && (blockHit is null || floorT < blockHit.Distance))
+            {
+                Point3D p = worldOrigin + direction * floorT;
+                int mx = (int)Math.Floor(p.X * 16), mz = (int)Math.Floor(p.Z * 16);
+                if (Math.Abs((long)mx) <= (long)MaxHorizontalBlockCoordinate * 16 && Math.Abs((long)mz) <= (long)MaxHorizontalBlockCoordinate * 16)
+                {
+                    var micro = new MicroCell(mx, 0, mz);
+                    return new HitInfo(ToBlockCell(micro), new Vector3D(0, 1, 0), p, true, floorT, micro);
+                }
+            }
+        }
+        return blockHit;
+    }
+
+    private static MicroCell GetAdjacentMicroCell(HitInfo hit)
+    {
+        if (hit.SmallCell is not { } micro) return new MicroCell(hit.Cell.X * 16, hit.Cell.Y * 16, hit.Cell.Z * 16);
+        if (hit.IsFloor) return micro;
+        return OffsetMicroCell(micro, hit.Normal);
+    }
+
+    private static Cell GetAdjacentCell(HitInfo hit)
+    {
+        if (hit.IsFloor) return hit.Cell;
+        var n = hit.Normal;
+        if (Math.Abs(n.X) >= Math.Abs(n.Y) && Math.Abs(n.X) >= Math.Abs(n.Z))
+            return hit.Cell with { X = hit.Cell.X + (n.X >= 0 ? 1 : -1) };
+        if (Math.Abs(n.Y) >= Math.Abs(n.X) && Math.Abs(n.Y) >= Math.Abs(n.Z))
+            return hit.Cell with { Y = hit.Cell.Y + (n.Y >= 0 ? 1 : -1) };
+        return hit.Cell with { Z = hit.Cell.Z + (n.Z >= 0 ? 1 : -1) };
+    }
+
+    private void UpdatePreview(Point point, double minimumIntervalMilliseconds = 25)
+    {
+        _lastPreviewPoint = point;
+        if (_strokeActive)
+        {
+            UpdateActiveStrokePreview();
+            return;
+        }
+        var previewNow = DateTime.UtcNow;
+        if ((previewNow - _lastPreviewBuild).TotalMilliseconds < minimumIntervalMilliseconds) return;
+        _lastPreviewBuild = previewNow;
+        if (IsSelectionToolActive())
+        {
+            _lastPreviewSignature = null;
+            ClearPreviewGeometry();
+            var selectionHit = GetHit(point);
+            CoordinatesLabel.Text = selectionHit is null ? "—" : $"X {selectionHit.Cell.X}  Y {selectionHit.Cell.Y}  Z {selectionHit.Cell.Z}";
+            return;
+        }
+
+        var hit = GetHit(point);
+        if (hit is null)
+        {
+            _lastPreviewSignature = null;
+            ClearPreviewGeometry();
+            CoordinatesLabel.Text = "—";
+            return;
+        }
+
+        if (_smallBlocksMode && hit.SmallCell is { } hitMicro)
+        {
+            bool assisted = false;
+            MicroCell microTarget = _brushMode == "Paint"
+                ? hitMicro
+                : ResolveAdjacentMicroCell(hit, point, out assisted);
+            if (!InMicroBounds(microTarget))
+            {
+                _lastPreviewSignature = null;
+                ClearPreviewGeometry();
+                return;
+            }
+
+            string microSignature = $"micro:{microTarget.X},{microTarget.Y},{microTarget.Z}|{hitMicro.X},{hitMicro.Y},{hitMicro.Z}|{_voxelRevision}|{SelectedBlock.Id}|{true}|{assisted}";
+            if (microSignature != _lastPreviewSignature)
+            {
+                _lastPreviewSignature = microSignature;
+                bool microOccupied = _smallVoxels.ContainsKey(microTarget) || _voxels.ContainsKey(ToBlockCell(microTarget));
+                bool valid = _brushMode == "Paint" ? microOccupied : !microOccupied;
+                var color = !valid ? PreviewInvalidColor : assisted ? PreviewWarningColor : PreviewValidColor;
+                MicroCell? breakTarget = _brushMode != "Paint" && (_smallVoxels.ContainsKey(hitMicro) || _voxels.ContainsKey(ToBlockCell(hitMicro)))
+                    ? hitMicro
+                    : null;
+                _renderBackend.SetPreviewSurfaces(BuildSmallPreviewSurfaceVertices(microTarget, color, breakTarget, PreviewBreakTargetColor));
+                OpenGlViewport?.InvalidateVisual();
+                ModeLabelText(valid);
+                string stateText = !valid
+                    ? $"BLOCKED · micro {microTarget.X},{microTarget.Y},{microTarget.Z} · LMB BREAK {hitMicro.X},{hitMicro.Y},{hitMicro.Z}"
+                    : _brushMode == "Paint"
+                        ? $"PAINT MICROCELL {microTarget.X},{microTarget.Y},{microTarget.Z} · LMB BREAK same cell"
+                        : assisted
+                            ? $"TOP-FACE ASSIST · LMB BREAK {hitMicro.X},{hitMicro.Y},{hitMicro.Z} · RMB PLACE {microTarget.X},{microTarget.Y},{microTarget.Z} · Alt = exact face"
+                            : $"LMB BREAK · micro {hitMicro.X},{hitMicro.Y},{hitMicro.Z}   ·   RMB PLACE · micro {microTarget.X},{microTarget.Y},{microTarget.Z}   ·   Alt = exact face";
+                UpdatePlacementHint(valid, assisted, stateText);
+            }
+            CoordinatesLabel.Text = $"X {hit.Cell.X}  Y {hit.Cell.Y}  Z {hit.Cell.Z}  ·  1/16";
+            return;
+        }
+
+        Cell? target = _brushMode == "Paint" ? hit.Cell : ResolvePlaceTarget(point, hit);
+        if (_brushMode == "Drawing" && _drawingAxis is not null) target = GetDrawingPlaneTarget(point);
+        if (target is null)
+        {
+            _lastPreviewSignature = null;
+            ClearPreviewGeometry();
+            return;
+        }
+        if (!InBounds(target.Value))
+        {
+            _lastPreviewSignature = null;
+            _renderBackend.SetPreviewSurfaces(Array.Empty<float>());
+            UpdatePlacementHint(false, false, $"BLOCKED · {GetPlacementBlockerMessage(target.Value)}");
+            OpenGlViewport?.InvalidateVisual();
+            return;
+        }
+
+        bool assistedPlacement = _brushMode == "Vanilla" && _lastPlacementResolution?.Assisted == true;
+        string faceSignature = $"{hit.Cell.X},{hit.Cell.Y},{hit.Cell.Z}|{hit.Normal.X:0.###},{hit.Normal.Y:0.###},{hit.Normal.Z:0.###}";
+        string previewSignature = $"{target.Value.X},{target.Value.Y},{target.Value.Z}|{faceSignature}|{_brushMode}|{_brushShape}|{_brushSize}|{_drawingAxis}|{_voxelRevision}|{_isInteractive}|{true}|{assistedPlacement}";
+        if (previewSignature == _lastPreviewSignature)
+        {
+            CoordinatesLabel.Text = $"X {hit.Cell.X}  Y {hit.Cell.Y}  Z {hit.Cell.Z}";
+            return;
+        }
+        _lastPreviewSignature = previewSignature;
+
+        var validCells = new HashSet<Cell>();
+        var warningCells = new HashSet<Cell>();
+        var invalidCells = new HashSet<Cell>();
+        var breakTargetCells = new HashSet<Cell>();
+        if (_brushMode != "Paint" && !hit.IsFloor && _voxels.ContainsKey(hit.Cell))
+            breakTargetCells.Add(hit.Cell);
+        foreach (var cell in GetBrushCells(target.Value).Distinct())
+        {
+            bool inBounds = InBounds(cell);
+            bool valid = inBounds && (_brushMode == "Paint" ? _voxels.ContainsKey(cell) : CanPlaceCell(cell));
+            // Empty in-bounds cells are simply not paint targets. Out-of-bounds
+            // brush cells remain visible in red so edge brushes do not look valid
+            // when only part of the requested shape can actually be placed.
+            if (_brushMode == "Paint" && inBounds && !valid) continue;
+            if (!valid) invalidCells.Add(cell);
+            else if (assistedPlacement) warningCells.Add(cell);
+            else validCells.Add(cell);
+        }
+
+        var surfaceVertices = BuildPreviewSurfaceVertices(
+            validCells, PreviewValidColor,
+            invalidCells, PreviewInvalidColor,
+            warningCells, PreviewWarningColor,
+            breakTargetCells, PreviewBreakTargetColor);
+        _renderBackend.SetPreviewSurfaces(surfaceVertices);
+        OpenGlViewport?.InvalidateVisual();
+
+        bool previewValid = invalidCells.Count == 0 && validCells.Count + warningCells.Count > 0;
+        string hintText;
+        if (_brushMode == "Paint")
+        {
+            hintText = $"PAINT · {hit.Cell.X},{hit.Cell.Y},{hit.Cell.Z}   ·   LMB BREAK · same cell";
+        }
+        else if (!previewValid)
+        {
+            string reason = invalidCells.Count > 0
+                ? (invalidCells.Count == 1 ? GetPlacementBlockerMessage(invalidCells.First()) : $"{invalidCells.Count} brush cells are blocked.")
+                : "No valid placement cells.";
+            hintText = $"BLOCKED · {reason} · LMB BREAK {hit.Cell.X},{hit.Cell.Y},{hit.Cell.Z}";
+        }
+        else if (assistedPlacement)
+        {
+            hintText = $"TOP-FACE ASSIST · LMB BREAK {hit.Cell.X},{hit.Cell.Y},{hit.Cell.Z} · RMB PLACE {target.Value.X},{target.Value.Y},{target.Value.Z} · Alt = exact face";
+        }
+        else
+        {
+            hintText = $"LMB BREAK {hit.Cell.X},{hit.Cell.Y},{hit.Cell.Z}   ·   RMB PLACE {target.Value.X},{target.Value.Y},{target.Value.Z}   ·   Alt = exact face";
+        }
+        UpdatePlacementHint(previewValid, assistedPlacement, hintText);
+
+        CoordinatesLabel.Text = $"X {hit.Cell.X}  Y {hit.Cell.Y}  Z {hit.Cell.Z}";
+        ModeLabelText(previewValid);
+    }
+
+    private void UpdatePlacementHint(bool valid, bool assisted, string text)
+    {
+        if (PlacementHintBorder is null || PlacementHintText is null) return;
+        PlacementHintText.Text = text;
+        if (!valid)
+        {
+            PlacementHintBorder.Background = PlacementHintBlockedBackground;
+            PlacementHintBorder.BorderBrush = PlacementHintBlockedBorder;
+            PlacementHintText.Foreground = PlacementHintBlockedText;
+        }
+        else if (assisted)
+        {
+            PlacementHintBorder.Background = PlacementHintWarningBackground;
+            PlacementHintBorder.BorderBrush = PlacementHintWarningBorder;
+            PlacementHintText.Foreground = PlacementHintWarningText;
+        }
+        else
+        {
+            PlacementHintBorder.Background = PlacementHintValidBackground;
+            PlacementHintBorder.BorderBrush = PlacementHintValidBorder;
+            PlacementHintText.Foreground = PlacementHintValidText;
+        }
+        PlacementHintBorder.Visibility = Visibility.Visible;
+    }
+
+    private static SolidColorBrush CreateFrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private void ClearPreviewGeometry()
+    {
+        _renderBackend.SetPreviewSurfaces(Array.Empty<float>());
+        if (PlacementHintBorder is not null) PlacementHintBorder.Visibility = Visibility.Collapsed;
+        OpenGlViewport?.InvalidateVisual();
+    }
+
+    private static float[] BuildSmallPreviewSurfaceVertices(
+        MicroCell cell, Color color, MicroCell? breakTarget = null, Color? breakColor = null)
+    {
+        const float size = 1f / 16f;
+        var vertices = new List<float>(2 * 6 * 6 * 7);
+        AddCell(cell, color);
+        if (breakTarget is { } breaking && breaking != cell)
+            AddCell(breaking, breakColor ?? PreviewBreakTargetColor);
+        return vertices.ToArray();
+
+        void AddCell(MicroCell target, Color targetColor)
+        {
+            var faces = CubeFaces();
+            float ox = target.X * size, oy = target.Y * size, oz = target.Z * size;
+            float r = targetColor.R / 255f, g = targetColor.G / 255f, b = targetColor.B / 255f, a = targetColor.A / 255f;
+            foreach (var face in faces)
+            {
+                Add(face.A); Add(face.B); Add(face.C); Add(face.A); Add(face.C); Add(face.D);
+            }
+            void Add(Point3D p)
+            {
+                vertices.Add(ox + (float)p.X * size);
+                vertices.Add(oy + (float)p.Y * size);
+                vertices.Add(oz + (float)p.Z * size);
+                vertices.Add(r); vertices.Add(g); vertices.Add(b); vertices.Add(a);
+            }
+        }
+    }
+
+    private static float[] BuildPreviewSurfaceVertices(
+        HashSet<Cell> validCells, Color validColor,
+        HashSet<Cell> invalidCells, Color invalidColor,
+        HashSet<Cell>? warningCells = null, Color? warningColor = null,
+        HashSet<Cell>? breakTargetCells = null, Color? breakTargetColor = null)
+    {
+        var allCells = new HashSet<Cell>(validCells);
+        allCells.UnionWith(invalidCells);
+        if (warningCells is not null) allCells.UnionWith(warningCells);
+        if (breakTargetCells is not null) allCells.UnionWith(breakTargetCells);
+
+        int totalCount = allCells.Count;
+        int exposedFaces = 0;
+        foreach (Cell cell in allCells)
+        {
+            if (!allCells.Contains(cell with { X = cell.X - 1 })) exposedFaces++;
+            if (!allCells.Contains(cell with { X = cell.X + 1 })) exposedFaces++;
+            if (!allCells.Contains(cell with { Y = cell.Y - 1 })) exposedFaces++;
+            if (!allCells.Contains(cell with { Y = cell.Y + 1 })) exposedFaces++;
+            if (!allCells.Contains(cell with { Z = cell.Z - 1 })) exposedFaces++;
+            if (!allCells.Contains(cell with { Z = cell.Z + 1 })) exposedFaces++;
+        }
+        var vertices = new List<float>(Math.Max(256, exposedFaces * 6 * 7));
+        AddCells(validCells, validColor, allCells, vertices);
+        if (warningCells is not null)
+            AddCells(warningCells, warningColor ?? PreviewWarningColor, allCells, vertices);
+        AddCells(invalidCells, invalidColor, allCells, vertices);
+        if (breakTargetCells is not null)
+            AddCells(breakTargetCells, breakTargetColor ?? PreviewBreakTargetColor, allCells, vertices);
+        return vertices.ToArray();
+
+        static void AddCells(HashSet<Cell> cells, Color color, HashSet<Cell> allCells, List<float> output)
+        {
+            if (cells.Count == 0) return;
+            float red = color.R / 255f, green = color.G / 255f, blue = color.B / 255f, alpha = color.A / 255f;
+            var faces = CubeFaces();
+            foreach (var cell in cells)
+            {
+                for (int faceIndex = 0; faceIndex < faces.Length; faceIndex++)
+                {
+                    Cell neighbor = faceIndex switch
+                    {
+                        0 => new Cell(cell.X, cell.Y + 1, cell.Z),
+                        1 => new Cell(cell.X, cell.Y - 1, cell.Z),
+                        2 => new Cell(cell.X + 1, cell.Y, cell.Z),
+                        3 => new Cell(cell.X - 1, cell.Y, cell.Z),
+                        4 => new Cell(cell.X, cell.Y, cell.Z + 1),
+                        _ => new Cell(cell.X, cell.Y, cell.Z - 1)
+                    };
+                    if (allCells.Contains(neighbor)) continue;
+                    var face = faces[faceIndex];
+                    Add(face.A); Add(face.B); Add(face.C); Add(face.A); Add(face.C); Add(face.D);
+
+                    void Add(Point3D local)
+                    {
+                        output.Add((float)(local.X + cell.X + face.Normal.X * 0.004));
+                        output.Add((float)(local.Y + cell.Y + face.Normal.Y * 0.004));
+                        output.Add((float)(local.Z + cell.Z + face.Normal.Z * 0.004));
+                        output.Add(red); output.Add(green); output.Add(blue); output.Add(alpha);
+                    }
+                }
+            }
+        }
+    }
+
+    private void ModeLabelText(bool valid)
+    {
+        // The validity state is shown through the preview color; keep the coordinate pill minimal.
+    }
+
+    private bool InBounds(Cell cell) =>
+        Math.Abs((long)cell.X) <= MaxHorizontalBlockCoordinate &&
+        cell.Y >= 0 && cell.Y < WorldHeight &&
+        Math.Abs((long)cell.Z) <= MaxHorizontalBlockCoordinate;
+
+    private bool IsPlayerIntersecting(Cell cell)
+    {
+        if (!_isInteractive || _noClip) return false;
+        double radius = PlayerWidth / 2;
+        double feet = _cameraEye.Y - PlayerEyeHeight;
+        double head = feet + PlayerHeight;
+        return cell.X + 1 > _cameraEye.X - radius + 0.0001 && cell.X < _cameraEye.X + radius - 0.0001 &&
+               cell.Y + 1 > feet + 0.0001 && cell.Y < head - 0.0001 &&
+               cell.Z + 1 > _cameraEye.Z - radius + 0.0001 && cell.Z < _cameraEye.Z + radius - 0.0001;
+    }
+
+    private bool CanPlaceCell(Cell cell) => InBounds(cell) && !_voxels.ContainsKey(cell) && !IsPlayerIntersecting(cell);
+
+    private string GetPlacementBlockerMessage(Cell cell)
+    {
+        if (!InBounds(cell)) return $"Cannot place at {cell.X}, {cell.Y}, {cell.Z}: outside the build area.";
+        if (_brushMode == "Paint") return "Paint mode only changes existing blocks. Switch Brush Mode to Vanilla to stack or add blocks.";
+        if (_voxels.ContainsKey(cell)) return $"Cannot place at {cell.X}, {cell.Y}, {cell.Z}: that cell is already occupied. Aim at the top face to stack.";
+        if (IsPlayerIntersecting(cell)) return "Cannot place inside the player. Move away from the target or leave Play mode.";
+        return $"Placement was blocked at {cell.X}, {cell.Y}, {cell.Z}. Check the brush and selection settings.";
+    }
+
+    private IEnumerable<Cell> GetBrushCells(Cell center)
+    {
+        int size = Math.Clamp(_brushSize, 1, 16);
+        int start = -(size - 1) / 2;
+        int end = start + size - 1;
+        bool drawing = _brushMode == "Drawing";
+        string axis = drawing ? (_drawingAxis ?? (_drawingPlane == "Floor" ? "y" : "z")) : "";
+        for (int x = start; x <= end; x++)
+        for (int y = start; y <= end; y++)
+        for (int z = start; z <= end; z++)
+        {
+            if (drawing)
+            {
+                if (axis == "y" && y != 0) continue;
+                if (axis == "x" && x != 0) continue;
+                if (axis == "z" && z != 0) continue;
+            }
+            if (!IsInsideBrush(x, y, z, size, _brushShape, drawing, axis)) continue;
+            int px = center.X + x, py = center.Y + y, pz = center.Z + z;
+            yield return new Cell(px, py, pz);
+            if (_mirrorX)
+            {
+                if (drawing && axis == "y") yield return new Cell(center.X - x, py, pz);
+                else if (drawing && axis == "x") yield return new Cell(px, py, center.Z - z);
+                else if (drawing && axis == "z") yield return new Cell(center.X - x, py, pz);
+                else if (!drawing) yield return new Cell(center.X - x, py, pz);
+            }
+            if (_mirrorY)
+            {
+                if (drawing && axis == "y") yield return new Cell(px, py, center.Z - z);
+                else if (drawing && axis == "x") yield return new Cell(px, center.Y - y, pz);
+                else if (drawing && axis == "z") yield return new Cell(px, center.Y - y, pz);
+                else if (!drawing) yield return new Cell(px, center.Y - y, pz);
+            }
+            if (_mirrorX && _mirrorY)
+            {
+                if (drawing && axis == "y") yield return new Cell(center.X - x, py, center.Z - z);
+                else if (drawing && axis == "x") yield return new Cell(px, center.Y - y, center.Z - z);
+                else if (drawing && axis == "z") yield return new Cell(center.X - x, center.Y - y, pz);
+                else if (!drawing) yield return new Cell(center.X - x, center.Y - y, pz);
+            }
+        }
+    }
+
+    private static bool IsInsideBrush(int x, int y, int z, int size, string shape, bool drawing, string axis)
+    {
+        if (shape == "Cube" || size == 1) return true;
+        double radius = Math.Max(0.5, size / 2.0);
+        double nx = (x + 0.5) / radius;
+        double ny = (y + 0.5) / radius;
+        double nz = (z + 0.5) / radius;
+        if (drawing)
+        {
+            if (axis == "y") return shape switch
+            {
+                "Sphere" => nx * nx + nz * nz <= 1.3,
+                "Cylinder" => nx * nx + nz * nz <= 1.2,
+                "Pyramid" => Math.Abs(x) + Math.Abs(z) <= size / 2.0,
+                "Plane" => true,
+                "Cone" => Math.Abs(x) + Math.Abs(z) <= size / 2.0,
+                "Diamond" => Math.Abs(x) + Math.Abs(z) <= size / 2.0,
+                "Hollow cube" => Math.Abs(x) == (size - 1) / 2 || Math.Abs(z) == (size - 1) / 2,
+                "Ring" => nx * nx + nz * nz <= 1.4 && nx * nx + nz * nz >= 0.35,
+                "Dome" => nx * nx + nz * nz <= 1.3,
+                _ => true
+            };
+            if (axis == "x") return Math.Abs(y) + Math.Abs(z) <= size / 2.0;
+            if (axis == "z") return Math.Abs(x) + Math.Abs(y) <= size / 2.0;
+        }
+        return shape switch
+        {
+            "Sphere" => nx * nx + ny * ny + nz * nz <= 1.3,
+            "Cylinder" => nx * nx + nz * nz <= 1.2,
+            "Pyramid" => Math.Abs(x) + Math.Abs(z) <= (size - 1) / 2.0 + (size - 1 - Math.Abs(y)) / 2.0,
+            "Plane" => y == 0,
+            "Cone" => Math.Abs(x) + Math.Abs(z) <= Math.Max(0, (size - 1 - y) / 2.0),
+            "Diamond" => Math.Abs(x) + Math.Abs(y) + Math.Abs(z) <= size / 2.0,
+            "Hollow cube" => Math.Abs(x) == (size - 1) / 2 || Math.Abs(y) == (size - 1) / 2 || Math.Abs(z) == (size - 1) / 2,
+            "Ring" => nx * nx + nz * nz <= 1.4 && nx * nx + nz * nz >= 0.35,
+            "Dome" => nx * nx + nz * nz + ny * ny <= 1.3 && y >= 0,
+            _ => true
+        };
+    }
+
+    private void CaptureStrokeUndo()
+    {
+        if (_strokeUndoCaptured) return;
+        PushUndo();
+        _strokeUndoCaptured = true;
+    }
+
+    private bool ApplyPlaceAt(Cell center, bool rebuild = true, bool immediateBuild = true)
+    {
+        bool paint = _brushMode == "Paint";
+        var cells = GetBrushCells(center).Where(InBounds).Distinct().ToList();
+        var changes = cells.Where(cell => paint
+                ? _voxels.TryGetValue(cell, out var existing) && existing.Id != SelectedBlock.Id
+                : CanPlaceCell(cell))
+            .ToList();
+        if (changes.Count == 0) return false;
+        CaptureStrokeUndo();
+        foreach (var cell in changes) SetVoxel(cell, SelectedBlock);
+        if (rebuild) RefreshChunksForCells(changes, immediateBuild);
+        else foreach (var cell in changes) _pendingRenderCells.Add(cell);
+        EmitEditFeedback(changes, true);
+        ScheduleAutosave();
+        return true;
+    }
+
+    private bool ApplyBreakAt(Cell center, bool rebuild = true, bool immediateBuild = true)
+    {
+        var cells = GetBrushCells(center).Where(InBounds).Distinct().Where(_voxels.ContainsKey).ToList();
+        if (cells.Count == 0) return false;
+        CaptureStrokeUndo();
+        var brokenBlocks = cells.ToDictionary(cell => cell, cell => _voxels[cell]);
+        foreach (var cell in cells) RemoveVoxel(cell);
+        if (rebuild) RefreshChunksForCells(cells, immediateBuild);
+        else foreach (var cell in cells) _pendingRenderCells.Add(cell);
+        EmitEditFeedback(cells, false, brokenBlocks: brokenBlocks);
+        ScheduleAutosave();
+        return true;
+    }
+
+    private List<MicroCell> ExpandBlockToMicroCells(Cell parent)
+    {
+        if (!_voxels.TryGetValue(parent, out var block)) return new List<MicroCell>();
+        RemoveVoxel(parent);
+        var expanded = new List<MicroCell>(4096);
+        int ox = parent.X * 16, oy = parent.Y * 16, oz = parent.Z * 16;
+        for (int x = 0; x < 16; x++)
+        for (int y = 0; y < 16; y++)
+        for (int z = 0; z < 16; z++)
+        {
+            var micro = new MicroCell(ox + x, oy + y, oz + z);
+            if (SetSmallVoxel(micro, block)) expanded.Add(micro);
+        }
+        return expanded;
+    }
+
+    private bool ApplySmallPlaceAt(MicroCell target)
+    {
+        if (!InMicroBounds(target)) return false;
+        var parent = ToBlockCell(target);
+        bool expandingLargeBlock = _voxels.ContainsKey(parent);
+        bool alreadySelected = _smallVoxels.TryGetValue(target, out var existing) && existing.Id == SelectedBlock.Id;
+        if (!expandingLargeBlock && alreadySelected) return false;
+
+        // Snapshot before converting a full-size voxel into 4,096 microvoxels so
+        // a single undo restores the exact original large block.
+        CaptureStrokeUndo();
+        var touched = new List<MicroCell>();
+        if (expandingLargeBlock) touched.AddRange(ExpandBlockToMicroCells(parent));
+        bool placed = SetSmallVoxel(target, SelectedBlock);
+        if (placed) touched.Add(target);
+        if (touched.Count == 0) return false;
+        RefreshChunksForMicroCells(touched);
+        if (placed) EmitEditFeedback([parent], true);
+        ScheduleAutosave();
+        return true;
+    }
+
+    private bool ApplySmallBreakAt(MicroCell target)
+    {
+        if (!InMicroBounds(target)) return false;
+        var parent = ToBlockCell(target);
+        bool expandingLargeBlock = _voxels.ContainsKey(parent);
+        if (!expandingLargeBlock && !_smallVoxels.ContainsKey(target)) return false;
+
+        // Capture before expansion; otherwise undo would preserve the converted
+        // microgrid instead of restoring the single large block.
+        CaptureStrokeUndo();
+        var expanded = expandingLargeBlock ? ExpandBlockToMicroCells(parent) : new List<MicroCell>();
+        if (!_smallVoxels.TryGetValue(target, out var brokenBlock))
+        {
+            if (expanded.Count > 0) RefreshChunksForMicroCells(expanded);
+            return expanded.Count > 0;
+        }
+        RemoveSmallVoxel(target);
+        expanded.Add(target);
+        RefreshChunksForMicroCells(expanded);
+        EmitEditFeedback([parent], false, brokenBlock: brokenBlock);
+        ScheduleAutosave();
+        return true;
+    }
+
+    private void ApplyConnectedGroup(Cell seed, bool breaking)
+    {
+        if (!_voxels.TryGetValue(seed, out var source)) return;
+        var queue = new Queue<Cell>();
+        var visited = new HashSet<Cell> { seed };
+        var result = new List<Cell>();
+        queue.Enqueue(seed);
+        while (queue.Count > 0 && result.Count < 250000)
+        {
+            var cell = queue.Dequeue();
+            result.Add(cell);
+            Cell[] neighbors =
+            [
+                new(cell.X + 1, cell.Y, cell.Z), new(cell.X - 1, cell.Y, cell.Z),
+                new(cell.X, cell.Y + 1, cell.Z), new(cell.X, cell.Y - 1, cell.Z),
+                new(cell.X, cell.Y, cell.Z + 1), new(cell.X, cell.Y, cell.Z - 1)
+            ];
+            foreach (var next in neighbors)
+                if (InBounds(next) && !visited.Contains(next) && _voxels.TryGetValue(next, out var neighbor) && neighbor.Id == source.Id)
+                { visited.Add(next); queue.Enqueue(next); }
+        }
+        PushUndo();
+        var changedCells = new List<Cell>(result.Count);
+        foreach (var cell in result)
+        {
+            if (breaking ? RemoveVoxel(cell) : !IsPlayerIntersecting(cell) && SetVoxelChanged(cell, SelectedBlock))
+                changedCells.Add(cell);
+        }
+        RefreshChunksForCells(changedCells);
+        EmitEditFeedback(changedCells, !breaking, brokenBlock: breaking ? source : null);
+        ScheduleAutosave();
+        ShowStatus(breaking ? $"Broke {result.Count:N0} connected blocks." : $"Replaced {result.Count:N0} connected blocks.");
+    }
+
+    private void BreakCells(IEnumerable<Cell> cells)
+    {
+        var changed = cells.Distinct().Where(_voxels.ContainsKey).ToList();
+        if (changed.Count == 0) return;
+        if (!_strokeUndoCaptured) PushUndo();
+        var brokenBlocks = changed.ToDictionary(cell => cell, cell => _voxels[cell]);
+        foreach (var cell in changed) RemoveVoxel(cell);
+        RefreshChunksForCells(changed);
+        EmitEditFeedback(changed, false, brokenBlocks: brokenBlocks);
+        ScheduleAutosave();
+    }
+
+    private void PickBlockAt(Point point)
+    {
+        var hit = GetHit(point);
+        if (hit?.SmallCell is { } micro && _smallVoxels.TryGetValue(micro, out var smallBlock))
+        {
+            SelectBlock(smallBlock.Id);
+            return;
+        }
+        if (hit is not null && _voxels.TryGetValue(hit.Cell, out var block)) SelectBlock(block.Id);
+    }
+
+}

@@ -1,0 +1,331 @@
+using Microsoft.Win32;
+using System.IO;
+using System.Collections.ObjectModel;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+using System.Windows.Interop;
+using System.Windows.Threading;
+
+namespace VoxelForge.Native;
+
+public partial class MainWindow
+{
+    private void SaveStructure_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectionA is null || _selectionB is null) { ShowStatus("Pick both selection corners before saving."); return; }
+        var a = _selectionA.Value; var b = _selectionB.Value;
+        int minX = Math.Min(a.X, b.X), maxX = Math.Max(a.X, b.X);
+        int minY = Math.Min(a.Y, b.Y), maxY = Math.Max(a.Y, b.Y);
+        int minZ = Math.Min(a.Z, b.Z), maxZ = Math.Max(a.Z, b.Z);
+        int sizeX = maxX - minX + 1, sizeY = maxY - minY + 1, sizeZ = maxZ - minZ + 1;
+        long volume = (long)sizeX * sizeY * sizeZ;
+        if (volume > 6_000_000)
+        {
+            ShowStatus("That selection is too large to store safely. Reduce its size.");
+            return;
+        }
+
+        var record = new StructureRecord
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Name = string.IsNullOrWhiteSpace(StructureNameBox.Text) ? $"Structure {_structures.Count + 1}" : StructureNameBox.Text.Trim()[..Math.Min(40, StructureNameBox.Text.Trim().Length)],
+            Size = [sizeX, sizeY, sizeZ],
+            Blocks = new List<string?>((int)volume),
+            SavedAt = DateTime.UtcNow
+        };
+
+        // Store the entire selected volume in Y/Z/X order, including air cells,
+        // matching the original app's saved-structure data model.
+        for (int y = 0; y < sizeY; y++)
+        for (int z = 0; z < sizeZ; z++)
+        for (int x = 0; x < sizeX; x++)
+        {
+            if (_voxels.TryGetValue(new Cell(minX + x, minY + y, minZ + z), out var block))
+            {
+                record.Blocks.Add(block.Id);
+                record.BlockCount++;
+            }
+            else record.Blocks.Add(null);
+        }
+
+        if (record.BlockCount == 0) { ShowStatus("The selected area is empty."); return; }
+
+        try
+        {
+            Directory.CreateDirectory(StructuresFolder);
+            record.FilePath = Path.Combine(StructuresFolder, SafeFileName(record.Name) + "-" + record.Id[..8] + ".json");
+            File.WriteAllText(record.FilePath, JsonSerializer.Serialize(record, JsonOptions));
+            LoadStructures();
+            ShowStatus($"Saved {record.Name} ({sizeX} × {sizeY} × {sizeZ}) · {record.BlockCount:N0} blocks.");
+        }
+        catch (Exception ex) { ShowStatus($"Could not save structure: {ex.Message}"); }
+    }
+
+    private void LoadStructures()
+    {
+        _structures.Clear();
+        try
+        {
+            Directory.CreateDirectory(StructuresFolder);
+            var loaded = new List<StructureRecord>();
+            foreach (string file in Directory.GetFiles(StructuresFolder, "*.json"))
+            {
+                try
+                {
+                    var record = JsonSerializer.Deserialize<StructureRecord>(File.ReadAllText(file), JsonOptions);
+                    if (record is null || record.Size is null || record.Size.Length != 3 || record.Blocks is null) continue;
+                    record.Name = string.IsNullOrWhiteSpace(record.Name) ? "Structure" : record.Name.Trim();
+                    if (string.IsNullOrWhiteSpace(record.Id) || record.Id.Length < 8) record.Id = Guid.NewGuid().ToString("N");
+                    int sx = record.Size[0], sy = record.Size[1], sz = record.Size[2];
+                    long volume = (long)sx * sy * sz;
+                    if (sx < 1 || sy < 1 || sz < 1 || sx > 4096 || sy > WorldHeight || sz > 4096 || volume > 6_000_000 || record.Blocks.Count != volume) continue;
+                    record.FilePath = file;
+                    record.BlockCount = record.Blocks.Count(id => !string.IsNullOrWhiteSpace(id));
+                    loaded.Add(record);
+                }
+                catch { }
+            }
+
+            foreach (var record in loaded.OrderByDescending(item => item.SavedAt).Take(50)) _structures.Add(record);
+            var retained = _structures.Select(item => item.FilePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var record in loaded.Where(item => !retained.Contains(item.FilePath)))
+                if (record.FilePath is not null && File.Exists(record.FilePath)) File.Delete(record.FilePath);
+        }
+        catch { }
+        FilterStructures();
+    }
+
+    private void StructureSearch_TextChanged(object sender, TextChangedEventArgs e) => FilterStructures();
+
+    private void FilterStructures()
+    {
+        string query = StructureSearchBox?.Text?.Trim() ?? "";
+        StructuresListBox.ItemsSource = string.IsNullOrWhiteSpace(query)
+            ? _structures
+            : _structures.Where(s => s.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    private void LoadStructure_Click(object sender, RoutedEventArgs e)
+    {
+        if (StructuresListBox.SelectedItem is not StructureRecord record) return;
+        if (record.BlockCount == 0 || record.Blocks.Count == 0) { ShowStatus("This structure contains no blocks."); return; }
+        PushUndo();
+        _voxels.Clear();
+        _collisionOccupancy.Clear();
+        _smallVoxels.Clear();
+        int index = 0;
+        for (int y = 0; y < record.Size[1]; y++)
+        for (int z = 0; z < record.Size[2]; z++)
+        for (int x = 0; x < record.Size[0]; x++)
+        {
+            string? id = record.Blocks[index++];
+            if (string.IsNullOrWhiteSpace(id)) continue;
+            var block = _blocks.FirstOrDefault(item => item.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            var cell = new Cell(x, y, z);
+            if (block is not null && InBounds(cell)) { _voxels[cell] = block; _collisionOccupancy.SetOccupied(cell); }
+        }
+        RebuildWorldVisuals(); ScheduleAutosave(); ShowStatus($"Replaced the build with {record.Name}.");
+    }
+
+    private void DeleteStructure_Click(object sender, RoutedEventArgs e)
+    {
+        if (StructuresListBox.SelectedItem is not StructureRecord record) return;
+        if (record.FilePath is not null && File.Exists(record.FilePath)) File.Delete(record.FilePath);
+        LoadStructures();
+        ShowStatus($"Deleted structure: {record.Name}.");
+    }
+
+    private void SaveWaypoint_Click(object sender, RoutedEventArgs e)
+    {
+        string name = string.IsNullOrWhiteSpace(WaypointNameBox.Text) ? $"View {_waypoints.Count + 1}" : WaypointNameBox.Text.Trim();
+        var current = _isInteractive ? _cameraEye : GetOrbitCameraPosition();
+        _waypoints.Add(new WaypointRecord { Name = name, X = current.X, Y = current.Y, Z = current.Z, Yaw = _yaw, Pitch = _pitch, Distance = _distance });
+        PersistWaypoints();
+        ShowStatus($"Saved viewpoint: {name}.");
+    }
+
+    private Point3D GetOrbitCameraPosition()
+    {
+        double cp = Math.Cos(_pitch);
+        return new Point3D(_focus.X + _distance * Math.Sin(_yaw) * cp, _focus.Y + _distance * Math.Sin(_pitch), _focus.Z + _distance * Math.Cos(_yaw) * cp);
+    }
+
+    private void GoWaypoint_Click(object sender, RoutedEventArgs e)
+    {
+        if (WaypointsListBox.SelectedItem is not WaypointRecord waypoint) return;
+        _cameraEye = new Point3D(waypoint.X, waypoint.Y, waypoint.Z);
+        ClampCameraToWorld();
+        _hasInteractiveCameraPose = true;
+        _yaw = waypoint.Yaw;
+        _pitch = Math.Clamp(waypoint.Pitch, -1.48, 1.48);
+        _distance = Math.Clamp(waypoint.Distance, 3.5, 500);
+        if (!_isInteractive)
+        {
+            double cp = Math.Cos(_pitch);
+            _focus = new Point3D(
+                waypoint.X - _distance * Math.Sin(_yaw) * cp,
+                waypoint.Y - _distance * Math.Sin(_pitch),
+                waypoint.Z - _distance * Math.Cos(_yaw) * cp);
+        }
+        UpdateCamera();
+        ShowStatus($"Moved to {waypoint.Name}.");
+    }
+
+    private void GoHome_Click(object sender, RoutedEventArgs e) => ResetCamera();
+
+    private void DeleteWaypoint_Click(object sender, RoutedEventArgs e)
+    {
+        if (WaypointsListBox.SelectedItem is not WaypointRecord waypoint) return;
+        _waypoints.Remove(waypoint); PersistWaypoints();
+    }
+
+    private void LoadWaypoints()
+    {
+        try
+        {
+            if (File.Exists(WaypointsPath))
+            {
+                var records = JsonSerializer.Deserialize<List<WaypointRecord>>(File.ReadAllText(WaypointsPath), JsonOptions);
+                if (records is not null)
+                {
+                    foreach (var item in records.Take(100))
+                    {
+                        if (item is null) continue;
+                        if (!double.IsFinite(item.X) || !double.IsFinite(item.Y) || !double.IsFinite(item.Z)) continue;
+                        item.Name = string.IsNullOrWhiteSpace(item.Name) ? "Waypoint" : item.Name.Trim();
+                        item.X = Math.Clamp(item.X, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate);
+                        item.Y = Math.Clamp(item.Y, 0, WorldHeight + 10);
+                        item.Z = Math.Clamp(item.Z, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate);
+                        item.Yaw = double.IsFinite(item.Yaw) ? item.Yaw : 0.78;
+                        item.Pitch = double.IsFinite(item.Pitch) ? Math.Clamp(item.Pitch, -1.48, 1.48) : 0.48;
+                        item.Distance = double.IsFinite(item.Distance) ? Math.Clamp(item.Distance, 3.5, 500) : 25;
+                        _waypoints.Add(item);
+                    }
+                }
+            }
+        }
+        catch { _waypoints.Clear(); }
+    }
+
+    private void PersistWaypoints()
+    {
+        try
+        {
+            Directory.CreateDirectory(AppDataFolder);
+            File.WriteAllText(WaypointsPath, JsonSerializer.Serialize(_waypoints, JsonOptions));
+        }
+        catch (Exception ex) { ShowStatus($"Could not save viewpoints: {ex.Message}"); }
+    }
+
+    private void SaveProject_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog { Filter = "VoxelForge project (*.json)|*.json", FileName = SafeFileName(ExportNameBox.Text) + ".json" };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(CreateProjectDto(), JsonOptions));
+            _currentProjectPath = dialog.FileName;
+            AutoSaveStatus.Text = "Project saved";
+            ShowStatus("Project saved.");
+        }
+        catch (Exception ex) { ShowStatus($"Save failed: {ex.Message}"); }
+    }
+
+    private void OpenProject_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "VoxelForge project (*.json)|*.json" };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            var dto = JsonSerializer.Deserialize<ProjectDto>(File.ReadAllText(dialog.FileName), JsonOptions)
+                      ?? throw new InvalidDataException("The project file is empty or invalid.");
+            ApplyProjectDto(dto);
+            _currentProjectPath = dialog.FileName;
+            ShowStatus($"Opened project ({_voxels.Count:N0} blocks).");
+        }
+        catch (Exception ex) { ShowStatus($"Open failed: {ex.Message}"); }
+    }
+
+    private ProjectDto CreateProjectDto(List<BlockDto>? blockSnapshot = null)
+    {
+        return new ProjectDto
+        {
+            ChunkCount = 1,
+            Blocks = blockSnapshot ?? _voxels.Select(p => new BlockDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, Id = p.Value.Id }).ToList(),
+            SelectedBlockId = SelectedBlock.Id,
+            BrushMode = _brushMode, DrawingPlane = _drawingPlane, BrushShape = _brushShape, BrushSize = _brushSize,
+            BuildSpeed = _buildSpeed, PlaceSpeed = _placeSpeed, MirrorX = _mirrorX, MirrorY = _mirrorY,
+            ConnectedBlocks = _connectedBlocks, SelectionA = _selectionA, SelectionB = _selectionB, SelectionVisible = _selectionVisible,
+            MoveSpeed = _moveSpeed, MouseSensitivity = _mouseSensitivity, MouseSensitivityScaleVersion = 1, FieldOfView = _fieldOfView,
+            BlockRange = _blockRange, InfiniteRange = _infiniteRange, NoClip = _noClip, TwoDMode = _twoDMode,
+            PlaceSounds = _placeSounds, BreakSounds = _breakSounds, Particles = _particlesEnabled, EffectsVolume = _effectsVolume,
+            CameraEye = new double[] { _cameraEye.X, _cameraEye.Y, _cameraEye.Z }, Yaw = _yaw, Pitch = _pitch,
+            Favorites = _favoriteIds.ToList(), Recent = _recentIds.ToList(), ActiveTab = _activeTab,
+            ExportName = ExportNameBox.Text
+        };
+    }
+
+    private void ApplyProjectDto(ProjectDto dto)
+    {
+        dto.Blocks ??= [];
+        dto.CameraEye ??= [8, 5, 28];
+        dto.Favorites ??= [];
+        dto.Recent ??= [];
+        if (dto.Blocks.Count > 2_000_000) throw new InvalidDataException("The project contains too many blocks.");
+        _loadingProject = true;
+        try
+        {
+            _voxels.Clear();
+            _collisionOccupancy.Clear();
+            _smallVoxels.Clear();
+            foreach (var item in dto.Blocks)
+            {
+                if (item is null) continue;
+                var block = _blocks.FirstOrDefault(b => b.Id == item.Id);
+                var cell = new Cell(item.X, item.Y, item.Z);
+                if (block is not null && InBounds(cell)) { _voxels[cell] = block; _collisionOccupancy.SetOccupied(cell); }
+            }
+            SelectedBlock = _blocks.FirstOrDefault(b => b.Id == dto.SelectedBlockId) ?? FindBlock("grass_block");
+            _brushMode = new[] { "Vanilla", "Drawing", "Paint" }.Contains(dto.BrushMode) ? dto.BrushMode : "Vanilla";
+            _drawingPlane = dto.DrawingPlane == "Wall" ? "Wall" : "Floor";
+            _brushShape = dto.BrushShape;
+            _brushSize = Math.Clamp(dto.BrushSize, 1, 16);
+            _buildSpeed = dto.BuildSpeed; _placeSpeed = dto.PlaceSpeed;
+            _mirrorX = dto.MirrorX; _mirrorY = dto.MirrorY; _connectedBlocks = dto.ConnectedBlocks;
+            _selectionA = dto.SelectionA; _selectionB = dto.SelectionB; _selectionVisible = dto.SelectionVisible;
+            _moveSpeed = Math.Clamp(dto.MoveSpeed, 1, 10);
+            _mouseSensitivity = dto.MouseSensitivityScaleVersion >= 1
+                ? Math.Clamp(dto.MouseSensitivity, 0, 1)
+                : Math.Clamp(dto.MouseSensitivity / 2.0, 0, 1);
+            _fieldOfView = Math.Clamp(dto.FieldOfView, 50, 110); _blockRange = Math.Clamp(dto.BlockRange, 1, 64);
+            _infiniteRange = dto.InfiniteRange; _noClip = dto.NoClip; _twoDMode = dto.TwoDMode; _smallBlocksMode = false;
+            _placeSounds = dto.PlaceSounds; _breakSounds = dto.BreakSounds; _particlesEnabled = dto.Particles; _effectsVolume = Math.Clamp(dto.EffectsVolume, 0, 1);
+            if (dto.CameraEye.Length == 3) _cameraEye = new Point3D(dto.CameraEye[0], dto.CameraEye[1], dto.CameraEye[2]);
+            _hasInteractiveCameraPose = true;
+            _yaw = dto.Yaw; _pitch = Math.Clamp(dto.Pitch, -1.52, 1.52);
+            _favoriteIds.Clear(); foreach (var id in dto.Favorites.Where(id => _blocks.Any(b => b.Id == id)).Take(9)) _favoriteIds.Add(id);
+            _recentIds.Clear(); foreach (var id in dto.Recent.Where(id => _blocks.Any(b => b.Id == id)).Take(9)) _recentIds.AddLast(id);
+            _activeTab = new[] { "blocks", "brush", "selection", "structures", "waypoints", "settings", "export", "keybinds" }.Contains(dto.ActiveTab) ? dto.ActiveTab : "blocks";
+            ExportNameBox.Text = string.IsNullOrWhiteSpace(dto.ExportName) ? "my_chunk_build" : dto.ExportName;
+            _undo.Clear(); _redo.Clear(); _smallUndo.Clear(); _smallRedo.Clear(); _strokeUndoCaptured = false;
+            RebuildWorldGuides();
+            RebuildWorldVisuals();
+            SyncUiFromState();
+            UpdateSelectionAfterLoad();
+            RenderQuickAccess();
+            SwitchTab(_activeTab);
+            UpdateCamera();
+        }
+        finally { _loadingProject = false; }
+        SaveProjectToAutosave();
+    }
+
+}

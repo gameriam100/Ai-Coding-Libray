@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseAppHost>true</UseAppHost>
+    <UseWPF>true</UseWPF>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>VoxelForge.Native</RootNamespace>
+    <AssemblyName>VoxelForge</AssemblyName>
+    <Product>VoxelForge</Product>
+    <Version>1.5.53</Version>
+    <AssemblyVersion>1.5.53.0</AssemblyVersion>
+    <FileVersion>1.5.53.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.53 - frame pacing, sky depth, grid fade, and diagnostic timing</InformationalVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Authors>VoxelForge</Authors>
+    <Description>Native Windows voxel structure editor</Description>
+    <DebugType>embedded</DebugType>
+    <PublishTrimmed>false</PublishTrimmed>
+  </PropertyGroup>
+  <ItemGroup>
+    <ApplicationDefinition Include="App/Startup/App.xaml" />
+    <Page Include="UI/Windows/MainWindow.xaml" />
+    <Compile Update="App/Startup/App.xaml.cs">
+      <DependentUpon>App.xaml</DependentUpon>
+    </Compile>
+    <Compile Update="UI/Windows/MainWindow.xaml.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="OpenTK.GLWpfControl" Version="4.3.6" />
+    <PackageReference Include="NAudio.Wasapi" Version="3.4.0" />
+    <PackageReference Include="NAudio.WinMM" Version="3.4.0" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,47 @@
+VoxelForge 1.5.53 - Diagnostics and In-Game Benchmark
+
+WHERE DIAGNOSTICS ARE
+- The compact diagnostics HUD is always in the top-right corner of the viewport, outside the E menu.
+- The HUD shows FPS, frame interval, and process CPU/RAM when a benchmark resource sample is available.
+- Diagnostics controls and readouts have been removed from Settings. Settings retains normal rendering and optimization options under Rendering and optimizations.
+- Resource sampling and detailed profiling run only during an explicit benchmark.
+
+RUN A FULL TEST
+1. Open a world and let it settle into the scene you want to test.
+2. Click Run tests in the top-right HUD.
+3. The suite measures CPU block-mesh variants and grid-generation variants, then isolates Current scene, Sky, Void, Floor, Grid, Blocks/Chunks, Particles, Editor overlays, and All render passes.
+4. The results appear under the HUD buttons. Click Copy report to copy the complete JSON report.
+5. Compare reports after changing one option under Settings > Rendering and optimizations at a time.
+
+WHAT THE TEST REPORTS
+- Per render stage: average renderer CPU time, isolated pass CPU time, GPU timer-query time when supported, frame interval average/P95, allocations per frame, total draw calls, and uploaded bytes per frame.
+- CPU microbenchmarks: greedy block meshing, hidden-face culling, ambient occlusion, sunlight shading, and grid generation at each detail level. Tests use synthetic block data and do not change the current world.
+- Live in-game workloads: simulation, camera updates, editing, particle updates, chunk mesh building/queue waiting, chunk visibility, grid preparation, render snapshot preparation, WPF callbacks, and dispatcher lateness. A workload that was inactive during the test may show zero samples.
+- Audio: active voices and audio callback average/maximum CPU time.
+- System/application resources: average and peak process CPU, system CPU, working set, private memory, managed heap, GPU engine utilization, dedicated/shared GPU memory, system RAM load, process I/O rates, thread/handle counts, thread-pool activity, and GC counts. Every one-second resource sample captured during the run is preserved in the copied report.
+
+INTERPRETING RESOURCE RESULTS
+- Render-stage CPU/GPU timings, draw calls, and uploads are attributable to the isolated render stage.
+- RAM and VRAM readings are whole-application/process samples. Windows does not provide reliable per-render-pass memory attribution, so they cannot be assigned exactly to Sky vs Blocks vs Grid.
+- GPU engine utilization is a Windows driver estimate. It is not the same as OpenGL GPU timer-query frame time. GPU counters and timer queries depend on driver support; unavailable measurements are marked unavailable rather than treated as zero.
+- Subsystem CPU times can overlap when worker threads run concurrently. Do not add them together as exclusive CPU usage or as total frame time.
+- Render-pass CPU timings measure CPU-side command submission, not the time the GPU spends on each individual pass. GPU time is measured for the isolated stage as a whole.
+- The live workload section measures real activity during the test; it does not fabricate camera movement or edit operations. Move the camera or edit during a test if you also need those live timings populated.
+
+SKYBOX
+- The sky cube is a static mesh rendered with a rotation-only view matrix; camera/player translation is omitted, which is the standard skybox technique. Its interior faces are drawn two-sided because the camera is inside the cube.
+- The sky writes to the far depth plane and is drawn before scene geometry with depth writes disabled, so blocks and foreground geometry pass the depth test and remain visible in front. Its pale horizon color is matched to the floor to soften the finite far-plane seam.
+- The skybox is enabled when migrating older settings. The clear color is a dark fallback if the sky pass is disabled.
+
+FRAME PACING AND CPU
+- With VSync enabled, WPF composition is the only presentation clock. The software FPS cap is used only when VSync is disabled; running two independent pacing clocks can create uneven frame intervals.
+- Frame intervals are Stopwatch intervals between successful OpenGL renderer calls, not physical display scan-out measurements.
+- A low process CPU percentage is normal when the scene has little simulation or chunk work. Do not add artificial CPU work to raise utilization; focus on frame-time consistency and actual task duration.
+- The HUD updates at 4 Hz rather than every render frame to avoid triggering WPF layout work on every frame.
+
+GROUND AND GRID
+- Chunk visibility remains bounded by the selected render distance. The camera far plane is extended beyond that distance so the floor can continue beyond the chunk boundary.
+- The floor plane is a large cached quad that extends beyond the far plane. The grid alone fades smoothly within render distance, avoiding a visible finite grid edge.
+
+MESHING COST
+- Ray-based sunlight shading is off by default because it is the most expensive tested optional mesh feature. Its occupancy volume is now built only when the user enables the option. Greedy meshing and hidden-face culling remain enabled because the benchmark showed disabling them increased mesh time and output geometry.

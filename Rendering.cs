@@ -1,0 +1,561 @@
+using Microsoft.Win32;
+using System.IO;
+using System.Collections.ObjectModel;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+using System.Windows.Interop;
+using System.Windows.Threading;
+
+namespace VoxelForge.Native;
+
+public partial class MainWindow
+{
+    private void OpenGlViewport_Render(TimeSpan delta)
+    {
+        bool diagnosticsActive = _benchmarkRunning && _benchmarkCollectRenderSamples;
+        bool schedulerSamplingActive = !diagnosticsActive && _workerSchedulerWindowTimer.IsEnabled;
+        bool collectPhaseMetrics = diagnosticsActive || schedulerSamplingActive;
+        long callbackStart = collectPhaseMetrics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        try
+        {
+            if (!_openGlAvailable) return;
+            if (Volatile.Read(ref _graphicsShutdownState) == 1)
+            {
+                if (_renderCoordinator.TryReleaseGraphicsResourcesOnContextThread())
+                {
+                    Interlocked.Exchange(ref _graphicsShutdownState, 2);
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished) Close();
+                    }));
+                }
+                return;
+            }
+            if (Volatile.Read(ref _graphicsShutdownState) >= 2) return;
+            ApplyLatestPlayerMotionSnapshot();
+            if (_glUploadedAtlasRevision != _glAtlasRevision) UploadOpenGlTextureAtlas();
+            if (CurrentCamera is null) return;
+            long snapshotPreparationStart = collectPhaseMetrics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+
+            RenderCameraState camera;
+            if (CurrentCamera is PerspectiveCamera perspective)
+            {
+                var look = perspective.LookDirection;
+                if (look.LengthSquared < 1e-10) return;
+                look.Normalize();
+                var up = perspective.UpDirection;
+                up.Normalize();
+                camera = new RenderCameraState(
+                    new OpenTK.Mathematics.Vector3((float)perspective.Position.X, (float)perspective.Position.Y, (float)perspective.Position.Z),
+                    new OpenTK.Mathematics.Vector3((float)look.X, (float)look.Y, (float)look.Z),
+                    new OpenTK.Mathematics.Vector3((float)up.X, (float)up.Y, (float)up.Z),
+                    false, (float)(perspective.FieldOfView * Math.PI / 180.0), 0, // WPF stores horizontal FOV; GL converts it to vertical.
+                    (float)perspective.NearPlaneDistance, (float)perspective.FarPlaneDistance);
+            }
+            else if (CurrentCamera is OrthographicCamera orthographic)
+            {
+                var look = orthographic.LookDirection;
+                if (look.LengthSquared < 1e-10) return;
+                look.Normalize();
+                var up = orthographic.UpDirection;
+                up.Normalize();
+                camera = new RenderCameraState(
+                    new OpenTK.Mathematics.Vector3((float)orthographic.Position.X, (float)orthographic.Position.Y, (float)orthographic.Position.Z),
+                    new OpenTK.Mathematics.Vector3((float)look.X, (float)look.Y, (float)look.Z),
+                    new OpenTK.Mathematics.Vector3((float)up.X, (float)up.Y, (float)up.Z),
+                    true, 0, (float)orthographic.Width,
+                    (float)orthographic.NearPlaneDistance, (float)orthographic.FarPlaneDistance);
+            }
+            else return;
+
+            var dpi = VisualTreeHelper.GetDpi(OpenGlViewport);
+            int pixelWidth = Math.Max(1, (int)Math.Round(OpenGlViewport.ActualWidth * dpi.DpiScaleX));
+            int pixelHeight = Math.Max(1, (int)Math.Round(OpenGlViewport.ActualHeight * dpi.DpiScaleY));
+            bool fallbackActive = !_benchmarkRunning && _emergencyFallbackEnabled && _emergencyQualityFallbackActive;
+            double renderDistance = fallbackActive
+                ? Math.Min(_renderDistanceBlocks, 96.0)
+                : _renderDistanceBlocks;
+            float renderScale = fallbackActive
+                ? Math.Min((float)_renderResolutionScale, 0.5f)
+                : (float)_renderResolutionScale;
+            RenderQualitySettings renderQuality = new(
+                _showEditorGrid && _renderGridEnabled && !fallbackActive,
+                fallbackActive ? 0 : _gridDetail,
+                _renderVoidEnabled,
+                _renderFloorEnabled,
+                _renderGridEnabled && !fallbackActive,
+                _renderChunksEnabled,
+                _renderSkyEnabled,
+                _renderParticlesEnabled,
+                _renderEditorOverlaysEnabled);
+            RenderOptimizationSettings renderOptimizations = new(
+                _chunkRegionCullingEnabled,
+                _chunkFrustumCullingEnabled,
+                _gridRegionCacheEnabled,
+                _pixelCrispUpscalingEnabled,
+                _blockAmbientOcclusionEnabled,
+                _blockSunlightShadingEnabled,
+                _blockAtmosphericFadeEnabled,
+                _nearestBlockTexturesEnabled);
+            // Grid/floor are centered on the active world focus, not the orbit camera eye.
+            // Orbiting and looking around therefore do not regenerate the ground patch.
+            Point3D gridCenter = _isInteractive ? _cameraEye : _focus;
+            OpenTK.Mathematics.Vector2 gridAnchor = new((float)gridCenter.X, (float)gridCenter.Z);
+            bool collectGpuDiagnostics = diagnosticsActive;
+            if (_benchmarkRunning && _benchmarkCollectRenderSamples)
+                renderQuality = ApplyBenchmarkRenderQuality(renderQuality);
+            var frameSnapshot = new RenderFrameSnapshot(
+                delta, camera, gridAnchor, pixelWidth, pixelHeight, renderDistance,
+                renderScale, renderQuality, renderOptimizations,
+                diagnosticsActive, collectGpuDiagnostics);
+            if (collectPhaseMetrics)
+            {
+                double snapshotPreparationMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - snapshotPreparationStart) *
+                    1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                _performancePhases.RecordRenderSnapshotPreparation(snapshotPreparationMilliseconds);
+            }
+            _renderCoordinator.Publish(in frameSnapshot);
+            bool renderedFrame = _renderCoordinator.RenderLatestOnContextThread();
+            if (!_benchmarkRunning)
+                ApplyEmergencyQualityFallbackIfNeeded(_renderBackend.LastFrameMetrics);
+            if (renderedFrame)
+            {
+                Interlocked.Exchange(ref _lastRenderTimestamp, System.Diagnostics.Stopwatch.GetTimestamp());
+                if (_renderRequestDeferred)
+                {
+                    _renderPacingTimer.Stop();
+                    _renderRequestDeferred = false;
+                }
+                RecordFpsFrame();
+                if (diagnosticsActive)
+                {
+                    RecordRenderDiagnostics();
+                    RecordBenchmarkFrame(_renderBackend.LastFrameMetrics);
+                }
+                else if (schedulerSamplingActive)
+                {
+                    RenderFrameMetrics schedulerMetrics = _renderBackend.LastFrameMetrics;
+                    _performancePhases.RecordRenderFrame(
+                        schedulerMetrics.FrameCallbackIntervalMilliseconds,
+                        schedulerMetrics.CpuMilliseconds);
+                }
+            }
+            if (_renderBackend.HasPendingUploads)
+                RequestViewportRender();
+        }
+        catch (Exception ex)
+        {
+            // Keep the editor alive if a driver or shader fails; surface the issue in the status area.
+            if (StatusToastText is not null) StatusToastText.Text = $"Graphics renderer: {ex.Message}";
+            if (StatusToast is not null) StatusToast.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            if (collectPhaseMetrics)
+            {
+                double callbackMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - callbackStart) *
+                    1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                _performancePhases.RecordWpfCallback(callbackMilliseconds);
+            }
+        }
+    }
+
+    private bool HasPendingChunkWork() =>
+        Volatile.Read(ref _activeChunkBuildJobs) > 0 ||
+        _chunkBuildCancellations.Count > 0 ||
+        _urgentChunkBuilds.Count > 0 ||
+        (_chunkBuildQueueDirty && (_chunkStreamingTimer.IsEnabled || _chunkBuildDebounceTimer.IsEnabled));
+
+    private void EnsureWorkerSchedulerSampling()
+    {
+        if (_benchmarkRunning || _renderShutdown.IsCancellationRequested) return;
+        _performancePhases.SetEnabled(true);
+        if (!_workerSchedulerWindowTimer.IsEnabled)
+            _workerSchedulerWindowTimer.Start();
+        if (!_dispatcherLatencyProbe.IsEnabled)
+        {
+            _nextDispatcherProbeTimestamp = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency;
+            _dispatcherLatencyProbe.Start();
+        }
+    }
+
+    private void WorkerSchedulerWindowTimer_Tick(object? sender, EventArgs e)
+    {
+        if (_benchmarkRunning)
+        {
+            _workerSchedulerWindowTimer.Stop();
+            return;
+        }
+        if (!HasPendingChunkWork())
+        {
+            _workerSchedulerWindowTimer.Stop();
+            _dispatcherLatencyProbe.Stop();
+            _performancePhases.SetEnabled(false);
+            return;
+        }
+
+        PerformancePhaseSnapshot phaseWindow = _performancePhases.TakeWindowSnapshot();
+        OnPerformancePhaseWindowCompleted(phaseWindow);
+    }
+
+    private void DispatcherLatencyProbe_Tick(object? sender, EventArgs e)
+    {
+        if (!_benchmarkRunning && !_workerSchedulerWindowTimer.IsEnabled)
+        {
+            _dispatcherLatencyProbe.Stop();
+            return;
+        }
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        long expected = Interlocked.Read(ref _nextDispatcherProbeTimestamp);
+        if (IsActive && WindowState != System.Windows.WindowState.Minimized && expected > 0)
+        {
+            double latenessMs = Math.Max(0, (now - expected) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+            _performancePhases.RecordDispatcherLateness(latenessMs);
+        }
+        Interlocked.Exchange(ref _nextDispatcherProbeTimestamp, now + System.Diagnostics.Stopwatch.Frequency);
+    }
+
+    private void RenderBackend_RenderWorkReady() => RequestViewportRender();
+
+    // Multiple background producers may finish work in the same dispatcher turn.
+    // Keep at most one pending WPF invalidation so they cannot flood the UI queue.
+    private void RequestViewportRender()
+    {
+        if (!_openGlAvailable || _renderShutdown.IsCancellationRequested ||
+            Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+            return;
+
+        if (Interlocked.Exchange(ref _viewportInvalidationPending, 1) != 0)
+            return;
+
+        try
+        {
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
+            {
+                Interlocked.Exchange(ref _viewportInvalidationPending, 0);
+                if (!_openGlAvailable || _renderShutdown.IsCancellationRequested ||
+                    !IsVisible || WindowState == System.Windows.WindowState.Minimized)
+                    return;
+
+                // GLWpfControl is demand-rendered and WPF owns presentation cadence.
+                // When VSync is disabled, coalesce high-frequency simulation requests
+                // before invalidating the visual; never discard a frame from inside Render.
+                double intervalSeconds = _benchmarkRunning ? 0 : GetEffectiveFrameIntervalSeconds();
+                long lastRender = Interlocked.Read(ref _lastRenderTimestamp);
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (intervalSeconds > 0 && lastRender > 0)
+                {
+                    long intervalTicks = Math.Max(1, (long)Math.Round(intervalSeconds * System.Diagnostics.Stopwatch.Frequency));
+                    long remainingTicks = intervalTicks - (now - lastRender);
+                    if (remainingTicks > 0)
+                    {
+                        _renderRequestDeferred = true;
+                        if (!_renderPacingTimer.IsEnabled)
+                        {
+                            _renderPacingTimer.Interval = TimeSpan.FromSeconds(remainingTicks / (double)System.Diagnostics.Stopwatch.Frequency);
+                            _renderPacingTimer.Start();
+                        }
+                        return;
+                    }
+                }
+
+                _renderPacingTimer.Stop();
+                _renderRequestDeferred = false;
+                OpenGlViewport?.InvalidateVisual();
+            }));
+        }
+        catch (InvalidOperationException)
+        {
+            Interlocked.Exchange(ref _viewportInvalidationPending, 0);
+        }
+    }
+
+
+    private void ResetEmergencyQuality_Click(object sender, RoutedEventArgs e)
+    {
+        _emergencyPerformanceGuard.Reset();
+        _emergencyQualityFallbackActive = false;
+        ShowStatus(_emergencyFallbackEnabled ? "Visual quality restored · fallback armed" : "Visual quality restored");
+        OpenGlViewport?.InvalidateVisual();
+    }
+
+    private bool IsViewportUnderActiveLoad()
+    {
+        return IsActive && WindowState != System.Windows.WindowState.Minimized && OpenGlViewport is { IsVisible: true } &&
+            (_movementTimerRunning || _editTimer.IsEnabled || _particleTimer.IsEnabled ||
+             Volatile.Read(ref _activeChunkBuildJobs) > 0);
+    }
+
+    private void ApplyEmergencyQualityFallbackIfNeeded(in RenderFrameMetrics metrics)
+    {
+        if (!_emergencyFallbackEnabled || _emergencyQualityFallbackActive) return;
+        if (!_emergencyPerformanceGuard.Observe(metrics, IsViewportUnderActiveLoad())) return;
+
+        _emergencyQualityFallbackActive = true;
+        ShowStatus($"Emergency visual quality enabled · {_emergencyPerformanceGuard.ActivationReason}");
+        OpenGlViewport?.InvalidateVisual();
+    }
+
+    private void UploadOpenGlTextureAtlas()
+    {
+        _particleTextureColorCache.Clear();
+        var layers = new List<byte[]>(_blocks.Count * 3);
+        foreach (var block in _blocks)
+        {
+            layers.Add(BitmapToBgra16(block.TopTexture ?? block.Texture));
+            layers.Add(BitmapToBgra16(block.BottomTexture ?? block.Texture));
+            layers.Add(BitmapToBgra16(block.SideTexture ?? block.Texture));
+        }
+        _renderBackend.SetTextureAtlas(layers);
+        _glUploadedAtlasRevision = _glAtlasRevision;
+    }
+
+    private static byte[] BitmapToBgra16(BitmapSource? source)
+    {
+        if (source is null)
+        {
+            var fallback = new byte[16 * 16 * 4];
+            for (int i = 0; i < 256; i++)
+            {
+                int p = i * 4;
+                fallback[p] = fallback[p + 1] = fallback[p + 2] = fallback[p + 3] = 255;
+            }
+            return fallback;
+        }
+        BitmapSource converted = source.Format == PixelFormats.Bgra32
+            ? source
+            : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        int sourceStride = converted.PixelWidth * 4;
+        byte[] sourcePixels = new byte[sourceStride * converted.PixelHeight];
+        converted.CopyPixels(sourcePixels, sourceStride, 0);
+        var output = new byte[16 * 16 * 4];
+        for (int y = 0; y < 16; y++)
+        {
+            int sy = Math.Clamp((int)((y + 0.5) * converted.PixelHeight / 16.0), 0, converted.PixelHeight - 1);
+            for (int x = 0; x < 16; x++)
+            {
+                int sx = Math.Clamp((int)((x + 0.5) * converted.PixelWidth / 16.0), 0, converted.PixelWidth - 1);
+                int glY = 15 - y;
+                System.Buffer.BlockCopy(sourcePixels, sy * sourceStride + sx * 4, output, (glY * 16 + x) * 4, 4);
+            }
+        }
+        return output;
+    }
+
+    private static Color ParseHexColor(string hex)
+    {
+        string value = hex.TrimStart('#');
+        if (value.Length != 6) throw new FormatException($"Invalid RGB color: {hex}");
+        return Color.FromRgb(Convert.ToByte(value.Substring(0, 2), 16),
+            Convert.ToByte(value.Substring(2, 2), 16), Convert.ToByte(value.Substring(4, 2), 16));
+    }
+
+    // This reproduces the original VoxelForge 16x16 pixel texture generator. The
+    // seed and pixel recipes intentionally match the Three.js version so native
+    // blocks keep the same stone, dirt, sand, cobble, wool and concrete patterns.
+    private static BitmapSource MakeTexture(string type, string baseHex)
+    {
+        const int size = 16;
+        var pixels = new Color[size, size];
+        Color Read(string hex) => ParseHexColor(hex);
+        byte Clamp(double value) => (byte)Math.Clamp((int)Math.Round(value), 0, 255);
+        Color Rgb(double r, double g, double b) => Color.FromRgb(Clamp(r), Clamp(g), Clamp(b));
+        Color baseColor = Read(baseHex);
+
+        int seed = 1337;
+        string seedText = $"{type}:{baseHex}";
+        unchecked
+        {
+            foreach (char ch in seedText) seed = seed * 31 + ch;
+        }
+        long randomSeed = Math.Abs((long)seed) % 2147483646L;
+        if (randomSeed == 0) randomSeed = 1;
+        double Rand()
+        {
+            randomSeed = (randomSeed * 16807L) % 2147483647L;
+            return (randomSeed - 1) / 2147483646.0;
+        }
+        void Pixel(int x, int y, Color color, int width = 1, int height = 1)
+        {
+            for (int py = Math.Max(0, y); py < Math.Min(size, y + height); py++)
+                for (int px = Math.Max(0, x); px < Math.Min(size, x + width); px++)
+                    pixels[px, py] = color;
+        }
+        void Fill(Color color)
+        {
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++) pixels[x, y] = color;
+        }
+        void PaintMacroTexture(string c0, string c1, string c2, double darkChance = 0.16, double lightChance = 0.14)
+        {
+            Color p0 = Read(c0), p1 = Read(c1), p2 = Read(c2);
+            for (int y = 0; y < size; y += 2)
+                for (int x = 0; x < size; x += 2)
+                {
+                    double n = Rand();
+                    Pixel(x, y, n < darkChance ? p2 : n > 1 - lightChance ? p1 : p0, 2, 2);
+                }
+        }
+
+        switch (type)
+        {
+            case "wool":
+                for (int y = 0; y < 16; y++)
+                    for (int x = 0; x < 16; x++)
+                    {
+                        double weave = ((x + y) % 2 == 0 ? 3 : -3) + (Rand() - 0.5) * 5;
+                        Pixel(x, y, Rgb(baseColor.R + weave, baseColor.G + weave, baseColor.B + weave));
+                    }
+                for (int y = 1; y < 16; y += 4) Pixel(0, y, Rgb(baseColor.R - 5, baseColor.G - 5, baseColor.B - 5), 16, 1);
+                break;
+
+            case "concrete":
+                Fill(baseColor);
+                for (int i = 0; i < 22; i++)
+                {
+                    double shade = Rand() > 0.5 ? 4 : -4;
+                    Pixel((int)(Rand() * 16), (int)(Rand() * 16), Rgb(baseColor.R + shade, baseColor.G + shade, baseColor.B + shade));
+                }
+                break;
+
+            case "stone":
+                PaintMacroTexture("#7d8182", "#898d8e", "#707576", 0.19, 0.16);
+                for (int i = 0; i < 18; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Rand() > 0.48 ? Read("#898d8e") : Read("#707576"));
+                for (int i = 0; i < 5; i++) Pixel((int)(Rand() * 14), (int)(Rand() * 14), Rand() > 0.5 ? Read("#969a9a") : Read("#666b6d"), 2, 1);
+                break;
+
+            case "sand":
+            case "red_sand":
+            {
+                bool warmSand = type == "red_sand";
+                Color lightSand = Rgb(baseColor.R + 8, baseColor.G + 7, baseColor.B + (warmSand ? 5 : 3));
+                Color darkSand = Rgb(baseColor.R - 12, baseColor.G - 10, baseColor.B - (warmSand ? 7 : 9));
+                Fill(baseColor);
+                for (int i = 0; i < 34; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Rand() > 0.46 ? lightSand : darkSand);
+                for (int i = 0; i < 5; i++) Pixel((int)(Rand() * 15), (int)(Rand() * 15), lightSand, 2, 1);
+                break;
+            }
+
+            case "sandstone":
+            {
+                for (int y = 0; y < 16; y++)
+                {
+                    for (int x = 0; x < 16; x++)
+                    {
+                        double variation = Rand();
+                        Pixel(x, y, variation < 0.12 ? Read("#c4af78") : variation > 0.9 ? Read("#dfce9d") : Read("#d3c08c"));
+                    }
+                    if (y == 4 || y == 10) Pixel(0, y, Read("#b9a16b"), 16, 1);
+                    if (y == 5 || y == 11) Pixel(0, y, Read("#dfce9d"), 16, 1);
+                }
+                for (int i = 0; i < 7; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read("#c4af78"));
+                break;
+            }
+
+            case "cobblestone":
+            {
+                Fill(Read("#4e5253"));
+                var stones = new (int X, int Y, int W, int H, string C)[]
+                {
+                    (1,0,5,4,"#777c7d"), (8,0,7,4,"#85898a"), (0,6,6,4,"#85898a"),
+                    (8,6,7,4,"#707576"), (1,12,6,4,"#74797a"), (9,12,6,4,"#85898a")
+                };
+                for (int i = 0; i < stones.Length; i++)
+                {
+                    var stone = stones[i]; var c = Read(stone.C);
+                    Pixel(stone.X + 1, stone.Y, c, Math.Max(1, stone.W - 2), 1);
+                    Pixel(stone.X, stone.Y + 1, c, stone.W, Math.Max(1, stone.H - 2));
+                    Pixel(stone.X + 1, stone.Y + stone.H - 1, Read("#5f6465"), Math.Max(1, stone.W - 2), 1);
+                    Pixel(stone.X + 1, stone.Y + 1, Read(i % 2 != 0 ? "#8f9494" : "#929696"), Math.Max(1, stone.W - 3), 1);
+                    Pixel(stone.X + stone.W - 1, stone.Y + 1, Read("#626768"), 1, Math.Max(1, stone.H - 1));
+                    if (stone.W > 4) Pixel(stone.X + 2, stone.Y + 2, Read("#777c7d"), 2, 1);
+                }
+                break;
+            }
+
+            case "andesite":
+                PaintMacroTexture("#858b8c", "#929899", "#747a7b", 0.18, 0.13);
+                for (int i = 0; i < 20; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(Rand() > 0.5 ? "#6e7475" : "#a0a5a5"));
+                break;
+
+            case "diorite":
+                PaintMacroTexture("#c8c8c1", "#deded6", "#b6b7b1", 0.13, 0.2);
+                for (int i = 0; i < 48; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(Rand() > 0.52 ? "#a7aaa5" : "#ecebe4"));
+                break;
+
+            case "granite":
+            {
+                PaintMacroTexture("#ad8177", "#bd9285", "#956b63", 0.17, 0.14);
+                string[] graniteFlecks = ["#805950", "#d0a092", "#76534d", "#c18b7d"];
+                for (int i = 0; i < 38; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(graniteFlecks[(int)(Rand() * graniteFlecks.Length)]));
+                break;
+            }
+
+            case "snow":
+            {
+                Fill(Read("#edf3f6"));
+                for (int i = 0; i < 17; i++)
+                {
+                    int x = (int)(Rand() * 16), y = (int)(Rand() * 16);
+                    Pixel(x, y, Read(Rand() > 0.5 ? "#e1ebf0" : "#f8fafb"), 1, Rand() > 0.8 ? 2 : 1);
+                }
+                Pixel(2, 3, Read("#dce7ec"), 2, 1);
+                Pixel(11, 11, Read("#dce7ec"), 2, 1);
+                break;
+            }
+
+            case "grass_top":
+                PaintMacroTexture("#5f963b", "#6da546", "#548332", 0.14, 0.19);
+                for (int i = 0; i < 24; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(Rand() > 0.5 ? "#78ad4a" : "#4d7d2e"));
+                break;
+
+            case "dirt":
+                PaintMacroTexture("#805638", "#916342", "#70492f", 0.18, 0.13);
+                for (int i = 0; i < 24; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(Rand() > 0.5 ? "#a0714a" : "#674329"));
+                for (int i = 0; i < 4; i++) Pixel((int)(Rand() * 14), (int)(Rand() * 14), Read("#9a6a43"), 2, 1);
+                break;
+
+            case "grass_side":
+                Fill(Read("#805638"));
+                for (int y = 4; y < 16; y += 2)
+                    for (int x = 0; x < 16; x += 2)
+                    {
+                        double n = Rand();
+                        Pixel(x, y, Read(n > 0.82 ? "#966a45" : n < 0.16 ? "#70492f" : "#805638"), 2, 2);
+                    }
+                for (int x = 0; x < 16; x++)
+                {
+                    int edge = 3 + (int)(Rand() * 3);
+                    Pixel(x, 0, Read("#4e822f"), 1, edge);
+                    if (x % 3 == 0) Pixel(x, edge, Read("#5e9638"));
+                }
+                for (int i = 0; i < 12; i++) Pixel((int)(Rand() * 16), 5 + (int)(Rand() * 11), Read("#a0714a"));
+                break;
+
+            default:
+                Fill(baseColor);
+                break;
+        }
+
+        byte[] bytes = new byte[size * size * 4];
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                Color c = pixels[x, y];
+                int i = (y * size + x) * 4;
+                bytes[i] = c.B; bytes[i + 1] = c.G; bytes[i + 2] = c.R; bytes[i + 3] = 255;
+            }
+        var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, bytes, size * 4);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+}

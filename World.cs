@@ -1,0 +1,1101 @@
+using Microsoft.Win32;
+using System.IO;
+using System.Collections.ObjectModel;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+using System.Windows.Interop;
+using System.Windows.Threading;
+
+namespace VoxelForge.Native;
+
+public partial class MainWindow
+{
+    private void InitializeWorldView()
+    {
+        // The GLWpfControl is the only viewport renderer. Camera metadata remains
+        // in WPF camera classes because raycasting and selection projection use it.
+        UpdateCamera();
+    }
+
+    private void RebuildWorldGuides()
+    {
+        // The OpenGL renderer owns the world floor, measurement grid and build perimeter.
+        // This method remains as a compatibility hook for project-load and chunk-size events.
+        OpenGlViewport?.InvalidateVisual();
+    }
+
+    private static (Point3D A, Point3D B, Point3D C, Point3D D, Vector3D Normal)[] CubeFaces() =>
+    [
+        (new(0,1,0), new(0,1,1), new(1,1,1), new(1,1,0), new(0,1,0)),
+        (new(0,0,1), new(0,0,0), new(1,0,0), new(1,0,1), new(0,-1,0)),
+        (new(1,0,0), new(1,1,0), new(1,1,1), new(1,0,1), new(1,0,0)),
+        (new(0,0,1), new(0,1,1), new(0,1,0), new(0,0,0), new(-1,0,0)),
+        (new(0,0,1), new(1,0,1), new(1,1,1), new(0,1,1), new(0,0,1)),
+        (new(1,0,0), new(0,0,0), new(0,1,0), new(1,1,0), new(0,0,-1))
+    ];
+
+    private const int MaxHorizontalBlockCoordinate = 100_000_000;
+    private static RenderChunkKey GetRenderChunkKey(Cell cell) =>
+        new(FloorDiv16(cell.X), FloorDiv16(cell.Y), FloorDiv16(cell.Z));
+
+    private static RenderChunkKey GetRenderChunkKey(MicroCell cell)
+    {
+        int microChunkSize = RenderChunkSize * 16;
+        return new(FloorDiv(cell.X, microChunkSize), FloorDiv(cell.Y, microChunkSize), FloorDiv(cell.Z, microChunkSize));
+    }
+
+    private bool InMicroBounds(MicroCell cell) =>
+        Math.Abs((long)cell.X) <= (long)MaxHorizontalBlockCoordinate * 16 &&
+        cell.Y >= 0 && cell.Y < WorldHeight * 16 &&
+        Math.Abs((long)cell.Z) <= (long)MaxHorizontalBlockCoordinate * 16;
+
+    private static int FloorDiv16(int value) => FloorDiv(value, 16);
+    private static int FloorDiv(int value, int divisor)
+    {
+        int quotient = value / divisor;
+        int remainder = value % divisor;
+        return remainder < 0 ? quotient - 1 : quotient;
+    }
+    private static int FloorMod(int value, int divisor)
+    {
+        int remainder = value % divisor;
+        return remainder < 0 ? remainder + divisor : remainder;
+    }
+    private static Cell ToBlockCell(MicroCell cell) => new(FloorDiv16(cell.X), FloorDiv16(cell.Y), FloorDiv16(cell.Z));
+
+    private static MicroCell OffsetMicroCell(MicroCell cell, Vector3D normal) => new(
+        cell.X + (int)Math.Round(normal.X),
+        cell.Y + (int)Math.Round(normal.Y),
+        cell.Z + (int)Math.Round(normal.Z));
+
+    private void SetVoxel(Cell cell, BlockDefinition block)
+    {
+        if (!InBounds(cell)) return;
+        // A full-size block owns the entire 16³ microcell volume. Replacing or
+        // restoring a large block therefore removes any microvoxels in that cell.
+        RemoveSmallVoxelsInBlock(cell);
+        if (_voxels.TryGetValue(cell, out var existing) && existing.Id == block.Id) return;
+        _voxels[cell] = block;
+        _collisionOccupancy.SetOccupied(cell);
+        var key = GetRenderChunkKey(cell);
+        bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
+        if (!_cellsByChunk.TryGetValue(key, out var cells))
+            _cellsByChunk[key] = cells = new HashSet<Cell>();
+        cells.Add(cell);
+        if (!chunkWasPresent)
+        {
+            _chunkManifestRevision++;
+            _chunkBuildQueueDirty = true;
+        }
+        _voxelRevision++;
+        _lastPreviewSignature = null;
+    }
+
+    private bool SetVoxelChanged(Cell cell, BlockDefinition block)
+    {
+        bool different = !_voxels.TryGetValue(cell, out var current) || current.Id != block.Id;
+        if (different) SetVoxel(cell, block);
+        return different;
+    }
+
+    private bool RemoveVoxel(Cell cell)
+    {
+        if (!_voxels.Remove(cell)) return false;
+        _collisionOccupancy.ClearOccupied(cell);
+        var key = GetRenderChunkKey(cell);
+        if (_cellsByChunk.TryGetValue(key, out var cells))
+        {
+            cells.Remove(cell);
+            if (cells.Count == 0) _cellsByChunk.Remove(key);
+        }
+        if (!_cellsByChunk.ContainsKey(key) && !_smallCellsByChunk.ContainsKey(key))
+        {
+            _chunkManifestRevision++;
+            _chunkBuildQueueDirty = true;
+        }
+        _voxelRevision++;
+        _lastPreviewSignature = null;
+        return true;
+    }
+
+    private bool SetSmallVoxel(MicroCell cell, BlockDefinition block)
+    {
+        if (!InMicroBounds(cell)) return false;
+        if (_smallVoxels.TryGetValue(cell, out var existing) && existing.Id == block.Id) return false;
+        _smallVoxels[cell] = block;
+        var key = GetRenderChunkKey(cell);
+        bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
+        if (!_smallCellsByChunk.TryGetValue(key, out var cells))
+            _smallCellsByChunk[key] = cells = new HashSet<MicroCell>();
+        cells.Add(cell);
+        if (!chunkWasPresent)
+        {
+            _chunkManifestRevision++;
+            _chunkBuildQueueDirty = true;
+        }
+        _voxelRevision++;
+        _lastPreviewSignature = null;
+        return true;
+    }
+
+    private bool RemoveSmallVoxel(MicroCell cell)
+    {
+        if (!_smallVoxels.Remove(cell)) return false;
+        var key = GetRenderChunkKey(cell);
+        if (_smallCellsByChunk.TryGetValue(key, out var cells))
+        {
+            cells.Remove(cell);
+            if (cells.Count == 0) _smallCellsByChunk.Remove(key);
+        }
+        if (!_cellsByChunk.ContainsKey(key) && !_smallCellsByChunk.ContainsKey(key))
+        {
+            _chunkManifestRevision++;
+            _chunkBuildQueueDirty = true;
+        }
+        _voxelRevision++;
+        _lastPreviewSignature = null;
+        return true;
+    }
+
+    private bool RemoveSmallVoxelsInBlock(Cell parent)
+    {
+        var key = GetRenderChunkKey(parent);
+        if (!_smallCellsByChunk.TryGetValue(key, out var chunkCells)) return false;
+        var toRemove = chunkCells.Where(cell => ToBlockCell(cell) == parent).ToArray();
+        foreach (var cell in toRemove) RemoveSmallVoxel(cell);
+        return toRemove.Length > 0;
+    }
+
+    private void ClearVoxelData()
+    {
+        _voxels.Clear();
+        _collisionOccupancy.Clear();
+        _smallVoxels.Clear();
+        _cellsByChunk.Clear();
+        _smallCellsByChunk.Clear();
+        _chunkManifestRevision++;
+        _chunkBuildQueueDirty = true;
+        _voxelRevision++;
+        _lastPreviewSignature = null;
+    }
+
+    private void RebuildChunkIndex()
+    {
+        _cellsByChunk.Clear();
+        _smallCellsByChunk.Clear();
+        _collisionOccupancy.Clear();
+        foreach (var cell in _voxels.Keys)
+        {
+            _collisionOccupancy.SetOccupied(cell);
+            var key = GetRenderChunkKey(cell);
+            if (!_cellsByChunk.TryGetValue(key, out var cells))
+                _cellsByChunk[key] = cells = new HashSet<Cell>();
+            cells.Add(cell);
+        }
+        foreach (var cell in _smallVoxels.Keys)
+        {
+            var key = GetRenderChunkKey(cell);
+            if (!_smallCellsByChunk.TryGetValue(key, out var cells))
+                _smallCellsByChunk[key] = cells = new HashSet<MicroCell>();
+            cells.Add(cell);
+        }
+        _chunkManifestRevision++;
+        _chunkBuildQueueDirty = true;
+    }
+
+    private void RebuildWorldVisuals()
+    {
+        _pendingRenderCells.Clear();
+        RebuildChunkIndex();
+        _voxelRevision++;
+        _lastPreviewSignature = null;
+        foreach (var key in _chunkBuildVersions.Keys.ToArray()) RemoveChunkVisual(key);
+        _renderBackend.ClearChunks();
+        _chunkMeshesKnown.Clear();
+        _chunkDirtySince.Clear();
+        _urgentChunkBuilds.Clear();
+        _chunkManifestRevision++;
+        _publishedChunkManifestRevision = -1;
+        _chunkBuildQueueDirty = true;
+        _chunkBuildDebounceTimer.Stop();
+        UpdateStats();
+        UpdateSelectionVisual();
+        UpdatePreview(_lastPreviewPoint);
+        UpdateChunkVisibility(true);
+        OpenGlViewport?.InvalidateVisual();
+    }
+
+    private void RefreshChunksForCells(IEnumerable<Cell> changedCells, bool immediateBuild = true)
+    {
+        var changed = changedCells.Distinct().ToArray();
+        if (changed.Length == 0) return;
+
+        var primaryChunks = changed.Select(GetRenderChunkKey).Distinct().ToArray();
+        var dirty = new HashSet<RenderChunkKey>();
+        foreach (var cell in changed)
+        {
+            var key = GetRenderChunkKey(cell);
+            dirty.Add(key);
+            int lx = FloorMod(cell.X, RenderChunkSize);
+            int ly = FloorMod(cell.Y, RenderChunkSize);
+            int lz = FloorMod(cell.Z, RenderChunkSize);
+            int minDx = lx == 0 ? -1 : 0, maxDx = lx == RenderChunkSize - 1 ? 1 : 0;
+            int minDy = ly == 0 ? -1 : 0, maxDy = ly == RenderChunkSize - 1 ? 1 : 0;
+            int minDz = lz == 0 ? -1 : 0, maxDz = lz == RenderChunkSize - 1 ? 1 : 0;
+            // Corner ambient occlusion can cross chunk edges diagonally. Rebuild only
+            // the neighboring chunks whose face/edge/corner actually touches this cell.
+            for (int ox = minDx; ox <= maxDx; ox++)
+            for (int oy = minDy; oy <= maxDy; oy++)
+            for (int oz = minDz; oz <= maxDz; oz++)
+                if (ox != 0 || oy != 0 || oz != 0)
+                    dirty.Add(key with { X = key.X + ox, Y = key.Y + oy, Z = key.Z + oz });
+        }
+        dirty.RemoveWhere(key => key.Y < 0 || key.Y * RenderChunkSize >= WorldHeight);
+        if (dirty.Count == 0) return;
+
+        _voxelRevision++;
+        _lastPreviewSignature = null;
+        DateTime dirtyAt = DateTime.UtcNow;
+        foreach (var key in dirty)
+        {
+            // Invalidate stale CPU results and cancel work that can no longer be
+            // published. Debouncing/coalescing keeps rapid edit strokes to the newest
+            // snapshot instead of allowing obsolete meshes to consume CPU.
+            _chunkBuildVersions[key] = _chunkBuildVersions.GetValueOrDefault(key) + 1;
+            _chunkMeshesKnown.Remove(key);
+            _renderBackend.CancelPendingChunkUpload(key.X, key.Y, key.Z);
+            CancelObsoleteChunkBuild(key);
+
+            bool hasBlocks = _cellsByChunk.TryGetValue(key, out var cells) && cells.Count > 0;
+            if (hasBlocks)
+                _chunkDirtySince[key] = dirtyAt;
+            else
+            {
+                _chunkDirtySince.Remove(key);
+                _urgentChunkBuilds.Remove(key);
+                RemoveChunkVisual(key);
+            }
+        }
+
+        _chunkBuildQueueDirty = true;
+        UpdateStats();
+        // Avoid rebuilding brush previews during first-person movement/edit strokes.
+        if (!_isInteractive) UpdatePreview(_lastPreviewPoint);
+
+        if (immediateBuild)
+        {
+            QueueEditedChunkBuilds(dirty, primaryChunks);
+            // This publishes the chunk list only if an occupied chunk was added/removed.
+            UpdateChunkVisibility();
+        }
+        else
+        {
+            UpdateChunkVisibility();
+            _chunkBuildDebounceTimer.Stop();
+            _chunkBuildDebounceTimer.Start();
+        }
+        OpenGlViewport?.InvalidateVisual();
+    }
+
+    private void RefreshChunksForMicroCells(IEnumerable<MicroCell> changedCells, bool immediateBuild = true)
+    {
+        const int microChunkSize = RenderChunkSize * 16;
+        var changed = changedCells.Distinct().ToArray();
+        var primaryChunks = changed.Select(GetRenderChunkKey).Distinct().ToArray();
+        var dirty = new HashSet<RenderChunkKey>();
+        foreach (var cell in changed)
+        {
+            var key = GetRenderChunkKey(cell);
+            dirty.Add(key);
+            int lx = FloorMod(cell.X, microChunkSize);
+            int ly = FloorMod(cell.Y, microChunkSize);
+            int lz = FloorMod(cell.Z, microChunkSize);
+            int minDx = lx == 0 ? -1 : 0, maxDx = lx == microChunkSize - 1 ? 1 : 0;
+            int minDy = ly == 0 ? -1 : 0, maxDy = ly == microChunkSize - 1 ? 1 : 0;
+            int minDz = lz == 0 ? -1 : 0, maxDz = lz == microChunkSize - 1 ? 1 : 0;
+            for (int ox = minDx; ox <= maxDx; ox++)
+            for (int oy = minDy; oy <= maxDy; oy++)
+            for (int oz = minDz; oz <= maxDz; oz++)
+            {
+                var neighbor = key with { X = key.X + ox, Y = key.Y + oy, Z = key.Z + oz };
+                if (neighbor.Y < 0 || neighbor.Y * RenderChunkSize >= WorldHeight) continue;
+                dirty.Add(neighbor);
+            }
+        }
+        if (dirty.Count == 0) return;
+        _voxelRevision++;
+        _lastPreviewSignature = null;
+        DateTime dirtyAt = DateTime.UtcNow;
+        foreach (var key in dirty)
+        {
+            // Preserve the previous mesh until the updated microblock mesh is ready.
+            // Only chunks that have become empty are removed immediately.
+            _chunkBuildVersions[key] = _chunkBuildVersions.GetValueOrDefault(key) + 1;
+            _chunkMeshesKnown.Remove(key);
+            // Coalesce rapid micro-block edits and cancel a superseded worker.
+            CancelObsoleteChunkBuild(key);
+            bool hasBlocks = _cellsByChunk.TryGetValue(key, out var large) && large.Count > 0;
+            bool hasMicroBlocks = _smallCellsByChunk.TryGetValue(key, out var small) && small.Count > 0;
+            if (hasBlocks || hasMicroBlocks)
+            {
+                _chunkDirtySince[key] = dirtyAt;
+            }
+            else
+            {
+                _chunkDirtySince.Remove(key);
+                RemoveChunkVisual(key);
+            }
+        }
+        _chunkBuildQueueDirty = true;
+        UpdateStats();
+        UpdatePreview(_lastPreviewPoint);
+        if (immediateBuild)
+        {
+            QueueEditedChunkBuilds(dirty, primaryChunks);
+            UpdateChunkVisibility(true);
+            if (!_chunkBuildDebounceTimer.IsEnabled) _chunkBuildDebounceTimer.Start();
+        }
+        else
+        {
+            UpdateChunkVisibility();
+            _chunkBuildDebounceTimer.Stop();
+            _chunkBuildDebounceTimer.Start();
+        }
+    }
+
+    private Point3D GetBuildPriorityCameraPosition()
+    {
+        if (_isInteractive) return _cameraEye;
+        if (CurrentCamera is ProjectionCamera projection) return projection.Position;
+        return new Point3D(0, 0, 0);
+    }
+
+    private void QueueEditedChunkBuilds(HashSet<RenderChunkKey> dirty, RenderChunkKey[] primaryChunks)
+    {
+        if (dirty.Count == 0) return;
+        Point3D camera = GetBuildPriorityCameraPosition();
+        double DistanceSquared(RenderChunkKey key)
+        {
+            double dx = key.X * RenderChunkSize + RenderChunkSize * 0.5 - camera.X;
+            double dy = key.Y * RenderChunkSize + RenderChunkSize * 0.5 - camera.Y;
+            double dz = key.Z * RenderChunkSize + RenderChunkSize * 0.5 - camera.Z;
+            return dx * dx + dy * dy + dz * dz;
+        }
+
+        // The chunk containing the actual edit is built first; boundary-neighbor
+        // chunks follow in camera-distance order so the changed block appears first.
+        var primary = primaryChunks.Where(dirty.Contains).Distinct().ToArray();
+        var ordered = primary
+            .Concat(dirty.Except(primary).OrderBy(DistanceSquared))
+            .Distinct()
+            .ToArray();
+        foreach (var key in ordered) QueueChunkBuild(key, bypassDebounce: true);
+    }
+
+    private void RemoveChunkVisual(RenderChunkKey key, bool invalidateViewport = true)
+    {
+        _chunkDirtySince.Remove(key);
+        _chunkBuildVersions[key] = _chunkBuildVersions.GetValueOrDefault(key) + 1;
+        _chunkMeshesKnown.Remove(key);
+        if (_chunkBuildCancellations.Remove(key, out var pending))
+        {
+            try { pending.Cancel(); } catch (ObjectDisposedException) { }
+        }
+        _renderBackend.RemoveChunk(key.X, key.Y, key.Z);
+        if (invalidateViewport) OpenGlViewport?.InvalidateVisual();
+    }
+
+    private void CancelObsoleteChunkBuild(RenderChunkKey key)
+    {
+        if (!_chunkBuildCancellations.TryGetValue(key, out var cancellation)) return;
+        _urgentChunkBuilds.Add(key);
+        try { cancellation.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private void QueueChunkBuild(RenderChunkKey key, bool bypassDebounce = false)
+    {
+        bool urgent = bypassDebounce || _urgentChunkBuilds.Remove(key);
+        if (!_cellsByChunk.TryGetValue(key, out var indexedCells) || indexedCells.Count == 0)
+        {
+            _urgentChunkBuilds.Remove(key);
+            _chunkDirtySince.Remove(key);
+            RemoveChunkVisual(key);
+            return;
+        }
+        if (!_openGlAvailable) return;
+        EnsureWorkerSchedulerSampling();
+        if (_chunkBuildCancellations.ContainsKey(key))
+        {
+            if (urgent) _urgentChunkBuilds.Add(key);
+            return;
+        }
+        int activeBuilds = Volatile.Read(ref _activeChunkBuildJobs);
+        int outstandingLoads = Math.Max(_chunkBuildCancellations.Count, activeBuilds) + _renderBackend.PendingChunkUploadCount;
+        if (outstandingLoads >= MaxChunkLoadsInFlight || activeBuilds >= _cpuWorkerScheduler.CurrentLimit)
+        {
+            if (urgent) _urgentChunkBuilds.Add(key);
+            return;
+        }
+        if (!urgent && _chunkDirtySince.TryGetValue(key, out var dirtyAt) &&
+            (DateTime.UtcNow - dirtyAt).TotalMilliseconds < 120.0) return;
+
+        _chunkMeshesKnown.Add(key);
+        Interlocked.Increment(ref _activeChunkBuildJobs);
+
+        // Build generation is advanced when a job starts and invalidated immediately
+        // by every subsequent edit. A stale worker can never publish over a new mesh.
+        long version = _chunkBuildVersions.GetValueOrDefault(key) + 1;
+        _chunkBuildVersions[key] = version;
+        var cells = new BlockCellSnapshot[indexedCells.Count];
+        int cellCount = 0;
+        foreach (var cell in indexedCells)
+            if (_voxels.TryGetValue(cell, out var block)) cells[cellCount++] = new BlockCellSnapshot(cell, block.Id);
+        if (cellCount != cells.Length) Array.Resize(ref cells, cellCount);
+
+        int originX = key.X * RenderChunkSize;
+        int originY = key.Y * RenderChunkSize;
+        int originZ = key.Z * RenderChunkSize;
+
+        bool useSunlightShading = _blockSunlightShadingEnabled;
+        SunlightOccupancySnapshot worldOccupancy = default;
+        if (useSunlightShading && cellCount > 0)
+        {
+            // Build the bounded sunlight volume only when ray-based shading is
+            // enabled. The default mesh path does not allocate or scan this volume.
+            int shadowMinX = originX - 14;
+            int shadowMaxX = originX + RenderChunkSize;
+            int shadowMinY = Math.Max(0, originY - 1);
+            int shadowMaxY = Math.Min(WorldHeight - 1, originY + RenderChunkSize + 26);
+            int shadowMinZ = originZ - 10;
+            int shadowMaxZ = originZ + RenderChunkSize;
+            int sunlightSizeX = shadowMaxX - shadowMinX + 1;
+            int sunlightSizeY = shadowMaxY - shadowMinY + 1;
+            int sunlightSizeZ = shadowMaxZ - shadowMinZ + 1;
+            var sunlightData = new byte[sunlightSizeX * sunlightSizeY * sunlightSizeZ];
+            worldOccupancy = new SunlightOccupancySnapshot(
+                sunlightData, shadowMinX, shadowMinY, shadowMinZ,
+                sunlightSizeX, sunlightSizeY, sunlightSizeZ);
+            for (int chunkX = FloorDiv16(shadowMinX); chunkX <= FloorDiv16(shadowMaxX); chunkX++)
+            for (int chunkY = FloorDiv16(shadowMinY); chunkY <= FloorDiv16(shadowMaxY); chunkY++)
+            for (int chunkZ = FloorDiv16(shadowMinZ); chunkZ <= FloorDiv16(shadowMaxZ); chunkZ++)
+            {
+                if (!_cellsByChunk.TryGetValue(new RenderChunkKey(chunkX, chunkY, chunkZ), out var shadowCells)) continue;
+                foreach (var shadowCell in shadowCells)
+                {
+                    if (shadowCell.X < shadowMinX || shadowCell.X > shadowMaxX ||
+                        shadowCell.Y < shadowMinY || shadowCell.Y > shadowMaxY ||
+                        shadowCell.Z < shadowMinZ || shadowCell.Z > shadowMaxZ) continue;
+                    int sx = shadowCell.X - shadowMinX;
+                    int sy = shadowCell.Y - shadowMinY;
+                    int sz = shadowCell.Z - shadowMinZ;
+                    sunlightData[sx + sunlightSizeX * (sy + sunlightSizeY * sz)] = 1;
+                }
+            }
+        }
+
+        var occupancy = new byte[18 * 18 * 18];
+        int minX = originX - 1, minY = Math.Max(0, originY - 1), minZ = originZ - 1;
+        int maxX = originX + RenderChunkSize;
+        int maxY = Math.Min(WorldHeight - 1, originY + RenderChunkSize);
+        int maxZ = originZ + RenderChunkSize;
+        for (int x = minX; x <= maxX; x++)
+        for (int y = minY; y <= maxY; y++)
+        for (int z = minZ; z <= maxZ; z++)
+            if (_voxels.ContainsKey(new Cell(x, y, z)))
+            {
+                int lx = x - originX + 1, ly = y - originY + 1, lz = z - originZ + 1;
+                occupancy[lx + 18 * (ly + 18 * lz)] = 1;
+            }
+
+        var buildCancellation = CancellationTokenSource.CreateLinkedTokenSource(_renderShutdown.Token);
+        _chunkBuildCancellations[key] = buildCancellation;
+        var token = buildCancellation.Token;
+        bool useGreedyMeshing = _greedyMeshingEnabled;
+        bool cullHiddenBlockFaces = _blockFaceCullingEnabled;
+        bool useAmbientOcclusion = _blockAmbientOcclusionEnabled;
+        _ = Task.Run(async () =>
+        {
+            long queueStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            await _meshBuildGate.WaitAsync(token).ConfigureAwait(false);
+            double queueWaitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - queueStart) *
+                1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            _performancePhases.RecordChunkMeshQueueWait(queueWaitMs);
+            int concurrencyLevel = _cpuWorkerScheduler.WorkerStarted();
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                long meshBuildStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                long allocationStart = GC.GetAllocatedBytesForCurrentThread();
+                bool buildCompleted = false;
+                try
+                {
+                    float[] vertices = cells.Length == 0
+                        ? Array.Empty<float>()
+                        : BuildGreedyChunkVertices(key, cells, occupancy, worldOccupancy, _blockLayerBases,
+                            useGreedyMeshing, cullHiddenBlockFaces, useAmbientOcclusion, useSunlightShading, token);
+                    buildCompleted = true;
+                    return vertices;
+                }
+                finally
+                {
+                    double meshBuildMs = (System.Diagnostics.Stopwatch.GetTimestamp() - meshBuildStart) *
+                        1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                    long allocatedBytes = Math.Max(0, GC.GetAllocatedBytesForCurrentThread() - allocationStart);
+                    if (buildCompleted)
+                    {
+                        _performancePhases.RecordChunkMeshBuild(meshBuildMs, allocatedBytes, cells.Length, _cpuWorkerScheduler.ActiveWorkers);
+                        _cpuWorkerScheduler.RecordBuild(concurrencyLevel, meshBuildMs, allocatedBytes, cells.Length);
+                    }
+                }
+            }
+            finally
+            {
+                _cpuWorkerScheduler.WorkerFinished();
+                _meshBuildGate.Release();
+            }
+        }, token).ContinueWith(task =>
+        {
+            string? error = task.IsFaulted ? task.Exception?.GetBaseException().Message : null;
+            if (task.IsCanceled) _cpuWorkerScheduler.RecordCancelled();
+            else if (task.IsFaulted) _cpuWorkerScheduler.RecordFailed();
+            buildCancellation.Dispose();
+            Interlocked.Decrement(ref _activeChunkBuildJobs);
+            try
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                {
+                    if (_chunkBuildCancellations.TryGetValue(key, out var current) &&
+                        ReferenceEquals(current, buildCancellation))
+                        _chunkBuildCancellations.Remove(key);
+
+                    if (task.IsCompletedSuccessfully)
+                        ApplyChunkBuildResult(key, version, task.Result);
+                    else if (task.IsFaulted && _chunkBuildVersions.GetValueOrDefault(key) == version)
+                    {
+                        _chunkMeshesKnown.Remove(key);
+                        ShowStatus($"Chunk render failed: {error ?? "Unknown mesh error."}");
+                    }
+
+                    DrainUrgentChunkBuilds();
+                    _chunkBuildQueueDirty = true;
+                    ScheduleChunkStreaming();
+                }));
+            }
+            catch (InvalidOperationException) { }
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    private void DrainUrgentChunkBuilds()
+    {
+        if (_urgentChunkBuilds.Count == 0 || !_openGlAvailable) return;
+        Point3D camera = GetBuildPriorityCameraPosition();
+        int cameraChunkX = (int)Math.Floor(camera.X / RenderChunkSize);
+        int cameraChunkY = (int)Math.Floor(camera.Y / RenderChunkSize);
+        int cameraChunkZ = (int)Math.Floor(camera.Z / RenderChunkSize);
+        int radiusChunks = RenderDistanceChunks;
+        foreach (var key in _urgentChunkBuilds
+            .Where(key => IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radiusChunks))
+            .OrderBy(key => Math.Pow(key.X * RenderChunkSize + RenderChunkSize * 0.5 - camera.X, 2) +
+                            Math.Pow(key.Y * RenderChunkSize + RenderChunkSize * 0.5 - camera.Y, 2) +
+                            Math.Pow(key.Z * RenderChunkSize + RenderChunkSize * 0.5 - camera.Z, 2))
+            .ToArray())
+        {
+            int active = Volatile.Read(ref _activeChunkBuildJobs);
+            int outstanding = Math.Max(_chunkBuildCancellations.Count, active) + _renderBackend.PendingChunkUploadCount;
+            if (active >= _cpuWorkerScheduler.CurrentLimit || outstanding >= MaxChunkLoadsInFlight) break;
+            QueueChunkBuild(key, bypassDebounce: true);
+        }
+        if (_urgentChunkBuilds.Count > 0) ScheduleChunkStreaming();
+    }
+
+    private static bool IsChunkOccupied(byte[] occupancy, int x, int y, int z)
+    {
+        int ix = x + 1, iy = y + 1, iz = z + 1;
+        if ((uint)ix >= 18 || (uint)iy >= 18 || (uint)iz >= 18) return false;
+        return occupancy[ix + 18 * (iy + 18 * iz)] != 0;
+    }
+
+    private static float[] BuildGreedyChunkVertices(
+        RenderChunkKey key, BlockCellSnapshot[] cells, byte[] occupancy, SunlightOccupancySnapshot worldOccupancy,
+        IReadOnlyDictionary<string, int> layerBases, bool greedyMeshing, bool cullHiddenFaces,
+        bool ambientOcclusionEnabled, bool sunlightShadingEnabled, CancellationToken token)
+    {
+        // Each face plane is a compact render-chunk-sized bit mask. This avoids
+        // HashSet allocation, sorting, and per-cell removal in the greedy mesher.
+        var surfaces = new Dictionary<SurfaceKey, ushort[]>(Math.Min(4096, Math.Max(16, cells.Length)));
+        int exposedFaceCount = 0;
+        foreach (var entry in cells)
+        {
+            token.ThrowIfCancellationRequested();
+            Cell c = entry.Cell;
+            int x = c.X - key.X * RenderChunkSize;
+            int y = c.Y - key.Y * RenderChunkSize;
+            int z = c.Z - key.Z * RenderChunkSize;
+            // Cull faces before tracing sunlight. Fully enclosed blocks contribute
+            // no geometry and therefore need no ray samples or sunlight bucket.
+            byte exposedFaces = 0;
+            for (int face = 0; face < 6; face++)
+            {
+                bool hidden = cullHiddenFaces && (face switch
+                {
+                    0 => IsChunkOccupied(occupancy, x, y + 1, z),
+                    1 => IsChunkOccupied(occupancy, x, y - 1, z),
+                    2 => IsChunkOccupied(occupancy, x + 1, y, z),
+                    3 => IsChunkOccupied(occupancy, x - 1, y, z),
+                    4 => IsChunkOccupied(occupancy, x, y, z + 1),
+                    _ => IsChunkOccupied(occupancy, x, y, z - 1)
+                });
+                if (!hidden)
+                {
+                    exposedFaces |= (byte)(1 << face);
+                    exposedFaceCount++;
+                }
+            }
+            if (exposedFaces == 0) continue;
+
+            // One block-level sunlight trace is shared by all exposed faces.
+            int sunlightBucket = sunlightShadingEnabled
+                ? (int)Math.Round(ComputeVoxelSunExposure(c, worldOccupancy) * 16f)
+                : 16;
+            sunlightBucket = Math.Clamp(sunlightBucket, 0, 16);
+            for (int face = 0; face < 6; face++)
+            {
+                if ((exposedFaces & (1 << face)) == 0) continue;
+                int plane, u, v;
+                switch (face)
+                {
+                    case 0: plane = y + 1; u = x; v = z; break;
+                    case 1: plane = y; u = x; v = z; break;
+                    case 2: plane = x + 1; u = z; v = y; break;
+                    case 3: plane = x; u = z; v = y; break;
+                    case 4: plane = z + 1; u = x; v = y; break;
+                    default: plane = z; u = x; v = y; break;
+                }
+                var surfaceKey = new SurfaceKey(entry.BlockId, face, plane, sunlightBucket);
+                if (!surfaces.TryGetValue(surfaceKey, out var rows)) surfaces[surfaceKey] = rows = new ushort[RenderChunkSize];
+                rows[v] |= (ushort)(1 << u);
+            }
+        }
+
+        // Greedy meshing normally emits far fewer vertices than a per-cell estimate.
+        // Keep initial allocations small for dense chunks; grow only when geometry needs it.
+        // Estimate output capacity from the exposed-face count. This avoids repeated
+        // List<float> growth/copying for fragmented chunks while keeping dense chunks modest.
+        int initialFloatCapacity = (int)Math.Clamp((long)exposedFaceCount * 12L, 256L, 1_048_576L);
+        var output = new List<float>(initialFloatCapacity);
+        ReadOnlySpan<int> triangleOrder = [0, 1, 2, 0, 2, 3];
+        Span<float> cornerAo = stackalloc float[4];
+        foreach (var surface in surfaces)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!layerBases.TryGetValue(surface.Key.BlockId, out int layerBase)) continue;
+            int textureLayer = layerBase + (surface.Key.Face switch { 0 => 0, 1 => 1, _ => 2 });
+            ushort[] rows = surface.Value;
+            for (int v = 0; v < RenderChunkSize; v++)
+            {
+                for (int u = 0; u < RenderChunkSize; u++)
+                {
+                    ushort bit = (ushort)(1 << u);
+                    if ((rows[v] & bit) == 0) continue;
+                    int width = 1;
+                    if (greedyMeshing)
+                        while (u + width < RenderChunkSize && (rows[v] & (1 << (u + width))) != 0) width++;
+                    int widthMask = ((1 << width) - 1) << u;
+                    int height = 1;
+                    if (greedyMeshing)
+                        while (v + height < RenderChunkSize && (rows[v + height] & widthMask) == widthMask) height++;
+                    for (int dy = 0; dy < height; dy++) rows[v + dy] = (ushort)(rows[v + dy] & ~widthMask);
+
+                    var quad = CreateGreedyQuad(surface.Key.Face, surface.Key.Plane, u, v, width, height);
+                    if (ambientOcclusionEnabled)
+                        ComputeGreedyCornerAo(quad, surface.Key.Face, key, occupancy, cornerAo);
+                    else
+                        cornerAo.Fill(1f);
+                    for (int i = 0; i < triangleOrder.Length; i++)
+                    {
+                        int vertexIndex = triangleOrder[i];
+                        Point3D point = quad.GetPoint(vertexIndex);
+                        Point uv = quad.GetUv(vertexIndex);
+                        float ao = cornerAo[vertexIndex];
+                        output.Add((float)point.X); output.Add((float)point.Y); output.Add((float)point.Z);
+                        output.Add((float)quad.Normal.X); output.Add((float)quad.Normal.Y); output.Add((float)quad.Normal.Z);
+                        output.Add((float)uv.X); output.Add((float)uv.Y);
+                        output.Add(textureLayer); output.Add(ao); output.Add(surface.Key.SunlightBucket / 16f);
+                    }
+                }
+            }
+        }
+        return output.ToArray();
+    }
+
+    private static float[] BuildSmallBlockChunkVertices(RenderChunkKey key, SmallBlockSnapshot[] cells,
+        HashSet<MicroCell> microOccupancy, HashSet<Cell> blockOccupancy,
+        IReadOnlyDictionary<string, int> layerBases, CancellationToken token)
+    {
+        const float microSize = 1f / 16f;
+        int originX = key.X * RenderChunkSize * 16;
+        int originY = key.Y * RenderChunkSize * 16;
+        int originZ = key.Z * RenderChunkSize * 16;
+        var output = new List<float>(Math.Max(256, Math.Min(8192, cells.Length * 8)));
+        ReadOnlySpan<int> order = [0, 1, 2, 0, 2, 3];
+        for (int index = 0; index < cells.Length; index++)
+        {
+            if ((index & 255) == 0) token.ThrowIfCancellationRequested();
+            var entry = cells[index];
+            if (!layerBases.TryGetValue(entry.BlockId, out int layerBase)) continue;
+            float x = (entry.Cell.X - originX) * microSize;
+            float y = (entry.Cell.Y - originY) * microSize;
+            float z = (entry.Cell.Z - originZ) * microSize;
+            for (int face = 0; face < 6; face++)
+            {
+                MicroCell neighbor = face switch
+                {
+                    0 => entry.Cell with { Y = entry.Cell.Y + 1 },
+                    1 => entry.Cell with { Y = entry.Cell.Y - 1 },
+                    2 => entry.Cell with { X = entry.Cell.X + 1 },
+                    3 => entry.Cell with { X = entry.Cell.X - 1 },
+                    4 => entry.Cell with { Z = entry.Cell.Z + 1 },
+                    _ => entry.Cell with { Z = entry.Cell.Z - 1 }
+                };
+                bool hidden = microOccupancy.Contains(neighbor) || blockOccupancy.Contains(ToBlockCell(neighbor));
+                if (hidden) continue;
+                var quad = CreateGreedyQuad(face, 0, 0, 0, 1, 1);
+                int textureLayer = layerBase + (face switch { 0 => 0, 1 => 1, _ => 2 });
+                for (int vi = 0; vi < order.Length; vi++)
+                {
+                    int vertex = order[vi];
+                    Point3D p = quad.GetPoint(vertex);
+                    Point uv = quad.GetUv(vertex);
+                    output.Add(x + (float)p.X * microSize);
+                    output.Add(y + (float)p.Y * microSize);
+                    output.Add(z + (float)p.Z * microSize);
+                    output.Add((float)quad.Normal.X);
+                    output.Add((float)quad.Normal.Y);
+                    output.Add((float)quad.Normal.Z);
+                    output.Add((float)uv.X);
+                    output.Add((float)uv.Y);
+                    output.Add(textureLayer);
+                    output.Add(1f); // Micro blocks use open-face ambient shading until subcell AO is computed.
+                    output.Add(1f);
+                }
+            }
+        }
+        return output.ToArray();
+    }
+
+    private static float ComputeVoxelSunExposure(Cell cell, SunlightOccupancySnapshot occupancy)
+    {
+        // Pre-normalized direction avoids a square-root calculation per block.
+        // The same bounded ray and sample distances preserve existing lighting.
+        const double dx = -0.41874564179803814;
+        const double dy = 0.8574315522531257;
+        const double dz = -0.2991040298557415;
+        double ox = cell.X + 0.5 + dx * 0.8;
+        double oy = cell.Y + 0.5 + dy * 0.8;
+        double oz = cell.Z + 0.5 + dz * 0.8;
+        for (double distance = 0.9; distance <= 28; distance += 0.75)
+        {
+            double py = oy + dy * distance;
+            if (py < 0 || py >= WorldHeight) return 1f;
+            int sx = (int)Math.Floor(ox + dx * distance);
+            int sy = (int)Math.Floor(py);
+            int sz = (int)Math.Floor(oz + dz * distance);
+            if (sx == cell.X && sy == cell.Y && sz == cell.Z) continue;
+            if (occupancy.Contains(sx, sy, sz)) return 0.42f;
+        }
+        return 1f;
+    }
+
+    private static GreedyQuad CreateGreedyQuad(int face, int plane, int u, int v, int width, int height)
+    {
+        Point3D p0, p1, p2, p3;
+        Vector3D normal;
+        switch (face)
+        {
+            case 0:
+                p0 = new(u, plane, v); p1 = new(u, plane, v + height);
+                p2 = new(u + width, plane, v + height); p3 = new(u + width, plane, v);
+                normal = new(0, 1, 0); break;
+            case 1:
+                p0 = new(u, plane, v + height); p1 = new(u, plane, v);
+                p2 = new(u + width, plane, v); p3 = new(u + width, plane, v + height);
+                normal = new(0, -1, 0); break;
+            case 2:
+                p0 = new(plane, v, u); p1 = new(plane, v + height, u);
+                p2 = new(plane, v + height, u + width); p3 = new(plane, v, u + width);
+                normal = new(1, 0, 0); break;
+            case 3:
+                p0 = new(plane, v, u + width); p1 = new(plane, v + height, u + width);
+                p2 = new(plane, v + height, u); p3 = new(plane, v, u);
+                normal = new(-1, 0, 0); break;
+            case 4:
+                p0 = new(u, v, plane); p1 = new(u + width, v, plane);
+                p2 = new(u + width, v + height, plane); p3 = new(u, v + height, plane);
+                normal = new(0, 0, 1); break;
+            default:
+                p0 = new(u + width, v, plane); p1 = new(u, v, plane);
+                p2 = new(u, v + height, plane); p3 = new(u + width, v + height, plane);
+                normal = new(0, 0, -1); break;
+        }
+
+        Point uv0, uv1, uv2, uv3;
+        switch (face)
+        {
+            case 0:
+            case 2:
+                uv0 = new(0, 0); uv1 = new(0, height); uv2 = new(width, height); uv3 = new(width, 0); break;
+            case 1:
+                uv0 = new(0, height); uv1 = new(0, 0); uv2 = new(width, 0); uv3 = new(width, height); break;
+            case 3:
+                uv0 = new(width, 0); uv1 = new(width, height); uv2 = new(0, height); uv3 = new(0, 0); break;
+            case 4:
+                uv0 = new(0, 0); uv1 = new(width, 0); uv2 = new(width, height); uv3 = new(0, height); break;
+            default:
+                uv0 = new(width, 0); uv1 = new(0, 0); uv2 = new(0, height); uv3 = new(width, height); break;
+        }
+        return new GreedyQuad(p0, p1, p2, p3, normal, uv0, uv1, uv2, uv3);
+    }
+
+    private static void ComputeGreedyCornerAo(
+        GreedyQuad quad, int face, RenderChunkKey key, byte[] occupancy, Span<float> cornerAo)
+    {
+        // The face-axis mapping and quad bounds are invariant across all four corners.
+        // Compute them once instead of repeating four point scans per quad.
+        int normalAxis = face switch { 2 or 3 => 0, 0 or 1 => 1, _ => 2 };
+        int uAxis = face is 2 or 3 ? 2 : 0;
+        int vAxis = face is 0 or 1 ? 2 : 1;
+        double minU = double.PositiveInfinity, minV = double.PositiveInfinity;
+        for (int i = 0; i < 4; i++)
+        {
+            Point3D quadPoint = quad.GetPoint(i);
+            double u = PointAxisValue(quadPoint, uAxis);
+            double v = PointAxisValue(quadPoint, vAxis);
+            if (u < minU) minU = u;
+            if (v < minV) minV = v;
+        }
+
+        Vector3D normal = face switch
+        {
+            0 => new Vector3D(0, 1, 0), 1 => new Vector3D(0, -1, 0),
+            2 => new Vector3D(1, 0, 0), 3 => new Vector3D(-1, 0, 0),
+            4 => new Vector3D(0, 0, 1), _ => new Vector3D(0, 0, -1)
+        };
+
+        for (int corner = 0; corner < 4; corner++)
+        {
+            Point3D point = quad.GetPoint(corner);
+            int signU = Math.Abs(PointAxisValue(point, uAxis) - minU) < 0.0001 ? -1 : 1;
+            int signV = Math.Abs(PointAxisValue(point, vAxis) - minV) < 0.0001 ? -1 : 1;
+            int localNormal = (int)Math.Floor(PointAxisValue(point, normalAxis) + VectorAxisValue(normal, normalAxis) * 0.001);
+            int localU = (int)Math.Floor(PointAxisValue(point, uAxis) + (signU < 0 ? 0.001 : -0.001));
+            int localV = (int)Math.Floor(PointAxisValue(point, vAxis) + (signV < 0 ? 0.001 : -0.001));
+            int baseX = (normalAxis == 0 ? localNormal : uAxis == 0 ? localU : localV);
+            int baseY = (normalAxis == 1 ? localNormal : uAxis == 1 ? localU : localV);
+            int baseZ = (normalAxis == 2 ? localNormal : uAxis == 2 ? localU : localV);
+            bool sideU = IsChunkOccupied(occupancy,
+                baseX + (uAxis == 0 ? signU : 0),
+                baseY + (uAxis == 1 ? signU : 0),
+                baseZ + (uAxis == 2 ? signU : 0));
+            bool sideV = IsChunkOccupied(occupancy,
+                baseX + (vAxis == 0 ? signV : 0),
+                baseY + (vAxis == 1 ? signV : 0),
+                baseZ + (vAxis == 2 ? signV : 0));
+            bool cornerOccupied = IsChunkOccupied(occupancy,
+                baseX + (uAxis == 0 ? signU : 0) + (vAxis == 0 ? signV : 0),
+                baseY + (uAxis == 1 ? signU : 0) + (vAxis == 1 ? signV : 0),
+                baseZ + (uAxis == 2 ? signU : 0) + (vAxis == 2 ? signV : 0));
+            float value = sideU && sideV
+                ? 0.60f
+                : 1.0f - (sideU ? 0.13f : 0f) - (sideV ? 0.13f : 0f) - (cornerOccupied ? 0.18f : 0f);
+            cornerAo[corner] = Math.Clamp(value, 0.55f, 1f);
+        }
+    }
+
+    private static Cell OffsetCell(Cell cell, int axis, int amount) => axis switch
+    {
+        0 => cell with { X = cell.X + amount },
+        1 => cell with { Y = cell.Y + amount },
+        _ => cell with { Z = cell.Z + amount }
+    };
+
+    private static double PointAxisValue(Point3D point, int axis) => axis switch { 0 => point.X, 1 => point.Y, _ => point.Z };
+    private static double VectorAxisValue(Vector3D vector, int axis) => axis switch { 0 => vector.X, 1 => vector.Y, _ => vector.Z };
+
+    private void ApplyChunkBuildResult(RenderChunkKey key, long version, float[] vertices)
+    {
+        if (!_openGlAvailable || _renderShutdown.IsCancellationRequested || _chunkBuildVersions.GetValueOrDefault(key) != version) return;
+        _chunkDirtySince.Remove(key);
+        _renderBackend.SetChunkMesh(key.X, key.Y, key.Z, vertices);
+        OpenGlViewport.InvalidateVisual();
+    }
+
+    private bool IsChunkWithinRenderRange(RenderChunkKey key, int cameraChunkX, int cameraChunkY, int cameraChunkZ, int radiusChunks)
+    {
+        int dx = key.X - cameraChunkX;
+        int dy = key.Y - cameraChunkY;
+        int dz = key.Z - cameraChunkZ;
+        return (long)dx * dx + (long)dy * dy + (long)dz * dz <= (long)radiusChunks * radiusChunks;
+    }
+
+    private bool HasUnbuiltChunksInRenderRange(int cameraChunkX, int cameraChunkY, int cameraChunkZ, int radiusChunks)
+    {
+        foreach (var key in _cachedRenderChunkKeys)
+        {
+            if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radiusChunks)) continue;
+            if (_chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key)) continue;
+            return true;
+        }
+        return false;
+    }
+
+    private void ScheduleChunkStreaming()
+    {
+        if (!_openGlAvailable || _renderShutdown.IsCancellationRequested || !_chunkBuildQueueDirty) return;
+        EnsureWorkerSchedulerSampling();
+        if (!_chunkStreamingTimer.IsEnabled) _chunkStreamingTimer.Start();
+    }
+
+    private void UpdateChunkVisibility(bool force = false)
+    {
+        if (!_openGlAvailable) return;
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { UpdateChunkVisibilityCore(force); }
+        finally
+        {
+            _performancePhases.RecordChunkVisibility(
+                (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+        }
+    }
+
+    private void UpdateChunkVisibilityCore(bool force)
+    {
+        Point3D camera = GetBuildPriorityCameraPosition();
+        int cameraChunkX = (int)Math.Floor(camera.X / RenderChunkSize);
+        int cameraChunkY = (int)Math.Floor(camera.Y / RenderChunkSize);
+        int cameraChunkZ = (int)Math.Floor(camera.Z / RenderChunkSize);
+        int radiusChunks = RenderDistanceChunks;
+        bool manifestChanged = _publishedChunkManifestRevision != _chunkManifestRevision;
+        bool cameraChunkChanged = cameraChunkX != _lastStreamCameraChunkX ||
+            cameraChunkY != _lastStreamCameraChunkY || cameraChunkZ != _lastStreamCameraChunkZ;
+        bool rangeChanged = radiusChunks != _lastStreamRenderRadius;
+
+        if (manifestChanged)
+        {
+            var visible = new GraphicsChunkKey[_cellsByChunk.Count];
+            int visibleIndex = 0;
+            foreach (var key in _cellsByChunk.Keys)
+                visible[visibleIndex++] = new GraphicsChunkKey(key.X, key.Y, key.Z);
+            _renderBackend.SetVisibleChunks(visible);
+            _publishedChunkManifestRevision = _chunkManifestRevision;
+        }
+
+        // Reorder only when the camera enters a different 16-block section or the
+        // render-distance slider changes. Camera rotation inside the same chunk does
+        // not sort or rebuild the world's chunk list.
+        if (manifestChanged || cameraChunkChanged || rangeChanged || force)
+        {
+            _cachedRenderChunkKeys = _cellsByChunk.Keys
+                .OrderBy(key =>
+                {
+                    double dx = key.X - cameraChunkX;
+                    double dy = key.Y - cameraChunkY;
+                    double dz = key.Z - cameraChunkZ;
+                    return dx * dx + dy * dy + dz * dz;
+                })
+                .ToArray();
+            _lastStreamCameraChunkX = cameraChunkX;
+            _lastStreamCameraChunkY = cameraChunkY;
+            _lastStreamCameraChunkZ = cameraChunkZ;
+            _lastStreamRenderRadius = radiusChunks;
+            _chunkBuildQueueDirty = true;
+        }
+
+        if (!manifestChanged && !cameraChunkChanged && !rangeChanged && !force &&
+            (!_chunkBuildQueueDirty || _chunkStreamingTimer.IsEnabled))
+            return;
+
+        // Release GPU meshes and cancel builds that have moved outside the selected
+        // 3D render radius. Voxel data remains in the world and is rebuilt when nearby.
+        bool removedAny = false;
+        foreach (var key in _chunkMeshesKnown.ToArray())
+        {
+            if (IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radiusChunks)) continue;
+            RemoveChunkVisual(key, invalidateViewport: false);
+            removedAny = true;
+        }
+        foreach (var key in _urgentChunkBuilds.ToArray())
+            if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radiusChunks))
+                _urgentChunkBuilds.Remove(key);
+        if (removedAny) OpenGlViewport?.InvalidateVisual();
+
+        // A chunk is considered in-flight until both CPU meshing and its GPU upload
+        // are complete. This hard cap prevents an unbounded queue of completed meshes
+        // from accumulating while the renderer is catching up.
+        int activeBuilds = Volatile.Read(ref _activeChunkBuildJobs);
+        int pendingUploads = _renderBackend.PendingChunkUploadCount;
+        int outstanding = Math.Max(_chunkBuildCancellations.Count, activeBuilds) + pendingUploads;
+        int cpuSlots = Math.Max(0, _cpuWorkerScheduler.CurrentLimit - activeBuilds);
+        int pipelineSlots = Math.Max(0, MaxChunkLoadsInFlight - outstanding);
+        int buildSlots = Math.Min(cpuSlots, pipelineSlots);
+        int queued = 0;
+        long nowTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        long nextDispatch = Interlocked.Read(ref _nextChunkStreamDispatchTimestamp);
+        bool delayElapsed = nextDispatch == 0 || nowTimestamp >= nextDispatch;
+        if (buildSlots > 0 && delayElapsed)
+        {
+            foreach (var key in _cachedRenderChunkKeys)
+            {
+                if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radiusChunks)) continue;
+                if (_chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key)) continue;
+                QueueChunkBuild(key, bypassDebounce: true);
+                queued++;
+                if (queued >= buildSlots) break;
+            }
+            if (queued > 0)
+                Interlocked.Exchange(ref _nextChunkStreamDispatchTimestamp,
+                    nowTimestamp + (long)(ChunkStreamDelayMilliseconds * System.Diagnostics.Stopwatch.Frequency / 1000.0));
+        }
+
+        bool hasMoreInRange = HasUnbuiltChunksInRenderRange(cameraChunkX, cameraChunkY, cameraChunkZ, radiusChunks);
+        bool hasUrgentInRange = _urgentChunkBuilds.Any(key => IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radiusChunks));
+        _chunkBuildQueueDirty = hasMoreInRange || hasUrgentInRange;
+        if (_chunkBuildQueueDirty) ScheduleChunkStreaming();
+        else _chunkStreamingTimer.Stop();
+    }
+
+    private void CreateStarterBuild()
+    {
+        var grass = FindBlock("grass_block");
+        var stone = FindBlock("stone");
+        var white = FindBlock("white_wool");
+        var red = FindBlock("red_wool");
+        var cyan = FindBlock("cyan_concrete");
+        for (int x = 5; x <= 10; x++)
+            for (int z = 5; z <= 10; z++) _voxels[new Cell(x, 0, z)] = grass;
+        for (int x = 6; x <= 9; x++)
+            for (int z = 6; z <= 9; z++) _voxels[new Cell(x, 1, z)] = stone;
+        for (int y = 2; y <= 3; y++)
+        {
+            _voxels[new Cell(6, y, 6)] = white;
+            _voxels[new Cell(9, y, 6)] = white;
+            _voxels[new Cell(6, y, 9)] = white;
+            _voxels[new Cell(9, y, 9)] = white;
+            _voxels[new Cell(7, y, 6)] = cyan;
+            _voxels[new Cell(8, y, 6)] = cyan;
+        }
+        for (int x = 6; x <= 9; x++)
+            for (int z = 6; z <= 9; z++) _voxels[new Cell(x, 4, z)] = red;
+    }
+
+    private BlockDefinition FindBlock(string id) => _blocks.First(b => b.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+
+}

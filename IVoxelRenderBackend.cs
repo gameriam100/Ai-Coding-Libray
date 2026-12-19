@@ -1,0 +1,97 @@
+namespace VoxelForge.Native;
+
+internal readonly record struct RenderOptimizationSettings(
+    bool RegionCulling = true,
+    bool FrustumCulling = true,
+    bool CacheGridRegions = true,
+    bool PixelCrispUpscaling = true,
+    bool AmbientOcclusion = true,
+    bool SunlightShading = true,
+    bool AtmosphericFade = false,
+    bool NearestBlockTextures = true);
+
+internal readonly record struct RenderQualitySettings(
+    bool ShowGrid,
+    int GridDetail,
+    bool DrawVoidPass = true,
+    bool DrawFloorPass = true,
+    bool DrawGridPass = true,
+    bool DrawChunkPass = true,
+    bool DrawSkyPass = true,
+    bool DrawParticlePass = true,
+    bool DrawEditorOverlays = true);
+
+internal readonly record struct RenderFrameMetrics(
+    double CpuMilliseconds,
+    long AllocatedBytes,
+    double GridBuildMilliseconds,
+    int GridVertices,
+    int ChunkDrawCalls,
+    int TotalDrawCalls,
+    long UploadedBytes,
+    float InternalRenderScale,
+    double GpuMilliseconds,
+    int GpuSamplesCompleted,
+    bool GpuTimingSupported,
+    double FrameCallbackIntervalMilliseconds,
+    double UploadCpuMilliseconds,
+    double GridUploadCpuMilliseconds,
+    double PresentCpuMilliseconds,
+    double SkyPassCpuMilliseconds,
+    double ParticlePassCpuMilliseconds,
+    double EditorOverlayPassCpuMilliseconds,
+    double RenderSubmissionCpuMilliseconds,
+    int DynamicBufferOrphanCount,
+    long DynamicBufferOrphanedBytes,
+    double VoidPassCpuMilliseconds,
+    double FloorPassCpuMilliseconds,
+    double GridPassCpuMilliseconds,
+    double ChunkPassCpuMilliseconds);
+
+/// <summary>
+/// Renderer contract shared by graphics APIs. World editing, chunk generation,
+/// selection and camera state remain owned by the C# application layer.
+/// Implementations own API-specific GPU resources and upload/draw operations.
+/// </summary>
+internal interface IVoxelRenderBackend : IDisposable
+{
+    string ApiName { get; }
+    string GpuVendor { get; }
+    string GpuRenderer { get; }
+    string GraphicsApiVersion { get; }
+    string GraphicsCapabilitiesSummary { get; }
+    int MaximumTextureSize { get; }
+    int MaximumSamples { get; }
+    int MaximumRenderbufferSize { get; }
+    int MaximumVertexAttributes { get; }
+    int OpenGlMajorVersion { get; }
+    int OpenGlMinorVersion { get; }
+    int ActiveSamples { get; }
+    string ShadingLanguageVersion { get; }
+    bool IsCoreProfile { get; }
+    bool IsSoftwareRenderer { get; }
+    bool SupportsRequiredOpenGl { get; }
+    bool GpuTimerQueriesSupported { get; }
+    bool GpuTimerQueriesInitialized { get; }
+    long GridPreparationRequestCount { get; }
+    long GridBufferUploadCount { get; }
+    long PresentationFramebufferQueryCount { get; }
+    bool HasPendingUploads { get; }
+    int PendingChunkUploadCount { get; }
+    event Action? RenderWorkReady;
+    RenderFrameMetrics LastFrameMetrics { get; }
+
+    void SetChunkMesh(int chunkX, int chunkY, int chunkZ, float[] vertices);
+    void SetVisibleChunks(IReadOnlyList<GraphicsChunkKey> keys);
+    void SetOverlayLines(float[] vertices);
+    void SetPreviewSurfaces(float[] vertices);
+    void SetSelectionFill(float[] vertices);
+    void CancelPendingChunkUpload(int chunkX, int chunkY, int chunkZ);
+    void RemoveChunk(int chunkX, int chunkY, int chunkZ);
+    void ClearChunks();
+    void SetTextureAtlas(IReadOnlyList<byte[]> layers);
+    void SetParticles(IReadOnlyList<ParticleInstance> particles, int? particleCount = null);
+    void Render(in RenderFrameSnapshot frame);
+    void NotifyViewportResized();
+    void ReleaseGraphicsResourcesOnContextThread();
+}

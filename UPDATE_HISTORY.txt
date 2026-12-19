@@ -1,0 +1,69 @@
+VoxelForge Update History
+Each update description contains exactly ten words.
+
+1.5.5 | Established native editing, OpenGL rendering, world management, and project foundations.
+1.5.6 | Intermediate native editor build preceded the staged performance optimization series.
+1.5.7 | Reduced audio preload contention and adapted player polling to activity.
+1.5.8 | Replaced collision dictionary lookups with sparse chunk occupancy bitsets efficiently.
+1.5.9 | Reduced camera snapshot allocations and reused rendering preparation buffers throughout.
+1.5.10 | Fixed nullable snapshot access and stack allocation warnings in Release.
+1.5.11 | Corrected monitor refresh detection and removed competing frame limiters safely.
+1.5.12 | Moved grid geometry preparation off the interactive rendering thread safely.
+1.5.13 | Restored missing OpenGL position buffer upload helper for successful compilation.
+1.5.14 | Removed editor placement range limits and clarified blocked placement feedback.
+1.5.15 | Added adjustable internal rendering resolution while preserving full-resolution picking coordinates.
+1.5.16 | Skipped unnecessary empty-scene render passes and idle particle copying operations.
+1.5.17 | Added asynchronous GPU timers and separate CPU rendering diagnostics measurements.
+1.5.18 | Added hierarchical region visibility checks before individual chunk culling begins.
+1.5.19 | Reduced meshing allocations and accelerated sunlight occupancy lookups during rebuilds.
+1.5.20 | Batched autosave snapshots and retried safely when world data changed.
+1.5.21 | Separated input, player simulation, camera synchronization, and diagnostics into services.
+1.5.22 | Improved raycast targeting, face assistance, ghost previews, and placement feedback.
+1.5.23 | Expanded GPU detection, OpenGL capability checks, and CPU compatibility support.
+1.5.24 | Enabled startup hardware detection and applied capability-based performance recommendations automatically.
+1.5.25 | Made hardware detection always active with emergency-only temporary quality fallback.
+1.5.26 | Added phase timings for simulation, rendering, GPU, and dispatcher delays.
+1.5.27 | Identified active OpenGL adapters and added safe capability fallbacks automatically.
+1.5.28 | Reduced dispatcher load by coalescing camera and background render notifications.
+1.5.29 | Reduced GPU buffer stalls using orphaning before dynamic geometry uploads.
+1.5.30 | Adapted chunk worker concurrency to processor capacity and rendering pressure.
+1.5.31 | Reduced mesh allocations, cached chunk transforms, and budgeted GPU uploads.
+1.5.32 | Introduced render coordination, immutable frame snapshots, and context ownership checks.
+1.5.33 | Added context-thread GPU resource cleanup and bounded shutdown handling safely.
+1.5.34 | Removed Drawing mode rate limits and reduced Vanilla stroke interpolation.
+1.5.35 | Added Shift lines, face locks, previews, vertical assistance, conservative interpolation.
+1.5.36 | Added render-pass isolation controls and fixed duplicate AxisValue declaration errors.
+1.5.37 | Stabilized orbit grid anchors and coalesced camera updates, preventing rebuilds.
+1.5.38 | Simplified settings labels; fixed grid anchor and clarified axis helpers.
+1.5.39 | Removed toggles; added camera and cursor intent for upward placement.
+
+1.5.40 | Reduced idle framebuffer queries and paused detailed diagnostics outside profiling.
+1.5.41 | Added configurable three-dimensional chunk range across horizontal and vertical axes.
+
+PERFORMANCE FOLLOW-UP PLAN
+1. Cache framebuffer state and disable hidden diagnostic sampling during normal rendering.
+2. Batch chunk submissions; reduce per-chunk uniform updates and draw-call overhead.
+3. Optimize distance fading with squared-distance shader calculations and cached parameters.
+4. Cache camera visibility calculations and avoid redundant frustum work during movement.
+5. Decouple camera state from WPF timers; publish coalesced render snapshots.
+6. Measure presentation externally; migrate native rendering only when measurements justify it.
+1.5.42 | Paced nearby chunk streaming, responsive audio queuing, and incremental undo.
+1.5.43 | Added distance-based attenuation for world-positioned block placement and breaking sounds.
+1.5.44 | Replaced sound playback, cached streaming, and corrected rendered-frame FPS counting.
+
+1.5.45 | Made diagnostics opt-in, restored missing edit feedback helpers and normals.
+
+1.5.46 | Removed repeated hardware discovery and hid unnecessary hardware settings entirely.
+
+1.5.47 | Added an infinite render-distance-independent sky, coarsened grid cache regions to reduce camera-driven rebuilds, simplified live diagnostics with optional worker/UI/GPU/memory details, added render-pass toggles, and added a detailed clipboard report.
+1.5.48 | Added one-second CPU, GPU, memory, I/O, audio, and subsystem monitoring.
+
+1.5.49 | Added system/process CPU, GPU, RAM, I/O, memory, render-pass, chunk, camera, and audio telemetry.
+
+1.5.50 | Expanded render testing, infinite workspace, native resolution, and heap controls.
+
+1.5.51 | Modularized source into two-level App, UI, Features, Core, Platform, and Diagnostics folders; split MainWindow into feature partials; repaired App startup imports and removed the unused local warning.
+
+1.5.52 | Moved diagnostics to a minimal top-right HUD; added isolated render and CPU benchmark suite with resource sample capture; replaced gradient fullscreen background with a fixed-origin cube skybox render pass.
+
+1.5.53 | Fixed WPF frame pacing by coalescing and pacing invalidations before rendering; made WPF composition the sole VSync clock; measured actual renderer submission intervals; corrected skybox far-depth/two-sided rendering; extended camera far plane and floor patch beyond chunk range; faded grid before render-distance edge; migrated older settings to sky on, sunlight ray shading off, haze off while preserving saved VSync preference; skipped sunlight occupancy allocation when disabled; throttled HUD refresh to 4 Hz; synchronized benchmark phase timestamps and composition-driven render sampling.

@@ -1,0 +1,442 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Controls;
+using System.Windows.Threading;
+
+namespace VoxelForge.Native;
+
+public partial class MainWindow
+{
+    private enum BenchmarkRenderStage
+    {
+        CurrentSettings,
+        SkyOnly,
+        VoidOnly,
+        FloorOnly,
+        GridOnly,
+        BlocksOnly,
+        ParticlesOnly,
+        EditorOverlaysOnly,
+        AllPasses
+    }
+
+    private sealed record CpuBenchmarkResult(string Name, double AverageMilliseconds, long AverageAllocatedBytes, int OutputVertices, int Iterations);
+    private sealed record RenderBenchmarkResult(string Name, int Frames, double AverageCpuMilliseconds, double AverageGpuMilliseconds,
+        double AverageFrameMilliseconds, double P95FrameMilliseconds, double AverageAllocatedBytes, double AverageDrawCalls,
+        double AverageUploadedBytes, double PassCpuMilliseconds);
+    private sealed record BenchmarkReport(DateTime CapturedAtUtc, bool Completed, string? StopReason,
+        IReadOnlyList<CpuBenchmarkResult> CpuTests, IReadOnlyList<RenderBenchmarkResult> RenderTests,
+        PerformancePhaseSnapshot InGamePhases, SystemResourceSnapshot? Resources,
+        IReadOnlyList<SystemResourceSnapshot> ResourceSamples, AudioEngineDiagnostics Audio,
+        int WorldBlocks, int PopulatedChunks, string GraphicsRenderer, string GraphicsApi);
+
+    private static readonly (BenchmarkRenderStage Stage, string Label)[] BenchmarkRenderPlan =
+    [
+        (BenchmarkRenderStage.CurrentSettings, "Current scene"),
+        (BenchmarkRenderStage.SkyOnly, "Sky pass"),
+        (BenchmarkRenderStage.VoidOnly, "Void pass"),
+        (BenchmarkRenderStage.FloorOnly, "Floor pass"),
+        (BenchmarkRenderStage.GridOnly, "Grid pass"),
+        (BenchmarkRenderStage.BlocksOnly, "Block/chunk pass"),
+        (BenchmarkRenderStage.ParticlesOnly, "Particle pass"),
+        (BenchmarkRenderStage.EditorOverlaysOnly, "Editor overlay pass"),
+        (BenchmarkRenderStage.AllPasses, "All render passes")
+    ];
+
+    private readonly DispatcherTimer _benchmarkTimer = new(DispatcherPriority.Background)
+    {
+        Interval = TimeSpan.FromMilliseconds(50)
+    };
+    private readonly List<CpuBenchmarkResult> _benchmarkCpuResults = new();
+    private readonly List<RenderBenchmarkResult> _benchmarkRenderResults = new();
+    private readonly List<double> _benchmarkCpuSamples = new();
+    private readonly List<double> _benchmarkGpuSamples = new();
+    private readonly List<double> _benchmarkFrameSamples = new();
+    private readonly List<double> _benchmarkAllocationSamples = new();
+    private readonly List<double> _benchmarkDrawCallSamples = new();
+    private readonly List<double> _benchmarkUploadSamples = new();
+    private readonly List<double> _benchmarkPassCpuSamples = new();
+    private readonly List<SystemResourceSnapshot> _benchmarkResourceSamples = new();
+    private bool _benchmarkRunning;
+    private bool _benchmarkCollectRenderSamples;
+    private int _benchmarkStageIndex = -1;
+    private long _benchmarkStageStartTimestamp;
+    private long _benchmarkMeasureStartTimestamp;
+    private BenchmarkRenderStage _benchmarkRenderStage = BenchmarkRenderStage.CurrentSettings;
+    private BenchmarkReport? _lastBenchmarkReport;
+    private bool _benchmarkCompositionRenderingAttached;
+    private SystemResourceSnapshot? _lastBenchmarkResourceSnapshot;
+    private CancellationTokenSource? _benchmarkCancellation;
+
+    private void InitializeBenchmarkSuite()
+    {
+        _benchmarkTimer.Tick += BenchmarkTimer_Tick;
+    }
+
+    private async void RunBenchmark_Click(object sender, RoutedEventArgs e)
+    {
+        if (_benchmarkRunning || !_openGlAvailable || _renderShutdown.IsCancellationRequested) return;
+
+        _benchmarkRunning = true;
+        _benchmarkCollectRenderSamples = false;
+        _benchmarkStageIndex = -1;
+        _benchmarkCpuResults.Clear();
+        _benchmarkRenderResults.Clear();
+        _benchmarkResourceSamples.Clear();
+        _lastBenchmarkReport = null;
+        _benchmarkCancellation?.Dispose();
+        CancellationTokenSource benchmarkCancellation = new();
+        _benchmarkCancellation = benchmarkCancellation;
+        RunBenchmarkButton.IsEnabled = false;
+        StopBenchmarkButton.Visibility = Visibility.Visible;
+        BenchmarkResultsText.Visibility = Visibility.Visible;
+        BenchmarkResultsText.Text = "Running CPU tests…";
+        BenchmarkStatusText.Text = "Testing block mesh generation and grid preparation";
+        _performancePhases.TakeWindowSnapshot();
+        _performancePhases.SetEnabled(true);
+        _performanceDiagnostics.Reset();
+        UpdateResourceMonitorLifecycle();
+        _resourceMetricsTimer.Start();
+        if (_systemResourceMonitor?.Latest is { } initialResourceSample)
+            _benchmarkResourceSamples.Add(initialResourceSample);
+        if (!_dispatcherLatencyProbe.IsEnabled)
+        {
+            _nextDispatcherProbeTimestamp = Stopwatch.GetTimestamp() + Stopwatch.Frequency;
+            _dispatcherLatencyProbe.Start();
+        }
+
+        Dictionary<string, int> layerBases = new(_blockLayerBases, StringComparer.Ordinal);
+        CancellationToken benchmarkToken = benchmarkCancellation.Token;
+        bool greedy = _greedyMeshingEnabled;
+        bool faceCull = _blockFaceCullingEnabled;
+        bool ao = _blockAmbientOcclusionEnabled;
+        bool sunlight = _blockSunlightShadingEnabled;
+        try
+        {
+            List<CpuBenchmarkResult> cpuResults = await Task.Run(
+                () => RunCpuBenchmarkSuite(layerBases, greedy, faceCull, ao, sunlight, benchmarkToken),
+                benchmarkToken);
+            if (!_benchmarkRunning || benchmarkToken.IsCancellationRequested) return;
+            _benchmarkCpuResults.AddRange(cpuResults);
+            _benchmarkCollectRenderSamples = true;
+            _benchmarkStageIndex = -1;
+            BeginNextBenchmarkRenderStage();
+            _benchmarkTimer.Start();
+            OpenGlViewport?.InvalidateVisual();
+        }
+        catch (OperationCanceledException)
+        {
+            FinishBenchmark(false, "Stopped by user");
+        }
+        catch (Exception ex)
+        {
+            FinishBenchmark(false, $"CPU tests failed: {ex.Message}");
+        }
+    }
+
+    private void StopBenchmark_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_benchmarkRunning) return;
+        _benchmarkCancellation?.Cancel();
+        FinishBenchmark(false, "Stopped by user");
+    }
+
+    private void ShutdownBenchmarkSuite()
+    {
+        _benchmarkTimer.Stop();
+        if (_benchmarkCompositionRenderingAttached)
+        {
+            CompositionTarget.Rendering -= BenchmarkComposition_Rendering;
+            _benchmarkCompositionRenderingAttached = false;
+        }
+        _benchmarkCancellation?.Cancel();
+        _benchmarkCancellation?.Dispose();
+        _benchmarkCancellation = null;
+        _benchmarkCollectRenderSamples = false;
+        _benchmarkRunning = false;
+        _resourceMetricsTimer.Stop();
+        _systemResourceMonitor?.Dispose();
+        _systemResourceMonitor = null;
+    }
+
+    private void BeginNextBenchmarkRenderStage()
+    {
+        _benchmarkStageIndex++;
+        if (_benchmarkStageIndex >= BenchmarkRenderPlan.Length)
+        {
+            FinishBenchmark(true, null);
+            return;
+        }
+
+        if (!_benchmarkCompositionRenderingAttached)
+        {
+            CompositionTarget.Rendering += BenchmarkComposition_Rendering;
+            _benchmarkCompositionRenderingAttached = true;
+        }
+
+        var item = BenchmarkRenderPlan[_benchmarkStageIndex];
+        _benchmarkRenderStage = item.Stage;
+        _benchmarkStageStartTimestamp = Stopwatch.GetTimestamp();
+        _benchmarkMeasureStartTimestamp = _benchmarkStageStartTimestamp + (long)(0.25 * Stopwatch.Frequency);
+        _benchmarkCpuSamples.Clear();
+        _benchmarkGpuSamples.Clear();
+        _benchmarkFrameSamples.Clear();
+        _benchmarkAllocationSamples.Clear();
+        _benchmarkDrawCallSamples.Clear();
+        _benchmarkUploadSamples.Clear();
+        _benchmarkPassCpuSamples.Clear();
+        BenchmarkStatusText.Text = $"Render test {_benchmarkStageIndex + 1}/{BenchmarkRenderPlan.Length}: {item.Label}";
+        BenchmarkResultsText.Text = $"{BenchmarkStatusText.Text}\nWarming up…";
+        OpenGlViewport?.InvalidateVisual();
+    }
+
+    private void BenchmarkComposition_Rendering(object? sender, EventArgs e)
+    {
+        if (_benchmarkRunning && _benchmarkCollectRenderSamples &&
+            OpenGlViewport is { IsVisible: true } && WindowState != WindowState.Minimized)
+            OpenGlViewport.InvalidateVisual();
+    }
+
+    private void BenchmarkTimer_Tick(object? sender, EventArgs e)
+    {
+        if (!_benchmarkRunning || !_benchmarkCollectRenderSamples) return;
+        long now = Stopwatch.GetTimestamp();
+        double elapsed = (now - _benchmarkStageStartTimestamp) / (double)Stopwatch.Frequency;
+        if (elapsed < 0.95) return;
+
+        var stage = BenchmarkRenderPlan[_benchmarkStageIndex];
+        if (_benchmarkFrameSamples.Count > 0)
+            _benchmarkRenderResults.Add(CreateRenderBenchmarkResult(stage.Label));
+        else
+            _benchmarkRenderResults.Add(new RenderBenchmarkResult(stage.Label, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+        BeginNextBenchmarkRenderStage();
+    }
+
+    private RenderQualitySettings ApplyBenchmarkRenderQuality(RenderQualitySettings quality) => _benchmarkRenderStage switch
+    {
+        BenchmarkRenderStage.SkyOnly => quality with { ShowGrid = false, DrawSkyPass = true, DrawVoidPass = false, DrawFloorPass = false, DrawGridPass = false, DrawChunkPass = false, DrawParticlePass = false, DrawEditorOverlays = false },
+        BenchmarkRenderStage.VoidOnly => quality with { ShowGrid = false, DrawSkyPass = false, DrawVoidPass = true, DrawFloorPass = false, DrawGridPass = false, DrawChunkPass = false, DrawParticlePass = false, DrawEditorOverlays = false },
+        BenchmarkRenderStage.FloorOnly => quality with { ShowGrid = false, DrawSkyPass = false, DrawVoidPass = false, DrawFloorPass = true, DrawGridPass = false, DrawChunkPass = false, DrawParticlePass = false, DrawEditorOverlays = false },
+        BenchmarkRenderStage.GridOnly => quality with { ShowGrid = true, DrawSkyPass = false, DrawVoidPass = false, DrawFloorPass = false, DrawGridPass = true, DrawChunkPass = false, DrawParticlePass = false, DrawEditorOverlays = false },
+        BenchmarkRenderStage.BlocksOnly => quality with { ShowGrid = false, DrawSkyPass = false, DrawVoidPass = false, DrawFloorPass = false, DrawGridPass = false, DrawChunkPass = true, DrawParticlePass = false, DrawEditorOverlays = false },
+        BenchmarkRenderStage.ParticlesOnly => quality with { ShowGrid = false, DrawSkyPass = false, DrawVoidPass = false, DrawFloorPass = false, DrawGridPass = false, DrawChunkPass = false, DrawParticlePass = true, DrawEditorOverlays = false },
+        BenchmarkRenderStage.EditorOverlaysOnly => quality with { ShowGrid = false, DrawSkyPass = false, DrawVoidPass = false, DrawFloorPass = false, DrawGridPass = false, DrawChunkPass = false, DrawParticlePass = false, DrawEditorOverlays = true },
+        BenchmarkRenderStage.AllPasses => quality with { ShowGrid = true, DrawSkyPass = true, DrawVoidPass = true, DrawFloorPass = true, DrawGridPass = true, DrawChunkPass = true, DrawParticlePass = true, DrawEditorOverlays = true },
+        _ => quality
+    };
+
+    private void RecordBenchmarkFrame(RenderFrameMetrics metrics)
+    {
+        if (!_benchmarkRunning || !_benchmarkCollectRenderSamples ||
+            Stopwatch.GetTimestamp() < _benchmarkMeasureStartTimestamp) return;
+        _benchmarkCpuSamples.Add(metrics.CpuMilliseconds);
+        if (metrics.GpuSamplesCompleted > 0 && metrics.GpuMilliseconds > 0)
+            _benchmarkGpuSamples.Add(metrics.GpuMilliseconds / metrics.GpuSamplesCompleted);
+        if (metrics.FrameCallbackIntervalMilliseconds > 0)
+            _benchmarkFrameSamples.Add(metrics.FrameCallbackIntervalMilliseconds);
+        _benchmarkAllocationSamples.Add(metrics.AllocatedBytes);
+        _benchmarkDrawCallSamples.Add(metrics.TotalDrawCalls);
+        _benchmarkUploadSamples.Add(metrics.UploadedBytes);
+        double passCpu = _benchmarkRenderStage switch
+        {
+            BenchmarkRenderStage.SkyOnly => metrics.SkyPassCpuMilliseconds,
+            BenchmarkRenderStage.VoidOnly => metrics.VoidPassCpuMilliseconds,
+            BenchmarkRenderStage.FloorOnly => metrics.FloorPassCpuMilliseconds,
+            BenchmarkRenderStage.GridOnly => metrics.GridPassCpuMilliseconds,
+            BenchmarkRenderStage.BlocksOnly => metrics.ChunkPassCpuMilliseconds,
+            BenchmarkRenderStage.ParticlesOnly => metrics.ParticlePassCpuMilliseconds,
+            BenchmarkRenderStage.EditorOverlaysOnly => metrics.EditorOverlayPassCpuMilliseconds,
+            _ => metrics.CpuMilliseconds
+        };
+        _benchmarkPassCpuSamples.Add(passCpu);
+    }
+
+    private RenderBenchmarkResult CreateRenderBenchmarkResult(string name)
+    {
+        double passCpu = Average(_benchmarkPassCpuSamples);
+        return new RenderBenchmarkResult(name, _benchmarkCpuSamples.Count,
+            Average(_benchmarkCpuSamples), Average(_benchmarkGpuSamples), Average(_benchmarkFrameSamples),
+            Percentile(_benchmarkFrameSamples, 0.95), Average(_benchmarkAllocationSamples),
+            Average(_benchmarkDrawCallSamples), Average(_benchmarkUploadSamples), passCpu);
+    }
+
+    private void FinishBenchmark(bool completed, string? reason)
+    {
+        if (!_benchmarkRunning) return;
+        _benchmarkTimer.Stop();
+        if (_benchmarkCompositionRenderingAttached)
+        {
+            CompositionTarget.Rendering -= BenchmarkComposition_Rendering;
+            _benchmarkCompositionRenderingAttached = false;
+        }
+        _benchmarkCollectRenderSamples = false;
+        _benchmarkRenderStage = BenchmarkRenderStage.CurrentSettings;
+        _benchmarkRunning = false;
+        _lastBenchmarkResourceSnapshot = _systemResourceMonitor?.Latest;
+        PerformancePhaseSnapshot phases = _performancePhases.TakeWindowSnapshot();
+        _lastPerformancePhaseWindow = phases;
+        _lastPerformancePhaseWindowUtc = DateTime.UtcNow;
+        if (_lastBenchmarkResourceSnapshot is { } finalSample &&
+            (_benchmarkResourceSamples.Count == 0 || _benchmarkResourceSamples[^1].TimestampUtc != finalSample.TimestampUtc))
+            _benchmarkResourceSamples.Add(finalSample);
+        AudioEngineDiagnostics audio = _positionalAudio?.GetDiagnostics() ?? new AudioEngineDiagnostics(0, 24, 0, 0, 0, 0, 0, 0);
+        _lastBenchmarkReport = new BenchmarkReport(DateTime.UtcNow, completed, reason,
+            _benchmarkCpuResults.ToArray(), _benchmarkRenderResults.ToArray(), phases,
+            _lastBenchmarkResourceSnapshot, _benchmarkResourceSamples.ToArray(), audio, _voxels.Count, _cellsByChunk.Count,
+            _renderBackend.GpuRenderer, _renderBackend.ApiName);
+        _resourceMetricsTimer.Stop();
+        _systemResourceMonitor?.Dispose();
+        _systemResourceMonitor = null;
+        _dispatcherLatencyProbe.Stop();
+        if (HasPendingChunkWork())
+            EnsureWorkerSchedulerSampling();
+        else
+            _performancePhases.SetEnabled(false);
+        RunBenchmarkButton.IsEnabled = true;
+        StopBenchmarkButton.Visibility = Visibility.Collapsed;
+        BenchmarkStatusText.Text = completed ? "Tests complete" : reason ?? "Tests stopped";
+        BenchmarkResultsText.Text = BuildBenchmarkSummary(_lastBenchmarkReport);
+        _benchmarkCancellation?.Dispose();
+        _benchmarkCancellation = null;
+        OpenGlViewport?.InvalidateVisual();
+    }
+
+    private static string BuildBenchmarkSummary(BenchmarkReport report)
+    {
+        var lines = new List<string>
+        {
+            report.Completed ? "BENCHMARK COMPLETE" : "BENCHMARK PARTIAL",
+            $"Render tests: {report.RenderTests.Count} · CPU tests: {report.CpuTests.Count}"
+        };
+        foreach (var result in report.RenderTests)
+            lines.Add($"{result.Name}: CPU {result.AverageCpuMilliseconds:0.00} ms (pass {result.PassCpuMilliseconds:0.00}) · GPU {FormatBenchmarkGpu(result.AverageGpuMilliseconds)} · {result.AverageFrameMilliseconds:0.0} ms/frame · alloc {FormatResourceBytes((ulong)Math.Max(0, result.AverageAllocatedBytes))}/frame · {result.AverageDrawCalls:0.0} draws · {FormatResourceBytes((ulong)Math.Max(0, result.AverageUploadedBytes))}/frame");
+        foreach (var result in report.CpuTests)
+            lines.Add($"{result.Name}: {result.AverageMilliseconds:0.00} ms · {FormatResourceBytes(result.AverageAllocatedBytes)} allocated · {result.OutputVertices:N0} vertices");
+        PerformancePhaseSnapshot phase = report.InGamePhases;
+        lines.Add($"Workloads avg ms/samples: sim {phase.SimulationAverageMs:0.00}/{phase.SimulationSamples} · camera {phase.CameraUpdateAverageMs:0.00}/{phase.CameraUpdateSamples} · edit {phase.EditTickAverageMs:0.00}/{phase.EditTickSamples} · particles {phase.ParticleTickAverageMs:0.00}/{phase.ParticleTickSamples}");
+        lines.Add($"Chunks/grid avg ms/samples: mesh {phase.ChunkMeshBuildAverageMs:0.00}/{phase.ChunkMeshBuildSamples} · queue {phase.ChunkMeshQueueAverageMs:0.00}/{phase.ChunkMeshQueueSamples} · visibility {phase.ChunkVisibilityAverageMs:0.00}/{phase.ChunkVisibilitySamples} · grid {phase.GridPreparationAverageMs:0.00}/{phase.GridPreparationSamples}");
+        lines.Add($"UI/render avg ms/samples: WPF {phase.WpfCallbackAverageMs:0.00}/{phase.WpfCallbackSamples} · dispatcher late {phase.DispatcherLatenessAverageMs:0.00}/{phase.DispatcherProbeSamples} · snapshot {phase.RenderSnapshotPreparationAverageMs:0.00}/{phase.RenderSnapshotPreparationSamples}");
+        if (report.ResourceSamples.Count > 0)
+        {
+            var samples = report.ResourceSamples;
+            lines.Add($"Resources ({samples.Count} samples): app CPU avg/max {samples.Average(x => x.ProcessCpuPercentOfMachine):0.0}/{samples.Max(x => x.ProcessCpuPercentOfMachine):0.0}% · system CPU {samples.Average(x => x.SystemCpuPercent):0.0}/{samples.Max(x => x.SystemCpuPercent):0.0}%");
+            lines.Add($"RAM: working set peak {FormatResourceBytes((ulong)Math.Max(0, samples.Max(x => x.ProcessWorkingSetBytes)))} · private {FormatResourceBytes((ulong)Math.Max(0, samples.Max(x => x.ProcessPrivateBytes)))} · managed heap {FormatResourceBytes((ulong)Math.Max(0, samples.Max(x => x.ManagedHeapBytes)))}");
+            double gpuPeak = samples.Max(x => x.ProcessGpuPeakEnginePercent);
+            ulong vramPeak = samples.Max(x => x.ProcessDedicatedGpuBytes);
+            ulong sharedGpuPeak = samples.Max(x => x.ProcessSharedGpuBytes);
+            lines.Add($"GPU: process engine peak {(gpuPeak > 0 ? $"{gpuPeak:0}%" : "N/A")} · dedicated VRAM peak {(vramPeak > 0 ? FormatResourceBytes(vramPeak) : "N/A")} · shared GPU peak {(sharedGpuPeak > 0 ? FormatResourceBytes(sharedGpuPeak) : "N/A")}");
+            lines.Add($"System RAM load max {samples.Max(x => x.SystemMemoryLoadPercent)}%");
+        }
+        else
+            lines.Add("Resource sampling: no complete one-second sample was captured.");
+        lines.Add($"Audio: {report.Audio.ActiveVoices}/{report.Audio.MaximumVoices} voices · callbacks {report.Audio.OutputCallbacks:N0} · avg/max {report.Audio.AverageCallbackMilliseconds:0.000}/{report.Audio.MaximumCallbackMilliseconds:0.000} ms");
+        lines.Add("Frame intervals are measured between successful renderer submissions, not monitor scan-out. Benchmark rendering is requested once per WPF composition tick.");
+        lines.Add("Per-stage RAM cannot be separated by the OS; resource samples show whole-app usage. GPU timing/counters depend on driver support.");
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private static string FormatBenchmarkGpu(double milliseconds) => milliseconds > 0 ? $"{milliseconds:0.00} ms" : "N/A";
+
+    private static double Average(IReadOnlyList<double> values) => values.Count == 0 ? 0 : values.Sum() / values.Count;
+
+    private static double Percentile(List<double> values, double percentile)
+    {
+        if (values.Count == 0) return 0;
+        double[] sorted = values.ToArray();
+        Array.Sort(sorted);
+        int index = Math.Clamp((int)Math.Ceiling(sorted.Length * percentile) - 1, 0, sorted.Length - 1);
+        return sorted[index];
+    }
+
+    private static List<CpuBenchmarkResult> RunCpuBenchmarkSuite(
+        IReadOnlyDictionary<string, int> layerBases, bool greedy, bool faceCull, bool ao, bool sunlight, CancellationToken cancellationToken)
+    {
+        var results = new List<CpuBenchmarkResult>();
+        string blockId = layerBases.Keys.FirstOrDefault() ?? "grass_block";
+        var cells = new List<BlockCellSnapshot>(1728);
+        var localOccupancy = new byte[18 * 18 * 18];
+        for (int z = 2; z < 14; z++)
+        for (int y = 2; y < 14; y++)
+        for (int x = 2; x < 14; x++)
+        {
+            bool keep = ((x * 13 + y * 7 + z * 3) % 11) != 0;
+            if (!keep) continue;
+            cells.Add(new BlockCellSnapshot(new Cell(x, y, z), blockId));
+            localOccupancy[(x + 1) + 18 * ((y + 1) + 18 * (z + 1))] = 1;
+        }
+        var sunlightData = new byte[64 * 64 * 64];
+        var sunlightSnapshot = new SunlightOccupancySnapshot(sunlightData, -20, 0, -20, 64, 64, 64);
+        var key = new RenderChunkKey(0, 0, 0);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        results.Add(MeasureMeshVariant("Mesh: current settings", key, cells, localOccupancy, sunlightSnapshot,
+            layerBases, greedy, faceCull, ao, sunlight, cancellationToken));
+        results.Add(MeasureMeshVariant("Mesh: greedy meshing off", key, cells, localOccupancy, sunlightSnapshot,
+            layerBases, false, faceCull, ao, sunlight, cancellationToken));
+        results.Add(MeasureMeshVariant("Mesh: hidden-face culling off", key, cells, localOccupancy, sunlightSnapshot,
+            layerBases, greedy, false, ao, sunlight, cancellationToken));
+        results.Add(MeasureMeshVariant("Mesh: ambient occlusion off", key, cells, localOccupancy, sunlightSnapshot,
+            layerBases, greedy, faceCull, false, sunlight, cancellationToken));
+        results.Add(MeasureMeshVariant("Mesh: sunlight shading off", key, cells, localOccupancy, sunlightSnapshot,
+            layerBases, greedy, faceCull, ao, false, cancellationToken));
+
+        cancellationToken.ThrowIfCancellationRequested();
+        for (int detail = 0; detail <= 2; detail++)
+        {
+            long totalTicks = 0;
+            long totalAllocated = 0;
+            int vertices = 0;
+            const int iterations = 4;
+            for (int i = 0; i < iterations + 1; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                long allocStart = GC.GetAllocatedBytesForCurrentThread();
+                long start = Stopwatch.GetTimestamp();
+                GridGeometryResult grid = RenderPreparationWorker.RunBenchmarkGrid(0, 0, 384, detail);
+                long ticks = Stopwatch.GetTimestamp() - start;
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - allocStart;
+                if (i > 0)
+                {
+                    totalTicks += ticks;
+                    totalAllocated += allocated;
+                    vertices = grid.Vertices.Length / 7;
+                }
+            }
+            results.Add(new CpuBenchmarkResult($"Grid generation: detail {detail + 1}",
+                totalTicks * 1000.0 / Stopwatch.Frequency / iterations,
+                totalAllocated / iterations, vertices, iterations));
+        }
+        return results;
+    }
+
+    private static CpuBenchmarkResult MeasureMeshVariant(string name, RenderChunkKey key,
+        List<BlockCellSnapshot> sourceCells, byte[] occupancy, SunlightOccupancySnapshot sunlightSnapshot,
+        IReadOnlyDictionary<string, int> layerBases, bool greedy, bool faceCull, bool ao, bool sunlight,
+        CancellationToken cancellationToken)
+    {
+        BlockCellSnapshot[] cells = sourceCells.ToArray();
+        const int iterations = 5;
+        long totalTicks = 0;
+        long totalAllocated = 0;
+        int vertices = 0;
+        for (int i = 0; i < iterations + 1; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            long allocStart = GC.GetAllocatedBytesForCurrentThread();
+            long start = Stopwatch.GetTimestamp();
+            float[] output = BuildGreedyChunkVertices(key, cells, occupancy, sunlightSnapshot,
+                layerBases, greedy, faceCull, ao, sunlight, cancellationToken);
+            long ticks = Stopwatch.GetTimestamp() - start;
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - allocStart;
+            if (i > 0)
+            {
+                totalTicks += ticks;
+                totalAllocated += allocated;
+                vertices = output.Length / 11;
+            }
+        }
+        return new CpuBenchmarkResult(name, totalTicks * 1000.0 / Stopwatch.Frequency / iterations,
+            totalAllocated / iterations, vertices, iterations);
+    }
+}
