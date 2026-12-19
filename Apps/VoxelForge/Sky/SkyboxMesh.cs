@@ -1,3 +1,4 @@
+using System.IO;
 using System.Globalization;
 using System.Text.Json;
 using OpenTK.Graphics.OpenGL4;
@@ -24,6 +25,27 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly int _upperHorizonLocation;
     private readonly int _cameraPositionLocation;
     private readonly int _cloudRenderDistanceLocation;
+    private readonly int _voidColorLocation;
+    private readonly int _voidTransitionStartLocation;
+    private readonly int _voidTransitionEndLocation;
+    private readonly int _voidTransitionEnabledLocation;
+    private readonly int _sunDirectionLocation;
+    private readonly int _moonDirectionLocation;
+    private readonly int _sunColorLocation;
+    private readonly int _moonColorLocation;
+    private readonly int _sunEnabledLocation;
+    private readonly int _moonEnabledLocation;
+    private readonly bool _sunEnabled;
+    private readonly bool _moonEnabled;
+    private readonly float _moonPhaseOffset;
+    private readonly Vector3 _sunColor;
+    private readonly Vector3 _moonColor;
+    private readonly float _sunAngularRadius;
+    private readonly float _moonAngularRadius;
+    private readonly bool _voidTransitionEnabled;
+    private readonly Vector3 _voidColor;
+    private readonly float _voidTransitionStart;
+    private readonly float _voidTransitionEnd;
     private readonly SkyTimeSystem _clock;
     private readonly SkyColorKeyframe[] _keyframes;
     private bool _disposed;
@@ -43,6 +65,27 @@ internal sealed class SkyboxMesh : IDisposable
 
         using JsonDocument config = JsonDocument.Parse(File.ReadAllText(configPath));
         JsonElement skybox = config.RootElement.GetProperty("skybox");
+        JsonElement voidTransition = skybox.GetProperty("voidTransition");
+        _voidTransitionEnabled = voidTransition.GetProperty("enabled").GetBoolean();
+        _voidColor = ParseColor(voidTransition.GetProperty("color").GetString());
+        _voidTransitionStart = (float)voidTransition.GetProperty("startElevation").GetDouble();
+        _voidTransitionEnd = (float)voidTransition.GetProperty("endElevation").GetDouble();
+        JsonElement celestial = skybox.GetProperty("celestial");
+        _sunEnabled = celestial.GetProperty("sun").GetProperty("enabled").GetBoolean();
+        _moonEnabled = celestial.GetProperty("moon").GetProperty("enabled").GetBoolean();
+        JsonElement sunConfig = celestial.GetProperty("sun");
+        JsonElement moonConfig = celestial.GetProperty("moon");
+        _sunColor = ParseColor(sunConfig.GetProperty("color").GetString());
+        _moonColor = ParseColor(moonConfig.GetProperty("color").GetString());
+        _sunAngularRadius = (float)sunConfig.GetProperty("angularRadius").GetDouble();
+        _moonAngularRadius = (float)moonConfig.GetProperty("angularRadius").GetDouble();
+        _moonPhaseOffset = (float)moonConfig.GetProperty("phaseOffset").GetDouble();
+        if (_sunAngularRadius <= 0f || _sunAngularRadius >= 0.1f || _moonAngularRadius <= 0f || _moonAngularRadius >= 0.1f)
+            throw new InvalidDataException("Celestial angular radii must be greater than zero and less than 0.1 radians.");
+        if (!float.IsFinite(_moonPhaseOffset) || _moonPhaseOffset < 0f || _moonPhaseOffset > 1f)
+            throw new InvalidDataException("Moon phaseOffset must be between 0 and 1.");
+        if (_voidTransitionStart <= _voidTransitionEnd || _voidTransitionStart > 0f || _voidTransitionEnd < -1f)
+            throw new InvalidDataException("Void transition elevations must satisfy -1 <= end < start <= 0.");
         _keyframes = skybox.GetProperty("colorKeyframes")
             .EnumerateArray()
             .Select(item => new SkyColorKeyframe(
@@ -70,6 +113,16 @@ internal sealed class SkyboxMesh : IDisposable
         _upperHorizonLocation = GL.GetUniformLocation(_program, "uUpperHorizonColor");
         _cameraPositionLocation = GL.GetUniformLocation(_program, "uCameraPosition");
         _cloudRenderDistanceLocation = GL.GetUniformLocation(_program, "uCloudRenderDistance");
+        _voidColorLocation = GL.GetUniformLocation(_program, "uVoidColor");
+        _voidTransitionStartLocation = GL.GetUniformLocation(_program, "uVoidTransitionStart");
+        _voidTransitionEndLocation = GL.GetUniformLocation(_program, "uVoidTransitionEnd");
+        _voidTransitionEnabledLocation = GL.GetUniformLocation(_program, "uVoidTransitionEnabled");
+        _sunDirectionLocation = GL.GetUniformLocation(_program, "uSunDirection");
+        _moonDirectionLocation = GL.GetUniformLocation(_program, "uMoonDirection");
+        _sunColorLocation = GL.GetUniformLocation(_program, "uSunColor");
+        _moonColorLocation = GL.GetUniformLocation(_program, "uMoonColor");
+        _sunEnabledLocation = GL.GetUniformLocation(_program, "uSunEnabled");
+        _moonEnabledLocation = GL.GetUniformLocation(_program, "uMoonEnabled");
 
         float[] vertices = CreateCubeVertices();
         _vao = GL.GenVertexArray();
@@ -112,7 +165,12 @@ internal sealed class SkyboxMesh : IDisposable
         Matrix4 viewRotation = Matrix4.LookAt(Vector3.Zero, forward, up);
         Matrix4 viewProjection = viewRotation * projection;
 
-        (Vector3 zenith, Vector3 horizon, Vector3 upperHorizon) = SampleColors(_clock.getTime());
+        double skyTime = _clock.getTime();
+        (Vector3 zenith, Vector3 horizon, Vector3 upperHorizon) = SampleColors(skyTime);
+        float sunAngle = (float)((skyTime - 0.25) * Math.PI * 2.0);
+        Vector3 sunDirection = Vector3.Normalize(new Vector3(MathF.Cos(sunAngle), MathF.Sin(sunAngle), 0.0f));
+        float moonAngle = sunAngle + MathF.PI + _moonPhaseOffset * MathF.PI * 2.0f;
+        Vector3 moonDirection = Vector3.Normalize(new Vector3(MathF.Cos(moonAngle), MathF.Sin(moonAngle), 0.0f));
 
         GL.UseProgram(_program);
         GL.UniformMatrix4(_viewProjectionLocation, true, ref viewProjection);
@@ -124,6 +182,18 @@ internal sealed class SkyboxMesh : IDisposable
         GL.Uniform3(_upperHorizonLocation, upperHorizon.X, upperHorizon.Y, upperHorizon.Z);
         GL.Uniform3(_cameraPositionLocation, camera.Position.X, camera.Position.Y, camera.Position.Z);
         GL.Uniform1(_cloudRenderDistanceLocation, Math.Clamp(renderDistance, 64f, 1024f));
+        GL.Uniform3(_voidColorLocation, _voidColor.X, _voidColor.Y, _voidColor.Z);
+        GL.Uniform1(_voidTransitionStartLocation, _voidTransitionEnabled ? _voidTransitionStart : -1.0f);
+        GL.Uniform1(_voidTransitionEndLocation, _voidTransitionEnabled ? _voidTransitionEnd : -1.0f);
+        GL.Uniform1(_voidTransitionEnabledLocation, _voidTransitionEnabled ? 1 : 0);
+        GL.Uniform3(_sunDirectionLocation, sunDirection.X, sunDirection.Y, sunDirection.Z);
+        GL.Uniform3(_moonDirectionLocation, moonDirection.X, moonDirection.Y, moonDirection.Z);
+        GL.Uniform3(_sunColorLocation, _sunColor.X, _sunColor.Y, _sunColor.Z);
+        GL.Uniform3(_moonColorLocation, _moonColor.X, _moonColor.Y, _moonColor.Z);
+        GL.Uniform1(GL.GetUniformLocation(_program, "uSunAngularRadius"), _sunAngularRadius);
+        GL.Uniform1(GL.GetUniformLocation(_program, "uMoonAngularRadius"), _moonAngularRadius);
+        GL.Uniform1(_sunEnabledLocation, _sunEnabled ? 1 : 0);
+        GL.Uniform1(_moonEnabledLocation, _moonEnabled ? 1 : 0);
 
         GL.Disable(EnableCap.DepthTest);
         GL.DepthMask(false);
