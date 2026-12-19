@@ -374,8 +374,9 @@ public partial class MainWindow
     private Point3D GetBuildPriorityCameraPosition()
     {
         if (_isInteractive) return _cameraEye;
-        if (CurrentCamera is ProjectionCamera projection) return projection.Position;
-        return new Point3D(0, 0, 0);
+        // Orbiting changes the camera position without changing the viewed region.
+        // Keep chunk streaming and build priority anchored to the stable world focus.
+        return _focus;
     }
 
     private void QueueEditedChunkBuilds(HashSet<RenderChunkKey> dirty, RenderChunkKey[] primaryChunks)

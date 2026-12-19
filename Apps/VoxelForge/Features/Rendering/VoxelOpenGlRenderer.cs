@@ -1178,9 +1178,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 }
             }
 
-            // Preserve visibility/fade timing when an existing chunk is rebuilt
-            // after a local block edit; only genuinely new chunks start fresh.
-            long fadeStart = isNewMesh ? 0 : previous!.FadeStartTimestamp;
+            // Start the fade when a new mesh is uploaded, not when it first enters
+            // the frustum. Camera turns must not restart fades for existing chunks.
+            long fadeStart = isNewMesh
+                ? System.Diagnostics.Stopwatch.GetTimestamp()
+                : previous!.FadeStartTimestamp;
             long lastVisible = isNewMesh ? 0 : previous!.LastVisibleFrame;
             _chunks[pair.Key] = new ChunkGpuMesh(vao, vbo,
                 pair.Value.Length / FloatsPerVertex, capacityBytes, fadeStart, lastVisible);
@@ -1441,10 +1443,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 var key = (chunk.Key.X, chunk.Key.Y, chunk.Key.Z);
                 if (!_chunks.TryGetValue(key, out var mesh)) continue;
 
-                // Fade only when this chunk enters the visible set. Mesh updates caused
-                // by placing/breaking blocks retain the existing animation state.
-                if (mesh.FadeStartTimestamp == 0 || mesh.LastVisibleFrame != drawFrame - 1)
-                    mesh = mesh with { FadeStartTimestamp = now };
                 mesh = mesh with { LastVisibleFrame = drawFrame };
                 _chunks[key] = mesh;
                 double elapsed = (now - mesh.FadeStartTimestamp) /
