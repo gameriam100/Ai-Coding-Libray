@@ -32,8 +32,8 @@ public partial class MainWindow : Window
     private const double PlayerWidth = 0.6;
     private const double PlayerHeight = 1.8;
     private const double PlayerEyeHeight = 1.62;
-    // First-person control values mirrored from VoxelForge.html.
-    private const double HtmlMouseDegreesPerRawCount = 0.15;
+    // Native first-person control values tuned against the original HTML reference.
+    private const double ReferenceMouseDegreesPerRawCount = 0.15;
     private const double CameraBoundaryPadding = 10.0;
     private const double CameraBoundaryInset = 0.35;
     private static readonly (int X, int Y, int Z)[] ParticleFaceNormals =
