@@ -34,6 +34,10 @@ All application source, project files, and documentation live inside `Apps/Voxel
 | `Documentation/History` | Version/update history. |
 | `Properties` | Optional Visual Studio launch profile. |
 
+## Native implementation and reference boundary
+
+VoxelForge is a native C#/.NET 10 Windows application. WPF XAML defines the desktop interface, and OpenTK/OpenGL handles 3D rendering; NAudio handles sound. The original HTML editor is used only as a visual and interaction reference while recreating its behavior in native C#. It is not part of the application, is not embedded or launched, and is not a runtime or build dependency. Do not add WebView/browser controls, JavaScript engines, HTML application files, or browser-based feature implementations to this project. Implement application behavior in C# and native WPF/OpenGL.
+
 ## MainWindow design
 
 `UI/Windows/MainWindow.xaml` is the only main window definition. `MainWindow.xaml.cs` owns shared fields, initialization, shared models, and utility code. Feature-specific event handlers and methods remain in partial declarations under `Features` and `Diagnostics`; all compile into the same `VoxelForge.Native.MainWindow` type. Existing XAML event names and shared state therefore remain connected without adding another window or service layer.
