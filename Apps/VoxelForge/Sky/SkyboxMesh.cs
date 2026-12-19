@@ -22,6 +22,8 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly int _zenithLocation;
     private readonly int _horizonLocation;
     private readonly int _upperHorizonLocation;
+    private readonly int _cameraPositionLocation;
+    private readonly int _cloudRenderDistanceLocation;
     private readonly SkyTimeSystem _clock;
     private readonly SkyColorKeyframe[] _keyframes;
     private bool _disposed;
@@ -66,6 +68,8 @@ internal sealed class SkyboxMesh : IDisposable
         _zenithLocation = GL.GetUniformLocation(_program, "uZenithColor");
         _horizonLocation = GL.GetUniformLocation(_program, "uHorizonColor");
         _upperHorizonLocation = GL.GetUniformLocation(_program, "uUpperHorizonColor");
+        _cameraPositionLocation = GL.GetUniformLocation(_program, "uCameraPosition");
+        _cloudRenderDistanceLocation = GL.GetUniformLocation(_program, "uCloudRenderDistance");
 
         float[] vertices = CreateCubeVertices();
         _vao = GL.GenVertexArray();
@@ -79,7 +83,7 @@ internal sealed class SkyboxMesh : IDisposable
         GL.BindVertexArray(0);
     }
 
-    public void Draw(RenderCameraState camera, int width, int height)
+    public void Draw(RenderCameraState camera, int width, int height, float renderDistance)
     {
         if (_disposed || width <= 0 || height <= 0) return;
 
@@ -111,13 +115,15 @@ internal sealed class SkyboxMesh : IDisposable
         (Vector3 zenith, Vector3 horizon, Vector3 upperHorizon) = SampleColors(_clock.getTime());
 
         GL.UseProgram(_program);
-        GL.UniformMatrix4(_viewProjectionLocation, false, ref viewProjection);
+        GL.UniformMatrix4(_viewProjectionLocation, true, ref viewProjection);
         GL.Uniform3(_cameraRightLocation, right.X, right.Y, right.Z);
         GL.Uniform3(_cameraUpLocation, up.X, up.Y, up.Z);
         GL.Uniform3(_cameraForwardLocation, forward.X, forward.Y, forward.Z);
         GL.Uniform3(_zenithLocation, zenith.X, zenith.Y, zenith.Z);
         GL.Uniform3(_horizonLocation, horizon.X, horizon.Y, horizon.Z);
         GL.Uniform3(_upperHorizonLocation, upperHorizon.X, upperHorizon.Y, upperHorizon.Z);
+        GL.Uniform3(_cameraPositionLocation, camera.Position.X, camera.Position.Y, camera.Position.Z);
+        GL.Uniform1(_cloudRenderDistanceLocation, Math.Clamp(renderDistance, 64f, 1024f));
 
         GL.Disable(EnableCap.DepthTest);
         GL.DepthMask(false);
