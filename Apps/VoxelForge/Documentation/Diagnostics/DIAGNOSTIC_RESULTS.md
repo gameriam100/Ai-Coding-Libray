@@ -23,7 +23,7 @@ Raw timestamped JSON baselines remain under `%LOCALAPPDATA%\\VoxelForge` on the 
 
 | Area | Measurement | Result |
 |---|---|---:|
-| Normal app cadence | FPS / renderer callback interval | 32 FPS / 31.88 ms |
+| Compact header snapshot | FPS / last renderer callback interval | 32 FPS / 31.88 ms |
 | Normal app render work | Renderer CPU / GPU | 0.19 ms / 1.80 ms |
 | Forced benchmark cadence | Current scene frame interval | 4.8 ms average |
 | Forced benchmark cadence | All-passes frame interval | 4.0 ms average |
@@ -84,7 +84,7 @@ Raw timestamped JSON baselines remain under `%LOCALAPPDATA%\\VoxelForge` on the 
 
 | Priority | Finding | Evidence | Confidence |
 |---|---|---|---|
-| 1 — investigate first | Frame delivery/pacing is the leading suspect, not expensive OpenGL drawing. | Normal app reports 31.88 ms per frame while renderer CPU is 0.19 ms and GPU is 1.80 ms. | Medium; presentation and wait time are not separately timed. |
+| 1 — investigate first | Frame delivery/pacing needs isolation; expensive OpenGL drawing is not supported as the main cause. | The compact header snapshot shows 31.88 ms while renderer CPU is 0.19 ms and GPU is 1.80 ms; forced benchmark intervals are 3.5–7.4 ms. | Medium-low; the header is a point-in-time value and presentation/wait time are not separately timed. |
 | 2 — fix measurement | The 474.95 ms dispatcher result is not a reliable stall measurement. | Only one sample was collected, and version 1.5.60 used a DispatcherTimer at `ApplicationIdle`, which waits behind higher-priority dispatcher work. | High. |
 | 3 — later optimization | Ambient occlusion is expensive in the synthetic mesh test. | Disabling AO reduced this test from 4.99 ms to 1.72 ms. | Medium; the test uses synthetic input and does not represent a full world rebuild. |
 | 4 — preserve | Greedy meshing and hidden-face culling reduce mesh work and geometry. | Turning greedy meshing off raised time to 7.24 ms and vertices to 9,900; turning face culling off raised time to 8.98 ms and vertices to 8,916. | High for this synthetic test. |
@@ -93,7 +93,7 @@ Raw timestamped JSON baselines remain under `%LOCALAPPDATA%\\VoxelForge` on the 
 
 ### Important interpretation notes
 
-- The 31.88 ms normal-app interval and 3.5–7.4 ms benchmark intervals are not an apples-to-apples comparison. The benchmark attaches to `CompositionTarget.Rendering` and forces viewport invalidation at each WPF composition tick; normal rendering is demand-driven.
+- The 31.88 ms compact-header interval and 3.5–7.4 ms benchmark intervals are not an apples-to-apples comparison. The benchmark attaches to `CompositionTarget.Rendering` and forces viewport invalidation at each WPF composition tick; normal rendering is demand-driven.
 - The documented controlled benchmark profile calls for VSync off and the FPS cap set to Unlimited. This run used VSync on and a 60 FPS cap. The reported world also does not match either documented empty or 7,152-block standard fixture.
 - With VSync enabled, the software FPS cap is not applied by this code path. The actual display refresh rate was not included in version 1.5.60's compact report.
 - Dispatcher lateness had only one sample and was measured at `ApplicationIdle`; do not treat 474.95 ms as proof that the UI thread froze for that duration.
