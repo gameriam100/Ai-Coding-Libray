@@ -71,12 +71,10 @@ float cloudDensity(vec2 worldXZ)
 
 void main()
 {
-    // Convert the camera-relative cube ray back to a world-space direction.
-    // This keeps the sky anchored to the world while the camera rotates.
-    vec3 worldDirection = normalize(
-        uCameraRight * vCubeDirection.x +
-        uCameraUp * vCubeDirection.y -
-        uCameraForward * vCubeDirection.z);
+    // The varying is interpolated from the cube's original world-oriented vertices.
+    // The view matrix is used only to project the cube; applying the camera basis
+    // here a second time rotates the sky twice and makes it slide while looking.
+    vec3 worldDirection = normalize(vCubeDirection);
 
     float elevation = clamp(worldDirection.y, 0.0, 1.0);
     float horizonToBand = smoothstep(0.0, 0.24, elevation);
