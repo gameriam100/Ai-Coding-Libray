@@ -46,9 +46,7 @@ public partial class MainWindow
             var neighbor = new Cell(cell.X + normal.X, cell.Y + normal.Y, cell.Z + normal.Z);
             if (!InBounds(neighbor) || !_voxels.ContainsKey(neighbor)) openFaces[openFaceCount++] = normal;
         }
-        if (openFaceCount == 0) return;
-
-        for (int i = 0; i < burstCount; i++)
+        for (int i = 0; i < burstCount && openFaceCount > 0; i++)
         {
             if (_particles.Count >= maxParticles)
             {
