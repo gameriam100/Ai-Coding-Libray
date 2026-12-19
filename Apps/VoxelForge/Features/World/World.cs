@@ -1027,6 +1027,7 @@ public partial class MainWindow
         int cameraChunkY = (int)Math.Floor(camera.Y / RenderChunkSize);
         int cameraChunkZ = (int)Math.Floor(camera.Z / RenderChunkSize);
         int radiusChunks = RenderDistanceChunks;
+        int streamRadiusChunks = radiusChunks + ChunkStreamingRetentionBufferChunks;
         bool manifestChanged = _publishedChunkManifestRevision != _chunkManifestRevision;
         bool cameraChunkChanged = cameraChunkX != _lastStreamCameraChunkX ||
             cameraChunkY != _lastStreamCameraChunkY || cameraChunkZ != _lastStreamCameraChunkZ;
@@ -1061,17 +1062,18 @@ public partial class MainWindow
             (!_chunkBuildQueueDirty || _chunkStreamingTimer.IsEnabled))
             return;
 
-        // Release GPU meshes and cancel builds that have moved outside the selected
-        // 3D render radius. Voxel data remains in the world and is rebuilt when nearby.
+        // Retain and prebuild one chunk ring beyond the visible radius. This prevents
+        // chunks at the edge of the view from being evicted and rebuilt as the player
+        // moves across chunk boundaries, while keeping residency bounded.
         bool removedAny = false;
         foreach (var key in _chunkMeshesKnown.ToArray())
         {
-            if (IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radiusChunks)) continue;
+            if (IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, streamRadiusChunks)) continue;
             RemoveChunkVisual(key, invalidateViewport: false);
             removedAny = true;
         }
         foreach (var key in _urgentChunkBuilds.ToArray())
-            if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radiusChunks))
+            if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, streamRadiusChunks))
                 _urgentChunkBuilds.Remove(key);
         if (removedAny) OpenGlViewport?.InvalidateVisual();
 
@@ -1092,7 +1094,7 @@ public partial class MainWindow
         {
             foreach (var key in _cachedRenderChunkKeys)
             {
-                if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radiusChunks)) continue;
+                if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, streamRadiusChunks)) continue;
                 if (_chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key)) continue;
                 QueueChunkBuild(key, bypassDebounce: true);
                 queued++;
@@ -1103,8 +1105,8 @@ public partial class MainWindow
                     nowTimestamp + (long)(ChunkStreamDelayMilliseconds * System.Diagnostics.Stopwatch.Frequency / 1000.0));
         }
 
-        bool hasMoreInRange = HasUnbuiltChunksInRenderRange(cameraChunkX, cameraChunkY, cameraChunkZ, radiusChunks);
-        bool hasUrgentInRange = _urgentChunkBuilds.Any(key => IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radiusChunks));
+        bool hasMoreInRange = HasUnbuiltChunksInRenderRange(cameraChunkX, cameraChunkY, cameraChunkZ, streamRadiusChunks);
+        bool hasUrgentInRange = _urgentChunkBuilds.Any(key => IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, streamRadiusChunks));
         _chunkBuildQueueDirty = hasMoreInRange || hasUrgentInRange;
         if (_chunkBuildQueueDirty) ScheduleChunkStreaming();
         else _chunkStreamingTimer.Stop();
