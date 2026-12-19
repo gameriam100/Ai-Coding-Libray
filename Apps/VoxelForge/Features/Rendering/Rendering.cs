@@ -228,52 +228,21 @@ public partial class MainWindow
         if (Volatile.Read(ref _dispatcherLatencyProbeRunning) == 0 ||
             _renderShutdown.IsCancellationRequested || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
             return;
-        if (Interlocked.CompareExchange(ref _dispatcherProbeQueued, 1, 0) != 0) return;
+        if (Volatile.Read(ref _dispatcherLatencyProbeRunning) == 0) return;
 
-        long queuedAt = System.Diagnostics.Stopwatch.GetTimestamp();
-        int pendingCallbacks = 2;
-
-        void CompleteProbe()
-        {
-            if (Interlocked.Decrement(ref pendingCallbacks) == 0)
-                Interlocked.Exchange(ref _dispatcherProbeQueued, 0);
-        }
-
-        try
-        {
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        // Each priority owns its own in-flight slot. A starved Background/ContextIdle
+        // callback must never suppress the next Input/Render/Normal measurement.
+        _dispatcherPrioritySampler.Sample(
+            Dispatcher,
+            () => Volatile.Read(ref _dispatcherLatencyProbeRunning) != 0 &&
+                  IsActive && WindowState != System.Windows.WindowState.Minimized,
+            (priority, milliseconds) =>
             {
-                try
-                {
-                    if (Volatile.Read(ref _dispatcherLatencyProbeRunning) != 0 &&
-                        IsActive && WindowState != System.Windows.WindowState.Minimized)
-                    {
-                        _performancePhases.RecordDispatcherLateness(
-                            System.Diagnostics.Stopwatch.GetElapsedTime(queuedAt).TotalMilliseconds);
-                    }
-                }
-                finally { CompleteProbe(); }
-            }));
-        }
-        catch (InvalidOperationException) { CompleteProbe(); }
-
-        try
-        {
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
-            {
-                try
-                {
-                    if (Volatile.Read(ref _dispatcherLatencyProbeRunning) != 0 &&
-                        IsActive && WindowState != System.Windows.WindowState.Minimized)
-                    {
-                        _performancePhases.RecordDispatcherBackgroundLateness(
-                            System.Diagnostics.Stopwatch.GetElapsedTime(queuedAt).TotalMilliseconds);
-                    }
-                }
-                finally { CompleteProbe(); }
-            }));
-        }
-        catch (InvalidOperationException) { CompleteProbe(); }
+                if (priority == DispatcherPriority.Input)
+                    _performancePhases.RecordDispatcherLateness(milliseconds);
+                else if (priority == DispatcherPriority.Background)
+                    _performancePhases.RecordDispatcherBackgroundLateness(milliseconds);
+            });
     }
 
     private void RenderBackend_RenderWorkReady() => RequestViewportRender();

@@ -41,3 +41,11 @@ work is being delayed by higher-priority dispatcher activity; if both are high,
 the UI dispatcher is broadly congested. These measurements include timer-to-
 dispatcher enqueue overhead and should be interpreted as queue-latency indicators,
 not callback execution time.
+
+## Dispatcher priority diagnostics
+
+The full benchmark samples WPF dispatcher queue delay at Render, Input, Normal, Background, and ContextIdle priorities every 250 ms. Each priority has an independent in-flight callback guard; a callback delayed at Background or ContextIdle cannot suppress new higher-priority samples. Reports include minimum, average, median (p50), p95, maximum, completed sample count, and skipped probe count for each priority. A skipped probe means that priority's previous callback had not completed when the next timer tick arrived. High ContextIdle delay with low Render/Input delay indicates lower-priority starvation; similarly elevated delays at all priorities indicate broader dispatcher congestion. These are queue-delay measurements, not callback execution time or display scan-out.
+
+## Automated live workload coverage
+
+The full test button cycles every editor tab repeatedly and measures WPF layout and visual-tree size without user interaction. It then finds an unused safe patch in the current world, places 144 blocks through the normal placement method, rebuilds affected chunks, breaks those same blocks through the normal break method, and rebuilds again. The test cleans up remaining test blocks in a finally path and restores brush settings and selected block. Reports include placement and break elapsed time, allocations, changed-block count, and a world-restoration check. This exercises live world mutation, edit feedback, autosave scheduling, and chunk refresh rather than only a synthetic dictionary benchmark.

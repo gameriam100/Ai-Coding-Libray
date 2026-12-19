@@ -118,6 +118,9 @@ public partial class MainWindow
         Dictionary<string, int> layerBases = new(_blockLayerBases, StringComparer.Ordinal);
         try { _benchmarkCpuResults.AddRange(RunGuiDiagnosticSuite()); }
         catch (Exception ex) { _benchmarkCpuResults.Add(new CpuBenchmarkResult("GUI diagnostic failed: " + ex.GetType().Name, 0, 0, 0, 0)); }
+        try { _benchmarkCpuResults.AddRange(RunLiveWorldEditDiagnostic(benchmarkCancellation.Token)); }
+        catch (OperationCanceledException) { FinishBenchmark(false, "Stopped during live block-edit diagnostics"); return; }
+        catch (Exception ex) { _benchmarkCpuResults.Add(new CpuBenchmarkResult("GUI/live block-edit diagnostic failed: " + ex.GetType().Name, 0, 0, 0, 0)); }
         CancellationToken benchmarkToken = benchmarkCancellation.Token;
         bool greedy = _greedyMeshingEnabled;
         bool faceCull = _blockFaceCullingEnabled;
@@ -509,8 +512,6 @@ public partial class MainWindow
         string[] tabs = ["blocks", "brush", "selection", "structures", "waypoints", "settings", "export", "keybinds"];
         try
         {
-            foreach (string tab in tabs) SwitchTab(tab);
-            UpdateLayout();
             const int iterations = 5;
             long ticks = 0, allocated = 0;
             int visualNodes = 0;
@@ -518,8 +519,14 @@ public partial class MainWindow
             {
                 long allocationStart = GC.GetAllocatedBytesForCurrentThread();
                 long start = Stopwatch.GetTimestamp();
-                foreach (string tab in tabs) SwitchTab(tab);
-                UpdateLayout();
+                foreach (string tab in tabs)
+                {
+                    SwitchTab(tab);
+                    UpdateLayout();
+                    Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                }
+                // Repeat the complete tab cycle to exercise visibility, layout, and
+                // visual-tree churn rather than merely assigning the last tab once.
                 visualNodes = CountVisualNodes(this);
                 ticks += Stopwatch.GetTimestamp() - start;
                 allocated += GC.GetAllocatedBytesForCurrentThread() - allocationStart;
@@ -528,6 +535,94 @@ public partial class MainWindow
             results.Add(new CpuBenchmarkResult("GUI: visual tree nodes", 0, 0, visualNodes, 1));
         }
         finally { SwitchTab(originalTab); UpdateLayout(); }
+        return results;
+    }
+
+    private List<CpuBenchmarkResult> RunLiveWorldEditDiagnostic(CancellationToken cancellationToken)
+    {
+        const int side = 12;
+        const int editCount = side * side;
+        var results = new List<CpuBenchmarkResult>();
+        string originalBrushMode = _brushMode;
+        int originalBrushSize = _brushSize;
+        string originalBrushShape = _brushShape;
+        BlockDefinition originalBlock = SelectedBlock;
+        var testCells = new List<Cell>(editCount);
+        var placedCells = new List<Cell>(editCount);
+        try
+        {
+            _brushMode = "Vanilla";
+            _brushSize = 1;
+            _brushShape = "Cube";
+            // Find an unused, safe patch without overwriting the user's world.
+            for (int z = -128; z <= 128 && testCells.Count < editCount; z++)
+            for (int x = -128; x <= 128 && testCells.Count < editCount; x++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var cell = new Cell(x, 1, z);
+                if (CanPlaceCell(cell)) testCells.Add(cell);
+            }
+            if (testCells.Count != editCount)
+                throw new InvalidOperationException("Could not find a safe empty 12x12 test area.");
+
+            _strokeUndoCaptured = false;
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            long placeStart = Stopwatch.GetTimestamp();
+            foreach (Cell cell in testCells)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!ApplyPlaceAt(cell, rebuild: false))
+                    throw new InvalidOperationException($"Live placement failed at {cell.X},{cell.Y},{cell.Z}.");
+                placedCells.Add(cell);
+            }
+            if (_pendingRenderCells.Count > 0)
+            {
+                Cell[] changed = _pendingRenderCells.ToArray();
+                _pendingRenderCells.Clear();
+                RefreshChunksForCells(changed, immediateBuild: true);
+            }
+            double placeMs = (Stopwatch.GetTimestamp() - placeStart) * 1000.0 / Stopwatch.Frequency;
+            long placeAllocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            results.Add(new CpuBenchmarkResult("Live edit: place 144 blocks + chunk rebuild", placeMs, placeAllocated, placedCells.Count, 1));
+
+            allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            long breakStart = Stopwatch.GetTimestamp();
+            foreach (Cell cell in placedCells)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!ApplyBreakAt(cell, rebuild: false))
+                    throw new InvalidOperationException($"Live break failed at {cell.X},{cell.Y},{cell.Z}.");
+            }
+            if (_pendingRenderCells.Count > 0)
+            {
+                Cell[] changed = _pendingRenderCells.ToArray();
+                _pendingRenderCells.Clear();
+                RefreshChunksForCells(changed, immediateBuild: true);
+            }
+            double breakMs = (Stopwatch.GetTimestamp() - breakStart) * 1000.0 / Stopwatch.Frequency;
+            long breakAllocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            results.Add(new CpuBenchmarkResult("Live edit: break 144 blocks + chunk rebuild", breakMs, breakAllocated, placedCells.Count, 1));
+            results.Add(new CpuBenchmarkResult("Live edit: world restored after place/break", 0, 0,
+                placedCells.Count(cell => !_voxels.ContainsKey(cell)), 1));
+        }
+        finally
+        {
+            // Safety cleanup if a test is cancelled or fails halfway through.
+            foreach (Cell cell in placedCells)
+                if (_voxels.ContainsKey(cell)) RemoveVoxel(cell);
+            if (_pendingRenderCells.Count > 0)
+            {
+                Cell[] changed = _pendingRenderCells.ToArray();
+                _pendingRenderCells.Clear();
+                RefreshChunksForCells(changed, immediateBuild: true);
+            }
+            _strokeUndoCaptured = false;
+            _brushMode = originalBrushMode;
+            _brushSize = originalBrushSize;
+            _brushShape = originalBrushShape;
+            SelectBlock(originalBlock.Id);
+            OpenGlViewport?.InvalidateVisual();
+        }
         return results;
     }
 
