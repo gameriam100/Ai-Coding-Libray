@@ -25,10 +25,6 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly int _upperHorizonLocation;
     private readonly int _cameraPositionLocation;
     private readonly int _cloudRenderDistanceLocation;
-    private readonly int _voidColorLocation;
-    private readonly int _voidTransitionStartLocation;
-    private readonly int _voidTransitionEndLocation;
-    private readonly int _voidTransitionEnabledLocation;
     private readonly int _sunDirectionLocation;
     private readonly int _moonDirectionLocation;
     private readonly int _sunColorLocation;
@@ -70,10 +66,6 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly Vector3 _moonColor;
     private readonly float _sunAngularRadius;
     private readonly float _moonAngularRadius;
-    private readonly bool _voidTransitionEnabled;
-    private readonly Vector3 _voidColor;
-    private readonly float _voidTransitionStart;
-    private readonly float _voidTransitionEnd;
     private readonly SkyTimeSystem _clock;
     private readonly SkyColorKeyframe[] _keyframes;
     private bool _disposed;
@@ -93,11 +85,6 @@ internal sealed class SkyboxMesh : IDisposable
 
         using JsonDocument config = JsonDocument.Parse(File.ReadAllText(configPath));
         JsonElement skybox = config.RootElement.GetProperty("skybox");
-        JsonElement voidTransition = skybox.GetProperty("voidTransition");
-        _voidTransitionEnabled = voidTransition.GetProperty("enabled").GetBoolean();
-        _voidColor = ParseColor(voidTransition.GetProperty("color").GetString());
-        _voidTransitionStart = (float)voidTransition.GetProperty("startElevation").GetDouble();
-        _voidTransitionEnd = (float)voidTransition.GetProperty("endElevation").GetDouble();
         JsonElement celestial = skybox.GetProperty("celestial");
         _sunEnabled = celestial.GetProperty("sun").GetProperty("enabled").GetBoolean();
         _moonEnabled = celestial.GetProperty("moon").GetProperty("enabled").GetBoolean();
@@ -156,8 +143,6 @@ internal sealed class SkyboxMesh : IDisposable
             throw new InvalidDataException("Celestial angular radii must be greater than zero and less than 0.1 radians.");
         if (!float.IsFinite(_moonPhaseOffset) || _moonPhaseOffset < 0f || _moonPhaseOffset > 1f)
             throw new InvalidDataException("Moon phaseOffset must be between 0 and 1.");
-        if (_voidTransitionStart <= _voidTransitionEnd || _voidTransitionStart > 0f || _voidTransitionEnd < -1f)
-            throw new InvalidDataException("Void transition elevations must satisfy -1 <= end < start <= 0.");
         _keyframes = skybox.GetProperty("colorKeyframes")
             .EnumerateArray()
             .Select(item => new SkyColorKeyframe(
@@ -185,10 +170,6 @@ internal sealed class SkyboxMesh : IDisposable
         _upperHorizonLocation = GL.GetUniformLocation(_program, "uUpperHorizonColor");
         _cameraPositionLocation = GL.GetUniformLocation(_program, "uCameraPosition");
         _cloudRenderDistanceLocation = GL.GetUniformLocation(_program, "uCloudRenderDistance");
-        _voidColorLocation = GL.GetUniformLocation(_program, "uVoidColor");
-        _voidTransitionStartLocation = GL.GetUniformLocation(_program, "uVoidTransitionStart");
-        _voidTransitionEndLocation = GL.GetUniformLocation(_program, "uVoidTransitionEnd");
-        _voidTransitionEnabledLocation = GL.GetUniformLocation(_program, "uVoidTransitionEnabled");
         _sunDirectionLocation = GL.GetUniformLocation(_program, "uSunDirection");
         _moonDirectionLocation = GL.GetUniformLocation(_program, "uMoonDirection");
         _sunColorLocation = GL.GetUniformLocation(_program, "uSunColor");
@@ -266,10 +247,6 @@ internal sealed class SkyboxMesh : IDisposable
         GL.Uniform3(_upperHorizonLocation, upperHorizon.X, upperHorizon.Y, upperHorizon.Z);
         GL.Uniform3(_cameraPositionLocation, camera.Position.X, camera.Position.Y, camera.Position.Z);
         GL.Uniform1(_cloudRenderDistanceLocation, Math.Clamp(renderDistance, 64f, 1024f));
-        GL.Uniform3(_voidColorLocation, _voidColor.X, _voidColor.Y, _voidColor.Z);
-        GL.Uniform1(_voidTransitionStartLocation, _voidTransitionEnabled ? _voidTransitionStart : -1.0f);
-        GL.Uniform1(_voidTransitionEndLocation, _voidTransitionEnabled ? _voidTransitionEnd : -1.0f);
-        GL.Uniform1(_voidTransitionEnabledLocation, _voidTransitionEnabled ? 1 : 0);
         GL.Uniform3(_sunDirectionLocation, sunDirection.X, sunDirection.Y, sunDirection.Z);
         GL.Uniform3(_moonDirectionLocation, moonDirection.X, moonDirection.Y, moonDirection.Z);
         GL.Uniform3(_sunColorLocation, _sunColor.X, _sunColor.Y, _sunColor.Z);
