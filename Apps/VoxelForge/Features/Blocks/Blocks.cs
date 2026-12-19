@@ -55,7 +55,10 @@ public partial class MainWindow
     private void TogglePin_Click(object sender, RoutedEventArgs e)
     {
         _isPinned = !_isPinned;
-        PinButton.Content = _isPinned ? "Pinned" : "Pin";
+        PinButton.Content = _isPinned ? "📌" : "📍";
+        PinButton.ToolTip = _isPinned
+            ? "Pinned: viewport clicks keep this menu open"
+            : "Unpinned: viewport clicks enter first-person mode";
         PinButton.Background = _isPinned ? new SolidColorBrush(Color.FromRgb(234, 242, 255)) : Brushes.White;
         SaveUserSettings();
     }

@@ -71,7 +71,9 @@ public partial class MainWindow
         {
             int span = Math.Max(Math.Abs(target.X - previous.X),
                 Math.Max(Math.Abs(target.Y - previous.Y), Math.Abs(target.Z - previous.Z)));
-            int bridgeLimit = _brushMode == "Paint" ? 1 : _placeSpeed == "fast" ? 3 : 1;
+            int bridgeLimit = _brushMode == "Paint" || _brushSize > 1 || _connectedBlocks
+                ? 1
+                : _placeSpeed == "fast" ? 3 : 1;
             path = span <= bridgeLimit ? TraceVoxelLine(previous, target) : new[] { target };
         }
 
@@ -235,6 +237,7 @@ public partial class MainWindow
 
         bool placing = _strokeIsPlacement;
         bool drawing = _brushMode == "Drawing";
+        bool manualSingleBlock = placing && _brushMode == "Vanilla" && _brushSize == 1 && !_connectedBlocks;
         bool changed = false;
         if (placing && drawing)
         {
@@ -260,7 +263,8 @@ public partial class MainWindow
                 _lastEditTick = DateTime.UtcNow;
                 if (placing) _editTimer.Start();
                 else _editTimer.Start();
-                if (placing && (_placeSpeed is "normal" or "fast")) FlushEditQueue(queue, true, immediateBuild: true);
+                if (placing && (!manualSingleBlock || _placeSpeed is "normal" or "fast"))
+                    FlushEditQueue(queue, true, immediateBuild: true);
                 else if (!placing) FlushEditQueue(queue, false, immediateBuild: true);
                 changed = true;
             }

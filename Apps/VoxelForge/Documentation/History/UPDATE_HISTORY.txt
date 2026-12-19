@@ -69,3 +69,4 @@ PERFORMANCE FOLLOW-UP PLAN
 1.5.53 | Fixed WPF frame pacing by coalescing and pacing invalidations before rendering; made WPF composition the sole VSync clock; measured actual renderer submission intervals; corrected skybox far-depth/two-sided rendering; extended camera far plane and floor patch beyond chunk range; faded grid before render-distance edge; migrated older settings to sky on, sunlight ray shading off, haze off while preserving saved VSync preference; skipped sunlight occupancy allocation when disabled; throttled HUD refresh to 4 Hz; synchronized benchmark phase timestamps and composition-driven render sampling.
 
 1.5.54 | Staged graphics initialization, background audio, asynchronous chunk sorting, incremental publishing.
+1.5.55 | Restored camera and selection behavior; added texture LOD, sky clouds.

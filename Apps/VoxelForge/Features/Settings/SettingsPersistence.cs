@@ -166,7 +166,8 @@ public partial class MainWindow
         DiagnosticsHudBorder.Visibility = Visibility.Visible;
         GridDetailBox.SelectedItem = GridDetailBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _gridDetail.ToString());
         RenderResolutionScaleBox.SelectedItem = RenderResolutionScaleBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _renderResolutionScale.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
-        RenderResolutionStatusText.Text = $"{_renderResolutionScale * 100:0}% · Full-size picking";
+        RenderResolutionStatusText.Text = string.Empty;
+        RenderResolutionStatusText.Visibility = Visibility.Collapsed;
         AntiAliasingBox.SelectedItem = AntiAliasingBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _antiAliasingSamples.ToString());
         BlockRangeSlider.Value = _blockRange; InfiniteRangeBox.IsChecked = _infiniteRange;
         NoClipBox.IsChecked = _noClip; TwoDModeBox.IsChecked = _twoDMode;
@@ -174,7 +175,10 @@ public partial class MainWindow
         EffectsVolumeSlider.Value = _effectsVolume * 100;
         _positionalAudio?.SetMasterVolume((float)_effectsVolume);
         SelectionVisibleBox.IsChecked = _selectionVisible;
-        PinButton.Content = _isPinned ? "Pinned" : "Pin";
+        PinButton.Content = _isPinned ? "📌" : "📍";
+        PinButton.ToolTip = _isPinned
+            ? "Pinned: viewport clicks keep this menu open"
+            : "Unpinned: viewport clicks enter first-person mode";
         _suppressUiEvents = false;
         SelectedBlockLabel.Text = SelectedBlock.Name;
         SelectedBlockPreview.Background = PixelPreviewBrush(SelectedBlock.Texture!);
@@ -182,7 +186,8 @@ public partial class MainWindow
         MoveSpeedValue.Text = $"{_moveSpeed:0.0}×"; SensitivityValue.Text = $"{Math.Round(_mouseSensitivity * 200):0}%";
         FrameRateValue.Text = _maxFrameRate == 0 ? "Unlimited" : $"{_maxFrameRate} FPS";
         RenderDistanceValue.Text = $"{RenderDistanceChunks} chunks";
-        AntiAliasingStatusText.Text = $"Requested: {(_antiAliasingSamples == 0 ? "Off" : $"{_antiAliasingSamples}×")} · Active: {_activeAntiAliasingSamples}×";
+        AntiAliasingStatusText.Text = string.Empty;
+        AntiAliasingStatusText.Visibility = Visibility.Collapsed;
         FovValue.Text = $"{_fieldOfView:0}°"; BlockRangeValue.Text = $"{_blockRange:0} blocks";
         EffectsVolumeValue.Text = $"{Math.Round(_effectsVolume * 100):0}%";
         BlockRangeSlider.IsEnabled = !_infiniteRange;

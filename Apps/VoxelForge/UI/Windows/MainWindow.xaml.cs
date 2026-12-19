@@ -580,6 +580,8 @@ public partial class MainWindow : Window
         PopulateBlockPalette();
         SwitchTab(_activeTab);
         _editorStateInitialized = true;
+        UpdateViewportHudVisibility();
+        UpdateSelectionInfo();
         _autosaveTimer.Start();
         InitializePositionalAudio();
     }

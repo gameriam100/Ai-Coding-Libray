@@ -60,7 +60,7 @@ public partial class MainWindow
         _ramLimitGb = Math.Clamp((int)Math.Round(RamLimitSlider.Value), 1, 10);
         RamLimitValue.Text = $"{_ramLimitGb} GB";
         SaveUserSettings();
-        ShowStatus($"RAM limit saved: {_ramLimitGb} GB managed heap. Restart VoxelForge to apply.");
+        ShowStatus($"RAM limit saved: {_ramLimitGb} GB.");
     }
 
     private void UpdateResourceMonitorLifecycle()
@@ -147,6 +147,7 @@ public partial class MainWindow
         if (_perspectiveCamera is not null)
             _perspectiveCamera.FarPlaneDistance = Math.Max(512, _renderDistanceBlocks * 2.5);
         _chunkBuildQueueDirty = true;
+        Interlocked.Exchange(ref _nextChunkStreamDispatchTimestamp, 0);
         UpdateChunkVisibility(true);
         OpenGlViewport?.InvalidateVisual();
         SaveUserSettings();
@@ -157,7 +158,8 @@ public partial class MainWindow
         if (_suppressUiEvents || AntiAliasingBox.SelectedItem is not ComboBoxItem item ||
             !int.TryParse(item.Tag?.ToString(), out int samples)) return;
         _antiAliasingSamples = samples;
-        AntiAliasingStatusText.Text = $"{(samples == 0 ? "Off" : $"{samples}× MSAA")} · Restart to apply";
+        AntiAliasingStatusText.Text = string.Empty;
+        AntiAliasingStatusText.Visibility = Visibility.Collapsed;
         SaveUserSettings();
     }
 
@@ -221,10 +223,8 @@ public partial class MainWindow
             _displayRefreshRate = GetDisplayRefreshRate();
             _displayRefreshRateInitialized = true;
         }
-        string limitLabel = _maxFrameRate <= 0 ? "Unlimited" : $"{_maxFrameRate} FPS";
-        FramePacingStatusText.Text = _verticalSyncEnabled
-            ? $"VSync · {_displayRefreshRate} Hz · software FPS cap ignored"
-            : $"VSync off · software cap {limitLabel}";
+        FramePacingStatusText.Text = string.Empty;
+        FramePacingStatusText.Visibility = Visibility.Collapsed;
         OpenGlViewport?.InvalidateVisual();
     }
     private void FovSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)

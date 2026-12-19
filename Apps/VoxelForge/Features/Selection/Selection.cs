@@ -20,18 +20,21 @@ public partial class MainWindow
 {
     private void SetSelectionCorner(Cell cell)
     {
-        if (_selectionPickMode == 0) _selectionPickMode = _selectionA is null ? 1 : 2;
-        if (_selectionPickMode == 1)
+        if (_selectionPickMode != 1)
         {
             _selectionA = cell;
-            _selectionPickMode = _selectionB is null ? 2 : 0;
-            ShowStatus(_selectionPickMode == 2 ? "Corner A set. Pick corner B." : "Corner A updated.");
+            _selectionB = cell;
+            _selectionPickMode = 1;
+            ShowStatus($"Pos 1 set: {cell.X}, {cell.Y}, {cell.Z}. Right-click Pos 2.");
         }
         else
         {
             _selectionB = cell;
-            _selectionPickMode = 0;
-            ShowStatus("Corner B set. Selection complete.");
+            _selectionPickMode = 2;
+            int sx = Math.Abs(_selectionA!.Value.X - cell.X) + 1;
+            int sy = Math.Abs(_selectionA.Value.Y - cell.Y) + 1;
+            int sz = Math.Abs(_selectionA.Value.Z - cell.Z) + 1;
+            ShowStatus($"Selection created: {sx} × {sy} × {sz}.");
         }
         UpdateSelectionInfo();
         UpdateSelectionVisual();
@@ -63,32 +66,18 @@ public partial class MainWindow
 
     private void UpdateSelectionPickBanner()
     {
-        if (SelectionPickBanner is null || SelectionPickText is null) return;
-        SelectionPickBanner.Visibility = _selectionPickMode == 0 ? Visibility.Collapsed : Visibility.Visible;
-        SelectionPickText.Text = _selectionPickMode == 1
-            ? "PICK CORNER A — Right-click a block in the viewport"
-            : "PICK CORNER B — Right-click a block in the viewport";
+        if (SelectionPickBanner is not null) SelectionPickBanner.Visibility = Visibility.Collapsed;
     }
 
-    private void SelectionActionBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateSelectionActionDescription();
+    private void SelectionActionBox_SelectionChanged(object sender, SelectionChangedEventArgs e) { }
 
-    private void UpdateSelectionActionDescription()
+    private void UpdateSelectionActionDescription() { }
+
+    private void SelectionView_Click(object sender, RoutedEventArgs e)
     {
-        if (SelectionActionBox is null || SelectionActionDescription is null) return;
-        string action = (SelectionActionBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Fill";
-        SelectionActionDescription.Text = action switch
-        {
-            "Fill" => "Fills every block position inside the selected volume with the current block.",
-            "Hollow" => "Fills only the outer shell, leaving the interior empty.",
-            "Replace" => "Replaces existing blocks inside the selection without filling empty cells.",
-            "Walls" => "Builds the two opposite side walls along the X/Z perimeter.",
-            "Ceiling" => "Fills the top layer of the selected volume.",
-            "Frame" => "Builds the twelve edges around the selected volume.",
-            "Pillars" => "Builds vertical corner pillars at the four X/Z corners.",
-            "Checkerboard" => "Fills alternating positions in a three-dimensional checker pattern.",
-            "Clear" => "Removes all blocks inside the selected volume.",
-            _ => "Applies the selected operation to the bounded selection."
-        };
+        if (!_editorStateInitialized) return;
+        if (_isInteractive && _interactiveMenuOpen) CloseInteractiveMenu();
+        else if (!_isInteractive) EnterInteractiveMode();
     }
 
     private void SelectionVisible_Changed(object sender, RoutedEventArgs e)
@@ -107,14 +96,16 @@ public partial class MainWindow
     private void UpdateSelectionInfo()
     {
         if (SelectionInfoLabel is null) return;
-        if (_selectionA is null || _selectionB is null)
+        if (_selectionPickMode != 2 || _selectionA is null || _selectionB is null)
         {
-            SelectionInfoLabel.Text = $"A: {_selectionA?.ToString() ?? "—"}   B: {_selectionB?.ToString() ?? "—"}";
+            SelectionInfoLabel.Text = _selectionPickMode == 1
+                ? "Pos 2 · Right-click a block to finish"
+                : "Pos 1 · Right-click a block to start";
             return;
         }
         var a = _selectionA.Value; var b = _selectionB.Value;
         int sx = Math.Abs(a.X - b.X) + 1, sy = Math.Abs(a.Y - b.Y) + 1, sz = Math.Abs(a.Z - b.Z) + 1;
-        SelectionInfoLabel.Text = $"{sx} × {sy} × {sz}  ({(long)sx * sy * sz:N0} cells)";
+        SelectionInfoLabel.Text = $"Pos 2 · {sx} × {sy} × {sz}";
     }
 
     private void UpdateSelectionVisual()

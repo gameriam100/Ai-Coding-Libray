@@ -151,9 +151,16 @@ public partial class MainWindow
         UpdateCamera();
     }
 
+    private void UpdateViewportHudVisibility()
+    {
+        if (ViewportInfo is not null)
+            ViewportInfo.Visibility = GuiPanel.Visibility == Visibility.Visible
+                ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void EnterInteractiveMode()
     {
-        if (_twoDMode) return;
+        if (_twoDMode || !_editorStateInitialized) return;
         // The interactive pose is independent from the orbit/editor camera. Entering
         // play mode captures it once; opening the inventory never swaps camera types.
         if (!_hasInteractiveCameraPose && CurrentCamera is PerspectiveCamera current)
@@ -174,6 +181,7 @@ public partial class MainWindow
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
         GuiPanel.Visibility = Visibility.Collapsed;
+        UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Visible;
         InteractiveHint.Visibility = Visibility.Visible;
         OpenGlViewport.Cursor = Cursors.None;
@@ -234,12 +242,12 @@ public partial class MainWindow
             _pitch = latestMotion.Pitch;
             UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
         }
-        CaptureCurrentInteractiveCameraPose();
         CancelActiveEditStroke();
         _interactiveMenuOpen = true;
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
         GuiPanel.Visibility = Visibility.Visible;
+        UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Collapsed;
         InteractiveHint.Visibility = Visibility.Collapsed;
         OpenGlViewport.Cursor = Cursors.Arrow;
@@ -258,6 +266,7 @@ public partial class MainWindow
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
         GuiPanel.Visibility = Visibility.Collapsed;
+        UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Visible;
         InteractiveHint.Visibility = Visibility.Visible;
         OpenGlViewport.Cursor = Cursors.None;
@@ -281,6 +290,7 @@ public partial class MainWindow
         _selectionDrag = null;
         _selectionDragTotal = new Vector();
         GuiPanel.Visibility = Visibility.Visible;
+        UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Collapsed;
         InteractiveHint.Visibility = Visibility.Collapsed;
         OpenGlViewport.Cursor = Cursors.Arrow;

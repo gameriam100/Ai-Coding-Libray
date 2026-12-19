@@ -1,9 +1,9 @@
 @echo off
 setlocal EnableExtensions
-title VoxelForge 1.5.54 - Incremental Publish
+title VoxelForge 1.5.55 - Incremental Publish
 
 echo ================================================
-echo   VoxelForge 1.5.54 - Incremental Publish
+echo   VoxelForge 1.5.55 - Incremental Publish
 echo ================================================
 echo.
 

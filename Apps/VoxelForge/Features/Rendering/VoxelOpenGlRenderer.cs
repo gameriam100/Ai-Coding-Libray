@@ -101,6 +101,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _voidVertexCount;
     private int _atlasTexture;
     private int _atlasLayers;
+    private float _skyTime;
     private int _blockModelLoc, _blockViewLoc, _blockProjectionLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc, _blockAtmosphereLoc;
     private int _blockAtmosphereStartSquaredLoc, _blockAtmosphereEndSquaredLoc;
     private bool _atlasNearestFilter = true;
@@ -108,7 +109,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _overlayProgram, _overlayViewLoc, _overlayProjectionLoc;
     private int _overlayDistanceFadeEnabledLoc, _overlayFadeOriginLoc, _overlayFadeStartSquaredLoc, _overlayFadeEndSquaredLoc;
     private int _presentProgram, _presentTextureLoc, _presentVao;
-    private int _skyProgram, _skyViewLoc, _skyProjectionLoc, _skyCubeScaleLoc, _skyVao, _skyVbo;
+    private int _skyProgram, _skyViewLoc, _skyProjectionLoc, _skyCubeScaleLoc, _skyTimeLoc, _skyVao, _skyVbo;
     private int _scaledFramebuffer, _scaledColorTexture, _scaledDepthBuffer;
     private int _scaledWidth, _scaledHeight;
     private bool _scaledFramebufferUnavailable;
@@ -365,6 +366,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     {
         if (_disposed || _graphicsResourcesReleased || frame.PixelWidth <= 0 || frame.PixelHeight <= 0) return;
         TimeSpan delta = frame.Delta;
+        _skyTime = (_skyTime + (float)delta.TotalMilliseconds) % 100_000_000f;
         RenderCameraState camera = frame.Camera;
         int pixelWidth = frame.PixelWidth, pixelHeight = frame.PixelHeight;
         if (pixelWidth != _lastViewportPixelWidth || pixelHeight != _lastViewportPixelHeight)
@@ -611,9 +613,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     {
         if (_atlasTexture == 0 || _atlasNearestFilter == nearest) return;
         GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
-        int filter = (int)(nearest ? TextureMinFilter.Nearest : TextureMinFilter.Linear);
-        GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, filter);
-        GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMagFilter, filter);
+        int minFilter = (int)(nearest ? TextureMinFilter.NearestMipmapNearest : TextureMinFilter.LinearMipmapLinear);
+        int magFilter = (int)(nearest ? TextureMagFilter.Nearest : TextureMagFilter.Linear);
+        GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, minFilter);
+        GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMagFilter, magFilter);
         GL.BindTexture(TextureTarget.Texture2DArray, 0);
         _atlasNearestFilter = nearest;
     }
@@ -759,6 +762,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _skyViewLoc = GL.GetUniformLocation(_skyProgram, "uRotationView");
         _skyProjectionLoc = GL.GetUniformLocation(_skyProgram, "uProjection");
         _skyCubeScaleLoc = GL.GetUniformLocation(_skyProgram, "uCubeScale");
+        _skyTimeLoc = GL.GetUniformLocation(_skyProgram, "uTime");
         _skyVao = GL.GenVertexArray();
         _skyVbo = GL.GenBuffer();
         InitializeSkyboxGeometry();
@@ -1032,9 +1036,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             UploadPinned(TextureTarget.Texture2DArray, atlasPixels, (ptr) =>
                 GL.TexSubImage3D(TextureTarget.Texture2DArray, 0, 0, 0, 0,
                     TextureSize, TextureSize, atlasLayerCount, PixelFormat.Bgra, PixelType.UnsignedByte, ptr));
-            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
+            GL.GenerateMipmap(TextureTarget.Texture2DArray);
+            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.NearestMipmapNearest);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
+            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMaxLevel, 4);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
+            _atlasNearestFilter = true;
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);
             _atlasLayers = atlasLayerCount;
             _lastUploadedBytes += atlasPixels.Length;
@@ -1286,6 +1293,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         // projection changes cannot make the sky depend on render distance.
         float cubeScale = camera.Orthographic ? 65536f : 1f;
         GL.Uniform1(_skyCubeScaleLoc, cubeScale);
+        GL.Uniform1(_skyTimeLoc, _skyTime);
         GL.BindVertexArray(_skyVao);
         GL.DrawArrays(PrimitiveType.Triangles, 0, 36);
         _lastTotalDrawCalls++;
@@ -1299,7 +1307,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     {
         if (_voidVertexCount <= 0) return;
         DrawLinesOrTriangles(_voidVao, PrimitiveType.Triangles, _voidVertexCount, view, projection,
-            0.025f, 0.045f, 0.085f, 1.0f, blend: false);
+            0.008f, 0.016f, 0.032f, 1.0f, blend: false);
     }
 
     private void DrawFloor(Matrix4 view, Matrix4 projection)
@@ -1403,7 +1411,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         // the camera are clipped exactly like horizontal sections. Chunk-center
         // inclusion is strict: no chunk center outside the selected radius is drawn.
         int maxChunkDistance = Math.Clamp((int)Math.Round(renderDistance / 16.0), 4, 62);
-        int maxChunkDistanceSquared = maxChunkDistance * maxChunkDistance;
+        long maxChunkDistanceSquared = (long)maxChunkDistance * maxChunkDistance;
         int cameraChunkX = (int)MathF.Floor(camera.Position.X / 16f);
         int cameraChunkY = (int)MathF.Floor(camera.Position.Y / 16f);
         int cameraChunkZ = (int)MathF.Floor(camera.Position.Z / 16f);
@@ -1420,9 +1428,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
             foreach (var chunk in region.Chunks)
             {
-                int chunkDx = chunk.Key.X - cameraChunkX;
-                int chunkDy = chunk.Key.Y - cameraChunkY;
-                int chunkDz = chunk.Key.Z - cameraChunkZ;
+                long chunkDx = (long)chunk.Key.X - cameraChunkX;
+                long chunkDy = (long)chunk.Key.Y - cameraChunkY;
+                long chunkDz = (long)chunk.Key.Z - cameraChunkZ;
                 if (chunkDx * chunkDx + chunkDy * chunkDy + chunkDz * chunkDz > maxChunkDistanceSquared)
                     continue;
 
@@ -1862,19 +1870,71 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private const string SkyFragmentShader = """
         #version 330 core
         in vec3 vDirection;
+        uniform float uTime;
         out vec4 FragColor;
+        float hash31(vec3 p)
+        {
+            p = fract(p * 0.1031);
+            p += dot(p, p.yzx + 33.33);
+            return fract((p.x + p.y) * p.z);
+        }
+        float noise31(vec3 p)
+        {
+            vec3 i = floor(p);
+            vec3 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            float n000 = hash31(i + vec3(0.0,0.0,0.0));
+            float n100 = hash31(i + vec3(1.0,0.0,0.0));
+            float n010 = hash31(i + vec3(0.0,1.0,0.0));
+            float n110 = hash31(i + vec3(1.0,1.0,0.0));
+            float n001 = hash31(i + vec3(0.0,0.0,1.0));
+            float n101 = hash31(i + vec3(1.0,0.0,1.0));
+            float n011 = hash31(i + vec3(0.0,1.0,1.0));
+            float n111 = hash31(i + vec3(1.0,1.0,1.0));
+            float x00 = mix(n000,n100,f.x);
+            float x10 = mix(n010,n110,f.x);
+            float x01 = mix(n001,n101,f.x);
+            float x11 = mix(n011,n111,f.x);
+            return mix(mix(x00,x10,f.y),mix(x01,x11,f.y),f.z);
+        }
+        float fbm31(vec3 p)
+        {
+            float value = 0.0;
+            float amplitude = 0.56;
+            for (int i=0;i<3;i++)
+            {
+                value += noise31(p) * amplitude;
+                p = p * 2.02 + vec3(13.7,7.1,19.3);
+                amplitude *= 0.5;
+            }
+            return value;
+        }
         void main()
         {
-            vec3 rayDirection = normalize(vDirection);
-            float skyAmount = smoothstep(-0.12, 0.08, rayDirection.y);
-            float zenithAmount = smoothstep(0.04, 0.92, rayDirection.y);
-            // A pale blue horizon blends into the editor floor so the finite
-            // perspective far plane cannot create a sharp sky/ground seam.
-            vec3 horizonColor = vec3(0.86, 0.895, 0.925);
-            vec3 zenithColor = vec3(0.24, 0.55, 0.84);
-            vec3 skyColor = mix(horizonColor, zenithColor, zenithAmount);
-            vec3 lowerColor = vec3(0.86, 0.895, 0.925);
-            FragColor = vec4(mix(lowerColor, skyColor, skyAmount), 1.0);
+            vec3 direction = normalize(vDirection);
+            float height = direction.y;
+            float gradient = smoothstep(-0.18,0.94,height);
+            vec3 skyColor = mix(vec3(0.64,0.81,0.91),vec3(0.19,0.47,0.82),gradient);
+            float haze = exp(-abs(height-0.035)*12.0);
+            skyColor = mix(skyColor,vec3(0.79,0.88,0.93),haze*0.20);
+            vec3 sunDirection = normalize(vec3(-0.38,0.42,0.82));
+            float sunGlow = pow(max(dot(direction,sunDirection),0.0),22.0);
+            skyColor += vec3(0.13,0.12,0.075)*sunGlow;
+            vec3 wind = vec3(uTime*0.0017,0.0,uTime*0.00085);
+            float broad = fbm31(direction*4.25+wind);
+            float detail = fbm31(direction*8.5+wind*1.65+vec3(5.2,11.4,3.7));
+            float density = broad*0.76+detail*0.24;
+            float cloudBand = smoothstep(0.075,0.23,height)*(1.0-smoothstep(0.54,0.68,height));
+            float fringe = smoothstep(0.445,0.535,density)*(1.0-smoothstep(0.615,0.715,density))*cloudBand;
+            float clouds = smoothstep(0.505,0.615,density)*cloudBand;
+            float shade = smoothstep(0.48,0.74,density);
+            skyColor = mix(skyColor,vec3(0.79,0.875,0.93),fringe*0.22);
+            vec3 cloudColor = mix(vec3(0.66,0.76,0.84),vec3(0.985,0.995,1.0),shade);
+            cloudColor -= vec3(0.035,0.045,0.055)*(1.0-shade);
+            skyColor = mix(skyColor,cloudColor,clouds*0.88);
+            float horizonBlend = smoothstep(-0.30,-0.02,height);
+            skyColor = mix(vec3(0.008,0.016,0.032),skyColor,horizonBlend);
+            FragColor = vec4(skyColor,1.0);
         }
         """;
 

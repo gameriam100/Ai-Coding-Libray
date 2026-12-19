@@ -45,8 +45,8 @@ public partial class MainWindow
 
     private void UpdateStats()
     {
-        if (StatsLabel is not null) StatsLabel.Text = $"{_voxels.Count:N0} blocks  •  Infinite X/Z · 300 blocks vertical";
-        if (WorldSizeLabel is not null) WorldSizeLabel.Text = "∞ X/Z  ·  Y 0–299";
+        if (StatsLabel is not null) StatsLabel.Text = $"{_voxels.Count:N0} blocks";
+        if (WorldSizeLabel is not null) WorldSizeLabel.Text = string.Empty;
     }
 
     private bool IsPointerOverInteractiveMenu(Point viewportPoint)
@@ -60,6 +60,7 @@ public partial class MainWindow
 
     private void WorldView_MouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (!_editorStateInitialized) { e.Handled = true; return; }
         bool menuMouseEdit = _isInteractive && _interactiveMenuOpen;
         if (_interactiveMenuOpen && !menuMouseEdit) return;
         // While the interactive menu is open, the cursor is free and the world
@@ -71,6 +72,12 @@ public partial class MainWindow
             ? new Point(OpenGlViewport.ActualWidth / 2, OpenGlViewport.ActualHeight / 2)
             : e.GetPosition(OpenGlViewport);
         if (menuMouseEdit && IsPointerOverInteractiveMenu(point)) return;
+        if (menuMouseEdit && !_isPinned && !IsSelectionToolActive())
+        {
+            CloseInteractiveMenu();
+            e.Handled = true;
+            return;
+        }
         _lastMouse = point;
         _lastPreviewPoint = point;
 
@@ -222,6 +229,7 @@ public partial class MainWindow
 
     private void WorldView_MouseMove(object sender, MouseEventArgs e)
     {
+        if (!_editorStateInitialized) return;
         if (_interactiveMenuOpen && !_isInteractive) return;
         if (_isInteractive && _interactiveMenuOpen)
         {
@@ -358,6 +366,7 @@ public partial class MainWindow
 
     private void WorldView_MouseUp(object sender, MouseButtonEventArgs e)
     {
+        if (!_editorStateInitialized) { e.Handled = true; return; }
         if (e.ChangedButton == MouseButton.Left && _selectionDrag is not null)
         {
             _selectionDrag = null;
@@ -412,6 +421,7 @@ public partial class MainWindow
 
     private void WorldView_MouseWheel(object sender, MouseWheelEventArgs e)
     {
+        if (!_editorStateInitialized) { e.Handled = true; return; }
         if (_isInteractive || _interactiveMenuOpen) return;
         _distance = Math.Clamp(_distance * (e.Delta > 0 ? 0.88 : 1.14), 3.5, 500);
         UpdateCamera();

@@ -301,6 +301,7 @@ public partial class MainWindow
             _buildSpeed = dto.BuildSpeed; _placeSpeed = dto.PlaceSpeed;
             _mirrorX = dto.MirrorX; _mirrorY = dto.MirrorY; _connectedBlocks = dto.ConnectedBlocks;
             _selectionA = dto.SelectionA; _selectionB = dto.SelectionB; _selectionVisible = dto.SelectionVisible;
+            _selectionPickMode = _selectionA is not null && _selectionB is not null ? 2 : 0;
             _moveSpeed = Math.Clamp(dto.MoveSpeed, 1, 10);
             _mouseSensitivity = dto.MouseSensitivityScaleVersion >= 1
                 ? Math.Clamp(dto.MouseSensitivity, 0, 1)
