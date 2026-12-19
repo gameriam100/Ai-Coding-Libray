@@ -103,6 +103,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _atlasTexture;
     private int _atlasLayers;
     private int _blockModelLoc, _blockViewLoc, _blockProjectionLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc, _blockAtmosphereLoc;
+    private int _blockAmbientLoc, _blockDirectLoc, _blockSunColorLoc;
     private int _blockChunkFadeLoc;
     private long _chunkDrawFrame;
     private const double ChunkAppearFadeSeconds = 0.15;
@@ -774,6 +775,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _blockViewLoc = GL.GetUniformLocation(_blockProgram, "uView");
         _blockProjectionLoc = GL.GetUniformLocation(_blockProgram, "uProjection");
         _blockSunLoc = GL.GetUniformLocation(_blockProgram, "uSunDirection");
+        _blockAmbientLoc = GL.GetUniformLocation(_blockProgram, "uAmbientIntensity");
+        _blockDirectLoc = GL.GetUniformLocation(_blockProgram, "uDirectIntensity");
+        _blockSunColorLoc = GL.GetUniformLocation(_blockProgram, "uSunColor");
         _blockCameraLoc = GL.GetUniformLocation(_blockProgram, "uCameraPosition");
         _blockAtlasLoc = GL.GetUniformLocation(_blockProgram, "uAtlas");
         _blockAtmosphereLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEnabled");
@@ -1323,7 +1327,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.UseProgram(_blockProgram);
         GL.UniformMatrix4(_blockViewLoc, true, ref view);
         GL.UniformMatrix4(_blockProjectionLoc, true, ref projection);
-        GL.Uniform3(_blockSunLoc, -0.42f, 0.86f, -0.30f);
+        var skyLighting = _skyboxMesh?.GetLightingState() ?? (new Vector3(-0.42f, 0.86f, -0.30f), 0.78f, 0.22f, Vector3.One);
+        GL.Uniform3(_blockSunLoc, skyLighting.Item1.X, skyLighting.Item1.Y, skyLighting.Item1.Z);
+        GL.Uniform1(_blockAmbientLoc, skyLighting.Item2);
+        GL.Uniform1(_blockDirectLoc, skyLighting.Item3);
+        GL.Uniform3(_blockSunColorLoc, skyLighting.Item4.X, skyLighting.Item4.Y, skyLighting.Item4.Z);
         GL.Uniform3(_blockCameraLoc, camera.Position.X, camera.Position.Y, camera.Position.Z);
         GL.ActiveTexture(TextureUnit.Texture0);
         GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
@@ -1878,6 +1886,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         uniform vec3 uCameraPosition;
         uniform int uAtmosphereEnabled;
         uniform float uChunkFade;
+        uniform float uAmbientIntensity;
+        uniform float uDirectIntensity;
+        uniform vec3 uSunColor;
         uniform float uAtmosphereStartSquared;
         uniform float uAtmosphereEndSquared;
         out vec4 FragColor;
@@ -1886,10 +1897,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             vec4 texel = texture(uAtlas, vec3(vUv, vLayer));
             // Preserve the original 16x16 pixel colors. Lighting adds form without
             // multiplying the texture into near-black values in corners or shadows.
-            float faceLight = 0.78 + 0.22 * vSun;
+            float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * vSun);
             float ambientOcclusion = mix(0.82, 1.0, clamp(vAo, 0.0, 1.0));
             float voxelSunShadow = mix(0.74, 1.0, clamp(vSunlight, 0.0, 1.0));
-            vec3 litColor = texel.rgb * faceLight * ambientOcclusion * voxelSunShadow;
+            float warmSun = clamp(uDirectIntensity * vSun * 0.40, 0.0, 0.40);
+            vec3 litColor = texel.rgb * faceLight * mix(vec3(1.0), uSunColor, warmSun) * ambientOcclusion * voxelSunShadow;
             if (uAtmosphereEnabled != 0)
             {
                 vec3 toCamera = vWorldPosition - uCameraPosition;
