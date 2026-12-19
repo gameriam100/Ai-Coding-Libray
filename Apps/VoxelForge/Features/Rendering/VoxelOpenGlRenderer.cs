@@ -1840,10 +1840,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             float cloudB = sin(p.x * 1.25 - p.y * 1.7 + 0.7);
             float cloudC = cos(p.x * 0.72 + p.y * 2.2);
             float cloudField = cloudA * 0.48 + cloudB * 0.34 + cloudC * 0.18;
-            float cloudMask = smoothstep(0.48, 0.82, cloudField) *
-                smoothstep(0.13, 0.30, h) * (1.0 - smoothstep(0.68, 0.88, h));
-            float cloudLight = smoothstep(0.30, 0.90, cloudField);
-            sky = mix(sky, mix(vec3(0.78, 0.86, 0.93), vec3(1.0), cloudLight * 0.55), cloudMask * 0.58);
+            float cloudMask = smoothstep(0.10, 0.52, cloudField) *
+                smoothstep(0.08, 0.22, h) * (1.0 - smoothstep(0.72, 0.94, h));
+            float cloudLight = smoothstep(-0.10, 0.72, cloudField);
+            vec3 cloudColor = mix(vec3(0.70, 0.80, 0.88), vec3(1.0, 0.99, 0.96), cloudLight);
+            sky = mix(sky, cloudColor, cloudMask * 0.78);
 
             float sunDistance = length((uv - vec2(0.78, 0.78)) * vec2(aspect, 1.0));
             float sunGlow = exp(-sunDistance * 4.0) * 0.26;
