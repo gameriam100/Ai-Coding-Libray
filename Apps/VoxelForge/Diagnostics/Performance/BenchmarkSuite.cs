@@ -315,6 +315,7 @@ public partial class MainWindow
         lines.Add($"Workloads avg ms/samples: sim {phase.SimulationAverageMs:0.00}/{phase.SimulationSamples} · camera {phase.CameraUpdateAverageMs:0.00}/{phase.CameraUpdateSamples} · edit {phase.EditTickAverageMs:0.00}/{phase.EditTickSamples} · particles {phase.ParticleTickAverageMs:0.00}/{phase.ParticleTickSamples}");
         lines.Add($"Chunks/grid avg ms/samples: mesh {phase.ChunkMeshBuildAverageMs:0.00}/{phase.ChunkMeshBuildSamples} · queue {phase.ChunkMeshQueueAverageMs:0.00}/{phase.ChunkMeshQueueSamples} · visibility {phase.ChunkVisibilityAverageMs:0.00}/{phase.ChunkVisibilitySamples} · grid {phase.GridPreparationAverageMs:0.00}/{phase.GridPreparationSamples}");
         lines.Add($"Dispatcher queue wait full benchmark avg/max/samples: {report.DispatcherQueueWait.AverageMilliseconds:0.00}/{report.DispatcherQueueWait.MaximumMilliseconds:0.00} ms/{report.DispatcherQueueWait.Samples}");
+        lines.Add($"WPF callback full benchmark avg/max/samples: {phase.WpfCallbackAverageMs:0.00}/{phase.WpfCallbackMaximumMs:0.00} ms/{phase.WpfCallbackSamples}");
         lines.Add($"UI/render latest-window avg ms/samples: WPF {phase.WpfCallbackAverageMs:0.00}/{phase.WpfCallbackSamples} · dispatcher queue wait {phase.DispatcherLatenessAverageMs:0.00}/{phase.DispatcherProbeSamples} · snapshot {phase.RenderSnapshotPreparationAverageMs:0.00}/{phase.RenderSnapshotPreparationSamples}");
         if (report.ResourceSamples.Count > 0)
         {

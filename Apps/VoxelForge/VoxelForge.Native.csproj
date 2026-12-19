@@ -11,10 +11,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.66</Version>
-    <AssemblyVersion>1.5.66.0</AssemblyVersion>
-    <FileVersion>1.5.66.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.66 - Run 05 dispatcher and rendering diagnostics</InformationalVersion>
+    <Version>1.5.67</Version>
+    <AssemblyVersion>1.5.67.0</AssemblyVersion>
+    <FileVersion>1.5.67.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.67 - full benchmark WPF callback and dispatcher statistics</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>

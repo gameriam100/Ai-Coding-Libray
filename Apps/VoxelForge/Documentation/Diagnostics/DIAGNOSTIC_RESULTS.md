@@ -1,5 +1,12 @@
 # VoxelForge Diagnostic Results
 
+## Run 05 follow-up — 1.5.67 measurement update
+
+- Added full-benchmark WPF callback average, maximum and sample count beside full-benchmark dispatcher queue-wait statistics.
+- This allows the next capture to compare time spent inside render callbacks with time waiting for an Input-priority callback to execute.
+- A short dispatcher wait paired with a long WPF callback maximum would support render-callback blocking; long dispatcher waits with short callback durations would point toward other dispatcher work or scheduling delays. These are diagnostic clues, not proof of a single cause.
+- No thread priorities, rendering cadence, or world/editing behavior were changed.
+
 ## Run 05 — 19 December 2026, 18:08:33 UTC
 
 | Field | Value |
