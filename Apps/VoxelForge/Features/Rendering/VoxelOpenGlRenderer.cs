@@ -1589,7 +1589,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.UniformMatrix4(_particleViewLoc, true, ref view);
         GL.UniformMatrix4(_particleProjectionLoc, true, ref projection);
         // Particle cubes are opaque, texture-sampled color fragments. Keep depth
-        // testing and depth writes enabled, matching the original Three.js material.
+        // testing and depth writes enabled, matching the original reference appearance in the native renderer.
         GL.Enable(EnableCap.DepthTest);
         GL.DepthMask(true);
         GL.Disable(EnableCap.Blend);
