@@ -25,6 +25,14 @@ uniform int uStarsEnabled;
 uniform vec3 uStarColor;
 uniform float uStarIntensity;
 uniform float uSkyTime;
+uniform int uCloudsEnabled;
+uniform float uCloudBaseHeight;
+uniform float uCloudTopHeight;
+uniform float uCloudCellSize;
+uniform float uCloudCoverage;
+uniform float uCloudOpacity;
+uniform float uCloudDriftSpeed;
+uniform vec3 uCloudColor;
 
 out vec4 FragColor;
 
@@ -35,13 +43,10 @@ float hashCloudCell(vec2 p)
     return fract(p.x * p.y);
 }
 
-// Preserve the current sparse 3D cloud chunks while the new skybox replaces
-// only the sky geometry. Stage H will move these values into cloud config.
+// Stage H: configurable, slowly drifting world-space cloud cells.
 float cloudCellDensity(vec3 worldPos)
 {
-    const float cellSize = 64.0;
-    const float cloudBase = 34.0;
-    vec2 cell = floor(worldPos.xz / cellSize);
+    vec2 cell = floor(worldPos.xz / uCloudCellSize);
     float density = 0.0;
 
     for (int z = -1; z <= 1; ++z)
@@ -50,21 +55,22 @@ float cloudCellDensity(vec3 worldPos)
         {
             vec2 id = cell + vec2(float(x), float(z));
             float seed = hashCloudCell(id);
-            if (seed < 0.55) continue;
+            if (seed < 1.0 - uCloudCoverage) continue;
 
             vec2 jitter = vec2(hashCloudCell(id + 13.7), hashCloudCell(id + 41.3));
-            vec2 centerXZ = (id + 0.20 + jitter * 0.60) * cellSize;
-            float halfX = mix(12.0, 18.0, hashCloudCell(id + 7.1));
-            float halfZ = mix(12.0, 18.0, hashCloudCell(id + 29.4));
-            float centerY = cloudBase + 4.0 + hashCloudCell(id + 61.8) * 5.0;
-            float halfY = mix(3.5, 5.0, hashCloudCell(id + 83.2));
+            vec2 centerXZ = (id + 0.20 + jitter * 0.60) * uCloudCellSize;
+            float halfX = uCloudCellSize * mix(0.19, 0.29, hashCloudCell(id + 7.1));
+            float halfZ = uCloudCellSize * mix(0.19, 0.29, hashCloudCell(id + 29.4));
+            float cloudThickness = uCloudTopHeight - uCloudBaseHeight;
+            float centerY = uCloudBaseHeight + cloudThickness * (0.25 + hashCloudCell(id + 61.8) * 0.50);
+            float halfY = cloudThickness * mix(0.18, 0.30, hashCloudCell(id + 83.2));
 
             vec3 q = abs(vec3(
                 (worldPos.x - centerXZ.x) / halfX,
                 (worldPos.y - centerY) / halfY,
                 (worldPos.z - centerXZ.y) / halfZ));
             float boxDistance = max(q.x, max(q.y, q.z));
-            float edge = 1.0 - smoothstep(0.82, 1.04, boxDistance);
+            float edge = 1.0 - smoothstep(0.78, 1.06, boxDistance);
             density = max(density, edge);
         }
     }
@@ -142,12 +148,10 @@ void main()
 
     // Adaptive world-space ray marching retains the existing clouds and keeps
     // their apparent positions stable as the camera moves and turns.
-    const float cloudBase = 34.0;
-    const float cloudTop = 48.0;
-    if (abs(worldDirection.y) > 0.0005)
+    if (uCloudsEnabled != 0 && abs(worldDirection.y) > 0.0005)
     {
-        float t0 = (cloudBase - uCameraPosition.y) / worldDirection.y;
-        float t1 = (cloudTop - uCameraPosition.y) / worldDirection.y;
+        float t0 = (uCloudBaseHeight - uCameraPosition.y) / worldDirection.y;
+        float t1 = (uCloudTopHeight - uCameraPosition.y) / worldDirection.y;
         float rayStart = max(min(t0, t1), 0.0);
         float rayEnd = min(max(t0, t1), uCloudRenderDistance);
         if (rayEnd > rayStart)
@@ -164,12 +168,18 @@ void main()
                 float pixelJitter = fract(sin(dot(gl_FragCoord.xy, vec2(127.1, 311.7))) * 43758.5453);
                 float t = rayStart + (float(i) + pixelJitter) * stepLength;
                 vec3 samplePos = uCameraPosition + worldDirection * t;
-                float density = cloudCellDensity(samplePos);
+                vec2 cloudDrift = vec2(uSkyTime * uCloudDriftSpeed, uSkyTime * uCloudDriftSpeed * 0.37);
+                float density = cloudCellDensity(samplePos - vec3(cloudDrift.x, 0.0, cloudDrift.y));
                 if (density > 0.015)
                 {
-                    float sampleAlpha = density * 0.22;
+                    float sampleAlpha = density * uCloudOpacity;
                     float remaining = 1.0 - opacity;
-                    cloudLighting += vec3(0.98, 0.99, 1.0) * sampleAlpha * remaining;
+                    float cloudDaylight = smoothstep(-0.12, 0.16, uSunDirection.y);
+                    vec3 nightCloudLight = uCloudColor * 0.24;
+                    vec3 dayCloudLight = uCloudColor * (0.82 + 0.18 * max(uSunDirection.y, 0.0));
+                    vec3 sunsetTint = mix(vec3(1.0), uSunColor, (1.0 - cloudDaylight) * 0.30);
+                    vec3 sampleLight = mix(nightCloudLight, dayCloudLight * sunsetTint, cloudDaylight);
+                    cloudLighting += sampleLight * sampleAlpha * remaining;
                     opacity += sampleAlpha * remaining;
                     if (opacity > 0.90) break;
                 }
