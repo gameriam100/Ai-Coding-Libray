@@ -1935,7 +1935,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 if (rayEnd > rayStart)
                 {
                     float segmentLength = min(rayEnd - rayStart, 900.0);
-                    const int STEPS = 26;
+                    const int STEPS = 12;
                     float stepLength = segmentLength / float(STEPS);
                     float opacity = 0.0;
                     vec3 cloudLighting = vec3(0.0);
