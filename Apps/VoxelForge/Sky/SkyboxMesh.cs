@@ -103,10 +103,23 @@ internal sealed class SkyboxMesh : IDisposable
         _moonEnabled = celestial.GetProperty("moon").GetProperty("enabled").GetBoolean();
         JsonElement sunConfig = celestial.GetProperty("sun");
         JsonElement moonConfig = celestial.GetProperty("moon");
-        JsonElement starsConfig = celestial.GetProperty("stars");
-        _starsEnabled = starsConfig.GetProperty("enabled").GetBoolean();
-        _starColor = ParseColor(starsConfig.GetProperty("color").GetString());
-        _starIntensity = (float)starsConfig.GetProperty("intensity").GetDouble();
+        // Older sky.config.json files may not contain the optional stars section.
+        // Keep renderer startup resilient instead of failing the entire sky pass.
+        if (celestial.TryGetProperty("stars", out JsonElement starsConfig))
+        {
+            _starsEnabled = starsConfig.TryGetProperty("enabled", out JsonElement starsEnabled)
+                ? starsEnabled.GetBoolean() : true;
+            _starColor = starsConfig.TryGetProperty("color", out JsonElement starColor)
+                ? ParseColor(starColor.GetString()) : new Vector3(0.95f, 0.96f, 1f);
+            _starIntensity = starsConfig.TryGetProperty("intensity", out JsonElement starIntensity)
+                ? (float)starIntensity.GetDouble() : 0.85f;
+        }
+        else
+        {
+            _starsEnabled = true;
+            _starColor = new Vector3(0.95f, 0.96f, 1f);
+            _starIntensity = 0.85f;
+        }
         if (!float.IsFinite(_starIntensity) || _starIntensity < 0f || _starIntensity > 2f)
             throw new InvalidDataException("Star intensity must be between 0 and 2.");
         JsonElement cloudsConfig = skybox.GetProperty("clouds");
