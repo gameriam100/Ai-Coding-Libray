@@ -5,6 +5,10 @@
 
 This document is the reference checklist for the staged rewrite. The fixtures and procedures are repeatable, but numeric performance results must be captured on the Windows machine that runs VoxelForge. No hardware measurements are fabricated or pre-filled here.
 
+## 1. Automated build gate
+
+A GitHub Actions workflow at `.github/workflows/voxelforge-build.yml` runs on VoxelForge pushes and pull requests. It restores the project with .NET 10 on Windows, compiles Release, publishes the self-contained EXE, checks that the executable exists, and validates both JSON benchmark fixtures. The workflow is a compile/package check; it does not launch the GUI or replace the manual runtime and performance tests below.
+
 ## 1. Repeatable project fixtures
 
 Open these files from VoxelForge using **Export → Open project (.json)**. Do not use the starter world for comparative benchmark runs.
