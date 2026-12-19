@@ -104,6 +104,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _atlasTexture;
     private int _atlasLayers;
     private int _blockModelLoc, _blockViewLoc, _blockProjectionLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc, _blockAtmosphereLoc;
+    private int _blockChunkFadeLoc;
+    private long _chunkDrawFrame;
+    private const double ChunkAppearFadeSeconds = 0.38;
     private int _blockAtmosphereStartSquaredLoc, _blockAtmosphereEndSquaredLoc;
     private bool _atlasNearestFilter = true;
     private int _lineModelLoc, _lineViewLoc, _lineProjectionLoc, _lineColorLoc;
@@ -770,6 +773,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _blockCameraLoc = GL.GetUniformLocation(_blockProgram, "uCameraPosition");
         _blockAtlasLoc = GL.GetUniformLocation(_blockProgram, "uAtlas");
         _blockAtmosphereLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEnabled");
+        _blockChunkFadeLoc = GL.GetUniformLocation(_blockProgram, "uChunkFade");
         _blockAtmosphereStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereStartSquared");
         _blockAtmosphereEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEndSquared");
         _lineModelLoc = GL.GetUniformLocation(_lineProgram, "uModel");
@@ -1118,7 +1122,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 }
             }
 
-            _chunks[pair.Key] = new ChunkGpuMesh(vao, vbo, pair.Value.Length / FloatsPerVertex, capacityBytes);
+            // Preserve visibility/fade timing when an existing chunk is rebuilt
+            // after a local block edit; only genuinely new chunks start fresh.
+            long fadeStart = isNewMesh ? 0 : previous!.FadeStartTimestamp;
+            long lastVisible = isNewMesh ? 0 : previous!.LastVisibleFrame;
+            _chunks[pair.Key] = new ChunkGpuMesh(vao, vbo,
+                pair.Value.Length / FloatsPerVertex, capacityBytes, fadeStart, lastVisible);
         }
 
         if (overlayPending)
@@ -1316,6 +1325,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         // Chunk appearance is animated when a chunk first becomes visible, not
         // based on its distance from the camera.
         GL.Uniform1(_blockAtmosphereLoc, 0);
+        long drawFrame = ++_chunkDrawFrame;
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
 
         Vector3 forward = camera.Forward.LengthSquared > 0 ? Vector3.Normalize(camera.Forward) : -Vector3.UnitZ;
         Vector3 right = Vector3.Cross(forward, camera.Up);
@@ -1356,10 +1367,33 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
                 var key = (chunk.Key.X, chunk.Key.Y, chunk.Key.Z);
                 if (!_chunks.TryGetValue(key, out var mesh)) continue;
+
+                // Fade only when this chunk enters the visible set. Mesh updates caused
+                // by placing/breaking blocks retain the existing animation state.
+                if (mesh.FadeStartTimestamp == 0 || mesh.LastVisibleFrame != drawFrame - 1)
+                    mesh = mesh with { FadeStartTimestamp = now };
+                mesh = mesh with { LastVisibleFrame = drawFrame };
+                _chunks[key] = mesh;
+                double elapsed = (now - mesh.FadeStartTimestamp) /
+                    (double)System.Diagnostics.Stopwatch.Frequency;
+                float chunkFade = (float)Math.Clamp(elapsed / ChunkAppearFadeSeconds, 0.0, 1.0);
+
                 Matrix4 model = chunk.Model;
                 GL.UniformMatrix4(_blockModelLoc, true, ref model);
+                GL.Uniform1(_blockChunkFadeLoc, chunkFade);
+                if (chunkFade < 1f)
+                {
+                    GL.Enable(EnableCap.Blend);
+                    GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+                    GL.DepthMask(false);
+                }
                 GL.BindVertexArray(mesh.Vao);
                 GL.DrawArrays(PrimitiveType.Triangles, 0, mesh.VertexCount);
+                if (chunkFade < 1f)
+                {
+                    GL.DepthMask(true);
+                    GL.Disable(EnableCap.Blend);
+                }
                 _lastChunkDrawCalls++;
                 _lastTotalDrawCalls++;
             }
@@ -1759,7 +1793,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private readonly record struct RenderChunkEntry(GraphicsChunkKey Key, Vector3 Center, Matrix4 Model);
     private sealed record RenderRegionBucket(Vector3 Center, float Radius, RenderChunkEntry[] Chunks);
-    private sealed record ChunkGpuMesh(int Vao, int Vbo, int VertexCount, int CapacityBytes);
+    private sealed record ChunkGpuMesh(int Vao, int Vbo, int VertexCount, int CapacityBytes,
+        long FadeStartTimestamp = 0, long LastVisibleFrame = 0);
 
     private const string SkyVertexShader = """
         #version 330 core
@@ -1863,6 +1898,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         uniform sampler2DArray uAtlas;
         uniform vec3 uCameraPosition;
         uniform int uAtmosphereEnabled;
+        uniform float uChunkFade;
         uniform float uAtmosphereStartSquared;
         uniform float uAtmosphereEndSquared;
         out vec4 FragColor;
@@ -1883,7 +1919,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 vec3 horizonHaze = vec3(0.70, 0.81, 0.89);
                 litColor = mix(litColor, horizonHaze, atmosphericFade);
             }
-            FragColor = vec4(litColor, texel.a);
+            FragColor = vec4(litColor, texel.a * uChunkFade);
         }
         """;
 
