@@ -129,9 +129,13 @@ jobs:
           if (-not $skyMesh.Contains("GL.Uniform1(_sunEnabledLocation") -or -not $skyMesh.Contains("GL.Uniform1(_moonEnabledLocation")) { throw "Celestial enable flags are not uploaded." }
           if ($skyConfig.skybox.celestial.moon.phaseOffset -lt 0 -or $skyConfig.skybox.celestial.moon.phaseOffset -gt 1) { throw "Stage F moon phase offset is invalid." }
           if ($skyConfig.skybox.celestial.sun.angularRadius -le 0 -or $skyConfig.skybox.celestial.moon.angularRadius -le 0) { throw "Celestial angular radii must be positive." }
+          if ($skyConfig.skybox.celestial.stars.enabled -ne $true) { throw "Stage G star field must be enabled." }
+          if ($skyConfig.skybox.celestial.stars.intensity -lt 0 -or $skyConfig.skybox.celestial.stars.intensity -gt 2) { throw "Stage G star intensity is invalid." }
+          if (-not $skyFragment.Contains("starGrid") -or -not $skyFragment.Contains("starVisibility") -or -not $skyFragment.Contains("twinkle")) { throw "Stage G star field shader is missing." }
+          if (-not $skyMesh.Contains("_starsEnabledLocation") -or -not $skyMesh.Contains("GL.Uniform1(_skyTimeLocation")) { throw "Stage G star uniforms are not wired to the sky clock." }
           if (-not $clock.Contains('using System.IO;')) { throw "Sky clock must import System.IO for config loading." }
           if (-not $clock.Contains('public double getTime()')) { throw "Stage A getTime API is missing." }
-          Write-Host "Menu, Stage A clock, Stage B cube skybox, Stage C blue sky, Stage D void transition, and cloud preservation checks passed."
+          Write-Host "Menu, Stages A-G sky, and cloud preservation checks passed."
 
 
       - name: Check benchmark fixtures

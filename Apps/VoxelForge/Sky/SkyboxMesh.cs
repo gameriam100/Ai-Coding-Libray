@@ -35,8 +35,15 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly int _moonColorLocation;
     private readonly int _sunEnabledLocation;
     private readonly int _moonEnabledLocation;
+    private readonly int _starsEnabledLocation;
+    private readonly int _starColorLocation;
+    private readonly int _starIntensityLocation;
+    private readonly int _skyTimeLocation;
     private readonly bool _sunEnabled;
     private readonly bool _moonEnabled;
+    private readonly bool _starsEnabled;
+    private readonly Vector3 _starColor;
+    private readonly float _starIntensity;
     private readonly float _moonPhaseOffset;
     private readonly Vector3 _sunColor;
     private readonly Vector3 _moonColor;
@@ -75,6 +82,12 @@ internal sealed class SkyboxMesh : IDisposable
         _moonEnabled = celestial.GetProperty("moon").GetProperty("enabled").GetBoolean();
         JsonElement sunConfig = celestial.GetProperty("sun");
         JsonElement moonConfig = celestial.GetProperty("moon");
+        JsonElement starsConfig = celestial.GetProperty("stars");
+        _starsEnabled = starsConfig.GetProperty("enabled").GetBoolean();
+        _starColor = ParseColor(starsConfig.GetProperty("color").GetString());
+        _starIntensity = (float)starsConfig.GetProperty("intensity").GetDouble();
+        if (!float.IsFinite(_starIntensity) || _starIntensity < 0f || _starIntensity > 2f)
+            throw new InvalidDataException("Star intensity must be between 0 and 2.");
         _sunColor = ParseColor(sunConfig.GetProperty("color").GetString());
         _moonColor = ParseColor(moonConfig.GetProperty("color").GetString());
         _sunAngularRadius = (float)sunConfig.GetProperty("angularRadius").GetDouble();
@@ -123,6 +136,10 @@ internal sealed class SkyboxMesh : IDisposable
         _moonColorLocation = GL.GetUniformLocation(_program, "uMoonColor");
         _sunEnabledLocation = GL.GetUniformLocation(_program, "uSunEnabled");
         _moonEnabledLocation = GL.GetUniformLocation(_program, "uMoonEnabled");
+        _starsEnabledLocation = GL.GetUniformLocation(_program, "uStarsEnabled");
+        _starColorLocation = GL.GetUniformLocation(_program, "uStarColor");
+        _starIntensityLocation = GL.GetUniformLocation(_program, "uStarIntensity");
+        _skyTimeLocation = GL.GetUniformLocation(_program, "uSkyTime");
 
         float[] vertices = CreateCubeVertices();
         _vao = GL.GenVertexArray();
@@ -194,6 +211,10 @@ internal sealed class SkyboxMesh : IDisposable
         GL.Uniform1(GL.GetUniformLocation(_program, "uMoonAngularRadius"), _moonAngularRadius);
         GL.Uniform1(_sunEnabledLocation, _sunEnabled ? 1 : 0);
         GL.Uniform1(_moonEnabledLocation, _moonEnabled ? 1 : 0);
+        GL.Uniform1(_starsEnabledLocation, _starsEnabled ? 1 : 0);
+        GL.Uniform3(_starColorLocation, _starColor.X, _starColor.Y, _starColor.Z);
+        GL.Uniform1(_starIntensityLocation, _starIntensity);
+        GL.Uniform1(_skyTimeLocation, (float)skyTime);
 
         GL.Disable(EnableCap.DepthTest);
         GL.DepthMask(false);
