@@ -68,6 +68,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private int _blockProgram;
     private int _skyProgram;
+    private SkyboxMesh? _skyboxMesh;
     private int _skyForwardLoc, _skyRightLoc, _skyUpLoc, _skyCameraPositionLoc, _skyTanHalfHorizontalLoc, _skyAspectLoc, _skyRenderDistanceLoc;
     private int _lineProgram;
     private int _particleProgram;
@@ -517,26 +518,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
             if (quality.DrawSkyPass)
             {
-                GL.Disable(EnableCap.DepthTest);
-                GL.UseProgram(_skyProgram);
-                Vector3 skyForward = camera.Forward.LengthSquared > 1e-8f ? Vector3.Normalize(camera.Forward) : -Vector3.UnitZ;
-                Vector3 skyRight = Vector3.Cross(skyForward, camera.Up);
-                if (skyRight.LengthSquared < 1e-8f) skyRight = Vector3.UnitX;
-                else skyRight.Normalize();
-                Vector3 skyUp = Vector3.Normalize(Vector3.Cross(skyRight, skyForward));
-                GL.Uniform3(_skyForwardLoc, skyForward.X, skyForward.Y, skyForward.Z);
-                GL.Uniform3(_skyRightLoc, skyRight.X, skyRight.Y, skyRight.Z);
-                GL.Uniform3(_skyUpLoc, skyUp.X, skyUp.Y, skyUp.Z);
-                GL.Uniform3(_skyCameraPositionLoc, camera.Position.X, camera.Position.Y, camera.Position.Z);
-                GL.Uniform1(_skyTanHalfHorizontalLoc, camera.Orthographic ? 1f : MathF.Tan(camera.FieldOfViewRadians * 0.5f));
-                GL.Uniform1(_skyAspectLoc, renderWidth / (float)Math.Max(1, renderHeight));
-                GL.Uniform1(_skyRenderDistanceLoc, Math.Clamp(renderDistance, 64f, 1024f));
-                GL.BindVertexArray(_presentVao);
-                GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
-                GL.BindVertexArray(0);
-                GL.Enable(EnableCap.DepthTest);
-                GL.DepthFunc(DepthFunction.Lequal);
-                GL.DepthMask(true);
+                _skyboxMesh?.Draw(camera, renderWidth, renderHeight);
+                _lastTotalDrawCalls++;
                 GL.Clear(ClearBufferMask.DepthBufferBit);
             }
             if (skyPassStart != 0)
@@ -747,14 +730,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 _presentProgram = CreateProgram(PresentVertexShader, PresentFragmentShader);
                 break;
             case 6:
-                _skyProgram = CreateProgram(SkyVertexShader, SkyFragmentShader);
-                _skyForwardLoc = GL.GetUniformLocation(_skyProgram, "uCameraForward");
-                _skyRightLoc = GL.GetUniformLocation(_skyProgram, "uCameraRight");
-                _skyUpLoc = GL.GetUniformLocation(_skyProgram, "uCameraUp");
-                _skyCameraPositionLoc = GL.GetUniformLocation(_skyProgram, "uCameraPosition");
-                _skyTanHalfHorizontalLoc = GL.GetUniformLocation(_skyProgram, "uTanHalfHorizontal");
-                _skyAspectLoc = GL.GetUniformLocation(_skyProgram, "uAspect");
-                _skyRenderDistanceLoc = GL.GetUniformLocation(_skyProgram, "uCloudRenderDistance");
+                _skyboxMesh = new SkyboxMesh();
                 break;
             case 7:
                 InitializeRendererResources();
@@ -1755,6 +1731,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         DeleteTextureSafe(ref _atlasTexture);
         try { DeleteScaledFramebufferResources(); } catch { }
 
+        _skyboxMesh?.Dispose();
+        _skyboxMesh = null;
+        DeleteProgramSafe(ref _skyProgram);
         DeleteProgramSafe(ref _blockProgram);
         DeleteProgramSafe(ref _lineProgram);
         DeleteProgramSafe(ref _particleProgram);
