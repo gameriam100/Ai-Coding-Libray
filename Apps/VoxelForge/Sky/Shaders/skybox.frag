@@ -21,6 +21,10 @@ uniform int uSunEnabled;
 uniform int uMoonEnabled;
 uniform float uSunAngularRadius;
 uniform float uMoonAngularRadius;
+uniform int uStarsEnabled;
+uniform vec3 uStarColor;
+uniform float uStarIntensity;
+uniform float uSkyTime;
 
 out vec4 FragColor;
 
@@ -106,6 +110,34 @@ void main()
         float moonIllumination = smoothstep(-0.10, 0.10, dot(-normalize(worldDirection), normalize(uSunDirection)));
         float moonLight = moonDisc * moonVisibility * moonIllumination;
         skyColor = mix(skyColor, uMoonColor, moonLight);
+    }
+
+    // Stage G: deterministic spherical star field, revealed gradually as daylight fades.
+    if (uStarsEnabled != 0)
+    {
+        const float TWO_PI = 6.28318530718;
+        vec2 starUv = vec2(
+            atan(worldDirection.z, worldDirection.x) / TWO_PI + 0.5,
+            asin(clamp(worldDirection.y, -1.0, 1.0)) / 3.14159265359 + 0.5);
+        vec2 starGrid = starUv * vec2(720.0, 360.0);
+        vec2 starCell = floor(starGrid);
+        vec2 localCell = fract(starGrid);
+        float starSeed = hashCloudCell(starCell + 91.7);
+        float starVisibility = 1.0 - smoothstep(-0.18, 0.12, uSunDirection.y);
+        if (starSeed > 0.988)
+        {
+            vec2 starPosition = vec2(
+                hashCloudCell(starCell + 17.1),
+                hashCloudCell(starCell + 53.9));
+            float starRadius = mix(0.025, 0.075, hashCloudCell(starCell + 31.4));
+            float starDistance = length(localCell - starPosition);
+            float starDisc = 1.0 - smoothstep(starRadius * 0.45, starRadius, starDistance);
+            float twinkleRate = mix(1.2, 3.8, hashCloudCell(starCell + 71.2));
+            float twinklePhase = hashCloudCell(starCell + 11.6) * TWO_PI;
+            float twinkle = 0.72 + 0.28 * sin(uSkyTime * TWO_PI * twinkleRate + twinklePhase);
+            float starAlpha = starDisc * starVisibility * twinkle * uStarIntensity;
+            skyColor = mix(skyColor, uStarColor, clamp(starAlpha, 0.0, 1.0));
+        }
     }
 
     // Adaptive world-space ray marching retains the existing clouds and keeps
