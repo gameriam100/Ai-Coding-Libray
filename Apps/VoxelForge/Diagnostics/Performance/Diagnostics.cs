@@ -418,7 +418,8 @@ public partial class MainWindow
         string output = string.Join(Environment.NewLine, lines);
         return output.Length <= maxCharacters
             ? output
-            : output[..(maxCharacters - 32)] + Environment.NewLine + "[Report shortened to fit copy limit.]";
+            : output[..(maxCharacters - (Environment.NewLine + "[Report shortened to fit copy limit.]").Length)] +
+                Environment.NewLine + "[Report shortened to fit copy limit.]";
     }
 
     private void CopyDiagnostics_Click(object sender, RoutedEventArgs e)
