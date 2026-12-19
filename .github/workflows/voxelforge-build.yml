@@ -87,6 +87,7 @@ jobs:
           $renderer = Get-Content "Features/Rendering/VoxelOpenGlRenderer.cs" -Raw
           $skyMesh = Get-Content "Sky/SkyboxMesh.cs" -Raw
           $mesh = $skyMesh
+          $particles = Get-Content "Features/Particles/Particles.cs" -Raw
           $skyVertex = Get-Content "Sky/Shaders/skybox.vert" -Raw
           $skyFragment = Get-Content "Sky/Shaders/skybox.frag" -Raw
           $skyConfig = Get-Content "Sky/sky.config.json" -Raw | ConvertFrom-Json
@@ -95,7 +96,11 @@ jobs:
           if ($window -notmatch 'ColumnDefinition Width="104"') { throw "Navigation rail width regressed." }
           if ($window -notmatch 'ColumnDefinition Width="374"') { throw "Editor content width regressed." }
           if (-not $renderer.Contains('_skyboxMesh = new SkyboxMesh()')) { throw "Cube skybox is not initialized by the renderer." }
-          if (-not $renderer.Contains('_skyboxMesh?.Draw(camera, renderWidth, renderHeight,')) { throw "Cube skybox is not drawn in the sky pass." }
+          if (-not ($renderer.Contains('_skyboxMesh?.Draw(camera, renderWidth, renderHeight,') -or $renderer.Contains('skybox.Draw(camera, renderWidth, renderHeight,'))) { throw "Cube skybox is not drawn in the sky pass." }
+          if (-not $renderer.Contains('ChunkFadeInSeconds = 0.8')) { throw "Chunk fade-in duration must be 0.8 seconds." }
+          if (-not $renderer.Contains('ChunkFadeOutSeconds = 0.8')) { throw "Chunk fade-out duration must be 0.8 seconds." }
+          if (-not $renderer.Contains('FadeOutStartTimestamp = System.Diagnostics.Stopwatch.GetTimestamp()')) { throw "Removed visible chunks must begin a timed fade-out." }
+          if (-not ($particles.Contains('BlockEditFadeSeconds = 0.4') -and $particles.Contains('edit.MaxLife = BlockEditFadeSeconds'))) { throw "Block edit fade duration must be 0.4 seconds." }
           if (-not $skyMesh.Contains('Matrix4.LookAt(Vector3.Zero, forward, up)')) { throw "Skybox view transform must omit camera translation." }
           if (-not $skyFragment.Contains('vec3 worldDirection = normalize(vCubeDirection)')) { throw "Sky directions must remain world-anchored without a second camera-basis rotation." }
           if ($skyFragment.Contains('uCameraRight') -or $skyFragment.Contains('uCameraForward')) { throw "Duplicate camera basis transforms must not be applied in the sky shader." }
