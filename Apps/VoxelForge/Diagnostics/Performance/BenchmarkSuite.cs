@@ -29,7 +29,8 @@ public partial class MainWindow
     private sealed record BenchmarkReport(DateTime CapturedAtUtc, bool Completed, string? StopReason,
         IReadOnlyList<CpuBenchmarkResult> CpuTests, IReadOnlyList<RenderBenchmarkResult> RenderTests,
         PerformancePhaseSnapshot InGamePhases, DispatcherQueueWaitSummary DispatcherQueueWait,
-        DispatcherQueueWaitSummary BackgroundDispatcherQueueWait, SystemResourceSnapshot? Resources,
+        DispatcherQueueWaitSummary BackgroundDispatcherQueueWait, DispatcherPriorityDiagnostics DispatcherPriorities,
+        SystemResourceSnapshot? Resources,
         IReadOnlyList<SystemResourceSnapshot> ResourceSamples, AudioEngineDiagnostics Audio,
         int WorldBlocks, int PopulatedChunks, string GraphicsRenderer, string GraphicsApi);
 
@@ -107,6 +108,7 @@ public partial class MainWindow
         BenchmarkStatusText.Text = "Testing block mesh generation and grid preparation";
         _performancePhases.TakeWindowSnapshot();
         _performancePhases.ResetDispatcherQueueWaitSummary();
+        _dispatcherPrioritySampler.Reset();
         _performancePhases.SetEnabled(true);
         _performanceDiagnostics.Reset();
         UpdateResourceMonitorLifecycle();
@@ -292,6 +294,7 @@ public partial class MainWindow
         PerformancePhaseSnapshot phases = _performancePhases.TakeWindowSnapshot();
         DispatcherQueueWaitSummary dispatcherQueueWait = _performancePhases.GetDispatcherQueueWaitSummary();
         DispatcherQueueWaitSummary backgroundDispatcherQueueWait = _performancePhases.GetDispatcherBackgroundQueueWaitSummary();
+        DispatcherPriorityDiagnostics dispatcherPriorities = _dispatcherPrioritySampler.Snapshot();
         _lastPerformancePhaseWindow = phases;
         _lastPerformancePhaseWindowUtc = DateTime.UtcNow;
         if (_lastBenchmarkResourceSnapshot is { } finalSample &&
@@ -300,7 +303,7 @@ public partial class MainWindow
         AudioEngineDiagnostics audio = _positionalAudio?.GetDiagnostics() ?? new AudioEngineDiagnostics(0, 24, 0, 0, 0, 0, 0, 0);
         _lastBenchmarkReport = new BenchmarkReport(DateTime.UtcNow, completed, reason,
             _benchmarkCpuResults.ToArray(), _benchmarkRenderResults.ToArray(), phases, dispatcherQueueWait, backgroundDispatcherQueueWait,
-            _lastBenchmarkResourceSnapshot, _benchmarkResourceSamples.ToArray(), audio, _voxels.Count, _cellsByChunk.Count,
+            dispatcherPriorities, _lastBenchmarkResourceSnapshot, _benchmarkResourceSamples.ToArray(), audio, _voxels.Count, _cellsByChunk.Count,
             _renderBackend.GpuRenderer, _renderBackend.ApiName);
         _resourceMetricsTimer.Stop();
         _systemResourceMonitor?.Dispose();
@@ -389,6 +392,8 @@ public partial class MainWindow
         lines.Add($"Chunks/grid avg ms/samples: mesh {phase.ChunkMeshBuildAverageMs:0.00}/{phase.ChunkMeshBuildSamples} · queue {phase.ChunkMeshQueueAverageMs:0.00}/{phase.ChunkMeshQueueSamples} · visibility {phase.ChunkVisibilityAverageMs:0.00}/{phase.ChunkVisibilitySamples} · grid {phase.GridPreparationAverageMs:0.00}/{phase.GridPreparationSamples}");
         lines.Add($"Dispatcher INPUT-priority wait avg/max/samples: {report.DispatcherQueueWait.AverageMilliseconds:0.00}/{report.DispatcherQueueWait.MaximumMilliseconds:0.00} ms/{report.DispatcherQueueWait.Samples}");
         lines.Add($"Dispatcher BACKGROUND-priority wait avg/max/samples: {report.BackgroundDispatcherQueueWait.AverageMilliseconds:0.00}/{report.BackgroundDispatcherQueueWait.MaximumMilliseconds:0.00} ms/{report.BackgroundDispatcherQueueWait.Samples}");
+        foreach (DispatcherPriorityLatencySummary priority in report.DispatcherPriorities.Priorities)
+            lines.Add($"Dispatcher {priority.Priority} queue wait ms min/avg/p50/p95/max: {priority.MinimumMilliseconds:0.00}/{priority.AverageMilliseconds:0.00}/{priority.P50Milliseconds:0.00}/{priority.P95Milliseconds:0.00}/{priority.MaximumMilliseconds:0.00} · samples {priority.Samples} · skipped {priority.SkippedSamples}");
         lines.Add($"WPF callback full benchmark avg/max/samples: {phase.WpfCallbackAverageMs:0.00}/{phase.WpfCallbackMaximumMs:0.00} ms/{phase.WpfCallbackSamples}");
         lines.Add($"UI/render latest-window avg ms/samples: WPF {phase.WpfCallbackAverageMs:0.00}/{phase.WpfCallbackSamples} · dispatcher queue wait {phase.DispatcherLatenessAverageMs:0.00}/{phase.DispatcherProbeSamples} · snapshot {phase.RenderSnapshotPreparationAverageMs:0.00}/{phase.RenderSnapshotPreparationSamples}");
         if (report.ResourceSamples.Count > 0)
@@ -406,7 +411,7 @@ public partial class MainWindow
             lines.Add("Resource sampling: no complete one-second sample was captured.");
         lines.Add($"Audio: {report.Audio.ActiveVoices}/{report.Audio.MaximumVoices} voices · callbacks {report.Audio.OutputCallbacks:N0} · avg/max {report.Audio.AverageCallbackMilliseconds:0.000}/{report.Audio.MaximumCallbackMilliseconds:0.000} ms");
         lines.Add("Frame intervals are renderer submission intervals, not monitor scan-out. The benchmark forces one viewport invalidation per WPF composition tick.");
-        lines.Add("Dispatcher queue wait is sampled every 250 ms by a background timer posting Input-priority callbacks. Only one callback can be pending at a time; sample counts describe the final one-second phase window.");
+        lines.Add("Dispatcher latency is sampled every 250 ms at Render, Input, Normal, Background, and ContextIdle priorities. Each priority has an independent in-flight guard, so a starved low-priority callback cannot block higher-priority sampling. Percentiles cover the full benchmark capture; skipped counts mean the prior callback was still pending.");
         lines.Add("Per-stage RAM cannot be separated by the OS; resource samples show whole-app usage. GPU timing/counters depend on driver support.");
         return string.Join(Environment.NewLine, lines);
     }
