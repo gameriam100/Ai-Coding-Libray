@@ -82,9 +82,15 @@ jobs:
           if ($window -notmatch 'Width="478" CornerRadius="12"') { throw "Editor menu width regressed." }
           if ($window -notmatch 'ColumnDefinition Width="104"') { throw "Navigation rail width regressed." }
           if ($window -notmatch 'ColumnDefinition Width="374"') { throw "Editor content width regressed." }
-          if ($renderer -match 'DrawSkybox|SkyFragmentShader|noise31|fbm31') { throw "Expensive sky shader was reintroduced." }
-          if ($renderer -notmatch '0\.42f : 0\.018f') { throw "Solid sky clear color is missing." }
-          Write-Host "Compact menu and solid sky checks passed."
+          if ($renderer -notmatch 'private const string SkyFragmentShader') { throw "Sky fragment shader is missing." }
+          if ($renderer -notmatch 'cloudMask\s*=\s*smoothstep') { throw "Procedural cloud mask is missing." }
+          if ($renderer -notmatch 'cloudColor\s*=\s*mix') { throw "Cloud shading is missing." }
+          if ($renderer -match 'noise31|fbm31') { throw "Expensive noise-based sky shader was reintroduced." }
+          if ($renderer -notmatch 'GL\.Disable\(EnableCap\.ScissorTest\)') { throw "Sky pass does not clear inherited scissor state." }
+          if ($renderer -notmatch 'GL\.ColorMask\(true, true, true, true\)') { throw "Sky pass does not restore color writes." }
+          if ($renderer -notmatch 'gl_Position = vec4\(p \* 2\.0 - 1\.0, 0\.0, 1\.0\)') { throw "Fullscreen sky triangle is outside the expected clip depth." }
+          if ($renderer -notmatch 'GL\.ClearColor\(0\.42f, 0\.68f, 0\.91f, 1\.0f\)') { throw "Sky fallback clear color is missing." }
+          Write-Host "Compact menu, sky, cloud, and framebuffer-state checks passed."
 
       - name: Check benchmark fixtures
         shell: pwsh
