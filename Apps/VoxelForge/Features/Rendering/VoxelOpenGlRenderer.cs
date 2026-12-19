@@ -1256,8 +1256,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.UniformMatrix4(_overlayProjectionLoc, true, ref projection);
         GL.Uniform1(_overlayDistanceFadeEnabledLoc, 1);
         GL.Uniform3(_overlayFadeOriginLoc, cameraPosition.X, cameraPosition.Y, cameraPosition.Z);
-        float fadeStart = Math.Max(1f, (float)renderDistance * 0.76f);
-        float fadeEnd = Math.Max(fadeStart + 1f, (float)renderDistance * 0.985f);
+        // Match the grid geometry's 256-block visibility cap. The floor and
+        // chunk render distance remain unchanged; only distant grid lines fade out.
+        float gridRenderDistance = Math.Min((float)renderDistance, 256f);
+        float fadeStart = Math.Max(1f, gridRenderDistance * 0.76f);
+        float fadeEnd = Math.Max(fadeStart + 1f, gridRenderDistance * 0.985f);
         GL.Uniform1(_overlayFadeStartSquaredLoc, fadeStart * fadeStart);
         GL.Uniform1(_overlayFadeEndSquaredLoc, fadeEnd * fadeEnd);
         GL.BindVertexArray(_gridColorVao);
