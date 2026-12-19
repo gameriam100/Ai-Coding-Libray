@@ -500,7 +500,7 @@
                             Background="#2563EB" Foreground="White" BorderBrush="#3B82F6" FontSize="10" />
                     <Button x:Name="StopBenchmarkButton" Content="Stop" Click="StopBenchmark_Click" Padding="8,3" Margin="0,0,5,0"
                             Background="#7F1D1D" Foreground="White" BorderBrush="#991B1B" FontSize="10" Visibility="Collapsed" />
-                    <Button Content="Copy report" Click="CopyDiagnostics_Click" Padding="8,3" Margin="0,0,5,0"
+                    <Button Content="Copy compact" Click="CopyDiagnostics_Click" Padding="8,3" Margin="0,0,5,0"
                             Background="#334155" Foreground="White" BorderBrush="#64748B" FontSize="10" />
                     <Button Content="Save baseline" Click="ExportPerformanceBaseline_Click" Padding="8,3"
                             Background="#0F766E" Foreground="White" BorderBrush="#0D9488" FontSize="10" />

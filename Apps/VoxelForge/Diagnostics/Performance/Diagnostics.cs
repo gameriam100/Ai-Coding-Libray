@@ -137,7 +137,7 @@ public partial class MainWindow
         {
             ReportSchema = "VoxelForge.PerformanceReport.v8",
             CapturedAtUtc = DateTime.UtcNow,
-            ApplicationVersion = "1.5.53",
+            ApplicationVersion = "1.5.60",
             Build = new
             {
                 Configuration = "Release",
@@ -374,14 +374,60 @@ public partial class MainWindow
         };
     }
 
+    private string BuildCompactDiagnosticsReport()
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        RenderFrameMetrics frame = _renderBackend.LastFrameMetrics;
+        SystemResourceSnapshot? sample = _lastBenchmarkResourceSnapshot ?? _systemResourceMonitor?.Latest;
+
+        var lines = new List<string>
+        {
+            "VOXELFORGE DIAGNOSTICS (COMPACT)",
+            $"Captured: {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC",
+            $"Version: 1.5.60 | OS: {RuntimeInformation.OSDescription}",
+            $"CPU: {CpuHardware.ProcessorName} | {Environment.ProcessorCount} logical processors",
+            $"GPU: {_renderBackend.GpuVendor} {_renderBackend.GpuRenderer} | {_renderBackend.ApiName}",
+            $"World: {_voxels.Count:N0} blocks | {_cellsByChunk.Count:N0} populated chunks | render distance {_renderDistanceBlocks} blocks",
+            $"Viewport: {OpenGlViewport.ActualWidth:0} x {OpenGlViewport.ActualHeight:0} | FPS {_measuredFps:0} | frame {frame.FrameCallbackIntervalMilliseconds:0.00} ms | render CPU {frame.CpuMilliseconds:0.00} ms",
+            $"Settings: VSync={_verticalSyncEnabled} | FPS cap={_maxFrameRate} | scale={_renderResolutionScale:0.00} | greedy={_greedyMeshingEnabled} | face-cull={_blockFaceCullingEnabled} | AO={_blockAmbientOcclusionEnabled} | sunlight={_blockSunlightShadingEnabled}",
+            $"Memory: working set {FormatResourceBytes(process.WorkingSet64)} | private {FormatResourceBytes(process.PrivateMemorySize64)} | managed {FormatResourceBytes(GC.GetTotalMemory(false))} | threads {process.Threads.Count}"
+        };
+
+        if (sample is { } resources)
+        {
+            string gpu = resources.ProcessGpuPeakEnginePercent > 0
+                ? $"{resources.ProcessGpuPeakEnginePercent:0.0}%"
+                : "N/A";
+            lines.Add($"Usage: app CPU {resources.ProcessCpuPercentOfMachine:0.0}% | system CPU {resources.SystemCpuPercent:0.0}% | app GPU {gpu} | dedicated VRAM {FormatResourceBytes(resources.ProcessDedicatedGpuBytes)}");
+        }
+        else
+            lines.Add("Usage: live CPU/GPU sample unavailable; run the benchmark to collect resource data.");
+
+        if (_lastBenchmarkReport is { } report)
+        {
+            lines.Add("");
+            lines.Add(BuildBenchmarkSummary(report));
+        }
+        else
+            lines.Add("Benchmark: not run yet. Click Run tests to collect performance results.");
+
+        lines.Add("");
+        lines.Add("Full raw samples and detailed measurements remain available through Save baseline.");
+
+        const int maxCharacters = 5000;
+        string output = string.Join(Environment.NewLine, lines);
+        return output.Length <= maxCharacters
+            ? output
+            : output[..(maxCharacters - 32)] + Environment.NewLine + "[Report shortened to fit copy limit.]";
+    }
+
     private void CopyDiagnostics_Click(object sender, RoutedEventArgs e)
     {
         try
         {
-            string json = JsonSerializer.Serialize(CreatePerformanceReport(),
-                new JsonSerializerOptions(JsonOptions) { WriteIndented = true });
-            Clipboard.SetText(json);
-            ShowStatus("Full diagnostics report copied to clipboard.");
+            string report = BuildCompactDiagnosticsReport();
+            Clipboard.SetText(report);
+            ShowStatus($"Compact report copied ({report.Length:N0} characters).");
         }
         catch (Exception ex)
         {

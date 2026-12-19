@@ -1,4 +1,4 @@
-VoxelForge 1.5.59 - Diagnostics and In-Game Benchmark
+VoxelForge 1.5.60 - Compact Diagnostics and In-Game Benchmark
 
 WHERE DIAGNOSTICS ARE
 - The compact diagnostics HUD is always in the top-right corner of the viewport, outside the E menu.
@@ -10,7 +10,7 @@ RUN A FULL TEST
 1. Open a world and let it settle into the scene you want to test.
 2. Click Run tests in the top-right HUD.
 3. The suite measures CPU block-mesh variants and grid-generation variants, then isolates Current scene, Sky, Void, Floor, Grid, Blocks/Chunks, Particles, Editor overlays, and All render passes.
-4. The results appear under the HUD buttons. Click Copy report to copy the complete JSON report, or Save baseline to write a timestamped JSON file under %LOCALAPPDATA%\\VoxelForge.
+4. Results appear under the HUD buttons. Copy compact copies a ChatGPT-ready text report capped at 5,000 characters. Save baseline writes the complete JSON report, including detailed measurements and resource samples, under %LOCALAPPDATA%\\VoxelForge.
 5. Compare reports after changing one option under Settings > Rendering and optimizations at a time.
 6. For architecture-rewrite comparisons, use the repeatable Empty and Standard fixtures and the exact capture procedure in Documentation/Benchmarks/STEP1_BASELINE_AND_FEATURE_CHECKLIST.md.
 
@@ -19,7 +19,7 @@ WHAT THE TEST REPORTS
 - CPU microbenchmarks: greedy block meshing, hidden-face culling, ambient occlusion, sunlight shading, and grid generation at each detail level. Tests use synthetic block data and do not change the current world.
 - Live in-game workloads: simulation, camera updates, editing, particle updates, chunk mesh building/queue waiting, chunk visibility, grid preparation, render snapshot preparation, WPF callbacks, and dispatcher lateness. A workload that was inactive during the test may show zero samples.
 - Audio: active voices and audio callback average/maximum CPU time.
-- System/application resources: average and peak process CPU, system CPU, working set, private memory, managed heap, GPU engine utilization, dedicated/shared GPU memory, system RAM load, process I/O rates, thread/handle counts, thread-pool activity, and GC counts. Every one-second resource sample captured during the run is preserved in the copied report.
+- System/application resources: average and peak process CPU, system CPU, working set, private memory, managed heap, GPU engine utilization, dedicated/shared GPU memory, system RAM load, process I/O rates, thread/handle counts, thread-pool activity, and GC counts. Every one-second resource sample captured during the run is preserved in the saved baseline JSON; clipboard copy includes aggregate values only.
 
 INTERPRETING RESOURCE RESULTS
 - Render-stage CPU/GPU timings, draw calls, and uploads are attributable to the isolated render stage.
@@ -36,6 +36,8 @@ FRAME PACING AND CPU
 - With VSync enabled, WPF composition is the only presentation clock. The software FPS cap is used only when VSync is disabled; running two independent pacing clocks can create uneven frame intervals.
 - Frame intervals are Stopwatch intervals between successful OpenGL renderer calls, not physical display scan-out measurements.
 - A low process CPU percentage is normal when the scene has little simulation or chunk work. Do not add artificial CPU work to raise utilization; focus on frame-time consistency and actual task duration.
+- Copy compact includes benchmark averages and peak resource values only; it omits per-second resource histories and detailed frame sample arrays.
+- Save baseline retains the complete JSON report for deeper comparisons.
 - The HUD updates at 4 Hz rather than every render frame to avoid triggering WPF layout work on every frame.
 
 GROUND AND GRID

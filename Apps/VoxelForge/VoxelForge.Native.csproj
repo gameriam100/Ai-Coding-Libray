@@ -11,10 +11,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.59</Version>
-    <AssemblyVersion>1.5.59.0</AssemblyVersion>
-    <FileVersion>1.5.59.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.59 - compact menu and solid sky background</InformationalVersion>
+    <Version>1.5.60</Version>
+    <AssemblyVersion>1.5.60.0</AssemblyVersion>
+    <FileVersion>1.5.60.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.60 - compact ChatGPT diagnostics</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
