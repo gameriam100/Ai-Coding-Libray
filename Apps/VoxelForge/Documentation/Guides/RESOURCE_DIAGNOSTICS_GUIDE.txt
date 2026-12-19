@@ -1,4 +1,4 @@
-VoxelForge 1.5.58 - Diagnostics and In-Game Benchmark
+VoxelForge 1.5.59 - Diagnostics and In-Game Benchmark
 
 WHERE DIAGNOSTICS ARE
 - The compact diagnostics HUD is always in the top-right corner of the viewport, outside the E menu.
@@ -29,11 +29,9 @@ INTERPRETING RESOURCE RESULTS
 - Render-pass CPU timings measure CPU-side command submission, not the time the GPU spends on each individual pass. GPU time is measured for the isolated stage as a whole.
 - The live workload section measures real activity during the test; it does not fabricate camera movement or edit operations. Move the camera or edit during a test if you also need those live timings populated.
 
-SKYBOX
-- The sky cube is a static mesh rendered with a rotation-only view matrix; camera/player translation is omitted, which is the standard skybox technique. Its interior faces are drawn two-sided because the camera is inside the cube.
-- The sky writes to the far depth plane and is drawn before scene geometry with depth writes disabled, so blocks and foreground geometry pass the depth test and remain visible in front. Its pale horizon color is matched to the floor to soften the finite far-plane seam.
-- The skybox is enabled when migrating older settings. The clear color is a dark fallback if the sky pass is disabled.
-
+SKY BACKGROUND
+- The sky is a solid blue OpenGL clear color; no sky cube, animated clouds, or per-pixel noise shader is used.
+- Disabling the sky restores the dark fallback clear color. Scene depth is cleared normally so blocks, floor, void, and editor overlays render over the background.
 FRAME PACING AND CPU
 - With VSync enabled, WPF composition is the only presentation clock. The software FPS cap is used only when VSync is disabled; running two independent pacing clocks can create uneven frame intervals.
 - Frame intervals are Stopwatch intervals between successful OpenGL renderer calls, not physical display scan-out measurements.
