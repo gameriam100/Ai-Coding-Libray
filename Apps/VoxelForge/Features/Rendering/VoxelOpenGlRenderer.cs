@@ -1267,14 +1267,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.UseProgram(_overlayProgram);
         GL.UniformMatrix4(_overlayViewLoc, true, ref view);
         GL.UniformMatrix4(_overlayProjectionLoc, true, ref projection);
-        GL.Uniform1(_overlayDistanceFadeEnabledLoc, 1);
-        GL.Uniform3(_overlayFadeOriginLoc, cameraPosition.X, cameraPosition.Y, cameraPosition.Z);
-        // Match the chunk atmosphere interval exactly so grid lines dissolve
-        // at the same distance as the terrain they belong to.
-        float fadeStart = Math.Max(1f, (float)renderDistance * 0.72f);
-        float fadeEnd = Math.Max(fadeStart + 1f, (float)renderDistance * 0.995f);
-        GL.Uniform1(_overlayFadeStartSquaredLoc, fadeStart * fadeStart);
-        GL.Uniform1(_overlayFadeEndSquaredLoc, fadeEnd * fadeEnd);
+        // The grid geometry is already clipped to the player's current chunk.
+        // Keep it fully visible there, independent of world render distance.
+        GL.Uniform1(_overlayDistanceFadeEnabledLoc, 0);
         GL.BindVertexArray(_gridColorVao);
         GL.DrawArrays(PrimitiveType.Lines, firstVertex, vertexCount);
         _lastTotalDrawCalls++;

@@ -142,13 +142,11 @@ internal sealed class RenderPreparationWorker : IDisposable
         float regionHalf = request.RegionChunkSpan * 8f;
         float centerX = request.AnchorChunkX * 16f + regionHalf;
         float centerZ = request.AnchorChunkZ * 16f + regionHalf;
-        // Keep grid geometry available through the full chunk render range. Its
-        // shader uses the exact same distance fade interval as chunk atmosphere.
-        float radius = Math.Max(64f, (float)request.RenderDistance + regionHalf + 24f);
-        float minX = MathF.Floor((centerX - radius) / gridStep) * gridStep;
-        float maxX = MathF.Ceiling((centerX + radius) / gridStep) * gridStep;
-        float minZ = MathF.Floor((centerZ - radius) / gridStep) * gridStep;
-        float maxZ = MathF.Ceiling((centerZ + radius) / gridStep) * gridStep;
+        // Grid is scoped to the single 16x16 chunk containing the player.
+        float minX = request.AnchorChunkX * 16f;
+        float maxX = minX + 16f;
+        float minZ = request.AnchorChunkZ * 16f;
+        float maxZ = minZ + 16f;
 
         // The ground is a visual horizon plane. Extend it well beyond the camera's
         // far clip so the plane edge itself can never become a visible horizon line.
@@ -185,58 +183,29 @@ internal sealed class RenderPreparationWorker : IDisposable
             ];
         }
 
-        const float detailedGridRadius = 32f; // Two 16-block chunks around the build focus.
-        float detailedMinX = MathF.Floor((centerX - detailedGridRadius) / gridStep) * gridStep;
-        float detailedMaxX = MathF.Ceiling((centerX + detailedGridRadius) / gridStep) * gridStep;
-        float detailedMinZ = MathF.Floor((centerZ - detailedGridRadius) / gridStep) * gridStep;
-        float detailedMaxZ = MathF.Ceiling((centerZ + detailedGridRadius) / gridStep) * gridStep;
-        int coarseStep = Math.Max(gridStep * 8, 8);
-        var combined = new List<float>(Math.Max(512, (int)((radius * 2f / coarseStep + 1f) * 40f) +
-            (int)((detailedGridRadius * 2f / gridStep + 1f) * 56f)));
+        var combined = new List<float>(Math.Max(128, (int)(64f / gridStep) * 12));
         const float gridY = 0.002f;
         if (request.ShowGrid)
         {
-            // Distant grid is deliberately sparse and subdued. Lines stop at the
-            // detailed zone so it remains clean and readable around the player.
-            int coarseMajorSpacing = coarseStep * 5;
-            for (float x = minX; x <= maxX; x += coarseStep)
-            {
-                bool major = Math.Abs(x / coarseMajorSpacing - MathF.Round(x / coarseMajorSpacing)) < 0.0001f;
-                float r = major ? 0.10f : 0.13f, g = major ? 0.22f : 0.31f, b = major ? 0.43f : 0.55f;
-                float alpha = major ? 0.34f : 0.16f;
-                if (Math.Abs(x - centerX) <= detailedGridRadius)
-                {
-                    AddColoredLine(combined, x, gridY, minZ, x, gridY, detailedMinZ, r, g, b, alpha);
-                    AddColoredLine(combined, x, gridY, detailedMaxZ, x, gridY, maxZ, r, g, b, alpha);
-                }
-                else AddColoredLine(combined, x, gridY, minZ, x, gridY, maxZ, r, g, b, alpha);
-            }
-            for (float z = minZ; z <= maxZ; z += coarseStep)
-            {
-                bool major = Math.Abs(z / coarseMajorSpacing - MathF.Round(z / coarseMajorSpacing)) < 0.0001f;
-                float r = major ? 0.10f : 0.13f, g = major ? 0.22f : 0.31f, b = major ? 0.43f : 0.55f;
-                float alpha = major ? 0.34f : 0.16f;
-                if (Math.Abs(z - centerZ) <= detailedGridRadius)
-                {
-                    AddColoredLine(combined, minX, gridY, z, detailedMinX, gridY, z, r, g, b, alpha);
-                    AddColoredLine(combined, detailedMaxX, gridY, z, maxX, gridY, z, r, g, b, alpha);
-                }
-                else AddColoredLine(combined, minX, gridY, z, maxX, gridY, z, r, g, b, alpha);
-            }
-
             float gridAlpha = request.Detail == 0 ? 0.28f : request.Detail == 1 ? 0.42f : 0.58f;
             int majorSpacing = 5 * gridStep;
-            for (float x = detailedMinX; x <= detailedMaxX; x += gridStep)
+            // Every line is clipped to this chunk's footprint. The grid moves to
+            // the next chunk only when the player crosses a chunk boundary.
+            for (float x = minX; x <= maxX + 0.001f; x += gridStep)
             {
-                AddColoredLine(combined, x, gridY, detailedMinZ, x, gridY, detailedMaxZ, 0.14f, 0.39f, 0.78f, gridAlpha);
+                AddColoredLine(combined, x, gridY, minZ, x, gridY, maxZ,
+                    0.14f, 0.39f, 0.78f, gridAlpha);
                 if (Math.Abs(x / majorSpacing - MathF.Round(x / majorSpacing)) < 0.0001f)
-                    AddColoredLine(combined, x, gridY + 0.0015f, detailedMinZ, x, gridY + 0.0015f, detailedMaxZ, 0.10f, 0.22f, 0.48f, 0.82f);
+                    AddColoredLine(combined, x, gridY + 0.0015f, minZ, x, gridY + 0.0015f, maxZ,
+                        0.10f, 0.22f, 0.48f, 0.82f);
             }
-            for (float z = detailedMinZ; z <= detailedMaxZ; z += gridStep)
+            for (float z = minZ; z <= maxZ + 0.001f; z += gridStep)
             {
-                AddColoredLine(combined, detailedMinX, gridY, z, detailedMaxX, gridY, z, 0.14f, 0.39f, 0.78f, gridAlpha);
+                AddColoredLine(combined, minX, gridY, z, maxX, gridY, z,
+                    0.14f, 0.39f, 0.78f, gridAlpha);
                 if (Math.Abs(z / majorSpacing - MathF.Round(z / majorSpacing)) < 0.0001f)
-                    AddColoredLine(combined, detailedMinX, gridY + 0.0015f, z, detailedMaxX, gridY + 0.0015f, z, 0.10f, 0.22f, 0.48f, 0.82f);
+                    AddColoredLine(combined, minX, gridY + 0.0015f, z, maxX, gridY + 0.0015f, z,
+                        0.10f, 0.22f, 0.48f, 0.82f);
             }
         }
 
