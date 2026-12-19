@@ -69,10 +69,14 @@ jobs:
         shell: pwsh
         run: |
           $exe = Join-Path "${{ runner.temp }}" "VoxelForge-EXE/VoxelForge.exe"
+          $skyAssets = Join-Path "${{ runner.temp }}" "VoxelForge-EXE/Sky"
           if (-not (Test-Path $exe)) {
             throw "Published VoxelForge.exe was not created."
           }
           Get-Item $exe | Select-Object FullName, Length
+          foreach ($asset in @("sky.config.json", "Shaders/skybox.vert", "Shaders/skybox.frag")) {
+            if (-not (Test-Path (Join-Path $skyAssets $asset))) { throw "Published sky asset is missing: $asset" }
+          }
 
       - name: Check menu and sky regressions
         shell: pwsh
@@ -98,7 +102,8 @@ jobs:
           if (-not $skyVertex.Contains('gl_Position = clip.xyww')) { throw "Cube skybox must render at far depth." }
           if (-not ($skyFragment.Contains('uZenithColor') -and $skyFragment.Contains('uHorizonColor'))) { throw "Sky gradient uniforms are missing." }
           if (-not $skyFragment.Contains('smoothstep(0.0, 0.24, elevation)')) { throw "Vertical sky gradient is missing." }
-          if ($skyFragment -notmatch 'cloudCellDensity') { throw "Existing 3D cloud rendering was lost during skybox migration." }
+          if (-not $skyFragment.Contains("cloudDensity") -or $skyFragment.Contains("cloudCellDensity")) { throw "Smooth cloud field regression detected." }
+          if (-not $skyFragment.Contains("normalize(vCubeDirection)")) { throw "Sky rays must remain world anchored instead of being rotated twice." }
           if (-not $skyFragment.Contains('uCloudRenderDistance')) { throw "Cloud sampling must respect configured render distance." }
           if ($skyConfig.skybox.type -ne "cube") { throw "Skybox configuration must select cube mode." }
           if ($skyConfig.skybox.followCameraPosition -ne $true) { throw "Skybox must follow camera position." }
@@ -147,6 +152,7 @@ jobs:
           if (-not $skyMesh.Contains('public void SetTimeSpeed(double multiplier)')) { throw "Sky clock runtime speed setter is missing." }
           if (-not $renderer.Contains('public void SetSkyTime(double normalizedTime)')) { throw "Renderer time control bridge is missing." }
           if (-not (Test-Path "Sky/sky.config.json")) { throw "Sky configuration is missing." }
+          if ($skyConfig.skybox.Contains("voidTransition")) { throw "Void transition settings must be removed." }
           Write-Host "Menu, Stages A-I sky/cloud/lighting, and Settings time controls passed."
 
 
