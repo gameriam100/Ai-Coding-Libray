@@ -91,6 +91,8 @@ jobs:
           if (-not $renderer.Contains('_skyboxMesh = new SkyboxMesh()')) { throw "Cube skybox is not initialized by the renderer." }
           if (-not $renderer.Contains('_skyboxMesh?.Draw(camera, renderWidth, renderHeight,')) { throw "Cube skybox is not drawn in the sky pass." }
           if (-not $skyMesh.Contains('Matrix4.LookAt(Vector3.Zero, forward, up)')) { throw "Skybox view transform must omit camera translation." }
+          if (-not $skyFragment.Contains('vec3 worldDirection = normalize(vCubeDirection)')) { throw "Sky directions must remain world-anchored without a second camera-basis rotation." }
+          if ($skyFragment.Contains('uCameraRight') -or $skyFragment.Contains('uCameraForward')) { throw "Duplicate camera basis transforms must not be applied in the sky shader." }
           if (-not $skyMesh.Contains('GL.DepthMask(false)')) { throw "Skybox must disable depth writes." }
           if (-not $skyMesh.Contains('GL.Disable(EnableCap.DepthTest)')) { throw "Skybox must render before world depth." }
           if (-not $skyMesh.Contains('_clock.getTime()')) { throw "Skybox colors must be driven by Stage A clock." }
