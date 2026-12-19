@@ -281,6 +281,33 @@
 
                             <!-- SETTINGS -->
                             <StackPanel x:Name="SectionSettings" Visibility="Collapsed">
+                                <Expander Header="World time and day/night" IsExpanded="True" Margin="0,0,0,7" FontWeight="SemiBold">
+                                    <Border Style="{StaticResource SectionCard}">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock Text="In-game time" Style="{StaticResource FieldLabel}" Margin="0" />
+                                                <TextBlock x:Name="SkyTimeValue" Text="00:00" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="11" FontWeight="Bold" />
+                                            </DockPanel>
+                                            <Slider x:Name="SkyTimeSlider" Minimum="0" Maximum="23.99" Value="0" TickFrequency="1" ValueChanged="SkyTimeSlider_ValueChanged" />
+                                            <TextBlock Text="Midnight       Sunrise       Noon       Sunset" FontSize="9" Foreground="#64748B" TextAlignment="Center" Margin="0,0,0,5" />
+                                            <TextBlock Text="TIME PRESETS" Style="{StaticResource FieldLabel}" />
+                                            <UniformGrid Columns="4" Margin="0,2,0,7">
+                                                <Button Content="Midnight" Tag="0" Click="SkyTimePreset_Click" Padding="4,4" Margin="1" />
+                                                <Button Content="Sunrise" Tag="0.25" Click="SkyTimePreset_Click" Padding="4,4" Margin="1" />
+                                                <Button Content="Noon" Tag="0.5" Click="SkyTimePreset_Click" Padding="4,4" Margin="1" />
+                                                <Button Content="Sunset" Tag="0.75" Click="SkyTimePreset_Click" Padding="4,4" Margin="1" />
+                                            </UniformGrid>
+                                            <TextBlock Text="Clock speed" Style="{StaticResource FieldLabel}" />
+                                            <ComboBox x:Name="SkyTimeSpeedBox" SelectedIndex="1" SelectionChanged="SkyTimeSpeed_Changed">
+                                                <ComboBoxItem Content="Paused" Tag="0" />
+                                                <ComboBoxItem Content="Normal (1×)" Tag="1" />
+                                                <ComboBoxItem Content="Fast (5×)" Tag="5" />
+                                                <ComboBoxItem Content="Very fast (20×)" Tag="20" />
+                                            </ComboBox>
+                                            <TextBlock Text="Changes apply immediately to the sky, sun, moon, stars, clouds, and voxel lighting." FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </Expander>
                                 <Expander Header="Graphics" IsExpanded="True" Margin="0,0,0,7" FontWeight="SemiBold">
                                     <Border Style="{StaticResource SectionCard}">
                                         <StackPanel>

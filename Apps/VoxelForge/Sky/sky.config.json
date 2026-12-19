@@ -99,6 +99,23 @@
         "color": "#F3F6FF",
         "intensity": 0.85
       }
+    },
+    "clouds": {
+      "enabled": true,
+      "baseHeight": 34,
+      "topHeight": 48,
+      "cellSize": 64,
+      "coverage": 0.48,
+      "opacity": 0.24,
+      "driftSpeed": 18,
+      "color": "#F7FAFF"
+    },
+    "lighting": {
+      "enabled": true,
+      "ambientDay": 0.72,
+      "ambientNight": 0.26,
+      "directIntensity": 0.28,
+      "sunColor": "#FFF0D0"
     }
   }
 }
