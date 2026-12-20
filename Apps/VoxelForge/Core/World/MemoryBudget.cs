@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Runtime;
 using System.Runtime.InteropServices;
 
 namespace VoxelForge.Native;
@@ -50,7 +49,6 @@ internal static class MemoryBudget
     private static long _managedHeapBytes;
     private static long _availablePhysicalBytes;
     private static long _lastSampleTimestamp;
-    private static long _lastCompactTimestamp;
     private static int _pressure;
     private static int _radiusReduction;
     private static int _cooldown;
@@ -143,14 +141,22 @@ internal static class MemoryBudget
         }
 
         int reduction = Volatile.Read(ref _radiusReduction);
-        if (pressure != MemoryPressure.Normal)
+        if (pressure == MemoryPressure.Critical)
         {
             _calmSamples = 0;
-            int step = pressure == MemoryPressure.Critical ? 2 : 1;
-            int next = Math.Min(MaxRadiusReduction, reduction + step);
+            int next = Math.Min(MaxRadiusReduction, reduction + 2);
             if (next == reduction) return;
             Volatile.Write(ref _radiusReduction, next);
             _cooldown = CooldownSamples;
+            return;
+        }
+
+        // High pressure already throttles chunk admission and in-flight loads.
+        // Shrinking the visible radius here evicts meshes and causes avoidable
+        // unload/rebuild churn after a transient allocation warning.
+        if (pressure == MemoryPressure.High)
+        {
+            _calmSamples = 0;
             return;
         }
 
