@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title VoxelForge 1.5.85 - 32-bit Low-Memory Publish
+title VoxelForge 1.5.106 - 64-bit Publish
 
 echo ================================================
-echo   VoxelForge 1.5.85 - 32-bit Low-Memory Publish
+echo   VoxelForge 1.5.106 - 64-bit Publish
 echo ================================================
 echo.
 
@@ -27,8 +27,8 @@ pause
 exit /b 1
 )
 
-set "RID=win-x86"
-echo Target architecture: 32-bit x86
+set "RID=win-x64"
+echo Target architecture: 64-bit x64
 echo Runtime identifier: %RID%
 echo Configuration: Release
 echo Output: %~dp0artifacts\VoxelForge-EXE
@@ -38,13 +38,13 @@ dotnet restore "%~dp0VoxelForge.Native.csproj" -r %RID%
 if errorlevel 1 goto :failed
 
 echo.
-echo Incremental 32-bit single-pass publish (keeps local bin and obj caches)...
+echo Incremental 64-bit single-pass publish (keeps local bin and obj caches)...
 dotnet publish "%~dp0VoxelForge.Native.csproj" ^
 --configuration Release ^
 --runtime %RID% ^
 --self-contained true ^
 --no-restore ^
--p:PlatformTarget=x86 ^
+-p:PlatformTarget=x64 ^
 -p:PublishSingleFile=true ^
 -p:IncludeNativeLibrariesForSelfExtract=true ^
 -p:EnableCompressionInSingleFile=true ^
@@ -56,7 +56,7 @@ dotnet publish "%~dp0VoxelForge.Native.csproj" ^
 if errorlevel 1 goto :failed
 
 echo.
-echo SUCCESS: 32-bit Release build and publish completed.
+echo SUCCESS: 64-bit Release build and publish completed.
 echo Runtime: %RID%
 set "EXE_PATH=%~dp0artifacts\VoxelForge-EXE\VoxelForge.exe"
 echo Executable: %EXE_PATH%
@@ -70,7 +70,7 @@ start "" "%EXE_PATH%"
 if errorlevel 1 goto :launch_failed
 echo VoxelForge has been started.
 echo.
-echo This performs one incremental 32-bit publish. Existing bin, obj, and publish output are retained.
+echo This performs one incremental 64-bit publish. Existing bin, obj, and publish output are retained.
 exit /b 0
 
 :launch_failed
