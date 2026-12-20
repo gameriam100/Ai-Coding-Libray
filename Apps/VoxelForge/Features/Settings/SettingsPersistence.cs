@@ -319,9 +319,6 @@ public partial class MainWindow
             var updatedFiles = _autosaveChunkFiles is null
                 ? new Dictionary<string, string>(StringComparer.Ordinal)
                 : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
-            var previousFiles = _autosaveChunkFiles is null
-                ? new Dictionary<string, string>(StringComparer.Ordinal)
-                : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
 
             foreach (var chunk in chunks)
             {
@@ -442,9 +439,6 @@ public partial class MainWindow
             IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks =
                 _voxels.CaptureAutosaveChunkSnapshots(includeAll: _autosaveChunkFiles is null);
             var updatedFiles = _autosaveChunkFiles is null
-                ? new Dictionary<string, string>(StringComparer.Ordinal)
-                : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
-            var previousFiles = _autosaveChunkFiles is null
                 ? new Dictionary<string, string>(StringComparer.Ordinal)
                 : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
 
