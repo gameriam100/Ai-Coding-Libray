@@ -424,34 +424,6 @@ public partial class MainWindow
             !IsPlayerRecentlyActive();
     }
 
-    private async Task<List<BlockDto>?> CreateAutosaveBlockSnapshotAsync(int expectedRevision)
-    {
-        const int batchSize = 2048;
-        var blocks = new List<BlockDto>(Math.Min(_voxels.Count, batchSize));
-        using var enumerator = _voxels.GetEnumerator();
-        int copied = 0;
-        while (enumerator.MoveNext())
-        {
-            var pair = enumerator.Current;
-            blocks.Add(new BlockDto
-            {
-                X = pair.Key.X,
-                Y = pair.Key.Y,
-                Z = pair.Key.Z,
-                Id = pair.Value.Id
-            });
-            copied++;
-
-            if (copied % batchSize == 0)
-            {
-                if (!CanContinueAutosave(expectedRevision)) return null;
-                await Dispatcher.Yield(DispatcherPriority.Background);
-                if (!CanContinueAutosave(expectedRevision)) return null;
-            }
-        }
-        return CanContinueAutosave(expectedRevision) ? blocks : null;
-    }
-
     private void ScheduleAutosave()
     {
         if (_loadingProject) return;
