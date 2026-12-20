@@ -18,41 +18,45 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
-    private void TabNav_Click(object sender, RoutedEventArgs e)
+    private void MenuItem_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button button && button.Tag is string tab) SwitchTab(tab);
+        if (sender is Button button && button.Tag is string section)
+            OpenMenuSection(section);
     }
 
     private bool IsSelectionToolActive() => _activeTab is "selection" or "structures";
 
-    private void SwitchTab(string tab)
+    private void OpenMenuSection(string section)
     {
         bool selectionToolWasActive = IsSelectionToolActive();
-        _activeTab = tab;
-        SectionBlocks.Visibility = tab == "blocks" ? Visibility.Visible : Visibility.Collapsed;
-        SectionBrush.Visibility = tab == "brush" ? Visibility.Visible : Visibility.Collapsed;
-        SectionSelection.Visibility = tab == "selection" ? Visibility.Visible : Visibility.Collapsed;
-        SectionStructures.Visibility = tab == "structures" ? Visibility.Visible : Visibility.Collapsed;
-        SectionWaypoints.Visibility = tab == "waypoints" ? Visibility.Visible : Visibility.Collapsed;
-        SectionSettings.Visibility = tab == "settings" ? Visibility.Visible : Visibility.Collapsed;
-        SectionExport.Visibility = tab == "export" ? Visibility.Visible : Visibility.Collapsed;
-        SectionKeybinds.Visibility = tab == "keybinds" ? Visibility.Visible : Visibility.Collapsed;
-        PaneTitle.Text = tab switch
+        _activeTab = section;
+        SectionMenu.Visibility = section == "menu" ? Visibility.Visible : Visibility.Collapsed;
+        SectionBlocks.Visibility = section == "blocks" ? Visibility.Visible : Visibility.Collapsed;
+        SectionBrush.Visibility = section == "brush" ? Visibility.Visible : Visibility.Collapsed;
+        SectionSelection.Visibility = section == "selection" ? Visibility.Visible : Visibility.Collapsed;
+        SectionStructures.Visibility = section == "structures" ? Visibility.Visible : Visibility.Collapsed;
+        SectionWaypoints.Visibility = section == "waypoints" ? Visibility.Visible : Visibility.Collapsed;
+        SectionSettings.Visibility = section == "settings" ? Visibility.Visible : Visibility.Collapsed;
+        SectionExport.Visibility = section == "export" ? Visibility.Visible : Visibility.Collapsed;
+        SectionKeybinds.Visibility = section == "keybinds" ? Visibility.Visible : Visibility.Collapsed;
+        BackMenuButton.Visibility = section == "menu" ? Visibility.Collapsed : Visibility.Visible;
+        BackMenuButton.Content = "‹ Menu";
+        PaneTitle.Text = section switch
         {
-            "blocks" => "Blocks", "brush" => "Brush", "selection" => "Selection", "structures" => "Structures",
-            "waypoints" => "Waypoints", "settings" => "Settings", "export" => "Export", _ => "Keybinds"
+            "menu" => "Menu",
+            "blocks" => "Blocks",
+            "brush" => "Brush",
+            "selection" => "Selection",
+            "structures" => "Structures",
+            "waypoints" => "Waypoints",
+            "settings" => "Settings",
+            "export" => "Export",
+            "keybinds" => "Keybinds",
+            _ => "Menu"
         };
-        SetNavigationButtonState(NavBlocks, tab);
-        SetNavigationButtonState(NavBrush, tab);
-        SetNavigationButtonState(NavSelection, tab);
-        SetNavigationButtonState(NavStructures, tab);
-        SetNavigationButtonState(NavWaypoints, tab);
-        SetNavigationButtonState(NavSettings, tab);
-        SetNavigationButtonState(NavExport, tab);
-        SetNavigationButtonState(NavKeybinds, tab);
-        // Selection overlays and hover previews only depend on whether a selection
-        // tool is active. Avoid rebuilding geometry and ray-picking on unrelated
-        // tab changes (for example Blocks -> Brush -> Settings).
+        if (section == "settings")
+            ShowSettingsMenu();
+
         if (selectionToolWasActive != IsSelectionToolActive())
         {
             UpdateSelectionVisual();
@@ -60,24 +64,15 @@ public partial class MainWindow
         }
     }
 
-    private static readonly SolidColorBrush ActiveNavigationBackground = CreateFrozenNavigationBrush(Color.FromRgb(234, 242, 255));
-    private static readonly SolidColorBrush ActiveNavigationBorder = CreateFrozenNavigationBrush(Color.FromRgb(147, 197, 253));
-    private static readonly SolidColorBrush ActiveNavigationForeground = CreateFrozenNavigationBrush(Color.FromRgb(29, 78, 216));
-    private static readonly SolidColorBrush InactiveNavigationForeground = CreateFrozenNavigationBrush(Color.FromRgb(100, 116, 139));
-
-    private static SolidColorBrush CreateFrozenNavigationBrush(Color color)
+    private void BackMenu_Click(object sender, RoutedEventArgs e)
     {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
+        if (_activeTab == "settings" && _activeSettingsPage != "menu")
+        {
+            ShowSettingsMenu();
+            return;
+        }
 
-    private static void SetNavigationButtonState(Button button, string activeTab)
-    {
-        bool active = Equals(button.Tag, activeTab);
-        button.Background = active ? ActiveNavigationBackground : Brushes.Transparent;
-        button.BorderBrush = active ? ActiveNavigationBorder : Brushes.Transparent;
-        button.Foreground = active ? ActiveNavigationForeground : InactiveNavigationForeground;
+        OpenMenuSection("menu");
     }
 
     private void TogglePin_Click(object sender, RoutedEventArgs e)
