@@ -24,6 +24,7 @@ internal static class IndexedChunkMeshBuilder
         ArgumentNullException.ThrowIfNull(blockTriangleVertices);
         ArgumentNullException.ThrowIfNull(microTriangleVertices);
 
+        cancellationToken.ThrowIfCancellationRequested();
         int blockQuads = GetQuadCount(blockTriangleVertices);
         int microQuads = GetQuadCount(microTriangleVertices);
         int totalQuads = checked(blockQuads + microQuads);
