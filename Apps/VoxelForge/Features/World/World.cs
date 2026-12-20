@@ -671,13 +671,20 @@ public partial class MainWindow
         // by every subsequent edit. A stale worker can never publish over a new mesh.
         long version = _chunkBuildVersions.GetValueOrDefault(key) + 1;
         _chunkBuildVersions[key] = version;
-        var cells = new BlockCellSnapshot[hasBlocks ? indexedCells!.Count : 0];
+        int indexedCellCount = hasBlocks
+            ? indexedCells!.Sum(span => span.Length)
+            : 0;
+        var cells = new BlockCellSnapshot[indexedCellCount];
         int cellCount = 0;
         if (hasBlocks)
         {
-            foreach (var cell in indexedCells!)
-                if (_voxels.TryGetValue(cell, out var block))
+            foreach (RleVoxelSpan span in indexedCells!)
+            for (int y = span.StartY; y < span.StartY + span.Length; y++)
+            {
+                var cell = new Cell(span.X, y, span.Z);
+                if (_voxels.TryGetValue(cell, out BlockDefinition? block))
                     cells[cellCount++] = new BlockCellSnapshot(cell, block.Id);
+            }
         }
         if (cellCount != cells.Length) Array.Resize(ref cells, cellCount);
 
@@ -719,16 +726,20 @@ public partial class MainWindow
             for (int chunkY = FloorDiv16(shadowMinY); chunkY <= FloorDiv16(shadowMaxY); chunkY++)
             for (int chunkZ = FloorDiv16(shadowMinZ); chunkZ <= FloorDiv16(shadowMaxZ); chunkZ++)
             {
-                if (!_cellsByChunk.TryGetValue(new RenderChunkKey(chunkX, chunkY, chunkZ), out var shadowCells)) continue;
-                foreach (var shadowCell in shadowCells)
+                if (!_cellsByChunk.TryGetValue(new RenderChunkKey(chunkX, chunkY, chunkZ), out var shadowSpans)) continue;
+                foreach (RleVoxelSpan shadowSpan in shadowSpans)
                 {
-                    if (shadowCell.X < shadowMinX || shadowCell.X > shadowMaxX ||
-                        shadowCell.Y < shadowMinY || shadowCell.Y > shadowMaxY ||
-                        shadowCell.Z < shadowMinZ || shadowCell.Z > shadowMaxZ) continue;
-                    int sx = shadowCell.X - shadowMinX;
-                    int sy = shadowCell.Y - shadowMinY;
-                    int sz = shadowCell.Z - shadowMinZ;
-                    sunlightData[sx + sunlightSizeX * (sy + sunlightSizeY * sz)] = 1;
+                    if (shadowSpan.X < shadowMinX || shadowSpan.X > shadowMaxX ||
+                        shadowSpan.Z < shadowMinZ || shadowSpan.Z > shadowMaxZ) continue;
+                    int startY = Math.Max(shadowSpan.StartY, shadowMinY);
+                    int endY = Math.Min(shadowSpan.StartY + shadowSpan.Length - 1, shadowMaxY);
+                    for (int y = startY; y <= endY; y++)
+                    {
+                        int sx = shadowSpan.X - shadowMinX;
+                        int sy = y - shadowMinY;
+                        int sz = shadowSpan.Z - shadowMinZ;
+                        sunlightData[sx + sunlightSizeX * (sy + sunlightSizeY * sz)] = 1;
+                    }
                 }
             }
         }
