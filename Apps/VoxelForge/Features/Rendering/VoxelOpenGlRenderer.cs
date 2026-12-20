@@ -561,6 +561,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 if (collectDiagnostics)
                     chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
+            else
+            {
+                PublishChunkCullingMetrics(Volatile.Read(ref _visibleChunks).Length, 0, 0, 0, 0);
+            }
 
             if (quality.DrawParticlePass && _particleFrameCount > 0)
             {
