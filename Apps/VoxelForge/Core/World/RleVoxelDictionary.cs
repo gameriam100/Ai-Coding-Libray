@@ -86,6 +86,8 @@ public partial class MainWindow
         public IReadOnlyList<RleSurfaceTransition> GetColumnTransitions(int x, int z, int minY, int maxYExclusive) =>
             _storage.GetColumnTransitions(x, z, minY, maxYExclusive);
 
+        public IEnumerable<RleVoxelSpan> EnumerateSpans() => _storage.EnumerateSpans();
+
         public void SetBiomeValue(int x, int z, ushort biomeId) =>
             _storage.SetBiomeValue(x, z, biomeId);
 
