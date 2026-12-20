@@ -101,6 +101,7 @@ public partial class MainWindow
         if (_editorStateInitialized)
         {
             SaveProjectToAutosave();
+            try { SaveActiveWorldSnapshotOnShutdown(); } catch { }
             SaveQuickAccess();
             PersistWaypoints();
         }
