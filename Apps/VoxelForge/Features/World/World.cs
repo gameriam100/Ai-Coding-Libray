@@ -736,6 +736,11 @@ public partial class MainWindow
             if (urgent) _urgentChunkBuilds.Add(key);
             return;
         }
+        // A known chunk is either already resident or already admitted to the
+        // build pipeline. Do not snapshot and mesh it again until an edit or
+        // eviction explicitly invalidates its known state.
+        if (_chunkMeshesKnown.Contains(key)) return;
+
         int activeBuilds = Volatile.Read(ref _activeChunkBuildJobs);
         int outstandingLoads = Math.Max(_chunkBuildCancellations.Count, activeBuilds) + _renderBackend.PendingChunkUploadCount;
         if (outstandingLoads >= MemoryBudget.MaxLoadsInFlight || activeBuilds >= WorkerSlotLimit)
@@ -1016,10 +1021,10 @@ public partial class MainWindow
             .OrderBy(key =>
             {
                 double dx = key.X * RenderChunkSize + RenderChunkSize * 0.5 - camera.X;
+                double dy = key.Y * RenderChunkSize + RenderChunkSize * 0.5 - camera.Y;
                 double dz = key.Z * RenderChunkSize + RenderChunkSize * 0.5 - camera.Z;
-                return dx * dx + dz * dz;
+                return dx * dx + dy * dy + dz * dz;
             })
-            .ThenBy(key => Math.Abs(key.Y * RenderChunkSize + RenderChunkSize * 0.5 - camera.Y))
             .ToArray())
         {
             int active = Volatile.Read(ref _activeChunkBuildJobs);
@@ -1399,15 +1404,14 @@ public partial class MainWindow
             Array.Sort(keys, (left, right) =>
             {
                 long leftX = (long)left.X - cameraChunkX;
-                long leftY = Math.Abs((long)left.Y - cameraChunkY);
+                long leftY = (long)left.Y - cameraChunkY;
                 long leftZ = (long)left.Z - cameraChunkZ;
                 long rightX = (long)right.X - cameraChunkX;
-                long rightY = Math.Abs((long)right.Y - cameraChunkY);
+                long rightY = (long)right.Y - cameraChunkY;
                 long rightZ = (long)right.Z - cameraChunkZ;
-                long leftDistance = leftX * leftX + leftZ * leftZ;
-                long rightDistance = rightX * rightX + rightZ * rightZ;
+                long leftDistance = leftX * leftX + leftY * leftY + leftZ * leftZ;
+                long rightDistance = rightX * rightX + rightY * rightY + rightZ * rightZ;
                 int comparison = leftDistance.CompareTo(rightDistance);
-                if (comparison == 0) comparison = leftY.CompareTo(rightY);
                 if (comparison != 0) return comparison;
                 comparison = left.Y.CompareTo(right.Y);
                 if (comparison != 0) return comparison;
