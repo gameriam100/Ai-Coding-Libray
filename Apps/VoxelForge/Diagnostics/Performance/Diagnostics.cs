@@ -363,7 +363,7 @@ public partial class MainWindow
                     _gridRegionCacheEnabled, _greedyMeshingEnabled,
                     _blockFaceCullingEnabled, _blockAmbientOcclusionEnabled, _blockSunlightShadingEnabled, _blockAtmosphericFadeEnabled,
                     _pixelCrispUpscalingEnabled, _nearestBlockTexturesEnabled, _renderParticlesEnabled, _renderEditorOverlaysEnabled, _adaptiveMeshWorkersEnabled,
-                    _emergencyFallbackEnabled, _ramLimitGb },
+                    _emergencyFallbackEnabled },
                 GridVisible = _showEditorGrid,
                 GridDetail = _gridDetail,
                 AntiAliasingSamples = _antiAliasingSamples,
