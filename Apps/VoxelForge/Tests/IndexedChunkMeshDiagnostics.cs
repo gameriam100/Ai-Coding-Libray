@@ -9,6 +9,7 @@ internal static class IndexedChunkMeshDiagnostics
         VerifyPackedListBuilder();
         VerifyIncompleteQuadIsRejected();
         VerifyUInt32IndexRange();
+        VerifySharedQuadIndexLimit();
     }
 
     private static void VerifyIndexedGeometryMatchesTriangleStream()
@@ -32,14 +33,14 @@ internal static class IndexedChunkMeshDiagnostics
             uint[] expected = [first, first + 1u, first + 2u, first, first + 2u, first + 3u];
             for (int i = 0; i < expected.Length; i++)
             {
-                if (mesh.Indices[expectedIndices++] != expected[i])
+                if (IndexedChunkMeshBuilder.GetSharedQuadIndex(expectedIndices++) != expected[i])
                     throw new InvalidOperationException("Indexed mesh triangle winding or index order changed.");
             }
         }
 
         for (int sourceVertex = 0; sourceVertex < mesh.IndexCount; sourceVertex++)
         {
-            PackedVoxelVertex packed = mesh.Vertices[checked((int)mesh.Indices[sourceVertex])];
+            PackedVoxelVertex packed = mesh.Vertices[checked((int)IndexedChunkMeshBuilder.GetSharedQuadIndex(sourceVertex))];
             int sourceOffset = sourceVertex * floatsPerVertex;
             float[] expected = originalTriangles.AsSpan(sourceOffset, floatsPerVertex).ToArray();
             VerifyPackedVertex(packed, expected);
@@ -91,7 +92,7 @@ internal static class IndexedChunkMeshDiagnostics
         };
         IndexedChunkMesh mesh = IndexedChunkMeshBuilder.BuildPacked(vertices, CancellationToken.None);
         if (mesh.VertexCount != 4 || mesh.IndexCount != 6 ||
-            mesh.Vertices[3].X != 4 || mesh.Indices[5] != 3)
+            mesh.Vertices[3].X != 4 || IndexedChunkMeshBuilder.GetSharedQuadIndex(5) != 3)
             throw new InvalidOperationException("Shared packed-list mesh output was incorrect.");
     }
 
@@ -115,8 +116,27 @@ internal static class IndexedChunkMeshDiagnostics
         const int quadCount = 16_385;
         float[] source = CreateTriangleStream(quadCount, 0);
         IndexedChunkMesh mesh = IndexedChunkMeshBuilder.Build(source, Array.Empty<float>(), CancellationToken.None);
-        if (mesh.VertexCount != quadCount * 4 || mesh.Indices[^1] <= ushort.MaxValue)
+        if (mesh.VertexCount != quadCount * 4 || IndexedChunkMeshBuilder.GetSharedQuadIndex(mesh.IndexCount - 1) <= ushort.MaxValue)
             throw new InvalidOperationException("Chunk mesh index range was truncated to 16-bit values.");
+    }
+
+    private static void VerifySharedQuadIndexLimit()
+    {
+        if (IndexedChunkMeshBuilder.GetSharedQuadIndex(IndexedChunkMeshBuilder.MaxQuadsPerChunk * 6 - 1) !=
+            IndexedChunkMeshBuilder.MaxQuadsPerChunk * 4u - 1u)
+            throw new InvalidOperationException("Shared quad index pattern does not cover the configured maximum.");
+        bool rejected = false;
+        try
+        {
+            var vertices = new List<PackedVoxelVertex>(
+                checked((IndexedChunkMeshBuilder.MaxQuadsPerChunk + 1) * 4));
+            for (int i = 0; i < (IndexedChunkMeshBuilder.MaxQuadsPerChunk + 1) * 4; i++)
+                vertices.Add(default);
+            IndexedChunkMeshBuilder.BuildPacked(vertices, CancellationToken.None);
+        }
+        catch (InvalidOperationException) { rejected = true; }
+        if (!rejected)
+            throw new InvalidOperationException("Chunk mesh exceeded the shared index buffer quad limit.");
     }
 
     private static float[] CreateTriangleStream(int quadCount, int baseX)
