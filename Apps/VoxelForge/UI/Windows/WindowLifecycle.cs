@@ -41,6 +41,20 @@ public partial class MainWindow
         OpenGlViewport.Focus();
     }
 
+    private void Window_LocationChanged(object? sender, EventArgs e)
+    {
+        if (!IsLoaded || WindowState == System.Windows.WindowState.Minimized)
+            return;
+
+        int refreshRate = GetDisplayRefreshRate();
+        if (_displayRefreshRateInitialized && refreshRate == _displayRefreshRate)
+            return;
+
+        _displayRefreshRate = refreshRate;
+        _displayRefreshRateInitialized = true;
+        UpdateFramePacingSettings();
+    }
+
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         int shutdownState = Volatile.Read(ref _graphicsShutdownState);
