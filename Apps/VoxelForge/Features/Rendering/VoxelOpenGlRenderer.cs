@@ -1841,6 +1841,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             return;
         }
 
+        float lodDistance = (float)Math.Max(48.0, renderDistance * 0.55);
+        float lodDistanceSquared = lodDistance * lodDistance;
         if (_multiDrawCounts.Length < residentChunkCount)
         {
             _multiDrawCounts = new int[residentChunkCount];
@@ -1907,8 +1909,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount,
                 view, projection, _blockOpaqueProgram, ref occlusionQueriesIssued);
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, (float)Math.Max(48.0, renderDistance * 0.55) *
-                    (float)Math.Max(48.0, renderDistance * 0.55),
+                camera.Position, lodDistanceSquared,
                 _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
@@ -1935,8 +1936,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount,
                 view, projection, _blockProgram, ref occlusionQueriesIssued);
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, (float)Math.Max(48.0, renderDistance * 0.55) *
-                    (float)Math.Max(48.0, renderDistance * 0.55),
+                camera.Position, lodDistanceSquared,
                 _blockModelViewProjectionLoc, _blockRegionTranslationLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
