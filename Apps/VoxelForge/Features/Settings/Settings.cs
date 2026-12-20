@@ -422,6 +422,7 @@ public partial class MainWindow
         Interlocked.Exchange(ref _lastRenderTimestamp, 0);
         Interlocked.Exchange(ref _compositionFrameAccumulator, 0);
         Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0);
+        _lastCompositionFrameDispatchTime = TimeSpan.MinValue;
         if (!_displayRefreshRateInitialized && IsLoaded)
         {
             _displayRefreshRate = GetDisplayRefreshRate();
