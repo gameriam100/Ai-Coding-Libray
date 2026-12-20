@@ -7,6 +7,7 @@ internal static class IndexedChunkMeshDiagnostics
         VerifyIndexedGeometryMatchesTriangleStream();
         VerifyEmptyMesh();
         VerifyIncompleteQuadIsRejected();
+        VerifyUInt32IndexRange();
     }
 
     private static void VerifyIndexedGeometryMatchesTriangleStream()
@@ -70,6 +71,15 @@ internal static class IndexedChunkMeshDiagnostics
         }
         if (!rejected)
             throw new InvalidOperationException("Incomplete triangle data was accepted as a chunk mesh.");
+    }
+
+    private static void VerifyUInt32IndexRange()
+    {
+        const int quadCount = 16_385;
+        float[] source = new float[quadCount * 6 * IndexedChunkMeshBuilder.FloatsPerVertex];
+        IndexedChunkMesh mesh = IndexedChunkMeshBuilder.Build(source, Array.Empty<float>(), CancellationToken.None);
+        if (mesh.VertexCount != quadCount * 4 || mesh.Indices[^1] <= ushort.MaxValue)
+            throw new InvalidOperationException("Chunk mesh index range was truncated to 16-bit values.");
     }
 
     private static float[] CreateTriangleStream(int quadCount, int baseValue)
