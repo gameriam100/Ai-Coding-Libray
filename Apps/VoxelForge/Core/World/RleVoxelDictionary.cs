@@ -75,6 +75,21 @@ public partial class MainWindow
             return false;
         }
 
+        public int SetVerticalSpan(int x, int z, int startY, int length, BlockDefinition? block) =>
+            _storage.SetVoxelSpan(x, z, startY, length, block is null ? (ushort)0 : GetTypeId(block));
+
+        public int GetSurfaceHeight(int x, int z, int maxYExclusive) =>
+            _storage.GetSurfaceHeight(x, z, maxYExclusive);
+
+        public IReadOnlyList<RleSurfaceTransition> GetColumnTransitions(int x, int z, int minY, int maxYExclusive) =>
+            _storage.GetColumnTransitions(x, z, minY, maxYExclusive);
+
+        public void SetBiomeValue(int x, int z, ushort biomeId) =>
+            _storage.SetBiomeValue(x, z, biomeId);
+
+        public bool TryGetBiomeValue(int x, int z, out ushort biomeId) =>
+            _storage.TryGetBiomeValue(x, z, out biomeId);
+
         public int SetMany(IEnumerable<KeyValuePair<Cell, BlockDefinition>> values)
         {
             ArgumentNullException.ThrowIfNull(values);
