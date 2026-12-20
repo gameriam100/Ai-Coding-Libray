@@ -3,6 +3,7 @@ namespace VoxelForge.Native;
 internal sealed class GpuRangeAllocator
 {
     private readonly List<FreeRange> _freeRanges = new();
+    private readonly SortedDictionary<int, int> _allocatedRanges = new();
 
     public GpuRangeAllocator(int capacity = 0)
     {
@@ -25,6 +26,7 @@ internal sealed class GpuRangeAllocator
                 _freeRanges.RemoveAt(i);
             else
                 _freeRanges[i] = new FreeRange(range.Offset + length, range.Length - length);
+            _allocatedRanges.Add(offset, length);
             return true;
         }
 
@@ -35,9 +37,30 @@ internal sealed class GpuRangeAllocator
     public void Free(int offset, int length)
     {
         if (length <= 0) return;
-        if (offset < 0 || offset > Capacity - length)
-            throw new ArgumentOutOfRangeException(nameof(offset));
+        if (!_allocatedRanges.TryGetValue(offset, out int allocatedLength) || allocatedLength != length)
+            throw new InvalidOperationException("GPU range release does not match an active allocation.");
+        _allocatedRanges.Remove(offset);
+        InsertFreeRange(offset, length);
+    }
 
+    public void Grow(int newCapacity)
+    {
+        if (newCapacity < Capacity) throw new ArgumentOutOfRangeException(nameof(newCapacity));
+        if (newCapacity == Capacity) return;
+        int previousCapacity = Capacity;
+        Capacity = newCapacity;
+        InsertFreeRange(previousCapacity, newCapacity - previousCapacity);
+    }
+
+    public void Reset()
+    {
+        _freeRanges.Clear();
+        _allocatedRanges.Clear();
+        if (Capacity > 0) _freeRanges.Add(new FreeRange(0, Capacity));
+    }
+
+    private void InsertFreeRange(int offset, int length)
+    {
         int insertAt = 0;
         while (insertAt < _freeRanges.Count && _freeRanges[insertAt].Offset < offset)
             insertAt++;
@@ -47,7 +70,7 @@ internal sealed class GpuRangeAllocator
         {
             FreeRange previous = _freeRanges[insertAt - 1];
             int previousEnd = checked(previous.Offset + previous.Length);
-            if (previousEnd > offset) throw new InvalidOperationException("GPU range was released more than once.");
+            if (previousEnd > offset) throw new InvalidOperationException("GPU free ranges overlap.");
             if (previousEnd == offset)
             {
                 _freeRanges[insertAt - 1] = new FreeRange(previous.Offset, previous.Length + length);
@@ -59,7 +82,7 @@ internal sealed class GpuRangeAllocator
         if (insertAt < _freeRanges.Count)
         {
             FreeRange next = _freeRanges[insertAt];
-            if (end > next.Offset) throw new InvalidOperationException("GPU range overlaps an existing free range.");
+            if (end > next.Offset) throw new InvalidOperationException("GPU free ranges overlap.");
             if (end == next.Offset)
             {
                 _freeRanges[insertAt] = new FreeRange(offset, length + next.Length);
@@ -68,21 +91,6 @@ internal sealed class GpuRangeAllocator
         }
 
         _freeRanges.Insert(insertAt, new FreeRange(offset, length));
-    }
-
-    public void Grow(int newCapacity)
-    {
-        if (newCapacity < Capacity) throw new ArgumentOutOfRangeException(nameof(newCapacity));
-        if (newCapacity == Capacity) return;
-        int previousCapacity = Capacity;
-        Capacity = newCapacity;
-        Free(previousCapacity, newCapacity - previousCapacity);
-    }
-
-    public void Reset()
-    {
-        _freeRanges.Clear();
-        if (Capacity > 0) _freeRanges.Add(new FreeRange(0, Capacity));
     }
 
     private void MergeNext(int index)
