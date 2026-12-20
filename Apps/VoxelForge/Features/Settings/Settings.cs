@@ -21,6 +21,7 @@ public partial class MainWindow
     private void RenderTestOptions_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents || !IsLoaded) return;
+        SetGraphicsPresetCustom();
         _renderSkyEnabled = RenderSkyBox.IsChecked == true;
         _renderVoidEnabled = RenderVoidBox.IsChecked == true;
         _renderFloorEnabled = RenderFloorBox.IsChecked == true;
@@ -43,7 +44,7 @@ public partial class MainWindow
         _renderEditorOverlaysEnabled = RenderEditorOverlaysBox.IsChecked == true;
         _adaptiveMeshWorkersEnabled = AdaptiveMeshWorkersBox.IsChecked == true;
         if (!_adaptiveMeshWorkersEnabled)
-            _cpuWorkerScheduler.SetFixedLimit(_resourceBudget.MaxMeshWorkers);
+            _cpuWorkerScheduler.SetFixedLimit(MaximumConcurrentChunkBuildJobs);
         _emergencyFallbackEnabled = EmergencyFallbackBox.IsChecked == true;
         if (!_emergencyFallbackEnabled)
             _emergencyQualityFallbackActive = false;
@@ -66,51 +67,184 @@ public partial class MainWindow
         SaveUserSettings();
     }
 
-    private void ResourceUseSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void GraphicsPreset_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_suppressUiEvents || !IsLoaded) return;
-        int index = Math.Clamp((int)Math.Round(ResourceUseSlider.Value), 0, ResourceUseOptions.Length - 1);
-        int next = ResourceUseOptions[index];
-        if (_resourceUsePercent == next) return;
-        _resourceUsePercent = next;
-        ApplyResourceUseProfile();
-        SaveUserSettings();
-        ShowStatus($"Resource budget set to {next}% · {_resourceBudget.MaxMeshWorkers} mesh workers max");
+        if (_suppressUiEvents || !IsLoaded || GraphicsPresetBox.SelectedItem is not ComboBoxItem item) return;
+        string preset = item.Tag?.ToString() ?? "";
+        if (preset is not ("Low" or "Medium" or "High" or "Very High" or "Custom")) return;
+        _graphicsPreset = preset;
+        if (preset == "Custom")
+        {
+            SaveUserSettings();
+            return;
+        }
+        ApplyGraphicsPreset();
     }
 
-    private void ApplyResourceUseProfile(bool updateWorld = true)
+    private void ApplyGraphicsPreset(bool saveSettings = true)
     {
-        if (!ResourceUseOptions.Contains(_resourceUsePercent))
-            _resourceUsePercent = CpuHardware.RecommendedResourceUsePercent;
-        _resourceBudget = CpuHardware.CreateResourceBudget(_resourceUsePercent);
-        MemoryBudget.Configure(_resourceBudget);
-        _cpuWorkerScheduler.ApplyResourceBudget(_resourceBudget.MaxMeshWorkers);
-        if (!_adaptiveMeshWorkersEnabled)
-            _cpuWorkerScheduler.SetFixedLimit(_resourceBudget.MaxMeshWorkers);
+        int renderDistanceChunks;
+        double renderScale;
+        int gridDetail;
+        int antiAliasing;
+        int frameRate;
+        bool ambientOcclusion;
+        bool sunlightShading;
+        bool atmosphericFade;
+        bool particles;
 
-        if (ResourceUseValue is not null)
-            ResourceUseValue.Text = $"{_resourceUsePercent}% · {GetResourceUseName(_resourceUsePercent)}";
-        if (ResourceHardwareSummary is not null)
-            ResourceHardwareSummary.Text = $"{CpuHardware.ToDisplayString()}\nBudget: " +
-                $"{_resourceBudget.MaxMeshWorkers} mesh workers · {_resourceBudget.MaxLoadsInFlight} chunk loads · " +
-                $"{_resourceBudget.MaxChunkUploadsPerFrame} uploads/frame";
+        switch (_graphicsPreset)
+        {
+            case "Low":
+                renderDistanceChunks = 4;
+                renderScale = 0.5;
+                gridDetail = 0;
+                antiAliasing = 0;
+                frameRate = 30;
+                ambientOcclusion = false;
+                sunlightShading = false;
+                atmosphericFade = false;
+                particles = false;
+                break;
+            case "High":
+                renderDistanceChunks = 12;
+                renderScale = 1.0;
+                gridDetail = 2;
+                antiAliasing = 4;
+                frameRate = 120;
+                ambientOcclusion = true;
+                sunlightShading = true;
+                atmosphericFade = false;
+                particles = true;
+                break;
+            case "Very High":
+                renderDistanceChunks = 16;
+                renderScale = 1.0;
+                gridDetail = 2;
+                antiAliasing = 8;
+                frameRate = 0;
+                ambientOcclusion = true;
+                sunlightShading = true;
+                atmosphericFade = true;
+                particles = true;
+                break;
+            default:
+                _graphicsPreset = "Medium";
+                renderDistanceChunks = 8;
+                renderScale = 1.0;
+                gridDetail = 1;
+                antiAliasing = 2;
+                frameRate = 60;
+                ambientOcclusion = false;
+                sunlightShading = false;
+                atmosphericFade = false;
+                particles = true;
+                break;
+        }
 
-        if (updateWorld && _openGlAvailable && _editorStateInitialized && _renderChunksEnabled)
+        bool wasSuppressed = _suppressUiEvents;
+        _suppressUiEvents = true;
+        _verticalSyncEnabled = true;
+        _maxFrameRate = frameRate;
+        _renderDistanceBlocks = renderDistanceChunks * RenderChunkSize;
+        _renderResolutionScale = renderScale;
+        _gridDetail = gridDetail;
+        _antiAliasingSamples = antiAliasing;
+        _showEditorGrid = true;
+        _renderSkyEnabled = true;
+        _renderVoidEnabled = true;
+        _renderFloorEnabled = true;
+        _renderGridEnabled = true;
+        _renderChunksEnabled = true;
+        _gridRegionCacheEnabled = true;
+        _pixelCrispUpscalingEnabled = true;
+        _greedyMeshingEnabled = true;
+        _blockFaceCullingEnabled = true;
+        _blockAmbientOcclusionEnabled = ambientOcclusion;
+        _blockSunlightShadingEnabled = sunlightShading;
+        _blockAtmosphericFadeEnabled = atmosphericFade;
+        _nearestBlockTexturesEnabled = true;
+        _renderParticlesEnabled = particles;
+        _renderEditorOverlaysEnabled = true;
+        _adaptiveMeshWorkersEnabled = true;
+        _emergencyFallbackEnabled = false;
+
+        VSyncBox.IsChecked = _verticalSyncEnabled;
+        FrameRateSlider.Value = Array.IndexOf(FrameRateOptions, _maxFrameRate);
+        FrameRateValue.Text = _maxFrameRate == 0 ? "Unlimited" : $"{_maxFrameRate} FPS";
+        RenderDistanceSlider.Value = renderDistanceChunks;
+        RenderDistanceValue.Text = $"{renderDistanceChunks} chunks";
+        ShowEditorGridBox.IsChecked = _showEditorGrid;
+        GridDetailBox.SelectedItem = GridDetailBox.Items.Cast<ComboBoxItem>()
+            .FirstOrDefault(x => x.Tag?.ToString() == _gridDetail.ToString());
+        RenderResolutionScaleBox.SelectedItem = RenderResolutionScaleBox.Items.Cast<ComboBoxItem>()
+            .FirstOrDefault(x => x.Tag?.ToString() == _renderResolutionScale.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+        PixelCrispUpscalingBox.IsChecked = _pixelCrispUpscalingEnabled;
+        AntiAliasingBox.SelectedItem = AntiAliasingBox.Items.Cast<ComboBoxItem>()
+            .FirstOrDefault(x => x.Tag?.ToString() == _antiAliasingSamples.ToString());
+        RenderSkyBox.IsChecked = _renderSkyEnabled;
+        RenderVoidBox.IsChecked = _renderVoidEnabled;
+        RenderFloorBox.IsChecked = _renderFloorEnabled;
+        RenderGridPassBox.IsChecked = _renderGridEnabled;
+        RenderChunksBox.IsChecked = _renderChunksEnabled;
+        GridRegionCacheBox.IsChecked = _gridRegionCacheEnabled;
+        GreedyMeshingBox.IsChecked = _greedyMeshingEnabled;
+        BlockFaceCullingBox.IsChecked = _blockFaceCullingEnabled;
+        BlockAmbientOcclusionBox.IsChecked = _blockAmbientOcclusionEnabled;
+        BlockSunlightShadingBox.IsChecked = _blockSunlightShadingEnabled;
+        BlockAtmosphericFadeBox.IsChecked = _blockAtmosphericFadeEnabled;
+        NearestBlockTexturesBox.IsChecked = _nearestBlockTexturesEnabled;
+        RenderParticlesBox.IsChecked = _renderParticlesEnabled;
+        RenderEditorOverlaysBox.IsChecked = _renderEditorOverlaysEnabled;
+        AdaptiveMeshWorkersBox.IsChecked = _adaptiveMeshWorkersEnabled;
+        EmergencyFallbackBox.IsChecked = _emergencyFallbackEnabled;
+        _suppressUiEvents = wasSuppressed;
+
+        RenderResolutionStatusText.Text = renderScale < 1.0
+            ? "Reduced render resolution · full-size block picking"
+            : "Full render resolution · full-size block picking";
+        RenderResolutionStatusText.Visibility = Visibility.Visible;
+        AntiAliasingStatusText.Text = _openGlAvailable && _activeAntiAliasingSamples != _antiAliasingSamples
+            ? "MSAA change applies after restarting VoxelForge."
+            : string.Empty;
+        AntiAliasingStatusText.Visibility = string.IsNullOrEmpty(AntiAliasingStatusText.Text)
+            ? Visibility.Collapsed : Visibility.Visible;
+
+        UpdateFramePacingSettings();
+        if (_openGlAvailable && _editorStateInitialized && _renderChunksEnabled)
         {
             _chunkBuildQueueDirty = true;
             Interlocked.Exchange(ref _nextChunkStreamDispatchTimestamp, 0);
             UpdateChunkVisibility(true);
+            UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
         }
         RequestViewportRender();
+        if (saveSettings)
+        {
+            SaveUserSettings();
+            ShowStatus($"{_graphicsPreset} graphics applied");
+        }
     }
 
-    private static string GetResourceUseName(int percent) => percent switch
+    private void SetGraphicsPresetCustom()
     {
-        10 => "Low",
-        30 => "Medium",
-        50 => "High",
-        _ => "Auto"
-    };
+        if (_suppressUiEvents || _graphicsPreset == "Custom") return;
+        _graphicsPreset = "Custom";
+        GraphicsPresetBox.SelectedItem = GraphicsPresetBox.Items.Cast<ComboBoxItem>()
+            .FirstOrDefault(x => x.Tag?.ToString() == "Custom");
+    }
+
+    private void MemoryBudgetSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        int selected = Math.Clamp((int)Math.Round(MemoryBudgetSlider.Value), 1, 2);
+        if (_memoryBudgetGb == selected) return;
+        _memoryBudgetGb = selected;
+        MemoryBudget.ConfigureMemoryLimit(selected);
+        MemoryBudgetValue.Text = $"{selected} GB";
+        SaveUserSettings();
+        ShowStatus($"Memory budget set to {selected} GB");
+    }
 
     private void UpdateResourceMonitorLifecycle()
     {
@@ -133,6 +267,7 @@ public partial class MainWindow
     private void GridSettings_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents) return;
+        SetGraphicsPresetCustom();
         _showEditorGrid = ShowEditorGridBox.IsChecked == true;
         if (GridDetailBox.SelectedItem is ComboBoxItem item && int.TryParse(item.Tag?.ToString(), out int detail))
             _gridDetail = Math.Clamp(detail, 0, 2);
@@ -143,6 +278,7 @@ public partial class MainWindow
     private void RenderResolutionScale_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressUiEvents || RenderResolutionScaleBox.SelectedItem is not ComboBoxItem item) return;
+        SetGraphicsPresetCustom();
         _renderResolutionScale = item.Tag?.ToString() switch
         {
             "1" => 1.0,
@@ -171,6 +307,7 @@ public partial class MainWindow
     private void VSync_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents) return;
+        SetGraphicsPresetCustom();
         _verticalSyncEnabled = VSyncBox.IsChecked == true;
         UpdateFramePacingSettings();
         SaveUserSettings();
@@ -179,6 +316,7 @@ public partial class MainWindow
     private void FrameRateSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_suppressUiEvents) return;
+        SetGraphicsPresetCustom();
         int index = Math.Clamp((int)Math.Round(FrameRateSlider.Value), 0, 5);
         _maxFrameRate = FrameRateOptions[index];
         FrameRateValue.Text = _maxFrameRate == 0 ? "Unlimited" : $"{_maxFrameRate} FPS";
@@ -189,6 +327,7 @@ public partial class MainWindow
     private void RenderDistanceSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_suppressUiEvents) return;
+        SetGraphicsPresetCustom();
         int chunks = Math.Clamp((int)Math.Round(RenderDistanceSlider.Value), MinRenderDistanceChunks, MaxRenderDistanceChunks);
         _renderDistanceBlocks = chunks * RenderChunkSize;
         _chunkBuildQueueDirty = true;
@@ -204,6 +343,7 @@ public partial class MainWindow
     {
         if (_suppressUiEvents || AntiAliasingBox.SelectedItem is not ComboBoxItem item ||
             !int.TryParse(item.Tag?.ToString(), out int samples)) return;
+        SetGraphicsPresetCustom();
         _antiAliasingSamples = samples;
         AntiAliasingStatusText.Text = string.Empty;
         AntiAliasingStatusText.Visibility = Visibility.Collapsed;
