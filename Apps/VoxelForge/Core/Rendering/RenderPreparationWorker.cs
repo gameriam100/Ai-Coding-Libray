@@ -139,9 +139,6 @@ internal sealed class RenderPreparationWorker : IDisposable
     {
         long start = Stopwatch.GetTimestamp();
         int gridStep = request.Detail switch { 0 => 4, 1 => 2, _ => 1 };
-        float regionHalf = request.RegionChunkSpan * 8f;
-        float centerX = request.AnchorChunkX * 16f + regionHalf;
-        float centerZ = request.AnchorChunkZ * 16f + regionHalf;
         // Grid is scoped to the single 16x16 chunk containing the player.
         float minX = request.AnchorChunkX * 16f;
         float maxX = minX + 16f;
