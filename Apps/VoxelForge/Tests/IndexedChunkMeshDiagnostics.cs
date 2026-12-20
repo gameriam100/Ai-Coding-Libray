@@ -7,6 +7,7 @@ internal static class IndexedChunkMeshDiagnostics
         VerifyIndexedGeometryMatchesTriangleStream();
         VerifyEmptyMesh();
         VerifyPackedListBuilder();
+        VerifyBaseMeshLodRange();
         VerifyIncompleteQuadIsRejected();
         VerifyUInt32IndexRange();
         VerifySharedQuadIndexLimit();
@@ -94,6 +95,19 @@ internal static class IndexedChunkMeshDiagnostics
         if (mesh.VertexCount != 4 || mesh.IndexCount != 6 ||
             mesh.Vertices[3].X != 4 || IndexedChunkMeshBuilder.GetSharedQuadIndex(5) != 3)
             throw new InvalidOperationException("Shared packed-list mesh output was incorrect.");
+    }
+
+    private static void VerifyBaseMeshLodRange()
+    {
+        var vertices = new List<PackedVoxelVertex>
+        {
+            new() { X = 1 }, new() { X = 2 }, new() { X = 3 }, new() { X = 4 },
+            new() { X = 5 }, new() { X = 6 }, new() { X = 7 }, new() { X = 8 }
+        };
+        IndexedChunkMesh mesh = IndexedChunkMeshBuilder.BuildPacked(vertices, 1, CancellationToken.None);
+        if (mesh.QuadCount != 2 || mesh.BaseQuadCount != 1 ||
+            mesh.IndexCount != 12 || mesh.BaseIndexCount != 6)
+            throw new InvalidOperationException("Distant LOD did not preserve the base-block index range.");
     }
 
     private static void VerifyIncompleteQuadIsRejected()
