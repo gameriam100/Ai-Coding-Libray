@@ -370,6 +370,7 @@ public partial class MainWindow
     {
         Interlocked.Exchange(ref _lastRenderTimestamp, 0);
         Interlocked.Exchange(ref _lastFramePacingTimestamp, 0);
+        Interlocked.Exchange(ref _framePacingElapsedTicks, 0);
         FrameRateValue.Text = _maxFrameRate <= 0 ? "Uncapped" : $"{GetEffectiveFrameRateLimit()} FPS";
         RequestViewportRender();
     }
