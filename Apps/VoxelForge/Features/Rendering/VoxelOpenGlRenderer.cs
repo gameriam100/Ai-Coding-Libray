@@ -50,7 +50,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     // Stable per-chunk GPU buffers: meshes are replaced atomically after upload.
     private readonly Dictionary<(int X, int Y, int Z), ChunkGpuMesh> _chunks = new();
     private readonly GpuRangeAllocator _chunkVertexRanges = new();
-    private readonly GpuRangeAllocator _chunkIndexRanges = new();
     // Incrementally maintained sorted lists retain capacity during streaming.
     private readonly List<RenderChunkEntry> _residentChunks = new();
     private readonly List<RenderRegionEntry> _residentRegions = new();
@@ -954,140 +953,100 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         Interlocked.Add(ref _residentChunkVertexCount, -mesh.VertexCount);
         Interlocked.Add(ref _residentChunkIndexCount, -mesh.IndexCount);
         Interlocked.Add(ref _residentChunkVertexBufferBytes, -mesh.VertexCapacityBytes);
-        Interlocked.Add(ref _residentChunkIndexBufferBytes, -mesh.IndexCapacityBytes);
     }
 
     private void DeleteChunkGpuMesh(ChunkGpuMesh mesh)
     {
         _chunkVertexRanges.Free(mesh.VertexOffsetBytes, mesh.VertexCapacityBytes);
-        _chunkIndexRanges.Free(mesh.IndexOffsetBytes, mesh.IndexCapacityBytes);
         AccountChunkMeshRemoval(mesh);
     }
 
     private static int FloorDivTwo(int value) => value >= 0 ? value / 2 : (value - 1) / 2;
 
-    private long GetRequiredSharedBufferGrowthBytes(bool vertexBuffer, int requiredBytes)
+    private long GetRequiredSharedBufferGrowthBytes(int requiredBytes)
     {
-        GpuRangeAllocator allocator = vertexBuffer ? _chunkVertexRanges : _chunkIndexRanges;
-        if (allocator.CanAllocate(requiredBytes)) return 0;
-
-        int currentCapacity = vertexBuffer ? _chunkVertexBufferCapacityBytes : _chunkIndexBufferCapacityBytes;
-        int requestedCapacity = NextSharedChunkBufferCapacity(vertexBuffer,
-            currentCapacity == 0 ? requiredBytes : checked(currentCapacity + requiredBytes));
-        return (long)requestedCapacity - currentCapacity;
+        if (_chunkVertexRanges.CanAllocate(requiredBytes)) return 0;
+        return (long)NextSharedChunkBufferCapacity(requiredBytes) - _chunkVertexBufferCapacityBytes;
     }
 
-    private bool TryAllocateChunkRange(bool vertexBuffer, int requiredBytes, out int offset)
+    private bool TryAllocateChunkRange(int requiredBytes, out int offset)
     {
-        GpuRangeAllocator allocator = vertexBuffer ? _chunkVertexRanges : _chunkIndexRanges;
-        if (allocator.TryAllocate(requiredBytes, out offset)) return true;
-
-        int currentCapacity = vertexBuffer ? _chunkVertexBufferCapacityBytes : _chunkIndexBufferCapacityBytes;
-        int requestedCapacity = NextSharedChunkBufferCapacity(vertexBuffer,
-            currentCapacity == 0 ? requiredBytes : checked(currentCapacity + requiredBytes));
-        if (requestedCapacity <= currentCapacity ||
-            !EnsureChunkBufferCapacity(vertexBuffer, requestedCapacity))
-        {
-            offset = -1;
-            return false;
-        }
-
-        allocator.Grow(requestedCapacity);
-        return allocator.TryAllocate(requiredBytes, out offset);
+        if (_chunkVertexRanges.TryAllocate(requiredBytes, out offset)) return true;
+        int requestedCapacity = NextSharedChunkBufferCapacity(requiredBytes);
+        if (requestedCapacity <= _chunkVertexBufferCapacityBytes || !EnsureChunkBufferCapacity(requestedCapacity))
+        { offset = -1; return false; }
+        _chunkVertexRanges.Grow(requestedCapacity);
+        return _chunkVertexRanges.TryAllocate(requiredBytes, out offset);
     }
 
-    // Warm-start for a small nearby resident set: approximately 8 MiB of packed
-    // vertices and 2 MiB of indices, then geometric growth as the world streams.
-    private static int NextSharedChunkBufferCapacity(bool vertexBuffer, int requiredBytes)
+    private static int NextSharedChunkBufferCapacity(int requiredBytes)
     {
-        int initialCapacity = vertexBuffer ? 8 * 1024 * 1024 : 2 * 1024 * 1024;
-        int capacity = initialCapacity;
-        while (capacity < requiredBytes && capacity <= int.MaxValue / 2)
-            capacity = checked(capacity * 2);
+        int capacity = 8 * 1024 * 1024;
+        while (capacity < requiredBytes && capacity <= int.MaxValue / 2) capacity = checked(capacity * 2);
         return Math.Max(requiredBytes, capacity);
     }
 
-    private bool EnsureChunkBufferCapacity(bool vertexBuffer, int requestedCapacity)
+    private bool EnsureChunkBufferCapacity(int requestedCapacity)
     {
-        int currentCapacity = vertexBuffer ? _chunkVertexBufferCapacityBytes : _chunkIndexBufferCapacityBytes;
-        if (requestedCapacity <= currentCapacity) return true;
-
+        if (requestedCapacity <= _chunkVertexBufferCapacityBytes) return true;
         int nextCapacity = NextBufferCapacity(requestedCapacity);
-        long additionalBytes = (long)nextCapacity - currentCapacity;
-        if (MemoryBudget.GpuBytes + additionalBytes > MemoryBudget.GpuLimitBytes)
-            return false;
-
+        long additionalBytes = (long)nextCapacity - _chunkVertexBufferCapacityBytes;
+        if (MemoryBudget.GpuBytes + additionalBytes > MemoryBudget.GpuLimitBytes) return false;
         if (_chunkVao == 0) _chunkVao = GL.GenVertexArray();
-        int previousBuffer = vertexBuffer ? _chunkVbo : _chunkEbo;
-        int replacementBuffer = GL.GenBuffer();
-
-        if (previousBuffer == 0)
-        {
-            GL.BindBuffer(BufferTarget.CopyWriteBuffer, replacementBuffer);
-            GL.BufferData(BufferTarget.CopyWriteBuffer, (IntPtr)nextCapacity, IntPtr.Zero, BufferUsageHint.DynamicDraw);
-        }
-        else
+        int previousBuffer = _chunkVbo, replacementBuffer = GL.GenBuffer();
+        GL.BindBuffer(BufferTarget.CopyWriteBuffer, replacementBuffer);
+        GL.BufferData(BufferTarget.CopyWriteBuffer, (IntPtr)nextCapacity, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+        if (previousBuffer != 0)
         {
             GL.BindBuffer(BufferTarget.CopyReadBuffer, previousBuffer);
-            GL.BindBuffer(BufferTarget.CopyWriteBuffer, replacementBuffer);
-            GL.BufferData(BufferTarget.CopyWriteBuffer, (IntPtr)nextCapacity, IntPtr.Zero, BufferUsageHint.DynamicDraw);
-
-            // Preserve only live chunk allocations. Copying the entire reserved capacity
-            // needlessly transfers unused space and makes every growth more expensive.
-            GpuRangeAllocator allocator = vertexBuffer ? _chunkVertexRanges : _chunkIndexRanges;
-            bool hasPendingRange = false;
-            int pendingRangeStart = 0;
-            int pendingRangeEnd = 0;
-            foreach (KeyValuePair<int, int> range in allocator.AllocatedRanges)
+            bool hasRange = false;
+            int rangeStart = 0, rangeEnd = 0;
+            foreach (KeyValuePair<int, int> range in _chunkVertexRanges.AllocatedRanges)
             {
-                int rangeEnd = checked(range.Key + range.Value);
-                if (!hasPendingRange)
-                {
-                    pendingRangeStart = range.Key;
-                    pendingRangeEnd = rangeEnd;
-                    hasPendingRange = true;
-                }
-                else if (range.Key <= pendingRangeEnd)
-                {
-                    pendingRangeEnd = Math.Max(pendingRangeEnd, rangeEnd);
-                }
+                int end = checked(range.Key + range.Value);
+                if (!hasRange) { rangeStart = range.Key; rangeEnd = end; hasRange = true; }
+                else if (range.Key <= rangeEnd) rangeEnd = Math.Max(rangeEnd, end);
                 else
                 {
                     GL.CopyBufferSubData(BufferTarget.CopyReadBuffer, BufferTarget.CopyWriteBuffer,
-                        (IntPtr)pendingRangeStart, (IntPtr)pendingRangeStart,
-                        (IntPtr)(pendingRangeEnd - pendingRangeStart));
-                    pendingRangeStart = range.Key;
-                    pendingRangeEnd = rangeEnd;
+                        (IntPtr)rangeStart, (IntPtr)rangeStart, (IntPtr)(rangeEnd - rangeStart));
+                    rangeStart = range.Key; rangeEnd = end;
                 }
             }
-            if (hasPendingRange)
-            {
+            if (hasRange)
                 GL.CopyBufferSubData(BufferTarget.CopyReadBuffer, BufferTarget.CopyWriteBuffer,
-                    (IntPtr)pendingRangeStart, (IntPtr)pendingRangeStart,
-                    (IntPtr)(pendingRangeEnd - pendingRangeStart));
-            }
+                    (IntPtr)rangeStart, (IntPtr)rangeStart, (IntPtr)(rangeEnd - rangeStart));
         }
-
         GL.BindVertexArray(_chunkVao);
-        if (vertexBuffer)
-        {
-            _chunkVbo = replacementBuffer;
-            _chunkVertexBufferCapacityBytes = nextCapacity;
-            GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
-            ConfigurePackedChunkVertexAttributes();
-        }
-        else
-        {
-            _chunkEbo = replacementBuffer;
-            _chunkIndexBufferCapacityBytes = nextCapacity;
-            GL.BindBuffer(BufferTarget.ElementArrayBuffer, _chunkEbo);
-        }
+        _chunkVbo = replacementBuffer;
+        _chunkVertexBufferCapacityBytes = nextCapacity;
+        GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
+        ConfigurePackedChunkVertexAttributes();
         GL.BindVertexArray(0);
-
         if (previousBuffer != 0) GL.DeleteBuffer(previousBuffer);
         GL.BindBuffer(BufferTarget.CopyReadBuffer, 0);
         GL.BindBuffer(BufferTarget.CopyWriteBuffer, 0);
         MemoryBudget.AddGpu(additionalBytes);
+        return true;
+    }
+
+    private bool EnsureSharedQuadIndexBuffer()
+    {
+        if (_chunkEbo != 0) return true;
+        int indexCount = checked(IndexedChunkMeshBuilder.MaxQuadsPerChunk * 6);
+        int bytes = checked(indexCount * sizeof(uint));
+        if (MemoryBudget.GpuBytes + bytes > MemoryBudget.GpuLimitBytes) return false;
+        var indices = new uint[indexCount];
+        for (int i = 0; i < indexCount; i++) indices[i] = IndexedChunkMeshBuilder.GetSharedQuadIndex(i);
+        if (_chunkVao == 0) _chunkVao = GL.GenVertexArray();
+        _chunkEbo = GL.GenBuffer();
+        GL.BindVertexArray(_chunkVao);
+        GL.BindBuffer(BufferTarget.ElementArrayBuffer, _chunkEbo);
+        GL.BufferData(BufferTarget.ElementArrayBuffer, (IntPtr)bytes, indices, BufferUsageHint.StaticDraw);
+        GL.BindVertexArray(0);
+        _chunkIndexBufferCapacityBytes = bytes;
+        Interlocked.Exchange(ref _residentChunkIndexBufferBytes, bytes);
+        MemoryBudget.AddGpu(bytes);
         return true;
     }
 
@@ -1296,18 +1255,18 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             IndexedChunkMesh indexedMesh = pair.Value;
             bool hasPrevious = _chunks.TryGetValue(pair.Key, out var previous);
             int requiredVertexBytes = checked(indexedMesh.VertexCount * BytesPerVertex);
-            int requiredIndexBytes = checked(indexedMesh.IndexCount * sizeof(uint));
             int vertexCapacityBytes = NextChunkBufferCapacity(requiredVertexBytes);
-            int indexCapacityBytes = NextChunkBufferCapacity(requiredIndexBytes);
             // Reuse a chunk's existing GPU ranges when its replacement mesh still
             // fits. Rebuilding an edited chunk should not allocate a second copy of
             // buffers that are already large enough, then free the old ranges.
-            bool reusePreviousRanges = hasPrevious &&
-                previous!.VertexCapacityBytes >= vertexCapacityBytes &&
-                previous.IndexCapacityBytes >= indexCapacityBytes;
-            long bufferGrowthBytes = reusePreviousRanges ? 0 :
-                GetRequiredSharedBufferGrowthBytes(true, vertexCapacityBytes) +
-                GetRequiredSharedBufferGrowthBytes(false, indexCapacityBytes);
+            bool reusePreviousRanges = hasPrevious && previous!.VertexCapacityBytes >= vertexCapacityBytes;
+            if (!EnsureSharedQuadIndexBuffer())
+            {
+                RequeueChunkUpload(pair.Key, indexedMesh);
+                MemoryBudget.NoteGpuRefusal();
+                continue;
+            }
+            long bufferGrowthBytes = reusePreviousRanges ? 0 : GetRequiredSharedBufferGrowthBytes(vertexCapacityBytes);
             if (bufferGrowthBytes > 0 && MemoryBudget.GpuBytes + bufferGrowthBytes > MemoryBudget.GpuLimitBytes)
             {
                 RequeueChunkUpload(pair.Key, indexedMesh);
@@ -1315,11 +1274,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 continue;
             }
             int vertexOffsetBytes = reusePreviousRanges ? previous!.VertexOffsetBytes : -1;
-            int indexOffsetBytes = reusePreviousRanges ? previous!.IndexOffsetBytes : -1;
             int committedVertexCapacityBytes = reusePreviousRanges ? previous!.VertexCapacityBytes : vertexCapacityBytes;
-            int committedIndexCapacityBytes = reusePreviousRanges ? previous!.IndexCapacityBytes : indexCapacityBytes;
             bool allocatedVertexRange = false;
-            bool allocatedIndexRange = false;
             bool meshCommitted = false;
 
             if (!reusePreviousRanges)
@@ -1332,14 +1288,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 }
                 allocatedVertexRange = true;
 
-                if (!TryAllocateChunkRange(false, indexCapacityBytes, out indexOffsetBytes))
-                {
-                    _chunkVertexRanges.Free(vertexOffsetBytes, vertexCapacityBytes);
-                    RequeueChunkUpload(pair.Key, indexedMesh);
-                    MemoryBudget.NoteGpuRefusal();
-                    continue;
-                }
-                allocatedIndexRange = true;
             }
 
             try
@@ -1347,15 +1295,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 GL.BindVertexArray(_chunkVao);
                 GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
                 UploadPackedChunkVertices(vertexOffsetBytes, indexedMesh.Vertices);
-                GL.BindBuffer(BufferTarget.ElementArrayBuffer, _chunkEbo);
-                GL.BufferSubData(BufferTarget.ElementArrayBuffer, (IntPtr)indexOffsetBytes,
-                    (IntPtr)requiredIndexBytes, indexedMesh.Indices);
                 GL.BindVertexArray(0);
-
-                _lastUploadedBytes += requiredVertexBytes + requiredIndexBytes;
-
-                var uploadedMesh = new ChunkGpuMesh(vertexOffsetBytes, indexOffsetBytes,
-                    indexedMesh.VertexCount, indexedMesh.IndexCount, committedVertexCapacityBytes, committedIndexCapacityBytes);
+                _lastUploadedBytes += requiredVertexBytes;
+                var uploadedMesh = new ChunkGpuMesh(vertexOffsetBytes,
+                    indexedMesh.VertexCount, indexedMesh.IndexCount, committedVertexCapacityBytes);
                 // Keep the old dictionary entry and its GPU ranges valid until the
                 // resident index has been updated successfully.
                 UpsertResidentChunkEntry(pair.Key, uploadedMesh);
@@ -1368,13 +1311,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 Interlocked.Add(ref _residentChunkIndexCount, indexedMesh.IndexCount - (hasPrevious ? previous!.IndexCount : 0));
                 Interlocked.Add(ref _residentChunkVertexBufferBytes,
                     committedVertexCapacityBytes - (hasPrevious ? previous!.VertexCapacityBytes : 0));
-                Interlocked.Add(ref _residentChunkIndexBufferBytes,
-                    committedIndexCapacityBytes - (hasPrevious ? previous!.IndexCapacityBytes : 0));
 
                 if (hasPrevious && !reusePreviousRanges)
                 {
                     _chunkVertexRanges.Free(previous!.VertexOffsetBytes, previous.VertexCapacityBytes);
-                    _chunkIndexRanges.Free(previous!.IndexOffsetBytes, previous.IndexCapacityBytes);
                 }
             }
             catch
@@ -1386,7 +1326,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 if (!meshCommitted)
                 {
                     if (allocatedVertexRange) _chunkVertexRanges.Free(vertexOffsetBytes, vertexCapacityBytes);
-                    if (allocatedIndexRange) _chunkIndexRanges.Free(indexOffsetBytes, indexCapacityBytes);
                 }
                 throw;
             }
@@ -1923,7 +1862,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
                 ChunkGpuMesh mesh = chunkEntry.Mesh;
                 _multiDrawCounts[drawCount] = mesh.IndexCount;
-                _multiDrawOffsets[drawCount] = (IntPtr)mesh.IndexOffsetBytes;
+                _multiDrawOffsets[drawCount] = IntPtr.Zero;
                 _multiDrawBaseVertices[drawCount] = mesh.BaseVertex;
                 drawCount++;
             }
@@ -2223,7 +2162,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _chunkVertexBufferCapacityBytes = 0;
         _chunkIndexBufferCapacityBytes = 0;
         _chunkVertexRanges.Reset();
-        _chunkIndexRanges.Reset();
         DeleteVertexArraySafe(ref _particleVao);
         DeleteBufferSafe(ref _particleCubeVbo);
         DeleteBufferSafe(ref _particleInstanceVbo);
@@ -2338,8 +2276,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private readonly record struct RenderChunkEntry(
         GraphicsRegionKey Region, Matrix4 RegionModel, int ChunkX, int ChunkY, int ChunkZ, ChunkGpuMesh Mesh);
     private readonly record struct RenderRegionEntry(GraphicsRegionKey Region, Matrix4 RegionModel, int FirstChunkIndex, int ChunkCount);
-    private sealed record ChunkGpuMesh(int VertexOffsetBytes, int IndexOffsetBytes, int VertexCount,
-        int IndexCount, int VertexCapacityBytes, int IndexCapacityBytes)
+    private sealed record ChunkGpuMesh(int VertexOffsetBytes, int VertexCount,
+        int IndexCount, int VertexCapacityBytes)
     {
         public int BaseVertex => VertexOffsetBytes / PackedVoxelVertexBuilder.Stride;
     }
