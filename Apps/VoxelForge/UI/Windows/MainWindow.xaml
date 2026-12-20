@@ -358,6 +358,7 @@
                                             <CheckBox x:Name="BlockSunlightShadingBox" Content="Block sunlight sampling" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <CheckBox x:Name="BlockAtmosphericFadeBox" Content="Distant block atmospheric fade" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <CheckBox x:Name="NearestBlockTexturesBox" Content="Nearest-neighbor block textures" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <CheckBox x:Name="MicrovoxelLodBox" Content="Distant microvoxel detail LOD" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <TextBlock Text="OTHER RENDERED FEATURES" Style="{StaticResource FieldLabel}" />
                                             <CheckBox x:Name="RenderParticlesBox" Content="Render particles" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <CheckBox x:Name="RenderEditorOverlaysBox" Content="Selection and preview overlays" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
