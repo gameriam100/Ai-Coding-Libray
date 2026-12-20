@@ -227,6 +227,8 @@ public partial class MainWindow : Window
     private int _viewportInvalidationPending;
     private int _compositionFrameLoopActive;
     private int _compositionFrameAccumulator;
+    private int _compositionFrameRenderAllowed;
+    private TimeSpan _lastCompositionRenderingTime;
     private RawMouseInputService _rawMouseInput = null!;
     private PlayerSimulationService _playerSimulation = null!;
     private bool _cursorClipped;
