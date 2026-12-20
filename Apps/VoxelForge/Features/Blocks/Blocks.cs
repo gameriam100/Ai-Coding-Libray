@@ -38,6 +38,7 @@ public partial class MainWindow
         SectionSelection.Visibility = section == "selection" ? Visibility.Visible : Visibility.Collapsed;
         SectionStructures.Visibility = section == "structures" ? Visibility.Visible : Visibility.Collapsed;
         SectionWaypoints.Visibility = section == "waypoints" ? Visibility.Visible : Visibility.Collapsed;
+        SectionAttributes.Visibility = section == "attributes" ? Visibility.Visible : Visibility.Collapsed;
         SectionSettings.Visibility = section == "settings" ? Visibility.Visible : Visibility.Collapsed;
         SectionExport.Visibility = section == "export" ? Visibility.Visible : Visibility.Collapsed;
         SectionKeybinds.Visibility = section == "keybinds" ? Visibility.Visible : Visibility.Collapsed;
@@ -51,6 +52,7 @@ public partial class MainWindow
             "selection" => "Selection",
             "structures" => "Structures",
             "waypoints" => "Waypoints",
+            "attributes" => "Attributes",
             "settings" => "Settings",
             "export" => "Export",
             "keybinds" => "Keybinds",
