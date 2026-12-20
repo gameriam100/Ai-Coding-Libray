@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.86  
+**Version:** 1.5.87  
 **For:** Windows  
 **Built with:** C#, .NET 10, WPF, and OpenGL 3.3
 
@@ -36,7 +36,11 @@ The renderer no longer keeps a separate world-wide visible-candidate list. It ca
 
 The world streamer still limits which chunks are built and retained around the camera, preserving horizontal and vertical render distance while keeping GPU residency bounded. Hidden-face removal and greedy meshing remain at mesh-build time because removing them increases geometry and GPU work.
 
-## 5. Batched, packed chunk rendering
+## 5. Sky rendering and cloud performance
+
+Opaque chunks now draw before the sky. The sky cube remains at far depth and uses depth testing, so fragments behind solid geometry are rejected instead of shading the entire screen. Clouds keep their existing world-space drift, coverage, opacity, color, and lighting controls, but their three-octave value-noise field is precomputed into a small repeating single-channel texture at startup; the frame shader samples that texture rather than recalculating multiple hash functions for every sky pixel.
+
+## 6. Batched, packed chunk rendering
 
 The logical world chunk size remains 16×16×16. Each mesh is stored in shared growable vertex and index buffers rather than creating a separate OpenGL buffer pair for every chunk. Two-by-two-by-two logical chunks are grouped into 32×32×32 render regions. Visible meshes in each region use one `glMultiDrawElementsBaseVertex` submission with per-chunk index offsets and base vertices. OpenGL 3.3 supports this multi-draw operation without requiring OpenGL 4.x features.
 
@@ -44,7 +48,7 @@ The indexed mesh keeps four vertices and six 32-bit indices per quad. Its worker
 
 Particle rendering already uses instanced drawing; it remains a separate pass. Diagnostics report shared buffer capacity, active chunk ranges, packed vertex stride, visible candidates, and draw submissions.
 
-## 6. Runtime data storage — 5 steps
+## 7. Runtime data storage — 5 steps
 
 1. [x] **RLE storage core:** Added compact voxel runs to `Core/World/RleVoxelStorage.cs`, using 32×256×32 storage sections.
 2. [x] **Connect world storage:** The world now uses an RLE-backed dictionary.
@@ -54,7 +58,7 @@ Particle rendering already uses instanced drawing; it remains a separate pass. D
 
 Note: Biome IDs can be cached when supplied by a world-generation system. VoxelForge does not currently generate biomes.
 
-## 7. Run storage and renderer tests
+## 8. Run storage and renderer tests
 
 Run the standalone tests with the .NET 10 SDK:
 
@@ -62,13 +66,13 @@ Run the standalone tests with the .NET 10 SDK:
 
 The test project checks RLE storage, indexed triangle order, packed vertex quantization and 16-byte layout, region offsets for negative and positive chunk coordinates, GPU range allocation/coalescing, and chunk-visibility candidate bounds. The VoxelForge Performance benchmark measures the live editor, rendering, process memory, and audio. Run it on the target PC before comparing performance.
 
-## 8. Where to make changes
+## 9. Where to make changes
 
 - `UI` — windows, menus, and controls.
 - `Features` — world, camera, blocks, tools, audio, and rendering.
 - `Core` — shared engine systems.
 - `Diagnostics` — tests and performance reports.
 
-## 9. Important rule
+## 10. Important rule
 
 Make small, focused changes. Keep working features intact. Build and test after each change.
