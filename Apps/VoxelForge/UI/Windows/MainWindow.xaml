@@ -339,7 +339,7 @@
                                                 <TextBlock x:Name="FrameRateValue" Text="60 FPS" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
                                             </DockPanel>
                                             <Slider x:Name="FrameRateSlider" Minimum="0" Maximum="5" Value="5" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="FrameRateSlider_ValueChanged" />
-                                            <TextBlock Text="24     30     50     60     120     Display refresh" FontSize="9" Foreground="#64748B" TextAlignment="Center" Margin="0,0,0,5" />
+                                            <TextBlock Text="15     30     50     60     120     Display refresh" FontSize="9" Foreground="#64748B" TextAlignment="Center" Margin="0,0,0,5" />
                                             <TextBlock x:Name="FramePacingStatusText" Text="" Visibility="Collapsed" />
                                             <DockPanel>
                                                 <TextBlock Text="Render distance" Style="{StaticResource FieldLabel}" Margin="0" />
