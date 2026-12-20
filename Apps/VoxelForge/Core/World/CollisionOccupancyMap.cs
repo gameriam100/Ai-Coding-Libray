@@ -21,7 +21,7 @@ internal sealed class CollisionOccupancyMap
 
     public void SetOccupied(Cell cell)
     {
-        if (cell.X < 0 || cell.Y < 0 || cell.Z < 0) return;
+        if (cell.Y < 0) return;
 
         ChunkKey key = GetChunkKey(cell);
         long[] words = _chunks.GetOrAdd(key, static _ => new long[WordsPerChunk]);
@@ -31,7 +31,7 @@ internal sealed class CollisionOccupancyMap
 
     public void ClearOccupied(Cell cell)
     {
-        if (cell.X < 0 || cell.Y < 0 || cell.Z < 0) return;
+        if (cell.Y < 0) return;
         if (!_chunks.TryGetValue(GetChunkKey(cell), out long[]? words)) return;
 
         GetWordAndMask(cell, out int wordIndex, out long mask);
@@ -40,7 +40,7 @@ internal sealed class CollisionOccupancyMap
 
     public bool IsOccupied(Cell cell)
     {
-        if (cell.X < 0 || cell.Y < 0 || cell.Z < 0) return false;
+        if (cell.Y < 0) return false;
         if (!_chunks.TryGetValue(GetChunkKey(cell), out long[]? words)) return false;
 
         GetWordAndMask(cell, out int wordIndex, out long mask);
