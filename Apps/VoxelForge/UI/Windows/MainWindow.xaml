@@ -281,7 +281,92 @@
 
                             <!-- SETTINGS -->
                             <StackPanel x:Name="SectionSettings" Visibility="Collapsed">
-                                <Expander Header="World time and day/night" IsExpanded="True" Margin="0,0,0,7" FontWeight="SemiBold">
+                                <Expander Header="Graphics and performance" IsExpanded="True" Margin="0,0,0,7" FontWeight="SemiBold">
+                                    <Border Style="{StaticResource SectionCard}">
+                                        <StackPanel>
+                                            <TextBlock Text="GRAPHICS PRESET" Style="{StaticResource FieldLabel}" />
+                                            <ComboBox x:Name="GraphicsPresetBox" SelectedIndex="1" SelectionChanged="GraphicsPreset_SelectionChanged">
+                                                <ComboBoxItem Content="Low graphics" Tag="Low" />
+                                                <ComboBoxItem Content="Medium graphics" Tag="Medium" />
+                                                <ComboBoxItem Content="High graphics" Tag="High" />
+                                                <ComboBoxItem Content="Very high graphics" Tag="Very High" />
+                                                <ComboBoxItem Content="Custom" Tag="Custom" />
+                                            </ComboBox>
+                                            <TextBlock Text="Presets automatically adjust render distance, resolution, anti-aliasing, lighting, meshing, and effects. Manual graphics changes switch to Custom." FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="0,4,0,8" />
+                                            <TextBlock Text="MEMORY BUDGET" Style="{StaticResource FieldLabel}" />
+                                            <DockPanel>
+                                                <TextBlock Text="Application memory budget" Style="{StaticResource FieldLabel}" Margin="0" />
+                                                <TextBlock x:Name="MemoryBudgetValue" Text="2 GB" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
+                                            </DockPanel>
+                                            <Slider x:Name="MemoryBudgetSlider" Minimum="1" Maximum="2" Value="2" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="MemoryBudgetSlider_ValueChanged" />
+                                            <TextBlock Text="1 GB                                      2 GB" FontSize="9" Foreground="#64748B" TextAlignment="Center" Margin="0,0,0,3" />
+                                            <TextBlock Text="Sets VoxelForge's internal memory-pressure budget. This is not a hard Windows process-memory limit." FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                            <Separator Margin="0,3,0,7" />
+                                            <TextBlock Text="DISPLAY QUALITY" Style="{StaticResource FieldLabel}" />
+                                            <CheckBox x:Name="ShowEditorGridBox" Content="Show editor grid" IsChecked="True" Margin="0,2,0,3" Checked="GridSettings_Changed" Unchecked="GridSettings_Changed" />
+                                            <TextBlock Text="Grid detail" Style="{StaticResource FieldLabel}" Margin="0,4,0,2" />
+                                            <ComboBox x:Name="GridDetailBox" SelectedIndex="2" SelectionChanged="GridSettings_Changed">
+                                                <ComboBoxItem Content="Low" Tag="0" />
+                                                <ComboBoxItem Content="Medium" Tag="1" />
+                                                <ComboBoxItem Content="High" Tag="2" />
+                                            </ComboBox>
+                                            <TextBlock Text="Render resolution" FontWeight="Bold" Foreground="#334155" Margin="0,5,0,2" />
+                                            <ComboBox x:Name="RenderResolutionScaleBox" SelectedIndex="0" SelectionChanged="RenderResolutionScale_Changed">
+                                                <ComboBoxItem Content="100%" Tag="1" />
+                                                <ComboBoxItem Content="50%" Tag="0.5" />
+                                            </ComboBox>
+                                            <TextBlock x:Name="RenderResolutionStatusText" Text="" Visibility="Collapsed" />
+                                            <CheckBox x:Name="PixelCrispUpscalingBox" Content="Pixel-crisp upscaling at reduced resolution" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" Margin="0,2,0,5" />
+                                            <TextBlock Text="Anti-aliasing" FontWeight="Bold" Foreground="#334155" Margin="0,5,0,2" />
+                                            <ComboBox x:Name="AntiAliasingBox" SelectedIndex="0" SelectionChanged="AntiAliasing_Changed">
+                                                <ComboBoxItem Content="Off" Tag="0" />
+                                                <ComboBoxItem Content="2× MSAA" Tag="2" />
+                                                <ComboBoxItem Content="4× MSAA" Tag="4" />
+                                                <ComboBoxItem Content="8× MSAA" Tag="8" />
+                                            </ComboBox>
+                                            <TextBlock x:Name="AntiAliasingStatusText" Text="" Visibility="Collapsed" />
+                                            <Separator Margin="0,7" />
+                                            <TextBlock Text="FRAME PACING" Style="{StaticResource FieldLabel}" />
+                                            <CheckBox x:Name="VSyncBox" Content="VSync" IsChecked="True" Margin="0,2,0,6" Checked="VSync_Changed" Unchecked="VSync_Changed" />
+                                            <DockPanel>
+                                                <TextBlock Text="Max FPS" Style="{StaticResource FieldLabel}" Margin="0" />
+                                                <TextBlock x:Name="FrameRateValue" Text="60 FPS" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
+                                            </DockPanel>
+                                            <Slider x:Name="FrameRateSlider" Minimum="0" Maximum="5" Value="3" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="FrameRateSlider_ValueChanged" />
+                                            <TextBlock Text="24     30     50     60     120     Unlimited" FontSize="9" Foreground="#64748B" TextAlignment="Center" Margin="0,0,0,5" />
+                                            <TextBlock x:Name="FramePacingStatusText" Text="" Visibility="Collapsed" />
+                                            <DockPanel>
+                                                <TextBlock Text="Render distance" Style="{StaticResource FieldLabel}" Margin="0" />
+                                                <TextBlock x:Name="RenderDistanceValue" Text="12 chunks" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
+                                            </DockPanel>
+                                            <Slider x:Name="RenderDistanceSlider" Minimum="2" Maximum="31" Value="12" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="RenderDistanceSlider_ValueChanged" />
+                                            <Separator Margin="0,7" />
+                                            <TextBlock Text="RENDER PASSES" Style="{StaticResource FieldLabel}" />
+                                            <CheckBox x:Name="RenderSkyBox" Content="Sky background" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <CheckBox x:Name="RenderVoidBox" Content="Open void below horizon" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <CheckBox x:Name="RenderFloorBox" Content="Imaginary floor" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <CheckBox x:Name="RenderGridPassBox" Content="Grid lines" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <CheckBox x:Name="RenderChunksBox" Content="Blocks and chunk meshes" ToolTip="Also pauses chunk streaming and GPU mesh uploads when disabled." IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <TextBlock Text="GRID CACHING" Style="{StaticResource FieldLabel}" />
+                                            <CheckBox x:Name="GridRegionCacheBox" Content="Cache the current 16×16 grid chunk only" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <TextBlock Text="BLOCK MESHING AND LIGHTING" Style="{StaticResource FieldLabel}" />
+                                            <CheckBox x:Name="GreedyMeshingBox" Content="Greedy block meshing" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <CheckBox x:Name="BlockFaceCullingBox" Content="Hide faces between solid blocks" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <CheckBox x:Name="BlockAmbientOcclusionBox" Content="Block ambient occlusion" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <CheckBox x:Name="BlockSunlightShadingBox" Content="Block sunlight sampling" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <CheckBox x:Name="BlockAtmosphericFadeBox" Content="Distant block atmospheric fade" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <CheckBox x:Name="NearestBlockTexturesBox" Content="Nearest-neighbor block textures" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <TextBlock Text="OTHER RENDERED FEATURES" Style="{StaticResource FieldLabel}" />
+                                            <CheckBox x:Name="RenderParticlesBox" Content="Render particles" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <CheckBox x:Name="RenderEditorOverlaysBox" Content="Selection and preview overlays" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <CheckBox x:Name="AdaptiveMeshWorkersBox" Content="Adaptive background mesh workers" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <TextBlock Text="QUALITY SAFETY" Style="{StaticResource FieldLabel}" />
+                                            <CheckBox x:Name="EmergencyFallbackBox" Content="Allow emergency quality reduction (may blur blocks)" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                        </StackPanel>
+                                    </Border>
+                                </Expander>
+
+                                <Expander Header="World time and day/night" IsExpanded="False" Margin="0,0,0,7" FontWeight="SemiBold">
                                     <Border Style="{StaticResource SectionCard}">
                                         <StackPanel>
                                             <DockPanel>
@@ -308,93 +393,6 @@
                                         </StackPanel>
                                     </Border>
                                 </Expander>
-                                <Expander Header="Graphics" IsExpanded="True" Margin="0,0,0,7" FontWeight="SemiBold">
-                                    <Border Style="{StaticResource SectionCard}">
-                                        <StackPanel>
-                                            <CheckBox x:Name="ShowEditorGridBox" Content="Show editor grid" IsChecked="True" Margin="0,2,0,3" Checked="GridSettings_Changed" Unchecked="GridSettings_Changed" />
-                                            <TextBlock Text="Grid detail" Style="{StaticResource FieldLabel}" Margin="0,4,0,2" />
-                                            <ComboBox x:Name="GridDetailBox" SelectedIndex="2" SelectionChanged="GridSettings_Changed">
-                                                <ComboBoxItem Content="Low" Tag="0" />
-                                                <ComboBoxItem Content="Medium" Tag="1" />
-                                                <ComboBoxItem Content="High" Tag="2" />
-                                            </ComboBox>
-                                            <TextBlock Text="Render resolution" FontWeight="Bold" Foreground="#334155" Margin="0,5,0,2" />
-                                            <ComboBox x:Name="RenderResolutionScaleBox" SelectedIndex="0" SelectionChanged="RenderResolutionScale_Changed">
-                                                <ComboBoxItem Content="100%" Tag="1" />
-                                                <ComboBoxItem Content="50%" Tag="0.5" />
-                                            </ComboBox>
-                                            <TextBlock x:Name="RenderResolutionStatusText" Text="" Visibility="Collapsed" />
-                                            <CheckBox x:Name="PixelCrispUpscalingBox" Content="Pixel-crisp upscaling at reduced resolution" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" Margin="0,2,0,5" />
-                                            <TextBlock Text="Anti-aliasing" FontWeight="Bold" Foreground="#334155" Margin="0,5,0,2" />
-                                            <ComboBox x:Name="AntiAliasingBox" SelectedIndex="0" SelectionChanged="AntiAliasing_Changed">
-                                                <ComboBoxItem Content="Off" Tag="0" />
-                                                <ComboBoxItem Content="2× MSAA" Tag="2" />
-                                                <ComboBoxItem Content="4× MSAA" Tag="4" />
-                                                <ComboBoxItem Content="8× MSAA" Tag="8" />
-                                            </ComboBox>
-                                            <TextBlock x:Name="AntiAliasingStatusText" Text="" Visibility="Collapsed" />
-                                        </StackPanel>
-                                    </Border>
-                                </Expander>
-
-                                <Expander Header="Performance" IsExpanded="False" Margin="0,0,0,7" FontWeight="SemiBold">
-                                    <Border Style="{StaticResource SectionCard}">
-                                        <StackPanel>
-                                            <CheckBox x:Name="VSyncBox" Content="VSync" IsChecked="True" Margin="0,2,0,6" Checked="VSync_Changed" Unchecked="VSync_Changed" />
-                                            <DockPanel>
-                                                <TextBlock Text="Max FPS" Style="{StaticResource FieldLabel}" Margin="0" />
-                                                <TextBlock x:Name="FrameRateValue" Text="60 FPS" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
-                                            </DockPanel>
-                                            <Slider x:Name="FrameRateSlider" Minimum="0" Maximum="5" Value="3" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="FrameRateSlider_ValueChanged" />
-                                            <TextBlock Text="24     30     50     60     120     Unlimited" FontSize="9" Foreground="#64748B" TextAlignment="Center" Margin="0,0,0,5" />
-                                            <TextBlock x:Name="FramePacingStatusText" Text="" Visibility="Collapsed" />
-                                            <DockPanel>
-                                                <TextBlock Text="Render distance" Style="{StaticResource FieldLabel}" Margin="0" />
-                                                <TextBlock x:Name="RenderDistanceValue" Text="12 chunks" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
-                                            </DockPanel>
-                                            <Slider x:Name="RenderDistanceSlider" Minimum="2" Maximum="31" Value="12" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="RenderDistanceSlider_ValueChanged" />
-                                        </StackPanel>
-                                    </Border>
-                                </Expander>
-
-                                <Expander Header="Rendering and optimizations" IsExpanded="False" Margin="0,0,0,7" FontWeight="SemiBold">
-                                    <Border Style="{StaticResource SectionCard}">
-                                        <StackPanel>
-                                            <TextBlock Text="RENDER PASSES" Style="{StaticResource FieldLabel}" />
-                                            <CheckBox x:Name="RenderSkyBox" Content="Sky background" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <CheckBox x:Name="RenderVoidBox" Content="Open void below horizon" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <CheckBox x:Name="RenderFloorBox" Content="Imaginary floor" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <CheckBox x:Name="RenderGridPassBox" Content="Grid lines" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <CheckBox x:Name="RenderChunksBox" Content="Blocks and chunk meshes" ToolTip="Also pauses chunk streaming and GPU mesh uploads when disabled." IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <TextBlock Text="GRID CACHING" Style="{StaticResource FieldLabel}" />
-                                            <CheckBox x:Name="GridRegionCacheBox" Content="Cache grid regions around player" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <TextBlock Text="BLOCK MESHING AND LIGHTING" Style="{StaticResource FieldLabel}" />
-                                            <CheckBox x:Name="GreedyMeshingBox" Content="Greedy block meshing" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <CheckBox x:Name="BlockFaceCullingBox" Content="Hide faces between solid blocks" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <CheckBox x:Name="BlockAmbientOcclusionBox" Content="Block ambient occlusion" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <CheckBox x:Name="BlockSunlightShadingBox" Content="Block sunlight sampling" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <CheckBox x:Name="BlockAtmosphericFadeBox" Content="Distant block atmospheric fade" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <CheckBox x:Name="NearestBlockTexturesBox" Content="Nearest-neighbor block textures" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <TextBlock Text="OTHER RENDERED FEATURES" Style="{StaticResource FieldLabel}" />
-                                            <CheckBox x:Name="RenderParticlesBox" Content="Render particles" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <CheckBox x:Name="RenderEditorOverlaysBox" Content="Selection and preview overlays" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <CheckBox x:Name="AdaptiveMeshWorkersBox" Content="Adaptive background mesh workers" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <TextBlock Text="QUALITY SAFETY" Style="{StaticResource FieldLabel}" />
-                                            <CheckBox x:Name="EmergencyFallbackBox" Content="Allow emergency quality reduction (may blur blocks)" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <TextBlock Text="RESOURCE USAGE" Style="{StaticResource FieldLabel}" />
-                                            <DockPanel>
-                                                <TextBlock Text="Resource budget" Style="{StaticResource FieldLabel}" Margin="0" />
-                                                <TextBlock x:Name="ResourceUseValue" Text="30% · Medium" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
-                                            </DockPanel>
-                                            <Slider x:Name="ResourceUseSlider" Minimum="0" Maximum="2" Value="1" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="ResourceUseSlider_ValueChanged" />
-                                            <TextBlock Text="10% Low     30% Medium     50% High" FontSize="9" Foreground="#64748B" TextAlignment="Center" Margin="0,0,0,5" />
-                                            <TextBlock x:Name="ResourceHardwareSummary" Text="Detecting CPU, GPU and memory..." FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="0,3,0,5" />
-                                            <TextBlock x:Name="MemoryBudgetText" Text="Application memory budget: 1 GB · automatic" FontSize="9" Foreground="#64748B" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                    </Border>
-                                </Expander>
-
-
 
                                 <Expander Header="Controls" IsExpanded="False" Margin="0,0,0,7" FontWeight="SemiBold">
                                     <Border Style="{StaticResource SectionCard}">
