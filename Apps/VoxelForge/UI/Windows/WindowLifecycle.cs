@@ -33,7 +33,6 @@ public partial class MainWindow
         UpdateCamera();
         if (_editorStateInitialized) UpdateChunkVisibility(true);
         UpdateResourceMonitorLifecycle();
-        StartViewportCompositionLoop();
         RequestViewportRender();
         OpenGlViewport.Focus();
     }
@@ -77,7 +76,6 @@ public partial class MainWindow
             return;
         }
 
-        StopViewportCompositionLoop();
         ShutdownBenchmarkSuite();
         StopMovementFrames();
         _renderShutdown.Cancel();
