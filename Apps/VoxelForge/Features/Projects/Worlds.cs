@@ -322,7 +322,7 @@ public partial class MainWindow
                 using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
                 using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: false))
                 {
-                    archive.CreateEntryFromFile(worldFile, "world.vxf", CompressionLevel.Optimal);
+                    archive.CreateEntryFromFile(worldFile, "world.vxf", CompressionLevel.NoCompression);
                     var metadataEntry = archive.CreateEntry("world.json", CompressionLevel.Optimal);
                     using var entryStream = metadataEntry.Open();
                     JsonSerializer.Serialize(entryStream, world, JsonOptions);
