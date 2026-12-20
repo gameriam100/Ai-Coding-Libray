@@ -1243,17 +1243,17 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             _residentChunks.Clear();
             _residentRegions.Clear();
         }
-        else
+        else if (removalCount > 0)
         {
             for (int removalIndex = 0; removalIndex < removalCount; removalIndex++)
             {
                 var key = _pendingRemovalScratch[removalIndex];
                 if (_chunks.Remove(key, out var old))
-                {
-                    RemoveResidentChunkEntry(key);
                     DeleteChunkGpuMesh(old);
-                }
             }
+            // Compact the resident list once for the entire removal batch instead
+            // of shifting it once per removed chunk.
+            RebuildResidentEntriesFromChunks();
         }
 
         for (int uploadIndex = 0; uploadIndex < uploadCount; uploadIndex++)
@@ -1320,11 +1320,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
                 _lastUploadedBytes += requiredVertexBytes + requiredIndexBytes;
 
-                if (hasPrevious)
-                {
-                    _chunkVertexRanges.Free(previous!.VertexOffsetBytes, previous.VertexCapacityBytes);
-                    _chunkIndexRanges.Free(previous!.IndexOffsetBytes, previous.IndexCapacityBytes);
-                }
+                var uploadedMesh = new ChunkGpuMesh(vertexOffsetBytes, indexOffsetBytes,
+                    indexedMesh.VertexCount, indexedMesh.IndexCount, vertexCapacityBytes, indexCapacityBytes);
+                // Keep the old dictionary entry and its GPU ranges valid until the
+                // resident index has been updated successfully.
+                UpsertResidentChunkEntry(pair.Key, uploadedMesh);
+                _chunks[pair.Key] = uploadedMesh;
 
                 if (!hasPrevious)
                     Interlocked.Increment(ref _residentChunkMeshCount);
@@ -1334,14 +1335,19 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                     vertexCapacityBytes - (hasPrevious ? previous!.VertexCapacityBytes : 0));
                 Interlocked.Add(ref _residentChunkIndexBufferBytes,
                     indexCapacityBytes - (hasPrevious ? previous!.IndexCapacityBytes : 0));
-                var uploadedMesh = new ChunkGpuMesh(vertexOffsetBytes, indexOffsetBytes,
-                    indexedMesh.VertexCount, indexedMesh.IndexCount, vertexCapacityBytes, indexCapacityBytes);
-                _chunks[pair.Key] = uploadedMesh;
-                UpsertResidentChunkEntry(pair.Key, uploadedMesh);
+
+                if (hasPrevious)
+                {
+                    _chunkVertexRanges.Free(previous!.VertexOffsetBytes, previous.VertexCapacityBytes);
+                    _chunkIndexRanges.Free(previous!.IndexOffsetBytes, previous.IndexCapacityBytes);
+                }
             }
             catch
             {
                 GL.BindVertexArray(0);
+                // Restore sorted chunk and region indices from the authoritative
+                // dictionary if an exception interrupted the incremental update.
+                RebuildResidentEntriesFromChunks();
                 if (allocatedVertexRange) _chunkVertexRanges.Free(vertexOffsetBytes, vertexCapacityBytes);
                 if (allocatedIndexRange) _chunkIndexRanges.Free(indexOffsetBytes, indexCapacityBytes);
                 throw;
@@ -1366,6 +1372,39 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
         // Resident region ranges are maintained alongside chunk insertions/removals;
         // do not rescan the complete resident chunk list after every upload batch.
+    }
+
+    private void RebuildResidentEntriesFromChunks()
+    {
+        _residentChunks.Clear();
+        foreach (var pair in _chunks)
+        {
+            int regionX = FloorDivTwo(pair.Key.X);
+            int regionY = FloorDivTwo(pair.Key.Y);
+            int regionZ = FloorDivTwo(pair.Key.Z);
+            var region = new GraphicsRegionKey(regionX, regionY, regionZ);
+            _residentChunks.Add(new RenderChunkEntry(region,
+                Matrix4.CreateTranslation(regionX * (float)ChunkRegionSize,
+                    regionY * (float)ChunkRegionSize, regionZ * (float)ChunkRegionSize),
+                pair.Key.X, pair.Key.Y, pair.Key.Z, pair.Value));
+        }
+        _residentChunks.Sort(CompareResidentEntries);
+
+        _residentRegions.Clear();
+        for (int i = 0; i < _residentChunks.Count; i++)
+        {
+            RenderChunkEntry chunk = _residentChunks[i];
+            if (_residentRegions.Count > 0 &&
+                _residentRegions[^1].Region == chunk.Region)
+            {
+                RenderRegionEntry previous = _residentRegions[^1];
+                _residentRegions[^1] = previous with { ChunkCount = previous.ChunkCount + 1 };
+            }
+            else
+            {
+                _residentRegions.Add(new RenderRegionEntry(chunk.Region, chunk.RegionModel, i, 1));
+            }
+        }
     }
 
     private void UpsertResidentChunkEntry((int X, int Y, int Z) key, ChunkGpuMesh mesh)
