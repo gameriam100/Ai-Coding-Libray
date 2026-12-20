@@ -12,10 +12,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.89</Version>
-    <AssemblyVersion>1.5.89.0</AssemblyVersion>
-    <FileVersion>1.5.89.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.89 - lightweight fullscreen sky</InformationalVersion>
+    <Version>1.5.90</Version>
+    <AssemblyVersion>1.5.90.0</AssemblyVersion>
+    <FileVersion>1.5.90.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.90 - low-cost sky shader and moon-angle fix</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
