@@ -149,15 +149,18 @@ internal static class RleVoxelStorageDiagnostics
 
         var copied = new RleVoxelStorage();
         copied.CopyFrom(clone);
-        if (copied.StoredVoxelCount != clone.StoredVoxelCount || !copied.Validate(out string copyError))
+        if (copied.StoredVoxelCount != clone.StoredVoxelCount)
+            throw new InvalidDataException("CopyFrom did not preserve the stored voxel count.");
+        if (!copied.Validate(out string copyError))
             throw new InvalidDataException("CopyFrom did not preserve valid voxel data: " + copyError);
         if (copied.GetVoxelType(cacheX, 1_101, cacheZ) != 21)
             throw new InvalidDataException("CopyFrom lost a voxel in a higher section.");
 
         copied.Clear();
-        if (copied.StoredVoxelCount != 0 || copied.AllocatedChunkColumnCount != 0 ||
-            !copied.Validate(out string clearError))
-            throw new InvalidDataException("Clear did not reset RLE storage: " + clearError);
+        if (copied.StoredVoxelCount != 0 || copied.AllocatedChunkColumnCount != 0)
+            throw new InvalidDataException("Clear did not reset RLE storage counts.");
+        if (!copied.Validate(out string clearError))
+            throw new InvalidDataException("Clear left invalid RLE storage: " + clearError);
         if (copied.GetSurfaceHeight(cacheX, cacheZ, 1_200) != -1)
             throw new InvalidDataException("Cleared storage returned a non-empty surface height.");
 
@@ -275,8 +278,9 @@ internal static class RleVoxelStorageDiagnostics
                 storage.SetVoxelSpan(x, z, 0, height, 1);
             long elapsed = Stopwatch.GetTimestamp() - start;
             long bytes = GC.GetAllocatedBytesForCurrentThread() - allocationStart;
-            if (storage.StoredVoxelCount != width * depth * height ||
-                !storage.Validate(out string error))
+            if (storage.StoredVoxelCount != width * depth * height)
+                throw new InvalidDataException("RLE vertical-fill benchmark returned an incorrect voxel count.");
+            if (!storage.Validate(out string error))
                 throw new InvalidDataException("RLE vertical-fill benchmark failed validation: " + error);
             if (iteration > 0)
             {
