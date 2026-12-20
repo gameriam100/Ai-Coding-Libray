@@ -7,7 +7,7 @@
 - Added a Worlds library with fixed search, create/load/delete controls, per-world incremental autosaves, and ZIP import/export containing a complete binary world snapshot.
 - Removed Minecraft structure export and resource-pack importing; Voxel Forge now uses its built-in block textures only.
 - S4: Structure files now use a block palette and RLE runs (including compact air runs) instead of one nullable entry per cell; legacy structure files are migrated on load.
-- Rendering P1-P6: shared static quad indices, an opaque no-discard interior pass, front-to-back region ordering, invalidation-driven rendering with animation redraws, verified back-face culling, and per-region model-view-projection matrices.
+- Rendering P1-P6: shared static quad indices, an opaque no-discard interior pass, front-to-back region ordering, invalidation-driven rendering with animation redraws, back-face culling enabled after six-face winding validation, and per-region model-view-projection matrices.
 
 ## Next
 
