@@ -522,6 +522,10 @@ public partial class MainWindow : Window
         InitializeWorldView();
 
         ProjectDto? autosave = await ReadAutosaveAsync();
+        if (autosave is null && File.Exists(WorldFilePath(_activeWorldId)))
+        {
+            try { autosave = await Task.Run(() => ReadProjectFile(WorldFilePath(_activeWorldId))); } catch { }
+        }
         if (_renderShutdown.IsCancellationRequested) return;
         bool restored = false;
         if (autosave is not null)
