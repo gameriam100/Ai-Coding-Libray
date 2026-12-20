@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime;
+using System.Runtime.InteropServices;
 
 namespace VoxelForge.Native;
 
@@ -15,6 +16,9 @@ internal static class MemoryBudget
     private const long HighBytes = 860L * Mb;
     private const long CriticalBytes = 940L * Mb;
     private const long ResumeBytes = 780L * Mb;
+    private const long HighAvailableBytes = 192L * Mb;
+    private const long CriticalAvailableBytes = 96L * Mb;
+    private const long ResumeAvailableBytes = 256L * Mb;
     private const long SampleIntervalMilliseconds = 500;
     private const long CompactIntervalSeconds = 5;
     private const int CooldownSamples = 3;
@@ -26,6 +30,7 @@ internal static class MemoryBudget
     private static readonly Process CurrentProcess = Process.GetCurrentProcess();
     private static long _gpuBytes = GpuBaselineBytes;
     private static long _processBytes;
+    private static long _availablePhysicalBytes;
     private static long _lastSampleTimestamp;
     private static long _lastCompactTimestamp;
     private static int _pressure;
@@ -37,6 +42,7 @@ internal static class MemoryBudget
     public static MemoryPressure Pressure => (MemoryPressure)Volatile.Read(ref _pressure);
     public static long GpuBytes => Interlocked.Read(ref _gpuBytes);
     public static long ProcessBytes => Interlocked.Read(ref _processBytes);
+    public static long AvailablePhysicalBytes => Interlocked.Read(ref _availablePhysicalBytes);
     public static long TotalBytes => ProcessBytes + GpuBytes;
 
     public static int MaxLoadsInFlight => Pressure switch
@@ -58,7 +64,8 @@ internal static class MemoryBudget
     public static bool CanAdmitChunk() =>
         Pressure == MemoryPressure.Normal &&
         GpuBytes + ChunkReserveBytes <= GpuLimitBytes &&
-        TotalBytes + ChunkReserveBytes <= HighBytes;
+        TotalBytes + ChunkReserveBytes <= HighBytes &&
+        (AvailablePhysicalBytes == 0 || AvailablePhysicalBytes >= HighAvailableBytes);
 
     public static void AddGpu(long deltaBytes) => Interlocked.Add(ref _gpuBytes, deltaBytes);
 
@@ -73,6 +80,9 @@ internal static class MemoryBudget
 
         CurrentProcess.Refresh();
         Interlocked.Exchange(ref _processBytes, CurrentProcess.PrivateMemorySize64);
+        MemoryStatusEx memory = new() { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
+        if (GlobalMemoryStatusEx(ref memory))
+            Interlocked.Exchange(ref _availablePhysicalBytes, (long)Math.Min(memory.AvailablePhysical, (ulong)long.MaxValue));
 
         MemoryPressure next = Classify();
         Volatile.Write(ref _pressure, (int)next);
@@ -84,12 +94,16 @@ internal static class MemoryBudget
     {
         long total = TotalBytes;
         long gpu = GpuBytes;
+        long available = AvailablePhysicalBytes;
         if (Interlocked.Exchange(ref _gpuRefusals, 0) > 0 ||
-            total >= CriticalBytes || total >= TotalLimitBytes || gpu >= GpuLimitBytes)
+            total >= CriticalBytes || total >= TotalLimitBytes || gpu >= GpuLimitBytes ||
+            (available > 0 && available < CriticalAvailableBytes))
             return MemoryPressure.Critical;
-        if (total >= HighBytes || gpu >= GpuLimitBytes * 9 / 10)
+        if (total >= HighBytes || gpu >= GpuLimitBytes * 9 / 10 ||
+            (available > 0 && available < HighAvailableBytes))
             return MemoryPressure.High;
-        if (Pressure != MemoryPressure.Normal && total > ResumeBytes)
+        if (Pressure != MemoryPressure.Normal &&
+            (total > ResumeBytes || (available > 0 && available < ResumeAvailableBytes)))
             return MemoryPressure.High;
         return MemoryPressure.Normal;
     }
@@ -124,6 +138,24 @@ internal static class MemoryBudget
         Volatile.Write(ref _radiusReduction, reduction - 1);
         _cooldown = CooldownSamples;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatusEx
+    {
+        public uint Length;
+        public uint MemoryLoad;
+        public ulong TotalPhysical;
+        public ulong AvailablePhysical;
+        public ulong TotalPageFile;
+        public ulong AvailablePageFile;
+        public ulong TotalVirtual;
+        public ulong AvailableVirtual;
+        public ulong AvailableExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
 
     private static void Compact(long now)
     {
