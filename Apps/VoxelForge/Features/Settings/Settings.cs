@@ -332,7 +332,7 @@ public partial class MainWindow
     private void FrameRateSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_suppressUiEvents) return;
-        int index = Math.Clamp((int)Math.Round(FrameRateSlider.Value), 0, 5);
+        int index = Math.Clamp((int)Math.Round(FrameRateSlider.Value), 0, FrameRateOptions.Length - 1);
         _maxFrameRate = FrameRateOptions[index];
         FrameRateValue.Text = _maxFrameRate <= 0 ? "Uncapped" : $"{GetEffectiveFrameRateLimit()} FPS";
         UpdateFramePacingSettings();
@@ -373,9 +373,7 @@ public partial class MainWindow
     private void UpdateFramePacingSettings()
     {
         Interlocked.Exchange(ref _lastRenderTimestamp, 0);
-        Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0);
-        _lastCompositionFrameDispatchTime = TimeSpan.MinValue;
-        _compositionFrameElapsed = TimeSpan.Zero;
+        Interlocked.Exchange(ref _lastFramePacingTimestamp, 0);
         FrameRateValue.Text = _maxFrameRate <= 0 ? "Uncapped" : $"{GetEffectiveFrameRateLimit()} FPS";
         RequestViewportRender();
     }
