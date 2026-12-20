@@ -321,6 +321,7 @@ internal sealed class RleVoxelStorage
     public void AcknowledgeAllChanges()
     {
         _dirtyChunks.Clear();
+        _chunkVersions.Clear();
     }
 
     private void MarkChunkDirty(RleChunkKey key)
