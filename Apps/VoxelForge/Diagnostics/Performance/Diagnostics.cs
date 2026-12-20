@@ -213,6 +213,19 @@ public partial class MainWindow
                     ParticleUpdates = latestPhase.ParticleTickAverageMs * latestPhase.ParticleTickSamples
                 },
                 Renderer = _renderBackend.LastFrameMetrics,
+                ChunkMeshBuffers = new
+                {
+                    Indexed = true,
+                    IndexFormat = "UInt32",
+                    ResidentMeshes = _renderBackend.ResidentChunkMeshCount,
+                    ResidentVertices = _renderBackend.ResidentChunkVertexCount,
+                    ResidentIndices = _renderBackend.ResidentChunkIndexCount,
+                    VertexBufferCapacityBytes = _renderBackend.ResidentChunkVertexBufferBytes,
+                    IndexBufferCapacityBytes = _renderBackend.ResidentChunkIndexBufferBytes,
+                    EstimatedBytesSaved = Math.Max(0L,
+                        _renderBackend.ResidentChunkIndexCount * IndexedChunkMeshBuilder.FloatsPerVertex * sizeof(float) -
+                        (_renderBackend.ResidentChunkVertexBufferBytes + _renderBackend.ResidentChunkIndexBufferBytes))
+                },
                 ChunkStreaming = new
                 {
                     ActiveMeshBuildJobs = Volatile.Read(ref _activeChunkBuildJobs),
