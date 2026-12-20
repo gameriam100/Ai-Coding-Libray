@@ -16,6 +16,9 @@ internal static class MemoryBudget
     private const long HighBytes = 860L * Mb;
     private const long CriticalBytes = 940L * Mb;
     private const long ResumeBytes = 780L * Mb;
+    public const long ManagedHeapSoftLimitBytes = 448L * Mb;
+    private const long ManagedHeapHighBytes = 384L * Mb;
+    private const long ManagedHeapResumeBytes = 352L * Mb;
     private const long HighAvailableBytes = 192L * Mb;
     private const long CriticalAvailableBytes = 96L * Mb;
     private const long ResumeAvailableBytes = 256L * Mb;
@@ -30,6 +33,7 @@ internal static class MemoryBudget
     private static readonly Process CurrentProcess = Process.GetCurrentProcess();
     private static long _gpuBytes = GpuBaselineBytes;
     private static long _processBytes;
+    private static long _managedHeapBytes;
     private static long _availablePhysicalBytes;
     private static long _lastSampleTimestamp;
     private static long _lastCompactTimestamp;
@@ -42,6 +46,7 @@ internal static class MemoryBudget
     public static MemoryPressure Pressure => (MemoryPressure)Volatile.Read(ref _pressure);
     public static long GpuBytes => Interlocked.Read(ref _gpuBytes);
     public static long ProcessBytes => Interlocked.Read(ref _processBytes);
+    public static long ManagedHeapBytes => Interlocked.Read(ref _managedHeapBytes);
     public static long AvailablePhysicalBytes => Interlocked.Read(ref _availablePhysicalBytes);
     public static long TotalBytes => ProcessBytes + GpuBytes;
 
@@ -65,6 +70,7 @@ internal static class MemoryBudget
         Pressure == MemoryPressure.Normal &&
         GpuBytes + ChunkReserveBytes <= GpuLimitBytes &&
         TotalBytes + ChunkReserveBytes <= HighBytes &&
+        ManagedHeapBytes < ManagedHeapHighBytes &&
         (AvailablePhysicalBytes == 0 || AvailablePhysicalBytes >= HighAvailableBytes);
 
     public static void AddGpu(long deltaBytes) => Interlocked.Add(ref _gpuBytes, deltaBytes);
@@ -80,6 +86,7 @@ internal static class MemoryBudget
 
         CurrentProcess.Refresh();
         Interlocked.Exchange(ref _processBytes, CurrentProcess.PrivateMemorySize64);
+        Interlocked.Exchange(ref _managedHeapBytes, GC.GetTotalMemory(false));
         MemoryStatusEx memory = new() { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
         if (GlobalMemoryStatusEx(ref memory))
             Interlocked.Exchange(ref _availablePhysicalBytes, (long)Math.Min(memory.AvailablePhysical, (ulong)long.MaxValue));
@@ -95,15 +102,18 @@ internal static class MemoryBudget
         long total = TotalBytes;
         long gpu = GpuBytes;
         long available = AvailablePhysicalBytes;
+        long managedHeap = ManagedHeapBytes;
         if (Interlocked.Exchange(ref _gpuRefusals, 0) > 0 ||
+            managedHeap >= ManagedHeapSoftLimitBytes ||
             total >= CriticalBytes || total >= TotalLimitBytes || gpu >= GpuLimitBytes ||
             (available > 0 && available < CriticalAvailableBytes))
             return MemoryPressure.Critical;
-        if (total >= HighBytes || gpu >= GpuLimitBytes * 9 / 10 ||
+        if (total >= HighBytes || gpu >= GpuLimitBytes * 9 / 10 || managedHeap >= ManagedHeapHighBytes ||
             (available > 0 && available < HighAvailableBytes))
             return MemoryPressure.High;
         if (Pressure != MemoryPressure.Normal &&
-            (total > ResumeBytes || (available > 0 && available < ResumeAvailableBytes)))
+            (total > ResumeBytes || managedHeap > ManagedHeapResumeBytes ||
+             (available > 0 && available < ResumeAvailableBytes)))
             return MemoryPressure.High;
         return MemoryPressure.Normal;
     }
@@ -128,7 +138,7 @@ internal static class MemoryBudget
             return;
         }
 
-        if (reduction == 0 || TotalBytes >= ResumeBytes)
+        if (reduction == 0 || TotalBytes >= ResumeBytes || ManagedHeapBytes > ManagedHeapResumeBytes)
         {
             _calmSamples = 0;
             return;
