@@ -56,7 +56,6 @@ public partial class MainWindow
                 RenderFloorEnabled = _renderFloorEnabled,
                 RenderGridEnabled = _renderGridEnabled,
                 RenderChunksEnabled = _renderChunksEnabled,
-                ChunkFrustumCullingEnabled = _chunkFrustumCullingEnabled,
                 GridRegionCacheEnabled = _gridRegionCacheEnabled,
                 PixelCrispUpscalingEnabled = _pixelCrispUpscalingEnabled,
                 GreedyMeshingEnabled = _greedyMeshingEnabled,
@@ -115,7 +114,6 @@ public partial class MainWindow
             _renderFloorEnabled = data.RenderFloorEnabled;
             _renderGridEnabled = data.RenderGridEnabled;
             _renderChunksEnabled = data.RenderChunksEnabled;
-            _chunkFrustumCullingEnabled = data.ChunkFrustumCullingEnabled;
             _gridRegionCacheEnabled = data.GridRegionCacheEnabled;
             _pixelCrispUpscalingEnabled = data.PixelCrispUpscalingEnabled;
             _greedyMeshingEnabled = data.GreedyMeshingEnabled;
@@ -160,7 +158,6 @@ public partial class MainWindow
         RenderFloorBox.IsChecked = _renderFloorEnabled;
         RenderGridPassBox.IsChecked = _renderGridEnabled;
         RenderChunksBox.IsChecked = _renderChunksEnabled;
-        ChunkFrustumCullingBox.IsChecked = _chunkFrustumCullingEnabled;
         GridRegionCacheBox.IsChecked = _gridRegionCacheEnabled;
         PixelCrispUpscalingBox.IsChecked = _pixelCrispUpscalingEnabled;
         GreedyMeshingBox.IsChecked = _greedyMeshingEnabled;
