@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.74  
+**Version:** 1.5.75  
 **For:** Windows  
 **Built with:** C#, .NET 10, WPF, and OpenGL
 
@@ -18,11 +18,13 @@ The app is saved here:
 
 Keep the local `bin` and `obj` folders. They help later builds run faster.
 
-## 2. Runtime Data Storage
+## 2. Runtime Data Storage — 5 Steps
 
-- [ ] **Run-Length Encoding (RLE):** Store runtime chunk data as `(voxel_type, run_length)` pairs to reduce RAM use, improve cache efficiency, and write data directly to disk or network without extra compression.
-- [ ] **Tall chunk columns (32x256x32):** Reduce chunk-scanner overhead and reuse cached 2D heightmap and biome values across the full column.
-- [ ] **Fast Y-writes and surface detection:** Store large solid or air spans as single RLE entries. Detect block transitions for spawns and caves without scanning every block.
+1. [x] **RLE storage core:** Added compact voxel runs to `Core/World/RleVoxelStorage.cs`. Each storage segment covers 32×256×32 blocks and stores vertical `(voxel_type, run_length)` pairs.
+2. [ ] **Connect world storage:** Move world block data to the RLE store while keeping rendering and selection working.
+3. [ ] **Update editing and saves:** Support placing, breaking, undo, redo, project saves, and loading.
+4. [ ] **Optimize vertical work:** Add fast Y-span writes, surface-transition detection, and reusable heightmap/biome data.
+5. [ ] **Test and switch over:** Check memory use, editing speed, world loading, rendering, and save compatibility before removing the old storage.
 
 ## 3. Where to make changes
 
@@ -46,7 +48,7 @@ Keep the local `bin` and `obj` folders. They help later builds run faster.
 3. **Chunk fades** — keep edge fades smooth without extra rendering work.
 4. **Block editing** — make placing, breaking, and undo fast, with no flicker.
 5. **Audio delay** — reduce sound lag and late playback.
-6. **Runtime data storage** — implement RLE, tall chunk columns, and fast Y-writes.
+6. **Runtime data storage** — complete the five steps above.
 
 ## 6. Important rule
 
