@@ -192,14 +192,11 @@ internal sealed class RleVoxelStorage
             if (!_columns.TryGetValue(new RleChunkKey(chunkX, section, chunkZ), out RleChunkColumn? column))
                 continue;
 
-            int localHeight = column.GetHighestOccupiedY(localX, localZ);
-            if (localHeight < 0)
-                continue;
-
-            int candidate = section * ColumnHeight + localHeight;
-            if (candidate < maxYExclusive)
+            int sectionLimit = Math.Min(ColumnHeight, maxYExclusive - section * ColumnHeight);
+            int localHeight = column.GetHighestOccupiedY(localX, localZ, sectionLimit);
+            if (localHeight >= 0)
             {
-                highest = candidate;
+                highest = section * ColumnHeight + localHeight;
                 break;
             }
         }
@@ -493,18 +490,22 @@ internal sealed class RleChunkColumn
         return true;
     }
 
-    public int GetHighestOccupiedY(int x, int z)
+    public int GetHighestOccupiedY(int x, int z, int maxLocalYExclusive)
     {
-        if (!_runs.TryGetValue(GetColumnIndex(x, z), out List<RleVoxelRun>? runs))
+        if ((uint)maxLocalYExclusive > RleVoxelStorage.ColumnHeight ||
+            !_runs.TryGetValue(GetColumnIndex(x, z), out List<RleVoxelRun>? runs))
             return -1;
 
         int cursor = RleVoxelStorage.ColumnHeight;
         for (int index = runs.Count - 1; index >= 0; index--)
         {
             RleVoxelRun run = runs[index];
-            cursor -= run.RunLength;
-            if (run.VoxelType != 0)
-                return cursor + run.RunLength - 1;
+            int runStart = cursor - run.RunLength;
+            int clippedEnd = Math.Min(cursor, maxLocalYExclusive);
+            if (run.VoxelType != 0 && clippedEnd > runStart)
+                return clippedEnd - 1;
+            cursor = runStart;
+            if (cursor <= 0) break;
         }
 
         return -1;
