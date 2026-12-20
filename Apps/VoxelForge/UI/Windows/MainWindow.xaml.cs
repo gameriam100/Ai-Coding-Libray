@@ -279,7 +279,6 @@ public partial class MainWindow : Window
     private bool _renderFloorEnabled = true;
     private bool _renderGridEnabled = true;
     private bool _renderChunksEnabled = true;
-    private bool _chunkFrustumCullingEnabled = true;
     private bool _gridRegionCacheEnabled = true;
     private bool _pixelCrispUpscalingEnabled = true;
     private bool _greedyMeshingEnabled = true;
