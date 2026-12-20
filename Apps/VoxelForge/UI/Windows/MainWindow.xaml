@@ -367,7 +367,6 @@
                                             <CheckBox x:Name="RenderGridPassBox" Content="Grid lines" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <CheckBox x:Name="RenderChunksBox" Content="Blocks and chunk meshes" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <TextBlock Text="VISIBILITY AND CACHING" Style="{StaticResource FieldLabel}" />
-                                            <CheckBox x:Name="ChunkRegionCullingBox" Content="Chunk region culling" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <CheckBox x:Name="ChunkFrustumCullingBox" Content="Camera frustum culling" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <CheckBox x:Name="GridRegionCacheBox" Content="Cache grid regions around player" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <TextBlock Text="BLOCK MESHING AND LIGHTING" Style="{StaticResource FieldLabel}" />
