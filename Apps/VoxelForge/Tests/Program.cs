@@ -21,7 +21,7 @@ internal static class Program
             PackedVoxelVertexDiagnostics.RunAll();
             GpuRangeAllocatorDiagnostics.RunAll();
             ChunkVisibilityCandidateDiagnostics.RunAll();
-            Console.WriteLine("PASS: signed collision occupancy, packed mesh, GPU range, and chunk visibility checks completed.");
+            Console.WriteLine("PASS: signed collision occupancy, six-face winding, packed mesh, GPU range, and chunk visibility checks completed.");
             Console.WriteLine("PASS: all storage and mesh regression checks completed.");
             return 0;
         }
