@@ -24,7 +24,14 @@ internal static class PackedVoxelVertexBuilder
     private const float UvRange = 16f;
     private const int SourceFloatsPerVertex = IndexedChunkMeshBuilder.FloatsPerVertex;
 
-    public static PackedVoxelVertex[] Build(float[] source, int regionOffsetX, int regionOffsetY, int regionOffsetZ)
+    public static int GetRegionLocalOffset(int chunkCoordinate)
+    {
+        int region = chunkCoordinate >= 0 ? chunkCoordinate / 2 : (chunkCoordinate - 1) / 2;
+        return (chunkCoordinate - region * 2) * 16;
+    }
+
+    public static PackedVoxelVertex[] Build(float[] source, int regionOffsetX, int regionOffsetY, int regionOffsetZ,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (source.Length % SourceFloatsPerVertex != 0)
@@ -33,6 +40,7 @@ internal static class PackedVoxelVertexBuilder
         var result = new PackedVoxelVertex[source.Length / SourceFloatsPerVertex];
         for (int i = 0, sourceOffset = 0; i < result.Length; i++, sourceOffset += SourceFloatsPerVertex)
         {
+            if ((i & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
             result[i] = new PackedVoxelVertex
             {
                 X = PackNormalized16((source[sourceOffset] + regionOffsetX) / RegionSize),
