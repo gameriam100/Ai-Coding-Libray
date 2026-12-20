@@ -1176,7 +1176,7 @@ public partial class MainWindow
 
         _previewGeometryActive = hasGeometry;
         _renderBackend.SetPreviewSurfaces(vertices);
-        OpenGlViewport?.InvalidateVisual();
+        RequestViewportRender();
     }
 
     private void ClearPreviewGeometry()
