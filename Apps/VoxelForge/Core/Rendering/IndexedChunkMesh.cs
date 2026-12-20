@@ -1,21 +1,33 @@
 namespace VoxelForge.Native;
 
-internal sealed record IndexedChunkMesh(PackedVoxelVertex[] Vertices, uint[] Indices)
+internal sealed record IndexedChunkMesh(PackedVoxelVertex[] Vertices, int QuadCount)
 {
-    public static IndexedChunkMesh Empty { get; } = new(Array.Empty<PackedVoxelVertex>(), Array.Empty<uint>());
-    public bool IsEmpty => Indices.Length == 0;
+    public static IndexedChunkMesh Empty { get; } = new(Array.Empty<PackedVoxelVertex>(), 0);
+    public bool IsEmpty => QuadCount == 0;
     public int VertexCount => Vertices.Length;
-    public int IndexCount => Indices.Length;
-    public long UploadBytes => (long)Vertices.Length * PackedVoxelVertexBuilder.Stride + (long)Indices.Length * sizeof(uint);
+    public int IndexCount => checked(QuadCount * 6);
+    public long UploadBytes => (long)Vertices.Length * PackedVoxelVertexBuilder.Stride;
 }
 
 internal static class IndexedChunkMeshBuilder
 {
     public const int FloatsPerVertex = 11;
+    public const int MaxQuadsPerChunk = 65_536;
     private const int VerticesPerQuad = 4;
     private const int TriangleVerticesPerQuad = 6;
-    private const int IndicesPerQuad = 6;
     private const int TriangleFloatsPerQuad = TriangleVerticesPerQuad * FloatsPerVertex;
+
+    // All chunks use this exact six-index pattern per quad. The renderer owns one
+    // shared GPU index buffer; only vertex data is generated and uploaded per chunk.
+    public static uint GetSharedQuadIndex(int index)
+    {
+        if (index < 0) throw new ArgumentOutOfRangeException(nameof(index));
+        int quad = index / 6;
+        return checked((uint)(quad * 4 + (index % 6 switch
+        {
+            0 => 0, 1 => 1, 2 => 2, 3 => 0, 4 => 2, _ => 3
+        })));
+    }
 
     public static IndexedChunkMesh BuildPacked(List<PackedVoxelVertex> packedVertices,
         CancellationToken cancellationToken)
@@ -29,25 +41,9 @@ internal static class IndexedChunkMeshBuilder
             throw new ArgumentException("Packed chunk data must contain complete four-vertex quads.");
 
         int totalQuads = totalVertices / VerticesPerQuad;
-        // The mesh takes ownership of this one final vertex array. Block and
-        // microblock builders append into the same list, avoiding two temporary
-        // arrays and the extra copy previously needed to combine them.
-        var vertices = packedVertices.ToArray();
-        var indices = new uint[checked(totalQuads * IndicesPerQuad)];
-
-        for (int quad = 0; quad < totalQuads; quad++)
-        {
-            if ((quad & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
-            uint first = checked((uint)(quad * VerticesPerQuad));
-            int offset = quad * IndicesPerQuad;
-            indices[offset] = first;
-            indices[offset + 1] = first + 1;
-            indices[offset + 2] = first + 2;
-            indices[offset + 3] = first;
-            indices[offset + 4] = first + 2;
-            indices[offset + 5] = first + 3;
-        }
-        return new IndexedChunkMesh(vertices, indices);
+        ValidateQuadLimit(totalQuads);
+        // The mesh takes ownership of this one final vertex array.
+        return new IndexedChunkMesh(packedVertices.ToArray(), totalQuads);
     }
 
     public static IndexedChunkMesh Build(float[] blockTriangleVertices, float[] microTriangleVertices,
@@ -61,15 +57,20 @@ internal static class IndexedChunkMeshBuilder
         int microQuads = GetQuadCount(microTriangleVertices);
         int totalQuads = checked(blockQuads + microQuads);
         if (totalQuads == 0) return IndexedChunkMesh.Empty;
+        ValidateQuadLimit(totalQuads);
 
         PackedVoxelVertex[] vertices = new PackedVoxelVertex[checked(totalQuads * VerticesPerQuad)];
-        uint[] indices = new uint[checked(totalQuads * IndicesPerQuad)];
+        CopyQuads(blockTriangleVertices, 0, vertices, cancellationToken,
+            regionOffsetX, regionOffsetY, regionOffsetZ);
+        CopyQuads(microTriangleVertices, blockQuads, vertices, cancellationToken,
+            regionOffsetX, regionOffsetY, regionOffsetZ);
+        return new IndexedChunkMesh(vertices, totalQuads);
+    }
 
-        CopyQuads(blockTriangleVertices, 0, vertices, indices, cancellationToken,
-            regionOffsetX, regionOffsetY, regionOffsetZ);
-        CopyQuads(microTriangleVertices, blockQuads, vertices, indices, cancellationToken,
-            regionOffsetX, regionOffsetY, regionOffsetZ);
-        return new IndexedChunkMesh(vertices, indices);
+    private static void ValidateQuadLimit(int quadCount)
+    {
+        if (quadCount > MaxQuadsPerChunk)
+            throw new InvalidOperationException($"Chunk mesh exceeds the {MaxQuadsPerChunk:N0}-quad GPU index-buffer limit.");
     }
 
     private static int GetQuadCount(float[] triangleVertices)
@@ -80,7 +81,7 @@ internal static class IndexedChunkMeshBuilder
     }
 
     private static void CopyQuads(float[] source, int firstOutputQuad, PackedVoxelVertex[] vertices,
-        uint[] indices, CancellationToken cancellationToken, int regionOffsetX, int regionOffsetY, int regionOffsetZ)
+        CancellationToken cancellationToken, int regionOffsetX, int regionOffsetY, int regionOffsetZ)
     {
         int quadCount = source.Length / TriangleFloatsPerQuad;
         for (int quad = 0; quad < quadCount; quad++)
@@ -98,15 +99,6 @@ internal static class IndexedChunkMeshBuilder
                 source, sourceOffset + 2 * FloatsPerVertex, regionOffsetX, regionOffsetY, regionOffsetZ);
             vertices[vertexOffset + 3] = PackedVoxelVertexBuilder.PackVertex(
                 source, sourceOffset + 5 * FloatsPerVertex, regionOffsetX, regionOffsetY, regionOffsetZ);
-
-            uint firstVertex = checked((uint)vertexOffset);
-            int indexOffset = outputQuad * IndicesPerQuad;
-            indices[indexOffset] = firstVertex;
-            indices[indexOffset + 1] = firstVertex + 1u;
-            indices[indexOffset + 2] = firstVertex + 2u;
-            indices[indexOffset + 3] = firstVertex;
-            indices[indexOffset + 4] = firstVertex + 2u;
-            indices[indexOffset + 5] = firstVertex + 3u;
         }
     }
 }
