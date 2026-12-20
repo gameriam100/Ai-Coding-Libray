@@ -1,3 +1,4 @@
+using System.IO;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
@@ -16,7 +17,7 @@ public partial class MainWindow
     private void WriteBinaryProject(
         Stream destination,
         ProjectDto metadata,
-        RleVoxelDictionary.Snapshot snapshot)
+        RleVoxelWorld.Snapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(metadata);
