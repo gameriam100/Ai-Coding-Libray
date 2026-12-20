@@ -637,9 +637,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     {
         if (_atlasTexture == 0 || _atlasNearestFilter == nearest) return;
         GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
-        // Keep pixel-crisp magnification, but blend mip levels during minification.
-        // NearestMipmapNearest causes abrupt mip transitions that shimmer on distant surfaces.
-        int minFilter = (int)TextureMinFilter.LinearMipmapLinear;
+        // Keep nearest texel sampling within each mip, but blend between mip levels.
+        // NearestMipmapNearest switches levels abruptly and can shimmer on distant surfaces.
+        int minFilter = (int)(nearest ? TextureMinFilter.NearestMipmapLinear : TextureMinFilter.LinearMipmapLinear);
         int magFilter = (int)(nearest ? TextureMagFilter.Nearest : TextureMagFilter.Linear);
         GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, minFilter);
         GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMagFilter, magFilter);
@@ -1263,7 +1263,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 GL.TexSubImage3D(TextureTarget.Texture2DArray, 0, 0, 0, 0,
                     TextureSize, TextureSize, atlasLayerCount, PixelFormat.Bgra, PixelType.UnsignedByte, ptr));
             GL.GenerateMipmap(GenerateMipmapTarget.Texture2DArray);
-            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.LinearMipmapLinear);
+            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.NearestMipmapLinear);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMaxLevel, 4);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
