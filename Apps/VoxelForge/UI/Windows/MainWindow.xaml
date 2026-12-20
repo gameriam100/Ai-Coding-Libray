@@ -94,7 +94,7 @@
                                         <TextBlock Text="V" FontSize="24" FontWeight="Bold" Foreground="#2563EB" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Border>
                                     <TextBlock Text="VoxelForge" FontSize="10" FontWeight="Bold" Foreground="#475569" Margin="0,4,0,0" />
-                                    <TextBlock Text="VERSION 1.5.94" FontSize="9" Foreground="#94A3B8" Margin="0,1,0,0" />
+                                    <TextBlock Text="VERSION 1.5.95" FontSize="9" Foreground="#94A3B8" Margin="0,1,0,0" />
                                 </StackPanel>
                             </Border>
                             <Button x:Name="NavBlocks" Tag="blocks" Content="🧱" ToolTip="Blocks" Style="{StaticResource NavButton}" Click="TabNav_Click" />
@@ -365,7 +365,7 @@
                                             <CheckBox x:Name="RenderVoidBox" Content="Open void below horizon" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <CheckBox x:Name="RenderFloorBox" Content="Imaginary floor" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <CheckBox x:Name="RenderGridPassBox" Content="Grid lines" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <CheckBox x:Name="RenderChunksBox" Content="Blocks and chunk meshes (pause when off)" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <CheckBox x:Name="RenderChunksBox" Content="Blocks and chunk meshes" ToolTip="Also pauses chunk streaming and GPU mesh uploads when disabled." IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <TextBlock Text="GRID CACHING" Style="{StaticResource FieldLabel}" />
                                             <CheckBox x:Name="GridRegionCacheBox" Content="Cache grid regions around player" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <TextBlock Text="BLOCK MESHING AND LIGHTING" Style="{StaticResource FieldLabel}" />
