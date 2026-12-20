@@ -329,20 +329,12 @@ public partial class MainWindow
         SaveUserSettings();
     }
 
-    private void VSync_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_suppressUiEvents) return;
-        _verticalSyncEnabled = VSyncBox.IsChecked == true;
-        UpdateFramePacingSettings();
-        SaveUserSettings();
-    }
-
     private void FrameRateSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_suppressUiEvents) return;
         int index = Math.Clamp((int)Math.Round(FrameRateSlider.Value), 0, 5);
         _maxFrameRate = FrameRateOptions[index];
-        FrameRateValue.Text = $"{GetEffectiveFrameRateLimit()} FPS";
+        FrameRateValue.Text = _maxFrameRate <= 0 ? "Uncapped" : $"{GetEffectiveFrameRateLimit()} FPS";
         UpdateFramePacingSettings();
         SaveUserSettings();
     }
@@ -375,62 +367,15 @@ public partial class MainWindow
 
     private static readonly int[] FrameRateOptions = [15, 30, 50, 60, 120, 0];
 
-    private int GetDisplayRefreshRate()
-    {
-        try
-        {
-            IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd == IntPtr.Zero) return 60;
-
-            IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
-            if (monitor == IntPtr.Zero) return 60;
-
-            var monitorInfo = new MonitorInfoEx
-            {
-                Size = Marshal.SizeOf<MonitorInfoEx>(),
-                DeviceName = string.Empty
-            };
-            if (!GetMonitorInfo(monitor, ref monitorInfo) || string.IsNullOrWhiteSpace(monitorInfo.DeviceName))
-                return 60;
-
-            var devMode = new NativeDevMode
-            {
-                Size = (ushort)Marshal.SizeOf<NativeDevMode>(),
-                DeviceName = string.Empty,
-                FormName = string.Empty
-            };
-            if (!EnumDisplaySettings(monitorInfo.DeviceName, EnumCurrentSettings, ref devMode))
-                return 60;
-
-            int refresh = (int)devMode.DisplayFrequency;
-            return refresh is >= 24 and <= 1000 ? refresh : 60;
-        }
-        catch
-        {
-            return 60;
-        }
-    }
-
-    private int GetEffectiveFrameRateLimit()
-    {
-        int refreshRate = Math.Clamp(_displayRefreshRate, 24, 1000);
-        return _maxFrameRate <= 0 ? refreshRate : Math.Min(_maxFrameRate, refreshRate);
-    }
+    private int GetEffectiveFrameRateLimit() =>
+        _maxFrameRate <= 0 ? 1000 : Math.Clamp(_maxFrameRate, 1, 1000);
 
     private void UpdateFramePacingSettings()
     {
         Interlocked.Exchange(ref _lastRenderTimestamp, 0);
-        Interlocked.Exchange(ref _compositionFrameAccumulator, 0);
         Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0);
         _lastCompositionFrameDispatchTime = TimeSpan.MinValue;
-        if (!_displayRefreshRateInitialized && IsLoaded)
-        {
-            _displayRefreshRate = GetDisplayRefreshRate();
-            _displayRefreshRateInitialized = true;
-        }
-        int refresh = Math.Clamp(_displayRefreshRate, 24, 1000);
-        int effective = GetEffectiveFrameRateLimit();
-        FrameRateValue.Text = $"{effective} FPS";
+        FrameRateValue.Text = _maxFrameRate <= 0 ? "Uncapped" : $"{GetEffectiveFrameRateLimit()} FPS";
         RequestViewportRender();
     }
     private void FovSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
