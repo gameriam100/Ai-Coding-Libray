@@ -689,14 +689,57 @@ public partial class MainWindow
         int maxX = originX + RenderChunkSize;
         int maxY = Math.Min(WorldHeight - 1, originY + RenderChunkSize);
         int maxZ = originZ + RenderChunkSize;
+        // Query each X/Z column once and expand its RLE transitions into the
+        // chunk's 18x18x18 occupancy halo. This replaces 5,832 point lookups
+        // on the UI thread with at most 324 column queries.
         for (int x = minX; x <= maxX; x++)
-        for (int y = minY; y <= maxY; y++)
         for (int z = minZ; z <= maxZ; z++)
-            if (_voxels.ContainsKey(new Cell(x, y, z)))
+        {
+            IReadOnlyList<RleSurfaceTransition> transitions =
+                _voxels.GetColumnTransitions(x, z, minY, maxY + 1);
+            if (transitions.Count == 0)
             {
-                int lx = x - originX + 1, ly = y - originY + 1, lz = z - originZ + 1;
-                occupancy[lx + 18 * (ly + 18 * lz)] = 1;
+                if (_voxels.ContainsKey(new Cell(x, minY, z)))
+                {
+                    int lx = x - originX + 1;
+                    int lz = z - originZ + 1;
+                    for (int y = minY; y <= maxY; y++)
+                    {
+                        int ly = y - originY + 1;
+                        occupancy[lx + 18 * (ly + 18 * lz)] = 1;
+                    }
+                }
+                continue;
             }
+
+            int currentY = minY;
+            bool occupied = transitions[0].BelowType != 0;
+            int columnX = x - originX + 1;
+            int columnZ = z - originZ + 1;
+            foreach (RleSurfaceTransition transition in transitions)
+            {
+                int endY = Math.Clamp(transition.Y, minY, maxY + 1);
+                if (occupied)
+                {
+                    for (int y = currentY; y < endY; y++)
+                    {
+                        int ly = y - originY + 1;
+                        occupancy[columnX + 18 * (ly + 18 * columnZ)] = 1;
+                    }
+                }
+                currentY = endY;
+                occupied = transition.AboveType != 0;
+            }
+
+            if (occupied)
+            {
+                for (int y = currentY; y <= maxY; y++)
+                {
+                    int ly = y - originY + 1;
+                    occupancy[columnX + 18 * (ly + 18 * columnZ)] = 1;
+                }
+            }
+        }
 
         HashSet<MicroCell>? microOccupancy = null;
         HashSet<Cell>? blockOccupancy = null;
