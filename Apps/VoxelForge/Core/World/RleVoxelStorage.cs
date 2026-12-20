@@ -265,11 +265,12 @@ internal sealed class RleChunkColumn
             if (runs.Count == 0) return false;
 
             int totalLength = 0;
-            ushort previousType = ushort.MaxValue;
+            ushort previousType = 0;
+            bool hasPreviousType = false;
 
             foreach (RleVoxelRun run in runs)
             {
-                if (run.RunLength == 0 || run.VoxelType == previousType)
+                if (run.RunLength == 0 || (hasPreviousType && run.VoxelType == previousType))
                     return false;
 
                 totalLength += run.RunLength;
@@ -277,6 +278,7 @@ internal sealed class RleChunkColumn
                     countedVoxels += run.RunLength;
 
                 previousType = run.VoxelType;
+                hasPreviousType = true;
             }
 
             if (totalLength != RleVoxelStorage.ColumnHeight)
