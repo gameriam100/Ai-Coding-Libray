@@ -213,6 +213,14 @@ public partial class MainWindow
                     ParticleUpdates = latestPhase.ParticleTickAverageMs * latestPhase.ParticleTickSamples
                 },
                 Renderer = _renderBackend.LastFrameMetrics,
+                ChunkCulling = new
+                {
+                    CandidateChunks = _renderBackend.LastChunkCandidateCount,
+                    ResidentMeshesTested = _renderBackend.LastChunkResidentTestCount,
+                    DistanceRejected = _renderBackend.LastChunkDistanceRejectedCount,
+                    FrustumRejected = _renderBackend.LastChunkFrustumRejectedCount,
+                    DrawSubmissions = _renderBackend.LastChunkDrawSubmissionCount
+                },
                 ChunkMeshBuffers = new
                 {
                     Indexed = true,
