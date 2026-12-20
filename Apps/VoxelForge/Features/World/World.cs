@@ -751,17 +751,11 @@ public partial class MainWindow
                         ? Array.Empty<float>()
                         : BuildSmallBlockChunkVertices(key, smallCells, microOccupancy!, blockOccupancy!,
                             _blockLayerBases, token);
-                    float[] vertices;
-                    if (blockVertices.Length == 0) vertices = microVertices;
-                    else if (microVertices.Length == 0) vertices = blockVertices;
-                    else
-                    {
-                        vertices = new float[blockVertices.Length + microVertices.Length];
-                        Array.Copy(blockVertices, vertices, blockVertices.Length);
-                        Array.Copy(microVertices, 0, vertices, blockVertices.Length, microVertices.Length);
-                    }
+                    IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.Build(blockVertices, microVertices, token);
+                    blockVertices = Array.Empty<float>();
+                    microVertices = Array.Empty<float>();
                     buildCompleted = true;
-                    return vertices;
+                    return indexedMesh;
                 }
                 finally
                 {
@@ -1148,11 +1142,11 @@ public partial class MainWindow
     private static double PointAxisValue(Point3D point, int axis) => axis switch { 0 => point.X, 1 => point.Y, _ => point.Z };
     private static double VectorAxisValue(Vector3D vector, int axis) => axis switch { 0 => vector.X, 1 => vector.Y, _ => vector.Z };
 
-    private void ApplyChunkBuildResult(RenderChunkKey key, long version, float[] vertices)
+    private void ApplyChunkBuildResult(RenderChunkKey key, long version, IndexedChunkMesh mesh)
     {
         if (!_openGlAvailable || _renderShutdown.IsCancellationRequested || _chunkBuildVersions.GetValueOrDefault(key) != version) return;
         _chunkDirtySince.Remove(key);
-        _renderBackend.SetChunkMesh(key.X, key.Y, key.Z, vertices);
+        _renderBackend.SetChunkMesh(key.X, key.Y, key.Z, mesh);
         OpenGlViewport.InvalidateVisual();
     }
 
