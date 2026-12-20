@@ -38,13 +38,13 @@ Each 16×16×16 render chunk now uploads one combined vertex buffer and one 32-b
 
 Note: Biome IDs can be cached when supplied by a world-generation system. VoxelForge does not currently generate biomes.
 
-## 4. Run storage tests
+## 5. Run storage and mesh tests
 
 Run the standalone RLE tests with the .NET 10 SDK:
 
 `dotnet run --project Apps/VoxelForge/Tests/RleStorage.Tests.csproj -c Release`
 
-This test project compiles the same `RleVoxelStorage.cs` source used by VoxelForge and requires no WPF or NuGet packages. It checks randomized writes, batch edits, vertical spans, negative coordinates, section boundaries, height caching, transitions, cloning, and clearing. The VoxelForge Performance benchmark also checks the RLE dictionary adapter and measures the live editor, rendering, process memory, and audio. Run that benchmark on the target PC before comparing performance.
+This test project compiles the same `RleVoxelStorage.cs` and `IndexedChunkMesh.cs` sources used by VoxelForge and requires no WPF or NuGet packages. It checks randomized RLE writes, batch edits, vertical spans, negative coordinates, section boundaries, height caching, transitions, cloning, clearing, indexed triangle equivalence, empty meshes, incomplete quads, and index values beyond the 16-bit range. The VoxelForge Performance benchmark also checks the RLE dictionary adapter and measures the live editor, rendering, process memory, and audio. Run that benchmark on the target PC before comparing performance.
 
 ## 5. Where to make changes
 
