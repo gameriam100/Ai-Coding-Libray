@@ -364,11 +364,18 @@ public partial class MainWindow
         foreach (Cell cell in changed)
             _collisionOccupancy.SetOccupied(cell);
 
-        RenderChunkKey firstKey = GetRenderChunkKey(new Cell(x, startY, z));
-        bool hadChunk = _cellsByChunk.ContainsKey(firstKey);
+        int firstChunkY = FloorDiv16(startY);
+        int lastChunkY = FloorDiv16(startY + actualLength - 1);
+        bool addedChunk = false;
+        for (int chunkY = firstChunkY; chunkY <= lastChunkY; chunkY++)
+        {
+            var key = new RenderChunkKey(FloorDiv16(x), chunkY, FloorDiv16(z));
+            if (!_cellsByChunk.ContainsKey(key) && !_smallCellsByChunk.ContainsKey(key))
+                addedChunk = true;
+        }
         RemoveColumnSpanFromChunkIndex(x, z, startY, actualLength);
         AddColumnSpanToChunkIndex(x, z, startY, actualLength);
-        if (!hadChunk && _cellsByChunk.ContainsKey(firstKey))
+        if (addedChunk)
         {
             _chunkManifestRevision++;
             _chunkBuildQueueDirty = true;
@@ -401,15 +408,16 @@ public partial class MainWindow
 
         int firstChunkY = FloorDiv16(startY);
         int lastChunkY = FloorDiv16(startY + actualLength - 1);
-        bool removedChunk = false;
+        var previouslyPresentChunks = new List<RenderChunkKey>();
         for (int chunkY = firstChunkY; chunkY <= lastChunkY; chunkY++)
         {
             var key = new RenderChunkKey(FloorDiv16(x), chunkY, FloorDiv16(z));
-            bool hadChunk = _cellsByChunk.ContainsKey(key);
-            RemoveColumnSpanFromChunkIndex(x, z, startY, actualLength);
-            if (hadChunk && !_cellsByChunk.ContainsKey(key) && !_smallCellsByChunk.ContainsKey(key))
-                removedChunk = true;
+            if (_cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key))
+                previouslyPresentChunks.Add(key);
         }
+        RemoveColumnSpanFromChunkIndex(x, z, startY, actualLength);
+        bool removedChunk = previouslyPresentChunks.Any(key =>
+            !_cellsByChunk.ContainsKey(key) && !_smallCellsByChunk.ContainsKey(key));
         if (removedChunk)
         {
             _chunkManifestRevision++;
