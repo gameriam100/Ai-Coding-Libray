@@ -1850,10 +1850,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             return;
         }
 
-        // Keep all voxel detail untouched for nearby structures. The optional
-        // microvoxel LOD only fades beyond 30 blocks; base block geometry stays solid.
-        float lodFadeStart = 30.0f;
-        float lodFadeEnd = (float)Math.Max(90.0, renderDistance * 0.98);
+        // Keep nearby structures untouched through eight 16-block chunks.
+        // Spread the microvoxel transition over a long distance to make it subtle.
+        float lodFadeStart = 8.0f * 16.0f;
+        float lodFadeEnd = (float)Math.Max(lodFadeStart + 8.0 * 16.0, renderDistance * 0.98);
         float lodFadeStartSquared = lodFadeStart * lodFadeStart;
         float lodFadeEndSquared = lodFadeEnd * lodFadeEnd;
         if (_multiDrawCounts.Length < residentChunkCount)
