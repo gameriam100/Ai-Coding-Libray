@@ -1006,6 +1006,19 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private static int FloorDivTwo(int value) => value >= 0 ? value / 2 : (value - 1) / 2;
 
+    private long GetRequiredSharedBufferGrowthBytes(bool vertexBuffer, int requiredBytes)
+    {
+        GpuRangeAllocator allocator = vertexBuffer ? _chunkVertexRanges : _chunkIndexRanges;
+        if (allocator.CanAllocate(requiredBytes)) return 0;
+
+        int currentCapacity = vertexBuffer ? _chunkVertexBufferCapacityBytes : _chunkIndexBufferCapacityBytes;
+        int requestedCapacity = currentCapacity == 0
+            ? NextBufferCapacity(requiredBytes)
+            : NextBufferCapacity(checked(currentCapacity + requiredBytes));
+        int nextCapacity = NextBufferCapacity(requestedCapacity);
+        return (long)nextCapacity - currentCapacity;
+    }
+
     private bool TryAllocateChunkRange(bool vertexBuffer, int requiredBytes, out int offset)
     {
         GpuRangeAllocator allocator = vertexBuffer ? _chunkVertexRanges : _chunkIndexRanges;
@@ -1258,6 +1271,16 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             int requiredIndexBytes = checked(indexedMesh.IndexCount * sizeof(uint));
             int vertexCapacityBytes = NextChunkBufferCapacity(requiredVertexBytes);
             int indexCapacityBytes = NextChunkBufferCapacity(requiredIndexBytes);
+            long bufferGrowthBytes =
+                GetRequiredSharedBufferGrowthBytes(true, vertexCapacityBytes) +
+                GetRequiredSharedBufferGrowthBytes(false, indexCapacityBytes);
+            if (bufferGrowthBytes > 0 && MemoryBudget.GpuBytes + bufferGrowthBytes > MemoryBudget.GpuLimitBytes)
+            {
+                RequeueChunkUpload(pair.Key, indexedMesh);
+                MemoryBudget.NoteGpuRefusal();
+                continue;
+            }
+
             int vertexOffsetBytes = -1;
             int indexOffsetBytes = -1;
             bool allocatedVertexRange = false;
