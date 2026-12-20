@@ -30,14 +30,24 @@ internal static class PackedVoxelVertexDiagnostics
 
     private static void VerifyPackingAppliesRegionOffset()
     {
-        float[] source =
+        float[] source = new float[6 * IndexedChunkMeshBuilder.FloatsPerVertex];
+        int[] triangleOrder = [0, 1, 2, 0, 2, 3];
+        float[][] corners =
         [
-            1f, 2f, 3f, 0f, 1f, 0f, 4f, 5f, 7f, 0.75f, 0.5f
+            [1f, 2f, 3f, 0f, 1f, 0f, 4f, 5f, 7f, 0.75f, 0.5f],
+            [1f, 3f, 3f, 0f, 1f, 0f, 4f, 6f, 7f, 0.75f, 0.5f],
+            [2f, 3f, 3f, 0f, 1f, 0f, 5f, 6f, 7f, 0.75f, 0.5f],
+            [2f, 2f, 3f, 0f, 1f, 0f, 5f, 5f, 7f, 0.75f, 0.5f]
         ];
-        PackedVoxelVertex[] packed = PackedVoxelVertexBuilder.Build(source, 16, 0, 16);
-        if (packed.Length != 1)
+        for (int i = 0; i < triangleOrder.Length; i++)
+            Array.Copy(corners[triangleOrder[i]], 0, source,
+                i * IndexedChunkMeshBuilder.FloatsPerVertex, IndexedChunkMeshBuilder.FloatsPerVertex);
+
+        IndexedChunkMesh mesh = IndexedChunkMeshBuilder.Build(
+            source, Array.Empty<float>(), CancellationToken.None, 16, 0, 16);
+        if (mesh.Vertices.Length != 4)
             throw new InvalidOperationException("Packed vertex count is incorrect.");
-        PackedVoxelVertex vertex = packed[0];
+        PackedVoxelVertex vertex = mesh.Vertices[0];
 
         if (Math.Abs(PackedVoxelVertexBuilder.DecodePosition(vertex.X) - 17f) > 0.001f ||
             Math.Abs(PackedVoxelVertexBuilder.DecodePosition(vertex.Y) - 2f) > 0.001f ||
