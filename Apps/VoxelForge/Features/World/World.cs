@@ -1152,10 +1152,38 @@ public partial class MainWindow
 
     private bool IsChunkWithinRenderRange(RenderChunkKey key, int cameraChunkX, int cameraChunkY, int cameraChunkZ, int radiusChunks)
     {
-        int dx = key.X - cameraChunkX;
-        int dy = key.Y - cameraChunkY;
-        int dz = key.Z - cameraChunkZ;
-        return (long)dx * dx + (long)dy * dy + (long)dz * dz <= (long)radiusChunks * radiusChunks;
+        long dx = (long)key.X - cameraChunkX;
+        long dy = (long)key.Y - cameraChunkY;
+        long dz = (long)key.Z - cameraChunkZ;
+        return dx * dx + dy * dy + dz * dz <= (long)radiusChunks * radiusChunks;
+    }
+
+    private void PublishRenderChunkCandidates(RenderChunkKey[] source, int cameraChunkX, int cameraChunkY,
+        int cameraChunkZ, int candidateRadiusChunks)
+    {
+        long radiusSquared = (long)candidateRadiusChunks * candidateRadiusChunks;
+        int candidateCount = 0;
+        foreach (RenderChunkKey key in source)
+        {
+            long dx = (long)key.X - cameraChunkX;
+            long dy = (long)key.Y - cameraChunkY;
+            long dz = (long)key.Z - cameraChunkZ;
+            if (dx * dx + dy * dy + dz * dz <= radiusSquared)
+                candidateCount++;
+        }
+
+        var candidates = new GraphicsChunkKey[candidateCount];
+        int writeIndex = 0;
+        foreach (RenderChunkKey key in source)
+        {
+            long dx = (long)key.X - cameraChunkX;
+            long dy = (long)key.Y - cameraChunkY;
+            long dz = (long)key.Z - cameraChunkZ;
+            if (dx * dx + dy * dy + dz * dz > radiusSquared) continue;
+            candidates[writeIndex++] = new GraphicsChunkKey(key.X, key.Y, key.Z);
+        }
+
+        _renderBackend.SetVisibleChunks(candidates);
     }
 
     private bool HasUnbuiltChunksInRenderRange(int cameraChunkX, int cameraChunkY, int cameraChunkZ, int radiusChunks)
@@ -1247,15 +1275,24 @@ public partial class MainWindow
             cameraChunkY != _lastStreamCameraChunkY || cameraChunkZ != _lastStreamCameraChunkZ;
         bool rangeChanged = radiusChunks != _lastStreamRenderRadius;
 
+        RenderChunkKey[]? currentRenderableKeys = null;
         if (manifestChanged)
         {
-            RenderChunkKey[] renderableKeys = GetRenderableChunkKeys();
-            var visible = new GraphicsChunkKey[renderableKeys.Length];
-            int visibleIndex = 0;
-            foreach (var key in renderableKeys)
-                visible[visibleIndex++] = new GraphicsChunkKey(key.X, key.Y, key.Z);
-            _renderBackend.SetVisibleChunks(visible);
+            currentRenderableKeys = GetRenderableChunkKeys();
             _publishedChunkManifestRevision = _chunkManifestRevision;
+        }
+
+        // Keep the render thread's candidate array bounded to nearby populated chunks.
+        // Refresh only when the world, camera chunk, or render radius changes; mouse
+        // rotation inside a chunk never rebuilds or scans this array.
+        if (manifestChanged || cameraChunkChanged || rangeChanged || force)
+        {
+            RenderChunkKey[] candidateSource = currentRenderableKeys ??
+                (_chunkPrioritySortPending || _cachedRenderChunkKeys.Length == 0
+                    ? GetRenderableChunkKeys()
+                    : _cachedRenderChunkKeys);
+            PublishRenderChunkCandidates(candidateSource, cameraChunkX, cameraChunkY, cameraChunkZ,
+                streamRadiusChunks + 1);
         }
 
         // Reorder only when the camera enters a different 16-block section or the
