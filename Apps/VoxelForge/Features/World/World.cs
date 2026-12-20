@@ -1010,9 +1010,11 @@ public partial class MainWindow
         int cameraChunkX = (int)Math.Floor(camera.X / RenderChunkSize);
         int cameraChunkY = (int)Math.Floor(camera.Y / RenderChunkSize);
         int cameraChunkZ = (int)Math.Floor(camera.Z / RenderChunkSize);
-        int radiusChunks = RenderDistanceChunks;
+        int horizontalRadiusChunks = HorizontalRenderDistanceChunks;
+        int verticalRadiusChunks = VerticalRenderDistanceChunks;
         foreach (var key in _urgentChunkBuilds
-            .Where(key => IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radiusChunks))
+            .Where(key => IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
+                horizontalRadiusChunks, verticalRadiusChunks))
             .OrderBy(key =>
             {
                 double dx = key.X * RenderChunkSize + RenderChunkSize * 0.5 - camera.X;
