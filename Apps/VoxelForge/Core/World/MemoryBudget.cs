@@ -28,7 +28,7 @@ internal static class MemoryBudget
     private const int RecoverSamples = 10;
     private const int MaxRadiusReduction = 8;
 
-    public const int MaxMeshWorkers = 2;
+    public const int MaxMeshWorkers = 1;
 
     public static void ConfigureMemoryLimit(int gigabytes)
     {
@@ -66,7 +66,7 @@ internal static class MemoryBudget
 
     public static int MaxLoadsInFlight => Pressure switch
     {
-        MemoryPressure.Normal => 3,
+        MemoryPressure.Normal => 2,
         MemoryPressure.High => 2,
         _ => 1
     };
