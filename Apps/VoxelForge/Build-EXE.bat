@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title VoxelForge 1.5.59 - Incremental Publish
+title VoxelForge 1.5.81 - 32-bit Low-Memory Publish
 
 echo ================================================
-echo   VoxelForge 1.5.59 - Incremental Publish
+echo   VoxelForge 1.5.81 - 32-bit Low-Memory Publish
 echo ================================================
 echo.
 
@@ -27,20 +27,9 @@ pause
 exit /b 1
 )
 
-for /f %%A in ('powershell.exe -NoProfile -Command "[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()" 2^>nul') do set "OS_ARCH=%%A"
-if /I "%OS_ARCH%"=="arm64" (
-set "RID=win-arm64"
-) else if /I "%OS_ARCH%"=="x64" (
-set "RID=win-x64"
-) else (
-echo ERROR: Unsupported Windows architecture: %OS_ARCH%
-echo Supported build targets are Windows x64 and Windows ARM64.
-pause
-exit /b 1
-)
-
-echo Detected Windows architecture: %OS_ARCH%
-echo Build target: %RID%
+set "RID=win-x86"
+echo Target architecture: 32-bit x86
+echo Runtime identifier: %RID%
 echo Configuration: Release
 echo Output: %~dp0artifacts\VoxelForge-EXE
 echo.
@@ -49,12 +38,13 @@ dotnet restore "%~dp0VoxelForge.Native.csproj" -r %RID%
 if errorlevel 1 goto :failed
 
 echo.
-echo Incremental single-pass publish (keeps local bin and obj caches)...
+echo Incremental 32-bit single-pass publish (keeps local bin and obj caches)...
 dotnet publish "%~dp0VoxelForge.Native.csproj" ^
 --configuration Release ^
 --runtime %RID% ^
 --self-contained true ^
 --no-restore ^
+-p:PlatformTarget=x86 ^
 -p:PublishSingleFile=true ^
 -p:IncludeNativeLibrariesForSelfExtract=true ^
 -p:EnableCompressionInSingleFile=true ^
@@ -66,7 +56,7 @@ dotnet publish "%~dp0VoxelForge.Native.csproj" ^
 if errorlevel 1 goto :failed
 
 echo.
-echo SUCCESS: Release build and publish completed.
+echo SUCCESS: 32-bit Release build and publish completed.
 echo Runtime: %RID%
 set "EXE_PATH=%~dp0artifacts\VoxelForge-EXE\VoxelForge.exe"
 echo Executable: %EXE_PATH%
@@ -80,7 +70,7 @@ start "" "%EXE_PATH%"
 if errorlevel 1 goto :launch_failed
 echo VoxelForge has been started.
 echo.
-echo This performs one incremental publish. Existing bin, obj, and publish output are retained.
+echo This performs one incremental 32-bit publish. Existing bin, obj, and publish output are retained.
 exit /b 0
 
 :launch_failed
