@@ -46,14 +46,14 @@ Run the standalone RLE tests with the .NET 10 SDK:
 
 This test project compiles the same `RleVoxelStorage.cs` and `IndexedChunkMesh.cs` sources used by VoxelForge and requires no WPF or NuGet packages. It checks randomized RLE writes, batch edits, vertical spans, negative coordinates, section boundaries, height caching, transitions, cloning, clearing, indexed triangle equivalence, empty meshes, incomplete quads, and index values beyond the 16-bit range. The VoxelForge Performance benchmark also checks the RLE dictionary adapter and measures the live editor, rendering, process memory, and audio. Run that benchmark on the target PC before comparing performance.
 
-## 5. Where to make changes
+## 6. Where to make changes
 
 - `UI` — windows, menus, and controls.
 - `Features` — world, camera, blocks, tools, audio, and rendering.
 - `Core` — shared engine systems.
 - `Diagnostics` — tests and performance reports.
 
-## 6. Update steps
+## 7. Update steps
 
 1. Find the file for the feature.
 2. Change one system at a time.
@@ -61,7 +61,7 @@ This test project compiles the same `RleVoxelStorage.cs` and `IndexedChunkMesh.c
 4. Fix all build errors.
 5. Open the app and test the change before starting another update.
 
-## 7. Top fixes to work on
+## 8. Top fixes to work on
 
 1. **Movement stutter** — make mouse turning and camera movement smooth.
 2. **Chunk loading** — stop chunk loading and unloading from causing pauses.
@@ -70,6 +70,6 @@ This test project compiles the same `RleVoxelStorage.cs` and `IndexedChunkMesh.c
 5. **Audio delay** — reduce sound lag and late playback.
 6. **Runtime data storage** — run the RLE tests and compare benchmark results on the target PC.
 
-## 8. Important rule
+## 9. Important rule
 
 Make small, focused changes. Keep working features intact. Build and test after each change.
