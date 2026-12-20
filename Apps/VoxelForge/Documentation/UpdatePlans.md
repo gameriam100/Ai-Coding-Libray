@@ -4,6 +4,7 @@
 
 - Replaced the `IDictionary` compatibility wrapper with a typed `RleVoxelWorld` backed directly by `RleVoxelStorage`; editor, project, undo/redo, and export paths now use the RLE world API. The separate microvoxel layer remains isolated because it uses a different coordinate scale.
 - Autosave now writes versioned per-chunk RLE span files and atomically swaps a manifest; unchanged chunks are reused, removed chunks are dropped, and legacy `autosave.json` remains readable.
+- Added a Worlds library with fixed search, create/load/delete controls, per-world incremental autosaves, and ZIP import/export containing the binary world plus autosave chunks.
 
 ## Next
 
