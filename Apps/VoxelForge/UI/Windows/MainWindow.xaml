@@ -341,7 +341,7 @@
                                                 </StackPanel>
                                             </DockPanel>
                                             <Slider x:Name="FrameRateSlider" Minimum="0" Maximum="5" Value="5" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="FrameRateSlider_ValueChanged" />
-                                            <TextBlock Text="15     30     50     60     120     Display refresh" FontSize="9" Foreground="#64748B" TextAlignment="Center" Margin="0,0,0,5" />
+                                            <TextBlock Text="15     30     50     60     120     Uncapped" FontSize="9" Foreground="#64748B" TextAlignment="Center" Margin="0,0,0,5" />
                                             <DockPanel>
                                                 <TextBlock Text="Render distance" Style="{StaticResource FieldLabel}" Margin="0" />
                                                 <TextBlock x:Name="RenderDistanceValue" Text="12 chunks" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
