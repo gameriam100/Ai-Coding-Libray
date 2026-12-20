@@ -264,6 +264,7 @@ public partial class MainWindow : Window
     private bool _autosaveDirty;
     private bool _autosaveInProgress;
     private int _autosaveRevision;
+    private Dictionary<string, string>? _autosaveChunkFiles;
     private string? _currentProjectPath;
     private string _resourcePackName = "Built-in textures";
 
@@ -550,6 +551,7 @@ public partial class MainWindow : Window
         _editorStateInitialized = true;
         UpdateViewportHudVisibility();
         UpdateSelectionInfo();
+        if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
         _autosaveTimer.Start();
         InitializePositionalAudio();
     }
