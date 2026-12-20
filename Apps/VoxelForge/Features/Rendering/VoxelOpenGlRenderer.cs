@@ -480,13 +480,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             GL.ClearColor(0.42f, 0.68f, 0.91f, 1.0f);
             SkyboxMesh? skybox = quality.DrawSkyPass ? _skyboxMesh : null;
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
-            if (skybox is not null)
-            {
-                skybox.Draw(camera, renderWidth, renderHeight, (float)renderDistance);
-                _lastTotalDrawCalls++;
-            }
-            if (skyPassStart != 0)
-                skyPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - skyPassStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
             float aspect = renderWidth / (float)renderHeight;
             Matrix4 view = Matrix4.LookAt(camera.Position, camera.Position + camera.Forward, camera.Up);
@@ -501,9 +494,30 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             GL.DepthFunc(DepthFunction.Lequal);
             GL.Disable(EnableCap.CullFace);
 
+            // Opaque chunks establish depth first. The sky then runs only on
+            // uncovered pixels, avoiding cloud shading behind solid terrain.
+            if (quality.DrawChunkPass && _chunks.Count > 0)
+            {
+                long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                DrawChunks(camera, view, projection, renderDistance);
+                if (collectDiagnostics)
+                    chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            }
+            else
+            {
+                PublishChunkSubmissionMetrics(_residentChunks.Length, 0, 0);
+            }
 
-            // Diagnostic pass switches temporarily isolate scene layers without
-            // changing saved graphics settings or rebuilding any geometry.
+            if (skybox is not null)
+            {
+                skybox.Draw(camera, renderWidth, renderHeight, (float)renderDistance);
+                _lastTotalDrawCalls++;
+            }
+            if (skyPassStart != 0)
+                skyPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - skyPassStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
+            // Transparent world backdrops and editor guides are layered after
+            // the sky; depth testing still keeps them behind nearer solid blocks.
             if (quality.DrawVoidPass && _voidVertexCount > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -524,18 +538,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 DrawGrid(view, projection, quality.ShowGrid, camera.Position, renderDistance);
                 if (collectDiagnostics)
                     gridPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            }
-
-            if (quality.DrawChunkPass && _chunks.Count > 0)
-            {
-                long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                DrawChunks(camera, view, projection, renderDistance);
-                if (collectDiagnostics)
-                    chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            }
-            else
-            {
-                PublishChunkSubmissionMetrics(_residentChunks.Length, 0, 0);
             }
 
             if (quality.DrawParticlePass && _particleFrameCount > 0)
