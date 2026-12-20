@@ -212,8 +212,7 @@ public partial class MainWindow
             invalidCells, PreviewInvalidColor,
             null, PreviewWarningColor,
             breakTargets, PreviewBreakTargetColor);
-        _renderBackend.SetPreviewSurfaces(vertices);
-        OpenGlViewport?.InvalidateVisual();
+        SetPreviewGeometry(vertices);
         string modifier = Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift) ? " · SHIFT LINE LOCK" : "";
         string cap = _strokePreviewTruncated ? " · PREVIEW LIMIT REACHED" : "";
         UpdatePlacementHint(invalidCells.Count == 0, false,
@@ -298,7 +297,7 @@ public partial class MainWindow
         _strokeCenterSet.Clear();
         _strokePreviewCells.Clear();
         _strokePreviewTruncated = false;
-        if (clearGeometry) _renderBackend.SetPreviewSurfaces(Array.Empty<float>());
+        if (clearGeometry) SetPreviewGeometry(Array.Empty<float>());
     }
 
     private static IEnumerable<Cell> TraceVoxelLine(Cell start, Cell end)
@@ -639,6 +638,24 @@ public partial class MainWindow
         return enter <= exit;
     }
 
+    private double GetEditorRayTraceReachBlocks()
+    {
+        double cameraOffset = 0;
+        if (!_isInteractive)
+        {
+            cameraOffset = CurrentCamera switch
+            {
+                PerspectiveCamera perspective => (perspective.Position - _focus).Length,
+                OrthographicCamera orthographic => (orthographic.Position - _focus).Length,
+                _ => 0
+            };
+        }
+
+        return Math.Clamp(
+            EffectiveRenderDistanceBlocks + cameraOffset + RenderChunkSize,
+            32.0, 2048.0);
+    }
+
     private HitInfo? GetHit(Point point)
     {
         if (_smallBlocksMode) return GetSmallBlockHit(point);
@@ -650,11 +667,10 @@ public partial class MainWindow
         if (direction.LengthSquared < 1e-12) return null;
         direction.Normalize();
 
-        // Orbit/editor mode is a build workspace, not a first-person tool.
-        // Keep configured reach limits for interactive play only; otherwise a
-        // close-to-limit block can become unclickable as a stack grows.
+        // An empty ray must not walk thousands of blocks through the voxel store.
+        // The editor can still reach the full visible world plus its camera offset.
         double reach = !_isInteractive || _infiniteRange || _twoDMode
-            ? double.PositiveInfinity
+            ? GetEditorRayTraceReachBlocks()
             : _blockRange;
         HitInfo? blockHit = null;
         double enter = double.NegativeInfinity;
@@ -682,8 +698,8 @@ public partial class MainWindow
             double maxY = stepY > 0 ? (y + 1 - origin.Y) / direction.Y : stepY < 0 ? (y - origin.Y) / direction.Y : double.PositiveInfinity;
             double maxZ = stepZ > 0 ? (z + 1 - origin.Z) / direction.Z : stepZ < 0 ? (z - origin.Z) / direction.Z : double.PositiveInfinity;
             Vector3D normal = enterNormal;
-            double traceReach = double.IsFinite(reach) ? reach : 4096.0;
-            int maxSteps = (int)Math.Clamp(Math.Ceiling(traceReach * 3.0) + 32.0, 64.0, 12288.0);
+            double traceReach = reach;
+            int maxSteps = (int)Math.Clamp(Math.Ceiling(traceReach * 3.0) + 32.0, 64.0, 8192.0);
 
             for (int step = 0; step < maxSteps && currentT <= exit + 1e-7 && currentT <= traceReach; step++)
             {
@@ -756,8 +772,8 @@ public partial class MainWindow
         direction.Normalize();
         Point3D origin = new(worldOrigin.X * 16, worldOrigin.Y * 16, worldOrigin.Z * 16);
         double reach = !_isInteractive || _infiniteRange || _twoDMode
-            ? double.PositiveInfinity
-            : _blockRange * 16;
+            ? GetEditorRayTraceReachBlocks() * 16.0
+            : _blockRange * 16.0;
         double enter = double.NegativeInfinity, exit = reach;
         Vector3D enterNormal = new();
         bool intersects =
@@ -778,8 +794,8 @@ public partial class MainWindow
             double my = sy > 0 ? (y + 1 - origin.Y) / direction.Y : sy < 0 ? (y - origin.Y) / direction.Y : double.PositiveInfinity;
             double mz = sz > 0 ? (z + 1 - origin.Z) / direction.Z : sz < 0 ? (z - origin.Z) / direction.Z : double.PositiveInfinity;
             Vector3D normal = enterNormal;
-            double traceReach = double.IsFinite(reach) ? reach : 65536.0;
-            int maxSteps = (int)Math.Clamp(Math.Ceiling(traceReach * 3.0) + 32.0, 128.0, 196608.0);
+            double traceReach = reach;
+            int maxSteps = (int)Math.Clamp(Math.Ceiling(traceReach * 3.0) + 32.0, 128.0, 100000.0);
             for (int step = 0; step < maxSteps && currentT <= exit + 1e-7 && currentT <= traceReach; step++)
             {
                 var micro = new MicroCell(x, y, z);
@@ -900,8 +916,7 @@ public partial class MainWindow
                 MicroCell? breakTarget = _brushMode != "Paint" && (_smallVoxels.ContainsKey(hitMicro) || _voxels.ContainsKey(ToBlockCell(hitMicro)))
                     ? hitMicro
                     : null;
-                _renderBackend.SetPreviewSurfaces(BuildSmallPreviewSurfaceVertices(microTarget, color, breakTarget, PreviewBreakTargetColor));
-                OpenGlViewport?.InvalidateVisual();
+                SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(microTarget, color, breakTarget, PreviewBreakTargetColor));
                 ModeLabelText(valid);
                 string stateText = !valid
                     ? $"BLOCKED · micro {microTarget.X},{microTarget.Y},{microTarget.Z} · LMB BREAK {hitMicro.X},{hitMicro.Y},{hitMicro.Z}"
@@ -927,9 +942,8 @@ public partial class MainWindow
         if (!InBounds(target.Value))
         {
             _lastPreviewSignature = null;
-            _renderBackend.SetPreviewSurfaces(Array.Empty<float>());
+            SetPreviewGeometry(Array.Empty<float>());
             UpdatePlacementHint(false, false, $"BLOCKED · {GetPlacementBlockerMessage(target.Value)}");
-            OpenGlViewport?.InvalidateVisual();
             return;
         }
 
@@ -967,8 +981,7 @@ public partial class MainWindow
             invalidCells, PreviewInvalidColor,
             warningCells, PreviewWarningColor,
             breakTargetCells, PreviewBreakTargetColor);
-        _renderBackend.SetPreviewSurfaces(surfaceVertices);
-        OpenGlViewport?.InvalidateVisual();
+        SetPreviewGeometry(surfaceVertices);
 
         bool previewValid = invalidCells.Count == 0 && validCells.Count + warningCells.Count > 0;
         string hintText;
@@ -1029,11 +1042,21 @@ public partial class MainWindow
         return brush;
     }
 
+    private void SetPreviewGeometry(float[] vertices)
+    {
+        bool hasGeometry = vertices.Length > 0;
+        if (!hasGeometry && !_previewGeometryActive)
+            return;
+
+        _previewGeometryActive = hasGeometry;
+        _renderBackend.SetPreviewSurfaces(vertices);
+        OpenGlViewport?.InvalidateVisual();
+    }
+
     private void ClearPreviewGeometry()
     {
-        _renderBackend.SetPreviewSurfaces(Array.Empty<float>());
+        SetPreviewGeometry(Array.Empty<float>());
         if (PlacementHintBorder is not null) PlacementHintBorder.Visibility = Visibility.Collapsed;
-        OpenGlViewport?.InvalidateVisual();
     }
 
     private static float[] BuildSmallPreviewSurfaceVertices(
