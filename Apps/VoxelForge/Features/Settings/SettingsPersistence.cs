@@ -150,7 +150,10 @@ public partial class MainWindow
         VSyncBox.IsChecked = _verticalSyncEnabled;
         int fpsIndex = Array.IndexOf(FrameRateOptions, _maxFrameRate);
         FrameRateSlider.Value = fpsIndex >= 0 ? fpsIndex : 3;
-        RenderDistanceSlider.Value = RenderDistanceChunks;
+        RenderDistanceSlider.Value = Math.Clamp(
+            (int)Math.Round(_renderDistanceBlocks / RenderChunkSize),
+            MinRenderDistanceChunks, MaxRenderDistanceChunks);
+        RenderDistanceValue.Text = $"{RenderDistanceChunks} chunks";
         ShowEditorGridBox.IsChecked = _showEditorGrid;
         RenderSkyBox.IsChecked = _renderSkyEnabled;
         RenderVoidBox.IsChecked = _renderVoidEnabled;
