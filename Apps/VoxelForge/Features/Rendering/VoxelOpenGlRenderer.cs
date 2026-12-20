@@ -60,6 +60,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private long _residentChunkIndexCount;
     private long _residentChunkVertexBufferBytes;
     private long _residentChunkIndexBufferBytes;
+    private int _lastChunkCandidateCount;
+    private int _lastChunkResidentTestCount;
+    private int _lastChunkDistanceRejectedCount;
+    private int _lastChunkFrustumRejectedCount;
+    private int _lastChunkDrawSubmissionCount;
     private readonly Dictionary<(int X, int Y, int Z), IndexedChunkMesh> _pendingChunkUploads = new();
     private readonly HashSet<(int X, int Y, int Z)> _pendingChunkRemovals = new();
     // Reused by the GL render callback so idle frames do not allocate empty queue snapshots.
@@ -183,6 +188,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     public long ResidentChunkIndexCount => Interlocked.Read(ref _residentChunkIndexCount);
     public long ResidentChunkVertexBufferBytes => Interlocked.Read(ref _residentChunkVertexBufferBytes);
     public long ResidentChunkIndexBufferBytes => Interlocked.Read(ref _residentChunkIndexBufferBytes);
+    public int LastChunkCandidateCount => Volatile.Read(ref _lastChunkCandidateCount);
+    public int LastChunkResidentTestCount => Volatile.Read(ref _lastChunkResidentTestCount);
+    public int LastChunkDistanceRejectedCount => Volatile.Read(ref _lastChunkDistanceRejectedCount);
+    public int LastChunkFrustumRejectedCount => Volatile.Read(ref _lastChunkFrustumRejectedCount);
+    public int LastChunkDrawSubmissionCount => Volatile.Read(ref _lastChunkDrawSubmissionCount);
 
     public int PendingChunkUploadCount
     {
@@ -1375,7 +1385,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         double renderDistance, bool frustumCulling, bool atmosphericFade)
     {
         var visibleChunks = Volatile.Read(ref _visibleChunks);
-        if (_chunks.Count == 0 || visibleChunks.Length == 0) return;
+        int candidateCount = visibleChunks.Length;
+        if (_chunks.Count == 0 || candidateCount == 0)
+        {
+            PublishChunkCullingMetrics(candidateCount, 0, 0, 0, 0);
+            return;
+        }
 
         GL.UseProgram(_blockProgram);
         GL.UniformMatrix4(_blockViewLoc, true, ref view);
@@ -1411,30 +1426,55 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         float verticalPlaneScale = camera.Orthographic ? 1f : MathF.Sqrt(1f + tanHalfVertical * tanHalfVertical);
         float orthoHalfWidth = camera.Orthographic ? camera.OrthographicWidth * 0.5f : 0f;
         float orthoHalfHeight = camera.Orthographic ? orthoHalfWidth / Math.Max(0.01f, aspect) : 0f;
-        // Each chunk is tested directly; the former 4x4x4 region hierarchy
-        // added another layer of grouping and rejection to this small render pass.
+        // Candidate chunks are already radius-filtered by the world layer. Check for
+        // a resident GPU mesh before doing per-frame frustum math so pending/unbuilt
+        // chunks never consume camera-look time.
+        int residentTestCount = 0;
+        int distanceRejectedCount = 0;
+        int frustumRejectedCount = 0;
+        int drawSubmissionCount = 0;
+        float maxVisibleDistance = (float)renderDistance + ChunkBoundingRadius;
+        float maxVisibleDistanceSquared = maxVisibleDistance * maxVisibleDistance;
+
         foreach (var chunk in visibleChunks)
         {
-            Vector3 chunkDelta = chunk.Center - camera.Position;
-            if (frustumCulling)
-            {
-                if (!IsChunkSphereVisible(chunkDelta, ChunkBoundingRadius, camera, renderDistance,
-                        forward, right, up, tanHalfHorizontal, tanHalfVertical,
-                        horizontalPlaneScale, verticalPlaneScale, orthoHalfWidth, orthoHalfHeight))
-                    continue;
-            }
-            else
-            {
-                float maxDistance = (float)renderDistance + ChunkBoundingRadius;
-                if (chunkDelta.LengthSquared > maxDistance * maxDistance) continue;
-            }
-
             var key = (chunk.Key.X, chunk.Key.Y, chunk.Key.Z);
             if (!_chunks.TryGetValue(key, out var mesh)) continue;
+            residentTestCount++;
+
+            Vector3 chunkDelta = chunk.Center - camera.Position;
+            if (chunkDelta.LengthSquared > maxVisibleDistanceSquared)
+            {
+                distanceRejectedCount++;
+                continue;
+            }
+
+            if (frustumCulling && !IsChunkSphereVisible(chunkDelta, ChunkBoundingRadius, camera, renderDistance,
+                    forward, right, up, tanHalfHorizontal, tanHalfVertical,
+                    horizontalPlaneScale, verticalPlaneScale, orthoHalfWidth, orthoHalfHeight,
+                    enforceRenderDistance: false))
+            {
+                frustumRejectedCount++;
+                continue;
+            }
+
             DrawChunkGpuMesh(mesh, chunk.Model);
+            drawSubmissionCount++;
         }
 
+        PublishChunkCullingMetrics(candidateCount, residentTestCount, distanceRejectedCount,
+            frustumRejectedCount, drawSubmissionCount);
         GL.BindVertexArray(0);
+    }
+
+    private void PublishChunkCullingMetrics(int candidates, int residentTests, int distanceRejected,
+        int frustumRejected, int drawSubmissions)
+    {
+        Volatile.Write(ref _lastChunkCandidateCount, candidates);
+        Volatile.Write(ref _lastChunkResidentTestCount, residentTests);
+        Volatile.Write(ref _lastChunkDistanceRejectedCount, distanceRejected);
+        Volatile.Write(ref _lastChunkFrustumRejectedCount, frustumRejected);
+        Volatile.Write(ref _lastChunkDrawSubmissionCount, drawSubmissions);
     }
 
     private void DrawChunkGpuMesh(ChunkGpuMesh mesh, Matrix4 model)
