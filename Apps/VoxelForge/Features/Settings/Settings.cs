@@ -373,7 +373,7 @@ public partial class MainWindow
         SaveUserSettings();
     }
 
-    private static readonly int[] FrameRateOptions = [24, 30, 50, 60, 120, 0];
+    private static readonly int[] FrameRateOptions = [15, 30, 50, 60, 120, 0];
 
     private int GetDisplayRefreshRate()
     {
