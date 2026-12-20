@@ -230,8 +230,9 @@ public partial class MainWindow
                 string manifestPath = hasManifest ? AutosaveManifestPath : LegacyAutosaveManifestPath;
                 string chunksFolder = hasManifest ? AutosaveChunksFolder : LegacyAutosaveChunksFolder;
 
-                if ((hasManifest || useLegacyManifest) &&
-                    (!hasLegacyJson || File.GetLastWriteTimeUtc(manifestPath) >= File.GetLastWriteTimeUtc(AutosavePath)))
+                bool shouldReadManifest = hasManifest ||
+                    (useLegacyManifest && (!hasLegacyJson || File.GetLastWriteTimeUtc(manifestPath) >= File.GetLastWriteTimeUtc(AutosavePath)));
+                if (shouldReadManifest)
                 {
                     var manifest = JsonSerializer.Deserialize<AutosaveManifest>(File.ReadAllText(manifestPath), JsonOptions);
                     if (manifest?.Metadata is not null && manifest.ChunkFiles is not null)
