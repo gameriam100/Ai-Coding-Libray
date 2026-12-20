@@ -598,7 +598,7 @@ public partial class MainWindow
         }
         int activeBuilds = Volatile.Read(ref _activeChunkBuildJobs);
         int outstandingLoads = Math.Max(_chunkBuildCancellations.Count, activeBuilds) + _renderBackend.PendingChunkUploadCount;
-        if (outstandingLoads >= MaxChunkLoadsInFlight || activeBuilds >= _cpuWorkerScheduler.CurrentLimit)
+        if (outstandingLoads >= MemoryBudget.MaxLoadsInFlight || activeBuilds >= WorkerSlotLimit)
         {
             if (urgent) _urgentChunkBuilds.Add(key);
             return;
@@ -829,7 +829,7 @@ public partial class MainWindow
         {
             int active = Volatile.Read(ref _activeChunkBuildJobs);
             int outstanding = Math.Max(_chunkBuildCancellations.Count, active) + _renderBackend.PendingChunkUploadCount;
-            if (active >= _cpuWorkerScheduler.CurrentLimit || outstanding >= MaxChunkLoadsInFlight) break;
+            if (active >= WorkerSlotLimit || outstanding >= MemoryBudget.MaxLoadsInFlight) break;
             QueueChunkBuild(key, bypassDebounce: true);
         }
         if (_urgentChunkBuilds.Count > 0) ScheduleChunkStreaming();
@@ -1237,14 +1237,17 @@ public partial class MainWindow
         }
     }
 
+    private int WorkerSlotLimit => Math.Min(_cpuWorkerScheduler.CurrentLimit, MemoryBudget.MaxMeshWorkers);
+
     private void UpdateChunkVisibilityCore(bool force)
     {
+        MemoryBudget.Sample();
         Point3D camera = GetBuildPriorityCameraPosition();
         int cameraChunkX = (int)Math.Floor(camera.X / RenderChunkSize);
         int cameraChunkY = (int)Math.Floor(camera.Y / RenderChunkSize);
         int cameraChunkZ = (int)Math.Floor(camera.Z / RenderChunkSize);
         int radiusChunks = RenderDistanceChunks;
-        int streamRadiusChunks = radiusChunks + ChunkStreamingRetentionBufferChunks;
+        int streamRadiusChunks = radiusChunks + MemoryBudget.RetentionBufferChunks;
         bool manifestChanged = _publishedChunkManifestRevision != _chunkManifestRevision;
         bool cameraChunkChanged = cameraChunkX != _lastStreamCameraChunkX ||
             cameraChunkY != _lastStreamCameraChunkY || cameraChunkZ != _lastStreamCameraChunkZ;
@@ -1301,8 +1304,8 @@ public partial class MainWindow
         int activeBuilds = Volatile.Read(ref _activeChunkBuildJobs);
         int pendingUploads = _renderBackend.PendingChunkUploadCount;
         int outstanding = Math.Max(_chunkBuildCancellations.Count, activeBuilds) + pendingUploads;
-        int cpuSlots = Math.Max(0, _cpuWorkerScheduler.CurrentLimit - activeBuilds);
-        int pipelineSlots = Math.Max(0, MaxChunkLoadsInFlight - outstanding);
+        int cpuSlots = Math.Max(0, WorkerSlotLimit - activeBuilds);
+        int pipelineSlots = Math.Max(0, MemoryBudget.MaxLoadsInFlight - outstanding);
         int buildSlots = Math.Min(cpuSlots, pipelineSlots);
         int queued = 0;
         long nowTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1314,6 +1317,7 @@ public partial class MainWindow
             {
                 if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, streamRadiusChunks)) continue;
                 if (_chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key)) continue;
+                if (!MemoryBudget.CanAdmitChunk()) break;
                 QueueChunkBuild(key, bypassDebounce: true);
                 queued++;
                 if (queued >= buildSlots) break;
