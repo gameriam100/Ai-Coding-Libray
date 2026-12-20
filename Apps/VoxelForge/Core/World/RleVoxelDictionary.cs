@@ -29,7 +29,7 @@ public partial class MainWindow
         {
             get
             {
-                if (TryGetValue(key, out BlockDefinition? block))
+                if (TryGetValue(key, out BlockDefinition block))
                     return block;
                 throw new KeyNotFoundException($"No voxel exists at ({key.X}, {key.Y}, {key.Z}).");
             }
@@ -65,7 +65,7 @@ public partial class MainWindow
         public bool TryGetValue(Cell key, out BlockDefinition value)
         {
             ushort type = _storage.GetVoxelType(key.X, key.Y, key.Z);
-            if (type != 0 && _blockByType.TryGetValue(type, out BlockDefinition? block))
+            if (type != 0 && _blockByType.TryGetValue(type, out BlockDefinition block))
             {
                 value = block;
                 return true;
@@ -80,7 +80,7 @@ public partial class MainWindow
         public void Add(KeyValuePair<Cell, BlockDefinition> item) => Add(item.Key, item.Value);
 
         public bool Contains(KeyValuePair<Cell, BlockDefinition> item) =>
-            TryGetValue(item.Key, out BlockDefinition? block) &&
+            TryGetValue(item.Key, out BlockDefinition block) &&
             string.Equals(block.Id, item.Value.Id, StringComparison.OrdinalIgnoreCase);
 
         public void CopyTo(KeyValuePair<Cell, BlockDefinition>[] array, int arrayIndex)
@@ -102,7 +102,7 @@ public partial class MainWindow
         {
             foreach (RleStoredVoxel voxel in _storage.EnumerateVoxels())
             {
-                if (!_blockByType.TryGetValue(voxel.VoxelType, out BlockDefinition? block))
+                if (!_blockByType.TryGetValue(voxel.VoxelType, out BlockDefinition block))
                     throw new InvalidDataException($"Unknown runtime voxel type: {voxel.VoxelType}");
 
                 yield return new KeyValuePair<Cell, BlockDefinition>(
