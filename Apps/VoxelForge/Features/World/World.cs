@@ -109,6 +109,62 @@ public partial class MainWindow
             TryMergeChunkSpans(spans, insertAt, insertAt + 1);
     }
 
+    private void RemoveColumnSpanFromChunkIndex(int x, int z, int startY, int length)
+    {
+        int endY = checked(startY + length);
+        int chunkX = FloorDiv16(x);
+        int chunkZ = FloorDiv16(z);
+        for (int chunkY = FloorDiv16(startY); chunkY <= FloorDiv16(endY - 1); chunkY++)
+        {
+            var key = new RenderChunkKey(chunkX, chunkY, chunkZ);
+            if (!_cellsByChunk.TryGetValue(key, out List<RleVoxelSpan>? spans)) continue;
+            for (int i = spans.Count - 1; i >= 0; i--)
+            {
+                RleVoxelSpan span = spans[i];
+                if (span.X != x || span.Z != z) continue;
+                int spanEnd = checked(span.StartY + span.Length);
+                if (spanEnd <= startY || span.StartY >= endY) continue;
+                spans.RemoveAt(i);
+                if (span.StartY < startY)
+                    spans.Insert(i++, span with { Length = startY - span.StartY });
+                if (spanEnd > endY)
+                    spans.Insert(i, span with { StartY = endY, Length = spanEnd - endY });
+            }
+            if (spans.Count == 0) _cellsByChunk.Remove(key);
+        }
+    }
+
+    private void AddColumnSpanToChunkIndex(int x, int z, int startY, int length)
+    {
+        if (length <= 0) return;
+        ushort voxelType = _voxels.GetVoxelType(new Cell(x, startY, z));
+        if (voxelType == 0) return;
+        int endY = checked(startY + length);
+        int chunkX = FloorDiv16(x);
+        int chunkZ = FloorDiv16(z);
+        for (int chunkY = FloorDiv16(startY); chunkY <= FloorDiv16(endY - 1); chunkY++)
+        {
+            int chunkMinY = chunkY * RenderChunkSize;
+            int clippedStart = Math.Max(startY, chunkMinY);
+            int clippedEnd = Math.Min(endY, chunkMinY + RenderChunkSize);
+            if (clippedEnd <= clippedStart) continue;
+            var key = new RenderChunkKey(chunkX, chunkY, chunkZ);
+            if (!_cellsByChunk.TryGetValue(key, out List<RleVoxelSpan>? spans))
+                _cellsByChunk[key] = spans = new List<RleVoxelSpan>();
+            int insertAt = 0;
+            while (insertAt < spans.Count &&
+                   (spans[insertAt].X < x ||
+                    (spans[insertAt].X == x && (spans[insertAt].Z < z ||
+                    (spans[insertAt].Z == z && spans[insertAt].StartY < clippedStart)))))
+                insertAt++;
+            spans.Insert(insertAt, new RleVoxelSpan(x, z, clippedStart, clippedEnd - clippedStart, voxelType));
+            if (insertAt > 0 && TryMergeChunkSpans(spans, insertAt - 1, insertAt))
+                insertAt--;
+            if (insertAt + 1 < spans.Count)
+                TryMergeChunkSpans(spans, insertAt, insertAt + 1);
+        }
+    }
+
     private static bool TryMergeChunkSpans(List<RleVoxelSpan> spans, int leftIndex, int rightIndex)
     {
         RleVoxelSpan left = spans[leftIndex];
@@ -306,16 +362,16 @@ public partial class MainWindow
 
         _voxels.SetVerticalSpan(x, z, startY, actualLength, block);
         foreach (Cell cell in changed)
-        {
             _collisionOccupancy.SetOccupied(cell);
-            RenderChunkKey key = GetRenderChunkKey(cell);
-            bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
-            AddCellToChunkIndex(key, cell);
-            if (!chunkWasPresent)
-            {
-                _chunkManifestRevision++;
-                _chunkBuildQueueDirty = true;
-            }
+
+        RenderChunkKey firstKey = GetRenderChunkKey(new Cell(x, startY, z));
+        bool hadChunk = _cellsByChunk.ContainsKey(firstKey);
+        RemoveColumnSpanFromChunkIndex(x, z, startY, actualLength);
+        AddColumnSpanToChunkIndex(x, z, startY, actualLength);
+        if (!hadChunk && _cellsByChunk.ContainsKey(firstKey))
+        {
+            _chunkManifestRevision++;
+            _chunkBuildQueueDirty = true;
         }
 
         _voxelRevision++;
@@ -341,16 +397,23 @@ public partial class MainWindow
 
         _voxels.SetVerticalSpan(x, z, startY, actualLength, null);
         foreach (Cell cell in changed)
-        {
             _collisionOccupancy.ClearOccupied(cell);
-            RenderChunkKey key = GetRenderChunkKey(cell);
-            RemoveCellFromChunkIndex(key, cell);
 
-            if (!_cellsByChunk.ContainsKey(key) && !_smallCellsByChunk.ContainsKey(key))
-            {
-                _chunkManifestRevision++;
-                _chunkBuildQueueDirty = true;
-            }
+        int firstChunkY = FloorDiv16(startY);
+        int lastChunkY = FloorDiv16(startY + actualLength - 1);
+        bool removedChunk = false;
+        for (int chunkY = firstChunkY; chunkY <= lastChunkY; chunkY++)
+        {
+            var key = new RenderChunkKey(FloorDiv16(x), chunkY, FloorDiv16(z));
+            bool hadChunk = _cellsByChunk.ContainsKey(key);
+            RemoveColumnSpanFromChunkIndex(x, z, startY, actualLength);
+            if (hadChunk && !_cellsByChunk.ContainsKey(key) && !_smallCellsByChunk.ContainsKey(key))
+                removedChunk = true;
+        }
+        if (removedChunk)
+        {
+            _chunkManifestRevision++;
+            _chunkBuildQueueDirty = true;
         }
 
         _voxelRevision++;
