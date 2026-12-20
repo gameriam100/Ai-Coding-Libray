@@ -58,7 +58,7 @@ public partial class MainWindow
             camera.FarPlaneDistance = 20000;
             if (refreshSelectionOverlay) RefreshSelectionOverlayAfterCameraChange();
             if (updateVisibility) UpdateChunkVisibility();
-            if (invalidateViewport) OpenGlViewport?.InvalidateVisual();
+            if (invalidateViewport) RequestViewportRender();
             return;
         }
 
@@ -78,7 +78,7 @@ public partial class MainWindow
             perspectiveCamera.FarPlaneDistance = Math.Max(512, EffectiveRenderDistanceBlocks * 2.5);
             if (refreshSelectionOverlay) RefreshSelectionOverlayAfterCameraChange();
             if (updateVisibility) UpdateChunkVisibility();
-            if (invalidateViewport) OpenGlViewport?.InvalidateVisual();
+            if (invalidateViewport) RequestViewportRender();
             return;
         }
 
@@ -94,7 +94,7 @@ public partial class MainWindow
         perspectiveCamera.FarPlaneDistance = Math.Max(512, _distance + EffectiveRenderDistanceBlocks * 2.5);
         if (refreshSelectionOverlay) RefreshSelectionOverlayAfterCameraChange();
         if (updateVisibility) UpdateChunkVisibility();
-        if (invalidateViewport) OpenGlViewport?.InvalidateVisual();
+        if (invalidateViewport) RequestViewportRender();
     }
 
     private void RefreshSelectionOverlayAfterCameraChange()
@@ -255,7 +255,7 @@ public partial class MainWindow
         if (Mouse.Captured == OpenGlViewport) Mouse.Capture(null);
         // Deliberately do not call UpdateCamera: the first-person pose remains live
         // behind the inventory and cannot jump to the orbit camera.
-        OpenGlViewport.InvalidateVisual();
+        RequestViewportRender();
     }
 
     private void CloseInteractiveMenu()
