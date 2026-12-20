@@ -375,6 +375,7 @@ public partial class MainWindow
         Interlocked.Exchange(ref _lastRenderTimestamp, 0);
         Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0);
         _lastCompositionFrameDispatchTime = TimeSpan.MinValue;
+        _compositionFrameElapsed = TimeSpan.Zero;
         FrameRateValue.Text = _maxFrameRate <= 0 ? "Uncapped" : $"{GetEffectiveFrameRateLimit()} FPS";
         RequestViewportRender();
     }
