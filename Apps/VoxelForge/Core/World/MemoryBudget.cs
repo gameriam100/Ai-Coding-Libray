@@ -10,7 +10,11 @@ internal static class MemoryBudget
 {
     private const long Mb = 1024L * 1024L;
     public const long TotalLimitBytes = 1024L * Mb;
-    public const long GpuLimitBytes = 288L * Mb;
+    private static long _gpuLimitBytes = 288L * Mb;
+    private static int _maxMeshWorkers = 2;
+    private static int _maxLoadsInFlight = 3;
+    private static int _maxChunkUploadsPerFrame = 3;
+    private static long _maxChunkUploadBytesPerFrame = 12L * Mb;
     private const long GpuBaselineBytes = 96L * Mb;
     private const long ChunkReserveBytes = 4L * Mb;
     private const long HighBytes = 860L * Mb;
@@ -28,7 +32,20 @@ internal static class MemoryBudget
     private const int RecoverSamples = 10;
     private const int MaxRadiusReduction = 29;
 
-    public const int MaxMeshWorkers = 2;
+    public static long GpuLimitBytes => Interlocked.Read(ref _gpuLimitBytes);
+    public static int MaxMeshWorkers => Volatile.Read(ref _maxMeshWorkers);
+    public static int MaxChunkUploadsPerFrame => Volatile.Read(ref _maxChunkUploadsPerFrame);
+    public static long MaxChunkUploadBytesPerFrame => Interlocked.Read(ref _maxChunkUploadBytesPerFrame);
+
+    public static void Configure(ResourceBudgetProfile profile)
+    {
+        Interlocked.Exchange(ref _gpuLimitBytes, profile.GpuLimitBytes);
+        Volatile.Write(ref _maxMeshWorkers, Math.Clamp(profile.MaxMeshWorkers, 1, 4));
+        Volatile.Write(ref _maxLoadsInFlight, Math.Clamp(profile.MaxLoadsInFlight, 1, 3));
+        Volatile.Write(ref _maxChunkUploadsPerFrame, Math.Clamp(profile.MaxChunkUploadsPerFrame, 1, 3));
+        Interlocked.Exchange(ref _maxChunkUploadBytesPerFrame,
+            Math.Clamp(profile.MaxChunkUploadBytesPerFrame, 4L * Mb, 12L * Mb));
+    }
 
     private static readonly Process CurrentProcess = Process.GetCurrentProcess();
     private static long _gpuBytes = GpuBaselineBytes;
@@ -52,8 +69,8 @@ internal static class MemoryBudget
 
     public static int MaxLoadsInFlight => Pressure switch
     {
-        MemoryPressure.Normal => 3,
-        MemoryPressure.High => 2,
+        MemoryPressure.Normal => Volatile.Read(ref _maxLoadsInFlight),
+        MemoryPressure.High => Math.Max(1, Volatile.Read(ref _maxLoadsInFlight) - 1),
         _ => 1
     };
 
