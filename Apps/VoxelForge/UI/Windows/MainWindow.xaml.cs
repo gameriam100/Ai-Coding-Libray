@@ -231,11 +231,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _orbitCameraUpdateTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(8) };
     private bool _orbitCameraUpdatePending;
     private int _viewportInvalidationPending;
-    private int _compositionFrameLoopActive;
-    private int _compositionFrameRenderAllowed;
-    private TimeSpan _lastCompositionRenderingTime = TimeSpan.MinValue;
-    private TimeSpan _lastCompositionFrameDispatchTime = TimeSpan.MinValue;
-    private TimeSpan _compositionFrameElapsed = TimeSpan.Zero;
+    private long _lastFramePacingTimestamp;
     private RawMouseInputService _rawMouseInput = null!;
     private PlayerSimulationService _playerSimulation = null!;
     private bool _cursorClipped;
@@ -412,7 +408,7 @@ public partial class MainWindow : Window
                     MajorVersion = 3,
                     MinorVersion = 3,
                     Samples = sampleCount,
-                    RenderContinuously = false
+                    RenderContinuously = true
                 });
                 _activeAntiAliasingSamples = sampleCount;
                 _openGlAvailable = true;
