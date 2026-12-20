@@ -360,7 +360,7 @@ public partial class MainWindow
             });
 
             ProjectDto importedProject = await Task.Run(() => ReadProjectFile(temporaryWorld));
-            if (importedProject.SmallBlocks.Count > 500_000)
+            if ((importedProject.SmallBlocks?.Count ?? 0) > 500_000)
                 throw new InvalidDataException("The imported world contains too many microvoxels.");
             try
             {
@@ -383,8 +383,10 @@ public partial class MainWindow
                 UpdatedUtc = DateTime.UtcNow
             };
             string worldFolder = WorldFolder(world.Id);
+            string destination = WorldFilePath(world.Id);
             Directory.CreateDirectory(worldFolder);
-            File.Move(temporaryWorld, WorldFilePath(world.Id), true);
+            await Task.Run(() => File.Copy(temporaryWorld, destination, overwrite: true));
+            File.Delete(temporaryWorld);
 
             SaveWorldMetadata(world);
             _worlds.Add(world);
