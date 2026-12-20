@@ -1731,89 +1731,69 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         return distanceOrder != 0 ? distanceOrder : CompareRegionKeys(left.Region, right.Region);
     }
 
-    private static bool IsRegionVisible(GraphicsRegionKey region, RenderCameraState camera,
-        Vector3 forward, Vector3 right, Vector3 up, float aspect,
-        double horizontalRenderDistance, double verticalRenderDistance)
+    // Built once per render frame. All chunk/region tests reuse these camera values,
+    // avoiding per-chunk trigonometry and square roots in the hot draw loop.
+    private readonly struct RenderFrustum
     {
-        const float halfExtent = 16f;
-        const float boundingRadius = 27.713f;
-        Vector3 center = new(
-            region.X * 32f + halfExtent,
-            region.Y * 32f + halfExtent,
-            region.Z * 32f + halfExtent);
-        Vector3 delta = center - camera.Position;
+        private readonly Vector3 _position;
+        private readonly Vector3 _forward;
+        private readonly Vector3 _right;
+        private readonly Vector3 _up;
+        private readonly bool _orthographic;
+        private readonly float _halfWidth;
+        private readonly float _halfHeight;
+        private readonly float _horizontalTan;
+        private readonly float _verticalTan;
+        private readonly float _horizontalPlaneRadiusScale;
+        private readonly float _verticalPlaneRadiusScale;
+        private readonly float _nearPlane;
+        private readonly float _farPlane;
+        private readonly float _horizontalRenderLimit;
+        private readonly float _verticalRenderLimit;
 
-        float horizontalDistance = MathF.Sqrt(delta.X * delta.X + delta.Z * delta.Z);
-        if (horizontalDistance > Math.Max((float)horizontalRenderDistance, camera.NearPlane) + boundingRadius ||
-            MathF.Abs(delta.Y) > (float)verticalRenderDistance + boundingRadius)
-            return false;
-
-        float depth = Vector3.Dot(delta, forward);
-        if (depth + boundingRadius < camera.NearPlane ||
-            depth - boundingRadius > camera.FarPlane)
-            return false;
-
-        float horizontal = MathF.Abs(Vector3.Dot(delta, right));
-        float vertical = MathF.Abs(Vector3.Dot(delta, up));
-        if (camera.Orthographic)
+        public RenderFrustum(RenderCameraState camera, Vector3 forward, Vector3 right, Vector3 up,
+            float aspect, double horizontalRenderDistance, double verticalRenderDistance)
         {
-            float halfWidth = Math.Max(0.5f, camera.OrthographicWidth * 0.5f);
-            float halfHeight = halfWidth / Math.Max(0.01f, aspect);
-            return horizontal <= halfWidth + boundingRadius &&
-                   vertical <= halfHeight + boundingRadius;
+            _position = camera.Position;
+            _forward = forward;
+            _right = right;
+            _up = up;
+            _orthographic = camera.Orthographic;
+            _halfWidth = Math.Max(0.5f, camera.OrthographicWidth * 0.5f);
+            _halfHeight = _halfWidth / Math.Max(0.01f, aspect);
+            _horizontalTan = camera.Orthographic ? 0f : MathF.Tan(Math.Clamp(
+                camera.FieldOfViewRadians, 0.05f, MathF.PI - 0.05f) * 0.5f);
+            _verticalTan = _horizontalTan / Math.Max(0.01f, aspect);
+            _horizontalPlaneRadiusScale = MathF.Sqrt(1f + _horizontalTan * _horizontalTan);
+            _verticalPlaneRadiusScale = MathF.Sqrt(1f + _verticalTan * _verticalTan);
+            _nearPlane = camera.NearPlane;
+            _farPlane = camera.FarPlane;
+            _horizontalRenderLimit = Math.Max((float)horizontalRenderDistance, camera.NearPlane);
+            _verticalRenderLimit = (float)verticalRenderDistance;
         }
 
-        float horizontalTan = MathF.Tan(Math.Clamp(
-            camera.FieldOfViewRadians, 0.05f, MathF.PI - 0.05f) * 0.5f);
-        float verticalTan = horizontalTan / Math.Max(0.01f, aspect);
-        float horizontalPlaneRadius = boundingRadius * MathF.Sqrt(1f + horizontalTan * horizontalTan);
-        float verticalPlaneRadius = boundingRadius * MathF.Sqrt(1f + verticalTan * verticalTan);
-
-        if (horizontal - depth * horizontalTan > horizontalPlaneRadius)
-            return false;
-        if (vertical - depth * verticalTan > verticalPlaneRadius)
-            return false;
-        return true;
-    }
-
-    private static bool IsChunkVisible(RenderChunkEntry chunk, RenderCameraState camera,
-        Vector3 forward, Vector3 right, Vector3 up, float aspect,
-        double horizontalRenderDistance, double verticalRenderDistance)
-    {
-        const float boundingRadius = 13.8565f;
-        Vector3 center = new(
-            chunk.ChunkX * 16f + 8f,
-            chunk.ChunkY * 16f + 8f,
-            chunk.ChunkZ * 16f + 8f);
-        Vector3 delta = center - camera.Position;
-
-        float horizontalDistance = MathF.Sqrt(delta.X * delta.X + delta.Z * delta.Z);
-        if (horizontalDistance > Math.Max((float)horizontalRenderDistance, camera.NearPlane) + boundingRadius ||
-            MathF.Abs(delta.Y) > (float)verticalRenderDistance + boundingRadius)
-            return false;
-
-        float depth = Vector3.Dot(delta, forward);
-        if (depth + boundingRadius < camera.NearPlane ||
-            depth - boundingRadius > camera.FarPlane)
-            return false;
-
-        float horizontal = MathF.Abs(Vector3.Dot(delta, right));
-        float vertical = MathF.Abs(Vector3.Dot(delta, up));
-        if (camera.Orthographic)
+        public bool IntersectsSphere(Vector3 center, float radius)
         {
-            float halfWidth = Math.Max(0.5f, camera.OrthographicWidth * 0.5f);
-            float halfHeight = halfWidth / Math.Max(0.01f, aspect);
-            return horizontal <= halfWidth + boundingRadius &&
-                   vertical <= halfHeight + boundingRadius;
-        }
+            Vector3 delta = center - _position;
+            float horizontalLimit = _horizontalRenderLimit + radius;
+            float horizontalDistanceSquared = delta.X * delta.X + delta.Z * delta.Z;
+            if (horizontalDistanceSquared > horizontalLimit * horizontalLimit ||
+                MathF.Abs(delta.Y) > _verticalRenderLimit + radius)
+                return false;
 
-        float horizontalTan = MathF.Tan(Math.Clamp(
-            camera.FieldOfViewRadians, 0.05f, MathF.PI - 0.05f) * 0.5f);
-        float verticalTan = horizontalTan / Math.Max(0.01f, aspect);
-        float horizontalPlaneRadius = boundingRadius * MathF.Sqrt(1f + horizontalTan * horizontalTan);
-        float verticalPlaneRadius = boundingRadius * MathF.Sqrt(1f + verticalTan * verticalTan);
-        return horizontal - depth * horizontalTan <= horizontalPlaneRadius &&
-               vertical - depth * verticalTan <= verticalPlaneRadius;
+            float depth = Vector3.Dot(delta, _forward);
+            if (depth + radius < _nearPlane || depth - radius > _farPlane)
+                return false;
+
+            float horizontal = MathF.Abs(Vector3.Dot(delta, _right));
+            float vertical = MathF.Abs(Vector3.Dot(delta, _up));
+            if (_orthographic)
+                return horizontal <= _halfWidth + radius &&
+                       vertical <= _halfHeight + radius;
+
+            return horizontal - depth * _horizontalTan <= radius * _horizontalPlaneRadiusScale &&
+                   vertical - depth * _verticalTan <= radius * _verticalPlaneRadiusScale;
+        }
     }
 
     private void DrawChunks(RenderCameraState camera, Matrix4 view, Matrix4 projection,
@@ -1847,6 +1827,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (right.LengthSquared < 1e-8f) right = Vector3.UnitX;
         else right = Vector3.Normalize(right);
         Vector3 up = Vector3.Normalize(Vector3.Cross(right, forward));
+        // Frustum parameters are calculated once, then reused for every region and chunk.
+        RenderFrustum frustum = new(camera, forward, right, up, aspect,
+            renderDistance, verticalRenderDistance);
 
         var skyLighting = _skyboxMesh?.GetLightingState() ??
             (new Vector3(-0.42f, 0.86f, -0.30f), 0.78f, 0.22f, Vector3.One);
@@ -1873,8 +1856,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         {
             if (!IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
                 horizontalFadeStart, verticalFadeStart)) continue;
-            int drawn = DrawChunkRegion(regionEntry, residentChunks, camera, forward, right, up,
-                aspect, renderDistance, verticalRenderDistance, viewProjection,
+            int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
                 _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
@@ -1895,8 +1877,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         {
             if (IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
                 horizontalFadeStart, verticalFadeStart)) continue;
-            int drawn = DrawChunkRegion(regionEntry, residentChunks, camera, forward, right, up,
-                aspect, renderDistance, verticalRenderDistance, viewProjection,
+            int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
                 _blockModelViewProjectionLoc, _blockRegionTranslationLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
@@ -1924,19 +1905,26 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private int DrawChunkRegion(RenderRegionEntry regionEntry, List<RenderChunkEntry> residentChunks,
-        RenderCameraState camera, Vector3 forward, Vector3 right, Vector3 up, float aspect,
-        double renderDistance, double verticalRenderDistance, Matrix4 viewProjection,
+        RenderFrustum frustum, Matrix4 viewProjection,
         int modelViewProjectionLoc, int regionTranslationLoc)
     {
-        if (!IsRegionVisible(regionEntry.Region, camera, forward, right, up, aspect,
-            renderDistance, verticalRenderDistance)) return 0;
+        const float regionBoundingRadius = 27.713f;
+        Vector3 regionCenter = new(
+            regionEntry.Region.X * 32f + 16f,
+            regionEntry.Region.Y * 32f + 16f,
+            regionEntry.Region.Z * 32f + 16f);
+        if (!frustum.IntersectsSphere(regionCenter, regionBoundingRadius))
+            return 0;
 
         int drawCount = 0;
         for (int i = 0; i < regionEntry.ChunkCount; i++)
         {
             RenderChunkEntry chunkEntry = residentChunks[regionEntry.FirstChunkIndex + i];
-            if (!IsChunkVisible(chunkEntry, camera, forward, right, up, aspect,
-                renderDistance, verticalRenderDistance)) continue;
+            Vector3 chunkCenter = new(
+                chunkEntry.ChunkX * 16f + 8f,
+                chunkEntry.ChunkY * 16f + 8f,
+                chunkEntry.ChunkZ * 16f + 8f);
+            if (!frustum.IntersectsSphere(chunkCenter, 13.8565f)) continue;
             _multiDrawCounts[drawCount] = chunkEntry.Mesh.IndexCount;
             _multiDrawOffsets[drawCount] = IntPtr.Zero;
             _multiDrawBaseVertices[drawCount] = chunkEntry.Mesh.BaseVertex;
