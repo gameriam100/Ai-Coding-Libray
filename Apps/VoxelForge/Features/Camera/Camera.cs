@@ -74,8 +74,7 @@ public partial class MainWindow
             perspectiveCamera.UpDirection = GetStableCameraUp(look);
             perspectiveCamera.Position = _cameraEye;
             perspectiveCamera.LookDirection = look;
-            // Keep the floor horizon beyond the chunk render range. Chunk visibility
-            // is still bounded independently by _renderDistanceBlocks.
+            // Keep the floor horizon beyond the effective chunk render range.
             perspectiveCamera.FarPlaneDistance = Math.Max(512, EffectiveRenderDistanceBlocks * 2.5);
             if (refreshSelectionOverlay) RefreshSelectionOverlayAfterCameraChange();
             if (updateVisibility) UpdateChunkVisibility();
