@@ -188,6 +188,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private bool _occlusionQueriesSupported;
     private long _occlusionEpoch;
     private int _occlusionQueryCursor;
+    private int _occlusionRenderWidth, _occlusionRenderHeight;
     private bool _occlusionCameraInitialized;
     private Vector3 _occlusionCameraPosition, _occlusionCameraForward, _occlusionCameraUp;
     private bool _occlusionCameraOrthographic;
@@ -541,7 +542,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 // Keep chunk faces two-sided until winding is visually verified
                 // across all generated greedy and microvoxel mesh variants.
                 GL.Disable(EnableCap.CullFace);
-                DrawChunks(camera, view, projection, renderDistance, verticalRenderDistance, aspect);
+                DrawChunks(camera, view, projection, renderDistance, verticalRenderDistance, aspect,
+                    renderWidth, renderHeight);
                 if (collectDiagnostics)
                     chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
@@ -1827,7 +1829,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private void DrawChunks(RenderCameraState camera, Matrix4 view, Matrix4 projection,
-        double renderDistance, double verticalRenderDistance, float aspect)
+        double renderDistance, double verticalRenderDistance, float aspect,
+        int renderWidth, int renderHeight)
     {
         var residentChunks = _residentChunks;
         int residentChunkCount = residentChunks.Count;
@@ -1859,7 +1862,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         Vector3 up = Vector3.Normalize(Vector3.Cross(right, forward));
         // Invalidate cached occlusion whenever the view or projection changes enough
         // that an old visibility result could hide newly exposed geometry.
-        UpdateOcclusionView(camera, forward, aspect, renderDistance, verticalRenderDistance);
+        UpdateOcclusionView(camera, forward, aspect, renderDistance, verticalRenderDistance,
+            renderWidth, renderHeight);
         PollOcclusionQueries();
         int regionCount = _frontToBackRegions.Count;
         // Reserve the region-result set up front so completed queries do not trigger
@@ -2014,7 +2018,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private void UpdateOcclusionView(RenderCameraState camera, Vector3 forward, float aspect,
-        double renderDistance, double verticalRenderDistance)
+        double renderDistance, double verticalRenderDistance, int renderWidth, int renderHeight)
     {
         Vector3 up = camera.Up.LengthSquared > 1e-8f
             ? Vector3.Normalize(camera.Up) : Vector3.UnitY;
@@ -2028,6 +2032,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             MathF.Abs(camera.NearPlane - _occlusionCameraNear) > 0.001f ||
             MathF.Abs(camera.FarPlane - _occlusionCameraFar) > 0.1f ||
             MathF.Abs(aspect - _occlusionAspect) > 0.001f ||
+            renderWidth != _occlusionRenderWidth || renderHeight != _occlusionRenderHeight ||
             Math.Abs(renderDistance - _occlusionRenderDistance) > 0.5 ||
             Math.Abs(verticalRenderDistance - _occlusionVerticalDistance) > 0.5;
         if (!changed) return;
@@ -2043,6 +2048,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _occlusionCameraNear = camera.NearPlane;
         _occlusionCameraFar = camera.FarPlane;
         _occlusionAspect = aspect;
+        _occlusionRenderWidth = renderWidth;
+        _occlusionRenderHeight = renderHeight;
         _occlusionRenderDistance = renderDistance;
         _occlusionVerticalDistance = verticalRenderDistance;
     }
