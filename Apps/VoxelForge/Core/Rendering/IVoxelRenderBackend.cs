@@ -6,7 +6,8 @@ internal readonly record struct RenderOptimizationSettings(
     bool AmbientOcclusion = true,
     bool SunlightShading = true,
     bool AtmosphericFade = false,
-    bool NearestBlockTextures = true);
+    bool NearestBlockTextures = true,
+    bool MicrovoxelLod = true);
 
 internal readonly record struct RenderQualitySettings(
     bool ShowGrid,
