@@ -131,6 +131,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _blockEdgeFadeVerticalEndLoc;
     private int _blockLodFadeStartSquaredLoc;
     private int _blockLodFadeEndSquaredLoc;
+    private int _blockLodFadeEnabledLoc;
     private int _blockAtmosphereStartSquaredLoc, _blockAtmosphereEndSquaredLoc;
     private bool _atlasNearestFilter = true;
     private int _lineModelLoc, _lineViewLoc, _lineProjectionLoc, _lineColorLoc;
@@ -814,6 +815,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _blockEdgeFadeVerticalEndLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeVerticalEnd");
         _blockLodFadeStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeStartSquared");
         _blockLodFadeEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeEndSquared");
+        _blockLodFadeEnabledLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeEnabled");
         _blockAtmosphereStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereStartSquared");
         _blockAtmosphereEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEndSquared");
         _lineModelLoc = GL.GetUniformLocation(_lineProgram, "uModel");
@@ -1934,6 +1936,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.Uniform1(_blockEdgeFadeHorizontalEndLoc, horizontalFadeEnd);
         GL.Uniform1(_blockEdgeFadeVerticalStartLoc, verticalFadeStart);
         GL.Uniform1(_blockEdgeFadeVerticalEndLoc, verticalFadeEnd);
+        GL.Uniform1(_blockLodFadeEnabledLoc, 0);
         GL.Uniform1(_blockLodFadeStartSquaredLoc, lodFadeStartSquared);
         GL.Uniform1(_blockLodFadeEndSquaredLoc, lodFadeEndSquared);
         for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
@@ -1957,6 +1960,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
         // Microvoxel detail is a separate, distance-dithered pass. This lets the
         // shader fade fragments smoothly while base block geometry stays stable.
+        GL.Uniform1(_blockLodFadeEnabledLoc, 1);
         for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
         {
             RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
@@ -2770,6 +2774,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         uniform float uEdgeFadeVerticalEnd;
         uniform float uLodFadeStartSquared;
         uniform float uLodFadeEndSquared;
+        uniform int uLodFadeEnabled;
         uniform float uAmbientIntensity;
         uniform float uDirectIntensity;
         uniform vec3 uSunColor;
@@ -2801,8 +2806,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             float verticalFade = 1.0 - smoothstep(
                 uEdgeFadeVerticalStart, uEdgeFadeVerticalEnd, verticalDistance);
             float edgeFade = min(horizontalFade, verticalFade);
-            float lodFade = 1.0 - smoothstep(
-                uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared);
+            float lodFade = uLodFadeEnabled != 0
+                ? 1.0 - smoothstep(uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared)
+                : 1.0;
             float combinedFade = min(edgeFade, lodFade);
             float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
             if (dither >= combinedFade) discard;
