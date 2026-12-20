@@ -11,10 +11,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.78</Version>
-    <AssemblyVersion>1.5.78.0</AssemblyVersion>
-    <FileVersion>1.5.78.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.78 - vertical RLE spans and column cache</InformationalVersion>
+    <Version>1.5.79</Version>
+    <AssemblyVersion>1.5.79.0</AssemblyVersion>
+    <FileVersion>1.5.79.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.79 - RLE final validation and diagnostics</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
