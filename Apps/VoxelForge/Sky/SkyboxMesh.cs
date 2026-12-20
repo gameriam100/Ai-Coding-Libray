@@ -338,7 +338,7 @@ internal sealed class SkyboxMesh : IDisposable
         return texture;
     }
 
-remove old sampler    private static float HashNoise(float x, float y)
+    private static float HashNoise(float x, float y)
     {
         float px = FractNoise(x * 0.1031f);
         float py = FractNoise(y * 0.1031f);
