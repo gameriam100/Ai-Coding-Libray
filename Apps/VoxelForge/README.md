@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.93  
+**Version:** 1.5.94  
 **For:** Windows  
 **Built with:** C#, .NET 10, WPF, and OpenGL 3.3
 
@@ -38,7 +38,7 @@ The world streamer still limits which chunks are built and retained around the c
 
 ## 5. Lightweight sky rendering
 
-The sky uses one full-screen triangle drawn after opaque chunks with far-depth testing. Its shader calculates a time-driven color gradient, simple sun/moon discs, and a dark below-horizon abyss. The former translucent void floor has been removed, leaving a dark below-horizon gradient beneath floating builds. The render-test toggle controls this open-void gradient. Region-level frustum and render-distance culling skips 32-block render regions outside the camera view or effective range before issuing chunk draw submissions. Clouds, stars, sky geometry buffers, and sky texture allocations remain removed. Day/night colors remain driven by the existing keyframes and normalized time-of-day clock.
+The sky uses one full-screen triangle drawn after opaque chunks with far-depth testing. Its shader calculates a time-driven color gradient, simple sun/moon discs, and a dark below-horizon abyss. The former translucent void floor has been removed, leaving a dark below-horizon gradient beneath floating builds. The render-test toggle controls this open-void gradient. Region-level and per-chunk frustum/render-distance culling skip 32-block regions and individual 16-block chunks outside the camera view or effective range. Disabling the Blocks and chunk meshes render-test pass pauses new chunk streaming and defers pending GPU chunk uploads, so it can isolate non-chunk rendering costs. The grid cache covers a 4×4-chunk patch, reducing grid rebuild frequency, and the full chunk-priority sort refreshes only after four chunks of movement, a world manifest change, or a render-distance change. Clouds, stars, sky geometry buffers, and sky texture allocations remain removed. Day/night colors remain driven by the existing keyframes and normalized time-of-day clock.
 
 ## 6. Batched, packed chunk rendering
 
