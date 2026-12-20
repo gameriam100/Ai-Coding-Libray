@@ -1017,8 +1017,41 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             GL.BindBuffer(BufferTarget.CopyReadBuffer, previousBuffer);
             GL.BindBuffer(BufferTarget.CopyWriteBuffer, replacementBuffer);
             GL.BufferData(BufferTarget.CopyWriteBuffer, (IntPtr)nextCapacity, IntPtr.Zero, BufferUsageHint.DynamicDraw);
-            GL.CopyBufferSubData(BufferTarget.CopyReadBuffer, BufferTarget.CopyWriteBuffer,
-                IntPtr.Zero, IntPtr.Zero, (IntPtr)currentCapacity);
+
+            // Preserve only live chunk allocations. Copying the entire reserved capacity
+            // needlessly transfers unused space and makes every growth more expensive.
+            GpuRangeAllocator allocator = vertexBuffer ? _chunkVertexRanges : _chunkIndexRanges;
+            bool hasPendingRange = false;
+            int pendingRangeStart = 0;
+            int pendingRangeEnd = 0;
+            foreach (KeyValuePair<int, int> range in allocator.AllocatedRanges)
+            {
+                int rangeEnd = checked(range.Key + range.Value);
+                if (!hasPendingRange)
+                {
+                    pendingRangeStart = range.Key;
+                    pendingRangeEnd = rangeEnd;
+                    hasPendingRange = true;
+                }
+                else if (range.Key <= pendingRangeEnd)
+                {
+                    pendingRangeEnd = Math.Max(pendingRangeEnd, rangeEnd);
+                }
+                else
+                {
+                    GL.CopyBufferSubData(BufferTarget.CopyReadBuffer, BufferTarget.CopyWriteBuffer,
+                        (IntPtr)pendingRangeStart, (IntPtr)pendingRangeStart,
+                        (IntPtr)(pendingRangeEnd - pendingRangeStart));
+                    pendingRangeStart = range.Key;
+                    pendingRangeEnd = rangeEnd;
+                }
+            }
+            if (hasPendingRange)
+            {
+                GL.CopyBufferSubData(BufferTarget.CopyReadBuffer, BufferTarget.CopyWriteBuffer,
+                    (IntPtr)pendingRangeStart, (IntPtr)pendingRangeStart,
+                    (IntPtr)(pendingRangeEnd - pendingRangeStart));
+            }
         }
 
         GL.BindVertexArray(_chunkVao);
@@ -2153,7 +2186,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private static int NextBufferCapacity(int requiredBytes)
     {
-        int capacity = 4096;
+        int capacity = 256 * 1024;
         while (capacity < requiredBytes && capacity <= int.MaxValue / 2) capacity *= 2;
         return Math.Max(requiredBytes, capacity);
     }
