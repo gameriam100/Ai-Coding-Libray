@@ -302,10 +302,7 @@ public partial class MainWindow
         try
         {
             if (world.Id == _activeWorldId)
-            {
-                SaveProjectToAutosave();
                 await SaveActiveWorldSnapshotAsync();
-            }
             string worldFile = WorldFilePath(world.Id);
             if (!File.Exists(worldFile)) throw new FileNotFoundException("The world data file is missing.");
 
@@ -317,24 +314,6 @@ public partial class MainWindow
                 using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: false))
                 {
                     archive.CreateEntryFromFile(worldFile, "world.vxf", CompressionLevel.Optimal);
-                    string manifestPath = Path.Combine(WorldFolder(world.Id), "autosave.manifest.json");
-                    if (File.Exists(manifestPath))
-                    {
-                        archive.CreateEntryFromFile(manifestPath, "autosave.manifest.json", CompressionLevel.Optimal);
-                        var manifest = JsonSerializer.Deserialize<AutosaveManifest>(File.ReadAllText(manifestPath), JsonOptions);
-                        if (manifest?.ChunkFiles is not null)
-                        {
-                            foreach (string fileName in manifest.ChunkFiles.Values.Distinct(StringComparer.Ordinal))
-                            {
-                                if (string.IsNullOrWhiteSpace(fileName) || Path.GetFileName(fileName) != fileName)
-                                    throw new InvalidDataException("The world autosave contains an invalid chunk filename.");
-                                string chunkPath = Path.Combine(WorldFolder(world.Id), "AutosaveChunks", fileName);
-                                if (!File.Exists(chunkPath))
-                                    throw new InvalidDataException("A referenced world autosave chunk is missing.");
-                                archive.CreateEntryFromFile(chunkPath, "AutosaveChunks/" + fileName, CompressionLevel.Optimal);
-                            }
-                        }
-                    }
                     var metadataEntry = archive.CreateEntry("world.json", CompressionLevel.Optimal);
                     using var entryStream = metadataEntry.Open();
                     JsonSerializer.Serialize(entryStream, world, JsonOptions);
@@ -397,39 +376,6 @@ public partial class MainWindow
             Directory.CreateDirectory(worldFolder);
             File.Move(temporaryWorld, WorldFilePath(world.Id), true);
 
-            using (var archive = ZipFile.OpenRead(sourceZipPath))
-            {
-                ZipArchiveEntry? manifestEntry = archive.GetEntry("autosave.manifest.json");
-                if (manifestEntry is not null)
-                {
-                    if (manifestEntry.Length <= 0 || manifestEntry.Length > 16 * 1024 * 1024)
-                        throw new InvalidDataException("The world autosave manifest is invalid.");
-                    string manifestPath = Path.Combine(worldFolder, "autosave.manifest.json");
-                    using (Stream input = manifestEntry.Open())
-                    using (var output = new FileStream(manifestPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                        input.CopyTo(output);
-
-                    var manifest = JsonSerializer.Deserialize<AutosaveManifest>(File.ReadAllText(manifestPath), JsonOptions)
-                        ?? throw new InvalidDataException("The world autosave manifest could not be read.");
-                    if (manifest.ChunkFiles is null || manifest.Metadata is null)
-                        throw new InvalidDataException("The world autosave manifest is incomplete.");
-
-                    string chunksFolder = Path.Combine(worldFolder, "AutosaveChunks");
-                    Directory.CreateDirectory(chunksFolder);
-                    foreach (string fileName in manifest.ChunkFiles.Values.Distinct(StringComparer.Ordinal))
-                    {
-                        if (string.IsNullOrWhiteSpace(fileName) || Path.GetFileName(fileName) != fileName)
-                            throw new InvalidDataException("The world autosave contains an invalid chunk filename.");
-                        ZipArchiveEntry chunkEntry = archive.GetEntry("AutosaveChunks/" + fileName)
-                            ?? throw new InvalidDataException("A world autosave chunk is missing from the ZIP.");
-                        if (chunkEntry.Length <= 0 || chunkEntry.Length > 16 * 1024 * 1024)
-                            throw new InvalidDataException("A world autosave chunk has an invalid size.");
-                        using Stream input = chunkEntry.Open();
-                        using var output = new FileStream(Path.Combine(chunksFolder, fileName), FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                        input.CopyTo(output);
-                    }
-                }
-            }
             SaveWorldMetadata(world);
             _worlds.Add(world);
             FilterWorlds();
