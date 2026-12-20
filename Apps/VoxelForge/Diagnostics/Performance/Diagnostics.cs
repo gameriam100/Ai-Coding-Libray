@@ -92,6 +92,9 @@ public partial class MainWindow
             (long)(1.5 * System.Diagnostics.Stopwatch.Frequency);
         double frameMs = idle ? 0 : render.FrameCallbackIntervalMilliseconds;
         string fpsText = idle ? "Idle" : _measuredFps > 0 ? $"{_measuredFps:0} FPS" : "Measuring";
+        ActualFrameRateValue.Text = idle
+            ? "Actual: —"
+            : _measuredFps > 0 ? $"Actual: {_measuredFps:0} FPS" : "Actual: Measuring";
         string cpu = sample is null ? "CPU —" : $"CPU {sample.ProcessCpuPercentOfMachine:0}%";
         string gpu = sample is null ? "GPU —" : sample.ProcessGpuPeakEnginePercent > 0
             ? $"GPU {sample.ProcessGpuPeakEnginePercent:0}%" : "GPU N/A";
