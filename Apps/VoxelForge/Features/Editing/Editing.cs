@@ -656,6 +656,80 @@ public partial class MainWindow
             32.0, 2048.0);
     }
 
+    private bool HasPickableCellsInChunk(RenderChunkKey key, bool includeSmallBlocks)
+    {
+        if (_cellsByChunk.TryGetValue(key, out HashSet<Cell>? fullCells) && fullCells.Count > 0)
+            return true;
+        return includeSmallBlocks &&
+            _smallCellsByChunk.TryGetValue(key, out HashSet<MicroCell>? microCells) &&
+            microCells.Count > 0;
+    }
+
+    private static double GetNextChunkBoundaryTime(
+        int coordinate, int step, double firstBoundaryTime, double boundaryDelta, int chunkSize)
+    {
+        if (step == 0) return double.PositiveInfinity;
+        int local = coordinate & (chunkSize - 1);
+        int crossings = step > 0 ? chunkSize - local : local + 1;
+        return firstBoundaryTime + (crossings - 1) * boundaryDelta;
+    }
+
+    private static bool TrySkipEmptyPickChunk(
+        ref int x, ref int y, ref int z,
+        int stepX, int stepY, int stepZ,
+        double deltaX, double deltaY, double deltaZ,
+        ref double maxX, ref double maxY, ref double maxZ,
+        ref double currentT, double exit, double traceReach,
+        int chunkSize, Vector3D direction, out Vector3D entryNormal)
+    {
+        entryNormal = new Vector3D();
+        double chunkX = GetNextChunkBoundaryTime(x, stepX, maxX, deltaX, chunkSize);
+        double chunkY = GetNextChunkBoundaryTime(y, stepY, maxY, deltaY, chunkSize);
+        double chunkZ = GetNextChunkBoundaryTime(z, stepZ, maxZ, deltaZ, chunkSize);
+        double chunkExit = Math.Min(chunkX, Math.Min(chunkY, chunkZ));
+
+        if (!double.IsFinite(chunkExit) ||
+            chunkExit <= currentT + 1e-10 ||
+            chunkExit > exit + 1e-7 ||
+            chunkExit > traceReach + 1e-7)
+            return false;
+
+        const double tieEpsilon = 1e-9;
+        int crossedX = 0, crossedY = 0, crossedZ = 0;
+        while (stepX != 0 && maxX <= chunkExit + tieEpsilon && crossedX <= chunkSize)
+        {
+            x += stepX;
+            maxX += deltaX;
+            crossedX++;
+        }
+        while (stepY != 0 && maxY <= chunkExit + tieEpsilon && crossedY <= chunkSize)
+        {
+            y += stepY;
+            maxY += deltaY;
+            crossedY++;
+        }
+        while (stepZ != 0 && maxZ <= chunkExit + tieEpsilon && crossedZ <= chunkSize)
+        {
+            z += stepZ;
+            maxZ += deltaZ;
+            crossedZ++;
+        }
+
+        bool verticalTie = Math.Abs(chunkY - chunkExit) <= tieEpsilon &&
+            Math.Abs(direction.Y) > 0.08;
+        if (verticalTie)
+            entryNormal = new Vector3D(0, -stepY, 0);
+        else if (chunkX <= chunkY && chunkX <= chunkZ)
+            entryNormal = new Vector3D(-stepX, 0, 0);
+        else if (chunkY <= chunkZ)
+            entryNormal = new Vector3D(0, -stepY, 0);
+        else
+            entryNormal = new Vector3D(0, 0, -stepZ);
+
+        currentT = chunkExit;
+        return true;
+    }
+
     private HitInfo? GetHit(Point point)
     {
         if (_smallBlocksMode) return GetSmallBlockHit(point);
@@ -700,11 +774,34 @@ public partial class MainWindow
             Vector3D normal = enterNormal;
             double traceReach = reach;
             int maxSteps = (int)Math.Clamp(Math.Ceiling(traceReach * 3.0) + 32.0, 64.0, 8192.0);
+            RenderChunkKey lastChunkKey = default;
+            bool hasLastChunkKey = false;
+            bool chunkHasBlocks = false;
 
             for (int step = 0; step < maxSteps && currentT <= exit + 1e-7 && currentT <= traceReach; step++)
             {
                 var cell = new Cell(x, y, z);
-                if (_collisionOccupancy.IsOccupied(cell))
+                RenderChunkKey chunkKey = GetRenderChunkKey(cell);
+                if (!hasLastChunkKey || chunkKey != lastChunkKey)
+                {
+                    lastChunkKey = chunkKey;
+                    hasLastChunkKey = true;
+                    chunkHasBlocks = HasPickableCellsInChunk(chunkKey, includeSmallBlocks: false);
+                }
+
+                if (!chunkHasBlocks)
+                {
+                    if (TrySkipEmptyPickChunk(
+                        ref x, ref y, ref z, stepX, stepY, stepZ,
+                        deltaX, deltaY, deltaZ, ref maxX, ref maxY, ref maxZ,
+                        ref currentT, exit, traceReach, RenderChunkSize, direction,
+                        out Vector3D skippedNormal))
+                    {
+                        normal = skippedNormal;
+                        continue;
+                    }
+                }
+                else if (_collisionOccupancy.IsOccupied(cell))
                 {
                     if (normal.LengthSquared < 1e-8)
                     {
@@ -796,11 +893,36 @@ public partial class MainWindow
             Vector3D normal = enterNormal;
             double traceReach = reach;
             int maxSteps = (int)Math.Clamp(Math.Ceiling(traceReach * 3.0) + 32.0, 128.0, 100000.0);
+            RenderChunkKey lastChunkKey = default;
+            bool hasLastChunkKey = false;
+            bool chunkHasBlocks = false;
+            int microChunkSize = RenderChunkSize * 16;
+
             for (int step = 0; step < maxSteps && currentT <= exit + 1e-7 && currentT <= traceReach; step++)
             {
                 var micro = new MicroCell(x, y, z);
                 var blockCell = ToBlockCell(micro);
-                if (InMicroBounds(micro) && (_smallVoxels.ContainsKey(micro) || _collisionOccupancy.IsOccupied(blockCell)))
+                RenderChunkKey chunkKey = GetRenderChunkKey(micro);
+                if (!hasLastChunkKey || chunkKey != lastChunkKey)
+                {
+                    lastChunkKey = chunkKey;
+                    hasLastChunkKey = true;
+                    chunkHasBlocks = HasPickableCellsInChunk(chunkKey, includeSmallBlocks: true);
+                }
+
+                if (!chunkHasBlocks)
+                {
+                    if (TrySkipEmptyPickChunk(
+                        ref x, ref y, ref z, sx, sy, sz,
+                        dx, dy, dz, ref mx, ref my, ref mz,
+                        ref currentT, exit, traceReach, microChunkSize, direction,
+                        out Vector3D skippedNormal))
+                    {
+                        normal = skippedNormal;
+                        continue;
+                    }
+                }
+                else if (InMicroBounds(micro) && (_smallVoxels.ContainsKey(micro) || _collisionOccupancy.IsOccupied(blockCell)))
                 {
                     if (normal.LengthSquared < 1e-8)
                     {
