@@ -139,11 +139,12 @@ internal sealed class RenderPreparationWorker : IDisposable
     {
         long start = Stopwatch.GetTimestamp();
         int gridStep = request.Detail switch { 0 => 4, 1 => 2, _ => 1 };
-        // Grid is scoped to the single 16x16 chunk containing the player.
+        // The cached grid patch spans several chunks, reducing rebuilds as
+        // the player walks across individual 16-block boundaries.
         float minX = request.AnchorChunkX * 16f;
-        float maxX = minX + 16f;
+        float maxX = minX + Math.Clamp(request.RegionChunkSpan, 1, 64) * 16f;
         float minZ = request.AnchorChunkZ * 16f;
-        float maxZ = minZ + 16f;
+        float maxZ = minZ + Math.Clamp(request.RegionChunkSpan, 1, 64) * 16f;
 
         // No artificial ground plane is generated; the world remains open below.
 
