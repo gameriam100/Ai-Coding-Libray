@@ -78,6 +78,9 @@ public partial class MainWindow
 
         ShutdownBenchmarkSuite();
         StopMovementFrames();
+        _resourceMetricsTimer.Stop();
+        _systemResourceMonitor?.Dispose();
+        _systemResourceMonitor = null;
         _renderShutdown.Cancel();
         _rawMouseInput.Dispose();
         ReleaseCursorClip();
