@@ -1,7 +1,6 @@
 namespace VoxelForge.Native;
 
 internal readonly record struct RenderOptimizationSettings(
-    bool FrustumCulling = true,
     bool CacheGridRegions = true,
     bool PixelCrispUpscaling = true,
     bool AmbientOcclusion = true,
@@ -91,8 +90,6 @@ internal interface IVoxelRenderBackend : IDisposable
     long SharedChunkIndexBufferCapacityBytes { get; }
     int LastChunkCandidateCount { get; }
     int LastChunkResidentTestCount { get; }
-    int LastChunkDistanceRejectedCount { get; }
-    int LastChunkFrustumRejectedCount { get; }
     int LastChunkDrawSubmissionCount { get; }
     event Action? RenderWorkReady;
     RenderFrameMetrics LastFrameMetrics { get; }
