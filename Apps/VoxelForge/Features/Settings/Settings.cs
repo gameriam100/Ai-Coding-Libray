@@ -141,9 +141,9 @@ public partial class MainWindow
         if (_suppressUiEvents) return;
         int chunks = Math.Clamp((int)Math.Round(RenderDistanceSlider.Value), MinRenderDistanceChunks, MaxRenderDistanceChunks);
         _renderDistanceBlocks = chunks * RenderChunkSize;
-        RenderDistanceValue.Text = $"{chunks} chunks";
+        RenderDistanceValue.Text = $"{RenderDistanceChunks} chunks";
         if (_perspectiveCamera is not null)
-            _perspectiveCamera.FarPlaneDistance = Math.Max(512, _renderDistanceBlocks * 2.5);
+            _perspectiveCamera.FarPlaneDistance = Math.Max(512, EffectiveRenderDistanceBlocks * 2.5);
         _chunkBuildQueueDirty = true;
         Interlocked.Exchange(ref _nextChunkStreamDispatchTimestamp, 0);
         UpdateChunkVisibility(true);
