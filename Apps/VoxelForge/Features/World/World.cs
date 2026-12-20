@@ -184,6 +184,86 @@ public partial class MainWindow
         return changed.ToList();
     }
 
+    private List<Cell> SetVerticalVoxelSpan(int x, int z, int startY, int length, BlockDefinition block)
+    {
+        if (length <= 0 || startY < 0 || startY >= WorldHeight || !InBounds(new Cell(x, startY, z)))
+            return new List<Cell>();
+
+        int actualLength = Math.Min(length, WorldHeight - startY);
+        var changed = new List<Cell>(actualLength);
+        for (int y = startY; y < startY + actualLength; y++)
+        {
+            var cell = new Cell(x, y, z);
+            if (_voxels.TryGetValue(cell, out BlockDefinition? existing) && existing.Id == block.Id)
+                continue;
+
+            changed.Add(cell);
+            RemoveSmallVoxelsInBlock(cell);
+        }
+
+        if (changed.Count == 0) return changed;
+
+        _voxels.SetVerticalSpan(x, z, startY, actualLength, block);
+        foreach (Cell cell in changed)
+        {
+            _collisionOccupancy.SetOccupied(cell);
+            RenderChunkKey key = GetRenderChunkKey(cell);
+            bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
+            if (!_cellsByChunk.TryGetValue(key, out HashSet<Cell>? cells))
+                _cellsByChunk[key] = cells = new HashSet<Cell>();
+            cells.Add(cell);
+            if (!chunkWasPresent)
+            {
+                _chunkManifestRevision++;
+                _chunkBuildQueueDirty = true;
+            }
+        }
+
+        _voxelRevision++;
+        _lastPreviewSignature = null;
+        return changed;
+    }
+
+    private List<Cell> RemoveVerticalVoxelSpan(int x, int z, int startY, int length)
+    {
+        if (length <= 0 || startY < 0 || startY >= WorldHeight || !InBounds(new Cell(x, startY, z)))
+            return new List<Cell>();
+
+        int actualLength = Math.Min(length, WorldHeight - startY);
+        var changed = new List<Cell>();
+        for (int y = startY; y < startY + actualLength; y++)
+        {
+            var cell = new Cell(x, y, z);
+            if (_voxels.ContainsKey(cell))
+                changed.Add(cell);
+        }
+
+        if (changed.Count == 0) return changed;
+
+        _voxels.SetVerticalSpan(x, z, startY, actualLength, null);
+        foreach (Cell cell in changed)
+        {
+            _collisionOccupancy.ClearOccupied(cell);
+            RenderChunkKey key = GetRenderChunkKey(cell);
+            if (_cellsByChunk.TryGetValue(key, out HashSet<Cell>? indexedCells))
+            {
+                indexedCells.Remove(cell);
+                if (indexedCells.Count == 0)
+                    _cellsByChunk.Remove(key);
+            }
+
+            if (!_cellsByChunk.ContainsKey(key) && !_smallCellsByChunk.ContainsKey(key))
+            {
+                _chunkManifestRevision++;
+                _chunkBuildQueueDirty = true;
+            }
+        }
+
+        _voxelRevision++;
+        _lastPreviewSignature = null;
+        return changed;
+    }
+
     private bool RemoveVoxel(Cell cell)
     {
         if (!_voxels.Remove(cell)) return false;
