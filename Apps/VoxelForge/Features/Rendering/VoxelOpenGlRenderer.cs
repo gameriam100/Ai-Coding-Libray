@@ -1919,7 +1919,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount,
                 view, projection, _blockOpaqueProgram, ref occlusionQueriesIssued);
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, lodFadeEndSquared, drawMicroGeometry: false,
+                camera.Position, lodFadeEndSquared, false,
                 _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
@@ -1949,7 +1949,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount,
                 view, projection, _blockProgram, ref occlusionQueriesIssued);
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, lodFadeEndSquared, drawMicroGeometry: false,
+                camera.Position, lodFadeEndSquared, false,
                 _blockModelViewProjectionLoc, _blockRegionTranslationLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
@@ -1967,7 +1967,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
             if (_occludedRegions.Contains(regionEntry.Region)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, lodFadeEndSquared, drawMicroGeometry: true,
+                camera.Position, lodFadeEndSquared, true,
                 _blockModelViewProjectionLoc, _blockRegionTranslationLoc);
             if (drawn == 0) continue;
             drawSubmissionCount++;
