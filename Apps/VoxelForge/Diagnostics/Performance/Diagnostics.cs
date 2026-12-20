@@ -228,8 +228,12 @@ public partial class MainWindow
                     ResidentMeshes = _renderBackend.ResidentChunkMeshCount,
                     ResidentVertices = _renderBackend.ResidentChunkVertexCount,
                     ResidentIndices = _renderBackend.ResidentChunkIndexCount,
-                    VertexBufferCapacityBytes = _renderBackend.ResidentChunkVertexBufferBytes,
-                    IndexBufferCapacityBytes = _renderBackend.ResidentChunkIndexBufferBytes,
+                    AllocatedVertexRangeBytes = _renderBackend.ResidentChunkVertexBufferBytes,
+                    AllocatedIndexRangeBytes = _renderBackend.ResidentChunkIndexBufferBytes,
+                    SharedVertexBufferCapacityBytes = _renderBackend.SharedChunkVertexBufferCapacityBytes,
+                    SharedIndexBufferCapacityBytes = _renderBackend.SharedChunkIndexBufferCapacityBytes,
+                    VertexStrideBytes = PackedVoxelVertexBuilder.Stride,
+                    PreviousFloatVertexStrideBytes = IndexedChunkMeshBuilder.FloatsPerVertex * sizeof(float),
                     UnindexedEquivalentVertexDataBytes =
                         _renderBackend.ResidentChunkIndexCount * IndexedChunkMeshBuilder.FloatsPerVertex * sizeof(float)
                 },
