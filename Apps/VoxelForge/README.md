@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.80  
+**Version:** 1.5.81  
 **For:** Windows  
 **Built with:** C#, .NET 10, WPF, and OpenGL
 
@@ -18,7 +18,13 @@ The app is saved here:
 
 Keep the local `bin` and `obj` folders. They help later builds run faster.
 
-## 2. Runtime Data Storage — 5 Steps
+## 2. Minimum target: 32-bit Windows and 1 GB RAM
+
+VoxelForge now publishes as a 32-bit x86 application (`win-x86`) so it can run on compatible 32-bit Windows installations and on 64-bit Windows. The runtime is configured for a 512 MiB managed-heap hard limit, a 288 MiB estimated GPU budget, at most two mesh workers, and adaptive chunk-loading limits. Render distance and render resolution are reduced automatically when memory pressure rises; multisample anti-aliasing is disabled for this low-memory target.
+
+The 1 GB figure is the minimum system-memory target, not a guarantee of smooth performance on every 1 GB PC. OpenGL driver memory and other Windows applications also use RAM. .NET 10 does not support Windows 7 or Windows 8.1; verify that the installed Windows edition is listed as supported by .NET 10 before building or running.
+
+## 3. Runtime Data Storage — 5 Steps
 
 1. [x] **RLE storage core:** Added compact voxel runs to `Core/World/RleVoxelStorage.cs`, using 32×256×32 storage sections.
 2. [x] **Connect world storage:** The world now uses an RLE-backed dictionary.
@@ -28,7 +34,7 @@ Keep the local `bin` and `obj` folders. They help later builds run faster.
 
 Note: Biome IDs can be cached when supplied by a world-generation system. VoxelForge does not currently generate biomes.
 
-## 3. Run storage tests
+## 4. Run storage tests
 
 Run the standalone RLE tests with the .NET 10 SDK:
 
@@ -36,14 +42,14 @@ Run the standalone RLE tests with the .NET 10 SDK:
 
 This test project compiles the same `RleVoxelStorage.cs` source used by VoxelForge and requires no WPF or NuGet packages. It checks randomized writes, batch edits, vertical spans, negative coordinates, section boundaries, height caching, transitions, cloning, and clearing. The VoxelForge Performance benchmark also checks the RLE dictionary adapter and measures the live editor, rendering, process memory, and audio. Run that benchmark on the target PC before comparing performance.
 
-## 4. Where to make changes
+## 5. Where to make changes
 
 - `UI` — windows, menus, and controls.
 - `Features` — world, camera, blocks, tools, audio, and rendering.
 - `Core` — shared engine systems.
 - `Diagnostics` — tests and performance reports.
 
-## 5. Update steps
+## 6. Update steps
 
 1. Find the file for the feature.
 2. Change one system at a time.
@@ -51,7 +57,7 @@ This test project compiles the same `RleVoxelStorage.cs` source used by VoxelFor
 4. Fix all build errors.
 5. Open the app and test the change before starting another update.
 
-## 6. Top fixes to work on
+## 7. Top fixes to work on
 
 1. **Movement stutter** — make mouse turning and camera movement smooth.
 2. **Chunk loading** — stop chunk loading and unloading from causing pauses.
@@ -60,6 +66,6 @@ This test project compiles the same `RleVoxelStorage.cs` source used by VoxelFor
 5. **Audio delay** — reduce sound lag and late playback.
 6. **Runtime data storage** — run the RLE tests and compare benchmark results on the target PC.
 
-## 7. Important rule
+## 8. Important rule
 
 Make small, focused changes. Keep working features intact. Build and test after each change.
