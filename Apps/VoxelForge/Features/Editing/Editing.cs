@@ -505,10 +505,12 @@ public partial class MainWindow
             hit.Cell.X, hit.Cell.Y, hit.Cell.Z,
             hit.Point, hit.Normal, rayDirection,
             gridSize, snapRadius: 0.22,
-            enabled: true,
+            // Placement follows the face actually hit by the cursor. Predictive
+            // top-face assistance could move the preview to a neighboring block.
+            enabled: false,
             overrideAssist: exactFaceOverride,
             isFloor: hit.IsFloor,
-            verticalBuildingAssist: true,
+            verticalBuildingAssist: false,
             verticalIntentScore: verticalIntent);
     }
 
@@ -533,10 +535,10 @@ public partial class MainWindow
             micro.X, micro.Y, micro.Z,
             scaledHitPoint, hit.Normal, rayDirection,
             gridSize: 1.0, snapRadius: 0.22,
-            enabled: true,
+            enabled: false,
             overrideAssist: exactFaceOverride,
             isFloor: false,
-            verticalBuildingAssist: true,
+            verticalBuildingAssist: false,
             verticalIntentScore: ComputeCameraVerticalBuildIntent(rayDirection));
         assisted = resolution.Assisted;
         return new MicroCell(resolution.X, resolution.Y, resolution.Z);
@@ -1035,7 +1037,6 @@ public partial class MainWindow
                 _lastPreviewSignature = microSignature;
                 bool microOccupied = _smallVoxels.ContainsKey(microTarget) || _collisionOccupancy.IsOccupied(ToBlockCell(microTarget));
                 bool valid = _brushMode == "Paint" ? microOccupied : !microOccupied;
-                var color = !valid ? PreviewInvalidColor : assisted ? PreviewWarningColor : PreviewValidColor;
                 SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(microTarget));
                 ModeLabelText(valid);
                 string stateText = !valid
