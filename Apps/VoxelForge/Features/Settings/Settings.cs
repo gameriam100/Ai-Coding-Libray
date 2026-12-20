@@ -266,14 +266,10 @@ public partial class MainWindow
 
     private void UpdateResourceMonitorLifecycle()
     {
-        bool shouldSample = _benchmarkRunning;
-        if (!shouldSample)
-        {
-            _resourceMetricsTimer.Stop();
-            _systemResourceMonitor?.Dispose();
-            _systemResourceMonitor = null;
+        if (_renderShutdown.IsCancellationRequested || Dispatcher.HasShutdownStarted ||
+            Dispatcher.HasShutdownFinished)
             return;
-        }
+
         if (_systemResourceMonitor is null)
         {
             _systemResourceMonitor = new SystemResourceMonitor(gpuEnabled: true);
