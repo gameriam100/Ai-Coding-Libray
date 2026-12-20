@@ -90,23 +90,7 @@ public partial class MainWindow
     {
         // A changed block may already be represented by a span with its old type.
         RemoveCellFromChunkIndex(key, cell);
-        ushort voxelType = _voxels.GetVoxelType(cell);
-        if (voxelType == 0) return;
-        if (!_cellsByChunk.TryGetValue(key, out List<RleVoxelSpan>? spans))
-            _cellsByChunk[key] = spans = new List<RleVoxelSpan>();
-
-        int insertAt = 0;
-        while (insertAt < spans.Count &&
-               (spans[insertAt].X < cell.X ||
-                (spans[insertAt].X == cell.X && (spans[insertAt].Z < cell.Z ||
-                (spans[insertAt].Z == cell.Z && spans[insertAt].StartY < cell.Y)))))
-            insertAt++;
-
-        spans.Insert(insertAt, new RleVoxelSpan(cell.X, cell.Z, cell.Y, 1, voxelType));
-        if (insertAt > 0 && TryMergeChunkSpans(spans, insertAt - 1, insertAt))
-            insertAt--;
-        if (insertAt + 1 < spans.Count)
-            TryMergeChunkSpans(spans, insertAt, insertAt + 1);
+        AddColumnSpanToChunkIndex(cell.X, cell.Z, cell.Y, 1);
     }
 
     private void RemoveColumnSpanFromChunkIndex(int x, int z, int startY, int length)
@@ -151,12 +135,18 @@ public partial class MainWindow
             var key = new RenderChunkKey(chunkX, chunkY, chunkZ);
             if (!_cellsByChunk.TryGetValue(key, out List<RleVoxelSpan>? spans))
                 _cellsByChunk[key] = spans = new List<RleVoxelSpan>();
-            int insertAt = 0;
-            while (insertAt < spans.Count &&
-                   (spans[insertAt].X < x ||
-                    (spans[insertAt].X == x && (spans[insertAt].Z < z ||
-                    (spans[insertAt].Z == z && spans[insertAt].StartY < clippedStart)))))
-                insertAt++;
+            int low = 0, high = spans.Count;
+            while (low < high)
+            {
+                int mid = low + ((high - low) >> 1);
+                RleVoxelSpan candidate = spans[mid];
+                bool before = candidate.X < x ||
+                    (candidate.X == x && (candidate.Z < z ||
+                    (candidate.Z == z && candidate.StartY < clippedStart)));
+                if (before) low = mid + 1;
+                else high = mid;
+            }
+            int insertAt = low;
             spans.Insert(insertAt, new RleVoxelSpan(x, z, clippedStart, clippedEnd - clippedStart, voxelType));
             if (insertAt > 0 && TryMergeChunkSpans(spans, insertAt - 1, insertAt))
                 insertAt--;
@@ -180,23 +170,33 @@ public partial class MainWindow
     private void RemoveCellFromChunkIndex(RenderChunkKey key, Cell cell)
     {
         if (!_cellsByChunk.TryGetValue(key, out List<RleVoxelSpan>? spans)) return;
-        for (int i = 0; i < spans.Count; i++)
+        int low = 0, high = spans.Count;
+        while (low < high)
         {
-            RleVoxelSpan span = spans[i];
-            if (span.X != cell.X || span.Z != cell.Z ||
-                cell.Y < span.StartY || cell.Y >= (long)span.StartY + span.Length)
-                continue;
-
-            spans.RemoveAt(i);
-            if (span.StartY < cell.Y)
-                spans.Insert(i++, span with { Length = cell.Y - span.StartY });
-            int afterY = cell.Y + 1;
-            int spanEnd = checked(span.StartY + span.Length);
-            if (afterY < spanEnd)
-                spans.Insert(i, span with { StartY = afterY, Length = spanEnd - afterY });
-            if (spans.Count == 0) _cellsByChunk.Remove(key);
-            return;
+            int mid = low + ((high - low) >> 1);
+            RleVoxelSpan candidate = spans[mid];
+            bool atOrBeforeCell = candidate.X < cell.X ||
+                (candidate.X == cell.X && (candidate.Z < cell.Z ||
+                (candidate.Z == cell.Z && candidate.StartY <= cell.Y)));
+            if (atOrBeforeCell) low = mid + 1;
+            else high = mid;
         }
+
+        int index = low - 1;
+        if (index < 0) return;
+        RleVoxelSpan span = spans[index];
+        if (span.X != cell.X || span.Z != cell.Z ||
+            cell.Y < span.StartY || cell.Y >= (long)span.StartY + span.Length)
+            return;
+
+        spans.RemoveAt(index);
+        if (span.StartY < cell.Y)
+            spans.Insert(index++, span with { Length = cell.Y - span.StartY });
+        int afterY = cell.Y + 1;
+        int spanEnd = checked(span.StartY + span.Length);
+        if (afterY < spanEnd)
+            spans.Insert(index, span with { StartY = afterY, Length = spanEnd - afterY });
+        if (spans.Count == 0) _cellsByChunk.Remove(key);
     }
 
     private void RebuildChunkIndexFromRle()
