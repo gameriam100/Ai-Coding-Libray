@@ -30,6 +30,7 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly int _moonDiscInnerDotLocation;
     private readonly int _sunVisibilityLocation;
     private readonly int _moonVisibilityLocation;
+    private readonly int _voidEnabledLocation;
     private readonly bool _sunEnabled;
     private readonly bool _moonEnabled;
     private readonly Vector3 _sunColor;
@@ -134,11 +135,12 @@ internal sealed class SkyboxMesh : IDisposable
         _moonDiscInnerDotLocation = GL.GetUniformLocation(_program, "uMoonDiscInnerDot");
         _sunVisibilityLocation = GL.GetUniformLocation(_program, "uSunVisibility");
         _moonVisibilityLocation = GL.GetUniformLocation(_program, "uMoonVisibility");
+        _voidEnabledLocation = GL.GetUniformLocation(_program, "uVoidEnabled");
 
         _vao = GL.GenVertexArray();
     }
 
-    public void Draw(RenderCameraState camera, int width, int height, float renderDistance)
+    public void Draw(RenderCameraState camera, int width, int height, bool drawVoid)
     {
         if (_disposed || width <= 0 || height <= 0)
             return;
@@ -193,6 +195,7 @@ internal sealed class SkyboxMesh : IDisposable
         GL.Uniform1(_moonDiscInnerDotLocation, _moonDiscInnerDot);
         GL.Uniform1(_sunVisibilityLocation, sunVisibility);
         GL.Uniform1(_moonVisibilityLocation, moonVisibility);
+        GL.Uniform1(_voidEnabledLocation, drawVoid ? 1 : 0);
 
         GL.Enable(EnableCap.DepthTest);
         GL.DepthFunc(DepthFunction.Lequal);
