@@ -695,9 +695,6 @@ public partial class MainWindow
             return false;
 
         const double tieEpsilon = 1e-9;
-        double cellBoundaryX = maxX;
-        double cellBoundaryY = maxY;
-        double cellBoundaryZ = maxZ;
         int crossedX = 0, crossedY = 0, crossedZ = 0;
         while (stepX != 0 && maxX <= chunkExit + tieEpsilon && crossedX < chunkSize)
         {
@@ -718,14 +715,13 @@ public partial class MainWindow
             crossedZ++;
         }
 
-        // Preserve the original voxel DDA's face choice for exact edge/corner ties.
-        bool verticalTie = Math.Abs(cellBoundaryY - chunkExit) <= tieEpsilon &&
+        bool verticalTie = Math.Abs(chunkY - chunkExit) <= tieEpsilon &&
             Math.Abs(direction.Y) > 0.08;
         if (verticalTie)
             entryNormal = new Vector3D(0, -stepY, 0);
-        else if (cellBoundaryX <= cellBoundaryY && cellBoundaryX <= cellBoundaryZ)
+        else if (chunkX <= chunkY && chunkX <= chunkZ)
             entryNormal = new Vector3D(-stepX, 0, 0);
-        else if (cellBoundaryY <= cellBoundaryZ)
+        else if (chunkY <= chunkZ)
             entryNormal = new Vector3D(0, -stepY, 0);
         else
             entryNormal = new Vector3D(0, 0, -stepZ);
