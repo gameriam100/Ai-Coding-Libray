@@ -6,6 +6,7 @@ internal static class IndexedChunkMeshDiagnostics
     {
         VerifyIndexedGeometryMatchesTriangleStream();
         VerifyEmptyMesh();
+        VerifyPackedListBuilder();
         VerifyIncompleteQuadIsRejected();
         VerifyUInt32IndexRange();
     }
@@ -80,6 +81,18 @@ internal static class IndexedChunkMeshDiagnostics
             Array.Empty<float>(), Array.Empty<float>(), CancellationToken.None);
         if (!mesh.IsEmpty || mesh.VertexCount != 0 || mesh.IndexCount != 0)
             throw new InvalidOperationException("Empty chunk mesh was not rejected.");
+    }
+
+    private static void VerifyPackedListBuilder()
+    {
+        var vertices = new List<PackedVoxelVertex>
+        {
+            new() { X = 1 }, new() { X = 2 }, new() { X = 3 }, new() { X = 4 }
+        };
+        IndexedChunkMesh mesh = IndexedChunkMeshBuilder.BuildPacked(vertices, CancellationToken.None);
+        if (mesh.VertexCount != 4 || mesh.IndexCount != 6 ||
+            mesh.Vertices[3].X != 4 || mesh.Indices[5] != 3)
+            throw new InvalidOperationException("Shared packed-list mesh output was incorrect.");
     }
 
     private static void VerifyIncompleteQuadIsRejected()
