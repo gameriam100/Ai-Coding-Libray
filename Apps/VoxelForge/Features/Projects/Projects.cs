@@ -338,6 +338,7 @@ public partial class MainWindow
         {
             ChunkCount = 1,
             Blocks = blockSnapshot ?? (includeBlocks ? _voxels.Select(p => new BlockDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, Id = p.Value.Id }).ToList() : []),
+            SmallBlocks = _smallVoxels.Select(p => new SmallBlockDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, Id = p.Value.Id }).ToList(),
             SelectedBlockId = SelectedBlock.Id,
             BrushMode = _brushMode, DrawingPlane = _drawingPlane, BrushShape = _brushShape, BrushSize = _brushSize,
             BuildSpeed = _buildSpeed, PlaceSpeed = _placeSpeed, MirrorX = _mirrorX, MirrorY = _mirrorY,
@@ -354,10 +355,11 @@ public partial class MainWindow
     private void ApplyProjectDto(ProjectDto dto)
     {
         dto.Blocks ??= [];
+        dto.SmallBlocks ??= [];
         dto.CameraEye ??= [8, 5, 28];
         dto.Favorites ??= [];
         dto.Recent ??= [];
-        if (dto.Blocks.Count > 2_000_000) throw new InvalidDataException("The project contains too many blocks.");
+        if (dto.Blocks.Count > 2_000_000 || dto.SmallBlocks.Count > 500_000) throw new InvalidDataException("The project contains too many blocks.");
         _loadingProject = true;
         try
         {
@@ -373,6 +375,14 @@ public partial class MainWindow
                     loadedBlocks.Add(new KeyValuePair<Cell, BlockDefinition>(cell, block));
             }
             _voxels.ReplaceAll(loadedBlocks);
+            foreach (SmallBlockDto item in dto.SmallBlocks)
+            {
+                if (item is null || !blocksById.TryGetValue(item.Id, out BlockDefinition? smallBlock)) continue;
+                if (item.Y < 0 || item.Y >= WorldHeight * 16) continue;
+                var baseCell = new Cell((int)Math.Floor(item.X / 16.0), (int)Math.Floor(item.Y / 16.0), (int)Math.Floor(item.Z / 16.0));
+                if (InBounds(baseCell))
+                    _smallVoxels[new MicroCell(item.X, item.Y, item.Z)] = smallBlock;
+            }
             SelectedBlock = _blocks.FirstOrDefault(b => b.Id == dto.SelectedBlockId) ?? FindBlock("grass_block");
             _brushMode = new[] { "Vanilla", "Drawing", "Paint" }.Contains(dto.BrushMode) ? dto.BrushMode : "Vanilla";
             _drawingPlane = dto.DrawingPlane == "Wall" ? "Wall" : "Floor";
@@ -394,7 +404,7 @@ public partial class MainWindow
             _yaw = dto.Yaw; _pitch = Math.Clamp(dto.Pitch, -1.52, 1.52);
             _favoriteIds.Clear(); foreach (var id in dto.Favorites.Where(id => _blocks.Any(b => b.Id == id)).Take(9)) _favoriteIds.Add(id);
             _recentIds.Clear(); foreach (var id in dto.Recent.Where(id => _blocks.Any(b => b.Id == id)).Take(9)) _recentIds.AddLast(id);
-            _activeTab = new[] { "blocks", "brush", "selection", "structures", "waypoints", "settings", "export", "keybinds" }.Contains(dto.ActiveTab) ? dto.ActiveTab : "blocks";
+            _activeTab = dto.ActiveTab == "export" ? "worlds" : new[] { "blocks", "brush", "selection", "structures", "waypoints", "settings", "worlds", "keybinds" }.Contains(dto.ActiveTab) ? dto.ActiveTab : "blocks";
             ExportNameBox.Text = string.IsNullOrWhiteSpace(dto.ExportName) ? "my_chunk_build" : dto.ExportName;
             _undo.Clear(); _redo.Clear(); _smallUndo.Clear(); _smallRedo.Clear(); _strokeUndoCaptured = false;
             RebuildWorldGuides();
