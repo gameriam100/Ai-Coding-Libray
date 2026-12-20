@@ -70,19 +70,6 @@ public partial class MainWindow
     }
 
 
-    private void UpdateResourceMonitorLifecycle()
-    {
-        if (_renderShutdown.IsCancellationRequested || Dispatcher.HasShutdownStarted ||
-            Dispatcher.HasShutdownFinished)
-            return;
-
-        _systemResourceMonitor ??= new SystemResourceMonitor(gpuEnabled: true);
-        _systemResourceMonitor.Start();
-        if (!_resourceMetricsTimer.IsEnabled)
-            _resourceMetricsTimer.Start();
-        UpdateDiagnosticsHud(_systemResourceMonitor.Latest);
-    }
-
     private void ResourceMetricsTimer_Tick(object? sender, EventArgs e)
     {
         SystemResourceSnapshot? sample = _systemResourceMonitor?.Latest;
