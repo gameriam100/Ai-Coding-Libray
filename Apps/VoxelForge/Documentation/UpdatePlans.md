@@ -17,7 +17,6 @@
 
 ## Later
 
-- Compress saved structures with a palette and RLE runs.
 - Reduce project-loading allocations and review remaining chunk snapshots.
 - Keep render performance stable during large edits and fast movement.
 - Measure chunk-streaming queue efficiency and stale-result rejection under rapid camera movement.
