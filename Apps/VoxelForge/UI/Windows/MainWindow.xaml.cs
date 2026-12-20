@@ -230,6 +230,7 @@ public partial class MainWindow : Window
     private bool _displayRefreshRateInitialized;
     private int _antiAliasingSamples;
     private int _activeAntiAliasingSamples;
+    private bool _softwareGpuWarningShown;
     private double _renderDistanceBlocks = DefaultRenderDistance;
     private int RenderDistanceChunks => Math.Clamp(
         (int)Math.Round(_renderDistanceBlocks / RenderChunkSize),

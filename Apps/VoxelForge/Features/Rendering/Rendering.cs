@@ -27,6 +27,12 @@ public partial class MainWindow
         try
         {
             if (!_openGlAvailable) return;
+            if (!_softwareGpuWarningShown && _renderBackend.IsSoftwareRenderer)
+            {
+                _softwareGpuWarningShown = true;
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                    ShowStatus("Software OpenGL renderer detected · select a high-performance GPU for VoxelForge in Windows Graphics Settings")));
+            }
             if (Volatile.Read(ref _graphicsShutdownState) == 1)
             {
                 if (_renderCoordinator.TryReleaseGraphicsResourcesOnContextThread())

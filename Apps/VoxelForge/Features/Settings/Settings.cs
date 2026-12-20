@@ -97,7 +97,6 @@ public partial class MainWindow
         _renderResolutionScale = item.Tag?.ToString() switch
         {
             "1" => 1.0,
-            "0.75" => 0.75,
             _ => 0.5
         };
         RenderResolutionStatusText.Text = $"{_renderResolutionScale * 100:0}% · Full-size picking";
@@ -210,7 +209,8 @@ public partial class MainWindow
         // would drift against composition and can cause missed display intervals.
         if (_verticalSyncEnabled) return 0;
 
-        return 1.0 / selectedLimit;
+        int pacingLimit = Math.Min(selectedLimit, Math.Max(1, _displayRefreshRate));
+        return 1.0 / pacingLimit;
     }
 
     private void UpdateFramePacingSettings()

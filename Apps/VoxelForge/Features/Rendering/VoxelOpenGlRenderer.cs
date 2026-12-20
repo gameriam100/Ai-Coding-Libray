@@ -519,14 +519,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             long skyPassStart = collectDiagnostics && quality.DrawSkyPass ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             GL.ClearColor(0.42f, 0.68f, 0.91f, 1.0f);
             SkyboxMesh? skybox = quality.DrawSkyPass ? _skyboxMesh : null;
-            GL.Clear(skybox is not null
-                ? ClearBufferMask.ColorBufferBit
-                : ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
+            GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
             if (skybox is not null)
             {
                 skybox.Draw(camera, renderWidth, renderHeight, (float)renderDistance);
                 _lastTotalDrawCalls++;
-                GL.Clear(ClearBufferMask.DepthBufferBit);
             }
             if (skyPassStart != 0)
                 skyPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - skyPassStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -553,6 +550,13 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 DrawVoid(view, projection);
                 if (collectDiagnostics)
                     voidPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            }
+            if (quality.DrawFloorPass && _floorVertexCount > 0)
+            {
+                long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                DrawFloor(view, projection);
+                if (collectDiagnostics)
+                    floorPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
             if (quality.DrawGridPass && _gridColorVertexCount > 0)
             {
@@ -1004,6 +1008,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int GetChunkUploadBudget()
     {
         RenderFrameMetrics previous = LastFrameMetrics;
+        if (IsSoftwareRenderer)
+            return 1;
         if (previous.CpuMilliseconds <= 0 || previous.FrameCallbackIntervalMilliseconds > 20.5)
             return 1;
 

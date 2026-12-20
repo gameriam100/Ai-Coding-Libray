@@ -115,6 +115,11 @@ jobs:
           if ($skyFragment.Contains('uCameraRight') -or $skyFragment.Contains('uCameraForward')) { throw "Duplicate camera basis transforms must not be applied in the sky shader." }
           if (-not $skyMesh.Contains('GL.DepthMask(false)')) { throw "Skybox must disable depth writes." }
           if (-not $skyMesh.Contains('GL.Disable(EnableCap.DepthTest)')) { throw "Skybox must render before world depth." }
+          if (-not $renderer.Contains('GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit)')) { throw "The scene must use one combined color/depth clear instead of repeated framebuffer clears." }
+          if (-not $renderer.Contains('if (quality.DrawFloorPass && _floorVertexCount > 0)')) { throw "The floor pass must be submitted when floor rendering is enabled." }
+          if (-not $renderer.Contains('if (IsSoftwareRenderer)') -or -not $renderer.Contains('return 1;')) { throw "Software renderers must use a single chunk upload per frame." }
+          if ($window.Contains('<ComboBoxItem Content="75%" Tag="0.75"')) { throw "75% offscreen rendering must not remain an advertised default-resolution option." }
+          if (-not $window.Contains('<ComboBoxItem Content="100%" Tag="1"') -or -not $window.Contains('<ComboBoxItem Content="50%" Tag="0.5"')) { throw "Render resolution must provide a full-resolution and low-resolution fallback only." }
           if (-not $skyMesh.Contains('_clock.getTime()')) { throw "Skybox colors must be driven by Stage A clock." }
           if (-not $skyMesh.Contains('Vector3.Lerp')) { throw "Skybox keyframe colors must interpolate smoothly." }
           if (-not $skyVertex.Contains('gl_Position = clip.xyww')) { throw "Cube skybox must render at far depth." }
