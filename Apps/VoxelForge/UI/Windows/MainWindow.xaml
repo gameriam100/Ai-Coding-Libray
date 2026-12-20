@@ -341,10 +341,15 @@
                                             </DockPanel>
                                             <Slider x:Name="FrameRateSlider" Minimum="0" Maximum="4" Value="4" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="FrameRateSlider_ValueChanged" />
                                             <DockPanel>
-                                                <TextBlock Text="Render distance" Style="{StaticResource FieldLabel}" Margin="0" />
-                                                <TextBlock x:Name="RenderDistanceValue" Text="12 chunks" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
+                                                <TextBlock Text="Horizontal render distance" Style="{StaticResource FieldLabel}" Margin="0" />
+                                                <TextBlock x:Name="HorizontalRenderDistanceValue" Text="12 chunks" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
                                             </DockPanel>
-                                            <Slider x:Name="RenderDistanceSlider" Minimum="2" Maximum="31" Value="12" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="RenderDistanceSlider_ValueChanged" />
+                                            <Slider x:Name="HorizontalRenderDistanceSlider" Minimum="2" Maximum="31" Value="12" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="HorizontalRenderDistanceSlider_ValueChanged" />
+                                            <DockPanel Margin="0,5,0,0">
+                                                <TextBlock Text="Vertical render distance" Style="{StaticResource FieldLabel}" Margin="0" />
+                                                <TextBlock x:Name="VerticalRenderDistanceValue" Text="12 chunks" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
+                                            </DockPanel>
+                                            <Slider x:Name="VerticalRenderDistanceSlider" Minimum="2" Maximum="31" Value="12" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="VerticalRenderDistanceSlider_ValueChanged" />
                                             <Separator Margin="0,7" />
                                             <TextBlock Text="RENDER PASSES" Style="{StaticResource FieldLabel}" />
                                             <CheckBox x:Name="RenderSkyBox" Content="Sky background" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
