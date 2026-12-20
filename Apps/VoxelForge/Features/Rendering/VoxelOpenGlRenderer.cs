@@ -1841,9 +1841,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         int cameraChunkZ = (int)MathF.Floor(gridAnchorZ / 16f);
         // Keep the detailed grid anchored to the actual focus instead of the
         // centre of a large cached region, which could be hundreds of blocks away.
-        int regionChunkSpan = cacheRegions ? 4 : 1;
-        int anchorChunkX = FloorToMultiple(cameraChunkX, regionChunkSpan);
-        int anchorChunkZ = FloorToMultiple(cameraChunkZ, regionChunkSpan);
+        int cacheAnchorSpan = cacheRegions ? 4 : 1;
+        int regionChunkSpan = cacheRegions ? 6 : 1;
+        int anchorChunkX = FloorToMultiple(cameraChunkX, cacheAnchorSpan) - (cacheRegions ? 1 : 0);
+        int anchorChunkZ = FloorToMultiple(cameraChunkZ, cacheAnchorSpan) - (cacheRegions ? 1 : 0);
 
         if (!showGrid && !drawFloor && !drawVoid)
         {
