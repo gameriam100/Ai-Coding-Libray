@@ -35,7 +35,7 @@ public partial class MainWindow
         if (_twoDMode && !_isInteractive)
         {
             var camera = _orthographicCamera ??= new OrthographicCamera();
-            double size = Math.Max(64.0, _renderDistanceBlocks * 2.0);
+            double size = Math.Max(64.0, EffectiveRenderDistanceBlocks * 2.0);
             // Snap the current orbit heading to the nearest of the six cardinal axes.
             // Pitch is included so looking steeply up/down selects the top/bottom view.
             Vector3D facing = new Vector3D(
@@ -53,7 +53,7 @@ public partial class MainWindow
             camera.UpDirection = Math.Abs(direction.Y) > 0.5
                 ? new Vector3D(0, 0, direction.Y > 0 ? -1 : 1)
                 : new Vector3D(0, 1, 0);
-            camera.Width = Math.Max(64.0, _renderDistanceBlocks * 2.0);
+            camera.Width = Math.Max(64.0, EffectiveRenderDistanceBlocks * 2.0);
             camera.NearPlaneDistance = 0.1;
             camera.FarPlaneDistance = 20000;
             if (refreshSelectionOverlay) RefreshSelectionOverlayAfterCameraChange();
@@ -76,7 +76,7 @@ public partial class MainWindow
             perspectiveCamera.LookDirection = look;
             // Keep the floor horizon beyond the chunk render range. Chunk visibility
             // is still bounded independently by _renderDistanceBlocks.
-            perspectiveCamera.FarPlaneDistance = Math.Max(512, _renderDistanceBlocks * 2.5);
+            perspectiveCamera.FarPlaneDistance = Math.Max(512, EffectiveRenderDistanceBlocks * 2.5);
             if (refreshSelectionOverlay) RefreshSelectionOverlayAfterCameraChange();
             if (updateVisibility) UpdateChunkVisibility();
             if (invalidateViewport) OpenGlViewport?.InvalidateVisual();
@@ -92,7 +92,7 @@ public partial class MainWindow
         perspectiveCamera.UpDirection = GetStableCameraUp(orbitLook);
         perspectiveCamera.Position = position;
         perspectiveCamera.LookDirection = orbitLook;
-        perspectiveCamera.FarPlaneDistance = Math.Max(512, _distance + _renderDistanceBlocks * 2.5);
+        perspectiveCamera.FarPlaneDistance = Math.Max(512, _distance + EffectiveRenderDistanceBlocks * 2.5);
         if (refreshSelectionOverlay) RefreshSelectionOverlayAfterCameraChange();
         if (updateVisibility) UpdateChunkVisibility();
         if (invalidateViewport) OpenGlViewport?.InvalidateVisual();
