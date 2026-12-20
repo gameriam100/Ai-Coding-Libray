@@ -2825,11 +2825,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 ? 1.0 - smoothstep(uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared)
                 : 1.0;
             float combinedFade = min(edgeFade, lodFade);
-            // Use an ordered world-aligned pattern instead of per-cell random noise.
-            // Select the face plane so axis-aligned voxel silhouettes remain regular.
-            vec2 fadePlane = abs(vNormal.y) > 0.5 ? vWorldPosition.xz :
-                (abs(vNormal.x) > 0.5 ? vWorldPosition.zy : vWorldPosition.xy);
-            float dither = Bayer4Threshold(ivec2(floor(fadePlane * 4.0)));
+            // A screen-locked ordered pattern avoids irregular world-space hash noise
+            // and keeps the fade boundary regular instead of producing wavy silhouettes.
+            float dither = Bayer4Threshold(ivec2(gl_FragCoord.xy));
             if (dither >= combinedFade) discard;
             FragColor = vec4(litColor, texel.a);
         }
