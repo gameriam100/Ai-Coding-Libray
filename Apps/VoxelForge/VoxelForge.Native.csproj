@@ -24,6 +24,7 @@
     <Description>Native Windows voxel structure editor</Description>
     <DebugType>embedded</DebugType>
     <PublishTrimmed>false</PublishTrimmed>
+    <BaseOutputPath>artifacts/build/</BaseOutputPath>
   </PropertyGroup>
   <PropertyGroup>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
@@ -39,10 +40,10 @@
     <None Update="Sky\Shaders\skybox.frag" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup>
-    <ApplicationDefinition Include="App/Startup/App.xaml" />
+    <ApplicationDefinition Include="App/App.xaml" />
     <Page Include="UI/Windows/MainWindow.xaml" />
     <Compile Remove="Tests/**/*.cs" />
-    <Compile Update="App/Startup/App.xaml.cs">
+    <Compile Update="App/App.xaml.cs">
       <DependentUpon>App.xaml</DependentUpon>
     </Compile>
     <Compile Update="UI/Windows/MainWindow.xaml.cs">

@@ -11,9 +11,11 @@
 3. Run `Build-EXE.bat`.
 4. The script builds and starts VoxelForge.
 
-The executable is created at:
+The executable is created directly in:
 
-`artifacts/VoxelForge-EXE/VoxelForge.exe`
+`bin/VoxelForge.exe`
+
+Build intermediates are kept separately under `artifacts/build`.
 
 VoxelForge is x64-only. It does not support 32-bit Windows.
 

@@ -28,17 +28,18 @@ exit /b 1
 )
 
 set "RID=win-x64"
+set "EXE_PATH=%~dp0bin\VoxelForge.exe"
 echo Target architecture: 64-bit x64
 echo Runtime identifier: %RID%
 echo Configuration: Release
-echo Output: %~dp0artifacts\VoxelForge-EXE
+echo Output: %EXE_PATH%
 echo.
 echo Restoring packages...
 dotnet restore "%~dp0VoxelForge.Native.csproj" -r %RID%
 if errorlevel 1 goto :failed
 
 echo.
-echo Incremental 64-bit single-pass publish (keeps local bin and obj caches)...
+echo Publishing 64-bit single-file application...
 dotnet publish "%~dp0VoxelForge.Native.csproj" ^
 --configuration Release ^
 --runtime %RID% ^
@@ -52,13 +53,12 @@ dotnet publish "%~dp0VoxelForge.Native.csproj" ^
 -p:PublishReadyToRun=false ^
 -p:DebugType=None ^
 -p:DebugSymbols=false ^
--o "%~dp0artifacts\VoxelForge-EXE"
+-o "%~dp0bin"
 if errorlevel 1 goto :failed
 
 echo.
 echo SUCCESS: 64-bit Release build and publish completed.
 echo Runtime: %RID%
-set "EXE_PATH=%~dp0artifacts\VoxelForge-EXE\VoxelForge.exe"
 echo Executable: %EXE_PATH%
 echo.
 if not exist "%EXE_PATH%" (
@@ -70,7 +70,7 @@ start "" "%EXE_PATH%"
 if errorlevel 1 goto :launch_failed
 echo VoxelForge has been started.
 echo.
-echo This performs one incremental 64-bit publish. Existing bin, obj, and publish output are retained.
+echo The executable and runtime files are placed directly in the bin folder.
 exit /b 0
 
 :launch_failed
