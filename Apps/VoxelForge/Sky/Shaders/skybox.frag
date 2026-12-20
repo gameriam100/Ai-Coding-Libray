@@ -27,7 +27,9 @@ uniform float uCloudCoverage;
 uniform float uCloudOpacity;
 uniform float uCloudDriftSpeed;
 uniform vec3 uCloudColor;
-uniform sampler2D uCloudNoiseTexture;
+uniform sampler2D uCloudNoiseBase;
+uniform sampler2D uCloudNoiseMid;
+uniform sampler2D uCloudNoiseFine;
 
 out vec4 FragColor;
 
@@ -38,6 +40,22 @@ float hash31(vec3 p)
     return fract((p.x + p.y) * p.z);
 }
 
+float sampleNoise(sampler2D noiseMap, vec2 p, float period)
+{
+    vec2 cell = mod(floor(p), vec2(period));
+    vec2 blend = fract(p);
+    blend = blend * blend * (3.0 - 2.0 * blend);
+    vec2 uv = (cell + blend + vec2(0.5)) / period;
+    return texture(noiseMap, uv).r;
+}
+
+float cloudNoise(vec2 p)
+{
+    float n = sampleNoise(uCloudNoiseBase, p, 256.0) * 0.57;
+    n += sampleNoise(uCloudNoiseMid, p * 2.03125 + 17.4, 520.0) * 0.28;
+    n += sampleNoise(uCloudNoiseFine, p * 4.0625 - 9.2, 1040.0) * 0.15;
+    return n;
+}
 
 void main()
 {
@@ -95,9 +113,8 @@ void main()
         }
     }
 
-    // One intersection and one texture sample replace repeated per-pixel
-    // noise hashing. The cached field remains world-space stable and drifts
-    // slowly with the sky clock.
+    // One intersection and three cached lattice samples replace repeated
+    // per-pixel hash functions while retaining smooth three-octave noise.
     if (uCloudsEnabled != 0 && worldDirection.y > 0.035)
     {
         float cloudHeight = (uCloudBaseHeight + uCloudTopHeight) * 0.5;
@@ -109,7 +126,7 @@ void main()
                               uSkyTime * uCloudDriftSpeed * 0.37);
             float cloudCellDensity = max(8.0, uCloudCellSize);
             vec2 cloudUv = (cloudPosition.xz - drift) / cloudCellDensity;
-            float cloudField = texture(uCloudNoiseTexture, cloudUv / 256.0).r;
+            float cloudField = cloudNoise(cloudUv);
             float cloudMask = smoothstep(0.61 - uCloudCoverage * 0.25,
                                          0.73 - uCloudCoverage * 0.18, cloudField);
             float cloudAlpha = cloudMask * uCloudOpacity;
