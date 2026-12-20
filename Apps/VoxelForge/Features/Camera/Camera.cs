@@ -120,7 +120,7 @@ public partial class MainWindow
         if (_voxels.Count == 0 && _smallVoxels.Count == 0) return new Point3D(0, 2, 0);
         long minX = long.MaxValue, minY = long.MaxValue, minZ = long.MaxValue;
         long maxX = long.MinValue, maxY = long.MinValue, maxZ = long.MinValue;
-        foreach (Cell cell in _voxels.Keys)
+        foreach (Cell cell in _voxels.EnumerateCells())
         {
             minX = Math.Min(minX, cell.X); maxX = Math.Max(maxX, cell.X);
             minY = Math.Min(minY, cell.Y); maxY = Math.Max(maxY, cell.Y);
