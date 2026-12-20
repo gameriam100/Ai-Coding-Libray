@@ -41,21 +41,31 @@ internal static class PackedVoxelVertexBuilder
         for (int i = 0, sourceOffset = 0; i < result.Length; i++, sourceOffset += SourceFloatsPerVertex)
         {
             if ((i & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
-            result[i] = new PackedVoxelVertex
-            {
-                X = PackNormalized16((source[sourceOffset] + regionOffsetX) / RegionSize),
-                Y = PackNormalized16((source[sourceOffset + 1] + regionOffsetY) / RegionSize),
-                Z = PackNormalized16((source[sourceOffset + 2] + regionOffsetZ) / RegionSize),
-                Normal = PackNormal(source[sourceOffset + 3], source[sourceOffset + 4], source[sourceOffset + 5]),
-                U = PackNormalized16(source[sourceOffset + 6] / UvRange),
-                V = PackNormalized16(source[sourceOffset + 7] / UvRange),
-                Layer = PackLayer(source[sourceOffset + 8]),
-                AmbientOcclusion = PackNormalized8(source[sourceOffset + 9]),
-                Sunlight = PackNormalized8(source[sourceOffset + 10])
-            };
+            result[i] = PackVertex(source, sourceOffset, regionOffsetX, regionOffsetY, regionOffsetZ);
         }
 
         return result;
+    }
+
+    public static PackedVoxelVertex PackVertex(float[] source, int sourceOffset,
+        int regionOffsetX, int regionOffsetY, int regionOffsetZ)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (sourceOffset < 0 || sourceOffset > source.Length - SourceFloatsPerVertex)
+            throw new ArgumentOutOfRangeException(nameof(sourceOffset));
+
+        return new PackedVoxelVertex
+        {
+            X = PackNormalized16((source[sourceOffset] + regionOffsetX) / RegionSize),
+            Y = PackNormalized16((source[sourceOffset + 1] + regionOffsetY) / RegionSize),
+            Z = PackNormalized16((source[sourceOffset + 2] + regionOffsetZ) / RegionSize),
+            Normal = PackNormal(source[sourceOffset + 3], source[sourceOffset + 4], source[sourceOffset + 5]),
+            U = PackNormalized16(source[sourceOffset + 6] / UvRange),
+            V = PackNormalized16(source[sourceOffset + 7] / UvRange),
+            Layer = PackLayer(source[sourceOffset + 8]),
+            AmbientOcclusion = PackNormalized8(source[sourceOffset + 9]),
+            Sunlight = PackNormalized8(source[sourceOffset + 10])
+        };
     }
 
     public static float DecodePosition(ushort value) => value * (RegionSize / ushort.MaxValue);
