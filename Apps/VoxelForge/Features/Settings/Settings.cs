@@ -18,6 +18,46 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
+    private void SettingsMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button button && button.Tag is string page)
+            ShowSettingsPage(page);
+    }
+
+    private void ShowSettingsMenu()
+    {
+        _activeSettingsPage = "menu";
+        SettingsCategoryMenu.Visibility = Visibility.Visible;
+        SettingsGraphicsSection.Visibility = Visibility.Collapsed;
+        SettingsTimeSection.Visibility = Visibility.Collapsed;
+        SettingsControlsSection.Visibility = Visibility.Collapsed;
+        SettingsWorldSection.Visibility = Visibility.Collapsed;
+        SettingsEffectsSection.Visibility = Visibility.Collapsed;
+        BackMenuButton.Content = "‹ Menu";
+        PaneTitle.Text = "Settings";
+    }
+
+    private void ShowSettingsPage(string page)
+    {
+        _activeSettingsPage = page;
+        SettingsCategoryMenu.Visibility = Visibility.Collapsed;
+        SettingsGraphicsSection.Visibility = page == "graphics" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsTimeSection.Visibility = page == "time" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsControlsSection.Visibility = page == "controls" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsWorldSection.Visibility = page == "world" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsEffectsSection.Visibility = page == "effects" ? Visibility.Visible : Visibility.Collapsed;
+        BackMenuButton.Content = "‹ Settings";
+        PaneTitle.Text = page switch
+        {
+            "graphics" => "Graphics and Performance",
+            "time" => "World Time",
+            "controls" => "Controls",
+            "world" => "World",
+            "effects" => "Effects",
+            _ => "Settings"
+        };
+    }
+
     private void RenderTestOptions_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents || !IsLoaded) return;
@@ -85,7 +125,6 @@ public partial class MainWindow
     {
         int renderDistanceChunks;
         double renderScale;
-        int gridDetail;
         int antiAliasing;
         bool ambientOcclusion;
         bool sunlightShading;
@@ -97,7 +136,6 @@ public partial class MainWindow
             case "Low":
                 renderDistanceChunks = 4;
                 renderScale = 0.5;
-                gridDetail = 0;
                 antiAliasing = 0;
                 ambientOcclusion = false;
                 sunlightShading = false;
@@ -107,7 +145,6 @@ public partial class MainWindow
             case "High":
                 renderDistanceChunks = 12;
                 renderScale = 1.0;
-                gridDetail = 2;
                 antiAliasing = 4;
                 ambientOcclusion = true;
                 sunlightShading = true;
@@ -117,7 +154,6 @@ public partial class MainWindow
             case "Very High":
                 renderDistanceChunks = 16;
                 renderScale = 1.0;
-                gridDetail = 2;
                 antiAliasing = 8;
                 ambientOcclusion = true;
                 sunlightShading = true;
@@ -128,7 +164,6 @@ public partial class MainWindow
                 _graphicsPreset = "Medium";
                 renderDistanceChunks = 8;
                 renderScale = 1.0;
-                gridDetail = 1;
                 antiAliasing = 2;
                 ambientOcclusion = false;
                 sunlightShading = false;
@@ -142,13 +177,10 @@ public partial class MainWindow
         _suppressUiEvents = true;
         _renderDistanceBlocks = renderDistanceChunks * RenderChunkSize;
         _renderResolutionScale = renderScale;
-        _gridDetail = gridDetail;
         _antiAliasingSamples = antiAliasing;
-        _showEditorGrid = true;
         _renderSkyEnabled = true;
         _renderVoidEnabled = true;
         _renderFloorEnabled = true;
-        _renderGridEnabled = true;
         _renderChunksEnabled = true;
         _gridRegionCacheEnabled = true;
         _pixelCrispUpscalingEnabled = true;
@@ -165,9 +197,6 @@ public partial class MainWindow
 
         RenderDistanceSlider.Value = renderDistanceChunks;
         RenderDistanceValue.Text = $"{renderDistanceChunks} chunks";
-        ShowEditorGridBox.IsChecked = _showEditorGrid;
-        GridDetailBox.SelectedItem = GridDetailBox.Items.Cast<ComboBoxItem>()
-            .FirstOrDefault(x => x.Tag?.ToString() == _gridDetail.ToString());
         RenderResolutionScaleBox.SelectedItem = RenderResolutionScaleBox.Items.Cast<ComboBoxItem>()
             .FirstOrDefault(x => x.Tag?.ToString() == _renderResolutionScale.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
         PixelCrispUpscalingBox.IsChecked = _pixelCrispUpscalingEnabled;
@@ -176,7 +205,6 @@ public partial class MainWindow
         RenderSkyBox.IsChecked = _renderSkyEnabled;
         RenderVoidBox.IsChecked = _renderVoidEnabled;
         RenderFloorBox.IsChecked = _renderFloorEnabled;
-        RenderGridPassBox.IsChecked = _renderGridEnabled;
         RenderChunksBox.IsChecked = _renderChunksEnabled;
         GreedyMeshingBox.IsChecked = _greedyMeshingEnabled;
         BlockFaceCullingBox.IsChecked = _blockFaceCullingEnabled;
@@ -256,11 +284,18 @@ public partial class MainWindow
 
     private void GridSettings_Changed(object sender, RoutedEventArgs e)
     {
-        if (_suppressUiEvents) return;
-        SetGraphicsPresetCustom();
+        if (_suppressUiEvents || !IsLoaded) return;
         _showEditorGrid = ShowEditorGridBox.IsChecked == true;
-        if (GridDetailBox.SelectedItem is ComboBoxItem item && int.TryParse(item.Tag?.ToString(), out int detail))
-            _gridDetail = Math.Clamp(detail, 0, 2);
+        if (GridSizeBox.SelectedItem is ComboBoxItem item && int.TryParse(item.Tag?.ToString(), out int size))
+            _gridDetail = Math.Clamp(size, 0, 2);
+        RequestViewportRender();
+        SaveUserSettings();
+    }
+
+    private void GridPass_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        _renderGridEnabled = RenderGridPassBox.IsChecked == true;
         RequestViewportRender();
         SaveUserSettings();
     }
@@ -307,7 +342,7 @@ public partial class MainWindow
         if (_suppressUiEvents) return;
         int index = Math.Clamp((int)Math.Round(FrameRateSlider.Value), 0, 5);
         _maxFrameRate = FrameRateOptions[index];
-        FrameRateValue.Text = _maxFrameRate == 0 ? "Unlimited" : $"{_maxFrameRate} FPS";
+        FrameRateValue.Text = $"{GetEffectiveFrameRateLimit()} FPS";
         UpdateFramePacingSettings();
         SaveUserSettings();
     }
@@ -394,11 +429,12 @@ public partial class MainWindow
         }
         int refresh = Math.Clamp(_displayRefreshRate, 24, 1000);
         int effective = GetEffectiveFrameRateLimit();
-        FramePacingStatusText.Text = _maxFrameRate > refresh
-            ? $"Display refresh: {refresh} Hz · effective cap: {effective} FPS"
+        FrameRateValue.Text = $"{effective} FPS";
+        FramePacingStatusText.Text = _maxFrameRate <= 0
+            ? $"Using display refresh · {refresh} Hz ({effective} FPS)"
             : _maxFrameRate == 50 && refresh == 60
                 ? "50 FPS target on 60 Hz display · refresh cadence is distributed"
-                : $"Display refresh: {refresh} Hz · effective cap: {effective} FPS";
+                : $"Display refresh: {refresh} Hz · FPS cap: {effective}";
         FramePacingStatusText.Visibility = Visibility.Visible;
         RequestViewportRender();
     }
