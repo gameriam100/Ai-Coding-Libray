@@ -22,7 +22,7 @@ public partial class MainWindow
         AllPasses
     }
 
-    private sealed record CpuBenchmarkResult(string Name, double AverageMilliseconds, long AverageAllocatedBytes, int OutputVertices, int Iterations);
+    private sealed record CpuBenchmarkResult(string Name, double AverageMilliseconds, long AverageAllocatedBytes, int OutputVertices, int Iterations, string OutputLabel = "vertices");
     private sealed record RenderBenchmarkResult(string Name, int Frames, double AverageCpuMilliseconds, double AverageGpuMilliseconds,
         double AverageFrameMilliseconds, double P95FrameMilliseconds, double AverageAllocatedBytes, double AverageDrawCalls,
         double AverageUploadedBytes, double PassCpuMilliseconds);
@@ -131,7 +131,7 @@ public partial class MainWindow
         try
         {
             List<CpuBenchmarkResult> cpuResults = await Task.Run(
-                () => RunCpuBenchmarkSuite(layerBases, greedy, faceCull, ao, sunlight, benchmarkToken),
+                () => RunCpuBenchmarkSuite(layerBases, _blocks.ToArray(), greedy, faceCull, ao, sunlight, benchmarkToken),
                 benchmarkToken);
             if (!_benchmarkRunning || benchmarkToken.IsCancellationRequested) return;
             _benchmarkCpuResults.AddRange(cpuResults);
@@ -386,7 +386,7 @@ public partial class MainWindow
         foreach (var result in report.RenderTests)
             lines.Add($"{result.Name}: {result.Frames} frames · CPU {result.AverageCpuMilliseconds:0.00} ms (pass {result.PassCpuMilliseconds:0.00}) · GPU {FormatBenchmarkGpu(result.AverageGpuMilliseconds)} · frame {result.AverageFrameMilliseconds:0.0}/{result.P95FrameMilliseconds:0.0} ms avg/p95 · alloc {FormatResourceBytes((ulong)Math.Max(0, result.AverageAllocatedBytes))}/frame · {result.AverageDrawCalls:0.0} draws · {FormatResourceBytes((ulong)Math.Max(0, result.AverageUploadedBytes))}/frame");
         foreach (var result in report.CpuTests)
-            lines.Add($"{result.Name}: {result.AverageMilliseconds:0.00} ms · {FormatResourceBytes(result.AverageAllocatedBytes)} allocated · {result.OutputVertices:N0} vertices");
+            lines.Add($"{result.Name}: {result.AverageMilliseconds:0.00} ms · {FormatResourceBytes(result.AverageAllocatedBytes)} allocated · {result.OutputVertices:N0} {result.OutputLabel}");
         PerformancePhaseSnapshot phase = report.InGamePhases;
         lines.Add($"Workloads avg ms/samples: sim {phase.SimulationAverageMs:0.00}/{phase.SimulationSamples} · camera {phase.CameraUpdateAverageMs:0.00}/{phase.CameraUpdateSamples} · edit {phase.EditTickAverageMs:0.00}/{phase.EditTickSamples} · particles {phase.ParticleTickAverageMs:0.00}/{phase.ParticleTickSamples}");
         lines.Add($"Chunks/grid avg ms/samples: mesh {phase.ChunkMeshBuildAverageMs:0.00}/{phase.ChunkMeshBuildSamples} · queue {phase.ChunkMeshQueueAverageMs:0.00}/{phase.ChunkMeshQueueSamples} · visibility {phase.ChunkVisibilityAverageMs:0.00}/{phase.ChunkVisibilitySamples} · grid {phase.GridPreparationAverageMs:0.00}/{phase.GridPreparationSamples}");
@@ -430,7 +430,8 @@ public partial class MainWindow
     }
 
     private static List<CpuBenchmarkResult> RunCpuBenchmarkSuite(
-        IReadOnlyDictionary<string, int> layerBases, bool greedy, bool faceCull, bool ao, bool sunlight, CancellationToken cancellationToken)
+        IReadOnlyDictionary<string, int> layerBases, IReadOnlyList<BlockDefinition> blocks,
+        bool greedy, bool faceCull, bool ao, bool sunlight, CancellationToken cancellationToken)
     {
         var results = new List<CpuBenchmarkResult>();
         string blockId = layerBases.Keys.FirstOrDefault() ?? "grass_block";
@@ -480,6 +481,10 @@ public partial class MainWindow
             results.Add(MeasureMeshVariant("Mesh profile: " + profile, key, profileCells, profileOccupancy, sunlightSnapshot, layerBases, greedy, faceCull, ao, sunlight, cancellationToken));
         }
         results.Add(MeasureSyntheticBlockEditBenchmark(cancellationToken));
+        foreach (RleStorageDiagnosticResult diagnostic in RleVoxelStorageDiagnostics.RunAll(cancellationToken))
+            results.Add(new CpuBenchmarkResult(diagnostic.Name, diagnostic.AverageMilliseconds,
+                diagnostic.AverageAllocatedBytes, diagnostic.OutputCount, diagnostic.Iterations, diagnostic.OutputLabel));
+        results.Add(RunRleDictionaryCompatibilityDiagnostic(blocks, cancellationToken));
 
         cancellationToken.ThrowIfCancellationRequested();
         for (int detail = 0; detail <= 2; detail++)
@@ -543,6 +548,82 @@ public partial class MainWindow
         return results;
     }
 
+
+    private static CpuBenchmarkResult RunRleDictionaryCompatibilityDiagnostic(
+        IReadOnlyList<BlockDefinition> blocks, CancellationToken cancellationToken)
+    {
+        if (blocks.Count == 0)
+            throw new InvalidOperationException("The block registry is empty.");
+
+        long allocatedStart = GC.GetAllocatedBytesForCurrentThread();
+        long start = Stopwatch.GetTimestamp();
+        var dictionary = new RleVoxelDictionary(blocks);
+        BlockDefinition first = blocks[0];
+        BlockDefinition second = blocks.Count > 1 ? blocks[1] : first;
+        var updates = new List<KeyValuePair<Cell, BlockDefinition>>(512);
+        for (int y = 0; y < 4; y++)
+        for (int z = -4; z < 4; z++)
+        for (int x = -8; x < 8; x++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var cell = new Cell(x, y, z);
+            updates.Add(new KeyValuePair<Cell, BlockDefinition>(cell, ((x + y + z) & 1) == 0 ? first : second));
+        }
+
+        if (dictionary.SetMany(updates) != updates.Count || dictionary.Count != updates.Count)
+            throw new InvalidOperationException("RLE adapter batch insertion did not preserve all cells.");
+        if (!dictionary.Validate(out string initialError))
+            throw new InvalidDataException("RLE adapter validation failed after batch insertion: " + initialError);
+
+        foreach (KeyValuePair<Cell, BlockDefinition> update in updates)
+        {
+            if (!dictionary.TryGetValue(update.Key, out BlockDefinition found) ||
+                !string.Equals(found.Id, update.Value.Id, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("RLE adapter lookup returned a different block.");
+        }
+
+        RleVoxelDictionary.Snapshot snapshot = dictionary.CaptureSnapshot();
+        Cell[] removed = updates.Take(50).Select(pair => pair.Key).ToArray();
+        if (dictionary.RemoveMany(removed) != removed.Length)
+            throw new InvalidOperationException("RLE adapter batch removal did not remove the requested cells.");
+        if (dictionary.SetVerticalSpan(-35, 33, 100, 200, second) != 200)
+            throw new InvalidOperationException("RLE adapter vertical span did not write all cells.");
+        dictionary.RestoreSnapshot(snapshot);
+
+        if (dictionary.Count != updates.Count || !dictionary.Validate(out string restoreError))
+            throw new InvalidDataException("RLE adapter snapshot restore failed: " + restoreError);
+
+        var enumerated = new Dictionary<Cell, BlockDefinition>();
+        foreach (KeyValuePair<Cell, BlockDefinition> pair in dictionary)
+        {
+            if (!enumerated.TryAdd(pair.Key, pair.Value))
+                throw new InvalidOperationException("RLE adapter enumeration returned a duplicate cell.");
+        }
+        if (enumerated.Count != updates.Count)
+            throw new InvalidOperationException("RLE adapter enumeration count differs from its dictionary count.");
+
+        var copied = new KeyValuePair<Cell, BlockDefinition>[dictionary.Count];
+        dictionary.CopyTo(copied, 0);
+        var copiedKeys = new Cell[dictionary.Count];
+        dictionary.Keys.CopyTo(copiedKeys, 0);
+        var copiedValues = new BlockDefinition[dictionary.Count];
+        dictionary.Values.CopyTo(copiedValues, 0);
+
+        KeyValuePair<Cell, BlockDefinition>[] partial = updates.Where((_, index) => (index & 1) == 0).ToArray();
+        dictionary.ReplaceAll(partial);
+        if (dictionary.Count != partial.Length || !dictionary.Validate(out string replaceError))
+            throw new InvalidDataException("RLE adapter replace/load path failed: " + replaceError);
+        dictionary.ReplaceAll(updates);
+        if (dictionary.Count != updates.Count || !dictionary.Validate(out string finalError))
+            throw new InvalidDataException("RLE adapter final validation failed: " + finalError);
+
+        double elapsedMilliseconds = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+        long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedStart;
+        return new CpuBenchmarkResult(
+            "RLE adapter: batch, replace/load, enumeration, snapshot/restore",
+            elapsedMilliseconds, allocatedBytes, dictionary.Count, 1, "blocks");
+    }
+
     private List<CpuBenchmarkResult> RunLiveWorldEditDiagnostic(CancellationToken cancellationToken)
     {
         const int side = 12;
@@ -554,6 +635,7 @@ public partial class MainWindow
         BlockDefinition originalBlock = SelectedBlock;
         var testCells = new List<Cell>(editCount);
         var placedCells = new List<Cell>(editCount);
+        int originalVoxelCount = _voxels.Count;
         try
         {
             _brushMode = "Vanilla";
@@ -580,6 +662,10 @@ public partial class MainWindow
                     throw new InvalidOperationException($"Live placement failed at {cell.X},{cell.Y},{cell.Z}.");
                 placedCells.Add(cell);
             }
+            if (!_voxels.Validate(out string placeStorageError))
+                throw new InvalidDataException("RLE storage validation failed after live placement: " + placeStorageError);
+            if (_voxels.Count != originalVoxelCount + placedCells.Count)
+                throw new InvalidOperationException("Live placement changed an unexpected number of world blocks.");
             if (_pendingRenderCells.Count > 0)
             {
                 Cell[] changed = _pendingRenderCells.ToArray();
@@ -604,6 +690,10 @@ public partial class MainWindow
                 _pendingRenderCells.Clear();
                 RefreshChunksForCells(changed, immediateBuild: true);
             }
+            if (!_voxels.Validate(out string breakStorageError))
+                throw new InvalidDataException("RLE storage validation failed after live breaking: " + breakStorageError);
+            if (_voxels.Count != originalVoxelCount)
+                throw new InvalidOperationException("Live place/break test did not restore the original world block count.");
             double breakMs = (Stopwatch.GetTimestamp() - breakStart) * 1000.0 / Stopwatch.Frequency;
             long breakAllocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
             results.Add(new CpuBenchmarkResult("Live edit: break 144 blocks + chunk rebuild", breakMs, breakAllocated, placedCells.Count, 1));
