@@ -751,7 +751,11 @@ public partial class MainWindow
                         ? Array.Empty<float>()
                         : BuildSmallBlockChunkVertices(key, smallCells, microOccupancy!, blockOccupancy!,
                             _blockLayerBases, token);
-                    IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.Build(blockVertices, microVertices, token);
+                    IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.Build(
+                        blockVertices, microVertices, token,
+                        PackedVoxelVertexBuilder.GetRegionLocalOffset(key.X),
+                        PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Y),
+                        PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Z));
                     blockVertices = Array.Empty<float>();
                     microVertices = Array.Empty<float>();
                     buildCompleted = true;
