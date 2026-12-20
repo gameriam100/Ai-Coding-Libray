@@ -1070,6 +1070,7 @@ public partial class MainWindow
         {
             token.ThrowIfCancellationRequested();
             Cell c = entry.Cell;
+            if (!layerBases.TryGetValue(entry.BlockId, out int layerBase)) continue;
             int x = c.X - key.X * RenderChunkSize;
             int y = c.Y - key.Y * RenderChunkSize;
             int z = c.Z - key.Z * RenderChunkSize;
@@ -1113,7 +1114,11 @@ public partial class MainWindow
                     case 4: plane = z + 1; u = x; v = y; break;
                     default: plane = z; u = x; v = y; break;
                 }
-                var surfaceKey = new SurfaceKey(entry.BlockId, face, plane, sunlightBucket);
+                // The atlas layer is the actual material identity for this face.
+                // Different block IDs can therefore share a greedy mask when their
+                // face texture, orientation, plane, and lighting are identical.
+                int textureLayer = layerBase + (face switch { 0 => 0, 1 => 1, _ => 2 });
+                var surfaceKey = new SurfaceKey(textureLayer, face, plane, sunlightBucket);
                 ref SurfaceRows rows = ref CollectionsMarshal.GetValueRefOrAddDefault(surfaces, surfaceKey, out _);
                 rows[v] |= (ushort)(1 << u);
             }
@@ -1127,8 +1132,7 @@ public partial class MainWindow
         foreach (var surface in surfaces)
         {
             token.ThrowIfCancellationRequested();
-            if (!layerBases.TryGetValue(surface.Key.BlockId, out int layerBase)) continue;
-            int textureLayer = layerBase + (surface.Key.Face switch { 0 => 0, 1 => 1, _ => 2 });
+            int textureLayer = surface.Key.TextureLayer;
             SurfaceRows rows = surface.Value;
             for (int v = 0; v < RenderChunkSize; v++)
             {
