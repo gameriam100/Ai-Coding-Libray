@@ -127,6 +127,7 @@
                                     <Button Tag="selection" Content="Selection" MinHeight="44" Margin="3" Click="MenuItem_Click" />
                                     <Button Tag="structures" Content="Structures" MinHeight="44" Margin="3" Click="MenuItem_Click" />
                                     <Button Tag="waypoints" Content="Waypoints" MinHeight="44" Margin="3" Click="MenuItem_Click" />
+                                    <Button Tag="attributes" Content="Attributes" MinHeight="44" Margin="3" Click="MenuItem_Click" />
                                     <Button Tag="settings" Content="Settings" MinHeight="44" Margin="3" Click="MenuItem_Click" />
                                     <Button Tag="export" Content="Export" MinHeight="44" Margin="3" Click="MenuItem_Click" />
                                     <Button Tag="keybinds" Content="Keybinds" MinHeight="44" Margin="3" Click="MenuItem_Click" />
@@ -465,6 +466,13 @@
                                         <TextBlock Text="BUILD INFO" FontWeight="Bold" Foreground="#334155" />
                                         <TextBlock x:Name="StatsLabel" Text="0 blocks" FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="0,4" />
                                     </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- ATTRIBUTES -->
+                            <StackPanel x:Name="SectionAttributes" Visibility="Collapsed">
+                                <Border Style="{StaticResource SectionCard}">
+                                    <StackPanel x:Name="AttributesTemplatePanel" />
                                 </Border>
                             </StackPanel>
 
