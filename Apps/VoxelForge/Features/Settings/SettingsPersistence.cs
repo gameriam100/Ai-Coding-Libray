@@ -215,21 +215,69 @@ public partial class MainWindow
         UpdateSpeedButtonStyles();
     }
 
-    private Task<ProjectDto?> ReadAutosaveAsync()
+    private string AutosaveChunksFolder => Path.Combine(AppDataFolder, "AutosaveChunks");
+    private string AutosaveManifestPath => Path.Combine(AppDataFolder, "autosave.manifest.json");
+
+    private async Task<ProjectDto?> ReadAutosaveAsync()
     {
-        return Task.Run(() =>
+        var loaded = await Task.Run(() =>
         {
             try
             {
-                if (!File.Exists(AutosavePath)) return null;
-                var dto = JsonSerializer.Deserialize<ProjectDto>(File.ReadAllText(AutosavePath), JsonOptions);
-                if (dto is null) return null;
-                dto.Blocks ??= [];
-                if (dto.Blocks.Count == 0 && dto.ChunkCount == 0) return null;
-                return dto;
+                bool hasManifest = File.Exists(AutosaveManifestPath);
+                bool hasLegacy = File.Exists(AutosavePath);
+                if (hasManifest && (!hasLegacy || File.GetLastWriteTimeUtc(AutosaveManifestPath) >= File.GetLastWriteTimeUtc(AutosavePath)))
+                {
+                    var manifest = JsonSerializer.Deserialize<AutosaveManifest>(File.ReadAllText(AutosaveManifestPath), JsonOptions);
+                    if (manifest?.Metadata is not null && manifest.ChunkFiles is not null)
+                    {
+                        ProjectDto dto = manifest.Metadata;
+                        dto.Blocks = [];
+                        foreach (KeyValuePair<string, string> entry in manifest.ChunkFiles)
+                        {
+                            string fileName = entry.Value;
+                            if (string.IsNullOrWhiteSpace(fileName) || Path.GetFileName(fileName) != fileName) continue;
+                            string chunkPath = Path.Combine(AutosaveChunksFolder, fileName);
+                            if (!File.Exists(chunkPath)) continue;
+                            var chunk = JsonSerializer.Deserialize<AutosaveChunkFile>(File.ReadAllText(chunkPath), JsonOptions);
+                            if (chunk?.Spans is null) continue;
+                            foreach (AutosaveSpanDto span in chunk.Spans)
+                            {
+                                if (span.Length < 1 || span.Length > 256 || string.IsNullOrWhiteSpace(span.BlockId)) continue;
+                                if ((long)dto.Blocks.Count + span.Length > 2_000_000)
+                                    throw new InvalidDataException("The autosave contains too many blocks.");
+                                for (int offset = 0; offset < span.Length; offset++)
+                                    dto.Blocks.Add(new BlockDto { X = span.X, Y = checked(span.StartY + offset), Z = span.Z, Id = span.BlockId });
+                            }
+                        }
+                        return (Dto: dto, Files: manifest.ChunkFiles);
+                    }
+                }
+
+                if (!hasLegacy) return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null);
+                var legacy = JsonSerializer.Deserialize<ProjectDto>(File.ReadAllText(AutosavePath), JsonOptions);
+                if (legacy is null) return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null);
+                legacy.Blocks ??= [];
+                if (legacy.Blocks.Count == 0 && legacy.ChunkCount == 0)
+                    return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null);
+                return (Dto: legacy, Files: (Dictionary<string, string>?)null);
             }
-            catch { return null; }
+            catch
+            {
+                try
+                {
+                    if (!File.Exists(AutosavePath)) return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null);
+                    var legacy = JsonSerializer.Deserialize<ProjectDto>(File.ReadAllText(AutosavePath), JsonOptions);
+                    if (legacy is null) return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null);
+                    legacy.Blocks ??= [];
+                    return (Dto: legacy, Files: (Dictionary<string, string>?)null);
+                }
+                catch { return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null); }
+            }
         });
+
+        _autosaveChunkFiles = loaded.Files is null ? null : new Dictionary<string, string>(loaded.Files, StringComparer.Ordinal);
+        return loaded.Dto;
     }
 
     private bool IsPlayerRecentlyActive()
@@ -249,56 +297,105 @@ public partial class MainWindow
     private async void AutosaveTimer_Tick(object? sender, EventArgs e)
     {
         if (_loadingProject || !_autosaveDirty || _autosaveInProgress) return;
-        // Do not compete with active play, edits, or chunk builds.
         if (_isInteractive || Volatile.Read(ref _activeChunkBuildJobs) > 0) return;
         if (IsPlayerRecentlyActive() || _editTimer.IsEnabled ||
             _placeQueue.Count > 0 || _breakQueue.Count > 0 || _pendingRenderCells.Count > 0) return;
         if ((DateTime.UtcNow - _lastChangeTime).TotalSeconds < 12.0) return;
 
         _autosaveInProgress = true;
-        string? temporaryPath = null;
+        string? manifestTemporaryPath = null;
+        var newlyWrittenFiles = new List<string>();
         try
         {
             await Dispatcher.Yield(DispatcherPriority.Background);
             int snapshotRevision = _autosaveRevision;
             if (!CanContinueAutosave(snapshotRevision)) return;
 
-            // Copy block records in small UI-dispatcher slices. This avoids one long
-            // Dictionary-to-List pass freezing camera input, placement, and WPF.
-            var blockSnapshot = await CreateAutosaveBlockSnapshotAsync(snapshotRevision);
-            if (blockSnapshot is null || !CanContinueAutosave(snapshotRevision)) return;
+            // Only dirty RLE chunk columns are copied. The first chunked save
+            // creates a complete baseline; subsequent saves touch changed chunks only.
+            IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks =
+                _voxels.CaptureAutosaveChunkSnapshots(includeAll: _autosaveChunkFiles is null);
+            var updatedFiles = _autosaveChunkFiles is null
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
+            var previousFiles = _autosaveChunkFiles is null
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
 
-            var snapshot = CreateProjectDto(blockSnapshot);
-            string json = await Task.Run(() => JsonSerializer.Serialize(snapshot, JsonOptions));
+            foreach (var chunk in chunks)
+            {
+                if (chunk.Spans.Length == 0)
+                {
+                    updatedFiles.Remove(chunk.Key);
+                    continue;
+                }
+
+                string fileName = $"{chunk.Key}.{Guid.NewGuid():N}.json";
+                string finalPath = Path.Combine(AutosaveChunksFolder, fileName);
+                string tempPath = finalPath + ".tmp";
+                newlyWrittenFiles.Add(finalPath);
+                var chunkFile = new AutosaveChunkFile
+                {
+                    Spans = chunk.Spans.Select(span => new AutosaveSpanDto
+                    {
+                        X = span.X, Z = span.Z, StartY = span.StartY,
+                        Length = span.Length, BlockId = span.BlockId
+                    }).ToList()
+                };
+                string chunkJson = JsonSerializer.Serialize(chunkFile, JsonOptions);
+                await Task.Run(() =>
+                {
+                    Directory.CreateDirectory(AutosaveChunksFolder);
+                    File.WriteAllText(tempPath, chunkJson);
+                    File.Move(tempPath, finalPath, true);
+                });
+                updatedFiles[chunk.Key] = fileName;
+                if (!CanContinueAutosave(snapshotRevision)) return;
+            }
+
+            var manifest = new AutosaveManifest
+            {
+                Metadata = CreateProjectDto(includeBlocks: false),
+                ChunkFiles = updatedFiles
+            };
+            string manifestJson = await Task.Run(() => JsonSerializer.Serialize(manifest, JsonOptions));
             if (!CanContinueAutosave(snapshotRevision)) return;
 
-            temporaryPath = AutosavePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            string writePath = temporaryPath;
+            manifestTemporaryPath = AutosaveManifestPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            string manifestWritePath = manifestTemporaryPath;
             await Task.Run(() =>
             {
                 Directory.CreateDirectory(AppDataFolder);
-                File.WriteAllText(writePath, json);
+                File.WriteAllText(manifestWritePath, manifestJson);
             });
 
-            // Commit only a still-current snapshot. The final rename is deliberately
-            // kept on the dispatcher; it is a short same-volume metadata operation.
+            // The manifest is the commit point. Until this atomic rename, the
+            // previous manifest continues to reference the previous complete chunks.
             if (CanContinueAutosave(snapshotRevision))
             {
-                File.Move(temporaryPath, AutosavePath, true);
-                temporaryPath = null;
+                File.Move(manifestTemporaryPath, AutosaveManifestPath, true);
+                manifestTemporaryPath = null;
+                _autosaveChunkFiles = updatedFiles;
+                _voxels.AcknowledgeAutosaveChunks(chunks);
                 if (_autosaveRevision == snapshotRevision)
                     _autosaveDirty = false;
+
+                foreach (string oldFile in previousFiles.Values.Except(updatedFiles.Values, StringComparer.Ordinal))
+                {
+                    string oldPath = Path.Combine(AutosaveChunksFolder, oldFile);
+                    try { if (File.Exists(oldPath)) File.Delete(oldPath); } catch { }
+                }
             }
+
             if (AutoSaveStatus is not null)
                 AutoSaveStatus.Text = _autosaveDirty ? "Unsaved changes" : "Saved locally";
         }
         catch (OperationCanceledException)
         {
-            // Application shutdown or a superseded snapshot: leave the dirty flag set.
+            if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Unsaved changes";
         }
         catch (InvalidOperationException)
         {
-            // A world edit invalidated the dictionary enumerator. Retry on a later idle tick.
             if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Unsaved changes";
         }
         catch
@@ -307,9 +404,9 @@ public partial class MainWindow
         }
         finally
         {
-            if (temporaryPath is not null)
+            if (manifestTemporaryPath is not null)
             {
-                try { File.Delete(temporaryPath); } catch { }
+                try { File.Delete(manifestTemporaryPath); } catch { }
             }
             _autosaveInProgress = false;
         }
@@ -375,9 +472,30 @@ public partial class MainWindow
             File.WriteAllText(temporaryPath, json);
             File.Move(temporaryPath, AutosavePath, true);
             _autosaveDirty = false;
+            _autosaveChunkFiles = null; // A newer legacy snapshot wins on the next startup.
             if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Saved locally";
         }
         catch { if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Auto-save unavailable"; }
+    }
+
+    private sealed class AutosaveManifest
+    {
+        public ProjectDto Metadata { get; set; } = new();
+        public Dictionary<string, string> ChunkFiles { get; set; } = new(StringComparer.Ordinal);
+    }
+
+    private sealed class AutosaveChunkFile
+    {
+        public List<AutosaveSpanDto> Spans { get; set; } = [];
+    }
+
+    private sealed class AutosaveSpanDto
+    {
+        public int X { get; set; }
+        public int Z { get; set; }
+        public int StartY { get; set; }
+        public int Length { get; set; }
+        public string BlockId { get; set; } = "";
     }
 
 }
