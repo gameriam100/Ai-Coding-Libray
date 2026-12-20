@@ -1,3 +1,4 @@
+1.5.109 — Fixed benchmark build and upload pacing.
 1.5.108 — Prioritized nearby chunks, skipped rebuilds.
 1.5.107 — Reduced chunk mesh CPU allocations.
 1.5.106 — Improved chunk streaming and rendering.
