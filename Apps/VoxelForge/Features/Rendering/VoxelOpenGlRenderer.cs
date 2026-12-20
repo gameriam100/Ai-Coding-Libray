@@ -151,6 +151,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _initializationStage;
     private bool _disposed;
     private bool _graphicsResourcesReleased;
+    private int _chunkUploadsPaused;
     private int _lastChunkDrawCalls;
     private int _lastTotalDrawCalls;
     private long _lastUploadedBytes;
@@ -371,12 +372,21 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             InitializeGpuTimerQueries();
         if (collectGpuDiagnostics && _gpuTimerQueriesSupported)
             PollGpuTimerQueries(out gpuMillisecondsCompleted, out gpuSamplesCompleted);
+        bool processChunkUploads = quality.DrawChunkPass;
+        Volatile.Write(ref _chunkUploadsPaused, processChunkUploads ? 0 : 1);
         if (Volatile.Read(ref _pendingGpuWork) != 0)
         {
-            long uploadStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-            ProcessPendingUploads(GetChunkUploadBudget());
-            if (collectDiagnostics)
-                uploadCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            bool hasProcessableCommands;
+            lock (_commandSync)
+                hasProcessableCommands = HasProcessableGpuCommands_NoLock(processChunkUploads);
+
+            if (hasProcessableCommands)
+            {
+                long uploadStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                ProcessPendingUploads(GetChunkUploadBudget(), processChunkUploads);
+                if (collectDiagnostics)
+                    uploadCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            }
         }
         ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures);
 
@@ -911,6 +921,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _atlasUploadPending || _clearChunksPending || _pendingChunkUploads.Count > 0 ||
         _pendingChunkRemovals.Count > 0 || _overlayLinesPending || _previewSurfacesPending || _selectionFillPending;
 
+    private bool HasProcessableGpuCommands_NoLock(bool includeChunkUploads) =>
+        _atlasUploadPending || _clearChunksPending || _pendingChunkRemovals.Count > 0 ||
+        (includeChunkUploads && _pendingChunkUploads.Count > 0) ||
+        _overlayLinesPending || _previewSurfacesPending || _selectionFillPending;
+
     private void OrphanAndUploadArrayBuffer(int capacityBytes, int requiredBytes, float[] data)
     {
         if (capacityBytes <= 0 || requiredBytes < 0 || requiredBytes > capacityBytes)
@@ -1089,7 +1104,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.BufferSubData(BufferTarget.ElementArrayBuffer, IntPtr.Zero, (IntPtr)requiredBytes, data);
     }
 
-    private void ProcessPendingUploads(int chunkUploadBudget)
+    private void ProcessPendingUploads(int chunkUploadBudget, bool processChunkUploads)
     {
         byte[]? atlasPixels;
         int atlasLayerCount;
@@ -1122,21 +1137,23 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 _pendingChunkRemovals.Clear();
             }
 
-            // Drain more than one mesh only when the previous frame had measured
-            // CPU/GPU headroom. A byte ceiling prevents a burst of large chunks.
-            // Dictionary enumeration ends before its keys are removed.
-            long selectedUploadBytes = 0;
-            foreach (var upload in _pendingChunkUploads)
+            // A disabled chunk render pass also suspends mesh uploads. Pending
+            // results stay queued until the user re-enables chunk rendering.
+            if (processChunkUploads)
             {
-                long uploadBytes = upload.Value.UploadBytes;
-                if (uploadCount > 0 && selectedUploadBytes + uploadBytes > MaxChunkUploadBytesPerFrame)
-                    break;
-                _pendingUploadScratch[uploadCount++] = upload;
-                selectedUploadBytes += uploadBytes;
-                if (uploadCount >= Math.Clamp(chunkUploadBudget, 1, MaxChunkUploadsPerFrame)) break;
+                long selectedUploadBytes = 0;
+                foreach (var upload in _pendingChunkUploads)
+                {
+                    long uploadBytes = upload.Value.UploadBytes;
+                    if (uploadCount > 0 && selectedUploadBytes + uploadBytes > MaxChunkUploadBytesPerFrame)
+                        break;
+                    _pendingUploadScratch[uploadCount++] = upload;
+                    selectedUploadBytes += uploadBytes;
+                    if (uploadCount >= Math.Clamp(chunkUploadBudget, 1, MaxChunkUploadsPerFrame)) break;
+                }
+                for (int i = 0; i < uploadCount; i++)
+                    _pendingChunkUploads.Remove(_pendingUploadScratch[i].Key);
             }
-            for (int i = 0; i < uploadCount; i++)
-                _pendingChunkUploads.Remove(_pendingUploadScratch[i].Key);
 
             overlayPending = _overlayLinesPending;
             overlayLines = _pendingOverlayLines;
@@ -1322,7 +1339,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 regionX * (float)ChunkRegionSize,
                 regionY * (float)ChunkRegionSize,
                 regionZ * (float)ChunkRegionSize);
-            resident[index++] = new RenderChunkEntry(region, regionModel, pair.Value);
+            resident[index++] = new RenderChunkEntry(
+                region, regionModel, pair.Key.X, pair.Key.Y, pair.Key.Z, pair.Value);
         }
 
         Array.Sort(resident, static (left, right) =>
@@ -1453,8 +1471,20 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     public void SetSkyTimeSpeed(double multiplier) => _skyboxMesh?.SetTimeSpeed(multiplier);
 
-    public bool HasPendingUploads =>
-        Volatile.Read(ref _pendingGpuWork) != 0 || _renderPreparation.HasCompleted;
+    public bool HasPendingUploads
+    {
+        get
+        {
+            if (_renderPreparation.HasCompleted)
+                return true;
+            if (Volatile.Read(ref _pendingGpuWork) == 0)
+                return false;
+
+            bool includeChunkUploads = Volatile.Read(ref _chunkUploadsPaused) == 0;
+            lock (_commandSync)
+                return HasProcessableGpuCommands_NoLock(includeChunkUploads);
+        }
+    }
 
     private void DrawVoid(Matrix4 view, Matrix4 projection)
     {
@@ -1566,6 +1596,44 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         return true;
     }
 
+    private static bool IsChunkVisible(RenderChunkEntry chunk, RenderCameraState camera,
+        Vector3 forward, Vector3 right, Vector3 up, float aspect, double renderDistance)
+    {
+        const float boundingRadius = 13.8565f;
+        Vector3 center = new(
+            chunk.ChunkX * 16f + 8f,
+            chunk.ChunkY * 16f + 8f,
+            chunk.ChunkZ * 16f + 8f);
+        Vector3 delta = center - camera.Position;
+
+        float maxDistance = Math.Max((float)renderDistance, camera.NearPlane) + boundingRadius;
+        if (delta.LengthSquared > maxDistance * maxDistance)
+            return false;
+
+        float depth = Vector3.Dot(delta, forward);
+        if (depth + boundingRadius < camera.NearPlane ||
+            depth - boundingRadius > camera.FarPlane)
+            return false;
+
+        float horizontal = MathF.Abs(Vector3.Dot(delta, right));
+        float vertical = MathF.Abs(Vector3.Dot(delta, up));
+        if (camera.Orthographic)
+        {
+            float halfWidth = Math.Max(0.5f, camera.OrthographicWidth * 0.5f);
+            float halfHeight = halfWidth / Math.Max(0.01f, aspect);
+            return horizontal <= halfWidth + boundingRadius &&
+                   vertical <= halfHeight + boundingRadius;
+        }
+
+        float horizontalTan = MathF.Tan(Math.Clamp(
+            camera.FieldOfViewRadians, 0.05f, MathF.PI - 0.05f) * 0.5f);
+        float verticalTan = horizontalTan / Math.Max(0.01f, aspect);
+        float horizontalPlaneRadius = boundingRadius * MathF.Sqrt(1f + horizontalTan * horizontalTan);
+        float verticalPlaneRadius = boundingRadius * MathF.Sqrt(1f + verticalTan * verticalTan);
+        return horizontal - depth * horizontalTan <= horizontalPlaneRadius &&
+               vertical - depth * verticalTan <= verticalPlaneRadius;
+    }
+
     private void DrawChunks(RenderCameraState camera, Matrix4 view, Matrix4 projection,
         double renderDistance, float aspect)
     {
@@ -1626,14 +1694,21 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (!IsRegionVisible(regionEntry.Region, camera, forward, right, up, aspect, renderDistance))
                 continue;
 
-            int drawCount = regionEntry.ChunkCount;
-            for (int i = 0; i < drawCount; i++)
+            int drawCount = 0;
+            for (int i = 0; i < regionEntry.ChunkCount; i++)
             {
-                ChunkGpuMesh mesh = residentChunks[regionEntry.FirstChunkIndex + i].Mesh;
-                _multiDrawCounts[i] = mesh.IndexCount;
-                _multiDrawOffsets[i] = (IntPtr)mesh.IndexOffsetBytes;
-                _multiDrawBaseVertices[i] = mesh.BaseVertex;
+                RenderChunkEntry chunkEntry = residentChunks[regionEntry.FirstChunkIndex + i];
+                if (!IsChunkVisible(chunkEntry, camera, forward, right, up, aspect, renderDistance))
+                    continue;
+
+                ChunkGpuMesh mesh = chunkEntry.Mesh;
+                _multiDrawCounts[drawCount] = mesh.IndexCount;
+                _multiDrawOffsets[drawCount] = (IntPtr)mesh.IndexOffsetBytes;
+                _multiDrawBaseVertices[drawCount] = mesh.BaseVertex;
+                drawCount++;
             }
+            if (drawCount == 0)
+                continue;
 
             Matrix4 regionModel = regionEntry.RegionModel;
             GL.UniformMatrix4(_blockModelLoc, true, ref regionModel);
@@ -1766,9 +1841,25 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         int cameraChunkZ = (int)MathF.Floor(gridAnchorZ / 16f);
         // Keep the detailed grid anchored to the actual focus instead of the
         // centre of a large cached region, which could be hundreds of blocks away.
-        int regionChunkSpan = 1;
+        int regionChunkSpan = cacheRegions ? 4 : 1;
         int anchorChunkX = FloorToMultiple(cameraChunkX, regionChunkSpan);
         int anchorChunkZ = FloorToMultiple(cameraChunkZ, regionChunkSpan);
+
+        if (!showGrid && !drawFloor && !drawVoid)
+        {
+            _requestedGridAnchorChunkX = anchorChunkX;
+            _requestedGridAnchorChunkZ = anchorChunkZ;
+            _requestedGridDetail = detail;
+            _requestedGridRegionChunkSpan = regionChunkSpan;
+            _requestedGridShowGrid = false;
+            _requestedGridRenderDistance = renderDistance;
+            _requestedGridFloor = false;
+            _requestedGridVoid = false;
+            _gridColorVertexCount = 0;
+            _floorVertexCount = 0;
+            _voidVertexCount = 0;
+            return;
+        }
         bool sameVisibility = _requestedGridShowGrid == showGrid;
         bool sameDistance = Math.Abs(_requestedGridRenderDistance - renderDistance) < 0.5;
         bool sameFloor = _requestedGridFloor == drawFloor;
@@ -2025,7 +2116,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private readonly record struct GraphicsRegionKey(int X, int Y, int Z);
-    private readonly record struct RenderChunkEntry(GraphicsRegionKey Region, Matrix4 RegionModel, ChunkGpuMesh Mesh);
+    private readonly record struct RenderChunkEntry(
+        GraphicsRegionKey Region, Matrix4 RegionModel, int ChunkX, int ChunkY, int ChunkZ, ChunkGpuMesh Mesh);
     private readonly record struct RenderRegionEntry(GraphicsRegionKey Region, Matrix4 RegionModel, int FirstChunkIndex, int ChunkCount);
     private sealed record ChunkGpuMesh(int VertexOffsetBytes, int IndexOffsetBytes, int VertexCount,
         int IndexCount, int VertexCapacityBytes, int IndexCapacityBytes)
