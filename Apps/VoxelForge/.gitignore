@@ -7,3 +7,4 @@
 *.suo
 *.cache
 *.log
+Diagnostics/Results/*.json
