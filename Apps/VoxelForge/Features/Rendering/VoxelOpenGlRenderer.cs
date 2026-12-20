@@ -1039,7 +1039,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (_chunkVao == 0) _chunkVao = GL.GenVertexArray();
         int previousBuffer = vertexBuffer ? _chunkVbo : _chunkEbo;
         int replacementBuffer = GL.GenBuffer();
-        BufferTarget copyTarget = vertexBuffer ? BufferTarget.ArrayBuffer : BufferTarget.ElementArrayBuffer;
 
         if (previousBuffer == 0)
         {
