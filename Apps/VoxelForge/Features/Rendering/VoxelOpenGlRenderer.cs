@@ -477,14 +477,15 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
             if (framebufferReady)
             {
-                if (_scaledFilterCrisp != optimizations.PixelCrispUpscaling)
+                // Keep scaled block rendering pixel-crisp. Linear upscaling blurs silhouettes
+                // and makes axis-aligned voxel edges look soft and uneven.
+                if (!_scaledFilterCrisp)
                 {
                     GL.BindTexture(TextureTarget.Texture2D, _scaledColorTexture);
-                    int filter = (int)(optimizations.PixelCrispUpscaling ? TextureMinFilter.Nearest : TextureMinFilter.Linear);
-                    GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, filter);
-                    GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, filter);
+                    GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
+                    GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
                     GL.BindTexture(TextureTarget.Texture2D, 0);
-                    _scaledFilterCrisp = optimizations.PixelCrispUpscaling;
+                    _scaledFilterCrisp = true;
                 }
                 GL.BindFramebuffer(FramebufferTarget.Framebuffer, _scaledFramebuffer);
             }
@@ -1849,8 +1850,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
         // Fade fine geometry over a broad band instead of dropping it at one
         // distance threshold. The base block mesh remains fully opaque.
-        float lodFadeStart = (float)Math.Max(48.0, renderDistance * 0.45);
-        float lodFadeEnd = (float)Math.Max(lodFadeStart + 24.0, renderDistance * 0.85);
+        float lodFadeStart = (float)Math.Max(64.0, renderDistance * 0.65);
+        float lodFadeEnd = (float)Math.Max(lodFadeStart + 32.0, renderDistance * 0.98);
         float lodFadeStartSquared = lodFadeStart * lodFadeStart;
         float lodFadeEndSquared = lodFadeEnd * lodFadeEnd;
         if (_multiDrawCounts.Length < residentChunkCount)
@@ -2810,7 +2811,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 ? 1.0 - smoothstep(uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared)
                 : 1.0;
             float combinedFade = min(edgeFade, lodFade);
-            float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            // Anchor the fade pattern to world space so it does not crawl across block edges as the camera moves.
+            vec3 ditherCell = floor(vWorldPosition * 4.0);
+            float dither = fract(sin(dot(ditherCell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
             if (dither >= combinedFade) discard;
             FragColor = vec4(litColor, texel.a);
         }
