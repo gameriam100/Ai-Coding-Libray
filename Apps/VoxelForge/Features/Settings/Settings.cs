@@ -87,7 +87,6 @@ public partial class MainWindow
         double renderScale;
         int gridDetail;
         int antiAliasing;
-        int frameRate;
         bool ambientOcclusion;
         bool sunlightShading;
         bool atmosphericFade;
@@ -100,7 +99,6 @@ public partial class MainWindow
                 renderScale = 0.5;
                 gridDetail = 0;
                 antiAliasing = 0;
-                frameRate = 30;
                 ambientOcclusion = false;
                 sunlightShading = false;
                 atmosphericFade = false;
@@ -111,7 +109,6 @@ public partial class MainWindow
                 renderScale = 1.0;
                 gridDetail = 2;
                 antiAliasing = 4;
-                frameRate = 120;
                 ambientOcclusion = true;
                 sunlightShading = true;
                 atmosphericFade = false;
@@ -122,7 +119,6 @@ public partial class MainWindow
                 renderScale = 1.0;
                 gridDetail = 2;
                 antiAliasing = 8;
-                frameRate = 0;
                 ambientOcclusion = true;
                 sunlightShading = true;
                 atmosphericFade = true;
@@ -134,7 +130,6 @@ public partial class MainWindow
                 renderScale = 1.0;
                 gridDetail = 1;
                 antiAliasing = 2;
-                frameRate = 60;
                 ambientOcclusion = false;
                 sunlightShading = false;
                 atmosphericFade = false;
@@ -145,8 +140,6 @@ public partial class MainWindow
         _graphicsPresetInitialized = true;
         bool wasSuppressed = _suppressUiEvents;
         _suppressUiEvents = true;
-        _verticalSyncEnabled = true;
-        _maxFrameRate = frameRate;
         _renderDistanceBlocks = renderDistanceChunks * RenderChunkSize;
         _renderResolutionScale = renderScale;
         _gridDetail = gridDetail;
@@ -170,9 +163,6 @@ public partial class MainWindow
         _adaptiveMeshWorkersEnabled = true;
         _emergencyFallbackEnabled = false;
 
-        VSyncBox.IsChecked = _verticalSyncEnabled;
-        FrameRateSlider.Value = Array.IndexOf(FrameRateOptions, _maxFrameRate);
-        FrameRateValue.Text = _maxFrameRate == 0 ? "Unlimited" : $"{_maxFrameRate} FPS";
         RenderDistanceSlider.Value = renderDistanceChunks;
         RenderDistanceValue.Text = $"{renderDistanceChunks} chunks";
         ShowEditorGridBox.IsChecked = _showEditorGrid;
@@ -210,7 +200,6 @@ public partial class MainWindow
         AntiAliasingStatusText.Visibility = string.IsNullOrEmpty(AntiAliasingStatusText.Text)
             ? Visibility.Collapsed : Visibility.Visible;
 
-        UpdateFramePacingSettings();
         if (_openGlAvailable && _editorStateInitialized && _renderChunksEnabled)
         {
             _chunkBuildQueueDirty = true;
@@ -308,7 +297,6 @@ public partial class MainWindow
     private void VSync_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents) return;
-        SetGraphicsPresetCustom();
         _verticalSyncEnabled = VSyncBox.IsChecked == true;
         UpdateFramePacingSettings();
         SaveUserSettings();
@@ -317,7 +305,6 @@ public partial class MainWindow
     private void FrameRateSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_suppressUiEvents) return;
-        SetGraphicsPresetCustom();
         int index = Math.Clamp((int)Math.Round(FrameRateSlider.Value), 0, 5);
         _maxFrameRate = FrameRateOptions[index];
         FrameRateValue.Text = _maxFrameRate == 0 ? "Unlimited" : $"{_maxFrameRate} FPS";
