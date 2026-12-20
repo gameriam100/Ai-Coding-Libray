@@ -207,7 +207,7 @@ public partial class MainWindow
                     else
                     {
                         if (record.Palette is null || record.Palette.Count == 0 || record.Palette.Count > 65536 ||
-                            !string.IsNullOrEmpty(record.Palette[0]) || record.Palette.Any(string.IsNullOrWhiteSpace) ||
+                            !string.IsNullOrEmpty(record.Palette[0]) || record.Palette.Skip(1).Any(string.IsNullOrWhiteSpace) ||
                             record.Runs is null || record.Runs.Count == 0 || record.Runs.Count > 6_000_000) continue;
                         long totalRunLength = 0;
                         int occupiedCount = 0;
