@@ -98,8 +98,9 @@ public partial class MainWindow
             .OrderBy(world => world.Name, StringComparer.OrdinalIgnoreCase))
             _visibleWorlds.Add(world);
 
-        WorldsListBox.SelectedItem = _visibleWorlds.FirstOrDefault(world => world.Id == _activeWorldId)
-            ?? _visibleWorlds.FirstOrDefault();
+        if (WorldsListBox is not null)
+            WorldsListBox.SelectedItem = _visibleWorlds.FirstOrDefault(world => world.Id == _activeWorldId)
+                ?? _visibleWorlds.FirstOrDefault();
     }
 
     private void WorldSearchBox_TextChanged(object sender, TextChangedEventArgs e) => FilterWorlds();
@@ -256,13 +257,20 @@ public partial class MainWindow
         ProjectDto metadata = CreateProjectDto(includeBlocks: false);
         string destination = WorldFilePath(_activeWorldId);
         string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        await Task.Run(() =>
+        try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                WriteBinaryProject(stream, metadata, snapshot);
-            File.Move(temporary, destination, true);
-        });
+            await Task.Run(() =>
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    WriteBinaryProject(stream, metadata, snapshot);
+                File.Move(temporary, destination, true);
+            });
+        }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
+        }
     }
 
     private void SaveActiveWorldSnapshotOnShutdown()
@@ -351,7 +359,9 @@ public partial class MainWindow
                 input.CopyTo(output);
             });
 
-            _ = await Task.Run(() => ReadProjectFile(temporaryWorld));
+            ProjectDto importedProject = await Task.Run(() => ReadProjectFile(temporaryWorld));
+            if (importedProject.SmallBlocks.Count > 500_000)
+                throw new InvalidDataException("The imported world contains too many microvoxels.");
             try
             {
                 using var archive = ZipFile.OpenRead(sourceZipPath);
