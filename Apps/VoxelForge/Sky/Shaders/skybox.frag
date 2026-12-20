@@ -40,7 +40,11 @@ void main()
     float sunHeight = uSunDirection.y;
     float sunVisibility = smoothstep(-0.075, 0.035, sunHeight);
     float horizonBandMask = 1.0 - smoothstep(0.02, 0.42, abs(elevation));
-    vec3 sunAcrossHorizon = normalize(vec3(uSunDirection.x, 0.0, uSunDirection.z));
+    vec3 sunAcrossHorizon = vec3(uSunDirection.x, 0.0, uSunDirection.z);
+    float sunHorizontalLength = dot(sunAcrossHorizon, sunAcrossHorizon);
+    sunAcrossHorizon = sunHorizontalLength > 0.000001
+        ? sunAcrossHorizon * inversesqrt(sunHorizontalLength)
+        : vec3(1.0, 0.0, 0.0);
     float horizonAlignment = max(dot(direction, sunAcrossHorizon), 0.0);
     float horizonGlow = smoothstep(0.58, 0.98, horizonAlignment) *
                         horizonBandMask * sunVisibility;
