@@ -1863,6 +1863,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         int visibleChunkCount = 0;
         int drawSubmissionCount = 0;
         GL.BindVertexArray(_chunkVao);
+        Matrix4 viewProjection = view * projection;
         foreach (RenderRegionEntry regionEntry in residentRegions)
         {
             if (!IsRegionVisible(regionEntry.Region, camera, forward, right, up, aspect,
