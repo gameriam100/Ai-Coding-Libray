@@ -430,12 +430,6 @@ public partial class MainWindow
         int refresh = Math.Clamp(_displayRefreshRate, 24, 1000);
         int effective = GetEffectiveFrameRateLimit();
         FrameRateValue.Text = $"{effective} FPS";
-        FramePacingStatusText.Text = _maxFrameRate <= 0
-            ? $"Using display refresh · {refresh} Hz ({effective} FPS)"
-            : _maxFrameRate == 50 && refresh == 60
-                ? "50 FPS target on 60 Hz display · refresh cadence is distributed"
-                : $"Display refresh: {refresh} Hz · FPS cap: {effective}";
-        FramePacingStatusText.Visibility = Visibility.Visible;
         RequestViewportRender();
     }
     private void FovSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
