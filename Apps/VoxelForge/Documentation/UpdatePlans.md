@@ -9,7 +9,7 @@
 
 ## Later
 
-- Reduce allocations during chunk meshing and project loading.
+- Reduce project-loading allocations and review remaining chunk snapshots.
 - Keep render performance stable during large edits and fast movement.
 - Keep documentation short and update this plan as priorities change.
 
