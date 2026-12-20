@@ -554,6 +554,7 @@ public partial class MainWindow : Window
         UpdateViewportHudVisibility();
         UpdateSelectionInfo();
         if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
+        try { await SaveActiveWorldSnapshotAsync(); } catch { }
         _autosaveTimer.Start();
         InitializePositionalAudio();
     }
