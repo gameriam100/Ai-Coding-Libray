@@ -48,7 +48,7 @@ Run the standalone RLE tests with the .NET 10 SDK:
 
 `dotnet run --project Apps/VoxelForge/Tests/RleStorage.Tests.csproj -c Release`
 
-This test project compiles the same `RleVoxelStorage.cs` and `IndexedChunkMesh.cs` and `ChunkVisibilityCandidateFilter.cs` sources used by VoxelForge and requires no WPF or NuGet packages. It checks randomized RLE writes, batch edits, vertical spans, negative coordinates, section boundaries, height caching, transitions, cloning, clearing, indexed triangle equivalence, empty meshes, incomplete quads, and index values beyond the 16-bit range, and that the camera-radius candidate filter never omits chunks within the render-distance boundary. The VoxelForge Performance benchmark also checks the RLE dictionary adapter and measures the live editor, rendering, process memory, and audio. Run that benchmark on the target PC before comparing performance.
+This test project compiles the same `RleVoxelStorage.cs`, `IndexedChunkMesh.cs`, and `ChunkVisibilityCandidateFilter.cs` sources used by VoxelForge and requires no WPF or NuGet packages. It checks randomized RLE writes, batch edits, vertical spans, negative coordinates, section boundaries, height caching, transitions, cloning, clearing, indexed triangle equivalence, empty meshes, incomplete quads, and index values beyond the 16-bit range, and that the camera-radius candidate filter never omits chunks within the render-distance boundary. The VoxelForge Performance benchmark also checks the RLE dictionary adapter and measures the live editor, rendering, process memory, and audio. Run that benchmark on the target PC before comparing performance.
 
 ## 7. Where to make changes
 
