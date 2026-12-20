@@ -28,21 +28,28 @@ public partial class MainWindow
         {
             if (!_openGlAvailable) return;
 
-            // Pace directly at the GLWpfControl render callback. Driving invalidation
-            // from CompositionTarget.Rendering can halve delivery on some WPF/DWM paths.
+            // Accumulate every callback interval so fractional target rates (for
+            // example 50 FPS on a 60 Hz callback clock) are not rounded down.
             if (!_benchmarkRunning && _maxFrameRate > 0)
             {
                 long now = System.Diagnostics.Stopwatch.GetTimestamp();
-                long previous = Interlocked.Read(ref _lastFramePacingTimestamp);
-                long minimumTicks = Math.Max(1L,
-                    (long)Math.Ceiling(System.Diagnostics.Stopwatch.Frequency / (double)_maxFrameRate));
-                if (previous != 0 && now - previous < minimumTicks)
-                    return;
-                Interlocked.Exchange(ref _lastFramePacingTimestamp, now);
+                long previous = Interlocked.Exchange(ref _lastFramePacingTimestamp, now);
+                if (previous != 0)
+                {
+                    long elapsed = Math.Max(0L, now - previous);
+                    long accumulated = Interlocked.Add(ref _framePacingElapsedTicks, elapsed);
+                    long targetTicks = Math.Max(1L,
+                        (long)Math.Round(System.Diagnostics.Stopwatch.Frequency / (double)_maxFrameRate));
+                    if (accumulated < targetTicks)
+                        return;
+
+                    Interlocked.Add(ref _framePacingElapsedTicks, -targetTicks);
+                }
             }
             else
             {
                 Interlocked.Exchange(ref _lastFramePacingTimestamp, 0);
+                Interlocked.Exchange(ref _framePacingElapsedTicks, 0);
             }
             if (!_softwareGpuWarningShown && _renderBackend.IsSoftwareRenderer)
             {
