@@ -1,0 +1,136 @@
+using System.Diagnostics;
+using System.Runtime;
+
+namespace VoxelForge.Native;
+
+internal enum MemoryPressure { Normal, High, Critical }
+
+internal static class MemoryBudget
+{
+    private const long Mb = 1024L * 1024L;
+    public const long TotalLimitBytes = 1024L * Mb;
+    public const long GpuLimitBytes = 288L * Mb;
+    private const long GpuBaselineBytes = 96L * Mb;
+    private const long ChunkReserveBytes = 4L * Mb;
+    private const long HighBytes = 860L * Mb;
+    private const long CriticalBytes = 940L * Mb;
+    private const long ResumeBytes = 780L * Mb;
+    private const long SampleIntervalMilliseconds = 500;
+    private const long CompactIntervalSeconds = 5;
+    private const int CooldownSamples = 3;
+    private const int RecoverSamples = 10;
+    private const int MaxRadiusReduction = 29;
+
+    public const int MaxMeshWorkers = 2;
+
+    private static readonly Process CurrentProcess = Process.GetCurrentProcess();
+    private static long _gpuBytes = GpuBaselineBytes;
+    private static long _processBytes;
+    private static long _lastSampleTimestamp;
+    private static long _lastCompactTimestamp;
+    private static int _pressure;
+    private static int _radiusReduction;
+    private static int _cooldown;
+    private static int _calmSamples;
+    private static int _gpuRefusals;
+
+    public static MemoryPressure Pressure => (MemoryPressure)Volatile.Read(ref _pressure);
+    public static long GpuBytes => Interlocked.Read(ref _gpuBytes);
+    public static long ProcessBytes => Interlocked.Read(ref _processBytes);
+    public static long TotalBytes => ProcessBytes + GpuBytes;
+
+    public static int MaxLoadsInFlight => Pressure switch
+    {
+        MemoryPressure.Normal => 3,
+        MemoryPressure.High => 2,
+        _ => 1
+    };
+
+    public static int RetentionBufferChunks => Pressure == MemoryPressure.Normal ? 1 : 0;
+
+    public static float MaxRenderScale => Pressure == MemoryPressure.Critical ? 0.5f : 0.75f;
+
+    public static int ClampSamples(int requestedSamples) => 0;
+
+    public static int ClampRadius(int radiusChunks, int minimumChunks) =>
+        Math.Max(minimumChunks, radiusChunks - Volatile.Read(ref _radiusReduction));
+
+    public static bool CanAdmitChunk() =>
+        Pressure == MemoryPressure.Normal &&
+        GpuBytes + ChunkReserveBytes <= GpuLimitBytes &&
+        TotalBytes + ChunkReserveBytes <= HighBytes;
+
+    public static void AddGpu(long deltaBytes) => Interlocked.Add(ref _gpuBytes, deltaBytes);
+
+    public static void NoteGpuRefusal() => Interlocked.Increment(ref _gpuRefusals);
+
+    public static void Sample()
+    {
+        long now = Stopwatch.GetTimestamp();
+        long last = Interlocked.Read(ref _lastSampleTimestamp);
+        if (last != 0 && (now - last) * 1000 / Stopwatch.Frequency < SampleIntervalMilliseconds) return;
+        Interlocked.Exchange(ref _lastSampleTimestamp, now);
+
+        CurrentProcess.Refresh();
+        Interlocked.Exchange(ref _processBytes, CurrentProcess.PrivateMemorySize64);
+
+        MemoryPressure next = Classify();
+        Volatile.Write(ref _pressure, (int)next);
+        AdjustRadius(next);
+        if (next == MemoryPressure.Critical) Compact(now);
+    }
+
+    private static MemoryPressure Classify()
+    {
+        long total = TotalBytes;
+        long gpu = GpuBytes;
+        if (Interlocked.Exchange(ref _gpuRefusals, 0) > 0 ||
+            total >= CriticalBytes || total >= TotalLimitBytes || gpu >= GpuLimitBytes)
+            return MemoryPressure.Critical;
+        if (total >= HighBytes || gpu >= GpuLimitBytes * 9 / 10)
+            return MemoryPressure.High;
+        if (Pressure != MemoryPressure.Normal && total > ResumeBytes)
+            return MemoryPressure.High;
+        return MemoryPressure.Normal;
+    }
+
+    private static void AdjustRadius(MemoryPressure pressure)
+    {
+        if (_cooldown > 0)
+        {
+            _cooldown--;
+            return;
+        }
+
+        int reduction = Volatile.Read(ref _radiusReduction);
+        if (pressure != MemoryPressure.Normal)
+        {
+            _calmSamples = 0;
+            int step = pressure == MemoryPressure.Critical ? 2 : 1;
+            int next = Math.Min(MaxRadiusReduction, reduction + step);
+            if (next == reduction) return;
+            Volatile.Write(ref _radiusReduction, next);
+            _cooldown = CooldownSamples;
+            return;
+        }
+
+        if (reduction == 0 || TotalBytes >= ResumeBytes)
+        {
+            _calmSamples = 0;
+            return;
+        }
+        if (++_calmSamples < RecoverSamples) return;
+        _calmSamples = 0;
+        Volatile.Write(ref _radiusReduction, reduction - 1);
+        _cooldown = CooldownSamples;
+    }
+
+    private static void Compact(long now)
+    {
+        long last = Interlocked.Read(ref _lastCompactTimestamp);
+        if (last != 0 && now - last < CompactIntervalSeconds * Stopwatch.Frequency) return;
+        Interlocked.Exchange(ref _lastCompactTimestamp, now);
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(2, GCCollectionMode.Forced, true, true);
+    }
+}
