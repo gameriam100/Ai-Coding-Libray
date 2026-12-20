@@ -1683,8 +1683,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     {
         var residentChunks = _residentChunks;
         var residentRegions = _residentRegions;
-        int residentChunkCount = residentChunks.Length;
-        if (residentChunkCount == 0 || residentRegions.Length == 0 || _chunkVao == 0)
+        int residentChunkCount = residentChunks.Count;
+        if (residentChunkCount == 0 || residentRegions.Count == 0 || _chunkVao == 0)
         {
             PublishChunkSubmissionMetrics(residentChunkCount, 0, 0);
             return;
