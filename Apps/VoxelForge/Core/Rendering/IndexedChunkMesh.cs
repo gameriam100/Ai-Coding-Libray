@@ -17,23 +17,23 @@ internal static class IndexedChunkMeshBuilder
     private const int IndicesPerQuad = 6;
     private const int TriangleFloatsPerQuad = TriangleVerticesPerQuad * FloatsPerVertex;
 
-    public static IndexedChunkMesh BuildPacked(PackedVoxelVertex[] blockVertices,
-        PackedVoxelVertex[] microVertices, CancellationToken cancellationToken)
+    public static IndexedChunkMesh BuildPacked(List<PackedVoxelVertex> packedVertices,
+        CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(blockVertices);
-        ArgumentNullException.ThrowIfNull(microVertices);
+        ArgumentNullException.ThrowIfNull(packedVertices);
         cancellationToken.ThrowIfCancellationRequested();
 
-        int totalVertices = checked(blockVertices.Length + microVertices.Length);
+        int totalVertices = packedVertices.Count;
         if (totalVertices == 0) return IndexedChunkMesh.Empty;
         if ((totalVertices & 3) != 0)
             throw new ArgumentException("Packed chunk data must contain complete four-vertex quads.");
 
         int totalQuads = totalVertices / VerticesPerQuad;
-        var vertices = new PackedVoxelVertex[totalVertices];
+        // The mesh takes ownership of this one final vertex array. Block and
+        // microblock builders append into the same list, avoiding two temporary
+        // arrays and the extra copy previously needed to combine them.
+        var vertices = packedVertices.ToArray();
         var indices = new uint[checked(totalQuads * IndicesPerQuad)];
-        Array.Copy(blockVertices, 0, vertices, 0, blockVertices.Length);
-        Array.Copy(microVertices, 0, vertices, blockVertices.Length, microVertices.Length);
 
         for (int quad = 0; quad < totalQuads; quad++)
         {
