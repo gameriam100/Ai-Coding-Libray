@@ -129,6 +129,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _blockEdgeFadeHorizontalEndLoc;
     private int _blockEdgeFadeVerticalStartLoc;
     private int _blockEdgeFadeVerticalEndLoc;
+    private int _blockLodFadeStartSquaredLoc;
+    private int _blockLodFadeEndSquaredLoc;
     private int _blockAtmosphereStartSquaredLoc, _blockAtmosphereEndSquaredLoc;
     private bool _atlasNearestFilter = true;
     private int _lineModelLoc, _lineViewLoc, _lineProjectionLoc, _lineColorLoc;
@@ -810,6 +812,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _blockEdgeFadeHorizontalEndLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeHorizontalEnd");
         _blockEdgeFadeVerticalStartLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeVerticalStart");
         _blockEdgeFadeVerticalEndLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeVerticalEnd");
+        _blockLodFadeStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeStartSquared");
+        _blockLodFadeEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeEndSquared");
         _blockAtmosphereStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereStartSquared");
         _blockAtmosphereEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEndSquared");
         _lineModelLoc = GL.GetUniformLocation(_lineProgram, "uModel");
@@ -1841,8 +1845,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             return;
         }
 
-        float lodDistance = (float)Math.Max(48.0, renderDistance * 0.55);
-        float lodDistanceSquared = lodDistance * lodDistance;
+        // Fade fine geometry over a broad band instead of dropping it at one
+        // distance threshold. The base block mesh remains fully opaque.
+        float lodFadeStart = (float)Math.Max(48.0, renderDistance * 0.45);
+        float lodFadeEnd = (float)Math.Max(lodFadeStart + 24.0, renderDistance * 0.85);
+        float lodFadeStartSquared = lodFadeStart * lodFadeStart;
+        float lodFadeEndSquared = lodFadeEnd * lodFadeEnd;
         if (_multiDrawCounts.Length < residentChunkCount)
         {
             _multiDrawCounts = new int[residentChunkCount];
@@ -1909,7 +1917,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount,
                 view, projection, _blockOpaqueProgram, ref occlusionQueriesIssued);
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, lodDistanceSquared,
+                camera.Position, lodFadeEndSquared, drawMicroGeometry: false,
                 _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
@@ -1926,6 +1934,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.Uniform1(_blockEdgeFadeHorizontalEndLoc, horizontalFadeEnd);
         GL.Uniform1(_blockEdgeFadeVerticalStartLoc, verticalFadeStart);
         GL.Uniform1(_blockEdgeFadeVerticalEndLoc, verticalFadeEnd);
+        GL.Uniform1(_blockLodFadeStartSquaredLoc, lodFadeStartSquared);
+        GL.Uniform1(_blockLodFadeEndSquaredLoc, lodFadeEndSquared);
         for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
         {
             RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
@@ -1936,10 +1946,26 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount,
                 view, projection, _blockProgram, ref occlusionQueriesIssued);
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, lodDistanceSquared,
+                camera.Position, lodFadeEndSquared, drawMicroGeometry: false,
                 _blockModelViewProjectionLoc, _blockRegionTranslationLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
+            drawSubmissionCount++;
+            _lastChunkDrawCalls++;
+            _lastTotalDrawCalls++;
+        }
+
+        // Microvoxel detail is a separate, distance-dithered pass. This lets the
+        // shader fade fragments smoothly while base block geometry stays stable.
+        for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
+        {
+            RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
+            if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
+            if (_occludedRegions.Contains(regionEntry.Region)) continue;
+            int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
+                camera.Position, lodFadeEndSquared, drawMicroGeometry: true,
+                _blockModelViewProjectionLoc, _blockRegionTranslationLoc);
+            if (drawn == 0) continue;
             drawSubmissionCount++;
             _lastChunkDrawCalls++;
             _lastTotalDrawCalls++;
@@ -2181,8 +2207,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private int DrawChunkRegion(RenderRegionEntry regionEntry, List<RenderChunkEntry> residentChunks,
-        RenderFrustum frustum, Matrix4 viewProjection, Vector3 cameraPosition, float lodDistanceSquared,
-        int modelViewProjectionLoc, int regionTranslationLoc)
+        RenderFrustum frustum, Matrix4 viewProjection, Vector3 cameraPosition, float lodFadeEndSquared,
+        bool drawMicroGeometry, int modelViewProjectionLoc, int regionTranslationLoc)
     {
         const float regionBoundingRadius = 27.713f;
         Vector3 regionCenter = new(
@@ -2201,14 +2227,25 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 chunkEntry.ChunkY * 16f + 8f,
                 chunkEntry.ChunkZ * 16f + 8f);
             if (!frustum.IntersectsSphere(chunkCenter, 13.8565f)) continue;
-            Vector3 cameraDelta = chunkCenter - cameraPosition;
-            bool useDistantLod = cameraDelta.LengthSquared > lodDistanceSquared;
-            int indexCount = useDistantLod
-                ? chunkEntry.Mesh.BaseIndexCount
-                : chunkEntry.Mesh.IndexCount;
-            if (indexCount <= 0) continue;
-            _multiDrawCounts[drawCount] = indexCount;
-            _multiDrawOffsets[drawCount] = IntPtr.Zero;
+            int baseIndexCount = chunkEntry.Mesh.BaseIndexCount;
+            int microIndexCount = chunkEntry.Mesh.IndexCount - baseIndexCount;
+            if (drawMicroGeometry)
+            {
+                // Keep a whole chunk until its bounding sphere is beyond the fade
+                // end; the fragment shader performs the smooth per-pixel cutoff.
+                Vector3 cameraDelta = chunkCenter - cameraPosition;
+                float conservativeEnd = MathF.Sqrt(lodFadeEndSquared) + 13.8565f;
+                if (cameraDelta.LengthSquared > conservativeEnd * conservativeEnd ||
+                    microIndexCount <= 0) continue;
+                _multiDrawCounts[drawCount] = microIndexCount;
+                _multiDrawOffsets[drawCount] = new IntPtr(checked((long)baseIndexCount * sizeof(uint)));
+            }
+            else
+            {
+                if (baseIndexCount <= 0) continue;
+                _multiDrawCounts[drawCount] = baseIndexCount;
+                _multiDrawOffsets[drawCount] = IntPtr.Zero;
+            }
             _multiDrawBaseVertices[drawCount] = chunkEntry.Mesh.BaseVertex;
             drawCount++;
         }
@@ -2731,6 +2768,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         uniform float uEdgeFadeHorizontalEnd;
         uniform float uEdgeFadeVerticalStart;
         uniform float uEdgeFadeVerticalEnd;
+        uniform float uLodFadeStartSquared;
+        uniform float uLodFadeEndSquared;
         uniform float uAmbientIntensity;
         uniform float uDirectIntensity;
         uniform vec3 uSunColor;
@@ -2762,8 +2801,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             float verticalFade = 1.0 - smoothstep(
                 uEdgeFadeVerticalStart, uEdgeFadeVerticalEnd, verticalDistance);
             float edgeFade = min(horizontalFade, verticalFade);
+            float lodFade = 1.0 - smoothstep(
+                uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared);
+            float combinedFade = min(edgeFade, lodFade);
             float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-            if (dither >= edgeFade) discard;
+            if (dither >= combinedFade) discard;
             FragColor = vec4(litColor, texel.a);
         }
         """;
