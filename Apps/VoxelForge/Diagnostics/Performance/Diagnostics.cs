@@ -91,17 +91,13 @@ public partial class MainWindow
         bool idle = lastFrame == 0 || System.Diagnostics.Stopwatch.GetTimestamp() - lastFrame >
             (long)(1.5 * System.Diagnostics.Stopwatch.Frequency);
         double frameMs = idle ? 0 : render.FrameCallbackIntervalMilliseconds;
-        string fpsText = idle ? "Idle" : _measuredFps > 0 ? $"{_measuredFps:0} FPS" : "Measuring";
-        ActualFrameRateValue.Text = idle
-            ? "Actual: —"
-            : _measuredFps > 0 ? $"Actual: {_measuredFps:0} FPS" : "Actual: Measuring";
         string cpu = sample is null ? "CPU —" : $"CPU {sample.ProcessCpuPercentOfMachine:0}%";
         string gpu = sample is null ? "GPU —" : sample.ProcessGpuPeakEnginePercent > 0
             ? $"GPU {sample.ProcessGpuPeakEnginePercent:0}%" : "GPU N/A";
         string ram = sample is null ? "RAM —" : $"RAM {FormatResourceBytes(sample.ProcessWorkingSetBytes)}";
         string nextText = idle
-            ? $"{fpsText}  ·  {cpu}  ·  {gpu}  ·  {ram}"
-            : $"{fpsText}  ·  {frameMs:0.0} ms  ·  {cpu}  ·  {gpu}  ·  {ram}";
+            ? $"{cpu}  ·  {gpu}  ·  {ram}"
+            : $"{frameMs:0.0} ms  ·  {cpu}  ·  {gpu}  ·  {ram}";
         if (!string.Equals(DiagnosticsHudText.Text, nextText, StringComparison.Ordinal))
             DiagnosticsHudText.Text = nextText;
     }
@@ -265,9 +261,6 @@ public partial class MainWindow
                 InteractiveMode = _isInteractive,
                 InteractiveMenuOpen = _interactiveMenuOpen,
                 MovementTimerRunning = _movementTimerRunning,
-                DisplayedFpsCounter = Interlocked.Read(ref _lastSuccessfulRenderTimestamp) == 0 ||
-                    System.Diagnostics.Stopwatch.GetTimestamp() - Interlocked.Read(ref _lastSuccessfulRenderTimestamp) > (long)(1.5 * System.Diagnostics.Stopwatch.Frequency)
-                    ? "Idle" : $"{_measuredFps:0} FPS",
                 FrameTimingSource = "Stopwatch interval between successful OpenGL render submissions; not physical display scan-out. HUD text refresh is throttled to 4 Hz to avoid WPF layout churn.",
                 Viewport = new
                 {
