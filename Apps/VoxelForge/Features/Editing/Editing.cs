@@ -658,7 +658,7 @@ public partial class MainWindow
 
     private bool HasPickableCellsInChunk(RenderChunkKey key, bool includeSmallBlocks)
     {
-        if (_cellsByChunk.TryGetValue(key, out HashSet<Cell>? fullCells) && fullCells.Count > 0)
+        if (_cellsByChunk.TryGetValue(key, out List<Cell>? fullCells) && fullCells is { Count: > 0 })
             return true;
         return includeSmallBlocks &&
             _smallCellsByChunk.TryGetValue(key, out HashSet<MicroCell>? microCells) &&
