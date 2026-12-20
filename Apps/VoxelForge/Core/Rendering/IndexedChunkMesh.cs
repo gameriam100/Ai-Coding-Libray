@@ -23,10 +23,11 @@ internal static class IndexedChunkMeshBuilder
     {
         if (index < 0) throw new ArgumentOutOfRangeException(nameof(index));
         int quad = index / 6;
-        return checked((uint)(quad * 4 + (index % 6 switch
+        int vertexInQuad = (index % 6) switch
         {
             0 => 0, 1 => 1, 2 => 2, 3 => 0, 4 => 2, _ => 3
-        })));
+        };
+        return checked((uint)(quad * 4 + vertexInQuad));
     }
 
     public static IndexedChunkMesh BuildPacked(List<PackedVoxelVertex> packedVertices,
