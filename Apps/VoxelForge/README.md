@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.75  
+**Version:** 1.5.76  
 **For:** Windows  
 **Built with:** C#, .NET 10, WPF, and OpenGL
 
@@ -21,8 +21,8 @@ Keep the local `bin` and `obj` folders. They help later builds run faster.
 ## 2. Runtime Data Storage — 5 Steps
 
 1. [x] **RLE storage core:** Added compact voxel runs to `Core/World/RleVoxelStorage.cs`. Each storage segment covers 32×256×32 blocks and stores vertical `(voxel_type, run_length)` pairs.
-2. [ ] **Connect world storage:** Move world block data to the RLE store while keeping rendering and selection working.
-3. [ ] **Update editing and saves:** Support placing, breaking, undo, redo, project saves, and loading.
+2. [x] **Connect world storage:** The world now uses an RLE-backed dictionary, preserving the existing block lookup, editing, rendering, and export access pattern.
+3. [ ] **Update editing and saves:** Support optimized bulk writes, undo, redo, project saves, and loading.
 4. [ ] **Optimize vertical work:** Add fast Y-span writes, surface-transition detection, and reusable heightmap/biome data.
 5. [ ] **Test and switch over:** Check memory use, editing speed, world loading, rendering, and save compatibility before removing the old storage.
 
