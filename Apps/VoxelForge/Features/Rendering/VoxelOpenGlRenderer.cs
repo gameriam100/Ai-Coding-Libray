@@ -775,20 +775,17 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         try { GL.GetInteger((GetPName)0x821C, out int minor); OpenGlMinorVersion = minor; } catch { OpenGlMinorVersion = 0; }
         try { GL.GetInteger((GetPName)0x84E8, out int maxRenderbuffer); MaximumRenderbufferSize = maxRenderbuffer; } catch { MaximumRenderbufferSize = 0; }
         try { GL.GetInteger((GetPName)0x8869, out int maxAttributes); MaximumVertexAttributes = maxAttributes; } catch { MaximumVertexAttributes = 0; }
-        // Anisotropic filtering improves texture stability on surfaces viewed at shallow angles.
-        // Keep the setting conservative for integrated GPUs and skip it when the driver lacks support.
+        // Anisotropic filtering improves texture stability on shallow-angle surfaces.
+        // Use the legacy extension string when available; core-profile drivers may reject it.
         try
         {
-            GL.GetInteger((GetPName)0x821D, out int extensionCount);
-            for (int extensionIndex = 0; extensionIndex < extensionCount; extensionIndex++)
+            string? extensions = GL.GetString(StringName.Extensions);
+            if (extensions?.Contains("GL_EXT_texture_filter_anisotropic", StringComparison.Ordinal) == true ||
+                extensions?.Contains("GL_ARB_texture_filter_anisotropic", StringComparison.Ordinal) == true)
             {
-                string? extension = GL.GetStringi((StringName)0x1F03, extensionIndex);
-                if (extension is not ("GL_EXT_texture_filter_anisotropic" or "GL_ARB_texture_filter_anisotropic"))
-                    continue;
                 GL.GetFloat((GetPName)0x84FF, out float maximumAnisotropy);
                 if (float.IsFinite(maximumAnisotropy))
                     _atlasMaxAnisotropy = Math.Clamp(maximumAnisotropy, 1f, 4f);
-                break;
             }
         }
         catch
