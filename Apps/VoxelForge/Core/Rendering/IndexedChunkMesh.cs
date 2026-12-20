@@ -64,11 +64,11 @@ internal static class IndexedChunkMeshBuilder
             uint firstVertex = checked((uint)(outputQuad * VerticesPerQuad));
             int indexOffset = outputQuad * IndicesPerQuad;
             indices[indexOffset] = firstVertex;
-            indices[indexOffset + 1] = firstVertex + 1;
-            indices[indexOffset + 2] = firstVertex + 2;
+            indices[indexOffset + 1] = firstVertex + 1u;
+            indices[indexOffset + 2] = firstVertex + 2u;
             indices[indexOffset + 3] = firstVertex;
-            indices[indexOffset + 4] = firstVertex + 2;
-            indices[indexOffset + 5] = firstVertex + 3;
+            indices[indexOffset + 4] = firstVertex + 2u;
+            indices[indexOffset + 5] = firstVertex + 3u;
         }
     }
 }
