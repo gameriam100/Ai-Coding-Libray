@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private const int MinRenderDistanceChunks = 4;
     private const int MaxRenderDistanceChunks = 62;
     private const int DefaultRenderDistanceChunks = 24;
+    private const int ChunkStreamingRetentionBufferChunks = 1;
     private const int MaxChunkLoadsInFlight = 5;
     private const int ChunkStreamDelayMilliseconds = 120;
     private const double DefaultRenderDistance = DefaultRenderDistanceChunks * RenderChunkSize;
