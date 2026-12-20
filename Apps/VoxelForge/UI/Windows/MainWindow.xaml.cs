@@ -66,7 +66,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, List<UIElement>> _paletteElementCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<BlockDefinition>> _paletteBlocksCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<BitmapSource, ImageBrush> _pixelPreviewBrushCache = new();
-    private readonly Dictionary<RenderChunkKey, List<Cell>> _cellsByChunk = new();
+    private readonly Dictionary<RenderChunkKey, List<RleVoxelSpan>> _cellsByChunk = new();
     private readonly Dictionary<RenderChunkKey, HashSet<MicroCell>> _smallCellsByChunk = new();
     private readonly Dictionary<RenderChunkKey, long> _chunkBuildVersions = new();
     private readonly Dictionary<RenderChunkKey, CancellationTokenSource> _chunkBuildCancellations = new();
