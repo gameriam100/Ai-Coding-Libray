@@ -1,0 +1,15 @@
+# Update Plans
+
+## Next
+
+1. Finish the compressed binary project format using a block palette and RLE runs. Keep JSON loading for old projects.
+2. Add chunk-index tests for span splitting, merging, negative coordinates, and chunk-boundary edits.
+3. Build and run the standalone tests on Windows.
+4. Recheck dispatcher responsiveness and chunk streaming with copied in-game diagnostics.
+
+## Later
+
+- Reduce allocations during chunk meshing and project loading.
+- Keep render performance stable during large edits and fast movement.
+- Keep documentation short and update this plan as priorities change.
+
