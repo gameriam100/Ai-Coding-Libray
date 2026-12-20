@@ -202,7 +202,7 @@ public partial class MainWindow
             }
             else
             {
-                valid = InBounds(cell) && _voxels.ContainsKey(cell);
+                valid = IsFullBlockOccupied(cell);
                 if (valid) breakTargets.Add(cell); else invalidCells.Add(cell);
             }
         }
@@ -704,7 +704,7 @@ public partial class MainWindow
             for (int step = 0; step < maxSteps && currentT <= exit + 1e-7 && currentT <= traceReach; step++)
             {
                 var cell = new Cell(x, y, z);
-                if (InBounds(cell) && _voxels.ContainsKey(cell))
+                if (_collisionOccupancy.IsOccupied(cell))
                 {
                     if (normal.LengthSquared < 1e-8)
                     {
@@ -800,7 +800,7 @@ public partial class MainWindow
             {
                 var micro = new MicroCell(x, y, z);
                 var blockCell = ToBlockCell(micro);
-                if (InMicroBounds(micro) && (_smallVoxels.ContainsKey(micro) || _voxels.ContainsKey(blockCell)))
+                if (InMicroBounds(micro) && (_smallVoxels.ContainsKey(micro) || _collisionOccupancy.IsOccupied(blockCell)))
                 {
                     if (normal.LengthSquared < 1e-8)
                     {
@@ -910,10 +910,10 @@ public partial class MainWindow
             if (microSignature != _lastPreviewSignature)
             {
                 _lastPreviewSignature = microSignature;
-                bool microOccupied = _smallVoxels.ContainsKey(microTarget) || _voxels.ContainsKey(ToBlockCell(microTarget));
+                bool microOccupied = _smallVoxels.ContainsKey(microTarget) || _collisionOccupancy.IsOccupied(ToBlockCell(microTarget));
                 bool valid = _brushMode == "Paint" ? microOccupied : !microOccupied;
                 var color = !valid ? PreviewInvalidColor : assisted ? PreviewWarningColor : PreviewValidColor;
-                MicroCell? breakTarget = _brushMode != "Paint" && (_smallVoxels.ContainsKey(hitMicro) || _voxels.ContainsKey(ToBlockCell(hitMicro)))
+                MicroCell? breakTarget = _brushMode != "Paint" && (_smallVoxels.ContainsKey(hitMicro) || _collisionOccupancy.IsOccupied(ToBlockCell(hitMicro)))
                     ? hitMicro
                     : null;
                 SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(microTarget, color, breakTarget, PreviewBreakTargetColor));
@@ -961,12 +961,12 @@ public partial class MainWindow
         var warningCells = new HashSet<Cell>();
         var invalidCells = new HashSet<Cell>();
         var breakTargetCells = new HashSet<Cell>();
-        if (_brushMode != "Paint" && !hit.IsFloor && _voxels.ContainsKey(hit.Cell))
+        if (_brushMode != "Paint" && !hit.IsFloor && IsFullBlockOccupied(hit.Cell))
             breakTargetCells.Add(hit.Cell);
         foreach (var cell in GetBrushCells(target.Value).Distinct())
         {
             bool inBounds = InBounds(cell);
-            bool valid = inBounds && (_brushMode == "Paint" ? _voxels.ContainsKey(cell) : CanPlaceCell(cell));
+            bool valid = inBounds && (_brushMode == "Paint" ? _collisionOccupancy.IsOccupied(cell) : CanPlaceCell(cell));
             // Empty in-bounds cells are simply not paint targets. Out-of-bounds
             // brush cells remain visible in red so edge brushes do not look valid
             // when only part of the requested shape can actually be placed.
@@ -1174,13 +1174,17 @@ public partial class MainWindow
                cell.Z + 1 > _cameraEye.Z - radius + 0.0001 && cell.Z < _cameraEye.Z + radius - 0.0001;
     }
 
-    private bool CanPlaceCell(Cell cell) => InBounds(cell) && !_voxels.ContainsKey(cell) && !IsPlayerIntersecting(cell);
+    private bool IsFullBlockOccupied(Cell cell) =>
+        InBounds(cell) && _collisionOccupancy.IsOccupied(cell);
+
+    private bool CanPlaceCell(Cell cell) =>
+        InBounds(cell) && !_collisionOccupancy.IsOccupied(cell) && !IsPlayerIntersecting(cell);
 
     private string GetPlacementBlockerMessage(Cell cell)
     {
         if (!InBounds(cell)) return $"Cannot place at {cell.X}, {cell.Y}, {cell.Z}: outside the build area.";
         if (_brushMode == "Paint") return "Paint mode only changes existing blocks. Switch Brush Mode to Vanilla to stack or add blocks.";
-        if (_voxels.ContainsKey(cell)) return $"Cannot place at {cell.X}, {cell.Y}, {cell.Z}: that cell is already occupied. Aim at the top face to stack.";
+        if (_collisionOccupancy.IsOccupied(cell)) return $"Cannot place at {cell.X}, {cell.Y}, {cell.Z}: that cell is already occupied. Aim at the top face to stack.";
         if (IsPlayerIntersecting(cell)) return "Cannot place inside the player. Move away from the target or leave Play mode.";
         return $"Placement was blocked at {cell.X}, {cell.Y}, {cell.Z}. Check the brush and selection settings.";
     }
