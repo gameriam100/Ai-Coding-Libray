@@ -752,21 +752,20 @@ public partial class MainWindow
                 bool buildCompleted = false;
                 try
                 {
-                    float[] blockVertices = cells.Length == 0
-                        ? Array.Empty<float>()
+                    int regionOffsetX = PackedVoxelVertexBuilder.GetRegionLocalOffset(key.X);
+                    int regionOffsetY = PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Y);
+                    int regionOffsetZ = PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Z);
+                    PackedVoxelVertex[] blockVertices = cells.Length == 0
+                        ? Array.Empty<PackedVoxelVertex>()
                         : BuildGreedyChunkVertices(key, cells, occupancy, worldOccupancy, _blockLayerBases,
-                            useGreedyMeshing, cullHiddenBlockFaces, useAmbientOcclusion, useSunlightShading, token);
-                    float[] microVertices = smallCells.Length == 0
-                        ? Array.Empty<float>()
+                            useGreedyMeshing, cullHiddenBlockFaces, useAmbientOcclusion, useSunlightShading,
+                            regionOffsetX, regionOffsetY, regionOffsetZ, token);
+                    PackedVoxelVertex[] microVertices = smallCells.Length == 0
+                        ? Array.Empty<PackedVoxelVertex>()
                         : BuildSmallBlockChunkVertices(key, smallCells, microOccupancy!, blockOccupancy!,
-                            _blockLayerBases, token);
-                    IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.Build(
-                        blockVertices, microVertices, token,
-                        PackedVoxelVertexBuilder.GetRegionLocalOffset(key.X),
-                        PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Y),
-                        PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Z));
-                    blockVertices = Array.Empty<float>();
-                    microVertices = Array.Empty<float>();
+                            _blockLayerBases, regionOffsetX, regionOffsetY, regionOffsetZ, token);
+                    IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.BuildPacked(
+                        blockVertices, microVertices, token);
                     buildCompleted = true;
                     return indexedMesh;
                 }
@@ -849,10 +848,11 @@ public partial class MainWindow
         return occupancy[ix + 18 * (iy + 18 * iz)] != 0;
     }
 
-    private static float[] BuildGreedyChunkVertices(
+    private static PackedVoxelVertex[] BuildGreedyChunkVertices(
         RenderChunkKey key, BlockCellSnapshot[] cells, byte[] occupancy, SunlightOccupancySnapshot worldOccupancy,
         IReadOnlyDictionary<string, int> layerBases, bool greedyMeshing, bool cullHiddenFaces,
-        bool ambientOcclusionEnabled, bool sunlightShadingEnabled, CancellationToken token)
+        bool ambientOcclusionEnabled, bool sunlightShadingEnabled,
+        int regionOffsetX, int regionOffsetY, int regionOffsetZ, CancellationToken token)
     {
         // Each face plane is a compact render-chunk-sized bit mask. This avoids
         // HashSet allocation, sorting, and per-cell removal in the greedy mesher.
@@ -916,8 +916,8 @@ public partial class MainWindow
         // Estimate output capacity from the exposed-face count. This avoids repeated
         // List<float> growth/copying for fragmented chunks while keeping dense chunks modest.
         int initialFloatCapacity = (int)Math.Clamp((long)exposedFaceCount * 12L, 256L, 1_048_576L);
-        var output = new List<float>(initialFloatCapacity);
-        ReadOnlySpan<int> triangleOrder = [0, 1, 2, 0, 2, 3];
+        var output = new List<PackedVoxelVertex>(Math.Max(64, initialFloatCapacity / 11));
+        Span<int> triangleOrder = stackalloc int[] { 0, 1, 2, 0, 2, 3 };
         Span<float> cornerAo = stackalloc float[4];
         foreach (var surface in surfaces)
         {
@@ -951,10 +951,12 @@ public partial class MainWindow
                         Point3D point = quad.GetPoint(vertexIndex);
                         Point uv = quad.GetUv(vertexIndex);
                         float ao = cornerAo[vertexIndex];
-                        output.Add((float)point.X); output.Add((float)point.Y); output.Add((float)point.Z);
-                        output.Add((float)quad.Normal.X); output.Add((float)quad.Normal.Y); output.Add((float)quad.Normal.Z);
-                        output.Add((float)uv.X); output.Add((float)uv.Y);
-                        output.Add(textureLayer); output.Add(ao); output.Add(surface.Key.SunlightBucket / 16f);
+                        output.Add(PackedVoxelVertexBuilder.PackVertex(
+                            (float)point.X, (float)point.Y, (float)point.Z,
+                            (float)quad.Normal.X, (float)quad.Normal.Y, (float)quad.Normal.Z,
+                            (float)uv.X, (float)uv.Y, textureLayer, ao,
+                            surface.Key.SunlightBucket / 16f,
+                            regionOffsetX, regionOffsetY, regionOffsetZ));
                     }
                 }
             }
@@ -962,15 +964,16 @@ public partial class MainWindow
         return output.ToArray();
     }
 
-    private static float[] BuildSmallBlockChunkVertices(RenderChunkKey key, SmallBlockSnapshot[] cells,
+    private static PackedVoxelVertex[] BuildSmallBlockChunkVertices(RenderChunkKey key, SmallBlockSnapshot[] cells,
         HashSet<MicroCell> microOccupancy, HashSet<Cell> blockOccupancy,
-        IReadOnlyDictionary<string, int> layerBases, CancellationToken token)
+        IReadOnlyDictionary<string, int> layerBases,
+        int regionOffsetX, int regionOffsetY, int regionOffsetZ, CancellationToken token)
     {
         const float microSize = 1f / 16f;
         int originX = key.X * RenderChunkSize * 16;
         int originY = key.Y * RenderChunkSize * 16;
         int originZ = key.Z * RenderChunkSize * 16;
-        var output = new List<float>(Math.Max(256, Math.Min(8192, cells.Length * 8)));
+        var output = new List<PackedVoxelVertex>(Math.Max(64, Math.Min(4096, cells.Length * 2)));
         ReadOnlySpan<int> order = [0, 1, 2, 0, 2, 3];
         for (int index = 0; index < cells.Length; index++)
         {
@@ -1000,17 +1003,11 @@ public partial class MainWindow
                     int vertex = order[vi];
                     Point3D p = quad.GetPoint(vertex);
                     Point uv = quad.GetUv(vertex);
-                    output.Add(x + (float)p.X * microSize);
-                    output.Add(y + (float)p.Y * microSize);
-                    output.Add(z + (float)p.Z * microSize);
-                    output.Add((float)quad.Normal.X);
-                    output.Add((float)quad.Normal.Y);
-                    output.Add((float)quad.Normal.Z);
-                    output.Add((float)uv.X);
-                    output.Add((float)uv.Y);
-                    output.Add(textureLayer);
-                    output.Add(1f); // Micro blocks use open-face ambient shading until subcell AO is computed.
-                    output.Add(1f);
+                    output.Add(PackedVoxelVertexBuilder.PackVertex(
+                        x + (float)p.X * microSize, y + (float)p.Y * microSize, z + (float)p.Z * microSize,
+                        (float)quad.Normal.X, (float)quad.Normal.Y, (float)quad.Normal.Z,
+                        (float)uv.X, (float)uv.Y, textureLayer, 1f, 1f,
+                        regionOffsetX, regionOffsetY, regionOffsetZ));
                 }
             }
         }
