@@ -459,39 +459,43 @@ public partial class MainWindow
         string action = (SelectionActionBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Fill";
         PushUndo();
         var changedCells = new List<Cell>();
-        for (int x = minX; x <= maxX; x++)
-        for (int y = minY; y <= maxY; y++)
-        for (int z = minZ; z <= maxZ; z++)
+        if (action is "Fill" or "Clear")
         {
-            bool ex = x == minX || x == maxX;
-            bool ey = y == minY || y == maxY;
-            bool ez = z == minZ || z == maxZ;
-            bool shell = ex || ey || ez;
-            bool edge = (ex && ey) || (ex && ez) || (ey && ez);
-            bool checker = ((x - minX) + (y - minY) + (z - minZ)) % 2 == 0;
-            var cell = new Cell(x, y, z);
-            bool occupied = _voxels.ContainsKey(cell);
-            bool write = action switch
+            for (int x = minX; x <= maxX; x++)
+            for (int z = minZ; z <= maxZ; z++)
             {
-                "Fill" => true,
-                "Clear" => true,
-                "Replace" => occupied,
-                "Hollow" => shell,
-                "Walls" => ex || ez,
-                "Ceiling" => y == maxY,
-                "Frame" => edge,
-                "Pillars" => ex && ez,
-                "Checkerboard" => checker,
-                _ => false
-            };
-            if (!write) continue;
-            if (action == "Clear")
-            {
-                if (RemoveVoxel(cell)) changedCells.Add(cell);
+                var columnChanges = action == "Fill"
+                    ? SetVerticalVoxelSpan(x, z, minY, maxY - minY + 1, SelectedBlock)
+                    : RemoveVerticalVoxelSpan(x, z, minY, maxY - minY + 1);
+                changedCells.AddRange(columnChanges);
             }
-            else if (action == "Replace" && !occupied) continue;
-            else if (action != "Replace" || occupied)
+        }
+        else
+        {
+            for (int x = minX; x <= maxX; x++)
+            for (int y = minY; y <= maxY; y++)
+            for (int z = minZ; z <= maxZ; z++)
             {
+                bool ex = x == minX || x == maxX;
+                bool ey = y == minY || y == maxY;
+                bool ez = z == minZ || z == maxZ;
+                bool shell = ex || ey || ez;
+                bool edge = (ex && ey) || (ex && ez) || (ey && ez);
+                bool checker = ((x - minX) + (y - minY) + (z - minZ)) % 2 == 0;
+                var cell = new Cell(x, y, z);
+                bool occupied = _voxels.ContainsKey(cell);
+                bool write = action switch
+                {
+                    "Replace" => occupied,
+                    "Hollow" => shell,
+                    "Walls" => ex || ez,
+                    "Ceiling" => y == maxY,
+                    "Frame" => edge,
+                    "Pillars" => ex && ez,
+                    "Checkerboard" => checker,
+                    _ => false
+                };
+                if (!write || (action == "Replace" && !occupied)) continue;
                 if (SetVoxelChanged(cell, SelectedBlock)) changedCells.Add(cell);
             }
         }
