@@ -86,9 +86,10 @@ public partial class MainWindow
             int pixelWidth = Math.Max(1, (int)Math.Round(OpenGlViewport.ActualWidth * dpi.DpiScaleX));
             int pixelHeight = Math.Max(1, (int)Math.Round(OpenGlViewport.ActualHeight * dpi.DpiScaleY));
             bool fallbackActive = !_benchmarkRunning && _emergencyFallbackEnabled && _emergencyQualityFallbackActive;
+            double effectiveRenderDistance = EffectiveRenderDistanceBlocks;
             double renderDistance = fallbackActive
-                ? Math.Min(_renderDistanceBlocks, 96.0)
-                : _renderDistanceBlocks;
+                ? Math.Min(effectiveRenderDistance, 96.0)
+                : effectiveRenderDistance;
             float renderScale = fallbackActive
                 ? Math.Min((float)_renderResolutionScale, 0.5f)
                 : (float)_renderResolutionScale;
