@@ -683,7 +683,7 @@ public partial class MainWindow : Window
     private readonly record struct BlockCellSnapshot(Cell Cell, string BlockId);
     private readonly record struct SmallBlockSnapshot(MicroCell Cell, string BlockId);
     private readonly record struct MicroCell(int X, int Y, int Z);
-    private readonly record struct SurfaceKey(string BlockId, int Face, int Plane, int SunlightBucket);
+    private readonly record struct SurfaceKey(int TextureLayer, int Face, int Plane, int SunlightBucket);
     private readonly record struct FaceCell(int U, int V);
     private readonly record struct Ray3D(Point3D Origin, Vector3D Direction);
     private sealed record HitInfo(Cell Cell, Vector3D Normal, Point3D Point, bool IsFloor, double Distance, MicroCell? SmallCell = null);
