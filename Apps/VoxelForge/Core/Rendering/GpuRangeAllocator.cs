@@ -14,6 +14,9 @@ internal sealed class GpuRangeAllocator
 
     public int Capacity { get; private set; }
 
+    // Ordered live allocations let the renderer preserve only occupied GPU ranges during buffer growth.
+    public IEnumerable<KeyValuePair<int, int>> AllocatedRanges => _allocatedRanges;
+
     public bool CanAllocate(int length)
     {
         if (length <= 0) throw new ArgumentOutOfRangeException(nameof(length));
