@@ -251,7 +251,7 @@ public partial class MainWindow
     {
         var dialog = new SaveFileDialog
         {
-            Filter = "VoxelForge binary project (*.vxf)|*.vxf|Legacy JSON project (*.json)|*.json",
+            Filter = "VoxelForge binary project (*.vxf)|*.vxf",
             DefaultExt = ".vxf",
             AddExtension = true,
             FileName = SafeFileName(ExportNameBox.Text) + ".vxf"
