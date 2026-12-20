@@ -76,7 +76,7 @@ internal static class MemoryBudget
 
     public static float MaxRenderScale => Pressure == MemoryPressure.Critical ? 0.5f : 0.75f;
 
-    public static int ClampSamples(int requestedSamples) => 0;
+    public static int ClampSamples(int requestedSamples) => Math.Clamp(requestedSamples, 0, 8);
 
     public static int ClampRadius(int radiusChunks, int minimumChunks) =>
         Math.Max(minimumChunks, radiusChunks - Volatile.Read(ref _radiusReduction));
