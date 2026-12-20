@@ -1277,12 +1277,12 @@ public partial class MainWindow
         var cells = GetBrushCells(center).Where(InBounds).Distinct().Where(_voxels.ContainsKey).ToList();
         if (cells.Count == 0) return false;
         CaptureStrokeUndo();
+        var brokenBlocks = cells.ToDictionary(cell => cell, cell => _voxels[cell]);
         var changed = RemoveVoxelsBatch(cells);
         if (changed.Count == 0) return false;
-        var brokenBlocks = changed.ToDictionary(cell => cell, cell => _voxels.TryGetValue(cell, out var block) ? block : null);
         if (rebuild) RefreshChunksForCells(changed, immediateBuild);
         else foreach (var cell in changed) _pendingRenderCells.Add(cell);
-        EmitEditFeedback(changed, false, brokenBlocks: brokenBlocks!);
+        EmitEditFeedback(changed, false, brokenBlocks: brokenBlocks);
         ScheduleAutosave();
         return true;
     }
@@ -1390,11 +1390,11 @@ public partial class MainWindow
         var targets = cells.Distinct().Where(_voxels.ContainsKey).ToList();
         if (targets.Count == 0) return;
         if (!_strokeUndoCaptured) PushUndo();
+        var brokenBlocks = targets.ToDictionary(cell => cell, cell => _voxels[cell]);
         var changed = RemoveVoxelsBatch(targets);
         if (changed.Count == 0) return;
-        var brokenBlocks = changed.ToDictionary(cell => cell, cell => _voxels.TryGetValue(cell, out var block) ? block : null);
         RefreshChunksForCells(changed);
-        EmitEditFeedback(changed, false, brokenBlocks: brokenBlocks!);
+        EmitEditFeedback(changed, false, brokenBlocks: brokenBlocks);
         ScheduleAutosave();
     }
 
