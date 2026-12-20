@@ -96,8 +96,8 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<WaypointRecord> _waypoints = new();
     private readonly HashSet<string> _favoriteIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly LinkedList<string> _recentIds = new();
-    private readonly Stack<Dictionary<Cell, string>> _undo = new();
-    private readonly Stack<Dictionary<Cell, string>> _redo = new();
+    private readonly Stack<RleVoxelDictionary.Snapshot> _undo = new();
+    private readonly Stack<RleVoxelDictionary.Snapshot> _redo = new();
     private readonly Queue<Cell> _placeQueue = new();
     private readonly HashSet<Cell> _placeQueueSet = new();
     private readonly Queue<Cell> _breakQueue = new();
