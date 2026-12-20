@@ -73,6 +73,9 @@ public partial class MainWindow : Window
     private readonly Dictionary<RenderChunkKey, DateTime> _chunkDirtySince = new();
     private readonly HashSet<RenderChunkKey> _chunkMeshesKnown = new();
     private readonly HashSet<RenderChunkKey> _urgentChunkBuilds = new();
+    // Reused by chunk visibility updates to avoid per-boundary ToArray allocations.
+    private readonly List<RenderChunkKey> _chunkMeshRemovalBuffer = new();
+    private readonly List<RenderChunkKey> _urgentChunkRemovalBuffer = new();
     private readonly HashSet<Cell> _pendingRenderCells = new();
     private readonly CpuWorkerScheduler _cpuWorkerScheduler = new(CpuHardware);
     private readonly SemaphoreSlim _meshBuildGate = new(MaximumConcurrentChunkBuildJobs, MaximumConcurrentChunkBuildJobs);
