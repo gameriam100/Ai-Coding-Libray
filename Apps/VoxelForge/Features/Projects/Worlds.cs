@@ -351,7 +351,6 @@ public partial class MainWindow
             });
 
             _ = await Task.Run(() => ReadProjectFile(temporaryWorld));
-            string metadataPath = Path.Combine(Path.GetTempPath(), "voxelforge-import-" + Guid.NewGuid().ToString("N") + ".json");
             try
             {
                 using var archive = ZipFile.OpenRead(dialog.FileName);
@@ -363,7 +362,7 @@ public partial class MainWindow
                     if (!string.IsNullOrWhiteSpace(imported?.Name)) importedName = imported.Name;
                 }
             }
-            finally { try { if (File.Exists(metadataPath)) File.Delete(metadataPath); } catch { } }
+            catch { }
 
             var world = new WorldRecord
             {
