@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.89  
+**Version:** 1.5.90  
 **For:** Windows  
 **Built with:** C#, .NET 10, WPF, and OpenGL 3.3
 
@@ -38,7 +38,7 @@ The world streamer still limits which chunks are built and retained around the c
 
 ## 5. Lightweight sky rendering
 
-The sky uses one full-screen triangle drawn after opaque chunks with far-depth testing. Its shader calculates a simple time-driven color gradient, sun disc, moon disc, and low-cost horizon glow. Clouds, stars, procedural noise, sky geometry buffers, and sky texture allocations have been removed. Day/night colors remain driven by the existing keyframes and normalized time-of-day clock.
+The sky uses one full-screen triangle drawn after opaque chunks with far-depth testing. Its shader calculates a time-driven color gradient and simple sun/moon discs. Disc thresholds and visibility are calculated once on the CPU and passed as uniforms; the pixel shader avoids procedural noise, horizon-glow calculations, and per-pixel cosine operations. Clouds, stars, sky geometry buffers, and sky texture allocations have been removed. Day/night colors remain driven by the existing keyframes and normalized time-of-day clock.
 
 ## 6. Batched, packed chunk rendering
 
