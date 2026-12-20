@@ -516,6 +516,7 @@ public partial class MainWindow : Window
         if (_editorInitializationStarted || _renderShutdown.IsCancellationRequested) return;
         _editorInitializationStarted = true;
         LoadQuickAccess();
+        InitializeWorldLibrary();
         LoadStructures();
         LoadWaypoints();
         InitializeWorldView();
@@ -667,10 +668,12 @@ public partial class MainWindow : Window
     private readonly record struct Ray3D(Point3D Origin, Vector3D Direction);
     private sealed record HitInfo(Cell Cell, Vector3D Normal, Point3D Point, bool IsFloor, double Distance, MicroCell? SmallCell = null);
     private sealed class BlockDto { public int X { get; set; } public int Y { get; set; } public int Z { get; set; } public string Id { get; set; } = ""; }
+    private sealed class SmallBlockDto { public int X { get; set; } public int Y { get; set; } public int Z { get; set; } public string Id { get; set; } = ""; }
     private sealed class ProjectDto
     {
         public int ChunkCount { get; set; } = 1;
         public List<BlockDto> Blocks { get; set; } = [];
+        public List<SmallBlockDto> SmallBlocks { get; set; } = [];
         public string SelectedBlockId { get; set; } = "grass_block";
         public string BrushMode { get; set; } = "Vanilla";
         public string DrawingPlane { get; set; } = "Floor";
@@ -731,6 +734,7 @@ public partial class MainWindow : Window
         public double EffectsVolume { get; set; } = 0.6;
         public bool IsPinned { get; set; }
         public string ActiveTab { get; set; } = "blocks";
+        public string ActiveWorldId { get; set; } = "";
         public int MaxFrameRate { get; set; } = 60;
         public int AntiAliasingSamples { get; set; }
         public double RenderDistanceBlocks { get; set; } = DefaultRenderDistance;
