@@ -288,7 +288,7 @@ public partial class MainWindow
                     CanceledChunkBuilds = _chunkBuildCancellations.Count,
                     KnownChunkMeshes = _chunkMeshesKnown.Count,
                     DirtyChunks = _chunkDirtySince.Count,
-                    MaxChunkLoadsInFlight,
+                    MaxChunkLoadsInFlight = MemoryBudget.MaxLoadsInFlight,
                     ChunkStreamDelayMilliseconds
                 },
                 CpuWorkerScheduling = _cpuWorkerScheduler.CreateReport(),
