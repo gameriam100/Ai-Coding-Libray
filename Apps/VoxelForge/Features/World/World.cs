@@ -168,6 +168,15 @@ public partial class MainWindow
                 _collisionOccupancy.SetOccupied(new Cell(span.X, y, span.Z));
         }
 
+        foreach (List<RleVoxelSpan> spans in _cellsByChunk.Values)
+            spans.Sort(static (left, right) =>
+            {
+                int x = left.X.CompareTo(right.X);
+                if (x != 0) return x;
+                int z = left.Z.CompareTo(right.Z);
+                return z != 0 ? z : left.StartY.CompareTo(right.StartY);
+            });
+
         foreach (var cell in _smallVoxels.Keys)
         {
             var key = GetRenderChunkKey(cell);
