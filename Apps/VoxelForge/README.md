@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.81  
+**Version:** 1.5.82  
 **For:** Windows  
 **Built with:** C#, .NET 10, WPF, and OpenGL
 
@@ -24,7 +24,11 @@ VoxelForge now publishes as a 32-bit x86 application (`win-x86`) so it can run o
 
 The 1 GB figure is the minimum system-memory target, not a guarantee of smooth performance on every 1 GB PC. OpenGL driver memory and other Windows applications also use RAM. .NET 10 does not support Windows 7 or Windows 8.1; verify that the installed Windows edition is listed as supported by .NET 10 before building or running.
 
-## 3. Runtime Data Storage — 5 Steps
+## 3. Indexed chunk rendering
+
+Each 16×16×16 render chunk now uploads one combined vertex buffer and one 32-bit index buffer. The existing greedy mesher and hidden-face culling still build exposed quads; the worker converts each six-vertex quad into four unique vertices plus six indices before GPU upload. UVs, normals, ambient occlusion, and sunlight values remain attached to their original corners. The Performance report includes resident mesh, vertex, index, and buffer-capacity counts.
+
+## 4. Runtime Data Storage — 5 Steps
 
 1. [x] **RLE storage core:** Added compact voxel runs to `Core/World/RleVoxelStorage.cs`, using 32×256×32 storage sections.
 2. [x] **Connect world storage:** The world now uses an RLE-backed dictionary.
