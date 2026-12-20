@@ -42,7 +42,6 @@ public partial class MainWindow
                 NoClip = _noClip, TwoDMode = _twoDMode, PlaceSounds = _placeSounds, BreakSounds = _breakSounds,
                 Particles = _particlesEnabled, EffectsVolume = _effectsVolume, IsPinned = _isPinned,
                 ActiveTab = _activeTab,
-                VerticalSyncEnabled = _verticalSyncEnabled,
                 MaxFrameRate = _maxFrameRate,
                 AntiAliasingSamples = _antiAliasingSamples,
                 RenderDistanceBlocks = _renderDistanceBlocks,
@@ -100,7 +99,6 @@ public partial class MainWindow
             _infiniteRange = data.InfiniteRange; _noClip = data.NoClip; _twoDMode = data.TwoDMode; _smallBlocksMode = false;
             _placeSounds = data.PlaceSounds; _breakSounds = data.BreakSounds; _particlesEnabled = data.Particles;
             _effectsVolume = Math.Clamp(data.EffectsVolume, 0, 1); _isPinned = data.IsPinned;
-            _verticalSyncEnabled = data.VerticalSyncEnabled;
             _maxFrameRate = data.MaxFrameRate == 128
                 ? 120
                 : FrameRateOptions.Contains(data.MaxFrameRate) ? data.MaxFrameRate : 60;
@@ -151,7 +149,6 @@ public partial class MainWindow
         ConnectedBlocksBox.IsChecked = _connectedBlocks;
         MirrorXBox.IsChecked = _mirrorX; MirrorYBox.IsChecked = _mirrorY;
         MoveSpeedSlider.Value = _moveSpeed; SensitivitySlider.Value = _mouseSensitivity; FovSlider.Value = _fieldOfView;
-        VSyncBox.IsChecked = _verticalSyncEnabled;
         int fpsIndex = Array.IndexOf(FrameRateOptions, _maxFrameRate);
         FrameRateSlider.Value = fpsIndex >= 0 ? fpsIndex : 3;
         RenderDistanceSlider.Value = Math.Clamp(
@@ -200,7 +197,7 @@ public partial class MainWindow
         SelectedBlockPreview.Background = PixelPreviewBrush(SelectedBlock.Texture!);
         UpdateBrushSizeLabel();
         MoveSpeedValue.Text = $"{_moveSpeed:0.0}×"; SensitivityValue.Text = $"{Math.Round(_mouseSensitivity * 200):0}%";
-        FrameRateValue.Text = $"{GetEffectiveFrameRateLimit()} FPS";
+        FrameRateValue.Text = _maxFrameRate <= 0 ? "Uncapped" : $"{GetEffectiveFrameRateLimit()} FPS";
         RenderDistanceValue.Text = $"{RenderDistanceChunks} chunks";
         AntiAliasingStatusText.Text = string.Empty;
         AntiAliasingStatusText.Visibility = Visibility.Collapsed;
