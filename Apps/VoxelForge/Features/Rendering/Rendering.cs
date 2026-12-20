@@ -27,9 +27,23 @@ public partial class MainWindow
         try
         {
             if (!_openGlAvailable) return;
-            if (!_benchmarkRunning && Volatile.Read(ref _compositionFrameLoopActive) != 0 &&
-                Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0) == 0)
-                return;
+
+            // Pace directly at the GLWpfControl render callback. Driving invalidation
+            // from CompositionTarget.Rendering can halve delivery on some WPF/DWM paths.
+            if (!_benchmarkRunning && _maxFrameRate > 0)
+            {
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                long previous = Interlocked.Read(ref _lastFramePacingTimestamp);
+                long minimumTicks = Math.Max(1L,
+                    (long)Math.Ceiling(System.Diagnostics.Stopwatch.Frequency / (double)_maxFrameRate));
+                if (previous != 0 && now - previous < minimumTicks)
+                    return;
+                Interlocked.Exchange(ref _lastFramePacingTimestamp, now);
+            }
+            else
+            {
+                Interlocked.Exchange(ref _lastFramePacingTimestamp, 0);
+            }
             if (!_softwareGpuWarningShown && _renderBackend.IsSoftwareRenderer)
             {
                 _softwareGpuWarningShown = true;
@@ -262,96 +276,11 @@ public partial class MainWindow
 
     private void RenderBackend_RenderWorkReady() => RequestViewportRender();
 
-    private void StartViewportCompositionLoop()
-    {
-        if (!_openGlAvailable || _renderShutdown.IsCancellationRequested ||
-            Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
-            return;
-
-        if (Interlocked.Exchange(ref _compositionFrameLoopActive, 1) != 0)
-            return;
-
-        Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0);
-        _lastCompositionRenderingTime = TimeSpan.MinValue;
-        _lastCompositionFrameDispatchTime = TimeSpan.MinValue;
-        _compositionFrameElapsed = TimeSpan.Zero;
-        CompositionTarget.Rendering += ViewportCompositionTarget_Rendering;
-    }
-
-    private void StopViewportCompositionLoop()
-    {
-        if (Interlocked.Exchange(ref _compositionFrameLoopActive, 0) == 0)
-            return;
-
-        CompositionTarget.Rendering -= ViewportCompositionTarget_Rendering;
-        Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0);
-    }
-
-    private void ViewportCompositionTarget_Rendering(object? sender, EventArgs e)
-    {
-        if (Volatile.Read(ref _compositionFrameLoopActive) == 0 ||
-            !_openGlAvailable || _renderShutdown.IsCancellationRequested ||
-            !IsVisible || WindowState == System.Windows.WindowState.Minimized)
-            return;
-
-        if (e is RenderingEventArgs frameArgs)
-        {
-            if (frameArgs.RenderingTime == _lastCompositionRenderingTime)
-                return;
-            _lastCompositionRenderingTime = frameArgs.RenderingTime;
-        }
-
-        // WPF composition is the only frame clock. Apply a limiter only when
-        // the user selected an explicit FPS cap; zero means no app-side cap.
-        bool allowOpenGlFrame = _benchmarkRunning || _maxFrameRate <= 0;
-        if (_benchmarkRunning || _maxFrameRate <= 0)
-        {
-            _lastCompositionFrameDispatchTime = TimeSpan.MinValue;
-            _compositionFrameElapsed = TimeSpan.Zero;
-        }
-        else if (e is RenderingEventArgs pacedFrameArgs)
-        {
-            int targetRate = Math.Clamp(_maxFrameRate, 1, 1000);
-            TimeSpan targetInterval = TimeSpan.FromSeconds(1.0 / targetRate);
-            if (_lastCompositionFrameDispatchTime == TimeSpan.MinValue)
-            {
-                allowOpenGlFrame = true;
-                _compositionFrameElapsed = TimeSpan.Zero;
-            }
-            else
-            {
-                TimeSpan elapsed = pacedFrameArgs.RenderingTime - _lastCompositionFrameDispatchTime;
-                if (elapsed > TimeSpan.Zero)
-                {
-                    _compositionFrameElapsed += elapsed;
-                    if (_compositionFrameElapsed >= targetInterval)
-                    {
-                        allowOpenGlFrame = true;
-                        _compositionFrameElapsed -= targetInterval;
-                    }
-                }
-            }
-            _lastCompositionFrameDispatchTime = pacedFrameArgs.RenderingTime;
-        }
-        else
-        {
-            allowOpenGlFrame = true;
-        }
-
-        Volatile.Write(ref _compositionFrameRenderAllowed, allowOpenGlFrame ? 1 : 0);
-        // Do not schedule a WPF visual pass for frames rejected by the FPS cap.
-        // This keeps low-FPS caps from waking the GL control on every display tick.
-        if (allowOpenGlFrame)
-            OpenGlViewport?.InvalidateVisual();
-    }
-
-    // GLWpfControl remains demand-rendered; WPF composition supplies its single
-    // frame clock. Worker requests are coalesced and picked up on the next tick.
+    // Worker requests are coalesced before invalidating the continuously rendered GL control.
     private void RequestViewportRender()
     {
         if (!_openGlAvailable || _renderShutdown.IsCancellationRequested ||
-            Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished ||
-            Volatile.Read(ref _compositionFrameLoopActive) != 0)
+            Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
             return;
 
         if (Interlocked.Exchange(ref _viewportInvalidationPending, 1) != 0)
