@@ -235,6 +235,7 @@ public partial class MainWindow : Window
     private int RenderDistanceChunks => MemoryBudget.ClampRadius(Math.Clamp(
         (int)Math.Round(_renderDistanceBlocks / RenderChunkSize),
         MinRenderDistanceChunks, MaxRenderDistanceChunks), MinRenderDistanceChunks);
+    private double EffectiveRenderDistanceBlocks => RenderDistanceChunks * (double)RenderChunkSize;
     private double _renderResolutionScale = 1.0;
     private bool _showEditorGrid = true;
     private int _gridDetail = 2;
