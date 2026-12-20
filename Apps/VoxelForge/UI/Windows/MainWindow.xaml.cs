@@ -487,6 +487,8 @@ public partial class MainWindow : Window
         };
         Activated += (_, _) =>
         {
+            UpdateSkyAnimationTimer();
+            RequestViewportRender();
             if (_isInteractive && !_interactiveMenuOpen)
             {
                 _pendingRawMouse.Clear();
