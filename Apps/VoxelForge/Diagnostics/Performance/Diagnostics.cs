@@ -222,9 +222,8 @@ public partial class MainWindow
                     ResidentIndices = _renderBackend.ResidentChunkIndexCount,
                     VertexBufferCapacityBytes = _renderBackend.ResidentChunkVertexBufferBytes,
                     IndexBufferCapacityBytes = _renderBackend.ResidentChunkIndexBufferBytes,
-                    EstimatedBytesSaved = Math.Max(0L,
-                        _renderBackend.ResidentChunkIndexCount * IndexedChunkMeshBuilder.FloatsPerVertex * sizeof(float) -
-                        (_renderBackend.ResidentChunkVertexBufferBytes + _renderBackend.ResidentChunkIndexBufferBytes))
+                    UnindexedEquivalentVertexDataBytes =
+                        _renderBackend.ResidentChunkIndexCount * IndexedChunkMeshBuilder.FloatsPerVertex * sizeof(float)
                 },
                 ChunkStreaming = new
                 {
