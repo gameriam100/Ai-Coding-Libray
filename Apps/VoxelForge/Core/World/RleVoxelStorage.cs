@@ -4,6 +4,10 @@ internal readonly record struct RleVoxelRun(ushort VoxelType, ushort RunLength);
 
 internal readonly record struct RleStoredVoxel(int X, int Y, int Z, ushort VoxelType);
 
+internal readonly record struct RleVoxelSpan(int X, int Z, int StartY, int Length, ushort VoxelType);
+
+internal readonly record struct RleSurfaceTransition(int Y, ushort BelowType, ushort AboveType);
+
 internal sealed class RleVoxelStorage
 {
     public const int ColumnWidth = 32;
@@ -11,6 +15,7 @@ internal sealed class RleVoxelStorage
     public const int ColumnDepth = 32;
 
     private readonly Dictionary<RleChunkKey, RleChunkColumn> _columns = new();
+    private readonly Dictionary<RleWorldColumnKey, RleColumnMetadata> _columnMetadata = new();
     private long _storedVoxelCount;
 
     public long StoredVoxelCount => _storedVoxelCount;
@@ -66,6 +71,7 @@ internal sealed class RleVoxelStorage
         if (column.IsEmpty)
             _columns.Remove(key);
 
+        InvalidateHeightCache(x, z);
         return true;
     }
 
@@ -103,14 +109,177 @@ internal sealed class RleVoxelStorage
                 _columns.Add(key.Chunk, column);
             }
 
-            changedCount += column.SetVoxelTypes(key.LocalX, key.LocalZ, entry.Value, out int occupancyDelta);
+            int columnChanges = column.SetVoxelTypes(key.LocalX, key.LocalZ, entry.Value, out int occupancyDelta);
+            changedCount += columnChanges;
             _storedVoxelCount += occupancyDelta;
 
             if (column.IsEmpty)
                 _columns.Remove(key.Chunk);
+            if (columnChanges > 0)
+                InvalidateHeightCache(key.Chunk.X * ColumnWidth + key.LocalX, key.Chunk.Z * ColumnDepth + key.LocalZ);
         }
 
         return changedCount;
+    }
+
+    public int SetVoxelSpan(int x, int z, int startY, int length, ushort voxelType)
+    {
+        if (startY < 0 || length <= 0)
+            return 0;
+
+        int endY = checked(startY + length);
+        int changedCount = 0;
+        int y = startY;
+        while (y < endY)
+        {
+            int section = y / ColumnHeight;
+            int localY = y % ColumnHeight;
+            int spanLength = Math.Min(endY - y, ColumnHeight - localY);
+            RleChunkKey key = new(FloorDiv(x, ColumnWidth), section, FloorDiv(z, ColumnDepth));
+
+            if (!_columns.TryGetValue(key, out RleChunkColumn? column))
+            {
+                if (voxelType == 0)
+                {
+                    y += spanLength;
+                    continue;
+                }
+
+                column = new RleChunkColumn();
+                _columns.Add(key, column);
+            }
+
+            changedCount += column.SetVoxelSpan(
+                FloorMod(x, ColumnWidth),
+                FloorMod(z, ColumnDepth),
+                localY,
+                spanLength,
+                voxelType,
+                out int occupancyDelta);
+            _storedVoxelCount += occupancyDelta;
+
+            if (column.IsEmpty)
+                _columns.Remove(key);
+
+            y += spanLength;
+        }
+
+        if (changedCount > 0)
+            InvalidateHeightCache(x, z);
+
+        return changedCount;
+    }
+
+    public int GetSurfaceHeight(int x, int z, int maxYExclusive)
+    {
+        if (maxYExclusive <= 0)
+            return -1;
+
+        RleWorldColumnKey key = new(x, z);
+        RleColumnMetadata metadata = GetOrCreateMetadata(key);
+        if (metadata.HeightValid && metadata.HeightLimit == maxYExclusive)
+            return metadata.Height;
+
+        int highest = -1;
+        int section = (maxYExclusive - 1) / ColumnHeight;
+        int localX = FloorMod(x, ColumnWidth);
+        int localZ = FloorMod(z, ColumnDepth);
+        int chunkX = FloorDiv(x, ColumnWidth);
+        int chunkZ = FloorDiv(z, ColumnDepth);
+
+        for (; section >= 0; section--)
+        {
+            if (!_columns.TryGetValue(new RleChunkKey(chunkX, section, chunkZ), out RleChunkColumn? column))
+                continue;
+
+            int localHeight = column.GetHighestOccupiedY(localX, localZ);
+            if (localHeight < 0)
+                continue;
+
+            int candidate = section * ColumnHeight + localHeight;
+            if (candidate < maxYExclusive)
+            {
+                highest = candidate;
+                break;
+            }
+        }
+
+        metadata.Height = highest;
+        metadata.HeightLimit = maxYExclusive;
+        metadata.HeightValid = true;
+        return highest;
+    }
+
+    public IReadOnlyList<RleSurfaceTransition> GetColumnTransitions(int x, int z, int minY, int maxYExclusive)
+    {
+        if (maxYExclusive <= minY || maxYExclusive <= 0)
+            return Array.Empty<RleSurfaceTransition>();
+
+        minY = Math.Max(0, minY);
+        if (maxYExclusive <= minY)
+            return Array.Empty<RleSurfaceTransition>();
+
+        var transitions = new List<RleSurfaceTransition>();
+        ushort previousType = minY > 0 ? GetVoxelType(x, minY - 1, z) : (ushort)0;
+        int firstSection = minY / ColumnHeight;
+        int lastSection = (maxYExclusive - 1) / ColumnHeight;
+        int chunkX = FloorDiv(x, ColumnWidth);
+        int chunkZ = FloorDiv(z, ColumnDepth);
+        int localX = FloorMod(x, ColumnWidth);
+        int localZ = FloorMod(z, ColumnDepth);
+
+        for (int section = firstSection; section <= lastSection; section++)
+        {
+            int originY = section * ColumnHeight;
+            int localMinY = Math.Max(0, minY - originY);
+            int localMaxY = Math.Min(ColumnHeight, maxYExclusive - originY);
+            var key = new RleChunkKey(chunkX, section, chunkZ);
+
+            if (_columns.TryGetValue(key, out RleChunkColumn? column))
+            {
+                column.AppendTransitions(localX, localZ, originY, localMinY, localMaxY, ref previousType, transitions);
+            }
+            else if (previousType != 0)
+            {
+                transitions.Add(new RleSurfaceTransition(originY + localMinY, previousType, 0));
+                previousType = 0;
+            }
+        }
+
+        return transitions;
+    }
+
+    public void SetBiomeValue(int x, int z, ushort biomeId)
+    {
+        RleColumnMetadata metadata = GetOrCreateMetadata(new RleWorldColumnKey(x, z));
+        metadata.BiomeId = biomeId;
+        metadata.HasBiome = true;
+    }
+
+    public bool TryGetBiomeValue(int x, int z, out ushort biomeId)
+    {
+        if (_columnMetadata.TryGetValue(new RleWorldColumnKey(x, z), out RleColumnMetadata? metadata) &&
+            metadata.HasBiome)
+        {
+            biomeId = metadata.BiomeId;
+            return true;
+        }
+
+        biomeId = 0;
+        return false;
+    }
+
+    private void InvalidateHeightCache(int x, int z)
+    {
+        if (_columnMetadata.TryGetValue(new RleWorldColumnKey(x, z), out RleColumnMetadata? metadata))
+            metadata.HeightValid = false;
+    }
+
+    private RleColumnMetadata GetOrCreateMetadata(RleWorldColumnKey key)
+    {
+        if (!_columnMetadata.TryGetValue(key, out RleColumnMetadata? metadata))
+            _columnMetadata.Add(key, metadata = new RleColumnMetadata());
+        return metadata;
     }
 
     public RleVoxelStorage Clone()
@@ -122,6 +291,8 @@ internal sealed class RleVoxelStorage
 
         foreach (KeyValuePair<RleChunkKey, RleChunkColumn> entry in _columns)
             clone._columns.Add(entry.Key, entry.Value.Clone());
+        foreach (KeyValuePair<RleWorldColumnKey, RleColumnMetadata> entry in _columnMetadata)
+            clone._columnMetadata.Add(entry.Key, entry.Value.Clone());
 
         return clone;
     }
@@ -134,6 +305,9 @@ internal sealed class RleVoxelStorage
         _columns.Clear();
         foreach (KeyValuePair<RleChunkKey, RleChunkColumn> entry in source._columns)
             _columns.Add(entry.Key, entry.Value.Clone());
+        _columnMetadata.Clear();
+        foreach (KeyValuePair<RleWorldColumnKey, RleColumnMetadata> entry in source._columnMetadata)
+            _columnMetadata.Add(entry.Key, entry.Value.Clone());
 
         _storedVoxelCount = source._storedVoxelCount;
     }
@@ -154,6 +328,7 @@ internal sealed class RleVoxelStorage
     public void Clear()
     {
         _columns.Clear();
+        _columnMetadata.Clear();
         _storedVoxelCount = 0;
     }
 
@@ -208,6 +383,25 @@ internal sealed class RleVoxelStorage
 
     private readonly record struct RleChunkKey(int X, int Section, int Z);
     private readonly record struct RleColumnKey(RleChunkKey Chunk, int LocalX, int LocalZ);
+    private readonly record struct RleWorldColumnKey(int X, int Z);
+
+    private sealed class RleColumnMetadata
+    {
+        public bool HeightValid { get; set; }
+        public int Height { get; set; } = -1;
+        public int HeightLimit { get; set; }
+        public bool HasBiome { get; set; }
+        public ushort BiomeId { get; set; }
+
+        public RleColumnMetadata Clone() => new()
+        {
+            HeightValid = HeightValid,
+            Height = Height,
+            HeightLimit = HeightLimit,
+            HasBiome = HasBiome,
+            BiomeId = BiomeId
+        };
+    }
 }
 
 internal sealed class RleChunkColumn
