@@ -198,8 +198,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     public long ResidentChunkIndexCount => Interlocked.Read(ref _residentChunkIndexCount);
     public long ResidentChunkVertexBufferBytes => Interlocked.Read(ref _residentChunkVertexBufferBytes);
     public long ResidentChunkIndexBufferBytes => Interlocked.Read(ref _residentChunkIndexBufferBytes);
-    public long SharedChunkVertexBufferCapacityBytes => Interlocked.Read(ref _chunkVertexBufferCapacityBytes);
-    public long SharedChunkIndexBufferCapacityBytes => Interlocked.Read(ref _chunkIndexBufferCapacityBytes);
+    public long SharedChunkVertexBufferCapacityBytes => Volatile.Read(ref _chunkVertexBufferCapacityBytes);
+    public long SharedChunkIndexBufferCapacityBytes => Volatile.Read(ref _chunkIndexBufferCapacityBytes);
     public int LastChunkCandidateCount => Volatile.Read(ref _lastChunkCandidateCount);
     public int LastChunkResidentTestCount => Volatile.Read(ref _lastChunkResidentTestCount);
     public int LastChunkDistanceRejectedCount => Volatile.Read(ref _lastChunkDistanceRejectedCount);
