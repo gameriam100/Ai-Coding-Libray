@@ -311,7 +311,10 @@ internal sealed class RleVoxelStorage
         {
             var key = new RleChunkKey(snapshot.X, snapshot.Section, snapshot.Z);
             if (_chunkVersions.TryGetValue(key, out long version) && version == snapshot.Version)
+            {
                 _dirtyChunks.Remove(key);
+                _chunkVersions.Remove(key);
+            }
         }
     }
 
