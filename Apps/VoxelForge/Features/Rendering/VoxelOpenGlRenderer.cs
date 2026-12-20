@@ -1115,12 +1115,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             IndexedChunkMesh indexedMesh = pair.Value;
             int requiredVertexBytes = checked(indexedMesh.Vertices.Length * sizeof(float));
             int requiredIndexBytes = checked(indexedMesh.Indices.Length * sizeof(uint));
-            int vertexCapacityBytes = isNewMesh ? NextBufferCapacity(requiredVertexBytes) : previous!.VertexCapacityBytes;
+            int vertexCapacityBytes = isNewMesh ? NextChunkBufferCapacity(requiredVertexBytes) : previous!.VertexCapacityBytes;
             if (requiredVertexBytes > vertexCapacityBytes)
-                vertexCapacityBytes = NextBufferCapacity(requiredVertexBytes);
-            int indexCapacityBytes = isNewMesh ? NextBufferCapacity(requiredIndexBytes) : previous!.IndexCapacityBytes;
+                vertexCapacityBytes = NextChunkBufferCapacity(requiredVertexBytes);
+            int indexCapacityBytes = isNewMesh ? NextChunkBufferCapacity(requiredIndexBytes) : previous!.IndexCapacityBytes;
             if (requiredIndexBytes > indexCapacityBytes)
-                indexCapacityBytes = NextBufferCapacity(requiredIndexBytes);
+                indexCapacityBytes = NextChunkBufferCapacity(requiredIndexBytes);
 
             long previousGpuBytes = isNewMesh ? 0L : previous!.GpuCapacityBytes;
             long additionalGpuBytes = (long)vertexCapacityBytes + indexCapacityBytes - previousGpuBytes;
@@ -1842,9 +1842,16 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _chunks.Clear();
     }
 
-    private static int NextBufferCapacity(int requiredBytes)
+    private static int NextChunkBufferCapacity(int requiredBytes)
     {
         int capacity = 256;
+        while (capacity < requiredBytes && capacity <= int.MaxValue / 2) capacity *= 2;
+        return Math.Max(requiredBytes, capacity);
+    }
+
+    private static int NextBufferCapacity(int requiredBytes)
+    {
+        int capacity = 4096;
         while (capacity < requiredBytes && capacity <= int.MaxValue / 2) capacity *= 2;
         return Math.Max(requiredBytes, capacity);
     }
