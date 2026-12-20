@@ -47,6 +47,25 @@ internal static class PackedVoxelVertexBuilder
         return result;
     }
 
+    public static PackedVoxelVertex PackVertex(float x, float y, float z,
+        float normalX, float normalY, float normalZ, float u, float v,
+        float layer, float ambientOcclusion, float sunlight,
+        int regionOffsetX, int regionOffsetY, int regionOffsetZ)
+    {
+        return new PackedVoxelVertex
+        {
+            X = PackNormalized16((x + regionOffsetX) / RegionSize),
+            Y = PackNormalized16((y + regionOffsetY) / RegionSize),
+            Z = PackNormalized16((z + regionOffsetZ) / RegionSize),
+            Normal = PackNormal(normalX, normalY, normalZ),
+            U = PackNormalized16(u / UvRange),
+            V = PackNormalized16(v / UvRange),
+            Layer = PackLayer(layer),
+            AmbientOcclusion = PackNormalized8(ambientOcclusion),
+            Sunlight = PackNormalized8(sunlight)
+        };
+    }
+
     public static PackedVoxelVertex PackVertex(float[] source, int sourceOffset,
         int regionOffsetX, int regionOffsetY, int regionOffsetZ)
     {
