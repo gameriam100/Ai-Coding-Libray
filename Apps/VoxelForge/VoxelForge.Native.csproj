@@ -12,9 +12,9 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.104</Version>
-    <AssemblyVersion>1.5.104.0</AssemblyVersion>
-    <FileVersion>1.5.104.0</FileVersion>
+    <Version>1.5.105</Version>
+    <AssemblyVersion>1.5.105.0</AssemblyVersion>
+    <FileVersion>1.5.105.0</FileVersion>
     <InformationalVersion>VoxelForge 1.5.104 - stable display-driven frame pacing</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
