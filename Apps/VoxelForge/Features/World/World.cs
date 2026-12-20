@@ -1013,9 +1013,13 @@ public partial class MainWindow
         int radiusChunks = RenderDistanceChunks;
         foreach (var key in _urgentChunkBuilds
             .Where(key => IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radiusChunks))
-            .OrderBy(key => Math.Pow(key.X * RenderChunkSize + RenderChunkSize * 0.5 - camera.X, 2) +
-                            Math.Pow(key.Y * RenderChunkSize + RenderChunkSize * 0.5 - camera.Y, 2) +
-                            Math.Pow(key.Z * RenderChunkSize + RenderChunkSize * 0.5 - camera.Z, 2))
+            .OrderBy(key =>
+            {
+                double dx = key.X * RenderChunkSize + RenderChunkSize * 0.5 - camera.X;
+                double dz = key.Z * RenderChunkSize + RenderChunkSize * 0.5 - camera.Z;
+                return dx * dx + dz * dz;
+            })
+            .ThenBy(key => Math.Abs(key.Y * RenderChunkSize + RenderChunkSize * 0.5 - camera.Y))
             .ToArray())
         {
             int active = Volatile.Read(ref _activeChunkBuildJobs);
@@ -1349,10 +1353,14 @@ public partial class MainWindow
 
     private bool IsChunkWithinRenderRange(RenderChunkKey key, int cameraChunkX, int cameraChunkY, int cameraChunkZ, int radiusChunks)
     {
+        // Use a horizontal circle instead of a 3D sphere. Keep the existing
+        // radius as the vertical cap for now; this prevents distant X/Z corners
+        // from streaming while preserving the current maximum height range.
         long dx = (long)key.X - cameraChunkX;
-        long dy = (long)key.Y - cameraChunkY;
+        long dy = Math.Abs((long)key.Y - cameraChunkY);
         long dz = (long)key.Z - cameraChunkZ;
-        return dx * dx + dy * dy + dz * dz <= (long)radiusChunks * radiusChunks;
+        long radiusSquared = (long)radiusChunks * radiusChunks;
+        return dx * dx + dz * dz <= radiusSquared && dy <= radiusChunks;
     }
 
     private bool HasUnbuiltChunksInRenderRange(int cameraChunkX, int cameraChunkY, int cameraChunkZ, int radiusChunks)
@@ -1389,14 +1397,15 @@ public partial class MainWindow
             Array.Sort(keys, (left, right) =>
             {
                 long leftX = (long)left.X - cameraChunkX;
-                long leftY = (long)left.Y - cameraChunkY;
+                long leftY = Math.Abs((long)left.Y - cameraChunkY);
                 long leftZ = (long)left.Z - cameraChunkZ;
                 long rightX = (long)right.X - cameraChunkX;
-                long rightY = (long)right.Y - cameraChunkY;
+                long rightY = Math.Abs((long)right.Y - cameraChunkY);
                 long rightZ = (long)right.Z - cameraChunkZ;
-                long leftDistance = leftX * leftX + leftY * leftY + leftZ * leftZ;
-                long rightDistance = rightX * rightX + rightY * rightY + rightZ * rightZ;
+                long leftDistance = leftX * leftX + leftZ * leftZ;
+                long rightDistance = rightX * rightX + rightZ * rightZ;
                 int comparison = leftDistance.CompareTo(rightDistance);
+                if (comparison == 0) comparison = leftY.CompareTo(rightY);
                 if (comparison != 0) return comparison;
                 comparison = left.Y.CompareTo(right.Y);
                 if (comparison != 0) return comparison;
