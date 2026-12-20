@@ -1403,7 +1403,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (comparison == 0)
             {
                 _residentChunks.RemoveAt(middle);
-                RemoveResidentRegionEntry(region, middle);
+                RemoveResidentRegionEntry(region);
                 return;
             }
             if (comparison < 0) low = middle + 1;
@@ -1438,7 +1438,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         }
     }
 
-    private void RemoveResidentRegionEntry(GraphicsRegionKey region, int chunkIndex)
+    private void RemoveResidentRegionEntry(GraphicsRegionKey region)
     {
         int low = 0, high = _residentRegions.Count - 1;
         while (low <= high)
