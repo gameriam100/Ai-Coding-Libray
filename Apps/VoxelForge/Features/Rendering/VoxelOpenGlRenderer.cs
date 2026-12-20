@@ -586,7 +586,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             }
             else
             {
-                PublishChunkCullingMetrics(Volatile.Read(ref _visibleChunks).Length, 0, 0);
+                PublishChunkSubmissionMetrics(Volatile.Read(ref _visibleChunks).Length, 0, 0);
             }
 
             if (quality.DrawParticlePass && _particleFrameCount > 0)
@@ -1521,7 +1521,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         int candidateCount = visibleChunks.Length;
         if (_chunks.Count == 0 || candidateCount == 0 || _chunkVao == 0)
         {
-            PublishChunkCullingMetrics(candidateCount, 0, 0);
+            PublishChunkSubmissionMetrics(candidateCount, 0, 0);
             return;
         }
 
@@ -1592,11 +1592,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             groupStart = groupEnd;
         }
 
-        PublishChunkCullingMetrics(candidateCount, residentMeshCount, drawSubmissionCount);
+        PublishChunkSubmissionMetrics(candidateCount, residentMeshCount, drawSubmissionCount);
         GL.BindVertexArray(0);
     }
 
-    private void PublishChunkCullingMetrics(int candidates, int residentMeshes, int drawSubmissions)
+    private void PublishChunkSubmissionMetrics(int candidates, int residentMeshes, int drawSubmissions)
     {
         Volatile.Write(ref _lastChunkCandidateCount, candidates);
         Volatile.Write(ref _lastChunkResidentTestCount, residentMeshes);
