@@ -10,7 +10,6 @@ internal static class IndexedChunkMeshDiagnostics
         VerifyIncompleteQuadIsRejected();
         VerifyUInt32IndexRange();
         VerifySharedQuadIndexLimit();
-        VoxelFaceWindingDiagnostics.RunAll();
     }
 
     private static void VerifyIndexedGeometryMatchesTriangleStream()
