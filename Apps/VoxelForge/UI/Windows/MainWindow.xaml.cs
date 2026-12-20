@@ -383,7 +383,9 @@ public partial class MainWindow : Window
         _skyTimeUiTimer.Tick += SkyTimeUiTimer_Tick;
         _skyTimeUiTimer.Start();
         _skyAnimationTimer.Tick += (_, _) => RequestViewportRender();
-        Closed += (_, _) => { _skyTimeUiTimer.Stop(); _skyAnimationTimer.Stop(); };
+        Deactivated += (_, _) => SaveUserSettingsNow();
+        Closing += (_, _) => SaveUserSettingsNow();
+        Closed += (_, _) => { _settingsSaveTimer.Stop(); _skyTimeUiTimer.Stop(); _skyAnimationTimer.Stop(); };
         _performancePhases.SetEnabled(false);
         _playerSimulation = new PlayerSimulationService(
             _pendingRawMouse,
