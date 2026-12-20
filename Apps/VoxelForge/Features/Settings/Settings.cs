@@ -26,7 +26,6 @@ public partial class MainWindow
         _renderFloorEnabled = RenderFloorBox.IsChecked == true;
         _renderGridEnabled = RenderGridPassBox.IsChecked == true;
         _renderChunksEnabled = RenderChunksBox.IsChecked == true;
-        _chunkRegionCullingEnabled = ChunkRegionCullingBox.IsChecked == true;
         _chunkFrustumCullingEnabled = ChunkFrustumCullingBox.IsChecked == true;
         _gridRegionCacheEnabled = GridRegionCacheBox.IsChecked == true;
         _pixelCrispUpscalingEnabled = PixelCrispUpscalingBox.IsChecked == true;
