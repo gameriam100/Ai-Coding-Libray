@@ -511,7 +511,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
             if (skybox is not null)
             {
-                skybox.Draw(camera, renderWidth, renderHeight, (float)renderDistance);
+                skybox.Draw(camera, renderWidth, renderHeight, quality.DrawVoidPass);
                 _lastTotalDrawCalls++;
             }
             if (skyPassStart != 0)
