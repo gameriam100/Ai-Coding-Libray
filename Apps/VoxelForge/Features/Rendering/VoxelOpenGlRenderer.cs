@@ -46,7 +46,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private const long MaxChunkUploadBytesPerFrame = 12L * 1024L * 1024L;
     private const int MaxParticleInstances = 1024;
     private const int ParticleFloatsPerInstance = 11;
-    private const float ChunkBoundingRadius = 13.85640646f;
 
     // Stable per-chunk GPU buffers: meshes are replaced atomically after upload.
     private readonly Dictionary<(int X, int Y, int Z), ChunkGpuMesh> _chunks = new();
@@ -72,8 +71,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private long _residentChunkIndexBufferBytes;
     private int _lastChunkCandidateCount;
     private int _lastChunkResidentTestCount;
-    private int _lastChunkDistanceRejectedCount;
-    private int _lastChunkFrustumRejectedCount;
     private int _lastChunkDrawSubmissionCount;
     private readonly Dictionary<(int X, int Y, int Z), IndexedChunkMesh> _pendingChunkUploads = new();
     private readonly HashSet<(int X, int Y, int Z)> _pendingChunkRemovals = new();
@@ -202,8 +199,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     public long SharedChunkIndexBufferCapacityBytes => Volatile.Read(ref _chunkIndexBufferCapacityBytes);
     public int LastChunkCandidateCount => Volatile.Read(ref _lastChunkCandidateCount);
     public int LastChunkResidentTestCount => Volatile.Read(ref _lastChunkResidentTestCount);
-    public int LastChunkDistanceRejectedCount => Volatile.Read(ref _lastChunkDistanceRejectedCount);
-    public int LastChunkFrustumRejectedCount => Volatile.Read(ref _lastChunkFrustumRejectedCount);
     public int LastChunkDrawSubmissionCount => Volatile.Read(ref _lastChunkDrawSubmissionCount);
 
     public int PendingChunkUploadCount
@@ -585,18 +580,13 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (quality.DrawChunkPass && _chunks.Count > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                GL.Enable(EnableCap.CullFace);
-                GL.CullFace(TriangleFace.Back);
-                GL.FrontFace(FrontFaceDirection.Ccw);
-                DrawChunks(camera, view, projection, aspect, renderDistance,
-                    optimizations.FrustumCulling, optimizations.AtmosphericFade);
-                GL.Disable(EnableCap.CullFace);
+                DrawChunks(camera, view, projection, renderDistance);
                 if (collectDiagnostics)
                     chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
             else
             {
-                PublishChunkCullingMetrics(Volatile.Read(ref _visibleChunks).Length, 0, 0, 0, 0);
+                PublishChunkCullingMetrics(Volatile.Read(ref _visibleChunks).Length, 0, 0);
             }
 
             if (quality.DrawParticlePass && _particleFrameCount > 0)
@@ -1529,14 +1519,13 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         }
     }
 
-    private void DrawChunks(RenderCameraState camera, Matrix4 view, Matrix4 projection, float aspect,
-        double renderDistance, bool frustumCulling, bool atmosphericFade)
+    private void DrawChunks(RenderCameraState camera, Matrix4 view, Matrix4 projection, double renderDistance)
     {
         var visibleChunks = Volatile.Read(ref _visibleChunks);
         int candidateCount = visibleChunks.Length;
         if (_chunks.Count == 0 || candidateCount == 0 || _chunkVao == 0)
         {
-            PublishChunkCullingMetrics(candidateCount, 0, 0, 0, 0);
+            PublishChunkCullingMetrics(candidateCount, 0, 0);
             return;
         }
 
@@ -1567,27 +1556,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.Uniform1(_blockEdgeFadeStartSquaredLoc, fadeStartDistance * fadeStartDistance);
         GL.Uniform1(_blockEdgeFadeEndSquaredLoc, fadeEndDistance * fadeEndDistance);
 
-        Vector3 forward = camera.Forward.LengthSquared > 0 ? Vector3.Normalize(camera.Forward) : -Vector3.UnitZ;
-        Vector3 right = Vector3.Cross(forward, camera.Up);
-        if (right.LengthSquared < 1e-8f) right = Vector3.UnitX;
-        else right.Normalize();
-        Vector3 up = Vector3.Cross(right, forward);
-        if (up.LengthSquared < 1e-8f) up = Vector3.UnitY;
-        else up.Normalize();
-
-        float tanHalfHorizontal = camera.Orthographic ? 0f : MathF.Tan(camera.FieldOfViewRadians * 0.5f);
-        float tanHalfVertical = camera.Orthographic ? 0f : tanHalfHorizontal / Math.Max(0.01f, aspect);
-        float horizontalPlaneScale = camera.Orthographic ? 1f : MathF.Sqrt(1f + tanHalfHorizontal * tanHalfHorizontal);
-        float verticalPlaneScale = camera.Orthographic ? 1f : MathF.Sqrt(1f + tanHalfVertical * tanHalfVertical);
-        float orthoHalfWidth = camera.Orthographic ? camera.OrthographicWidth * 0.5f : 0f;
-        float orthoHalfHeight = camera.Orthographic ? orthoHalfWidth / Math.Max(0.01f, aspect) : 0f;
-        int residentTestCount = 0;
-        int distanceRejectedCount = 0;
-        int frustumRejectedCount = 0;
+        int residentMeshCount = 0;
         int drawSubmissionCount = 0;
-        float maxVisibleDistance = (float)renderDistance + ChunkBoundingRadius;
-        float maxVisibleDistanceSquared = maxVisibleDistance * maxVisibleDistance;
-
         GL.BindVertexArray(_chunkVao);
         int groupStart = 0;
         while (groupStart < candidateCount)
@@ -1603,27 +1573,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 RenderChunkEntry chunk = visibleChunks[i];
                 var key = (chunk.Key.X, chunk.Key.Y, chunk.Key.Z);
                 if (!_chunks.TryGetValue(key, out var mesh)) continue;
-                residentTestCount++;
-
-                Vector3 chunkDelta = chunk.Center - camera.Position;
-                if (chunkDelta.LengthSquared > maxVisibleDistanceSquared)
-                {
-                    distanceRejectedCount++;
-                    continue;
-                }
-
-                if (frustumCulling && !IsChunkFrustumVisible(chunkDelta, ChunkBoundingRadius, camera,
-                        forward, right, up, tanHalfHorizontal, tanHalfVertical,
-                        horizontalPlaneScale, verticalPlaneScale, orthoHalfWidth, orthoHalfHeight))
-                {
-                    frustumRejectedCount++;
-                    continue;
-                }
 
                 _multiDrawCounts[drawCount] = mesh.IndexCount;
                 _multiDrawOffsets[drawCount] = (IntPtr)mesh.IndexOffsetBytes;
                 _multiDrawBaseVertices[drawCount] = mesh.BaseVertex;
                 drawCount++;
+                residentMeshCount++;
             }
 
             if (drawCount > 0)
@@ -1641,40 +1596,15 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             groupStart = groupEnd;
         }
 
-        PublishChunkCullingMetrics(candidateCount, residentTestCount, distanceRejectedCount,
-            frustumRejectedCount, drawSubmissionCount);
+        PublishChunkCullingMetrics(candidateCount, residentMeshCount, drawSubmissionCount);
         GL.BindVertexArray(0);
     }
 
-    private void PublishChunkCullingMetrics(int candidates, int residentTests, int distanceRejected,
-        int frustumRejected, int drawSubmissions)
+    private void PublishChunkCullingMetrics(int candidates, int residentMeshes, int drawSubmissions)
     {
         Volatile.Write(ref _lastChunkCandidateCount, candidates);
-        Volatile.Write(ref _lastChunkResidentTestCount, residentTests);
-        Volatile.Write(ref _lastChunkDistanceRejectedCount, distanceRejected);
-        Volatile.Write(ref _lastChunkFrustumRejectedCount, frustumRejected);
+        Volatile.Write(ref _lastChunkResidentTestCount, residentMeshes);
         Volatile.Write(ref _lastChunkDrawSubmissionCount, drawSubmissions);
-    }
-
-    private static bool IsChunkFrustumVisible(Vector3 delta, float radius, RenderCameraState camera,
-        Vector3 forward, Vector3 right, Vector3 up,
-        float tanHalfHorizontal, float tanHalfVertical,
-        float horizontalPlaneScale, float verticalPlaneScale,
-        float orthoHalfWidth, float orthoHalfHeight)
-    {
-        float depth = Vector3.Dot(forward, delta);
-        if (depth + radius < camera.NearPlane || depth - radius > camera.FarPlane) return false;
-
-        if (camera.Orthographic)
-        {
-            return MathF.Abs(Vector3.Dot(delta, right)) <= orthoHalfWidth + radius &&
-                   MathF.Abs(Vector3.Dot(delta, up)) <= orthoHalfHeight + radius;
-        }
-
-        float horizontalExtent = MathF.Max(0f, depth) * tanHalfHorizontal + radius * horizontalPlaneScale;
-        float verticalExtent = MathF.Max(0f, depth) * tanHalfVertical + radius * verticalPlaneScale;
-        return MathF.Abs(Vector3.Dot(delta, right)) <= horizontalExtent &&
-               MathF.Abs(Vector3.Dot(delta, up)) <= verticalExtent;
     }
 
     private void DrawPreviewSurfaces(Matrix4 view, Matrix4 projection)
