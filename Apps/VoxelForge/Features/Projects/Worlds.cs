@@ -139,6 +139,7 @@ public partial class MainWindow
     {
         string? name = PromptForWorldName("Create world", $"World {_worlds.Count + 1}");
         if (string.IsNullOrWhiteSpace(name)) return;
+        name = name.Length > 64 ? name[..64] : name;
         try
         {
             SaveProjectToAutosave();
@@ -378,7 +379,7 @@ public partial class MainWindow
             var world = new WorldRecord
             {
                 Id = Guid.NewGuid().ToString("N"),
-                Name = importedName.Trim(),
+                Name = importedName.Trim().Length > 64 ? importedName.Trim()[..64] : importedName.Trim(),
                 CreatedUtc = DateTime.UtcNow,
                 UpdatedUtc = DateTime.UtcNow
             };
@@ -392,7 +393,8 @@ public partial class MainWindow
             _worlds.Add(world);
             FilterWorlds();
             WorldsListBox.SelectedItem = world;
-            ShowStatus($"Imported world: {world.Name}. Select it and choose Load World to open it.");
+            await LoadWorldAsync(world);
+            ShowStatus($"Imported and loaded world: {world.Name}.");
         }
         catch (Exception ex)
         {
