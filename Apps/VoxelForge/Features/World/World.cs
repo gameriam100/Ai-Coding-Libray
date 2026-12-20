@@ -940,17 +940,15 @@ public partial class MainWindow
                     int regionOffsetX = PackedVoxelVertexBuilder.GetRegionLocalOffset(key.X);
                     int regionOffsetY = PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Y);
                     int regionOffsetZ = PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Z);
-                    PackedVoxelVertex[] blockVertices = cells.Length == 0
-                        ? Array.Empty<PackedVoxelVertex>()
-                        : BuildGreedyChunkVertices(key, cells, occupancy, worldOccupancy, _blockLayerBases,
+                    var packedVertices = new List<PackedVoxelVertex>(Math.Max(64, cells.Length + smallCells.Length));
+                    if (cells.Length > 0)
+                        BuildGreedyChunkVertices(key, cells, occupancy, worldOccupancy, _blockLayerBases,
                             useGreedyMeshing, cullHiddenBlockFaces, useAmbientOcclusion, useSunlightShading,
-                            regionOffsetX, regionOffsetY, regionOffsetZ, token);
-                    PackedVoxelVertex[] microVertices = smallCells.Length == 0
-                        ? Array.Empty<PackedVoxelVertex>()
-                        : BuildSmallBlockChunkVertices(key, smallCells, microOccupancy!, blockOccupancy!,
-                            _blockLayerBases, regionOffsetX, regionOffsetY, regionOffsetZ, token);
-                    IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.BuildPacked(
-                        blockVertices, microVertices, token);
+                            regionOffsetX, regionOffsetY, regionOffsetZ, packedVertices, token);
+                    if (smallCells.Length > 0)
+                        BuildSmallBlockChunkVertices(key, smallCells, microOccupancy!, blockOccupancy!,
+                            _blockLayerBases, regionOffsetX, regionOffsetY, regionOffsetZ, packedVertices, token);
+                    IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.BuildPacked(packedVertices, token);
                     buildCompleted = true;
                     return indexedMesh;
                 }
@@ -1039,15 +1037,22 @@ public partial class MainWindow
         return occupancy[ix + 18 * (iy + 18 * iz)] != 0;
     }
 
-    private static PackedVoxelVertex[] BuildGreedyChunkVertices(
+    [System.Runtime.CompilerServices.InlineArray(RenderChunkSize)]
+    private struct SurfaceRows
+    {
+        private ushort _element0;
+    }
+
+    private static void BuildGreedyChunkVertices(
         RenderChunkKey key, BlockCellSnapshot[] cells, byte[] occupancy, SunlightOccupancySnapshot worldOccupancy,
         IReadOnlyDictionary<string, int> layerBases, bool greedyMeshing, bool cullHiddenFaces,
         bool ambientOcclusionEnabled, bool sunlightShadingEnabled,
-        int regionOffsetX, int regionOffsetY, int regionOffsetZ, CancellationToken token)
+        int regionOffsetX, int regionOffsetY, int regionOffsetZ,
+        List<PackedVoxelVertex> output, CancellationToken token)
     {
-        // Each face plane is a compact render-chunk-sized bit mask. This avoids
-        // HashSet allocation, sorting, and per-cell removal in the greedy mesher.
-        var surfaces = new Dictionary<SurfaceKey, ushort[]>(Math.Min(4096, Math.Max(16, cells.Length)));
+        // Inline row storage keeps each face mask inside its dictionary entry,
+        // avoiding one ushort[] allocation for every block/face/light surface.
+        var surfaces = new Dictionary<SurfaceKey, SurfaceRows>(Math.Min(4096, Math.Max(16, cells.Length)));
         int exposedFaceCount = 0;
         foreach (var entry in cells)
         {
@@ -1097,25 +1102,22 @@ public partial class MainWindow
                     default: plane = z; u = x; v = y; break;
                 }
                 var surfaceKey = new SurfaceKey(entry.BlockId, face, plane, sunlightBucket);
-                if (!surfaces.TryGetValue(surfaceKey, out var rows)) surfaces[surfaceKey] = rows = new ushort[RenderChunkSize];
+                ref SurfaceRows rows = ref CollectionsMarshal.GetValueRefOrAddDefault(surfaces, surfaceKey, out _);
                 rows[v] |= (ushort)(1 << u);
             }
         }
 
-        // Greedy meshing normally emits far fewer vertices than a per-cell estimate.
-        // Keep initial allocations small for dense chunks; grow only when geometry needs it.
-        // Estimate output capacity from the exposed-face count. This avoids repeated
-        // List<float> growth/copying for fragmented chunks while keeping dense chunks modest.
-        int initialFloatCapacity = (int)Math.Clamp((long)exposedFaceCount * 12L, 256L, 1_048_576L);
-        var output = new List<PackedVoxelVertex>(Math.Max(64, initialFloatCapacity / 11));
-        Span<int> triangleOrder = stackalloc int[] { 0, 1, 2, 0, 2, 3 };
+        // Reserve once using exposed-face count; the shared list also receives
+        // microblock vertices so neither mesh path needs a temporary output array.
+        int estimatedVertices = (int)Math.Clamp((long)exposedFaceCount * 12L / 11L, 64L, 1_048_576L);
+        output.EnsureCapacity(checked(output.Count + estimatedVertices));
         Span<float> cornerAo = stackalloc float[4];
         foreach (var surface in surfaces)
         {
             token.ThrowIfCancellationRequested();
             if (!layerBases.TryGetValue(surface.Key.BlockId, out int layerBase)) continue;
             int textureLayer = layerBase + (surface.Key.Face switch { 0 => 0, 1 => 1, _ => 2 });
-            ushort[] rows = surface.Value;
+            SurfaceRows rows = surface.Value;
             for (int v = 0; v < RenderChunkSize; v++)
             {
                 for (int u = 0; u < RenderChunkSize; u++)
@@ -1153,20 +1155,19 @@ public partial class MainWindow
                 }
             }
         }
-        return output.ToArray();
     }
 
-    private static PackedVoxelVertex[] BuildSmallBlockChunkVertices(RenderChunkKey key, SmallBlockSnapshot[] cells,
+    private static void BuildSmallBlockChunkVertices(RenderChunkKey key, SmallBlockSnapshot[] cells,
         HashSet<MicroCell> microOccupancy, List<Cell> blockOccupancy,
         IReadOnlyDictionary<string, int> layerBases,
-        int regionOffsetX, int regionOffsetY, int regionOffsetZ, CancellationToken token)
+        int regionOffsetX, int regionOffsetY, int regionOffsetZ,
+        List<PackedVoxelVertex> output, CancellationToken token)
     {
         const float microSize = 1f / 16f;
         int originX = key.X * RenderChunkSize * 16;
         int originY = key.Y * RenderChunkSize * 16;
         int originZ = key.Z * RenderChunkSize * 16;
-        var output = new List<PackedVoxelVertex>(Math.Max(64, Math.Min(4096, cells.Length * 2)));
-        ReadOnlySpan<int> order = [0, 1, 2, 0, 2, 3];
+        output.EnsureCapacity(checked(output.Count + Math.Max(64, Math.Min(4096, cells.Length * 2))));
         for (int index = 0; index < cells.Length; index++)
         {
             if ((index & 255) == 0) token.ThrowIfCancellationRequested();
@@ -1204,7 +1205,6 @@ public partial class MainWindow
                 }
             }
         }
-        return output.ToArray();
     }
 
     private static float ComputeVoxelSunExposure(Cell cell, SunlightOccupancySnapshot occupancy)
