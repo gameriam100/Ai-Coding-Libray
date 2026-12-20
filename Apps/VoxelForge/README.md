@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.84  
+**Version:** 1.5.85  
 **For:** Windows  
 **Built with:** C#, .NET 10, WPF, and OpenGL 3.3
 
@@ -30,9 +30,11 @@ The render-distance setting is measured in 16-block chunks and uses one effectiv
 
 The world streams in all three axes around the camera. The render candidate list includes a small safety margin around the selected radius so chunks at the edge are not clipped before their geometry is considered.
 
-## 4. Chunk visibility and culling
+## 4. Chunk visibility and frame workload
 
-The renderer's chunk candidate list is bounded to populated chunks around the camera and is rebuilt only when the world manifest, camera chunk, or effective render distance changes. Per-frame rendering skips chunks without a resident GPU mesh before distance and optional frustum tests. Block-face culling and greedy meshing remain mesh-build operations; OpenGL backface culling remains GPU-side.
+The renderer builds a nearby candidate list only when the world changes, the camera crosses a 16-block chunk boundary, or render distance changes. The render callback no longer performs per-chunk distance or camera-frustum tests. It submits every resident mesh in that prepared list in grouped region batches. Particles are also uploaded as one bounded instance batch without per-particle distance or frustum tests. This removes repeated camera-dependent culling calculations from mouse-look and ordinary frames.
+
+The world streamer still limits which chunks are built and retained around the camera; that work runs when the camera crosses a chunk boundary, not on every frame. Hidden-face removal and greedy meshing remain at mesh-build time because removing them would greatly increase geometry.
 
 ## 5. Batched, packed chunk rendering
 
