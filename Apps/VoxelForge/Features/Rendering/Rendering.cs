@@ -137,7 +137,8 @@ public partial class MainWindow
                 _blockAmbientOcclusionEnabled,
                 _blockSunlightShadingEnabled,
                 _blockAtmosphericFadeEnabled,
-                _nearestBlockTexturesEnabled);
+                _nearestBlockTexturesEnabled,
+                _microvoxelLodEnabled);
             // Grid/floor are centered on the active world focus, not the orbit camera eye.
             // Orbiting and looking around therefore do not regenerate the ground patch.
             Point3D gridCenter = _isInteractive ? _cameraEye : _focus;
