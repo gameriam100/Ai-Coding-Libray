@@ -38,25 +38,12 @@ public partial class MainWindow
             Id = Guid.NewGuid().ToString("N"),
             Name = string.IsNullOrWhiteSpace(StructureNameBox.Text) ? $"Structure {_structures.Count + 1}" : StructureNameBox.Text.Trim()[..Math.Min(40, StructureNameBox.Text.Trim().Length)],
             Size = [sizeX, sizeY, sizeZ],
-            Blocks = new List<string?>((int)volume),
+            Blocks = [],
             SavedAt = DateTime.UtcNow
         };
-
-        // Store the entire selected volume in Y/Z/X order, including air cells,
-        // matching the original app's saved-structure data model.
-        for (int y = 0; y < sizeY; y++)
-        for (int z = 0; z < sizeZ; z++)
-        for (int x = 0; x < sizeX; x++)
-        {
-            if (_voxels.TryGetValue(new Cell(minX + x, minY + y, minZ + z), out var block))
-            {
-                record.Blocks.Add(block.Id);
-                record.BlockCount++;
-            }
-            else record.Blocks.Add(null);
-        }
-
-        if (record.BlockCount == 0) { ShowStatus("The selected area is empty."); return; }
+        // Clone the RLE world once on the UI thread. Selection expansion, JSON
+        // serialization and disk I/O operate only on that immutable snapshot.
+        var snapshot = _voxels.CaptureSnapshot();
 
         SaveStructureButton.IsEnabled = false;
         try
@@ -65,11 +52,36 @@ public partial class MainWindow
             record.FilePath = Path.Combine(StructuresFolder, SafeFileName(record.Name) + "-" + record.Id[..8] + ".json");
             string outputPath = record.FilePath;
             ShowStatus($"Saving {record.Name}...");
-            await Task.Run(() =>
+            bool saved = await Task.Run(() =>
             {
+                var blocks = new List<string?>((int)volume);
+                int blockCount = 0;
+                // Preserve the legacy Y/Z/X layout, including null air cells.
+                for (int y = 0; y < sizeY; y++)
+                for (int z = 0; z < sizeZ; z++)
+                for (int x = 0; x < sizeX; x++)
+                {
+                    if (snapshot.TryGetValue(new Cell(minX + x, minY + y, minZ + z), out BlockDefinition block))
+                    {
+                        blocks.Add(block.Id);
+                        blockCount++;
+                    }
+                    else blocks.Add(null);
+                }
+
+                if (blockCount == 0) return false;
+                record.Blocks = blocks;
+                record.BlockCount = blockCount;
                 string json = JsonSerializer.Serialize(record, JsonOptions);
                 File.WriteAllText(outputPath, json);
+                return true;
             });
+
+            if (!saved)
+            {
+                ShowStatus("The selected area is empty.");
+                return;
+            }
             LoadStructures();
             ShowStatus($"Saved {record.Name} ({sizeX} × {sizeY} × {sizeZ}) · {record.BlockCount:N0} blocks.");
         }
