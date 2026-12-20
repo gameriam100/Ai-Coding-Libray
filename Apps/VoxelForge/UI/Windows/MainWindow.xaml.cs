@@ -58,7 +58,7 @@ public partial class MainWindow : Window
 
 
     private readonly List<BlockDefinition> _blocks = CreateBlockRegistry();
-    private readonly RleVoxelDictionary _voxels;
+    private readonly RleVoxelWorld _voxels;
     private readonly CollisionOccupancyMap _collisionOccupancy = new();
     // Microvoxels use integer coordinates at 1/16 of a normal block per axis.
     // Minecraft structure exports intentionally continue to serialize only _voxels.
@@ -105,8 +105,8 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<WaypointRecord> _waypoints = new();
     private readonly HashSet<string> _favoriteIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly LinkedList<string> _recentIds = new();
-    private readonly Stack<RleVoxelDictionary.Snapshot> _undo = new();
-    private readonly Stack<RleVoxelDictionary.Snapshot> _redo = new();
+    private readonly Stack<RleVoxelWorld.Snapshot> _undo = new();
+    private readonly Stack<RleVoxelWorld.Snapshot> _redo = new();
     private readonly Queue<Cell> _placeQueue = new();
     private readonly HashSet<Cell> _placeQueueSet = new();
     private readonly Queue<Cell> _breakQueue = new();
