@@ -37,8 +37,8 @@ internal readonly record struct RenderFrameSnapshot(
 /// </summary>
 internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 {
-    private const int FloatsPerVertex = IndexedChunkMeshBuilder.FloatsPerVertex;
-    private const int BytesPerVertex = FloatsPerVertex * sizeof(float);
+    private const int BytesPerVertex = PackedVoxelVertexBuilder.Stride;
+    private const int ChunkRegionSize = 32;
     private const int TextureSize = 16;
     private const int WorldHeight = 300;
     private const float ChunkEdgeFadeWidth = 16f;
@@ -50,7 +50,17 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     // Stable per-chunk GPU buffers: meshes are replaced atomically after upload.
     private readonly Dictionary<(int X, int Y, int Z), ChunkGpuMesh> _chunks = new();
+    private readonly GpuRangeAllocator _chunkVertexRanges = new();
+    private readonly GpuRangeAllocator _chunkIndexRanges = new();
     private RenderChunkEntry[] _visibleChunks = Array.Empty<RenderChunkEntry>();
+    private int _chunkVao;
+    private int _chunkVbo;
+    private int _chunkEbo;
+    private int _chunkVertexBufferCapacityBytes;
+    private int _chunkIndexBufferCapacityBytes;
+    private int[] _multiDrawCounts = Array.Empty<int>();
+    private IntPtr[] _multiDrawOffsets = Array.Empty<IntPtr>();
+    private int[] _multiDrawBaseVertices = Array.Empty<int>();
     private readonly object _commandSync = new();
     // Zero means the GPU command queues are empty. This lets idle frames avoid
     // taking the command lock merely to discover that there is nothing to upload.
@@ -188,6 +198,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     public long ResidentChunkIndexCount => Interlocked.Read(ref _residentChunkIndexCount);
     public long ResidentChunkVertexBufferBytes => Interlocked.Read(ref _residentChunkVertexBufferBytes);
     public long ResidentChunkIndexBufferBytes => Interlocked.Read(ref _residentChunkIndexBufferBytes);
+    public long SharedChunkVertexBufferCapacityBytes => Interlocked.Read(ref _chunkVertexBufferCapacityBytes);
+    public long SharedChunkIndexBufferCapacityBytes => Interlocked.Read(ref _chunkIndexBufferCapacityBytes);
     public int LastChunkCandidateCount => Volatile.Read(ref _lastChunkCandidateCount);
     public int LastChunkResidentTestCount => Volatile.Read(ref _lastChunkResidentTestCount);
     public int LastChunkDistanceRejectedCount => Volatile.Read(ref _lastChunkDistanceRejectedCount);
@@ -237,13 +249,34 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         for (int i = 0; i < keys.Count; i++)
         {
             GraphicsChunkKey key = keys[i];
+            int regionX = FloorDivTwo(key.X);
+            int regionY = FloorDivTwo(key.Y);
+            int regionZ = FloorDivTwo(key.Z);
             var center = new Vector3(
                 key.X * 16f + 8f,
                 key.Y * 16f + 8f,
                 key.Z * 16f + 8f);
-            Matrix4 model = Matrix4.CreateTranslation(key.X * 16f, key.Y * 16f, key.Z * 16f);
-            copy[i] = new RenderChunkEntry(key, center, model);
+            var region = new GraphicsRegionKey(regionX, regionY, regionZ);
+            Matrix4 regionModel = Matrix4.CreateTranslation(
+                regionX * (float)ChunkRegionSize,
+                regionY * (float)ChunkRegionSize,
+                regionZ * (float)ChunkRegionSize);
+            copy[i] = new RenderChunkEntry(key, center, region, regionModel);
         }
+
+        Array.Sort(copy, static (left, right) =>
+        {
+            int comparison = left.Region.X.CompareTo(right.Region.X);
+            if (comparison != 0) return comparison;
+            comparison = left.Region.Y.CompareTo(right.Region.Y);
+            if (comparison != 0) return comparison;
+            comparison = left.Region.Z.CompareTo(right.Region.Z);
+            if (comparison != 0) return comparison;
+            comparison = left.Key.Y.CompareTo(right.Key.Y);
+            if (comparison != 0) return comparison;
+            comparison = left.Key.Z.CompareTo(right.Key.Z);
+            return comparison != 0 ? comparison : left.Key.X.CompareTo(right.Key.X);
+        });
 
         Volatile.Write(ref _visibleChunks, copy);
     }
@@ -957,7 +990,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private void AccountChunkMeshRemoval(ChunkGpuMesh mesh)
     {
-        MemoryBudget.AddGpu(-mesh.GpuCapacityBytes);
         Interlocked.Decrement(ref _residentChunkMeshCount);
         Interlocked.Add(ref _residentChunkVertexCount, -mesh.VertexCount);
         Interlocked.Add(ref _residentChunkIndexCount, -mesh.IndexCount);
@@ -967,10 +999,106 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private void DeleteChunkGpuMesh(ChunkGpuMesh mesh)
     {
-        if (mesh.Vbo != 0) GL.DeleteBuffer(mesh.Vbo);
-        if (mesh.Ebo != 0) GL.DeleteBuffer(mesh.Ebo);
-        if (mesh.Vao != 0) GL.DeleteVertexArray(mesh.Vao);
+        _chunkVertexRanges.Free(mesh.VertexOffsetBytes, mesh.VertexCapacityBytes);
+        _chunkIndexRanges.Free(mesh.IndexOffsetBytes, mesh.IndexCapacityBytes);
         AccountChunkMeshRemoval(mesh);
+    }
+
+    private static int FloorDivTwo(int value) => value >= 0 ? value / 2 : (value - 1) / 2;
+
+    private bool TryAllocateChunkRange(bool vertexBuffer, int requiredBytes, out int offset)
+    {
+        GpuRangeAllocator allocator = vertexBuffer ? _chunkVertexRanges : _chunkIndexRanges;
+        if (allocator.TryAllocate(requiredBytes, out offset)) return true;
+
+        int currentCapacity = vertexBuffer ? _chunkVertexBufferCapacityBytes : _chunkIndexBufferCapacityBytes;
+        int requestedCapacity = currentCapacity == 0
+            ? NextBufferCapacity(requiredBytes)
+            : NextBufferCapacity(checked(currentCapacity + requiredBytes));
+        if (requestedCapacity <= currentCapacity ||
+            !EnsureChunkBufferCapacity(vertexBuffer, requestedCapacity))
+        {
+            offset = -1;
+            return false;
+        }
+
+        allocator.Grow(requestedCapacity);
+        return allocator.TryAllocate(requiredBytes, out offset);
+    }
+
+    private bool EnsureChunkBufferCapacity(bool vertexBuffer, int requestedCapacity)
+    {
+        int currentCapacity = vertexBuffer ? _chunkVertexBufferCapacityBytes : _chunkIndexBufferCapacityBytes;
+        if (requestedCapacity <= currentCapacity) return true;
+
+        int nextCapacity = NextBufferCapacity(requestedCapacity);
+        long additionalBytes = (long)nextCapacity - currentCapacity;
+        if (MemoryBudget.GpuBytes + additionalBytes > MemoryBudget.GpuLimitBytes)
+            return false;
+
+        if (_chunkVao == 0) _chunkVao = GL.GenVertexArray();
+        int previousBuffer = vertexBuffer ? _chunkVbo : _chunkEbo;
+        int replacementBuffer = GL.GenBuffer();
+        BufferTarget copyTarget = vertexBuffer ? BufferTarget.ArrayBuffer : BufferTarget.ElementArrayBuffer;
+
+        if (previousBuffer == 0)
+        {
+            GL.BindBuffer(copyTarget, replacementBuffer);
+            GL.BufferData(copyTarget, (IntPtr)nextCapacity, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+        }
+        else
+        {
+            GL.BindBuffer(BufferTarget.CopyReadBuffer, previousBuffer);
+            GL.BindBuffer(BufferTarget.CopyWriteBuffer, replacementBuffer);
+            GL.BufferData(BufferTarget.CopyWriteBuffer, (IntPtr)nextCapacity, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+            GL.CopyBufferSubData(BufferTarget.CopyReadBuffer, BufferTarget.CopyWriteBuffer,
+                IntPtr.Zero, IntPtr.Zero, (IntPtr)currentCapacity);
+        }
+
+        GL.BindVertexArray(_chunkVao);
+        if (vertexBuffer)
+        {
+            _chunkVbo = replacementBuffer;
+            _chunkVertexBufferCapacityBytes = nextCapacity;
+            GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
+            ConfigurePackedChunkVertexAttributes();
+        }
+        else
+        {
+            _chunkEbo = replacementBuffer;
+            _chunkIndexBufferCapacityBytes = nextCapacity;
+            GL.BindBuffer(BufferTarget.ElementArrayBuffer, _chunkEbo);
+        }
+        GL.BindVertexArray(0);
+
+        if (previousBuffer != 0) GL.DeleteBuffer(previousBuffer);
+        GL.BindBuffer(BufferTarget.CopyReadBuffer, 0);
+        GL.BindBuffer(BufferTarget.CopyWriteBuffer, 0);
+        MemoryBudget.AddGpu(additionalBytes);
+        return true;
+    }
+
+    private void ConfigurePackedChunkVertexAttributes()
+    {
+        GL.EnableVertexAttribArray(0);
+        GL.VertexAttribPointer(0, 3, VertexAttribPointerType.UnsignedShort, true, BytesPerVertex, IntPtr.Zero);
+        GL.EnableVertexAttribArray(1);
+        GL.VertexAttribPointer(1, 1, VertexAttribPointerType.UnsignedByte, false, BytesPerVertex, (IntPtr)6);
+        GL.EnableVertexAttribArray(2);
+        GL.VertexAttribPointer(2, 2, VertexAttribPointerType.UnsignedShort, true, BytesPerVertex, (IntPtr)8);
+        GL.EnableVertexAttribArray(3);
+        GL.VertexAttribPointer(3, 1, VertexAttribPointerType.UnsignedShort, false, BytesPerVertex, (IntPtr)12);
+        GL.EnableVertexAttribArray(4);
+        GL.VertexAttribPointer(4, 1, VertexAttribPointerType.UnsignedByte, true, BytesPerVertex, (IntPtr)14);
+        GL.EnableVertexAttribArray(5);
+        GL.VertexAttribPointer(5, 1, VertexAttribPointerType.UnsignedByte, true, BytesPerVertex, (IntPtr)15);
+    }
+
+    private unsafe void UploadPackedChunkVertices(int byteOffset, PackedVoxelVertex[] vertices)
+    {
+        fixed (PackedVoxelVertex* data = vertices)
+            GL.BufferSubData(BufferTarget.ArrayBuffer, (IntPtr)byteOffset,
+                (IntPtr)(vertices.Length * BytesPerVertex), (IntPtr)data);
     }
 
     private void RequeueChunkUpload((int X, int Y, int Z) key, IndexedChunkMesh mesh)
@@ -1125,76 +1253,89 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 continue;
             }
 
-            bool isNewMesh = !_chunks.TryGetValue(pair.Key, out var previous);
             IndexedChunkMesh indexedMesh = pair.Value;
-            int requiredVertexBytes = checked(indexedMesh.Vertices.Length * sizeof(float));
-            int requiredIndexBytes = checked(indexedMesh.Indices.Length * sizeof(uint));
-            int vertexCapacityBytes = isNewMesh ? NextChunkBufferCapacity(requiredVertexBytes) : previous!.VertexCapacityBytes;
-            if (requiredVertexBytes > vertexCapacityBytes)
-                vertexCapacityBytes = NextChunkBufferCapacity(requiredVertexBytes);
-            int indexCapacityBytes = isNewMesh ? NextChunkBufferCapacity(requiredIndexBytes) : previous!.IndexCapacityBytes;
-            if (requiredIndexBytes > indexCapacityBytes)
-                indexCapacityBytes = NextChunkBufferCapacity(requiredIndexBytes);
+            bool hasPrevious = _chunks.TryGetValue(pair.Key, out var previous);
+            int requiredVertexBytes = checked(indexedMesh.VertexCount * BytesPerVertex);
+            int requiredIndexBytes = checked(indexedMesh.IndexCount * sizeof(uint));
+            bool reuseVertexRange = hasPrevious && previous!.VertexCapacityBytes >= requiredVertexBytes;
+            bool reuseIndexRange = hasPrevious && previous!.IndexCapacityBytes >= requiredIndexBytes;
+            int vertexCapacityBytes = reuseVertexRange ? previous!.VertexCapacityBytes : NextChunkBufferCapacity(requiredVertexBytes);
+            int indexCapacityBytes = reuseIndexRange ? previous!.IndexCapacityBytes : NextChunkBufferCapacity(requiredIndexBytes);
+            int vertexOffsetBytes = reuseVertexRange ? previous!.VertexOffsetBytes : -1;
+            int indexOffsetBytes = reuseIndexRange ? previous!.IndexOffsetBytes : -1;
+            bool allocatedVertexRange = false;
+            bool allocatedIndexRange = false;
 
-            long previousGpuBytes = isNewMesh ? 0L : previous!.GpuCapacityBytes;
-            long additionalGpuBytes = (long)vertexCapacityBytes + indexCapacityBytes - previousGpuBytes;
-            if (additionalGpuBytes > 0 && MemoryBudget.GpuBytes + additionalGpuBytes > MemoryBudget.GpuLimitBytes)
+            if (!reuseVertexRange)
             {
-                RequeueChunkUpload(pair.Key, indexedMesh);
-                MemoryBudget.NoteGpuRefusal();
-                continue;
+                if (!TryAllocateChunkRange(true, vertexCapacityBytes, out vertexOffsetBytes))
+                {
+                    RequeueChunkUpload(pair.Key, indexedMesh);
+                    MemoryBudget.NoteGpuRefusal();
+                    continue;
+                }
+                allocatedVertexRange = true;
             }
 
-            int vao = isNewMesh ? GL.GenVertexArray() : previous!.Vao;
-            int vbo = isNewMesh ? GL.GenBuffer() : previous!.Vbo;
-            int ebo = isNewMesh ? GL.GenBuffer() : previous!.Ebo;
-            bool uploaded = false;
+            if (!reuseIndexRange)
+            {
+                if (!TryAllocateChunkRange(false, indexCapacityBytes, out indexOffsetBytes))
+                {
+                    if (allocatedVertexRange) _chunkVertexRanges.Free(vertexOffsetBytes, vertexCapacityBytes);
+                    RequeueChunkUpload(pair.Key, indexedMesh);
+                    MemoryBudget.NoteGpuRefusal();
+                    continue;
+                }
+                allocatedIndexRange = true;
+            }
+
             try
             {
-                GL.BindVertexArray(vao);
-                GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
-                OrphanAndUploadArrayBuffer(vertexCapacityBytes, requiredVertexBytes, indexedMesh.Vertices);
-                GL.BindBuffer(BufferTarget.ElementArrayBuffer, ebo);
-                OrphanAndUploadElementBuffer(indexCapacityBytes, requiredIndexBytes, indexedMesh.Indices);
+                int regionX = FloorDivTwo(pair.Key.X);
+                int regionY = FloorDivTwo(pair.Key.Y);
+                int regionZ = FloorDivTwo(pair.Key.Z);
+                int regionOffsetX = (pair.Key.X - regionX * 2) * 16;
+                int regionOffsetY = (pair.Key.Y - regionY * 2) * 16;
+                int regionOffsetZ = (pair.Key.Z - regionZ * 2) * 16;
+                PackedVoxelVertex[] packedVertices = PackedVoxelVertexBuilder.Build(
+                    indexedMesh.Vertices, regionOffsetX, regionOffsetY, regionOffsetZ);
+
+                GL.BindVertexArray(_chunkVao);
+                GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
+                UploadPackedChunkVertices(vertexOffsetBytes, packedVertices);
+                GL.BindBuffer(BufferTarget.ElementArrayBuffer, _chunkEbo);
+                GL.BufferSubData(BufferTarget.ElementArrayBuffer, (IntPtr)indexOffsetBytes,
+                    (IntPtr)requiredIndexBytes, indexedMesh.Indices);
+                GL.BindVertexArray(0);
+
                 _lastUploadedBytes += requiredVertexBytes + requiredIndexBytes;
 
-                if (isNewMesh)
+                if (hasPrevious)
                 {
-                    GL.EnableVertexAttribArray(0);
-                    GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, BytesPerVertex, 0);
-                    GL.EnableVertexAttribArray(1);
-                    GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, BytesPerVertex, 3 * sizeof(float));
-                    GL.EnableVertexAttribArray(2);
-                    GL.VertexAttribPointer(2, 2, VertexAttribPointerType.Float, false, BytesPerVertex, 6 * sizeof(float));
-                    GL.EnableVertexAttribArray(3);
-                    GL.VertexAttribPointer(3, 1, VertexAttribPointerType.Float, false, BytesPerVertex, 8 * sizeof(float));
-                    GL.EnableVertexAttribArray(4);
-                    GL.VertexAttribPointer(4, 1, VertexAttribPointerType.Float, false, BytesPerVertex, 9 * sizeof(float));
-                    GL.EnableVertexAttribArray(5);
-                    GL.VertexAttribPointer(5, 1, VertexAttribPointerType.Float, false, BytesPerVertex, 10 * sizeof(float));
+                    if (allocatedVertexRange)
+                        _chunkVertexRanges.Free(previous!.VertexOffsetBytes, previous.VertexCapacityBytes);
+                    if (allocatedIndexRange)
+                        _chunkIndexRanges.Free(previous!.IndexOffsetBytes, previous.IndexCapacityBytes);
                 }
-                uploaded = true;
+
+                if (!hasPrevious)
+                    Interlocked.Increment(ref _residentChunkMeshCount);
+                Interlocked.Add(ref _residentChunkVertexCount, indexedMesh.VertexCount - (hasPrevious ? previous!.VertexCount : 0));
+                Interlocked.Add(ref _residentChunkIndexCount, indexedMesh.IndexCount - (hasPrevious ? previous!.IndexCount : 0));
+                Interlocked.Add(ref _residentChunkVertexBufferBytes,
+                    vertexCapacityBytes - (hasPrevious ? previous!.VertexCapacityBytes : 0));
+                Interlocked.Add(ref _residentChunkIndexBufferBytes,
+                    indexCapacityBytes - (hasPrevious ? previous!.IndexCapacityBytes : 0));
+                _chunks[pair.Key] = new ChunkGpuMesh(vertexOffsetBytes, indexOffsetBytes,
+                    indexedMesh.VertexCount, indexedMesh.IndexCount, vertexCapacityBytes, indexCapacityBytes);
             }
-            finally
+            catch
             {
                 GL.BindVertexArray(0);
-                if (!uploaded && isNewMesh)
-                {
-                    GL.DeleteBuffer(ebo);
-                    GL.DeleteBuffer(vbo);
-                    GL.DeleteVertexArray(vao);
-                }
+                if (allocatedVertexRange) _chunkVertexRanges.Free(vertexOffsetBytes, vertexCapacityBytes);
+                if (allocatedIndexRange) _chunkIndexRanges.Free(indexOffsetBytes, indexCapacityBytes);
+                throw;
             }
-
-            MemoryBudget.AddGpu(additionalGpuBytes);
-            if (isNewMesh)
-                Interlocked.Increment(ref _residentChunkMeshCount);
-            Interlocked.Add(ref _residentChunkVertexCount, indexedMesh.VertexCount - (isNewMesh ? 0 : previous!.VertexCount));
-            Interlocked.Add(ref _residentChunkIndexCount, indexedMesh.IndexCount - (isNewMesh ? 0 : previous!.IndexCount));
-            Interlocked.Add(ref _residentChunkVertexBufferBytes, vertexCapacityBytes - (isNewMesh ? 0 : previous!.VertexCapacityBytes));
-            Interlocked.Add(ref _residentChunkIndexBufferBytes, indexCapacityBytes - (isNewMesh ? 0 : previous!.IndexCapacityBytes));
-            _chunks[pair.Key] = new ChunkGpuMesh(vao, vbo, ebo,
-                indexedMesh.VertexCount, indexedMesh.IndexCount, vertexCapacityBytes, indexCapacityBytes);
         }
 
         if (overlayPending)
@@ -1390,10 +1531,17 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     {
         var visibleChunks = Volatile.Read(ref _visibleChunks);
         int candidateCount = visibleChunks.Length;
-        if (_chunks.Count == 0 || candidateCount == 0)
+        if (_chunks.Count == 0 || candidateCount == 0 || _chunkVao == 0)
         {
             PublishChunkCullingMetrics(candidateCount, 0, 0, 0, 0);
             return;
+        }
+
+        if (_multiDrawCounts.Length < candidateCount)
+        {
+            _multiDrawCounts = new int[candidateCount];
+            _multiDrawOffsets = new IntPtr[candidateCount];
+            _multiDrawBaseVertices = new int[candidateCount];
         }
 
         GL.UseProgram(_blockProgram);
@@ -1430,9 +1578,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         float verticalPlaneScale = camera.Orthographic ? 1f : MathF.Sqrt(1f + tanHalfVertical * tanHalfVertical);
         float orthoHalfWidth = camera.Orthographic ? camera.OrthographicWidth * 0.5f : 0f;
         float orthoHalfHeight = camera.Orthographic ? orthoHalfWidth / Math.Max(0.01f, aspect) : 0f;
-        // Candidate chunks are already radius-filtered by the world layer. Check for
-        // a resident GPU mesh before doing per-frame frustum math so pending/unbuilt
-        // chunks never consume camera-look time.
         int residentTestCount = 0;
         int distanceRejectedCount = 0;
         int frustumRejectedCount = 0;
@@ -1440,29 +1585,57 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         float maxVisibleDistance = (float)renderDistance + ChunkBoundingRadius;
         float maxVisibleDistanceSquared = maxVisibleDistance * maxVisibleDistance;
 
-        foreach (var chunk in visibleChunks)
+        GL.BindVertexArray(_chunkVao);
+        int groupStart = 0;
+        while (groupStart < candidateCount)
         {
-            var key = (chunk.Key.X, chunk.Key.Y, chunk.Key.Z);
-            if (!_chunks.TryGetValue(key, out var mesh)) continue;
-            residentTestCount++;
+            GraphicsRegionKey region = visibleChunks[groupStart].Region;
+            int groupEnd = groupStart + 1;
+            while (groupEnd < candidateCount && visibleChunks[groupEnd].Region == region)
+                groupEnd++;
 
-            Vector3 chunkDelta = chunk.Center - camera.Position;
-            if (chunkDelta.LengthSquared > maxVisibleDistanceSquared)
+            int drawCount = 0;
+            for (int i = groupStart; i < groupEnd; i++)
             {
-                distanceRejectedCount++;
-                continue;
+                RenderChunkEntry chunk = visibleChunks[i];
+                var key = (chunk.Key.X, chunk.Key.Y, chunk.Key.Z);
+                if (!_chunks.TryGetValue(key, out var mesh)) continue;
+                residentTestCount++;
+
+                Vector3 chunkDelta = chunk.Center - camera.Position;
+                if (chunkDelta.LengthSquared > maxVisibleDistanceSquared)
+                {
+                    distanceRejectedCount++;
+                    continue;
+                }
+
+                if (frustumCulling && !IsChunkFrustumVisible(chunkDelta, ChunkBoundingRadius, camera,
+                        forward, right, up, tanHalfHorizontal, tanHalfVertical,
+                        horizontalPlaneScale, verticalPlaneScale, orthoHalfWidth, orthoHalfHeight))
+                {
+                    frustumRejectedCount++;
+                    continue;
+                }
+
+                _multiDrawCounts[drawCount] = mesh.IndexCount;
+                _multiDrawOffsets[drawCount] = (IntPtr)mesh.IndexOffsetBytes;
+                _multiDrawBaseVertices[drawCount] = mesh.BaseVertex;
+                drawCount++;
             }
 
-            if (frustumCulling && !IsChunkFrustumVisible(chunkDelta, ChunkBoundingRadius, camera,
-                    forward, right, up, tanHalfHorizontal, tanHalfVertical,
-                    horizontalPlaneScale, verticalPlaneScale, orthoHalfWidth, orthoHalfHeight))
+            if (drawCount > 0)
             {
-                frustumRejectedCount++;
-                continue;
+                Matrix4 regionModel = visibleChunks[groupStart].RegionModel;
+                GL.UniformMatrix4(_blockModelLoc, true, ref regionModel);
+                GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles,
+                    _multiDrawCounts, DrawElementsType.UnsignedInt,
+                    _multiDrawOffsets, drawCount, _multiDrawBaseVertices);
+                _lastChunkDrawCalls++;
+                _lastTotalDrawCalls++;
+                drawSubmissionCount++;
             }
 
-            DrawChunkGpuMesh(mesh, chunk.Model);
-            drawSubmissionCount++;
+            groupStart = groupEnd;
         }
 
         PublishChunkCullingMetrics(candidateCount, residentTestCount, distanceRejectedCount,
@@ -1782,13 +1955,16 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _gpuTimerQueriesSupported = false;
 
         foreach (var mesh in _chunks.Values)
-        {
-            if (mesh.Vao != 0) { try { GL.DeleteVertexArray(mesh.Vao); } catch { } }
-            if (mesh.Vbo != 0) { try { GL.DeleteBuffer(mesh.Vbo); } catch { } }
-            if (mesh.Ebo != 0) { try { GL.DeleteBuffer(mesh.Ebo); } catch { } }
             AccountChunkMeshRemoval(mesh);
-        }
         _chunks.Clear();
+        DeleteVertexArraySafe(ref _chunkVao);
+        DeleteBufferSafe(ref _chunkVbo);
+        DeleteBufferSafe(ref _chunkEbo);
+        MemoryBudget.AddGpu(-((long)_chunkVertexBufferCapacityBytes + _chunkIndexBufferCapacityBytes));
+        _chunkVertexBufferCapacityBytes = 0;
+        _chunkIndexBufferCapacityBytes = 0;
+        _chunkVertexRanges.Reset();
+        _chunkIndexRanges.Reset();
         DeleteVertexArraySafe(ref _particleVao);
         DeleteBufferSafe(ref _particleCubeVbo);
         DeleteBufferSafe(ref _particleInstanceVbo);
@@ -1896,11 +2072,13 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         return Math.Max(requiredBytes, capacity);
     }
 
-    private readonly record struct RenderChunkEntry(GraphicsChunkKey Key, Vector3 Center, Matrix4 Model);
-    private sealed record ChunkGpuMesh(int Vao, int Vbo, int Ebo, int VertexCount, int IndexCount,
-        int VertexCapacityBytes, int IndexCapacityBytes)
+    private readonly record struct GraphicsRegionKey(int X, int Y, int Z);
+    private readonly record struct RenderChunkEntry(GraphicsChunkKey Key, Vector3 Center,
+        GraphicsRegionKey Region, Matrix4 RegionModel);
+    private sealed record ChunkGpuMesh(int VertexOffsetBytes, int IndexOffsetBytes, int VertexCount,
+        int IndexCount, int VertexCapacityBytes, int IndexCapacityBytes)
     {
-        public long GpuCapacityBytes => (long)VertexCapacityBytes + IndexCapacityBytes;
+        public int BaseVertex => VertexOffsetBytes / PackedVoxelVertexBuilder.Stride;
     }
 
     private const string PresentVertexShader = """
@@ -1924,9 +2102,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private const string BlockVertexShader = """
         #version 330 core
-        layout(location=0) in vec3 aPosition;
-        layout(location=1) in vec3 aNormal;
-        layout(location=2) in vec2 aUv;
+        layout(location=0) in vec3 aPackedPosition;
+        layout(location=1) in float aNormalIndex;
+        layout(location=2) in vec2 aPackedUv;
         layout(location=3) in float aLayer;
         layout(location=4) in float aAo;
         layout(location=5) in float aSunlight;
@@ -1941,13 +2119,24 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         out float vAo;
         out float vSun;
         out float vSunlight;
+        vec3 DecodeNormal(float packedNormal)
+        {
+            int normalIndex = int(packedNormal + 0.5);
+            if (normalIndex == 0) return vec3(0.0, 1.0, 0.0);
+            if (normalIndex == 1) return vec3(0.0, -1.0, 0.0);
+            if (normalIndex == 2) return vec3(1.0, 0.0, 0.0);
+            if (normalIndex == 3) return vec3(-1.0, 0.0, 0.0);
+            if (normalIndex == 4) return vec3(0.0, 0.0, 1.0);
+            return vec3(0.0, 0.0, -1.0);
+        }
         void main()
         {
-            vec4 worldPosition = vec4(aPosition, 1.0) * uModel;
+            vec3 regionPosition = aPackedPosition * 32.0;
+            vec4 worldPosition = vec4(regionPosition, 1.0) * uModel;
             gl_Position = worldPosition * uView * uProjection;
             vWorldPosition = worldPosition.xyz;
-            vNormal = normalize(aNormal);
-            vUv = aUv;
+            vNormal = DecodeNormal(aNormalIndex);
+            vUv = aPackedUv * 16.0;
             vLayer = aLayer;
             vAo = aAo;
             vSun = max(dot(vNormal, normalize(uSunDirection)), 0.0);
