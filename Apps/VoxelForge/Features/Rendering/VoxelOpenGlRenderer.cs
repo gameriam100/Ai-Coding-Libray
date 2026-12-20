@@ -129,9 +129,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _blockEdgeFadeHorizontalEndLoc;
     private int _blockEdgeFadeVerticalStartLoc;
     private int _blockEdgeFadeVerticalEndLoc;
-    private int _blockLodFadeStartSquaredLoc;
-    private int _blockLodFadeEndSquaredLoc;
-    private int _blockLodFadeEnabledLoc;
     private int _blockAtmosphereStartSquaredLoc, _blockAtmosphereEndSquaredLoc;
     private bool _atlasNearestFilter = true;
     private int _lineModelLoc, _lineViewLoc, _lineProjectionLoc, _lineColorLoc;
@@ -816,9 +813,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _blockEdgeFadeHorizontalEndLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeHorizontalEnd");
         _blockEdgeFadeVerticalStartLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeVerticalStart");
         _blockEdgeFadeVerticalEndLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeVerticalEnd");
-        _blockLodFadeStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeStartSquared");
-        _blockLodFadeEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeEndSquared");
-        _blockLodFadeEnabledLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeEnabled");
         _blockAtmosphereStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereStartSquared");
         _blockAtmosphereEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEndSquared");
         _lineModelLoc = GL.GetUniformLocation(_lineProgram, "uModel");
@@ -1850,12 +1844,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             return;
         }
 
-        // Keep structures untouched through sixteen 16-block chunks.
-        // Cap the maximum detail reduction so distant microvoxel edges remain stable.
-        float lodFadeStart = 16.0f * 16.0f;
-        float lodFadeEnd = (float)Math.Max(lodFadeStart + 16.0 * 16.0, renderDistance * 0.98);
-        float lodFadeStartSquared = lodFadeStart * lodFadeStart;
-        float lodFadeEndSquared = lodFadeEnd * lodFadeEnd;
         if (_multiDrawCounts.Length < residentChunkCount)
         {
             _multiDrawCounts = new int[residentChunkCount];
@@ -1922,7 +1910,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount,
                 view, projection, _blockOpaqueProgram, ref occlusionQueriesIssued);
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, lodFadeEndSquared, false, false,
+                camera, renderHeight, aspect, false, microvoxelLodEnabled,
                 _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
@@ -1939,9 +1927,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.Uniform1(_blockEdgeFadeHorizontalEndLoc, horizontalFadeEnd);
         GL.Uniform1(_blockEdgeFadeVerticalStartLoc, verticalFadeStart);
         GL.Uniform1(_blockEdgeFadeVerticalEndLoc, verticalFadeEnd);
-        GL.Uniform1(_blockLodFadeEnabledLoc, 0);
-        GL.Uniform1(_blockLodFadeStartSquaredLoc, lodFadeStartSquared);
-        GL.Uniform1(_blockLodFadeEndSquaredLoc, lodFadeEndSquared);
         for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
         {
             RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
@@ -1952,7 +1937,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount,
                 view, projection, _blockProgram, ref occlusionQueriesIssued);
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, lodFadeEndSquared, false, false,
+                camera, renderHeight, aspect, false, microvoxelLodEnabled,
                 _blockModelViewProjectionLoc, _blockRegionTranslationLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
@@ -1961,16 +1946,15 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             _lastTotalDrawCalls++;
         }
 
-        // Microvoxel detail is a separate pass. Its optional ordered coverage fade
-        // removes distant detail while base block geometry stays solid.
-        GL.Uniform1(_blockLodFadeEnabledLoc, microvoxelLodEnabled ? 1 : 0);
+        // Microvoxel detail is a separate pass. Screen-space feature size removes
+        // sub-pixel detail without fragment discard, keeping distant silhouettes clean.
         for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
         {
             RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
             if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
             if (_occludedRegions.Contains(regionEntry.Region)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, lodFadeEndSquared, true, microvoxelLodEnabled,
+                camera, renderHeight, aspect, true, microvoxelLodEnabled,
                 _blockModelViewProjectionLoc, _blockRegionTranslationLoc);
             if (drawn == 0) continue;
             drawSubmissionCount++;
@@ -2214,8 +2198,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private int DrawChunkRegion(RenderRegionEntry regionEntry, List<RenderChunkEntry> residentChunks,
-        RenderFrustum frustum, Matrix4 viewProjection, Vector3 cameraPosition, float lodFadeEndSquared,
-        bool drawMicroGeometry, bool microvoxelLodEnabled,
+        RenderFrustum frustum, Matrix4 viewProjection, RenderCameraState camera,
+        int renderHeight, float aspect, bool drawMicroGeometry, bool microvoxelLodEnabled,
         int modelViewProjectionLoc, int regionTranslationLoc)
     {
         const float regionBoundingRadius = 27.713f;
@@ -2239,11 +2223,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             int microIndexCount = chunkEntry.Mesh.IndexCount - baseIndexCount;
             if (drawMicroGeometry)
             {
-                // Keep a whole chunk until its bounding sphere is beyond the fade
-                // end; the fragment shader applies ordered coverage to microvoxel detail.
-                Vector3 cameraDelta = chunkCenter - cameraPosition;
-                float conservativeEnd = MathF.Sqrt(lodFadeEndSquared) + 13.8565f;
-                if ((microvoxelLodEnabled && cameraDelta.LengthSquared > conservativeEnd * conservativeEnd) ||
+                // Cull only when a 1/16-block feature is smaller than a stable
+                // sub-pixel threshold. Base block geometry and its silhouette remain intact.
+                if ((microvoxelLodEnabled && !IsMicroDetailScreenVisible(camera, chunkCenter, renderHeight, aspect)) ||
                     microIndexCount <= 0) continue;
                 _multiDrawCounts[drawCount] = microIndexCount;
                 _multiDrawOffsets[drawCount] = new IntPtr(checked((long)baseIndexCount * sizeof(uint)));
@@ -2269,6 +2251,31 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             _multiDrawCounts, DrawElementsType.UnsignedInt,
             _multiDrawOffsets, drawCount, _multiDrawBaseVertices);
         return drawCount;
+    }
+
+    private static bool IsMicroDetailScreenVisible(RenderCameraState camera, Vector3 chunkCenter,
+        int renderHeight, float aspect)
+    {
+        const float microFeatureSize = 1f / 16f;
+        const float minimumPixelSize = 0.65f;
+        if (renderHeight <= 0) return true;
+
+        float pixelsPerWorldUnit;
+        if (camera.Orthographic)
+        {
+            float verticalWorldSpan = Math.Max(0.01f, camera.OrthographicWidth / Math.Max(0.01f, aspect));
+            pixelsPerWorldUnit = renderHeight / verticalWorldSpan;
+        }
+        else
+        {
+            Vector3 forward = camera.Forward.LengthSquared > 1e-8f
+                ? Vector3.Normalize(camera.Forward) : -Vector3.UnitZ;
+            float viewDepth = Math.Max(camera.NearPlane, Vector3.Dot(chunkCenter - camera.Position, forward));
+            float halfFov = Math.Clamp(camera.FieldOfViewRadians, 0.05f, MathF.PI - 0.05f) * 0.5f;
+            pixelsPerWorldUnit = renderHeight / (2f * viewDepth * MathF.Tan(halfFov));
+        }
+
+        return microFeatureSize * pixelsPerWorldUnit >= minimumPixelSize;
     }
 
     private static bool IsRegionInsideFadeStart(GraphicsRegionKey region, Vector3 cameraPosition,
@@ -2776,26 +2783,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         uniform float uEdgeFadeHorizontalEnd;
         uniform float uEdgeFadeVerticalStart;
         uniform float uEdgeFadeVerticalEnd;
-        uniform float uLodFadeStartSquared;
-        uniform float uLodFadeEndSquared;
-        uniform int uLodFadeEnabled;
         uniform float uAmbientIntensity;
         uniform float uDirectIntensity;
         uniform vec3 uSunColor;
         uniform float uAtmosphereStartSquared;
         uniform float uAtmosphereEndSquared;
         out vec4 FragColor;
-        float Bayer4Threshold(ivec2 cell)
-        {
-            int x = (cell.x % 4 + 4) % 4;
-            int y = (cell.y % 4 + 4) % 4;
-            const float matrix[16] = float[16](
-                0.0, 8.0, 2.0, 10.0,
-                12.0, 4.0, 14.0, 6.0,
-                3.0, 11.0, 1.0, 9.0,
-                15.0, 7.0, 13.0, 5.0);
-            return (matrix[y * 4 + x] + 0.5) / 16.0;
-        }
         void main()
         {
             vec4 texel = texture(uAtlas, vec3(vUv, vLayer));
@@ -2824,16 +2817,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             // Fade the render-distance boundary into the horizon color instead of
             // discarding random fragments; this keeps distant block silhouettes solid.
             litColor = mix(litColor, horizonHaze, 1.0 - edgeFade);
-            if (uLodFadeEnabled != 0)
-            {
-                float lodFade = 1.0 - smoothstep(
-                    uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared);
-                // Limit coverage loss to 15%; distant microvoxels remain mostly intact.
-                float lodCoverage = 1.0 - (1.0 - lodFade) * 0.15;
-                // Ordered screen-space coverage is reserved for microvoxel LOD only.
-                float dither = Bayer4Threshold(ivec2(gl_FragCoord.xy));
-                if (dither >= lodCoverage) discard;
-            }
             FragColor = vec4(litColor, texel.a);
         }
         """;
