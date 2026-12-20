@@ -129,7 +129,7 @@
                                     <Button Tag="waypoints" Content="Waypoints" MinHeight="44" Margin="3" Click="MenuItem_Click" />
                                     <Button Tag="attributes" Content="Attributes" MinHeight="44" Margin="3" Click="MenuItem_Click" />
                                     <Button Tag="settings" Content="Settings" MinHeight="44" Margin="3" Click="MenuItem_Click" />
-                                    <Button Tag="export" Content="Export" MinHeight="44" Margin="3" Click="MenuItem_Click" />
+                                    <Button Tag="worlds" Content="Worlds" MinHeight="44" Margin="3" Click="MenuItem_Click" />
                                     <Button Tag="keybinds" Content="Keybinds" MinHeight="44" Margin="3" Click="MenuItem_Click" />
                                 </UniformGrid>
                                 <TextBlock Text="Choose a section. Use Back to return to this menu." FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="3,8,3,0" />
@@ -449,22 +449,34 @@
                                 </StackPanel>
                             </StackPanel>
 
-                            <!-- EXPORT -->
-                            <StackPanel x:Name="SectionExport" Visibility="Collapsed">
+                            <!-- WORLDS -->
+                            <StackPanel x:Name="SectionWorlds" Visibility="Collapsed">
                                 <Border Style="{StaticResource SectionCard}">
                                     <StackPanel>
-                                        <TextBlock Text="PROJECT FILE" FontWeight="Bold" Foreground="#334155" />
-                                        <TextBox x:Name="ExportNameBox" Text="my_chunk_build" />
-                                        <Button x:Name="SaveProjectButton" Content="Save project (.vxf)" Click="SaveProject_Click" />
-                                        <Button x:Name="OpenProjectButton" Content="Open project" Click="OpenProject_Click" />
-                                        <TextBlock x:Name="AutoSaveStatus" Text="Auto-save ready" FontSize="10" Foreground="#047857" Margin="0,3" />
+                                        <TextBlock Text="WORLD LIBRARY" FontWeight="Bold" Foreground="#334155" />
+                                        <TextBlock Text="Create, switch, remove, import, and back up worlds." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="0,3,0,7" />
+                                        <TextBox x:Name="WorldSearchBox" ToolTip="Search worlds" TextChanged="WorldSearchBox_TextChanged" />
+                                        <ListBox x:Name="WorldsListBox" Height="245" Margin="0,4,0,7"
+                                                 DisplayMemberPath="Name" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                                        <UniformGrid Columns="2">
+                                            <Button Content="Create World" Click="CreateWorld_Click" />
+                                            <Button Content="Load World" Click="LoadWorld_Click" />
+                                            <Button Content="Delete World" Click="DeleteWorld_Click" />
+                                            <Button Content="Import ZIP" Click="ImportWorldZip_Click" />
+                                        </UniformGrid>
+                                        <Button Content="Export Selected World ZIP" Background="#2563EB" Foreground="White" Click="ExportWorldZip_Click" />
+                                        <TextBlock x:Name="AutoSaveStatus" Text="Auto-save ready" FontSize="10" Foreground="#047857" Margin="0,5,0,2" />
                                         <Separator Margin="0,8" />
-                                        <TextBlock Text="MINECRAFT STRUCTURE" FontWeight="Bold" Foreground="#334155" />
-                                        <Button Content="Download .mcstructure" Background="#2563EB" Foreground="White" Click="ExportBedrock_Click" />
+                                        <TextBlock Text="MINECRAFT STRUCTURE EXPORT" FontWeight="Bold" Foreground="#334155" />
+                                        <Button Content="Download Bedrock .mcstructure" Background="#2563EB" Foreground="White" Click="ExportBedrock_Click" />
                                         <Button Content="Download Java .nbt" Background="#059669" Foreground="White" Click="ExportJava_Click" />
                                         <Separator Margin="0,8" />
                                         <TextBlock Text="BUILD INFO" FontWeight="Bold" Foreground="#334155" />
                                         <TextBlock x:Name="StatsLabel" Text="0 blocks" FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="0,4" />
+                                        <TextBox x:Name="ExportNameBox" Text="my_chunk_build" Visibility="Collapsed" />
+                                        <Button x:Name="SaveProjectButton" Content="Export world ZIP" Click="ExportWorldZip_Click" Visibility="Collapsed" />
+                                        <Button x:Name="OpenProjectButton" Content="Import world ZIP" Click="ImportWorldZip_Click" Visibility="Collapsed" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
