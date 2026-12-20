@@ -12,10 +12,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.84</Version>
-    <AssemblyVersion>1.5.84.0</AssemblyVersion>
-    <FileVersion>1.5.84.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.84 - packed region rendering and render distance fixes</InformationalVersion>
+    <Version>1.5.85</Version>
+    <AssemblyVersion>1.5.85.0</AssemblyVersion>
+    <FileVersion>1.5.85.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.85 - remove per-frame visibility culling</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
