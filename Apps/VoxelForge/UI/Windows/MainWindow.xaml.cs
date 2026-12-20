@@ -788,7 +788,6 @@ public partial class MainWindow : Window
         public bool RenderFloorEnabled { get; set; } = true;
         public bool RenderGridEnabled { get; set; } = true;
         public bool RenderChunksEnabled { get; set; } = true;
-        public bool ChunkFrustumCullingEnabled { get; set; } = true;
         public bool GridRegionCacheEnabled { get; set; } = true;
         public bool PixelCrispUpscalingEnabled { get; set; } = true;
         public bool GreedyMeshingEnabled { get; set; } = true;
