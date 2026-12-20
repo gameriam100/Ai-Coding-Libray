@@ -271,7 +271,6 @@ public partial class MainWindow
         if (Interlocked.Exchange(ref _compositionFrameLoopActive, 1) != 0)
             return;
 
-        Interlocked.Exchange(ref _compositionFrameAccumulator, 0);
         Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0);
         _lastCompositionRenderingTime = TimeSpan.MinValue;
         _lastCompositionFrameDispatchTime = TimeSpan.MinValue;
@@ -284,7 +283,6 @@ public partial class MainWindow
             return;
 
         CompositionTarget.Rendering -= ViewportCompositionTarget_Rendering;
-        Interlocked.Exchange(ref _compositionFrameAccumulator, 0);
         Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0);
     }
 
