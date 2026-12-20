@@ -147,11 +147,6 @@ public partial class MainWindow
             if (renderedFrame)
             {
                 Interlocked.Exchange(ref _lastRenderTimestamp, System.Diagnostics.Stopwatch.GetTimestamp());
-                if (_renderRequestDeferred)
-                {
-                    _renderPacingTimer.Stop();
-                    _renderRequestDeferred = false;
-                }
                 RecordFpsFrame();
                 if (diagnosticsActive)
                 {
@@ -264,12 +259,57 @@ public partial class MainWindow
 
     private void RenderBackend_RenderWorkReady() => RequestViewportRender();
 
-    // Multiple background producers may finish work in the same dispatcher turn.
-    // Keep at most one pending WPF invalidation so they cannot flood the UI queue.
-    private void RequestViewportRender()
+    private void StartViewportCompositionLoop()
     {
         if (!_openGlAvailable || _renderShutdown.IsCancellationRequested ||
             Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+            return;
+
+        if (Interlocked.Exchange(ref _compositionFrameLoopActive, 1) != 0)
+            return;
+
+        Interlocked.Exchange(ref _lastCompositionFrameTimestamp, 0);
+        CompositionTarget.Rendering += ViewportCompositionTarget_Rendering;
+    }
+
+    private void StopViewportCompositionLoop()
+    {
+        if (Interlocked.Exchange(ref _compositionFrameLoopActive, 0) == 0)
+            return;
+
+        CompositionTarget.Rendering -= ViewportCompositionTarget_Rendering;
+        Interlocked.Exchange(ref _lastCompositionFrameTimestamp, 0);
+    }
+
+    private void ViewportCompositionTarget_Rendering(object? sender, EventArgs e)
+    {
+        if (Volatile.Read(ref _compositionFrameLoopActive) == 0 ||
+            !_openGlAvailable || _renderShutdown.IsCancellationRequested ||
+            !IsVisible || WindowState == System.Windows.WindowState.Minimized)
+            return;
+
+        double intervalSeconds = _benchmarkRunning ? 0 : GetEffectiveFrameIntervalSeconds();
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        long previous = Interlocked.Read(ref _lastCompositionFrameTimestamp);
+        if (intervalSeconds > 0 && previous > 0)
+        {
+            long intervalTicks = Math.Max(1, (long)Math.Round(
+                intervalSeconds * System.Diagnostics.Stopwatch.Frequency));
+            if (now - previous < intervalTicks)
+                return;
+        }
+
+        Interlocked.Exchange(ref _lastCompositionFrameTimestamp, now);
+        OpenGlViewport?.InvalidateVisual();
+    }
+
+    // GLWpfControl remains demand-rendered; WPF composition supplies its single
+    // frame clock. Worker requests are coalesced and picked up on the next tick.
+    private void RequestViewportRender()
+    {
+        if (!_openGlAvailable || _renderShutdown.IsCancellationRequested ||
+            Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished ||
+            Volatile.Read(ref _compositionFrameLoopActive) != 0)
             return;
 
         if (Interlocked.Exchange(ref _viewportInvalidationPending, 1) != 0)
@@ -283,31 +323,6 @@ public partial class MainWindow
                 if (!_openGlAvailable || _renderShutdown.IsCancellationRequested ||
                     !IsVisible || WindowState == System.Windows.WindowState.Minimized)
                     return;
-
-                // GLWpfControl is demand-rendered and WPF owns presentation cadence.
-                // When VSync is disabled, coalesce high-frequency simulation requests
-                // before invalidating the visual; never discard a frame from inside Render.
-                double intervalSeconds = _benchmarkRunning ? 0 : GetEffectiveFrameIntervalSeconds();
-                long lastRender = Interlocked.Read(ref _lastRenderTimestamp);
-                long now = System.Diagnostics.Stopwatch.GetTimestamp();
-                if (intervalSeconds > 0 && lastRender > 0)
-                {
-                    long intervalTicks = Math.Max(1, (long)Math.Round(intervalSeconds * System.Diagnostics.Stopwatch.Frequency));
-                    long remainingTicks = intervalTicks - (now - lastRender);
-                    if (remainingTicks > 0)
-                    {
-                        _renderRequestDeferred = true;
-                        if (!_renderPacingTimer.IsEnabled)
-                        {
-                            _renderPacingTimer.Interval = TimeSpan.FromSeconds(remainingTicks / (double)System.Diagnostics.Stopwatch.Frequency);
-                            _renderPacingTimer.Start();
-                        }
-                        return;
-                    }
-                }
-
-                _renderPacingTimer.Stop();
-                _renderRequestDeferred = false;
                 OpenGlViewport?.InvalidateVisual();
             }));
         }
@@ -323,7 +338,7 @@ public partial class MainWindow
         _emergencyPerformanceGuard.Reset();
         _emergencyQualityFallbackActive = false;
         ShowStatus(_emergencyFallbackEnabled ? "Visual quality restored · fallback armed" : "Visual quality restored");
-        OpenGlViewport?.InvalidateVisual();
+        RequestViewportRender();
     }
 
     private bool IsViewportUnderActiveLoad()
@@ -340,7 +355,7 @@ public partial class MainWindow
 
         _emergencyQualityFallbackActive = true;
         ShowStatus($"Emergency visual quality enabled · {_emergencyPerformanceGuard.ActivationReason}");
-        OpenGlViewport?.InvalidateVisual();
+        RequestViewportRender();
     }
 
     private void UploadOpenGlTextureAtlas()
