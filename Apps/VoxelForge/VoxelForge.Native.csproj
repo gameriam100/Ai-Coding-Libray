@@ -12,10 +12,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.85</Version>
-    <AssemblyVersion>1.5.85.0</AssemblyVersion>
-    <FileVersion>1.5.85.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.85 - remove per-frame visibility culling</InformationalVersion>
+    <Version>1.5.86</Version>
+    <AssemblyVersion>1.5.86.0</AssemblyVersion>
+    <FileVersion>1.5.86.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.86 - resident-only chunk rendering</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
