@@ -95,7 +95,6 @@ internal interface IVoxelRenderBackend : IDisposable
     RenderFrameMetrics LastFrameMetrics { get; }
 
     void SetChunkMesh(int chunkX, int chunkY, int chunkZ, IndexedChunkMesh mesh);
-    void SetVisibleChunks(IReadOnlyList<GraphicsChunkKey> keys);
     void SetOverlayLines(float[] vertices);
     void SetPreviewSurfaces(float[] vertices);
     void SetSelectionFill(float[] vertices);
