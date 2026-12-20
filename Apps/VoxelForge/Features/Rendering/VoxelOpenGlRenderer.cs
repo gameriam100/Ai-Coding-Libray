@@ -1848,10 +1848,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             return;
         }
 
-        // Fade fine geometry over a broad band instead of dropping it at one
-        // distance threshold. The base block mesh remains fully opaque.
-        float lodFadeStart = (float)Math.Max(64.0, renderDistance * 0.65);
-        float lodFadeEnd = (float)Math.Max(lodFadeStart + 32.0, renderDistance * 0.98);
+        // Keep all voxel detail untouched for nearby structures. Only begin a
+        // gentle microvoxel fade beyond 30 blocks; regular block geometry stays solid.
+        float lodFadeStart = 30.0f;
+        float lodFadeEnd = (float)Math.Max(90.0, renderDistance * 0.98);
         float lodFadeStartSquared = lodFadeStart * lodFadeStart;
         float lodFadeEndSquared = lodFadeEnd * lodFadeEnd;
         if (_multiDrawCounts.Length < residentChunkCount)
