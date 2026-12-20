@@ -461,21 +461,5 @@ public partial class MainWindow
         }
     }
 
-    private void ExportPerformanceBaseline_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            Directory.CreateDirectory(AppDataFolder);
-            string path = Path.Combine(AppDataFolder, $"performance-baseline-{DateTime.Now:yyyyMMdd-HHmmss}.json");
-            string json = JsonSerializer.Serialize(CreatePerformanceReport(),
-                new JsonSerializerOptions(JsonOptions) { WriteIndented = true });
-            File.WriteAllText(path, json);
-            ShowStatus($"Performance diagnostics exported: {path}");
-        }
-        catch (Exception ex)
-        {
-            ShowStatus($"Could not export performance diagnostics: {ex.Message}");
-        }
-    }
 
 }
