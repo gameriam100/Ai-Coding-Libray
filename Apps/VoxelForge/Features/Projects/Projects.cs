@@ -38,7 +38,6 @@ public partial class MainWindow
             Id = Guid.NewGuid().ToString("N"),
             Name = string.IsNullOrWhiteSpace(StructureNameBox.Text) ? $"Structure {_structures.Count + 1}" : StructureNameBox.Text.Trim()[..Math.Min(40, StructureNameBox.Text.Trim().Length)],
             Size = [sizeX, sizeY, sizeZ],
-            Blocks = [],
             SavedAt = DateTime.UtcNow
         };
         // Clone the RLE world once on the UI thread. Selection expansion, JSON
@@ -213,7 +212,6 @@ public partial class MainWindow
                         record.BlockCount = occupiedCount;
                     }
                     record.FilePath = file;
-                    record.BlockCount = record.Blocks.Count(id => !string.IsNullOrWhiteSpace(id));
                     loaded.Add(record);
                 }
                 catch { }
