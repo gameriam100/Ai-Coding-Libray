@@ -18,6 +18,8 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
+    private void SwitchTab(string tab) => OpenMenuSection(tab);
+
     private void MenuItem_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button button && button.Tag is string section)
