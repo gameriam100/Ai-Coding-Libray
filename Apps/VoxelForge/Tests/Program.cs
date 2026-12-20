@@ -15,7 +15,9 @@ internal static class Program
                 Console.WriteLine($"  Iterations: {result.Iterations:N0}");
             }
 
-            Console.WriteLine("PASS: all RLE storage regression checks completed.");
+            IndexedChunkMeshDiagnostics.RunAll();
+            Console.WriteLine("PASS: indexed mesh geometry and empty-mesh checks completed.");
+            Console.WriteLine("PASS: all storage and mesh regression checks completed.");
             return 0;
         }
         catch (Exception exception)
