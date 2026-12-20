@@ -1346,12 +1346,18 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         foreach (var chunk in visibleChunks)
         {
             Vector3 chunkDelta = chunk.Center - camera.Position;
-            float maxDistance = (float)renderDistance + ChunkBoundingRadius;
-            if (chunkDelta.LengthSquared > maxDistance * maxDistance) continue;
-            if (frustumCulling && !IsChunkSphereVisible(chunkDelta, ChunkBoundingRadius, camera, renderDistance,
-                    forward, right, up, tanHalfHorizontal, tanHalfVertical,
-                    horizontalPlaneScale, verticalPlaneScale, orthoHalfWidth, orthoHalfHeight))
-                continue;
+            if (frustumCulling)
+            {
+                if (!IsChunkSphereVisible(chunkDelta, ChunkBoundingRadius, camera, renderDistance,
+                        forward, right, up, tanHalfHorizontal, tanHalfVertical,
+                        horizontalPlaneScale, verticalPlaneScale, orthoHalfWidth, orthoHalfHeight))
+                    continue;
+            }
+            else
+            {
+                float maxDistance = (float)renderDistance + ChunkBoundingRadius;
+                if (chunkDelta.LengthSquared > maxDistance * maxDistance) continue;
+            }
 
             var key = (chunk.Key.X, chunk.Key.Y, chunk.Key.Z);
             if (!_chunks.TryGetValue(key, out var mesh)) continue;
