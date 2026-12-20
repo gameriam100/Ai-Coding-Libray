@@ -14,6 +14,14 @@ internal sealed class GpuRangeAllocator
 
     public int Capacity { get; private set; }
 
+    public bool CanAllocate(int length)
+    {
+        if (length <= 0) throw new ArgumentOutOfRangeException(nameof(length));
+        for (int i = 0; i < _freeRanges.Count; i++)
+            if (_freeRanges[i].Length >= length) return true;
+        return false;
+    }
+
     public bool TryAllocate(int length, out int offset)
     {
         if (length <= 0) throw new ArgumentOutOfRangeException(nameof(length));
