@@ -592,11 +592,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (quality.DrawParticlePass && _particleFrameCount > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                GL.Enable(EnableCap.CullFace);
-                GL.CullFace(TriangleFace.Back);
-                GL.FrontFace(FrontFaceDirection.Ccw);
                 DrawParticles(view, projection);
-                GL.Disable(EnableCap.CullFace);
                 if (collectDiagnostics)
                     particlePassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
