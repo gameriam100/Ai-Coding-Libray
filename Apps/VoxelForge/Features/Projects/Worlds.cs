@@ -361,8 +361,8 @@ public partial class MainWindow
             });
 
             ProjectDto importedProject = await Task.Run(() => ReadProjectFile(temporaryWorld));
-            if ((importedProject.SmallBlocks?.Count ?? 0) > 500_000)
-                throw new InvalidDataException("The imported world contains too many microvoxels.");
+            if ((importedProject.Blocks?.Count ?? 0) > 2_000_000 || (importedProject.SmallBlocks?.Count ?? 0) > 500_000)
+                throw new InvalidDataException("The imported world contains too many blocks or microvoxels.");
             try
             {
                 using var archive = ZipFile.OpenRead(sourceZipPath);
