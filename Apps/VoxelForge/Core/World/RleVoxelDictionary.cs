@@ -119,6 +119,8 @@ public partial class MainWindow
 
         public void Clear() => _storage.Clear();
 
+        public bool Validate(out string error) => _storage.Validate(out error);
+
         private IEnumerable<RleStoredVoxel> ToStoredVoxels(IEnumerable<KeyValuePair<Cell, BlockDefinition>> values)
         {
             foreach (KeyValuePair<Cell, BlockDefinition> pair in values)
