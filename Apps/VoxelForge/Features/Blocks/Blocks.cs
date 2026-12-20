@@ -40,7 +40,7 @@ public partial class MainWindow
         SectionWaypoints.Visibility = section == "waypoints" ? Visibility.Visible : Visibility.Collapsed;
         SectionAttributes.Visibility = section == "attributes" ? Visibility.Visible : Visibility.Collapsed;
         SectionSettings.Visibility = section == "settings" ? Visibility.Visible : Visibility.Collapsed;
-        SectionExport.Visibility = section == "export" ? Visibility.Visible : Visibility.Collapsed;
+        SectionWorlds.Visibility = section == "worlds" || section == "export" ? Visibility.Visible : Visibility.Collapsed;
         SectionKeybinds.Visibility = section == "keybinds" ? Visibility.Visible : Visibility.Collapsed;
         BackMenuButton.Visibility = section == "menu" ? Visibility.Collapsed : Visibility.Visible;
         BackMenuButton.Content = "‹ Menu";
@@ -54,7 +54,7 @@ public partial class MainWindow
             "waypoints" => "Waypoints",
             "attributes" => "Attributes",
             "settings" => "Settings",
-            "export" => "Export",
+            "worlds" or "export" => "Worlds",
             "keybinds" => "Keybinds",
             _ => "Menu"
         };
