@@ -103,7 +103,7 @@ public partial class MainWindow
         var key = GetRenderChunkKey(cell);
         bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
         if (!_cellsByChunk.TryGetValue(key, out var cells))
-            _cellsByChunk[key] = cells = new HashSet<Cell>();
+            _cellsByChunk[key] = cells = new List<Cell>();
         cells.Add(cell);
         if (!chunkWasPresent)
         {
@@ -148,8 +148,8 @@ public partial class MainWindow
             _collisionOccupancy.SetOccupied(cell);
             RenderChunkKey key = GetRenderChunkKey(cell);
             bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
-            if (!_cellsByChunk.TryGetValue(key, out HashSet<Cell>? cells))
-                _cellsByChunk[key] = cells = new HashSet<Cell>();
+            if (!_cellsByChunk.TryGetValue(key, out List<Cell>? cells))
+                _cellsByChunk[key] = cells = new List<Cell>();
             cells.Add(cell);
             if (!chunkWasPresent)
             {
@@ -173,7 +173,7 @@ public partial class MainWindow
         {
             _collisionOccupancy.ClearOccupied(cell);
             RenderChunkKey key = GetRenderChunkKey(cell);
-            if (_cellsByChunk.TryGetValue(key, out HashSet<Cell>? indexedCells))
+            if (_cellsByChunk.TryGetValue(key, out List<Cell>? indexedCells))
             {
                 indexedCells.Remove(cell);
                 if (indexedCells.Count == 0)
@@ -217,8 +217,8 @@ public partial class MainWindow
             _collisionOccupancy.SetOccupied(cell);
             RenderChunkKey key = GetRenderChunkKey(cell);
             bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
-            if (!_cellsByChunk.TryGetValue(key, out HashSet<Cell>? cells))
-                _cellsByChunk[key] = cells = new HashSet<Cell>();
+            if (!_cellsByChunk.TryGetValue(key, out List<Cell>? cells))
+                _cellsByChunk[key] = cells = new List<Cell>();
             cells.Add(cell);
             if (!chunkWasPresent)
             {
@@ -253,7 +253,7 @@ public partial class MainWindow
         {
             _collisionOccupancy.ClearOccupied(cell);
             RenderChunkKey key = GetRenderChunkKey(cell);
-            if (_cellsByChunk.TryGetValue(key, out HashSet<Cell>? indexedCells))
+            if (_cellsByChunk.TryGetValue(key, out List<Cell>? indexedCells))
             {
                 indexedCells.Remove(cell);
                 if (indexedCells.Count == 0)
@@ -363,7 +363,7 @@ public partial class MainWindow
             _collisionOccupancy.SetOccupied(cell);
             var key = GetRenderChunkKey(cell);
             if (!_cellsByChunk.TryGetValue(key, out var cells))
-                _cellsByChunk[key] = cells = new HashSet<Cell>();
+                _cellsByChunk[key] = cells = new List<Cell>();
             cells.Add(cell);
         }
         foreach (var cell in _smallVoxels.Keys)
@@ -742,11 +742,11 @@ public partial class MainWindow
         }
 
         HashSet<MicroCell>? microOccupancy = null;
-        HashSet<Cell>? blockOccupancy = null;
+        List<Cell>? blockOccupancy = null;
         if (smallCellCount > 0)
         {
             microOccupancy = new HashSet<MicroCell>(smallCellCount);
-            blockOccupancy = new HashSet<Cell>();
+            blockOccupancy = new List<Cell>();
             int microOriginX = originX * 16;
             int microOriginY = originY * 16;
             int microOriginZ = originZ * 16;
@@ -1009,7 +1009,7 @@ public partial class MainWindow
     }
 
     private static PackedVoxelVertex[] BuildSmallBlockChunkVertices(RenderChunkKey key, SmallBlockSnapshot[] cells,
-        HashSet<MicroCell> microOccupancy, HashSet<Cell> blockOccupancy,
+        HashSet<MicroCell> microOccupancy, List<Cell> blockOccupancy,
         IReadOnlyDictionary<string, int> layerBases,
         int regionOffsetX, int regionOffsetY, int regionOffsetZ, CancellationToken token)
     {
