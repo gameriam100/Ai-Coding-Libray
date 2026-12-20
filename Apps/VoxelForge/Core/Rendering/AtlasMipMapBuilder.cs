@@ -65,34 +65,44 @@ internal static class AtlasMipMapBuilder
                     int output = targetLayerOffset + (y * targetWidth + x) * 4;
 
                     float alphaSum = 0f;
-                    float[] colorSums = new float[3];
-                    float[] transparentColorSums = new float[3];
-                    int[] samples = { i00, i10, i01, i11 };
-                    foreach (int sample in samples)
-                    {
-                        float alpha = source[sample + 3] / 255f;
-                        alphaSum += alpha;
-                        for (int channel = 0; channel < 3; channel++)
-                        {
-                            float linear = SrgbToLinear[source[sample + channel]];
-                            colorSums[channel] += linear * alpha;
-                            transparentColorSums[channel] += linear;
-                        }
-                    }
+                    float color0 = 0f, color1 = 0f, color2 = 0f;
+                    float transparent0 = 0f, transparent1 = 0f, transparent2 = 0f;
+                    Accumulate(source, i00, ref alphaSum, ref color0, ref color1, ref color2,
+                        ref transparent0, ref transparent1, ref transparent2);
+                    Accumulate(source, i10, ref alphaSum, ref color0, ref color1, ref color2,
+                        ref transparent0, ref transparent1, ref transparent2);
+                    Accumulate(source, i01, ref alphaSum, ref color0, ref color1, ref color2,
+                        ref transparent0, ref transparent1, ref transparent2);
+                    Accumulate(source, i11, ref alphaSum, ref color0, ref color1, ref color2,
+                        ref transparent0, ref transparent1, ref transparent2);
 
-                    for (int channel = 0; channel < 3; channel++)
-                    {
-                        float average = alphaSum > 0.0001f
-                            ? colorSums[channel] / alphaSum
-                            : transparentColorSums[channel] * 0.25f;
-                        target[output + channel] = LinearToSrgb(average);
-                    }
+                    target[output] = LinearToSrgb(alphaSum > 0.0001f ? color0 / alphaSum : transparent0 * 0.25f);
+                    target[output + 1] = LinearToSrgb(alphaSum > 0.0001f ? color1 / alphaSum : transparent1 * 0.25f);
+                    target[output + 2] = LinearToSrgb(alphaSum > 0.0001f ? color2 / alphaSum : transparent2 * 0.25f);
                     target[output + 3] = (byte)Math.Clamp((int)MathF.Round(alphaSum * (255f / 4f)), 0, 255);
                 }
             }
         }
 
         return target;
+    }
+
+    private static void Accumulate(
+        byte[] source, int index, ref float alphaSum,
+        ref float color0, ref float color1, ref float color2,
+        ref float transparent0, ref float transparent1, ref float transparent2)
+    {
+        float alpha = source[index + 3] / 255f;
+        alphaSum += alpha;
+        float value0 = SrgbToLinear[source[index]];
+        float value1 = SrgbToLinear[source[index + 1]];
+        float value2 = SrgbToLinear[source[index + 2]];
+        color0 += value0 * alpha;
+        color1 += value1 * alpha;
+        color2 += value2 * alpha;
+        transparent0 += value0;
+        transparent1 += value1;
+        transparent2 += value2;
     }
 
     private static float[] BuildSrgbLookup()
