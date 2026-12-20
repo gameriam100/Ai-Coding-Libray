@@ -86,6 +86,97 @@ public partial class MainWindow
     }
     private static Cell ToBlockCell(MicroCell cell) => new(FloorDiv16(cell.X), FloorDiv16(cell.Y), FloorDiv16(cell.Z));
 
+    private void AddCellToChunkIndex(RenderChunkKey key, Cell cell)
+    {
+        ushort voxelType = _voxels.GetVoxelType(cell);
+        if (voxelType == 0) return;
+        if (!_cellsByChunk.TryGetValue(key, out List<RleVoxelSpan>? spans))
+            _cellsByChunk[key] = spans = new List<RleVoxelSpan>();
+
+        int insertAt = 0;
+        while (insertAt < spans.Count &&
+               (spans[insertAt].X < cell.X ||
+                (spans[insertAt].X == cell.X && (spans[insertAt].Z < cell.Z ||
+                (spans[insertAt].Z == cell.Z && spans[insertAt].StartY < cell.Y)))))
+            insertAt++;
+
+        spans.Insert(insertAt, new RleVoxelSpan(cell.X, cell.Z, cell.Y, 1, voxelType));
+        if (insertAt > 0 && TryMergeChunkSpans(spans, insertAt - 1, insertAt))
+            insertAt--;
+        if (insertAt + 1 < spans.Count)
+            TryMergeChunkSpans(spans, insertAt, insertAt + 1);
+    }
+
+    private static bool TryMergeChunkSpans(List<RleVoxelSpan> spans, int leftIndex, int rightIndex)
+    {
+        RleVoxelSpan left = spans[leftIndex];
+        RleVoxelSpan right = spans[rightIndex];
+        if (left.X != right.X || left.Z != right.Z || left.VoxelType != right.VoxelType ||
+            (long)left.StartY + left.Length != right.StartY)
+            return false;
+        spans[leftIndex] = left with { Length = checked(left.Length + right.Length) };
+        spans.RemoveAt(rightIndex);
+        return true;
+    }
+
+    private void RemoveCellFromChunkIndex(RenderChunkKey key, Cell cell)
+    {
+        if (!_cellsByChunk.TryGetValue(key, out List<RleVoxelSpan>? spans)) return;
+        for (int i = 0; i < spans.Count; i++)
+        {
+            RleVoxelSpan span = spans[i];
+            if (span.X != cell.X || span.Z != cell.Z ||
+                cell.Y < span.StartY || cell.Y >= (long)span.StartY + span.Length)
+                continue;
+
+            spans.RemoveAt(i);
+            if (span.StartY < cell.Y)
+                spans.Insert(i++, span with { Length = cell.Y - span.StartY });
+            int afterY = cell.Y + 1;
+            int spanEnd = checked(span.StartY + span.Length);
+            if (afterY < spanEnd)
+                spans.Insert(i, span with { StartY = afterY, Length = spanEnd - afterY });
+            if (spans.Count == 0) _cellsByChunk.Remove(key);
+            return;
+        }
+    }
+
+    private void RebuildChunkIndexFromRle()
+    {
+        _cellsByChunk.Clear();
+        _smallCellsByChunk.Clear();
+        _collisionOccupancy.Clear();
+        foreach (RleVoxelSpan span in _voxels.EnumerateSpans())
+        {
+            int firstChunkY = FloorDiv16(span.StartY);
+            int lastChunkY = FloorDiv16(checked(span.StartY + span.Length - 1));
+            for (int chunkY = firstChunkY; chunkY <= lastChunkY; chunkY++)
+            {
+                int chunkMinY = chunkY * RenderChunkSize;
+                int clippedStart = Math.Max(span.StartY, chunkMinY);
+                int clippedEnd = Math.Min(checked(span.StartY + span.Length), chunkMinY + RenderChunkSize);
+                if (clippedEnd <= clippedStart) continue;
+                var key = new RenderChunkKey(FloorDiv16(span.X), chunkY, FloorDiv16(span.Z));
+                if (!_cellsByChunk.TryGetValue(key, out List<RleVoxelSpan>? chunkSpans))
+                    _cellsByChunk[key] = chunkSpans = new List<RleVoxelSpan>();
+                chunkSpans.Add(span with { StartY = clippedStart, Length = clippedEnd - clippedStart });
+            }
+
+            for (int y = span.StartY; y < span.StartY + span.Length; y++)
+                _collisionOccupancy.SetOccupied(new Cell(span.X, y, span.Z));
+        }
+
+        foreach (var cell in _smallVoxels.Keys)
+        {
+            var key = GetRenderChunkKey(cell);
+            if (!_smallCellsByChunk.TryGetValue(key, out var cells))
+                _smallCellsByChunk[key] = cells = new HashSet<MicroCell>();
+            cells.Add(cell);
+        }
+        _chunkManifestRevision++;
+        _chunkBuildQueueDirty = true;
+    }
+
     private static MicroCell OffsetMicroCell(MicroCell cell, Vector3D normal) => new(
         cell.X + (int)Math.Round(normal.X),
         cell.Y + (int)Math.Round(normal.Y),
@@ -353,29 +444,7 @@ public partial class MainWindow
         _lastPreviewSignature = null;
     }
 
-    private void RebuildChunkIndex()
-    {
-        _cellsByChunk.Clear();
-        _smallCellsByChunk.Clear();
-        _collisionOccupancy.Clear();
-        foreach (var cell in _voxels.Keys)
-        {
-            _collisionOccupancy.SetOccupied(cell);
-            var key = GetRenderChunkKey(cell);
-            if (!_cellsByChunk.TryGetValue(key, out var cells))
-                _cellsByChunk[key] = cells = new List<Cell>();
-            cells.Add(cell);
-        }
-        foreach (var cell in _smallVoxels.Keys)
-        {
-            var key = GetRenderChunkKey(cell);
-            if (!_smallCellsByChunk.TryGetValue(key, out var cells))
-                _smallCellsByChunk[key] = cells = new HashSet<MicroCell>();
-            cells.Add(cell);
-        }
-        _chunkManifestRevision++;
-        _chunkBuildQueueDirty = true;
-    }
+    private void RebuildChunkIndex() => RebuildChunkIndexFromRle();
 
     private void RebuildWorldVisuals()
     {
