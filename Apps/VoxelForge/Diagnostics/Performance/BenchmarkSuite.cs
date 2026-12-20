@@ -130,8 +130,9 @@ public partial class MainWindow
         bool sunlight = _blockSunlightShadingEnabled;
         try
         {
+            BlockDefinition[] blockDefinitions = _blocks.ToArray();
             List<CpuBenchmarkResult> cpuResults = await Task.Run(
-                () => RunCpuBenchmarkSuite(layerBases, _blocks.ToArray(), greedy, faceCull, ao, sunlight, benchmarkToken),
+                () => RunCpuBenchmarkSuite(layerBases, blockDefinitions, greedy, faceCull, ao, sunlight, benchmarkToken),
                 benchmarkToken);
             if (!_benchmarkRunning || benchmarkToken.IsCancellationRequested) return;
             _benchmarkCpuResults.AddRange(cpuResults);
@@ -590,7 +591,9 @@ public partial class MainWindow
             throw new InvalidOperationException("RLE adapter vertical span did not write all cells.");
         dictionary.RestoreSnapshot(snapshot);
 
-        if (dictionary.Count != updates.Count || !dictionary.Validate(out string restoreError))
+        if (dictionary.Count != updates.Count)
+            throw new InvalidDataException("RLE adapter snapshot restore returned an incorrect block count.");
+        if (!dictionary.Validate(out string restoreError))
             throw new InvalidDataException("RLE adapter snapshot restore failed: " + restoreError);
 
         var enumerated = new Dictionary<Cell, BlockDefinition>();
@@ -611,10 +614,14 @@ public partial class MainWindow
 
         KeyValuePair<Cell, BlockDefinition>[] partial = updates.Where((_, index) => (index & 1) == 0).ToArray();
         dictionary.ReplaceAll(partial);
-        if (dictionary.Count != partial.Length || !dictionary.Validate(out string replaceError))
+        if (dictionary.Count != partial.Length)
+            throw new InvalidDataException("RLE adapter replace/load path returned an incorrect block count.");
+        if (!dictionary.Validate(out string replaceError))
             throw new InvalidDataException("RLE adapter replace/load path failed: " + replaceError);
         dictionary.ReplaceAll(updates);
-        if (dictionary.Count != updates.Count || !dictionary.Validate(out string finalError))
+        if (dictionary.Count != updates.Count)
+            throw new InvalidDataException("RLE adapter final replace did not restore its block count.");
+        if (!dictionary.Validate(out string finalError))
             throw new InvalidDataException("RLE adapter final validation failed: " + finalError);
 
         double elapsedMilliseconds = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
@@ -633,6 +640,8 @@ public partial class MainWindow
         int originalBrushSize = _brushSize;
         string originalBrushShape = _brushShape;
         BlockDefinition originalBlock = SelectedBlock;
+        if (!_voxels.Validate(out string originalStorageError))
+            throw new InvalidDataException("RLE storage validation failed before live edit test: " + originalStorageError);
         var testCells = new List<Cell>(editCount);
         var placedCells = new List<Cell>(editCount);
         int originalVoxelCount = _voxels.Count;
