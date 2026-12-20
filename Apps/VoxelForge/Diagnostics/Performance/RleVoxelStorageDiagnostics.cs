@@ -123,6 +123,7 @@ internal static class RleVoxelStorageDiagnostics
         }
 
         VerifyEnumeration(storage, reference);
+        VerifySpanEnumeration(storage, reference);
         VerifyHeightsAndTransitions(storage, reference, random, cancellationToken);
 
         const int cacheX = -41;
@@ -194,6 +195,35 @@ internal static class RleVoxelStorageDiagnostics
             if (!enumerated.TryGetValue(pair.Key, out ushort type) || type != pair.Value)
                 throw new InvalidDataException("RLE enumeration differs from the reference model.");
         }
+    }
+
+    private static void VerifySpanEnumeration(
+        RleVoxelStorage storage,
+        Dictionary<(int X, int Y, int Z), ushort> reference)
+    {
+        var remaining = new Dictionary<(int X, int Y, int Z), ushort>(reference);
+        int expandedCount = 0;
+        int spanCount = 0;
+        foreach (RleVoxelSpan span in storage.EnumerateSpans())
+        {
+            spanCount++;
+            if (span.VoxelType == 0 || span.Length <= 0)
+                throw new InvalidDataException("RLE span enumeration returned an empty or invalid span.");
+
+            for (int y = span.StartY; y < checked(span.StartY + span.Length); y++)
+            {
+                var key = (span.X, y, span.Z);
+                if (!remaining.TryGetValue(key, out ushort expectedType) || expectedType != span.VoxelType)
+                    throw new InvalidDataException("RLE span enumeration returned a missing, duplicate, or incorrect voxel.");
+                remaining.Remove(key);
+                expandedCount++;
+            }
+        }
+
+        if (remaining.Count != 0 || expandedCount != reference.Count)
+            throw new InvalidDataException("RLE span enumeration did not cover every stored voxel exactly once.");
+        if (spanCount > expandedCount)
+            throw new InvalidDataException("RLE span enumeration produced more spans than stored voxels.");
     }
 
     private static void VerifyHeightsAndTransitions(
