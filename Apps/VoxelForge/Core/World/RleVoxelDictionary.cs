@@ -75,9 +75,48 @@ public partial class MainWindow
             return false;
         }
 
+        public int SetMany(IEnumerable<KeyValuePair<Cell, BlockDefinition>> values)
+        {
+            ArgumentNullException.ThrowIfNull(values);
+            return _storage.SetVoxelTypes(ToStoredVoxels(values));
+        }
+
+        public int RemoveMany(IEnumerable<Cell> cells)
+        {
+            ArgumentNullException.ThrowIfNull(cells);
+            return _storage.SetVoxelTypes(ToAirUpdates(cells));
+        }
+
+        public void ReplaceAll(IEnumerable<KeyValuePair<Cell, BlockDefinition>> values)
+        {
+            ArgumentNullException.ThrowIfNull(values);
+            _storage.Clear();
+            SetMany(values);
+        }
+
+        public Snapshot CaptureSnapshot() => new(_storage.Clone(), _blockByType);
+
+        public void RestoreSnapshot(Snapshot snapshot)
+        {
+            ArgumentNullException.ThrowIfNull(snapshot);
+            _storage.CopyFrom(snapshot.Storage);
+        }
+
         public void Clear() => _storage.Clear();
 
-        public void Add(KeyValuePair<Cell, BlockDefinition> item) => Add(item.Key, item.Value);
+        private IEnumerable<RleStoredVoxel> ToStoredVoxels(IEnumerable<KeyValuePair<Cell, BlockDefinition>> values)
+        {
+            foreach (KeyValuePair<Cell, BlockDefinition> pair in values)
+                yield return new RleStoredVoxel(pair.Key.X, pair.Key.Y, pair.Key.Z, GetTypeId(pair.Value));
+        }
+
+        private static IEnumerable<RleStoredVoxel> ToAirUpdates(IEnumerable<Cell> cells)
+        {
+            foreach (Cell cell in cells)
+                yield return new RleStoredVoxel(cell.X, cell.Y, cell.Z, 0);
+        }
+
+        public Add(KeyValuePair<Cell, BlockDefinition> item) => Add(item.Key, item.Value);
 
         public bool Contains(KeyValuePair<Cell, BlockDefinition> item) =>
             TryGetValue(item.Key, out BlockDefinition block) &&
@@ -148,6 +187,51 @@ public partial class MainWindow
             public void Add(Cell item) => throw new NotSupportedException();
             public void Clear() => throw new NotSupportedException();
             public bool Remove(Cell item) => throw new NotSupportedException();
+            System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        }
+
+        public sealed class Snapshot : IEnumerable<KeyValuePair<Cell, BlockDefinition>>
+        {
+            private readonly IReadOnlyDictionary<ushort, BlockDefinition> _blockByType;
+
+            internal Snapshot(RleVoxelStorage storage, IReadOnlyDictionary<ushort, BlockDefinition> blockByType)
+            {
+                Storage = storage;
+                _blockByType = blockByType;
+            }
+
+            internal RleVoxelStorage Storage { get; }
+
+            public int Count => checked((int)Storage.StoredVoxelCount);
+
+            public bool ContainsKey(Cell key) => Storage.GetVoxelType(key.X, key.Y, key.Z) != 0;
+
+            public bool TryGetValue(Cell key, out BlockDefinition value)
+            {
+                ushort type = Storage.GetVoxelType(key.X, key.Y, key.Z);
+                if (type != 0 && _blockByType.TryGetValue(type, out BlockDefinition block))
+                {
+                    value = block;
+                    return true;
+                }
+
+                value = null!;
+                return false;
+            }
+
+            public IEnumerator<KeyValuePair<Cell, BlockDefinition>> GetEnumerator()
+            {
+                foreach (RleStoredVoxel voxel in Storage.EnumerateVoxels())
+                {
+                    if (!_blockByType.TryGetValue(voxel.VoxelType, out BlockDefinition block))
+                        throw new InvalidDataException($"Unknown runtime voxel type: {voxel.VoxelType}");
+
+                    yield return new KeyValuePair<Cell, BlockDefinition>(
+                        new Cell(voxel.X, voxel.Y, voxel.Z),
+                        block);
+                }
+            }
+
             System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
         }
 
