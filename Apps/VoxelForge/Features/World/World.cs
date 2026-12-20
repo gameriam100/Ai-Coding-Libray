@@ -88,6 +88,8 @@ public partial class MainWindow
 
     private void AddCellToChunkIndex(RenderChunkKey key, Cell cell)
     {
+        // A changed block may already be represented by a span with its old type.
+        RemoveCellFromChunkIndex(key, cell);
         ushort voxelType = _voxels.GetVoxelType(cell);
         if (voxelType == 0) return;
         if (!_cellsByChunk.TryGetValue(key, out List<RleVoxelSpan>? spans))
