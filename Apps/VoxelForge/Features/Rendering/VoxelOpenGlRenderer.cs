@@ -1635,7 +1635,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 _multiDrawBaseVertices[i] = mesh.BaseVertex;
             }
 
-            GL.UniformMatrix4(_blockModelLoc, true, ref regionEntry.RegionModel);
+            Matrix4 regionModel = regionEntry.RegionModel;
+            GL.UniformMatrix4(_blockModelLoc, true, ref regionModel);
             GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles,
                 _multiDrawCounts, DrawElementsType.UnsignedInt,
                 _multiDrawOffsets, drawCount, _multiDrawBaseVertices);
