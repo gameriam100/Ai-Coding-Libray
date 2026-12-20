@@ -194,7 +194,7 @@ public partial class MainWindow
         _smallRedo.Clear();
     }
 
-    private void RestoreSnapshot(RleVoxelDictionary.Snapshot snapshot, Dictionary<MicroCell, string>? smallSnapshot = null)
+    private void RestoreSnapshot(RleVoxelWorld.Snapshot snapshot, Dictionary<MicroCell, string>? smallSnapshot = null)
     {
         var blocksById = _blocks.ToDictionary(block => block.Id, StringComparer.OrdinalIgnoreCase);
         var targetSmall = smallSnapshot ?? new Dictionary<MicroCell, string>();
