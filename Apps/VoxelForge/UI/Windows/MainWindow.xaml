@@ -347,8 +347,8 @@
                                             <CheckBox x:Name="RenderFloorBox" Content="Imaginary floor" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <CheckBox x:Name="RenderGridPassBox" Content="Grid lines" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <CheckBox x:Name="RenderChunksBox" Content="Blocks and chunk meshes" ToolTip="Also pauses chunk streaming and GPU mesh uploads when disabled." IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <TextBlock Text="GRID CACHING" Style="{StaticResource FieldLabel}" />
-                                            <CheckBox x:Name="GridRegionCacheBox" Content="Cache the current 16×16 grid chunk only" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <TextBlock Text="GRID FOOTPRINT" Style="{StaticResource FieldLabel}" />
+                                            <TextBlock Text="One chunk only · 16 × 16 blocks" FontSize="9" Foreground="#64748B" Margin="0,2,0,5" />
                                             <TextBlock Text="BLOCK MESHING AND LIGHTING" Style="{StaticResource FieldLabel}" />
                                             <CheckBox x:Name="GreedyMeshingBox" Content="Greedy block meshing" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <CheckBox x:Name="BlockFaceCullingBox" Content="Hide faces between solid blocks" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
