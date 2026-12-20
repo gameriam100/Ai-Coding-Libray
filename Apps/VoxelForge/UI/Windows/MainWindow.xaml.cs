@@ -23,8 +23,6 @@ public partial class MainWindow : Window
     private const int RenderChunkSize = 16;
     private static readonly CpuHardwareProfile CpuHardware = CpuHardwareProfile.Detect();
     private static readonly int MaximumConcurrentChunkBuildJobs = CpuHardware.MaximumSafeMeshWorkers;
-    private static readonly int DefaultResourceUsePercent = CpuHardware.RecommendedResourceUsePercent;
-    private static readonly int[] ResourceUseOptions = [10, 30, 50];
     private const int MinRenderDistanceChunks = 2;
     private const int MaxRenderDistanceChunks = 31;
     private const int DefaultRenderDistanceChunks = 12;
@@ -298,8 +296,9 @@ public partial class MainWindow : Window
     private bool _renderEditorOverlaysEnabled = true;
     private bool _adaptiveMeshWorkersEnabled = true;
     private bool _emergencyFallbackEnabled;
-    private int _resourceUsePercent = DefaultResourceUsePercent;
-    private ResourceBudgetProfile _resourceBudget = CpuHardware.CreateResourceBudget(DefaultResourceUsePercent);
+    private int _memoryBudgetGb = 2;
+    private string _graphicsPreset = "Medium";
+    private bool _graphicsPresetInitialized;
     private double _measuredFps;
     private int _glAtlasRevision = 1;
     private int _glUploadedAtlasRevision = -1;
@@ -441,7 +440,9 @@ public partial class MainWindow : Window
             _pendingRawMouse);
         // Load saved rendering preferences before creating the fixed OpenGL context.
         LoadUserSettings();
-        ApplyResourceUseProfile(updateWorld: false);
+        MemoryBudget.ConfigureMemoryLimit(_memoryBudgetGb);
+        if (!_graphicsPresetInitialized)
+            ApplyGraphicsPreset(saveSettings: false);
 
         int requestedSamples = MemoryBudget.ClampSamples(_antiAliasingSamples);
         _activeAntiAliasingSamples = 0;
@@ -804,7 +805,8 @@ public partial class MainWindow : Window
         public bool RenderEditorOverlaysEnabled { get; set; } = true;
         public bool AdaptiveMeshWorkersEnabled { get; set; } = true;
         public bool EmergencyFallbackEnabled { get; set; }
-        public int ResourceUsePercent { get; set; }
+        public string GraphicsPreset { get; set; } = "";
+        public int MemoryBudgetGb { get; set; } = 2;
     }
     private sealed class QuickAccessDto { public List<string> Favorites { get; set; } = []; public List<string> Recent { get; set; } = []; }
     private sealed record SelectionHandleDescriptor(string Kind, string Axis, Point3D Origin, Point3D Start, Point3D End, double Scale);
