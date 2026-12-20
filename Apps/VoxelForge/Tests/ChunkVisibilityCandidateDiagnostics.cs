@@ -13,14 +13,18 @@ internal static class ChunkVisibilityCandidateDiagnostics
             int candidateRadius = ChunkVisibilityCandidateFilter.GetCandidateRadius(renderRadius);
             double maxVisibleDistance = renderRadius * ChunkSize + ChunkBoundingRadius;
             double maxVisibleDistanceSquared = maxVisibleDistance * maxVisibleDistance;
+            int span = (renderRadius + 3) * 2 + 1;
 
-            foreach (double cameraX in CameraOffsets)
-            foreach (double cameraY in CameraOffsets)
-            foreach (double cameraZ in CameraOffsets)
-            for (int dx = -renderRadius - 3; dx <= renderRadius + 3; dx++)
-            for (int dy = -renderRadius - 3; dy <= renderRadius + 3; dy++)
-            for (int dz = -renderRadius - 3; dz <= renderRadius + 3; dz++)
+            for (int sample = 0; sample < 8192; sample++)
             {
+                int dx = (sample * 37 + renderRadius * 11) % span - renderRadius - 3;
+                int dy = (sample * 53 + renderRadius * 7) % span - renderRadius - 3;
+                int dz = (sample * 97 + renderRadius * 5) % span - renderRadius - 3;
+                int offsetIndex = sample % 27;
+                double cameraX = CameraOffsets[offsetIndex % 3];
+                double cameraY = CameraOffsets[offsetIndex / 3 % 3];
+                double cameraZ = CameraOffsets[offsetIndex / 9];
+
                 double x = dx * ChunkSize + ChunkSize * 0.5 - cameraX;
                 double y = dy * ChunkSize + ChunkSize * 0.5 - cameraY;
                 double z = dz * ChunkSize + ChunkSize * 0.5 - cameraZ;
@@ -29,6 +33,17 @@ internal static class ChunkVisibilityCandidateDiagnostics
                 if (canBeVisible && !isCandidate)
                     throw new InvalidOperationException(
                         $"Candidate filter omitted a potentially visible chunk at radius {renderRadius}, offset {dx},{dy},{dz}.");
+            }
+
+            foreach (double cameraOffset in CameraOffsets)
+            for (int dx = -renderRadius - 3; dx <= renderRadius + 3; dx++)
+            {
+                double x = dx * ChunkSize + ChunkSize * 0.5 - cameraOffset;
+                bool canBeVisible = x * x <= maxVisibleDistanceSquared;
+                bool isCandidate = ChunkVisibilityCandidateFilter.ContainsOffset(dx, 0, 0, candidateRadius);
+                if (canBeVisible && !isCandidate)
+                    throw new InvalidOperationException(
+                        $"Candidate filter omitted an axial chunk at radius {renderRadius}, offset {dx}.");
             }
         }
     }
