@@ -245,11 +245,14 @@ public partial class MainWindow
             if (cells.Count > 0)
             {
                 CaptureStrokeUndo();
-                foreach (Cell cell in cells) SetVoxel(cell, SelectedBlock);
-                RefreshChunksForCells(cells, immediateBuild: true);
-                EmitEditFeedback(cells, placing: true);
-                ScheduleAutosave();
-                changed = true;
+                var applied = SetVoxelsBatch(cells.Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, SelectedBlock)));
+                if (applied.Count > 0)
+                {
+                    RefreshChunksForCells(applied, immediateBuild: true);
+                    EmitEditFeedback(applied, placing: true);
+                    ScheduleAutosave();
+                    changed = true;
+                }
             }
         }
         else
@@ -1260,10 +1263,11 @@ public partial class MainWindow
             .ToList();
         if (changes.Count == 0) return false;
         CaptureStrokeUndo();
-        foreach (var cell in changes) SetVoxel(cell, SelectedBlock);
-        if (rebuild) RefreshChunksForCells(changes, immediateBuild);
-        else foreach (var cell in changes) _pendingRenderCells.Add(cell);
-        EmitEditFeedback(changes, true);
+        var applied = SetVoxelsBatch(changes.Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, SelectedBlock)));
+        if (applied.Count == 0) return false;
+        if (rebuild) RefreshChunksForCells(applied, immediateBuild);
+        else foreach (var cell in applied) _pendingRenderCells.Add(cell);
+        EmitEditFeedback(applied, true);
         ScheduleAutosave();
         return true;
     }
@@ -1273,11 +1277,12 @@ public partial class MainWindow
         var cells = GetBrushCells(center).Where(InBounds).Distinct().Where(_voxels.ContainsKey).ToList();
         if (cells.Count == 0) return false;
         CaptureStrokeUndo();
-        var brokenBlocks = cells.ToDictionary(cell => cell, cell => _voxels[cell]);
-        foreach (var cell in cells) RemoveVoxel(cell);
-        if (rebuild) RefreshChunksForCells(cells, immediateBuild);
-        else foreach (var cell in cells) _pendingRenderCells.Add(cell);
-        EmitEditFeedback(cells, false, brokenBlocks: brokenBlocks);
+        var changed = RemoveVoxelsBatch(cells);
+        if (changed.Count == 0) return false;
+        var brokenBlocks = changed.ToDictionary(cell => cell, cell => _voxels.TryGetValue(cell, out var block) ? block : null);
+        if (rebuild) RefreshChunksForCells(changed, immediateBuild);
+        else foreach (var cell in changed) _pendingRenderCells.Add(cell);
+        EmitEditFeedback(changed, false, brokenBlocks: brokenBlocks!);
         ScheduleAutosave();
         return true;
     }
@@ -1366,27 +1371,30 @@ public partial class MainWindow
                 { visited.Add(next); queue.Enqueue(next); }
         }
         PushUndo();
-        var changedCells = new List<Cell>(result.Count);
-        foreach (var cell in result)
+        var changedCells = breaking
+            ? RemoveVoxelsBatch(result)
+            : SetVoxelsBatch(result
+                .Where(cell => !IsPlayerIntersecting(cell))
+                .Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, SelectedBlock)));
+        if (changedCells.Count > 0)
         {
-            if (breaking ? RemoveVoxel(cell) : !IsPlayerIntersecting(cell) && SetVoxelChanged(cell, SelectedBlock))
-                changedCells.Add(cell);
+            RefreshChunksForCells(changedCells);
+            EmitEditFeedback(changedCells, !breaking, brokenBlock: breaking ? source : null);
+            ScheduleAutosave();
         }
-        RefreshChunksForCells(changedCells);
-        EmitEditFeedback(changedCells, !breaking, brokenBlock: breaking ? source : null);
-        ScheduleAutosave();
-        ShowStatus(breaking ? $"Broke {result.Count:N0} connected blocks." : $"Replaced {result.Count:N0} connected blocks.");
+        ShowStatus(breaking ? $"Broke {changedCells.Count:N0} connected blocks." : $"Replaced {changedCells.Count:N0} connected blocks.");
     }
 
     private void BreakCells(IEnumerable<Cell> cells)
     {
-        var changed = cells.Distinct().Where(_voxels.ContainsKey).ToList();
-        if (changed.Count == 0) return;
+        var targets = cells.Distinct().Where(_voxels.ContainsKey).ToList();
+        if (targets.Count == 0) return;
         if (!_strokeUndoCaptured) PushUndo();
-        var brokenBlocks = changed.ToDictionary(cell => cell, cell => _voxels[cell]);
-        foreach (var cell in changed) RemoveVoxel(cell);
+        var changed = RemoveVoxelsBatch(targets);
+        if (changed.Count == 0) return;
+        var brokenBlocks = changed.ToDictionary(cell => cell, cell => _voxels.TryGetValue(cell, out var block) ? block : null);
         RefreshChunksForCells(changed);
-        EmitEditFeedback(changed, false, brokenBlocks: brokenBlocks);
+        EmitEditFeedback(changed, false, brokenBlocks: brokenBlocks!);
         ScheduleAutosave();
     }
 
