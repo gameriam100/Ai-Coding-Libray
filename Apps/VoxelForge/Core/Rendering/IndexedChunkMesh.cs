@@ -17,6 +17,39 @@ internal static class IndexedChunkMeshBuilder
     private const int IndicesPerQuad = 6;
     private const int TriangleFloatsPerQuad = TriangleVerticesPerQuad * FloatsPerVertex;
 
+    public static IndexedChunkMesh BuildPacked(PackedVoxelVertex[] blockVertices,
+        PackedVoxelVertex[] microVertices, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(blockVertices);
+        ArgumentNullException.ThrowIfNull(microVertices);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        int totalVertices = checked(blockVertices.Length + microVertices.Length);
+        if (totalVertices == 0) return IndexedChunkMesh.Empty;
+        if ((totalVertices & 3) != 0)
+            throw new ArgumentException("Packed chunk data must contain complete four-vertex quads.");
+
+        int totalQuads = totalVertices / VerticesPerQuad;
+        var vertices = new PackedVoxelVertex[totalVertices];
+        var indices = new uint[checked(totalQuads * IndicesPerQuad)];
+        Array.Copy(blockVertices, 0, vertices, 0, blockVertices.Length);
+        Array.Copy(microVertices, 0, vertices, blockVertices.Length, microVertices.Length);
+
+        for (int quad = 0; quad < totalQuads; quad++)
+        {
+            if ((quad & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
+            uint first = checked((uint)(quad * VerticesPerQuad));
+            int offset = quad * IndicesPerQuad;
+            indices[offset] = first;
+            indices[offset + 1] = first + 1;
+            indices[offset + 2] = first + 2;
+            indices[offset + 3] = first;
+            indices[offset + 4] = first + 2;
+            indices[offset + 5] = first + 3;
+        }
+        return new IndexedChunkMesh(vertices, indices);
+    }
+
     public static IndexedChunkMesh Build(float[] blockTriangleVertices, float[] microTriangleVertices,
         CancellationToken cancellationToken, int regionOffsetX = 0, int regionOffsetY = 0, int regionOffsetZ = 0)
     {
