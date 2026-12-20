@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.108  
+**Version:** 1.5.109  
 **Platform:** 64-bit Windows 10 or later  
 **Built with:** C#, .NET 10, WPF, and OpenGL 3.3
 
@@ -9,13 +9,13 @@
 1. Install the **.NET 10 SDK**.
 2. Open the `Apps/VoxelForge` folder.
 3. Run `Build-EXE.bat`.
-4. The script clears old files from `bin`, builds, and starts VoxelForge.
+4. The script removes stale executable copies and intermediate build output, publishes one self-contained executable, and starts VoxelForge.
 
 The executable is created directly in:
 
 `bin/VoxelForge.exe`
 
-Build intermediates are stored in the top-level `VoxelForge_exe` folder, separate from source files and `artifacts`.
+Only `bin/VoxelForge.exe` is retained as the application executable. Temporary build intermediates are removed after publishing.
 
 VoxelForge is x64-only. It does not support 32-bit Windows.
 
