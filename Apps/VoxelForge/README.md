@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.104  
+**Version:** 1.5.105  
 **For:** Windows  
 **Built with:** C#, .NET 10, WPF, and OpenGL 3.3
 
@@ -20,7 +20,7 @@ Keep the local `bin` and `obj` folders. They help later builds run faster.
 
 ## 2. 32-bit Windows build and memory budget
 
-VoxelForge publishes as a 32-bit x86 application (`win-x86`) for compatible 32-bit Windows installations and 64-bit Windows. The Settings panel provides a 1 GB or 2 GB application memory-pressure budget, defaulting to 2 GB. This value adjusts VoxelForge's internal pressure thresholds for process memory, managed-heap size and chunk admission; it is not a hard CLR heap limit or a hard Windows process-memory cap. Internal pressure safeguards can still reduce the effective render distance when memory or physical-RAM pressure rises. The graphics preset menu provides Low, Medium, High and Very High profiles that automatically configure render distance, render resolution, anti-aliasing, grid detail, lighting, meshing and effects. Manual graphics changes switch the selection to Custom. Frame rate and VSync remain independent settings and are never changed by a graphics preset. The earlier 10/30/50% CPU/GPU resource-use selector has been removed; worker concurrency and chunk-upload scheduling use the established fixed/adaptive system. Frame pacing now keeps the WPF composition heartbeat active on every display callback and separately grants OpenGL renders at the selected FPS cadence, preventing skipped FPS-cap callbacks from stopping the rendering heartbeat.
+VoxelForge opens Blocks, Brush, Selection, Structures, Waypoints, Settings, Export and Keybinds as separate menu screens, each with a Back button. Settings has its own pages for Graphics and Performance, World Time, Controls, World and Effects. The Settings panel provides a 1 GB or 2 GB application memory-pressure budget, defaulting to 2 GB. This value adjusts VoxelForge's internal pressure thresholds for process memory, managed-heap size and chunk admission; it is not a hard CLR heap limit or a hard Windows process-memory cap. Internal pressure safeguards can still reduce the effective render distance when memory or physical-RAM pressure rises. Graphics presets configure render distance, render resolution, anti-aliasing, lighting, meshing and effects, but never change grid visibility or grid spacing. Grid size is controlled separately with 4-, 2- or 1-block spacing. The FPS setting includes a Display refresh mode that follows the monitor VoxelForge is currently on; other FPS caps are limited by that monitor's refresh rate. Frame rate and VSync remain independent from graphics presets. The earlier 10/30/50% CPU/GPU resource-use selector has been removed; worker concurrency and chunk-upload scheduling use the established fixed/adaptive system.
 
 The 2 GB setting is an internal pressure budget, not a promise that the app can reserve or allocate 2 GB on every 32-bit system. Available x86 address space, Windows memory pressure, OpenGL driver allocations and other running applications still constrain actual use. .NET 10 does not support Windows 7 or Windows 8.1; verify that the installed Windows edition is listed as supported by .NET 10 before building or running.
 
