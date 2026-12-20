@@ -406,7 +406,7 @@ public partial class MainWindow
             UpdateCamera();
         }
         finally { _loadingProject = false; }
-        SaveProjectToAutosave();
+        ScheduleAutosave();
     }
 
 }
