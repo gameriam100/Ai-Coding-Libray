@@ -42,6 +42,7 @@ public partial class MainWindow
                 NoClip = _noClip, TwoDMode = _twoDMode, PlaceSounds = _placeSounds, BreakSounds = _breakSounds,
                 Particles = _particlesEnabled, EffectsVolume = _effectsVolume, IsPinned = _isPinned,
                 ActiveTab = _activeTab,
+                ActiveWorldId = _activeWorldId,
                 MaxFrameRate = _maxFrameRate,
                 AntiAliasingSamples = _antiAliasingSamples,
                 RenderDistanceBlocks = _renderDistanceBlocks,
@@ -89,6 +90,7 @@ public partial class MainWindow
             var data = JsonSerializer.Deserialize<UserSettingsDto>(File.ReadAllText(SettingsPath), JsonOptions);
             if (data is null) return;
             bool applyVisualDefaults = data.VisualQualityMigrationVersion < 1;
+            _activeWorldId = data.ActiveWorldId ?? "";
             _brushMode = data.BrushMode; _drawingPlane = data.DrawingPlane; _brushShape = data.BrushShape;
             _brushSize = Math.Clamp(data.BrushSize, 1, 16); _buildSpeed = data.BuildSpeed; _placeSpeed = data.PlaceSpeed;
             _mirrorX = data.MirrorX; _mirrorY = data.MirrorY; _connectedBlocks = data.ConnectedBlocks;
@@ -215,49 +217,55 @@ public partial class MainWindow
         UpdateSpeedButtonStyles();
     }
 
-    private string AutosaveChunksFolder => Path.Combine(AppDataFolder, "AutosaveChunks");
-    private string AutosaveManifestPath => Path.Combine(AppDataFolder, "autosave.manifest.json");
-
     private async Task<ProjectDto?> ReadAutosaveAsync()
     {
+        bool allowLegacyMigration = _legacyWorldMigrationPending;
         var loaded = await Task.Run(() =>
         {
             try
             {
                 bool hasManifest = File.Exists(AutosaveManifestPath);
-                bool hasLegacy = File.Exists(AutosavePath);
-                if (hasManifest && (!hasLegacy || File.GetLastWriteTimeUtc(AutosaveManifestPath) >= File.GetLastWriteTimeUtc(AutosavePath)))
+                bool useLegacyManifest = !hasManifest && allowLegacyMigration && File.Exists(LegacyAutosaveManifestPath);
+                bool hasLegacyJson = allowLegacyMigration && File.Exists(AutosavePath);
+                string manifestPath = hasManifest ? AutosaveManifestPath : LegacyAutosaveManifestPath;
+                string chunksFolder = hasManifest ? AutosaveChunksFolder : LegacyAutosaveChunksFolder;
+
+                if ((hasManifest || useLegacyManifest) &&
+                    (!hasLegacyJson || File.GetLastWriteTimeUtc(manifestPath) >= File.GetLastWriteTimeUtc(AutosavePath)))
                 {
-                    var manifest = JsonSerializer.Deserialize<AutosaveManifest>(File.ReadAllText(AutosaveManifestPath), JsonOptions);
+                    var manifest = JsonSerializer.Deserialize<AutosaveManifest>(File.ReadAllText(manifestPath), JsonOptions);
                     if (manifest?.Metadata is not null && manifest.ChunkFiles is not null)
                     {
                         ProjectDto dto = manifest.Metadata;
-                        dto.Blocks = [];
+                        dto.Blocks ??= [];
                         foreach (KeyValuePair<string, string> entry in manifest.ChunkFiles)
                         {
                             string fileName = entry.Value;
-                            if (string.IsNullOrWhiteSpace(fileName) || Path.GetFileName(fileName) != fileName) throw new InvalidDataException("Invalid autosave chunk filename.");
-                            string chunkPath = Path.Combine(AutosaveChunksFolder, fileName);
+                            if (string.IsNullOrWhiteSpace(fileName) || Path.GetFileName(fileName) != fileName)
+                                throw new InvalidDataException("Invalid autosave chunk filename.");
+                            string chunkPath = Path.Combine(chunksFolder, fileName);
                             if (!File.Exists(chunkPath)) throw new InvalidDataException("An autosave chunk file is missing.");
                             var chunk = JsonSerializer.Deserialize<AutosaveChunkFile>(File.ReadAllText(chunkPath), JsonOptions);
                             if (chunk?.Spans is null) throw new InvalidDataException("An autosave chunk file is invalid.");
                             foreach (AutosaveSpanDto span in chunk.Spans)
                             {
-                                if (span.Length < 1 || span.Length > 256 || span.StartY < 0 || string.IsNullOrWhiteSpace(span.BlockId)) throw new InvalidDataException("An autosave chunk span is invalid.");
+                                if (span.Length < 1 || span.Length > 256 || span.StartY < 0 || string.IsNullOrWhiteSpace(span.BlockId))
+                                    throw new InvalidDataException("An autosave chunk span is invalid.");
                                 if ((long)dto.Blocks.Count + span.Length > 2_000_000)
                                     throw new InvalidDataException("The autosave contains too many blocks.");
                                 for (int offset = 0; offset < span.Length; offset++)
                                     dto.Blocks.Add(new BlockDto { X = span.X, Y = checked(span.StartY + offset), Z = span.Z, Id = span.BlockId });
                             }
                         }
-                        return (Dto: dto, Files: manifest.ChunkFiles);
+                        return (Dto: dto, Files: hasManifest ? manifest.ChunkFiles : null);
                     }
                 }
 
-                if (!hasLegacy) return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null);
+                if (!hasLegacyJson) return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null);
                 var legacy = JsonSerializer.Deserialize<ProjectDto>(File.ReadAllText(AutosavePath), JsonOptions);
                 if (legacy is null) return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null);
                 legacy.Blocks ??= [];
+                legacy.SmallBlocks ??= [];
                 if (legacy.Blocks.Count == 0 && legacy.ChunkCount == 0)
                     return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null);
                 return (Dto: legacy, Files: (Dictionary<string, string>?)null);
@@ -266,10 +274,12 @@ public partial class MainWindow
             {
                 try
                 {
-                    if (!File.Exists(AutosavePath)) return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null);
+                    if (!allowLegacyMigration || !File.Exists(AutosavePath))
+                        return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null);
                     var legacy = JsonSerializer.Deserialize<ProjectDto>(File.ReadAllText(AutosavePath), JsonOptions);
                     if (legacy is null) return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null);
                     legacy.Blocks ??= [];
+                    legacy.SmallBlocks ??= [];
                     return (Dto: legacy, Files: (Dictionary<string, string>?)null);
                 }
                 catch { return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null); }
@@ -277,6 +287,11 @@ public partial class MainWindow
         });
 
         _autosaveChunkFiles = loaded.Files is null ? null : new Dictionary<string, string>(loaded.Files, StringComparer.Ordinal);
+        if (allowLegacyMigration)
+        {
+            _legacyWorldMigrationPending = false;
+            try { if (File.Exists(LegacyMigrationMarkerPath)) File.Delete(LegacyMigrationMarkerPath); } catch { }
+        }
         return loaded.Dto;
     }
 
