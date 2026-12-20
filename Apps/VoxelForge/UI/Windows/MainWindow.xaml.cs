@@ -460,7 +460,6 @@ public partial class MainWindow : Window
         _particleTimer.Tick += ParticleTimer_Tick;
         Deactivated += (_, _) =>
         {
-            StopViewportCompositionLoop();
             StopMovementFrames();
             _pendingRawMouse.Clear();
             _rawMouseInput.ResetAbsolutePositions();
@@ -469,7 +468,6 @@ public partial class MainWindow : Window
         };
         Activated += (_, _) =>
         {
-            StartViewportCompositionLoop();
             if (_isInteractive && !_interactiveMenuOpen)
             {
                 _pendingRawMouse.Clear();
@@ -499,7 +497,6 @@ public partial class MainWindow : Window
             UpdateSelectionActionDescription();
             UpdateSelectionPickBanner();
             if (_editorStateInitialized) UpdateChunkVisibility(true);
-            StartViewportCompositionLoop();
             RequestViewportRender();
             OpenGlViewport.Focus();
             UpdateFramePacingSettings();
