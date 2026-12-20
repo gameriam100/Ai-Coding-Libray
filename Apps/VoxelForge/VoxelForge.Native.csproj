@@ -24,7 +24,7 @@
     <Description>Native Windows voxel structure editor</Description>
     <DebugType>embedded</DebugType>
     <PublishTrimmed>false</PublishTrimmed>
-    <BaseOutputPath>Voxel_forge_exe/build/</BaseOutputPath>
+    <BaseOutputPath>VoxelForge_exe/</BaseOutputPath>
   </PropertyGroup>
   <PropertyGroup>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>

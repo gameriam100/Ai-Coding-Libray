@@ -2,6 +2,7 @@
 **/bin/
 **/obj/
 **/artifacts/
+**/VoxelForge_exe/
 **/Voxel_forge_exe/
 **/publish/
 *.user

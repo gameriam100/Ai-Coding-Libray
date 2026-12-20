@@ -15,7 +15,7 @@ The executable is created directly in:
 
 `bin/VoxelForge.exe`
 
-Build intermediates are stored separately in `Voxel_forge_exe/build`.
+Build intermediates are stored in the top-level `VoxelForge_exe` folder, separate from source files and `artifacts`.
 
 VoxelForge is x64-only. It does not support 32-bit Windows.
 
