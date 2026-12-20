@@ -11,10 +11,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.76</Version>
-    <AssemblyVersion>1.5.76.0</AssemblyVersion>
-    <FileVersion>1.5.76.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.76 - RLE-backed world storage</InformationalVersion>
+    <Version>1.5.77</Version>
+    <AssemblyVersion>1.5.77.0</AssemblyVersion>
+    <FileVersion>1.5.77.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.77 - RLE bulk editing and saves</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
