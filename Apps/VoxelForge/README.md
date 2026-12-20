@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.88  
+**Version:** 1.5.89  
 **For:** Windows  
 **Built with:** C#, .NET 10, WPF, and OpenGL 3.3
 
@@ -36,9 +36,9 @@ The renderer no longer keeps a separate world-wide visible-candidate list. It ca
 
 The world streamer still limits which chunks are built and retained around the camera, preserving horizontal and vertical render distance while keeping GPU residency bounded. Hidden-face removal and greedy meshing remain at mesh-build time because removing them increases geometry and GPU work.
 
-## 5. Sky rendering and cloud performance
+## 5. Lightweight sky rendering
 
-Opaque chunks now draw before the sky. The sky cube remains at far depth and uses depth testing, so fragments behind solid geometry are rejected instead of shading the entire screen. Clouds keep their existing world-space drift, coverage, opacity, color, and lighting controls. Their three hash-noise lattices are cached in repeating single-channel textures at startup; the shader samples and smoothly interpolates those maps instead of recalculating the hash functions for every sky pixel.
+The sky uses one full-screen triangle drawn after opaque chunks with far-depth testing. Its shader calculates a simple time-driven color gradient, sun disc, moon disc, and low-cost horizon glow. Clouds, stars, procedural noise, sky geometry buffers, and sky texture allocations have been removed. Day/night colors remain driven by the existing keyframes and normalized time-of-day clock.
 
 ## 6. Batched, packed chunk rendering
 
