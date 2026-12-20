@@ -1,12 +1,12 @@
 namespace VoxelForge.Native;
 
-internal sealed record IndexedChunkMesh(float[] Vertices, uint[] Indices)
+internal sealed record IndexedChunkMesh(PackedVoxelVertex[] Vertices, uint[] Indices)
 {
-    public static IndexedChunkMesh Empty { get; } = new(Array.Empty<float>(), Array.Empty<uint>());
+    public static IndexedChunkMesh Empty { get; } = new(Array.Empty<PackedVoxelVertex>(), Array.Empty<uint>());
     public bool IsEmpty => Indices.Length == 0;
-    public int VertexCount => Vertices.Length / IndexedChunkMeshBuilder.FloatsPerVertex;
+    public int VertexCount => Vertices.Length;
     public int IndexCount => Indices.Length;
-    public long UploadBytes => (long)Vertices.Length * sizeof(float) + (long)Indices.Length * sizeof(uint);
+    public long UploadBytes => (long)Vertices.Length * PackedVoxelVertexBuilder.Stride + (long)Indices.Length * sizeof(uint);
 }
 
 internal static class IndexedChunkMeshBuilder
@@ -19,7 +19,7 @@ internal static class IndexedChunkMeshBuilder
     private const int IndexedFloatsPerQuad = VerticesPerQuad * FloatsPerVertex;
 
     public static IndexedChunkMesh Build(float[] blockTriangleVertices, float[] microTriangleVertices,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, int regionOffsetX = 0, int regionOffsetY = 0, int regionOffsetZ = 0)
     {
         ArgumentNullException.ThrowIfNull(blockTriangleVertices);
         ArgumentNullException.ThrowIfNull(microTriangleVertices);
@@ -35,7 +35,9 @@ internal static class IndexedChunkMeshBuilder
 
         CopyQuads(blockTriangleVertices, 0, vertices, indices, cancellationToken);
         CopyQuads(microTriangleVertices, blockQuads, vertices, indices, cancellationToken);
-        return new IndexedChunkMesh(vertices, indices);
+        PackedVoxelVertex[] packedVertices = PackedVoxelVertexBuilder.Build(
+            vertices, regionOffsetX, regionOffsetY, regionOffsetZ, cancellationToken);
+        return new IndexedChunkMesh(packedVertices, indices);
     }
 
     private static int GetQuadCount(float[] triangleVertices)
