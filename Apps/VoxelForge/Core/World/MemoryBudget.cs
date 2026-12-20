@@ -9,20 +9,18 @@ internal enum MemoryPressure { Normal, High, Critical }
 internal static class MemoryBudget
 {
     private const long Mb = 1024L * 1024L;
-    public const long TotalLimitBytes = 1024L * Mb;
-    private static long _gpuLimitBytes = 288L * Mb;
-    private static int _maxMeshWorkers = 2;
-    private static int _maxLoadsInFlight = 3;
-    private static int _maxChunkUploadsPerFrame = 3;
-    private static long _maxChunkUploadBytesPerFrame = 12L * Mb;
+    private static long _totalLimitBytes = 2L * 1024L * Mb;
+    public static long TotalLimitBytes => Interlocked.Read(ref _totalLimitBytes);
+    public const long GpuLimitBytes = 288L * Mb;
     private const long GpuBaselineBytes = 96L * Mb;
     private const long ChunkReserveBytes = 4L * Mb;
-    private const long HighBytes = 860L * Mb;
-    private const long CriticalBytes = 940L * Mb;
-    private const long ResumeBytes = 780L * Mb;
-    public const long ManagedHeapSoftLimitBytes = 448L * Mb;
-    private const long ManagedHeapHighBytes = 384L * Mb;
-    private const long ManagedHeapResumeBytes = 352L * Mb;
+    private static long _highBytes = 1720L * Mb;
+    private static long _criticalBytes = 1880L * Mb;
+    private static long _resumeBytes = 1560L * Mb;
+    private static long _managedHeapSoftLimitBytes = 896L * Mb;
+    public static long ManagedHeapSoftLimitBytes => Interlocked.Read(ref _managedHeapSoftLimitBytes);
+    private static long _managedHeapHighBytes = 768L * Mb;
+    private static long _managedHeapResumeBytes = 704L * Mb;
     private const long HighAvailableBytes = 192L * Mb;
     private const long CriticalAvailableBytes = 96L * Mb;
     private const long ResumeAvailableBytes = 256L * Mb;
@@ -32,19 +30,19 @@ internal static class MemoryBudget
     private const int RecoverSamples = 10;
     private const int MaxRadiusReduction = 29;
 
-    public static long GpuLimitBytes => Interlocked.Read(ref _gpuLimitBytes);
-    public static int MaxMeshWorkers => Volatile.Read(ref _maxMeshWorkers);
-    public static int MaxChunkUploadsPerFrame => Volatile.Read(ref _maxChunkUploadsPerFrame);
-    public static long MaxChunkUploadBytesPerFrame => Interlocked.Read(ref _maxChunkUploadBytesPerFrame);
+    public const int MaxMeshWorkers = 2;
 
-    public static void Configure(ResourceBudgetProfile profile)
+    public static void ConfigureMemoryLimit(int gigabytes)
     {
-        Interlocked.Exchange(ref _gpuLimitBytes, profile.GpuLimitBytes);
-        Volatile.Write(ref _maxMeshWorkers, Math.Clamp(profile.MaxMeshWorkers, 1, 4));
-        Volatile.Write(ref _maxLoadsInFlight, Math.Clamp(profile.MaxLoadsInFlight, 1, 3));
-        Volatile.Write(ref _maxChunkUploadsPerFrame, Math.Clamp(profile.MaxChunkUploadsPerFrame, 1, 3));
-        Interlocked.Exchange(ref _maxChunkUploadBytesPerFrame,
-            Math.Clamp(profile.MaxChunkUploadBytesPerFrame, 4L * Mb, 12L * Mb));
+        int selected = Math.Clamp(gigabytes, 1, 2);
+        long total = selected * 1024L * Mb;
+        Interlocked.Exchange(ref _totalLimitBytes, total);
+        Interlocked.Exchange(ref _highBytes, total * 84 / 100);
+        Interlocked.Exchange(ref _criticalBytes, total * 92 / 100);
+        Interlocked.Exchange(ref _resumeBytes, total * 76 / 100);
+        Interlocked.Exchange(ref _managedHeapSoftLimitBytes, total * 44 / 100);
+        Interlocked.Exchange(ref _managedHeapHighBytes, total * 38 / 100);
+        Interlocked.Exchange(ref _managedHeapResumeBytes, total * 34 / 100);
     }
 
     private static readonly Process CurrentProcess = Process.GetCurrentProcess();
@@ -69,8 +67,8 @@ internal static class MemoryBudget
 
     public static int MaxLoadsInFlight => Pressure switch
     {
-        MemoryPressure.Normal => Volatile.Read(ref _maxLoadsInFlight),
-        MemoryPressure.High => Math.Max(1, Volatile.Read(ref _maxLoadsInFlight) - 1),
+        MemoryPressure.Normal => 3,
+        MemoryPressure.High => 2,
         _ => 1
     };
 
@@ -86,8 +84,8 @@ internal static class MemoryBudget
     public static bool CanAdmitChunk() =>
         Pressure == MemoryPressure.Normal &&
         GpuBytes + ChunkReserveBytes <= GpuLimitBytes &&
-        TotalBytes + ChunkReserveBytes <= HighBytes &&
-        ManagedHeapBytes < ManagedHeapHighBytes &&
+        TotalBytes + ChunkReserveBytes <= Interlocked.Read(ref _highBytes) &&
+        ManagedHeapBytes < Interlocked.Read(ref _managedHeapHighBytes) &&
         (AvailablePhysicalBytes == 0 || AvailablePhysicalBytes >= HighAvailableBytes);
 
     public static void AddGpu(long deltaBytes) => Interlocked.Add(ref _gpuBytes, deltaBytes);
@@ -122,14 +120,14 @@ internal static class MemoryBudget
         long managedHeap = ManagedHeapBytes;
         if (Interlocked.Exchange(ref _gpuRefusals, 0) > 0 ||
             managedHeap >= ManagedHeapSoftLimitBytes ||
-            total >= CriticalBytes || total >= TotalLimitBytes || gpu >= GpuLimitBytes ||
+            total >= Interlocked.Read(ref _criticalBytes) || total >= TotalLimitBytes || gpu >= GpuLimitBytes ||
             (available > 0 && available < CriticalAvailableBytes))
             return MemoryPressure.Critical;
-        if (total >= HighBytes || gpu >= GpuLimitBytes * 9 / 10 || managedHeap >= ManagedHeapHighBytes ||
+        if (total >= Interlocked.Read(ref _highBytes) || gpu >= GpuLimitBytes * 9 / 10 || managedHeap >= Interlocked.Read(ref _managedHeapHighBytes) ||
             (available > 0 && available < HighAvailableBytes))
             return MemoryPressure.High;
         if (Pressure != MemoryPressure.Normal &&
-            (total > ResumeBytes || managedHeap > ManagedHeapResumeBytes ||
+            (total > Interlocked.Read(ref _resumeBytes) || managedHeap > Interlocked.Read(ref _managedHeapResumeBytes) ||
              (available > 0 && available < ResumeAvailableBytes)))
             return MemoryPressure.High;
         return MemoryPressure.Normal;
@@ -155,7 +153,7 @@ internal static class MemoryBudget
             return;
         }
 
-        if (reduction == 0 || TotalBytes >= ResumeBytes || ManagedHeapBytes > ManagedHeapResumeBytes)
+        if (reduction == 0 || TotalBytes >= Interlocked.Read(ref _resumeBytes) || ManagedHeapBytes > Interlocked.Read(ref _managedHeapResumeBytes))
         {
             _calmSamples = 0;
             return;
