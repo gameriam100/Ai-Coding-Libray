@@ -24,7 +24,7 @@ Keep the local `bin` and `obj` folders. They help later builds run faster.
 2. [x] **Connect world storage:** The world now uses an RLE-backed dictionary.
 3. [x] **Update editing and saves:** Multi-block edits use grouped RLE writes. Undo/redo uses compact RLE snapshots. Project and structure loading uses batch writes, and manual project saves use a temporary file before replacing the old save.
 4. [x] **Optimize vertical work:** Fill and Clear use direct vertical RLE spans. Surface transitions are read from run boundaries, and each X/Z column can cache its height and biome ID across vertical sections.
-5. [x] **Test and switch over:** The world and undo snapshots use RLE-backed storage. Added deterministic storage regression tests, adapter/snapshot checks, and vertical-fill memory benchmarks. The in-app benchmark continues to measure live edits, rendering, RAM, and audio.
+5. [ ] **Test and switch over:** RLE is connected to world storage and undo snapshots. Added deterministic regression tests and memory benchmarks; run the standalone tests and in-app Performance benchmark on Windows to complete validation.
 
 Note: Biome IDs can be cached when supplied by a world-generation system. VoxelForge does not currently generate biomes.
 
