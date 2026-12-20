@@ -49,6 +49,7 @@ internal static class MemoryBudget
     private static long _managedHeapBytes;
     private static long _availablePhysicalBytes;
     private static long _lastSampleTimestamp;
+    private static int _sampling;
     private static int _pressure;
     private static int _radiusReduction;
     private static int _cooldown;
@@ -91,21 +92,46 @@ internal static class MemoryBudget
 
     public static void Sample()
     {
+        // This method is called from chunk visibility updates, including the render
+        // callback. Queue the expensive process/system query so it never blocks that path.
+        if (Interlocked.CompareExchange(ref _sampling, 1, 0) != 0) return;
+
         long now = Stopwatch.GetTimestamp();
         long last = Interlocked.Read(ref _lastSampleTimestamp);
-        if (last != 0 && (now - last) * 1000 / Stopwatch.Frequency < SampleIntervalMilliseconds) return;
+        if (last != 0 && (now - last) * 1000 / Stopwatch.Frequency < SampleIntervalMilliseconds)
+        {
+            Volatile.Write(ref _sampling, 0);
+            return;
+        }
+
         Interlocked.Exchange(ref _lastSampleTimestamp, now);
+        if (!ThreadPool.QueueUserWorkItem(static _ => SampleCore()))
+            Volatile.Write(ref _sampling, 0);
+    }
 
-        CurrentProcess.Refresh();
-        Interlocked.Exchange(ref _processBytes, CurrentProcess.PrivateMemorySize64);
-        Interlocked.Exchange(ref _managedHeapBytes, GC.GetTotalMemory(false));
-        MemoryStatusEx memory = new() { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
-        if (GlobalMemoryStatusEx(ref memory))
-            Interlocked.Exchange(ref _availablePhysicalBytes, (long)Math.Min(memory.AvailablePhysical, (ulong)long.MaxValue));
+    private static void SampleCore()
+    {
+        try
+        {
+            CurrentProcess.Refresh();
+            Interlocked.Exchange(ref _processBytes, CurrentProcess.PrivateMemorySize64);
+            Interlocked.Exchange(ref _managedHeapBytes, GC.GetTotalMemory(false));
+            MemoryStatusEx memory = new() { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
+            if (GlobalMemoryStatusEx(ref memory))
+                Interlocked.Exchange(ref _availablePhysicalBytes, (long)Math.Min(memory.AvailablePhysical, (ulong)long.MaxValue));
 
-        MemoryPressure next = Classify();
-        Volatile.Write(ref _pressure, (int)next);
-        AdjustRadius(next);
+            MemoryPressure next = Classify();
+            Volatile.Write(ref _pressure, (int)next);
+            AdjustRadius(next);
+        }
+        catch (Exception)
+        {
+            // Keep the last valid sample if an OS/process query fails.
+        }
+        finally
+        {
+            Volatile.Write(ref _sampling, 0);
+        }
     }
 
     private static MemoryPressure Classify()
