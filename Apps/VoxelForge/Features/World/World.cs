@@ -950,10 +950,12 @@ public partial class MainWindow
                         BuildGreedyChunkVertices(key, cells, occupancy, worldOccupancy, _blockLayerBases,
                             useGreedyMeshing, cullHiddenBlockFaces, useAmbientOcclusion, useSunlightShading,
                             regionOffsetX, regionOffsetY, regionOffsetZ, packedVertices, token);
+                    int baseBlockQuadCount = packedVertices.Count / 4;
                     if (smallCells.Length > 0)
                         BuildSmallBlockChunkVertices(key, smallCells, microOccupancy!, blockOccupancy!,
                             _blockLayerBases, regionOffsetX, regionOffsetY, regionOffsetZ, packedVertices, token);
-                    IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.BuildPacked(packedVertices, token);
+                    IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.BuildPacked(
+                        packedVertices, baseBlockQuadCount, token);
                     buildCompleted = true;
                     return indexedMesh;
                 }
