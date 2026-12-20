@@ -85,6 +85,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private bool _clearChunksPending;
 
     private int _blockProgram;
+    private int _blockOpaqueProgram;
+    private int _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc, _opaqueSunLoc;
+    private int _opaqueAmbientLoc, _opaqueDirectLoc, _opaqueSunColorLoc, _opaqueCameraLoc, _opaqueAtlasLoc, _opaqueAtmosphereLoc;
     private SkyboxMesh? _skyboxMesh;
     private int _lineProgram;
     private int _particleProgram;
@@ -705,6 +708,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 break;
             case 1:
                 _blockProgram = CreateProgram(BlockVertexShader, BlockFragmentShader);
+                _blockOpaqueProgram = CreateProgram(BlockVertexShader, BlockOpaqueFragmentShader);
                 break;
             case 2:
                 _lineProgram = CreateProgram(LineVertexShader, LineFragmentShader);
@@ -762,6 +766,15 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _gridColorVbo = GL.GenBuffer();
         InitializeColorBuffer(_gridColorVao, _gridColorVbo);
         _blockModelViewProjectionLoc = GL.GetUniformLocation(_blockProgram, "uModelViewProjection");
+        _opaqueModelViewProjectionLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uModelViewProjection");
+        _opaqueRegionTranslationLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uRegionTranslation");
+        _opaqueSunLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uSunDirection");
+        _opaqueAmbientLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uAmbientIntensity");
+        _opaqueDirectLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uDirectIntensity");
+        _opaqueSunColorLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uSunColor");
+        _opaqueCameraLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uCameraPosition");
+        _opaqueAtlasLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uAtlas");
+        _opaqueAtmosphereLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uAtmosphereEnabled");
         _blockRegionTranslationLoc = GL.GetUniformLocation(_blockProgram, "uRegionTranslation");
         _blockSunLoc = GL.GetUniformLocation(_blockProgram, "uSunDirection");
         _blockAmbientLoc = GL.GetUniformLocation(_blockProgram, "uAmbientIntensity");
@@ -1804,9 +1817,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         double renderDistance, double verticalRenderDistance, float aspect)
     {
         var residentChunks = _residentChunks;
-        var residentRegions = _residentRegions;
         int residentChunkCount = residentChunks.Count;
-        if (residentChunkCount == 0 || residentRegions.Count == 0 || _chunkVao == 0)
+        if (residentChunkCount == 0 || _residentRegions.Count == 0 || _chunkVao == 0)
         {
             PublishChunkSubmissionMetrics(residentChunkCount, 0, 0);
             return;
@@ -1821,88 +1833,135 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
         _regionSortCameraPosition = camera.Position;
         _frontToBackRegions.Clear();
-        _frontToBackRegions.AddRange(residentRegions);
+        _frontToBackRegions.AddRange(_residentRegions);
         _frontToBackRegions.Sort(_frontToBackRegionComparer);
-        residentRegions = _frontToBackRegions;
 
         Vector3 forward = camera.Forward.LengthSquared > 1e-8f
-            ? Vector3.Normalize(camera.Forward)
-            : -Vector3.UnitZ;
+            ? Vector3.Normalize(camera.Forward) : -Vector3.UnitZ;
         Vector3 upHint = camera.Up.LengthSquared > 1e-8f
-            ? Vector3.Normalize(camera.Up)
-            : Vector3.UnitY;
+            ? Vector3.Normalize(camera.Up) : Vector3.UnitY;
         Vector3 right = Vector3.Cross(forward, upHint);
-        if (right.LengthSquared < 1e-8f)
-            right = Vector3.UnitX;
-        else
-            right = Vector3.Normalize(right);
+        if (right.LengthSquared < 1e-8f) right = Vector3.UnitX;
+        else right = Vector3.Normalize(right);
         Vector3 up = Vector3.Normalize(Vector3.Cross(right, forward));
 
-        GL.UseProgram(_blockProgram);
-        var skyLighting = _skyboxMesh?.GetLightingState() ?? (new Vector3(-0.42f, 0.86f, -0.30f), 0.78f, 0.22f, Vector3.One);
-        GL.Uniform3(_blockSunLoc, skyLighting.Item1.X, skyLighting.Item1.Y, skyLighting.Item1.Z);
-        GL.Uniform1(_blockAmbientLoc, skyLighting.Item2);
-        GL.Uniform1(_blockDirectLoc, skyLighting.Item3);
-        GL.Uniform3(_blockSunColorLoc, skyLighting.Item4.X, skyLighting.Item4.Y, skyLighting.Item4.Z);
-        GL.Uniform3(_blockCameraLoc, camera.Position.X, camera.Position.Y, camera.Position.Z);
-        GL.ActiveTexture(TextureUnit.Texture0);
-        GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
-        GL.Uniform1(_blockAtlasLoc, 0);
-        GL.Uniform1(_blockAtmosphereLoc, 0);
-        GL.Disable(EnableCap.Blend);
-        GL.DepthMask(true);
+        var skyLighting = _skyboxMesh?.GetLightingState() ??
+            (new Vector3(-0.42f, 0.86f, -0.30f), 0.78f, 0.22f, Vector3.One);
         float horizontalFadeEnd = Math.Max(1f, (float)renderDistance);
         float verticalFadeEnd = Math.Max(1f, (float)verticalRenderDistance);
-        GL.Uniform1(_blockEdgeFadeHorizontalStartLoc,
-            Math.Max(0f, horizontalFadeEnd - ChunkEdgeFadeWidth));
-        GL.Uniform1(_blockEdgeFadeHorizontalEndLoc, horizontalFadeEnd);
-        GL.Uniform1(_blockEdgeFadeVerticalStartLoc,
-            Math.Max(0f, verticalFadeEnd - ChunkEdgeFadeWidth));
-        GL.Uniform1(_blockEdgeFadeVerticalEndLoc, verticalFadeEnd);
+        float horizontalFadeStart = Math.Max(0f, horizontalFadeEnd - ChunkEdgeFadeWidth);
+        float verticalFadeStart = Math.Max(0f, verticalFadeEnd - ChunkEdgeFadeWidth);
+        Matrix4 viewProjection = view * projection;
 
+        GL.ActiveTexture(TextureUnit.Texture0);
+        GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
+        GL.Disable(EnableCap.Blend);
+        GL.DepthMask(true);
+        GL.BindVertexArray(_chunkVao);
+
+        // Regions fully inside both fade starts use a shader with no discard,
+        // preserving early-Z for the majority of opaque terrain.
+        SetBlockLightingUniforms(_blockOpaqueProgram, _opaqueSunLoc, _opaqueAmbientLoc,
+            _opaqueDirectLoc, _opaqueSunColorLoc, _opaqueCameraLoc, _opaqueAtlasLoc,
+            _opaqueAtmosphereLoc, camera, skyLighting);
         int visibleChunkCount = 0;
         int drawSubmissionCount = 0;
-        GL.BindVertexArray(_chunkVao);
-        Matrix4 viewProjection = view * projection;
-        foreach (RenderRegionEntry regionEntry in residentRegions)
+        foreach (RenderRegionEntry regionEntry in _frontToBackRegions)
         {
-            if (!IsRegionVisible(regionEntry.Region, camera, forward, right, up, aspect,
-                renderDistance, verticalRenderDistance))
-                continue;
-
-            int drawCount = 0;
-            for (int i = 0; i < regionEntry.ChunkCount; i++)
-            {
-                RenderChunkEntry chunkEntry = residentChunks[regionEntry.FirstChunkIndex + i];
-                if (!IsChunkVisible(chunkEntry, camera, forward, right, up, aspect,
-                    renderDistance, verticalRenderDistance))
-                    continue;
-
-                ChunkGpuMesh mesh = chunkEntry.Mesh;
-                _multiDrawCounts[drawCount] = mesh.IndexCount;
-                _multiDrawOffsets[drawCount] = IntPtr.Zero;
-                _multiDrawBaseVertices[drawCount] = mesh.BaseVertex;
-                drawCount++;
-            }
-            if (drawCount == 0)
-                continue;
-
-            Matrix4 regionModel = regionEntry.RegionModel;
-            Matrix4 regionModelViewProjection = regionModel * viewProjection;
-            GL.UniformMatrix4(_blockModelViewProjectionLoc, true, ref regionModelViewProjection);
-            GL.Uniform3(_blockRegionTranslationLoc, regionEntry.Region.X * (float)ChunkRegionSize,
-                regionEntry.Region.Y * (float)ChunkRegionSize, regionEntry.Region.Z * (float)ChunkRegionSize);
-            GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles,
-                _multiDrawCounts, DrawElementsType.UnsignedInt,
-                _multiDrawOffsets, drawCount, _multiDrawBaseVertices);
-            visibleChunkCount += drawCount;
+            if (!IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
+                horizontalFadeStart, verticalFadeStart)) continue;
+            int drawn = DrawChunkRegion(regionEntry, residentChunks, camera, forward, right, up,
+                aspect, renderDistance, verticalRenderDistance, viewProjection,
+                _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc);
+            if (drawn == 0) continue;
+            visibleChunkCount += drawn;
+            drawSubmissionCount++;
             _lastChunkDrawCalls++;
             _lastTotalDrawCalls++;
+        }
+
+        // Only edge regions run the dithered fade shader and its discard.
+        SetBlockLightingUniforms(_blockProgram, _blockSunLoc, _blockAmbientLoc,
+            _blockDirectLoc, _blockSunColorLoc, _blockCameraLoc, _blockAtlasLoc,
+            _blockAtmosphereLoc, camera, skyLighting);
+        GL.Uniform1(_blockEdgeFadeHorizontalStartLoc, horizontalFadeStart);
+        GL.Uniform1(_blockEdgeFadeHorizontalEndLoc, horizontalFadeEnd);
+        GL.Uniform1(_blockEdgeFadeVerticalStartLoc, verticalFadeStart);
+        GL.Uniform1(_blockEdgeFadeVerticalEndLoc, verticalFadeEnd);
+        foreach (RenderRegionEntry regionEntry in _frontToBackRegions)
+        {
+            if (IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
+                horizontalFadeStart, verticalFadeStart)) continue;
+            int drawn = DrawChunkRegion(regionEntry, residentChunks, camera, forward, right, up,
+                aspect, renderDistance, verticalRenderDistance, viewProjection,
+                _blockModelViewProjectionLoc, _blockRegionTranslationLoc);
+            if (drawn == 0) continue;
+            visibleChunkCount += drawn;
             drawSubmissionCount++;
+            _lastChunkDrawCalls++;
+            _lastTotalDrawCalls++;
         }
 
         PublishChunkSubmissionMetrics(residentChunkCount, visibleChunkCount, drawSubmissionCount);
         GL.BindVertexArray(0);
+    }
+
+    private static void SetBlockLightingUniforms(int program, int sunLoc, int ambientLoc,
+        int directLoc, int sunColorLoc, int cameraLoc, int atlasLoc, int atmosphereLoc,
+        RenderCameraState camera, (Vector3, float, float, Vector3) skyLighting)
+    {
+        GL.UseProgram(program);
+        GL.Uniform3(sunLoc, skyLighting.Item1.X, skyLighting.Item1.Y, skyLighting.Item1.Z);
+        GL.Uniform1(ambientLoc, skyLighting.Item2);
+        GL.Uniform1(directLoc, skyLighting.Item3);
+        GL.Uniform3(sunColorLoc, skyLighting.Item4.X, skyLighting.Item4.Y, skyLighting.Item4.Z);
+        GL.Uniform3(cameraLoc, camera.Position.X, camera.Position.Y, camera.Position.Z);
+        GL.Uniform1(atlasLoc, 0);
+        GL.Uniform1(atmosphereLoc, 0);
+    }
+
+    private int DrawChunkRegion(RenderRegionEntry regionEntry, List<RenderChunkEntry> residentChunks,
+        RenderCameraState camera, Vector3 forward, Vector3 right, Vector3 up, float aspect,
+        double renderDistance, double verticalRenderDistance, Matrix4 viewProjection,
+        int modelViewProjectionLoc, int regionTranslationLoc)
+    {
+        if (!IsRegionVisible(regionEntry.Region, camera, forward, right, up, aspect,
+            renderDistance, verticalRenderDistance)) return 0;
+
+        int drawCount = 0;
+        for (int i = 0; i < regionEntry.ChunkCount; i++)
+        {
+            RenderChunkEntry chunkEntry = residentChunks[regionEntry.FirstChunkIndex + i];
+            if (!IsChunkVisible(chunkEntry, camera, forward, right, up, aspect,
+                renderDistance, verticalRenderDistance)) continue;
+            _multiDrawCounts[drawCount] = chunkEntry.Mesh.IndexCount;
+            _multiDrawOffsets[drawCount] = IntPtr.Zero;
+            _multiDrawBaseVertices[drawCount] = chunkEntry.Mesh.BaseVertex;
+            drawCount++;
+        }
+        if (drawCount == 0) return 0;
+
+        Matrix4 modelViewProjection = regionEntry.RegionModel * viewProjection;
+        GL.UniformMatrix4(modelViewProjectionLoc, true, ref modelViewProjection);
+        GL.Uniform3(regionTranslationLoc,
+            regionEntry.Region.X * (float)ChunkRegionSize,
+            regionEntry.Region.Y * (float)ChunkRegionSize,
+            regionEntry.Region.Z * (float)ChunkRegionSize);
+        GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles,
+            _multiDrawCounts, DrawElementsType.UnsignedInt,
+            _multiDrawOffsets, drawCount, _multiDrawBaseVertices);
+        return drawCount;
+    }
+
+    private static bool IsRegionInsideFadeStart(GraphicsRegionKey region, Vector3 cameraPosition,
+        float horizontalFadeStart, float verticalFadeStart)
+    {
+        const float boundingRadius = 27.713f;
+        Vector3 center = new(region.X * 32f + 16f, region.Y * 32f + 16f, region.Z * 32f + 16f);
+        Vector3 delta = center - cameraPosition;
+        float horizontalDistance = MathF.Sqrt(delta.X * delta.X + delta.Z * delta.Z);
+        return horizontalDistance + boundingRadius <= horizontalFadeStart &&
+               MathF.Abs(delta.Y) + boundingRadius <= verticalFadeStart;
     }
 
     private void PublishChunkSubmissionMetrics(int candidates, int residentMeshes, int drawSubmissions)
@@ -2208,6 +2267,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _skyboxMesh?.Dispose();
         _skyboxMesh = null;
         DeleteProgramSafe(ref _blockProgram);
+        DeleteProgramSafe(ref _blockOpaqueProgram);
         DeleteProgramSafe(ref _lineProgram);
         DeleteProgramSafe(ref _particleProgram);
         DeleteProgramSafe(ref _overlayProgram);
@@ -2415,6 +2475,44 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             float edgeFade = min(horizontalFade, verticalFade);
             float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
             if (dither >= edgeFade) discard;
+            FragColor = vec4(litColor, texel.a);
+        }
+        """;
+
+    private const string BlockOpaqueFragmentShader = """
+        #version 330 core
+        in vec3 vNormal;
+        in vec3 vWorldPosition;
+        in vec2 vUv;
+        in float vLayer;
+        in float vAo;
+        in float vSun;
+        in float vSunlight;
+        uniform sampler2DArray uAtlas;
+        uniform vec3 uCameraPosition;
+        uniform int uAtmosphereEnabled;
+        uniform float uAmbientIntensity;
+        uniform float uDirectIntensity;
+        uniform vec3 uSunColor;
+        uniform float uAtmosphereStartSquared;
+        uniform float uAtmosphereEndSquared;
+        out vec4 FragColor;
+        void main()
+        {
+            vec4 texel = texture(uAtlas, vec3(vUv, vLayer));
+            float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * vSun);
+            float ambientOcclusion = mix(0.82, 1.0, clamp(vAo, 0.0, 1.0));
+            float voxelSunShadow = mix(0.74, 1.0, clamp(vSunlight, 0.0, 1.0));
+            float warmSun = clamp(uDirectIntensity * vSun * 0.40, 0.0, 0.40);
+            vec3 litColor = texel.rgb * faceLight * mix(vec3(1.0), uSunColor, warmSun) * ambientOcclusion * voxelSunShadow;
+            vec3 cameraDelta = vWorldPosition - uCameraPosition;
+            float distanceSquared = dot(cameraDelta, cameraDelta);
+            if (uAtmosphereEnabled != 0)
+            {
+                float atmosphericFade = smoothstep(uAtmosphereStartSquared, uAtmosphereEndSquared, distanceSquared);
+                vec3 horizonHaze = vec3(0.70, 0.81, 0.89);
+                litColor = mix(litColor, horizonHaze, atmosphericFade);
+            }
             FragColor = vec4(litColor, texel.a);
         }
         """;
