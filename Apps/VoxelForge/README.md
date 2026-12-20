@@ -38,7 +38,7 @@ The world streamer still limits which chunks are built and retained around the c
 
 ## 5. Sky rendering and cloud performance
 
-Opaque chunks now draw before the sky. The sky cube remains at far depth and uses depth testing, so fragments behind solid geometry are rejected instead of shading the entire screen. Clouds keep their existing world-space drift, coverage, opacity, color, and lighting controls, but their three-octave value-noise field is precomputed into a small repeating single-channel texture at startup; the frame shader samples that texture rather than recalculating multiple hash functions for every sky pixel.
+Opaque chunks now draw before the sky. The sky cube remains at far depth and uses depth testing, so fragments behind solid geometry are rejected instead of shading the entire screen. Clouds keep their existing world-space drift, coverage, opacity, color, and lighting controls. Their three hash-noise lattices are cached in repeating single-channel textures at startup; the shader samples and smoothly interpolates those maps instead of recalculating the hash functions for every sky pixel.
 
 ## 6. Batched, packed chunk rendering
 
