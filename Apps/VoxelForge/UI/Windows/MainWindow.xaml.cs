@@ -91,6 +91,8 @@ public partial class MainWindow : Window
     private bool _chunkBuildQueueDirty = true;
     private int _chunkPrioritySortRevision;
     private bool _chunkPrioritySortPending;
+    private int _chunkVisibilityUpdatePending;
+    private int _chunkVisibilityForcePending;
     private bool _editorInitializationStarted;
     private bool _editorStateInitialized;
     private int _activeChunkBuildJobs;
