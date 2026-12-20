@@ -381,9 +381,15 @@
                                             <CheckBox x:Name="AdaptiveMeshWorkersBox" Content="Adaptive background mesh workers" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <TextBlock Text="QUALITY SAFETY" Style="{StaticResource FieldLabel}" />
                                             <CheckBox x:Name="EmergencyFallbackBox" Content="Allow emergency quality reduction (may blur blocks)" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <TextBlock Text="APPLICATION MEMORY LIMIT" Style="{StaticResource FieldLabel}" />
-                                            <DockPanel><TextBlock Text="Managed heap cap (restart required)" FontSize="10" Foreground="#334155"/><TextBlock x:Name="RamLimitValue" Text="4 GB" DockPanel.Dock="Right" FontSize="10" FontWeight="Bold" Foreground="#2563EB"/></DockPanel>
-                                            <Slider x:Name="RamLimitSlider" Minimum="1" Maximum="10" Value="4" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="RamLimitSlider_ValueChanged" />
+                                            <TextBlock Text="RESOURCE USAGE" Style="{StaticResource FieldLabel}" />
+                                            <DockPanel>
+                                                <TextBlock Text="Resource budget" Style="{StaticResource FieldLabel}" Margin="0" />
+                                                <TextBlock x:Name="ResourceUseValue" Text="30% · Medium" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
+                                            </DockPanel>
+                                            <Slider x:Name="ResourceUseSlider" Minimum="0" Maximum="2" Value="1" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="ResourceUseSlider_ValueChanged" />
+                                            <TextBlock Text="10% Low     30% Medium     50% High" FontSize="9" Foreground="#64748B" TextAlignment="Center" Margin="0,0,0,5" />
+                                            <TextBlock x:Name="ResourceHardwareSummary" Text="Detecting CPU, GPU and memory..." FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="0,3,0,5" />
+                                            <TextBlock x:Name="MemoryBudgetText" Text="Application memory budget: 1 GB · automatic" FontSize="9" Foreground="#64748B" TextWrapping="Wrap" />
                                         </StackPanel>
                                     </Border>
                                 </Expander>
