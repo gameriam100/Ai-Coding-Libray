@@ -520,7 +520,20 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (quality.DrawChunkPass && _chunks.Count > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                DrawChunks(camera, view, projection, renderDistance, verticalRenderDistance, aspect);
+                // Production block and microblock quads share the same verified
+                // counter-clockwise winding. Cull only chunk geometry; other passes
+                // retain their existing two-sided behavior.
+                GL.FrontFace(FrontFaceDirection.Ccw);
+                GL.CullFace(CullFaceMode.Back);
+                GL.Enable(EnableCap.CullFace);
+                try
+                {
+                    DrawChunks(camera, view, projection, renderDistance, verticalRenderDistance, aspect);
+                }
+                finally
+                {
+                    GL.Disable(EnableCap.CullFace);
+                }
                 if (collectDiagnostics)
                     chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
