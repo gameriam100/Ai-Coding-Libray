@@ -331,7 +331,10 @@ public partial class MainWindow
         }
 
         Volatile.Write(ref _compositionFrameRenderAllowed, allowOpenGlFrame ? 1 : 0);
-        OpenGlViewport?.InvalidateVisual();
+        // Do not schedule a WPF visual pass for frames rejected by the FPS cap.
+        // This keeps low-FPS caps from waking the GL control on every display tick.
+        if (allowOpenGlFrame)
+            OpenGlViewport?.InvalidateVisual();
     }
 
     // GLWpfControl remains demand-rendered; WPF composition supplies its single
