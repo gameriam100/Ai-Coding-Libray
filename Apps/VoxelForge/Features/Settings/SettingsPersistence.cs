@@ -435,16 +435,60 @@ public partial class MainWindow
 
     private void SaveProjectToAutosave()
     {
-        if (_loadingProject || !_autosaveDirty && File.Exists(AutosavePath)) return;
+        if (_loadingProject || !_autosaveDirty && File.Exists(AutosaveManifestPath)) return;
         try
         {
-            Directory.CreateDirectory(AppDataFolder);
-            string json = JsonSerializer.Serialize(CreateProjectDto(), JsonOptions);
-            string temporaryPath = AutosavePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            File.WriteAllText(temporaryPath, json);
-            File.Move(temporaryPath, AutosavePath, true);
+            IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks =
+                _voxels.CaptureAutosaveChunkSnapshots(includeAll: _autosaveChunkFiles is null);
+            var updatedFiles = _autosaveChunkFiles is null
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
+            var previousFiles = _autosaveChunkFiles is null
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
+
+            Directory.CreateDirectory(AutosaveChunksFolder);
+            foreach (var chunk in chunks)
+            {
+                if (chunk.Spans.Length == 0)
+                {
+                    updatedFiles.Remove(chunk.Key);
+                    continue;
+                }
+
+                string fileName = $"{chunk.Key}.{Guid.NewGuid():N}.json";
+                string finalPath = Path.Combine(AutosaveChunksFolder, fileName);
+                string temporaryChunkPath = finalPath + ".tmp";
+                var chunkFile = new AutosaveChunkFile
+                {
+                    Spans = chunk.Spans.Select(span => new AutosaveSpanDto
+                    {
+                        X = span.X, Z = span.Z, StartY = span.StartY,
+                        Length = span.Length, BlockId = span.BlockId
+                    }).ToList()
+                };
+                File.WriteAllText(temporaryChunkPath, JsonSerializer.Serialize(chunkFile, JsonOptions));
+                File.Move(temporaryChunkPath, finalPath, true);
+                updatedFiles[chunk.Key] = fileName;
+            }
+
+            var manifest = new AutosaveManifest
+            {
+                Metadata = CreateProjectDto(includeBlocks: false),
+                ChunkFiles = updatedFiles
+            };
+            string temporaryManifestPath = AutosaveManifestPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllText(temporaryManifestPath, JsonSerializer.Serialize(manifest, JsonOptions));
+            File.Move(temporaryManifestPath, AutosaveManifestPath, true);
+
+            _autosaveChunkFiles = updatedFiles;
+            _voxels.AcknowledgeAutosaveChunks(chunks);
             _autosaveDirty = false;
-            _autosaveChunkFiles = null; // A newer legacy snapshot wins on the next startup.
+            foreach (string oldFile in previousFiles.Values.Except(updatedFiles.Values, StringComparer.Ordinal))
+            {
+                string oldPath = Path.Combine(AutosaveChunksFolder, oldFile);
+                try { if (File.Exists(oldPath)) File.Delete(oldPath); } catch { }
+            }
             if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Saved locally";
         }
         catch { if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Auto-save unavailable"; }
