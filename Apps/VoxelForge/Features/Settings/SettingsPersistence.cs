@@ -236,14 +236,14 @@ public partial class MainWindow
                         foreach (KeyValuePair<string, string> entry in manifest.ChunkFiles)
                         {
                             string fileName = entry.Value;
-                            if (string.IsNullOrWhiteSpace(fileName) || Path.GetFileName(fileName) != fileName) continue;
+                            if (string.IsNullOrWhiteSpace(fileName) || Path.GetFileName(fileName) != fileName) throw new InvalidDataException("Invalid autosave chunk filename.");
                             string chunkPath = Path.Combine(AutosaveChunksFolder, fileName);
-                            if (!File.Exists(chunkPath)) continue;
+                            if (!File.Exists(chunkPath)) throw new InvalidDataException("An autosave chunk file is missing.");
                             var chunk = JsonSerializer.Deserialize<AutosaveChunkFile>(File.ReadAllText(chunkPath), JsonOptions);
-                            if (chunk?.Spans is null) continue;
+                            if (chunk?.Spans is null) throw new InvalidDataException("An autosave chunk file is invalid.");
                             foreach (AutosaveSpanDto span in chunk.Spans)
                             {
-                                if (span.Length < 1 || span.Length > 256 || string.IsNullOrWhiteSpace(span.BlockId)) continue;
+                                if (span.Length < 1 || span.Length > 256 || span.StartY < 0 || string.IsNullOrWhiteSpace(span.BlockId)) throw new InvalidDataException("An autosave chunk span is invalid.");
                                 if ((long)dto.Blocks.Count + span.Length > 2_000_000)
                                     throw new InvalidDataException("The autosave contains too many blocks.");
                                 for (int offset = 0; offset < span.Length; offset++)
@@ -383,11 +383,7 @@ public partial class MainWindow
                 if (_autosaveRevision == snapshotRevision)
                     _autosaveDirty = false;
 
-                foreach (string oldFile in previousFiles.Values.Except(updatedFiles.Values, StringComparer.Ordinal))
-                {
-                    string oldPath = Path.Combine(AutosaveChunksFolder, oldFile);
-                    try { if (File.Exists(oldPath)) File.Delete(oldPath); } catch { }
-                }
+                CleanupAutosaveChunkFiles(updatedFiles);
             }
 
             if (AutoSaveStatus is not null)
@@ -489,14 +485,26 @@ public partial class MainWindow
             _autosaveChunkFiles = updatedFiles;
             _voxels.AcknowledgeAutosaveChunks(chunks);
             _autosaveDirty = false;
-            foreach (string oldFile in previousFiles.Values.Except(updatedFiles.Values, StringComparer.Ordinal))
-            {
-                string oldPath = Path.Combine(AutosaveChunksFolder, oldFile);
-                try { if (File.Exists(oldPath)) File.Delete(oldPath); } catch { }
-            }
+            CleanupAutosaveChunkFiles(updatedFiles);
             if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Saved locally";
         }
         catch { if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Auto-save unavailable"; }
+    }
+
+    private void CleanupAutosaveChunkFiles(IReadOnlyDictionary<string, string> retainedFiles)
+    {
+        try
+        {
+            if (!Directory.Exists(AutosaveChunksFolder)) return;
+            var retained = retainedFiles.Values.ToHashSet(StringComparer.Ordinal);
+            foreach (string path in Directory.EnumerateFiles(AutosaveChunksFolder))
+            {
+                string name = Path.GetFileName(path);
+                if (!name.EndsWith(".tmp", StringComparison.Ordinal) && retained.Contains(name)) continue;
+                try { File.Delete(path); } catch { }
+            }
+        }
+        catch { }
     }
 
     private sealed class AutosaveManifest
