@@ -353,7 +353,7 @@ public partial class MainWindow
             _ = await Task.Run(() => ReadProjectFile(temporaryWorld));
             try
             {
-                using var archive = ZipFile.OpenRead(dialog.FileName);
+                using var archive = ZipFile.OpenRead(sourceZipPath);
                 ZipArchiveEntry? metadataEntry = archive.GetEntry("world.json");
                 if (metadataEntry is not null && metadataEntry.Length <= 1024 * 1024)
                 {
