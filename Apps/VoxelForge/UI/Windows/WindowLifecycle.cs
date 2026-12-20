@@ -33,6 +33,8 @@ public partial class MainWindow
         UpdateCamera();
         if (_editorStateInitialized) UpdateChunkVisibility(true);
         UpdateResourceMonitorLifecycle();
+        StartViewportCompositionLoop();
+        RequestViewportRender();
         OpenGlViewport.Focus();
     }
 
@@ -70,6 +72,7 @@ public partial class MainWindow
             return;
         }
 
+        StopViewportCompositionLoop();
         ShutdownBenchmarkSuite();
         StopMovementFrames();
         _renderShutdown.Cancel();
@@ -81,7 +84,6 @@ public partial class MainWindow
         _renderBackend.SetParticles(Array.Empty<ParticleInstance>());
         _renderBackend.RenderWorkReady -= RenderBackend_RenderWorkReady;
         _renderBackend.Dispose();
-        _renderPacingTimer.Stop();
         _orbitCameraUpdateTimer.Stop();
         _orbitCameraUpdatePending = false;
         StopDispatcherLatencyProbe();
