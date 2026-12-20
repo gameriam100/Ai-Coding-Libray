@@ -73,6 +73,7 @@ public partial class MainWindow
         string preset = item.Tag?.ToString() ?? "";
         if (preset is not ("Low" or "Medium" or "High" or "Very High" or "Custom")) return;
         _graphicsPreset = preset;
+        _graphicsPresetInitialized = true;
         if (preset == "Custom")
         {
             SaveUserSettings();
@@ -142,6 +143,7 @@ public partial class MainWindow
                 break;
         }
 
+        _graphicsPresetInitialized = true;
         bool wasSuppressed = _suppressUiEvents;
         _suppressUiEvents = true;
         _verticalSyncEnabled = true;
@@ -230,6 +232,7 @@ public partial class MainWindow
     {
         if (_suppressUiEvents || _graphicsPreset == "Custom") return;
         _graphicsPreset = "Custom";
+        _graphicsPresetInitialized = true;
         GraphicsPresetBox.SelectedItem = GraphicsPresetBox.Items.Cast<ComboBoxItem>()
             .FirstOrDefault(x => x.Tag?.ToString() == "Custom");
     }
