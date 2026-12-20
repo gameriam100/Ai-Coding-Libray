@@ -94,7 +94,7 @@
                                         <TextBlock Text="V" FontSize="24" FontWeight="Bold" Foreground="#2563EB" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Border>
                                     <TextBlock Text="VoxelForge" FontSize="10" FontWeight="Bold" Foreground="#475569" Margin="0,4,0,0" />
-                                    <TextBlock Text="VERSION 1.5.100" FontSize="9" Foreground="#94A3B8" Margin="0,1,0,0" />
+                                    <TextBlock Text="VERSION 1.5.101" FontSize="9" Foreground="#94A3B8" Margin="0,1,0,0" />
                                 </StackPanel>
                             </Border>
                             <Button x:Name="NavBlocks" Tag="blocks" Content="🧱" ToolTip="Blocks" Style="{StaticResource NavButton}" Click="TabNav_Click" />
@@ -346,7 +346,7 @@
                                                 <TextBlock x:Name="FrameRateValue" Text="60 FPS" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
                                             </DockPanel>
                                             <Slider x:Name="FrameRateSlider" Minimum="0" Maximum="5" Value="3" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="FrameRateSlider_ValueChanged" />
-                                            <TextBlock Text="24     30     50     60     128     Unlimited" FontSize="9" Foreground="#64748B" TextAlignment="Center" Margin="0,0,0,5" />
+                                            <TextBlock Text="24     30     50     60     120     Unlimited" FontSize="9" Foreground="#64748B" TextAlignment="Center" Margin="0,0,0,5" />
                                             <TextBlock x:Name="FramePacingStatusText" Text="" Visibility="Collapsed" />
                                             <DockPanel>
                                                 <TextBlock Text="Render distance" Style="{StaticResource FieldLabel}" Margin="0" />
