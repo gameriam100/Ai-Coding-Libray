@@ -4,7 +4,6 @@ using OpenTK.Mathematics;
 
 namespace VoxelForge.Native;
 
-internal readonly record struct GraphicsChunkKey(int X, int Y, int Z);
 
 internal readonly record struct ParticleInstance(float X, float Y, float Z, float Size, float R, float G, float B, float Alpha, float RotationX, float RotationY, float RotationZ);
 
@@ -51,7 +50,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private readonly Dictionary<(int X, int Y, int Z), ChunkGpuMesh> _chunks = new();
     private readonly GpuRangeAllocator _chunkVertexRanges = new();
     private readonly GpuRangeAllocator _chunkIndexRanges = new();
-    private RenderChunkEntry[] _visibleChunks = Array.Empty<RenderChunkEntry>();
+    private RenderChunkEntry[] _residentChunks = Array.Empty<RenderChunkEntry>();
     private int _chunkVao;
     private int _chunkVbo;
     private int _chunkEbo;
@@ -224,56 +223,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             _pendingChunkUploads[key] = mesh ?? IndexedChunkMesh.Empty;
             Volatile.Write(ref _pendingGpuWork, 1);
         }
-    }
-
-    public void SetVisibleChunks(IReadOnlyList<GraphicsChunkKey> keys)
-    {
-        if (_disposed) return;
-        var current = Volatile.Read(ref _visibleChunks);
-        if (keys.Count == current.Length)
-        {
-            bool same = true;
-            for (int i = 0; i < keys.Count; i++)
-                if (keys[i] != current[i].Key) { same = false; break; }
-            if (same) return;
-        }
-
-        // Keep compact per-chunk data cached when the world manifest changes.
-        // Rendering then performs only distance and optional frustum checks.
-        var copy = new RenderChunkEntry[keys.Count];
-        for (int i = 0; i < keys.Count; i++)
-        {
-            GraphicsChunkKey key = keys[i];
-            int regionX = FloorDivTwo(key.X);
-            int regionY = FloorDivTwo(key.Y);
-            int regionZ = FloorDivTwo(key.Z);
-            var center = new Vector3(
-                key.X * 16f + 8f,
-                key.Y * 16f + 8f,
-                key.Z * 16f + 8f);
-            var region = new GraphicsRegionKey(regionX, regionY, regionZ);
-            Matrix4 regionModel = Matrix4.CreateTranslation(
-                regionX * (float)ChunkRegionSize,
-                regionY * (float)ChunkRegionSize,
-                regionZ * (float)ChunkRegionSize);
-            copy[i] = new RenderChunkEntry(key, center, region, regionModel);
-        }
-
-        Array.Sort(copy, static (left, right) =>
-        {
-            int comparison = left.Region.X.CompareTo(right.Region.X);
-            if (comparison != 0) return comparison;
-            comparison = left.Region.Y.CompareTo(right.Region.Y);
-            if (comparison != 0) return comparison;
-            comparison = left.Region.Z.CompareTo(right.Region.Z);
-            if (comparison != 0) return comparison;
-            comparison = left.Key.Y.CompareTo(right.Key.Y);
-            if (comparison != 0) return comparison;
-            comparison = left.Key.Z.CompareTo(right.Key.Z);
-            return comparison != 0 ? comparison : left.Key.X.CompareTo(right.Key.X);
-        });
-
-        Volatile.Write(ref _visibleChunks, copy);
     }
 
     // Calls from the application publish immutable latest-value state. The GLWpfControl
@@ -586,7 +535,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             }
             else
             {
-                PublishChunkSubmissionMetrics(Volatile.Read(ref _visibleChunks).Length, 0, 0);
+                PublishChunkSubmissionMetrics(_residentChunks.Length, 0, 0);
             }
 
             if (quality.DrawParticlePass && _particleFrameCount > 0)
@@ -1229,6 +1178,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             foreach (var old in _chunks.Values)
                 DeleteChunkGpuMesh(old);
             _chunks.Clear();
+        _residentChunks = Array.Empty<RenderChunkEntry>();
         }
         else
         {
@@ -1342,6 +1292,44 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             _selectionFillVertexCount = UploadColorBuffer(_selectionFillVao, _selectionFillVbo, selectionFill, ref _selectionFillCapacityBytes);
             _lastUploadedBytes += (long)selectionFill.Length * sizeof(float);
         }
+
+        if (clearChunks || removalCount > 0 || uploadCount > 0)
+            RebuildResidentChunkEntries();
+    }
+
+    private void RebuildResidentChunkEntries()
+    {
+        if (_chunks.Count == 0)
+        {
+            _residentChunks = Array.Empty<RenderChunkEntry>();
+            return;
+        }
+
+        var resident = new RenderChunkEntry[_chunks.Count];
+        int index = 0;
+        foreach (var pair in _chunks)
+        {
+            int regionX = FloorDivTwo(pair.Key.X);
+            int regionY = FloorDivTwo(pair.Key.Y);
+            int regionZ = FloorDivTwo(pair.Key.Z);
+            var region = new GraphicsRegionKey(regionX, regionY, regionZ);
+            Matrix4 regionModel = Matrix4.CreateTranslation(
+                regionX * (float)ChunkRegionSize,
+                regionY * (float)ChunkRegionSize,
+                regionZ * (float)ChunkRegionSize);
+            resident[index++] = new RenderChunkEntry(region, regionModel, pair.Value);
+        }
+
+        Array.Sort(resident, static (left, right) =>
+        {
+            int comparison = left.Region.X.CompareTo(right.Region.X);
+            if (comparison != 0) return comparison;
+            comparison = left.Region.Y.CompareTo(right.Region.Y);
+            if (comparison != 0) return comparison;
+            comparison = left.Region.Z.CompareTo(right.Region.Z);
+            return comparison;
+        });
+        _residentChunks = resident;
     }
 
     private static void InitializeColorBuffer(int vao, int vbo)
@@ -1517,19 +1505,19 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private void DrawChunks(RenderCameraState camera, Matrix4 view, Matrix4 projection, double renderDistance)
     {
-        var visibleChunks = Volatile.Read(ref _visibleChunks);
-        int candidateCount = visibleChunks.Length;
-        if (_chunks.Count == 0 || candidateCount == 0 || _chunkVao == 0)
+        var residentChunks = _residentChunks;
+        int residentChunkCount = residentChunks.Length;
+        if (residentChunkCount == 0 || _chunkVao == 0)
         {
-            PublishChunkSubmissionMetrics(candidateCount, 0, 0);
+            PublishChunkSubmissionMetrics(residentChunkCount, 0, 0);
             return;
         }
 
-        if (_multiDrawCounts.Length < candidateCount)
+        if (_multiDrawCounts.Length < residentChunkCount)
         {
-            _multiDrawCounts = new int[candidateCount];
-            _multiDrawOffsets = new IntPtr[candidateCount];
-            _multiDrawBaseVertices = new int[candidateCount];
+            _multiDrawCounts = new int[residentChunkCount];
+            _multiDrawOffsets = new IntPtr[residentChunkCount];
+            _multiDrawBaseVertices = new int[residentChunkCount];
         }
 
         GL.UseProgram(_blockProgram);
@@ -1556,20 +1544,17 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         int drawSubmissionCount = 0;
         GL.BindVertexArray(_chunkVao);
         int groupStart = 0;
-        while (groupStart < candidateCount)
+        while (groupStart < residentChunkCount)
         {
-            GraphicsRegionKey region = visibleChunks[groupStart].Region;
+            GraphicsRegionKey region = residentChunks[groupStart].Region;
             int groupEnd = groupStart + 1;
-            while (groupEnd < candidateCount && visibleChunks[groupEnd].Region == region)
+            while (groupEnd < residentChunkCount && residentChunks[groupEnd].Region == region)
                 groupEnd++;
 
             int drawCount = 0;
             for (int i = groupStart; i < groupEnd; i++)
             {
-                RenderChunkEntry chunk = visibleChunks[i];
-                var key = (chunk.Key.X, chunk.Key.Y, chunk.Key.Z);
-                if (!_chunks.TryGetValue(key, out var mesh)) continue;
-
+                ChunkGpuMesh mesh = residentChunks[i].Mesh;
                 _multiDrawCounts[drawCount] = mesh.IndexCount;
                 _multiDrawOffsets[drawCount] = (IntPtr)mesh.IndexOffsetBytes;
                 _multiDrawBaseVertices[drawCount] = mesh.BaseVertex;
@@ -1579,7 +1564,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
             if (drawCount > 0)
             {
-                Matrix4 regionModel = visibleChunks[groupStart].RegionModel;
+                Matrix4 regionModel = residentChunks[groupStart].RegionModel;
                 GL.UniformMatrix4(_blockModelLoc, true, ref regionModel);
                 GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles,
                     _multiDrawCounts, DrawElementsType.UnsignedInt,
@@ -1592,7 +1577,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             groupStart = groupEnd;
         }
 
-        PublishChunkSubmissionMetrics(candidateCount, residentMeshCount, drawSubmissionCount);
+        PublishChunkSubmissionMetrics(residentChunkCount, residentMeshCount, drawSubmissionCount);
         GL.BindVertexArray(0);
     }
 
@@ -1850,6 +1835,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         foreach (var mesh in _chunks.Values)
             AccountChunkMeshRemoval(mesh);
         _chunks.Clear();
+        _residentChunks = Array.Empty<RenderChunkEntry>();
         DeleteVertexArraySafe(ref _chunkVao);
         DeleteBufferSafe(ref _chunkVbo);
         DeleteBufferSafe(ref _chunkEbo);
@@ -1938,7 +1924,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         {
             _pendingChunkUploads.Clear();
             _pendingChunkRemovals.Clear();
-            Volatile.Write(ref _visibleChunks, Array.Empty<RenderChunkEntry>());
+            _residentChunks = Array.Empty<RenderChunkEntry>();
             Volatile.Write(ref _particleInstanceCount, 0);
             _particleFrameCount = 0;
             Volatile.Write(ref _pendingGpuWork, 0);
@@ -1949,6 +1935,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         foreach (var mesh in _chunks.Values)
             AccountChunkMeshRemoval(mesh);
         _chunks.Clear();
+        _residentChunks = Array.Empty<RenderChunkEntry>();
     }
 
     private static int NextChunkBufferCapacity(int requiredBytes)
@@ -1966,8 +1953,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private readonly record struct GraphicsRegionKey(int X, int Y, int Z);
-    private readonly record struct RenderChunkEntry(GraphicsChunkKey Key, Vector3 Center,
-        GraphicsRegionKey Region, Matrix4 RegionModel);
+    private readonly record struct RenderChunkEntry(GraphicsRegionKey Region, Matrix4 RegionModel, ChunkGpuMesh Mesh);
     private sealed record ChunkGpuMesh(int VertexOffsetBytes, int IndexOffsetBytes, int VertexCount,
         int IndexCount, int VertexCapacityBytes, int IndexCapacityBytes)
     {
