@@ -81,6 +81,10 @@ public partial class MainWindow : Window
     private long _chunkManifestRevision;
     private long _publishedChunkManifestRevision = -1;
     private RenderChunkKey[] _cachedRenderChunkKeys = Array.Empty<RenderChunkKey>();
+    private int _lastChunkPrioritySortX = int.MinValue;
+    private int _lastChunkPrioritySortY = int.MinValue;
+    private int _lastChunkPrioritySortZ = int.MinValue;
+    private bool _chunkPrioritySortRefreshPending;
     private bool _chunkBuildQueueDirty = true;
     private int _chunkPrioritySortRevision;
     private bool _chunkPrioritySortPending;
