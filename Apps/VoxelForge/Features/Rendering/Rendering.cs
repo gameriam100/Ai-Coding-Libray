@@ -274,6 +274,7 @@ public partial class MainWindow
         Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0);
         _lastCompositionRenderingTime = TimeSpan.MinValue;
         _lastCompositionFrameDispatchTime = TimeSpan.MinValue;
+        _compositionFrameElapsed = TimeSpan.Zero;
         CompositionTarget.Rendering += ViewportCompositionTarget_Rendering;
     }
 
@@ -306,17 +307,31 @@ public partial class MainWindow
         if (_benchmarkRunning || _maxFrameRate <= 0)
         {
             _lastCompositionFrameDispatchTime = TimeSpan.MinValue;
+            _compositionFrameElapsed = TimeSpan.Zero;
         }
         else if (e is RenderingEventArgs pacedFrameArgs)
         {
             int targetRate = Math.Clamp(_maxFrameRate, 1, 1000);
-            TimeSpan minimumFrameInterval = TimeSpan.FromSeconds(1.0 / targetRate);
-            if (_lastCompositionFrameDispatchTime == TimeSpan.MinValue ||
-                pacedFrameArgs.RenderingTime - _lastCompositionFrameDispatchTime >= minimumFrameInterval)
+            TimeSpan targetInterval = TimeSpan.FromSeconds(1.0 / targetRate);
+            if (_lastCompositionFrameDispatchTime == TimeSpan.MinValue)
             {
                 allowOpenGlFrame = true;
-                _lastCompositionFrameDispatchTime = pacedFrameArgs.RenderingTime;
+                _compositionFrameElapsed = TimeSpan.Zero;
             }
+            else
+            {
+                TimeSpan elapsed = pacedFrameArgs.RenderingTime - _lastCompositionFrameDispatchTime;
+                if (elapsed > TimeSpan.Zero)
+                {
+                    _compositionFrameElapsed += elapsed;
+                    if (_compositionFrameElapsed >= targetInterval)
+                    {
+                        allowOpenGlFrame = true;
+                        _compositionFrameElapsed -= targetInterval;
+                    }
+                }
+            }
+            _lastCompositionFrameDispatchTime = pacedFrameArgs.RenderingTime;
         }
         else
         {
