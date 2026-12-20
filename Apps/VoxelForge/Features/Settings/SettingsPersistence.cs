@@ -136,7 +136,6 @@ public partial class MainWindow
             _graphicsPresetInitialized = true;
             _gridDetail = Math.Clamp(data.GridDetail, 0, 2);
             if (_blocks.Any(b => b.Id == data.SelectedBlockId)) SelectedBlock = FindBlock(data.SelectedBlockId);
-            if (new[] { "blocks", "brush", "selection", "structures", "waypoints", "settings", "export", "keybinds" }.Contains(data.ActiveTab)) _activeTab = data.ActiveTab;
             if (applyVisualDefaults) SaveUserSettings();
         }
         catch { }
@@ -181,7 +180,7 @@ public partial class MainWindow
         GraphicsPresetBox.SelectedItem = GraphicsPresetBox.Items.Cast<ComboBoxItem>()
             .FirstOrDefault(x => x.Tag?.ToString() == _graphicsPreset);
         DiagnosticsHudBorder.Visibility = Visibility.Visible;
-        GridDetailBox.SelectedItem = GridDetailBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _gridDetail.ToString());
+        GridSizeBox.SelectedItem = GridSizeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _gridDetail.ToString());
         RenderResolutionScaleBox.SelectedItem = RenderResolutionScaleBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _renderResolutionScale.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
         RenderResolutionStatusText.Text = string.Empty;
         RenderResolutionStatusText.Visibility = Visibility.Collapsed;
@@ -201,7 +200,7 @@ public partial class MainWindow
         SelectedBlockPreview.Background = PixelPreviewBrush(SelectedBlock.Texture!);
         UpdateBrushSizeLabel();
         MoveSpeedValue.Text = $"{_moveSpeed:0.0}×"; SensitivityValue.Text = $"{Math.Round(_mouseSensitivity * 200):0}%";
-        FrameRateValue.Text = _maxFrameRate == 0 ? "Unlimited" : $"{_maxFrameRate} FPS";
+        FrameRateValue.Text = $"{GetEffectiveFrameRateLimit()} FPS";
         RenderDistanceValue.Text = $"{RenderDistanceChunks} chunks";
         AntiAliasingStatusText.Text = string.Empty;
         AntiAliasingStatusText.Visibility = Visibility.Collapsed;
