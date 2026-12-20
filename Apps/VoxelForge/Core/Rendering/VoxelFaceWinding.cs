@@ -21,12 +21,12 @@ internal static class VoxelFaceWindingDiagnostics
     {
         Vector3[][] faces =
         [
-            [new(0,1,0), new(0,1,1), new(2,1,1), new(0,1,0)],
-            [new(0,0,1), new(0,0,0), new(2,0,0), new(0,0,1)],
-            [new(1,0,0), new(1,2,0), new(1,2,3), new(1,0,0)],
-            [new(1,0,3), new(1,2,3), new(1,2,0), new(1,0,3)],
-            [new(0,0,1), new(2,0,1), new(2,3,1), new(0,0,1)],
-            [new(2,0,0), new(0,0,0), new(0,3,0), new(2,0,0)]
+            [new(0,1,0), new(0,1,1), new(2,1,1)],
+            [new(0,0,1), new(0,0,0), new(2,0,0)],
+            [new(1,0,0), new(1,2,0), new(1,2,3)],
+            [new(1,0,3), new(1,2,3), new(1,2,0)],
+            [new(0,0,1), new(2,0,1), new(2,3,1)],
+            [new(2,0,0), new(0,0,0), new(0,3,0)]
         ];
         Vector3[] normals =
         [
