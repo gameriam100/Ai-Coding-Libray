@@ -11,5 +11,6 @@
 
 - Reduce project-loading allocations and review remaining chunk snapshots.
 - Keep render performance stable during large edits and fast movement.
+- Measure chunk-streaming queue efficiency and stale-result rejection under rapid camera movement.
 - Keep documentation short and update this plan as priorities change.
 
