@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.77  
+**Version:** 1.5.78  
 **For:** Windows  
 **Built with:** C#, .NET 10, WPF, and OpenGL
 
@@ -23,8 +23,10 @@ Keep the local `bin` and `obj` folders. They help later builds run faster.
 1. [x] **RLE storage core:** Added compact voxel runs to `Core/World/RleVoxelStorage.cs`, using 32×256×32 storage sections.
 2. [x] **Connect world storage:** The world now uses an RLE-backed dictionary.
 3. [x] **Update editing and saves:** Multi-block edits use grouped RLE writes. Undo/redo uses compact RLE snapshots. Project and structure loading uses batch writes, and manual project saves use a temporary file before replacing the old save.
-4. [ ] **Optimize vertical work:** Add fast Y-span writes, surface-transition detection, and reusable heightmap/biome data.
+4. [x] **Optimize vertical work:** Fill and Clear use direct vertical RLE spans. Surface transitions are read from run boundaries, and each X/Z column can cache its height and biome ID across vertical sections.
 5. [ ] **Test and switch over:** Check memory use, editing speed, world loading, rendering, and save compatibility.
+
+Note: Biome IDs can be cached when supplied by a world-generation system. VoxelForge does not currently generate biomes.
 
 ## 3. Where to make changes
 
