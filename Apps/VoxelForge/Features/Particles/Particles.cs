@@ -160,7 +160,7 @@ public partial class MainWindow
         if (_particles.Count == 0)
         {
             _renderBackend.SetParticles(Array.Empty<ParticleInstance>());
-            OpenGlViewport.InvalidateVisual();
+            RequestViewportRender();
             return;
         }
         int uploadCount = Math.Min(_particles.Count, _particleUploadBuffer.Length);
@@ -183,7 +183,7 @@ public partial class MainWindow
                 (float)p.Rotation.X, (float)p.Rotation.Y, (float)p.Rotation.Z);
         }
         _renderBackend.SetParticles(_particleUploadBuffer, uploadCount);
-        OpenGlViewport.InvalidateVisual();
+        RequestViewportRender();
     }
 
     private void ParticleTimer_Tick(object? sender, EventArgs e)
@@ -203,7 +203,7 @@ public partial class MainWindow
         {
             _particleTimer.Stop();
             _renderBackend.SetParticles(Array.Empty<ParticleInstance>());
-            OpenGlViewport?.InvalidateVisual();
+            RequestViewportRender();
             return;
         }
         DateTime now = DateTime.UtcNow;
