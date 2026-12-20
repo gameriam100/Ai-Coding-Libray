@@ -43,6 +43,11 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly int _cloudOpacityLocation;
     private readonly int _cloudDriftSpeedLocation;
     private readonly int _cloudColorLocation;
+    private readonly int _cloudNoiseTextureLocation;
+    private readonly int _cloudNoiseTexture;
+    private const int CloudNoiseTextureSize = 512;
+    private const int CloudNoisePeriod = 256;
+    private const long CloudNoiseTextureBytes = CloudNoiseTextureSize * CloudNoiseTextureSize;
     private readonly bool _sunEnabled;
     private readonly bool _moonEnabled;
     private readonly bool _starsEnabled;
@@ -166,6 +171,8 @@ internal sealed class SkyboxMesh : IDisposable
         string vertexSource = File.ReadAllText(vertexPath);
         string fragmentSource = File.ReadAllText(fragmentPath);
         _program = CreateProgram(vertexSource, fragmentSource);
+        _cloudNoiseTexture = CreateCloudNoiseTexture();
+        MemoryBudget.AddGpu(CloudNoiseTextureBytes);
 
         _viewProjectionLocation = GL.GetUniformLocation(_program, "uViewProjection");
          _zenithLocation = GL.GetUniformLocation(_program, "uZenithColor");
@@ -194,6 +201,7 @@ internal sealed class SkyboxMesh : IDisposable
         _cloudOpacityLocation = GL.GetUniformLocation(_program, "uCloudOpacity");
         _cloudDriftSpeedLocation = GL.GetUniformLocation(_program, "uCloudDriftSpeed");
         _cloudColorLocation = GL.GetUniformLocation(_program, "uCloudColor");
+        _cloudNoiseTextureLocation = GL.GetUniformLocation(_program, "uCloudNoiseTexture");
 
         float[] vertices = CreateCubeVertices();
         _vao = GL.GenVertexArray();
@@ -239,6 +247,9 @@ internal sealed class SkyboxMesh : IDisposable
         Vector3 moonDirection = Vector3.Normalize(new Vector3(MathF.Cos(moonAngle), MathF.Sin(moonAngle), 0.0f));
 
         GL.UseProgram(_program);
+        GL.ActiveTexture(TextureUnit.Texture0);
+        GL.BindTexture(TextureTarget.Texture2D, _cloudNoiseTexture);
+        GL.Uniform1(_cloudNoiseTextureLocation, 0);
         GL.UniformMatrix4(_viewProjectionLocation, true, ref viewProjection);
          GL.Uniform3(_zenithLocation, zenith.X, zenith.Y, zenith.Z);
         GL.Uniform3(_horizonLocation, horizon.X, horizon.Y, horizon.Z);
@@ -267,16 +278,90 @@ internal sealed class SkyboxMesh : IDisposable
         GL.Uniform1(_cloudDriftSpeedLocation, _cloudDriftSpeed);
         GL.Uniform3(_cloudColorLocation, _cloudColor.X, _cloudColor.Y, _cloudColor.Z);
 
-        GL.Disable(EnableCap.DepthTest);
+        GL.Enable(EnableCap.DepthTest);
+        GL.DepthFunc(DepthFunction.Lequal);
         GL.DepthMask(false);
         GL.Disable(EnableCap.CullFace);
         GL.BindVertexArray(_vao);
         GL.DrawArrays(PrimitiveType.Triangles, 0, 36);
         GL.BindVertexArray(0);
         GL.DepthMask(true);
-        GL.Enable(EnableCap.DepthTest);
-        GL.DepthFunc(DepthFunction.Lequal);
+        GL.BindTexture(TextureTarget.Texture2D, 0);
     }
+
+    private static int CreateCloudNoiseTexture()
+    {
+        const int size = CloudNoiseTextureSize;
+        const float period = CloudNoisePeriod;
+        var pixels = new byte[size * size];
+
+        // Bake the same three-octave value-noise field once at startup. The
+        // rational octave scales preserve a seamless 256-cell repeat period.
+        for (int y = 0; y < size; y++)
+        {
+            float sampleY = (y + 0.5f) * (period / size);
+            for (int x = 0; x < size; x++)
+            {
+                float sampleX = (x + 0.5f) * (period / size);
+                float noise = ValueNoisePeriodic(sampleX, sampleY, CloudNoisePeriod) * 0.57f;
+                noise += ValueNoisePeriodic(sampleX * 2.03125f + 17.4f,
+                    sampleY * 2.03125f + 17.4f, CloudNoisePeriod * 2 + 8) * 0.28f;
+                noise += ValueNoisePeriodic(sampleX * 4.0625f - 9.2f,
+                    sampleY * 4.0625f - 9.2f, CloudNoisePeriod * 4 + 16) * 0.15f;
+                pixels[y * size + x] = (byte)Math.Clamp((int)MathF.Round(noise * 255f), 0, 255);
+            }
+        }
+
+        int texture = GL.GenTexture();
+        GL.BindTexture(TextureTarget.Texture2D, texture);
+        GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.R8, size, size, 0,
+            PixelFormat.Red, PixelType.UnsignedByte, pixels);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);
+        GL.BindTexture(TextureTarget.Texture2D, 0);
+        return texture;
+    }
+
+    private static float ValueNoisePeriodic(float x, float y, int period)
+    {
+        float floorX = MathF.Floor(x);
+        float floorY = MathF.Floor(y);
+        int x0 = WrapNoiseIndex((int)floorX, period);
+        int y0 = WrapNoiseIndex((int)floorY, period);
+        int x1 = WrapNoiseIndex(x0 + 1, period);
+        int y1 = WrapNoiseIndex(y0 + 1, period);
+        float fx = x - floorX;
+        float fy = y - floorY;
+        fx = fx * fx * (3f - 2f * fx);
+        fy = fy * fy * (3f - 2f * fy);
+
+        float a = HashNoise(x0, y0);
+        float b = HashNoise(x1, y0);
+        float c = HashNoise(x0, y1);
+        float d = HashNoise(x1, y1);
+        float top = a + (b - a) * fx;
+        float bottom = c + (d - c) * fx;
+        return top + (bottom - top) * fy;
+    }
+
+    private static int WrapNoiseIndex(int value, int period) =>
+        ((value % period) + period) % period;
+
+    private static float HashNoise(float x, float y)
+    {
+        float px = FractNoise(x * 0.1031f);
+        float py = FractNoise(y * 0.1031f);
+        float pz = px;
+        float dot = px * (py + 33.33f) + py * (pz + 33.33f) + pz * (px + 33.33f);
+        px += dot;
+        py += dot;
+        pz += dot;
+        return FractNoise((px + py) * pz);
+    }
+
+    private static float FractNoise(float value) => value - MathF.Floor(value);
 
     public double GetTime() => _clock.getTime();
 
@@ -403,6 +488,11 @@ internal sealed class SkyboxMesh : IDisposable
         if (_vao != 0) GL.DeleteVertexArray(_vao);
         if (_vbo != 0) GL.DeleteBuffer(_vbo);
         if (_program != 0) GL.DeleteProgram(_program);
+        if (_cloudNoiseTexture != 0)
+        {
+            GL.DeleteTexture(_cloudNoiseTexture);
+            MemoryBudget.AddGpu(-CloudNoiseTextureBytes);
+        }
     }
 
     private readonly record struct SkyColorKeyframe(
