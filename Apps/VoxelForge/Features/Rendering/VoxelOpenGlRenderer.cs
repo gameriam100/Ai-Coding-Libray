@@ -1088,8 +1088,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (!gpuMeasured) return 1;
 
         double gpuMs = previous.GpuMilliseconds;
-        if (previous.CpuMilliseconds < 4.0 && gpuMs < 5.0) return 3;
-        if (previous.CpuMilliseconds < 7.0 && gpuMs < 9.0) return 2;
+        int profileMaximum = MemoryBudget.MaxChunkUploadsPerFrame;
+        if (previous.CpuMilliseconds < 4.0 && gpuMs < 5.0) return profileMaximum;
+        if (previous.CpuMilliseconds < 7.0 && gpuMs < 9.0) return Math.Min(2, profileMaximum);
         return 1;
     }
 
@@ -1145,7 +1146,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 foreach (var upload in _pendingChunkUploads)
                 {
                     long uploadBytes = upload.Value.UploadBytes;
-                    if (uploadCount > 0 && selectedUploadBytes + uploadBytes > MaxChunkUploadBytesPerFrame)
+                    if (uploadCount > 0 && selectedUploadBytes + uploadBytes > MemoryBudget.MaxChunkUploadBytesPerFrame)
                         break;
                     _pendingUploadScratch[uploadCount++] = upload;
                     selectedUploadBytes += uploadBytes;
