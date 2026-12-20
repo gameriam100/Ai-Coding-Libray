@@ -28,7 +28,6 @@ public partial class MainWindow
         _renderGridEnabled = RenderGridPassBox.IsChecked == true;
         bool wasChunkRenderingEnabled = _renderChunksEnabled;
         _renderChunksEnabled = RenderChunksBox.IsChecked == true;
-        _gridRegionCacheEnabled = GridRegionCacheBox.IsChecked == true;
         _pixelCrispUpscalingEnabled = PixelCrispUpscalingBox.IsChecked == true;
         bool meshingChanged = _greedyMeshingEnabled != (GreedyMeshingBox.IsChecked == true) ||
             _blockFaceCullingEnabled != (BlockFaceCullingBox.IsChecked == true) ||
@@ -189,7 +188,6 @@ public partial class MainWindow
         RenderFloorBox.IsChecked = _renderFloorEnabled;
         RenderGridPassBox.IsChecked = _renderGridEnabled;
         RenderChunksBox.IsChecked = _renderChunksEnabled;
-        GridRegionCacheBox.IsChecked = _gridRegionCacheEnabled;
         GreedyMeshingBox.IsChecked = _greedyMeshingEnabled;
         BlockFaceCullingBox.IsChecked = _blockFaceCullingEnabled;
         BlockAmbientOcclusionBox.IsChecked = _blockAmbientOcclusionEnabled;
