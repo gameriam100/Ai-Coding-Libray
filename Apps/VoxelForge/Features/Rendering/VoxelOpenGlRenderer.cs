@@ -50,8 +50,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private readonly Dictionary<(int X, int Y, int Z), ChunkGpuMesh> _chunks = new();
     private readonly GpuRangeAllocator _chunkVertexRanges = new();
     private readonly GpuRangeAllocator _chunkIndexRanges = new();
-    private RenderChunkEntry[] _residentChunks = Array.Empty<RenderChunkEntry>();
-    private RenderRegionEntry[] _residentRegions = Array.Empty<RenderRegionEntry>();
+    // Incrementally maintained sorted lists retain capacity during streaming.
+    private readonly List<RenderChunkEntry> _residentChunks = new();
+    private readonly List<RenderRegionEntry> _residentRegions = new();
     private int _chunkVao;
     private int _chunkVbo;
     private int _chunkEbo;
@@ -516,7 +517,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             }
             else
             {
-                PublishChunkSubmissionMetrics(_residentChunks.Length, 0, 0);
+                PublishChunkSubmissionMetrics(_residentChunks.Count, 0, 0);
             }
 
             if (skybox is not null)
@@ -1198,8 +1199,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             foreach (var old in _chunks.Values)
                 DeleteChunkGpuMesh(old);
             _chunks.Clear();
-            _residentChunks = Array.Empty<RenderChunkEntry>();
-            _residentRegions = Array.Empty<RenderRegionEntry>();
+            _residentChunks.Clear();
+            _residentRegions.Clear();
         }
         else
         {
@@ -1207,7 +1208,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             {
                 var key = _pendingRemovalScratch[removalIndex];
                 if (_chunks.Remove(key, out var old))
+                {
+                    RemoveResidentChunkEntry(key);
                     DeleteChunkGpuMesh(old);
+                }
             }
         }
 
@@ -1218,7 +1222,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (pair.Value.IsEmpty)
             {
                 if (_chunks.Remove(pair.Key, out var emptyOld))
+                {
+                    RemoveResidentChunkEntry(pair.Key);
                     DeleteChunkGpuMesh(emptyOld);
+                }
                 continue;
             }
 
@@ -1286,8 +1293,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                     vertexCapacityBytes - (hasPrevious ? previous!.VertexCapacityBytes : 0));
                 Interlocked.Add(ref _residentChunkIndexBufferBytes,
                     indexCapacityBytes - (hasPrevious ? previous!.IndexCapacityBytes : 0));
-                _chunks[pair.Key] = new ChunkGpuMesh(vertexOffsetBytes, indexOffsetBytes,
+                var uploadedMesh = new ChunkGpuMesh(vertexOffsetBytes, indexOffsetBytes,
                     indexedMesh.VertexCount, indexedMesh.IndexCount, vertexCapacityBytes, indexCapacityBytes);
+                _chunks[pair.Key] = uploadedMesh;
+                UpsertResidentChunkEntry(pair.Key, uploadedMesh);
             }
             catch
             {
@@ -1315,59 +1324,94 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         }
 
         if (clearChunks || removalCount > 0 || uploadCount > 0)
-            RebuildResidentChunkEntries();
+            RebuildResidentRegionEntries();
     }
 
-    private void RebuildResidentChunkEntries()
+    private void UpsertResidentChunkEntry((int X, int Y, int Z) key, ChunkGpuMesh mesh)
     {
-        if (_chunks.Count == 0)
+        RemoveResidentChunkEntry(key);
+        int regionX = FloorDivTwo(key.X);
+        int regionY = FloorDivTwo(key.Y);
+        int regionZ = FloorDivTwo(key.Z);
+        var region = new GraphicsRegionKey(regionX, regionY, regionZ);
+        var entry = new RenderChunkEntry(region,
+            Matrix4.CreateTranslation(regionX * (float)ChunkRegionSize,
+                regionY * (float)ChunkRegionSize, regionZ * (float)ChunkRegionSize),
+            key.X, key.Y, key.Z, mesh);
+
+        int low = 0, high = _residentChunks.Count;
+        while (low < high)
         {
-            _residentChunks = Array.Empty<RenderChunkEntry>();
-            _residentRegions = Array.Empty<RenderRegionEntry>();
-            return;
+            int middle = low + ((high - low) >> 1);
+            if (CompareResidentEntries(_residentChunks[middle], entry) < 0) low = middle + 1;
+            else high = middle;
         }
+        _residentChunks.Insert(low, entry);
+    }
 
-        var resident = new RenderChunkEntry[_chunks.Count];
-        int index = 0;
-        foreach (var pair in _chunks)
+    private void RemoveResidentChunkEntry((int X, int Y, int Z) key)
+    {
+        var region = new GraphicsRegionKey(FloorDivTwo(key.X), FloorDivTwo(key.Y), FloorDivTwo(key.Z));
+        int low = 0, high = _residentChunks.Count - 1;
+        while (low <= high)
         {
-            int regionX = FloorDivTwo(pair.Key.X);
-            int regionY = FloorDivTwo(pair.Key.Y);
-            int regionZ = FloorDivTwo(pair.Key.Z);
-            var region = new GraphicsRegionKey(regionX, regionY, regionZ);
-            Matrix4 regionModel = Matrix4.CreateTranslation(
-                regionX * (float)ChunkRegionSize,
-                regionY * (float)ChunkRegionSize,
-                regionZ * (float)ChunkRegionSize);
-            resident[index++] = new RenderChunkEntry(
-                region, regionModel, pair.Key.X, pair.Key.Y, pair.Key.Z, pair.Value);
+            int middle = low + ((high - low) >> 1);
+            RenderChunkEntry candidate = _residentChunks[middle];
+            int comparison = CompareResidentKey(candidate, region, key.X, key.Y, key.Z);
+            if (comparison == 0)
+            {
+                _residentChunks.RemoveAt(middle);
+                return;
+            }
+            if (comparison < 0) low = middle + 1;
+            else high = middle - 1;
         }
+    }
 
-        Array.Sort(resident, static (left, right) =>
-        {
-            int comparison = left.Region.X.CompareTo(right.Region.X);
-            if (comparison != 0) return comparison;
-            comparison = left.Region.Y.CompareTo(right.Region.Y);
-            if (comparison != 0) return comparison;
-            comparison = left.Region.Z.CompareTo(right.Region.Z);
-            return comparison;
-        });
-        _residentChunks = resident;
+    private static int CompareResidentEntries(RenderChunkEntry left, RenderChunkEntry right)
+    {
+        int c = left.Region.X.CompareTo(right.Region.X);
+        if (c != 0) return c;
+        c = left.Region.Y.CompareTo(right.Region.Y);
+        if (c != 0) return c;
+        c = left.Region.Z.CompareTo(right.Region.Z);
+        if (c != 0) return c;
+        c = left.ChunkX.CompareTo(right.ChunkX);
+        if (c != 0) return c;
+        c = left.ChunkY.CompareTo(right.ChunkY);
+        return c != 0 ? c : left.ChunkZ.CompareTo(right.ChunkZ);
+    }
 
-        var regions = new List<RenderRegionEntry>();
+    private static int CompareResidentKey(RenderChunkEntry entry, GraphicsRegionKey region,
+        int chunkX, int chunkY, int chunkZ)
+    {
+        int c = entry.Region.X.CompareTo(region.X);
+        if (c != 0) return c;
+        c = entry.Region.Y.CompareTo(region.Y);
+        if (c != 0) return c;
+        c = entry.Region.Z.CompareTo(region.Z);
+        if (c != 0) return c;
+        c = entry.ChunkX.CompareTo(chunkX);
+        if (c != 0) return c;
+        c = entry.ChunkY.CompareTo(chunkY);
+        return c != 0 ? c : entry.ChunkZ.CompareTo(chunkZ);
+    }
+
+    // Rebuild only the compact region ranges; both lists retain capacity after warm-up.
+    private void RebuildResidentRegionEntries()
+    {
+        _residentRegions.Clear();
         int firstChunk = 0;
-        while (firstChunk < resident.Length)
+        while (firstChunk < _residentChunks.Count)
         {
-            GraphicsRegionKey region = resident[firstChunk].Region;
+            GraphicsRegionKey region = _residentChunks[firstChunk].Region;
             int endChunk = firstChunk + 1;
-            while (endChunk < resident.Length && resident[endChunk].Region == region)
+            while (endChunk < _residentChunks.Count && _residentChunks[endChunk].Region == region)
                 endChunk++;
-
-            regions.Add(new RenderRegionEntry(
-                region, resident[firstChunk].RegionModel, firstChunk, endChunk - firstChunk));
+            _residentRegions.Add(new RenderRegionEntry(region,
+                _residentChunks[firstChunk].RegionModel, firstChunk, endChunk - firstChunk));
             firstChunk = endChunk;
         }
-        _residentRegions = regions.ToArray();
     }
 
     private static void InitializeColorBuffer(int vao, int vbo)
@@ -1994,8 +2038,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         foreach (var mesh in _chunks.Values)
             AccountChunkMeshRemoval(mesh);
         _chunks.Clear();
-        _residentChunks = Array.Empty<RenderChunkEntry>();
-        _residentRegions = Array.Empty<RenderRegionEntry>();
+        _residentChunks.Clear();
+        _residentRegions.Clear();
         DeleteVertexArraySafe(ref _chunkVao);
         DeleteBufferSafe(ref _chunkVbo);
         DeleteBufferSafe(ref _chunkEbo);
@@ -2084,8 +2128,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         {
             _pendingChunkUploads.Clear();
             _pendingChunkRemovals.Clear();
-            _residentChunks = Array.Empty<RenderChunkEntry>();
-            _residentRegions = Array.Empty<RenderRegionEntry>();
+            _residentChunks.Clear();
+            _residentRegions.Clear();
             Volatile.Write(ref _particleInstanceCount, 0);
             _particleFrameCount = 0;
             Volatile.Write(ref _pendingGpuWork, 0);
@@ -2096,8 +2140,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         foreach (var mesh in _chunks.Values)
             AccountChunkMeshRemoval(mesh);
         _chunks.Clear();
-        _residentChunks = Array.Empty<RenderChunkEntry>();
-        _residentRegions = Array.Empty<RenderRegionEntry>();
+        _residentChunks.Clear();
+        _residentRegions.Clear();
     }
 
     private static int NextChunkBufferCapacity(int requiredBytes)
