@@ -59,7 +59,7 @@ public partial class MainWindow : Window
 
 
     private readonly List<BlockDefinition> _blocks = CreateBlockRegistry();
-    private readonly RleVoxelDictionary _voxels = new(_blocks);
+    private readonly RleVoxelDictionary _voxels;
     private readonly CollisionOccupancyMap _collisionOccupancy = new();
     // Microvoxels use integer coordinates at 1/16 of a normal block per axis.
     // Minecraft structure exports intentionally continue to serialize only _voxels.
@@ -379,6 +379,7 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        _voxels = new(_blocks);
         _dispatcherLatencyProbe = new System.Threading.Timer(DispatcherLatencyProbe_TimerTick, null, Timeout.Infinite, Timeout.Infinite);
         // Give event handlers a valid selection before XAML initialization fires control events.
         SelectedBlock = _blocks.FirstOrDefault(b => b.Id == "grass_block")
