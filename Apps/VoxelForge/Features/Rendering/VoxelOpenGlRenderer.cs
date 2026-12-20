@@ -1043,8 +1043,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
         if (previousBuffer == 0)
         {
-            GL.BindBuffer(copyTarget, replacementBuffer);
-            GL.BufferData(copyTarget, (IntPtr)nextCapacity, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+            GL.BindBuffer(BufferTarget.CopyWriteBuffer, replacementBuffer);
+            GL.BufferData(BufferTarget.CopyWriteBuffer, (IntPtr)nextCapacity, IntPtr.Zero, BufferUsageHint.DynamicDraw);
         }
         else
         {
