@@ -12,10 +12,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.100</Version>
-    <AssemblyVersion>1.5.100.0</AssemblyVersion>
-    <FileVersion>1.5.100.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.100 - compositor-paced viewport rendering</InformationalVersion>
+    <Version>1.5.101</Version>
+    <AssemblyVersion>1.5.101.0</AssemblyVersion>
+    <FileVersion>1.5.101.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.101 - hardware resource profiles and stable FPS pacing</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
