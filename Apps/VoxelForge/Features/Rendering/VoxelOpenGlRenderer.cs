@@ -51,7 +51,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private readonly GpuRangeAllocator _chunkVertexRanges = new();
     private readonly GpuRangeAllocator _chunkIndexRanges = new();
     private RenderChunkEntry[] _residentChunks = Array.Empty<RenderChunkEntry>();
-            _residentRegions = Array.Empty<RenderRegionEntry>();
     private RenderRegionEntry[] _residentRegions = Array.Empty<RenderRegionEntry>();
     private int _chunkVao;
     private int _chunkVbo;
@@ -1182,7 +1181,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             foreach (var old in _chunks.Values)
                 DeleteChunkGpuMesh(old);
             _chunks.Clear();
-        _residentChunks = Array.Empty<RenderChunkEntry>();
+            _residentChunks = Array.Empty<RenderChunkEntry>();
             _residentRegions = Array.Empty<RenderRegionEntry>();
         }
         else
@@ -1905,7 +1904,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             AccountChunkMeshRemoval(mesh);
         _chunks.Clear();
         _residentChunks = Array.Empty<RenderChunkEntry>();
-            _residentRegions = Array.Empty<RenderRegionEntry>();
+        _residentRegions = Array.Empty<RenderRegionEntry>();
         DeleteVertexArraySafe(ref _chunkVao);
         DeleteBufferSafe(ref _chunkVbo);
         DeleteBufferSafe(ref _chunkEbo);
@@ -2007,7 +2006,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             AccountChunkMeshRemoval(mesh);
         _chunks.Clear();
         _residentChunks = Array.Empty<RenderChunkEntry>();
-            _residentRegions = Array.Empty<RenderRegionEntry>();
+        _residentRegions = Array.Empty<RenderRegionEntry>();
     }
 
     private static int NextChunkBufferCapacity(int requiredBytes)
