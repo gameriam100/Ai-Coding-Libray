@@ -365,7 +365,7 @@ public partial class MainWindow
         SaveUserSettings();
     }
 
-    private static readonly int[] FrameRateOptions = [15, 30, 50, 60, 120, 0];
+    private static readonly int[] FrameRateOptions = [15, 30, 50, 60, 0];
 
     private int GetEffectiveFrameRateLimit() =>
         _maxFrameRate <= 0 ? 1000 : Math.Clamp(_maxFrameRate, 1, 1000);
