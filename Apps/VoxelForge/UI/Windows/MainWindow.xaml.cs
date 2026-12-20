@@ -234,6 +234,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _settingsSaveTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly DispatcherTimer _statusToastTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2.5) };
     private readonly DispatcherTimer _skyTimeUiTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
+    private readonly DispatcherTimer _skyAnimationTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
     private bool _updatingSkyTimeUi;
     private SystemResourceMonitor? _systemResourceMonitor;
     private PerformancePhaseSnapshot _lastPerformancePhaseWindow;
@@ -381,7 +382,8 @@ public partial class MainWindow : Window
         };
         _skyTimeUiTimer.Tick += SkyTimeUiTimer_Tick;
         _skyTimeUiTimer.Start();
-        Closed += (_, _) => _skyTimeUiTimer.Stop();
+        _skyAnimationTimer.Tick += (_, _) => RequestViewportRender();
+        Closed += (_, _) => { _skyTimeUiTimer.Stop(); _skyAnimationTimer.Stop(); };
         _performancePhases.SetEnabled(false);
         _playerSimulation = new PlayerSimulationService(
             _pendingRawMouse,
@@ -424,7 +426,7 @@ public partial class MainWindow : Window
                     MajorVersion = 3,
                     MinorVersion = 3,
                     Samples = sampleCount,
-                    RenderContinuously = true
+                    RenderContinuously = false
                 });
                 _activeAntiAliasingSamples = sampleCount;
                 _openGlAvailable = true;
@@ -476,6 +478,7 @@ public partial class MainWindow : Window
         _particleTimer.Tick += ParticleTimer_Tick;
         Deactivated += (_, _) =>
         {
+            _skyAnimationTimer.Stop();
             StopMovementFrames();
             _pendingRawMouse.Clear();
             _rawMouseInput.ResetAbsolutePositions();
