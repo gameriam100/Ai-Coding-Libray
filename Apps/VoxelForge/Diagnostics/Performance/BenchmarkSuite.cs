@@ -423,7 +423,7 @@ public partial class MainWindow
         foreach (RleStorageDiagnosticResult diagnostic in RleVoxelStorageDiagnostics.RunAll(cancellationToken))
             results.Add(new CpuBenchmarkResult(diagnostic.Name, diagnostic.AverageMilliseconds,
                 diagnostic.AverageAllocatedBytes, diagnostic.OutputCount, diagnostic.Iterations, diagnostic.OutputLabel));
-        results.Add(RunRleDictionaryCompatibilityDiagnostic(blocks, cancellationToken));
+        results.Add(RunRleVoxelWorldDiagnostic(blocks, cancellationToken));
 
         cancellationToken.ThrowIfCancellationRequested();
         for (int detail = 0; detail <= 2; detail++)
@@ -488,7 +488,7 @@ public partial class MainWindow
     }
 
 
-    private static CpuBenchmarkResult RunRleDictionaryCompatibilityDiagnostic(
+    private static CpuBenchmarkResult RunRleVoxelWorldDiagnostic(
         IReadOnlyList<BlockDefinition> blocks, CancellationToken cancellationToken)
     {
         if (blocks.Count == 0)
@@ -496,7 +496,7 @@ public partial class MainWindow
 
         long allocatedStart = GC.GetAllocatedBytesForCurrentThread();
         long start = Stopwatch.GetTimestamp();
-        var dictionary = new RleVoxelDictionary(blocks);
+        var world = new RleVoxelWorld(blocks);
         BlockDefinition first = blocks[0];
         BlockDefinition second = blocks.Count > 1 ? blocks[1] : first;
         var updates = new List<KeyValuePair<Cell, BlockDefinition>>(512);
@@ -509,64 +509,62 @@ public partial class MainWindow
             updates.Add(new KeyValuePair<Cell, BlockDefinition>(cell, ((x + y + z) & 1) == 0 ? first : second));
         }
 
-        if (dictionary.SetMany(updates) != updates.Count || dictionary.Count != updates.Count)
-            throw new InvalidOperationException("RLE adapter batch insertion did not preserve all cells.");
-        if (!dictionary.Validate(out string initialError))
-            throw new InvalidDataException("RLE adapter validation failed after batch insertion: " + initialError);
+        if (world.SetMany(updates) != updates.Count || world.Count != updates.Count)
+            throw new InvalidOperationException("RLE world batch insertion did not preserve all cells.");
+        if (!world.Validate(out string initialError))
+            throw new InvalidDataException("RLE world validation failed after batch insertion: " + initialError);
 
         foreach (KeyValuePair<Cell, BlockDefinition> update in updates)
         {
-            if (!dictionary.TryGetValue(update.Key, out BlockDefinition found) ||
+            if (!world.TryGetValue(update.Key, out BlockDefinition found) ||
                 !string.Equals(found.Id, update.Value.Id, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("RLE adapter lookup returned a different block.");
+                throw new InvalidOperationException("RLE world lookup returned a different block.");
         }
 
-        RleVoxelDictionary.Snapshot snapshot = dictionary.CaptureSnapshot();
+        RleVoxelWorld.Snapshot snapshot = world.CaptureSnapshot();
         Cell[] removed = updates.Take(50).Select(pair => pair.Key).ToArray();
-        if (dictionary.RemoveMany(removed) != removed.Length)
-            throw new InvalidOperationException("RLE adapter batch removal did not remove the requested cells.");
-        if (dictionary.SetVerticalSpan(-35, 33, 100, 200, second) != 200)
-            throw new InvalidOperationException("RLE adapter vertical span did not write all cells.");
-        dictionary.RestoreSnapshot(snapshot);
+        if (world.RemoveMany(removed) != removed.Length)
+            throw new InvalidOperationException("RLE world batch removal did not remove the requested cells.");
+        if (world.SetVerticalSpan(-35, 33, 100, 200, second) != 200)
+            throw new InvalidOperationException("RLE world vertical span did not write all cells.");
+        world.RestoreSnapshot(snapshot);
 
-        if (dictionary.Count != updates.Count)
-            throw new InvalidDataException("RLE adapter snapshot restore returned an incorrect block count.");
-        if (!dictionary.Validate(out string restoreError))
-            throw new InvalidDataException("RLE adapter snapshot restore failed: " + restoreError);
+        if (world.Count != updates.Count)
+            throw new InvalidDataException("RLE world snapshot restore returned an incorrect block count.");
+        if (!world.Validate(out string restoreError))
+            throw new InvalidDataException("RLE world snapshot restore failed: " + restoreError);
 
         var enumerated = new Dictionary<Cell, BlockDefinition>();
-        foreach (KeyValuePair<Cell, BlockDefinition> pair in dictionary)
+        foreach (KeyValuePair<Cell, BlockDefinition> pair in world)
         {
             if (!enumerated.TryAdd(pair.Key, pair.Value))
-                throw new InvalidOperationException("RLE adapter enumeration returned a duplicate cell.");
+                throw new InvalidOperationException("RLE world enumeration returned a duplicate cell.");
         }
         if (enumerated.Count != updates.Count)
-            throw new InvalidOperationException("RLE adapter enumeration count differs from its dictionary count.");
+            throw new InvalidOperationException("RLE world enumeration count differs from its world count.");
 
-        var copied = new KeyValuePair<Cell, BlockDefinition>[dictionary.Count];
-        dictionary.CopyTo(copied, 0);
-        var copiedKeys = new Cell[dictionary.Count];
-        dictionary.Keys.CopyTo(copiedKeys, 0);
-        var copiedValues = new BlockDefinition[dictionary.Count];
-        dictionary.Values.CopyTo(copiedValues, 0);
+        Cell[] copiedCells = world.EnumerateCells().ToArray();
+        BlockDefinition[] copiedBlocks = world.EnumerateBlocks().ToArray();
+        if (copiedCells.Length != world.Count || copiedBlocks.Length != world.Count)
+            throw new InvalidOperationException("RLE world cell/block enumeration counts differ from its stored count.");
 
         KeyValuePair<Cell, BlockDefinition>[] partial = updates.Where((_, index) => (index & 1) == 0).ToArray();
-        dictionary.ReplaceAll(partial);
-        if (dictionary.Count != partial.Length)
-            throw new InvalidDataException("RLE adapter replace/load path returned an incorrect block count.");
-        if (!dictionary.Validate(out string replaceError))
-            throw new InvalidDataException("RLE adapter replace/load path failed: " + replaceError);
-        dictionary.ReplaceAll(updates);
-        if (dictionary.Count != updates.Count)
-            throw new InvalidDataException("RLE adapter final replace did not restore its block count.");
-        if (!dictionary.Validate(out string finalError))
-            throw new InvalidDataException("RLE adapter final validation failed: " + finalError);
+        world.ReplaceAll(partial);
+        if (world.Count != partial.Length)
+            throw new InvalidDataException("RLE world replace/load path returned an incorrect block count.");
+        if (!world.Validate(out string replaceError))
+            throw new InvalidDataException("RLE world replace/load path failed: " + replaceError);
+        world.ReplaceAll(updates);
+        if (world.Count != updates.Count)
+            throw new InvalidDataException("RLE world final replace did not restore its block count.");
+        if (!world.Validate(out string finalError))
+            throw new InvalidDataException("RLE world final validation failed: " + finalError);
 
         double elapsedMilliseconds = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
         long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedStart;
         return new CpuBenchmarkResult(
-            "RLE adapter: batch, replace/load, enumeration, snapshot/restore",
-            elapsedMilliseconds, allocatedBytes, dictionary.Count, 1, "blocks");
+            "RLE world: batch, replace/load, enumeration, snapshot/restore",
+            elapsedMilliseconds, allocatedBytes, world.Count, 1, "blocks");
     }
 
     private List<CpuBenchmarkResult> RunLiveWorldEditDiagnostic(CancellationToken cancellationToken)
