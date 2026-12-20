@@ -2,7 +2,7 @@ namespace VoxelForge.Native;
 
 internal sealed class PerformanceDiagnosticsTracker
 {
-    private const int SampleCapacity = 4096;
+    private const int SampleCapacity = 2048;
     private const int PhaseWindowCapacity = 180;
     private readonly PerformancePhaseCollector _phaseTimings;
     private readonly FrameSample[] _samples = new FrameSample[SampleCapacity];
