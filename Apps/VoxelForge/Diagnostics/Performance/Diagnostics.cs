@@ -437,7 +437,7 @@ public partial class MainWindow
             lines.Add("Benchmark: not run yet. Click Run tests to collect performance results.");
 
         lines.Add("");
-        lines.Add("Full raw samples and detailed measurements remain available through Save baseline.");
+        lines.Add("Use Copy diagnostics to share this compact report.");
 
         const int maxCharacters = 5000;
         string output = string.Join(Environment.NewLine, lines);
