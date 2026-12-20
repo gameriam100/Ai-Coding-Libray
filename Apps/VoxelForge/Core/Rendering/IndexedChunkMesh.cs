@@ -16,7 +16,6 @@ internal static class IndexedChunkMeshBuilder
     private const int TriangleVerticesPerQuad = 6;
     private const int IndicesPerQuad = 6;
     private const int TriangleFloatsPerQuad = TriangleVerticesPerQuad * FloatsPerVertex;
-    private const int IndexedFloatsPerQuad = VerticesPerQuad * FloatsPerVertex;
 
     public static IndexedChunkMesh Build(float[] blockTriangleVertices, float[] microTriangleVertices,
         CancellationToken cancellationToken, int regionOffsetX = 0, int regionOffsetY = 0, int regionOffsetZ = 0)
