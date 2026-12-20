@@ -783,15 +783,18 @@ public partial class MainWindow
             cancellationToken.ThrowIfCancellationRequested();
             long allocStart = GC.GetAllocatedBytesForCurrentThread();
             long start = Stopwatch.GetTimestamp();
-            float[] output = BuildGreedyChunkVertices(key, cells, occupancy, sunlightSnapshot,
-                layerBases, greedy, faceCull, ao, sunlight, cancellationToken);
+            PackedVoxelVertex[] output = BuildGreedyChunkVertices(key, cells, occupancy, sunlightSnapshot,
+                layerBases, greedy, faceCull, ao, sunlight,
+                PackedVoxelVertexBuilder.GetRegionLocalOffset(key.X),
+                PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Y),
+                PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Z), cancellationToken);
             long ticks = Stopwatch.GetTimestamp() - start;
             long allocated = GC.GetAllocatedBytesForCurrentThread() - allocStart;
             if (i > 0)
             {
                 totalTicks += ticks;
                 totalAllocated += allocated;
-                vertices = output.Length / 11;
+                vertices = output.Length;
             }
         }
         return new CpuBenchmarkResult(name, totalTicks * 1000.0 / Stopwatch.Frequency / iterations,
