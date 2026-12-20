@@ -142,8 +142,7 @@ internal sealed class RleVoxelStorage
 
 internal sealed class RleChunkColumn
 {
-    private const int ColumnCount = RleVoxelStorage.ColumnWidth * RleVoxelStorage.ColumnDepth;
-    private readonly List<RleVoxelRun>?[] _runs = new List<RleVoxelRun>?[ColumnCount];
+    private readonly Dictionary<int, List<RleVoxelRun>> _runs = new();
 
     public long NonAirVoxelCount { get; private set; }
     public bool IsEmpty => NonAirVoxelCount == 0;
@@ -153,17 +152,16 @@ internal sealed class RleChunkColumn
         get
         {
             long count = 0;
-            foreach (List<RleVoxelRun>? runs in _runs)
-                if (runs is not null)
-                    count += runs.Count;
+            foreach (List<RleVoxelRun> runs in _runs.Values)
+                count += runs.Count;
             return count;
         }
     }
 
     public ushort GetVoxelType(int x, int y, int z)
     {
-        List<RleVoxelRun>? runs = _runs[GetColumnIndex(x, z)];
-        if (runs is null) return 0;
+        if (!_runs.TryGetValue(GetColumnIndex(x, z), out List<RleVoxelRun>? runs))
+            return 0;
 
         int runEnd = 0;
         foreach (RleVoxelRun run in runs)
@@ -178,14 +176,14 @@ internal sealed class RleChunkColumn
     public bool SetVoxelType(int x, int y, int z, ushort voxelType)
     {
         int columnIndex = GetColumnIndex(x, z);
-        List<RleVoxelRun>? runs = _runs[columnIndex];
+        _runs.TryGetValue(columnIndex, out List<RleVoxelRun>? runs);
         ushort previousType = runs is null ? (ushort)0 : GetVoxelType(x, y, z);
         if (previousType == voxelType) return false;
 
         if (runs is null)
         {
             runs = [new RleVoxelRun(0, RleVoxelStorage.ColumnHeight)];
-            _runs[columnIndex] = runs;
+            _runs.Add(columnIndex, runs);
         }
 
         int runStart = 0;
@@ -226,18 +224,17 @@ internal sealed class RleChunkColumn
             NonAirVoxelCount--;
 
         if (runs.Count == 1 && runs[0].VoxelType == 0 && runs[0].RunLength == RleVoxelStorage.ColumnHeight)
-            _runs[columnIndex] = null;
+            _runs.Remove(columnIndex);
 
         return true;
     }
 
     public IEnumerable<RleStoredVoxel> EnumerateVoxels(int originX, int originY, int originZ)
     {
-        for (int columnIndex = 0; columnIndex < _runs.Length; columnIndex++)
+        foreach (KeyValuePair<int, List<RleVoxelRun>> entry in _runs)
         {
-            List<RleVoxelRun>? runs = _runs[columnIndex];
-            if (runs is null) continue;
-
+            int columnIndex = entry.Key;
+            List<RleVoxelRun> runs = entry.Value;
             int localX = columnIndex % RleVoxelStorage.ColumnWidth;
             int localZ = columnIndex / RleVoxelStorage.ColumnWidth;
             int localY = 0;
@@ -263,9 +260,8 @@ internal sealed class RleChunkColumn
     {
         long countedVoxels = 0;
 
-        foreach (List<RleVoxelRun>? runs in _runs)
+        foreach (List<RleVoxelRun> runs in _runs.Values)
         {
-            if (runs is null) continue;
             if (runs.Count == 0) return false;
 
             int totalLength = 0;
