@@ -280,7 +280,6 @@ public partial class MainWindow : Window
     private bool _renderFloorEnabled = true;
     private bool _renderGridEnabled = true;
     private bool _renderChunksEnabled = true;
-    private bool _chunkRegionCullingEnabled = true;
     private bool _chunkFrustumCullingEnabled = true;
     private bool _gridRegionCacheEnabled = true;
     private bool _pixelCrispUpscalingEnabled = true;
@@ -790,7 +789,6 @@ public partial class MainWindow : Window
         public bool RenderFloorEnabled { get; set; } = true;
         public bool RenderGridEnabled { get; set; } = true;
         public bool RenderChunksEnabled { get; set; } = true;
-        public bool ChunkRegionCullingEnabled { get; set; } = true;
         public bool ChunkFrustumCullingEnabled { get; set; } = true;
         public bool GridRegionCacheEnabled { get; set; } = true;
         public bool PixelCrispUpscalingEnabled { get; set; } = true;
