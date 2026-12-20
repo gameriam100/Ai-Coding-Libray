@@ -210,7 +210,7 @@ public partial class MainWindow
         SaveUserSettings();
     }
 
-    private static readonly int[] FrameRateOptions = [24, 30, 50, 60, 128, 0];
+    private static readonly int[] FrameRateOptions = [24, 30, 50, 60, 120, 0];
 
     private int GetDisplayRefreshRate()
     {
@@ -248,30 +248,29 @@ public partial class MainWindow
         }
     }
 
-    private double GetEffectiveFrameIntervalSeconds()
+    private int GetEffectiveFrameRateLimit()
     {
-        int selectedLimit = _maxFrameRate;
-        if (selectedLimit <= 0) return 0;
-
-        // WPF owns presentation when VSync is enabled. A second software timer
-        // would drift against composition and can cause missed display intervals.
-        if (_verticalSyncEnabled) return 0;
-
-        int pacingLimit = Math.Min(selectedLimit, Math.Max(1, _displayRefreshRate));
-        return 1.0 / pacingLimit;
+        int refreshRate = Math.Clamp(_displayRefreshRate, 24, 1000);
+        return _maxFrameRate <= 0 ? refreshRate : Math.Min(_maxFrameRate, refreshRate);
     }
 
     private void UpdateFramePacingSettings()
     {
         Interlocked.Exchange(ref _lastRenderTimestamp, 0);
-        Interlocked.Exchange(ref _lastCompositionFrameTimestamp, 0);
+        Interlocked.Exchange(ref _compositionFrameAccumulator, 0);
         if (!_displayRefreshRateInitialized && IsLoaded)
         {
             _displayRefreshRate = GetDisplayRefreshRate();
             _displayRefreshRateInitialized = true;
         }
-        FramePacingStatusText.Text = string.Empty;
-        FramePacingStatusText.Visibility = Visibility.Collapsed;
+        int refresh = Math.Clamp(_displayRefreshRate, 24, 1000);
+        int effective = GetEffectiveFrameRateLimit();
+        FramePacingStatusText.Text = _maxFrameRate > refresh
+            ? $"Display refresh: {refresh} Hz · effective cap: {effective} FPS"
+            : _maxFrameRate == 50 && refresh == 60
+                ? "50 FPS target on 60 Hz display · refresh cadence is distributed"
+                : $"Display refresh: {refresh} Hz · effective cap: {effective} FPS";
+        FramePacingStatusText.Visibility = Visibility.Visible;
         RequestViewportRender();
     }
     private void FovSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
