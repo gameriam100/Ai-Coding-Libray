@@ -336,7 +336,7 @@ public partial class MainWindow
                 RenderDistance = _renderDistanceBlocks,
                 RenderResolutionScale = _renderResolutionScale,
                 RenderTests = new { _renderSkyEnabled, _renderVoidEnabled, _renderFloorEnabled, _renderGridEnabled, _renderChunksEnabled,
-                    _chunkRegionCullingEnabled, _chunkFrustumCullingEnabled, _gridRegionCacheEnabled, _greedyMeshingEnabled,
+                    _chunkFrustumCullingEnabled, _gridRegionCacheEnabled, _greedyMeshingEnabled,
                     _blockFaceCullingEnabled, _blockAmbientOcclusionEnabled, _blockSunlightShadingEnabled, _blockAtmosphericFadeEnabled,
                     _pixelCrispUpscalingEnabled, _nearestBlockTexturesEnabled, _renderParticlesEnabled, _renderEditorOverlaysEnabled, _adaptiveMeshWorkersEnabled,
                     _emergencyFallbackEnabled, _ramLimitGb },
