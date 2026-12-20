@@ -64,7 +64,7 @@ Run the standalone tests with the .NET 10 SDK:
 
 `dotnet run --project Apps/VoxelForge/Tests/RleStorage.Tests.csproj -c Release`
 
-The test project checks RLE storage, indexed triangle order, packed vertex quantization and 16-byte layout, region offsets for negative and positive chunk coordinates, GPU range allocation/coalescing, and chunk-visibility candidate bounds. The VoxelForge Performance benchmark measures the live editor, rendering, process memory, and audio. Run it on the target PC before comparing performance.
+The test project checks RLE storage, signed-coordinate collision occupancy, indexed triangle order, packed vertex quantization and 16-byte layout, region offsets for negative and positive chunk coordinates, GPU range allocation/coalescing, and chunk-visibility candidate bounds. The VoxelForge Performance benchmark measures the live editor, rendering, process memory, and audio. Run it on the target PC before comparing performance.
 
 ## 9. Where to make changes
 
