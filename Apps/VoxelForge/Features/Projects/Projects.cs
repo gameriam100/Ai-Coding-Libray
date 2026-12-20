@@ -112,8 +112,14 @@ public partial class MainWindow
                 record.Runs = runs;
                 record.Blocks = null;
                 record.BlockCount = blockCount;
-                File.WriteAllText(outputPath, JsonSerializer.Serialize(record, JsonOptions));
-                return true;
+                string temporaryPath = outputPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    File.WriteAllText(temporaryPath, JsonSerializer.Serialize(record, JsonOptions));
+                    File.Move(temporaryPath, outputPath, true);
+                    return true;
+                }
+                finally { try { if (File.Exists(temporaryPath)) File.Delete(temporaryPath); } catch { } }
             });
 
             if (!saved)
@@ -191,11 +197,17 @@ public partial class MainWindow
                         record.Blocks = null;
                         record.BlockCount = blockCount;
                         string migratedJson = JsonSerializer.Serialize(record, JsonOptions);
-                        _ = Task.Run(() => { try { File.WriteAllText(file, migratedJson); } catch { } });
+                        _ = Task.Run(() =>
+                        {
+                            string temporaryPath = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                            try { File.WriteAllText(temporaryPath, migratedJson); File.Move(temporaryPath, file, true); }
+                            catch { try { if (File.Exists(temporaryPath)) File.Delete(temporaryPath); } catch { } }
+                        });
                     }
                     else
                     {
                         if (record.Palette is null || record.Palette.Count == 0 || record.Palette.Count > 65536 ||
+                            !string.IsNullOrEmpty(record.Palette[0]) || record.Palette.Any(string.IsNullOrWhiteSpace) ||
                             record.Runs is null || record.Runs.Count == 0 || record.Runs.Count > 6_000_000) continue;
                         long totalRunLength = 0;
                         int occupiedCount = 0;
