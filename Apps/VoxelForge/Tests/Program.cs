@@ -16,7 +16,8 @@ internal static class Program
             }
 
             IndexedChunkMeshDiagnostics.RunAll();
-            Console.WriteLine("PASS: indexed mesh geometry and empty-mesh checks completed.");
+            ChunkVisibilityCandidateDiagnostics.RunAll();
+            Console.WriteLine("PASS: indexed mesh and chunk visibility candidate checks completed.");
             Console.WriteLine("PASS: all storage and mesh regression checks completed.");
             return 0;
         }
