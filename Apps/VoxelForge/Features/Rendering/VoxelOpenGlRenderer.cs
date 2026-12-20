@@ -41,7 +41,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private const int BytesPerVertex = FloatsPerVertex * sizeof(float);
     private const int TextureSize = 16;
     private const int WorldHeight = 300;
-    private const double ChunkFadeInSeconds = 0.8;
+    private const float ChunkEdgeFadeWidth = 16f;
     private const int MaxChunkUploadsPerFrame = 3;
     private const long MaxChunkUploadBytesPerFrame = 12L * 1024L * 1024L;
     private const int MaxParticleInstances = 1024;
@@ -101,8 +101,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _atlasLayers;
     private int _blockModelLoc, _blockViewLoc, _blockProjectionLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc, _blockAtmosphereLoc;
     private int _blockAmbientLoc, _blockDirectLoc, _blockSunColorLoc;
-    private int _blockChunkFadeLoc;
-    private long _chunkDrawFrame;
+    private int _blockEdgeFadeStartSquaredLoc;
+    private int _blockEdgeFadeEndSquaredLoc;
     private int _blockAtmosphereStartSquaredLoc, _blockAtmosphereEndSquaredLoc;
     private bool _atlasNearestFilter = true;
     private int _lineModelLoc, _lineViewLoc, _lineProjectionLoc, _lineColorLoc;
@@ -753,7 +753,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _blockCameraLoc = GL.GetUniformLocation(_blockProgram, "uCameraPosition");
         _blockAtlasLoc = GL.GetUniformLocation(_blockProgram, "uAtlas");
         _blockAtmosphereLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEnabled");
-        _blockChunkFadeLoc = GL.GetUniformLocation(_blockProgram, "uChunkFade");
+        _blockEdgeFadeStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeStartSquared");
+        _blockEdgeFadeEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeEndSquared");
         _blockAtmosphereStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereStartSquared");
         _blockAtmosphereEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEndSquared");
         _lineModelLoc = GL.GetUniformLocation(_lineProgram, "uModel");
@@ -1103,14 +1104,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 }
             }
 
-            // Start the fade when a new mesh is uploaded, not when it first enters
-            // the frustum. Camera turns must not restart fades for existing chunks.
-            long fadeStart = isNewMesh
-                ? System.Diagnostics.Stopwatch.GetTimestamp()
-                : previous!.FadeStartTimestamp;
-            long fadeStartDrawFrame = isNewMesh ? _chunkDrawFrame + 1 : 0;
             _chunks[pair.Key] = new ChunkGpuMesh(vao, vbo,
-                pair.Value.Length / FloatsPerVertex, capacityBytes, fadeStart, fadeStartDrawFrame);
+                pair.Value.Length / FloatsPerVertex, capacityBytes);
         }
 
         if (overlayPending)
@@ -1322,8 +1317,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.Uniform1(_blockAtmosphereLoc, 0);
         GL.Disable(EnableCap.Blend);
         GL.DepthMask(true);
-        long drawFrame = ++_chunkDrawFrame;
-        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        float fadeEndDistance = Math.Max(1f, (float)renderDistance);
+        float fadeStartDistance = Math.Max(0f, fadeEndDistance - ChunkEdgeFadeWidth);
+        GL.Uniform1(_blockEdgeFadeStartSquaredLoc, fadeStartDistance * fadeStartDistance);
+        GL.Uniform1(_blockEdgeFadeEndSquaredLoc, fadeEndDistance * fadeEndDistance);
 
         Vector3 forward = camera.Forward.LengthSquared > 0 ? Vector3.Normalize(camera.Forward) : -Vector3.UnitZ;
         Vector3 right = Vector3.Cross(forward, camera.Up);
@@ -1339,8 +1336,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         float verticalPlaneScale = camera.Orthographic ? 1f : MathF.Sqrt(1f + tanHalfVertical * tanHalfVertical);
         float orthoHalfWidth = camera.Orthographic ? camera.OrthographicWidth * 0.5f : 0f;
         float orthoHalfHeight = camera.Orthographic ? orthoHalfWidth / Math.Max(0.01f, aspect) : 0f;
-        bool hasChunkFadeAnimation = false;
-
         // Each chunk is tested directly; the former 4x4x4 region hierarchy
         // added another layer of grouping and rejection to this small render pass.
         foreach (var chunk in visibleChunks)
@@ -1361,25 +1356,15 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
             var key = (chunk.Key.X, chunk.Key.Y, chunk.Key.Z);
             if (!_chunks.TryGetValue(key, out var mesh)) continue;
-            double elapsed = (now - mesh.FadeStartTimestamp) /
-                (double)System.Diagnostics.Stopwatch.Frequency;
-            float chunkFade = mesh.FadeStartDrawFrame == drawFrame
-                ? (float)Math.Clamp(elapsed / ChunkFadeInSeconds, 0.0, 1.0)
-                : 1f;
-
-            if (chunkFade < 1f) hasChunkFadeAnimation = true;
-            DrawChunkGpuMesh(mesh, chunk.Model, chunkFade);
+            DrawChunkGpuMesh(mesh, chunk.Model);
         }
 
         GL.BindVertexArray(0);
-        if (hasChunkFadeAnimation)
-            RenderWorkReady?.Invoke();
     }
 
-    private void DrawChunkGpuMesh(ChunkGpuMesh mesh, Matrix4 model, float opacity)
+    private void DrawChunkGpuMesh(ChunkGpuMesh mesh, Matrix4 model)
     {
         GL.UniformMatrix4(_blockModelLoc, true, ref model);
-        GL.Uniform1(_blockChunkFadeLoc, opacity);
         GL.BindVertexArray(mesh.Vao);
         GL.DrawArrays(PrimitiveType.Triangles, 0, mesh.VertexCount);
         _lastChunkDrawCalls++;
@@ -1786,8 +1771,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private readonly record struct RenderChunkEntry(GraphicsChunkKey Key, Vector3 Center, Matrix4 Model);
-    private sealed record ChunkGpuMesh(int Vao, int Vbo, int VertexCount, int CapacityBytes,
-        long FadeStartTimestamp = 0, long FadeStartDrawFrame = 0);
+    private sealed record ChunkGpuMesh(int Vao, int Vbo, int VertexCount, int CapacityBytes);
 
     private const string PresentVertexShader = """
         #version 330 core
@@ -1853,7 +1837,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         uniform sampler2DArray uAtlas;
         uniform vec3 uCameraPosition;
         uniform int uAtmosphereEnabled;
-        uniform float uChunkFade;
+        uniform float uEdgeFadeStartSquared;
+        uniform float uEdgeFadeEndSquared;
         uniform float uAmbientIntensity;
         uniform float uDirectIntensity;
         uniform vec3 uSunColor;
@@ -1870,19 +1855,17 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             float voxelSunShadow = mix(0.74, 1.0, clamp(vSunlight, 0.0, 1.0));
             float warmSun = clamp(uDirectIntensity * vSun * 0.40, 0.0, 0.40);
             vec3 litColor = texel.rgb * faceLight * mix(vec3(1.0), uSunColor, warmSun) * ambientOcclusion * voxelSunShadow;
+            vec3 cameraDelta = vWorldPosition - uCameraPosition;
+            float distanceSquared = dot(cameraDelta, cameraDelta);
             if (uAtmosphereEnabled != 0)
             {
-                vec3 toCamera = vWorldPosition - uCameraPosition;
-                float distanceSquared = dot(toCamera, toCamera);
                 float atmosphericFade = smoothstep(uAtmosphereStartSquared, uAtmosphereEndSquared, distanceSquared);
                 vec3 horizonHaze = vec3(0.70, 0.81, 0.89);
                 litColor = mix(litColor, horizonHaze, atmosphericFade);
             }
-            if (uChunkFade < 1.0)
-            {
-                float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-                if (dither >= uChunkFade) discard;
-            }
+            float edgeFade = 1.0 - smoothstep(uEdgeFadeStartSquared, uEdgeFadeEndSquared, distanceSquared);
+            float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            if (dither >= edgeFade) discard;
             FragColor = vec4(litColor, texel.a);
         }
         """;
