@@ -111,9 +111,13 @@ public partial class MainWindow
             int pixelHeight = Math.Max(1, (int)Math.Round(OpenGlViewport.ActualHeight * dpi.DpiScaleY));
             bool fallbackActive = !_benchmarkRunning && _emergencyFallbackEnabled && _emergencyQualityFallbackActive;
             double effectiveRenderDistance = EffectiveRenderDistanceBlocks;
+            double effectiveVerticalRenderDistance = VerticalRenderDistanceChunks * (double)RenderChunkSize;
             double renderDistance = fallbackActive
                 ? Math.Min(effectiveRenderDistance, 96.0)
                 : effectiveRenderDistance;
+            double verticalRenderDistance = fallbackActive
+                ? Math.Min(effectiveVerticalRenderDistance, 96.0)
+                : effectiveVerticalRenderDistance;
             float renderScale = fallbackActive
                 ? Math.Min((float)_renderResolutionScale, 0.5f)
                 : (float)_renderResolutionScale;
@@ -155,7 +159,7 @@ public partial class MainWindow
                 renderQuality = ApplyBenchmarkRenderQuality(renderQuality);
             var frameSnapshot = new RenderFrameSnapshot(
                 delta, camera, gridAnchor, pixelWidth, pixelHeight, renderDistance,
-                renderScale, renderQuality, renderOptimizations,
+                verticalRenderDistance, renderScale, renderQuality, renderOptimizations,
                 diagnosticsActive, collectGpuDiagnostics);
             if (collectPhaseMetrics)
             {
