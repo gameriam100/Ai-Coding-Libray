@@ -33,6 +33,9 @@ public partial class MainWindow
         UpdateCamera();
         if (_editorStateInitialized) UpdateChunkVisibility(true);
         UpdateResourceMonitorLifecycle();
+        _displayRefreshRate = GetDisplayRefreshRate();
+        _displayRefreshRateInitialized = true;
+        UpdateFramePacingSettings();
         StartViewportCompositionLoop();
         RequestViewportRender();
         OpenGlViewport.Focus();
