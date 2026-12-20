@@ -1,7 +1,6 @@
 namespace VoxelForge.Native;
 
 internal readonly record struct RenderOptimizationSettings(
-    bool RegionCulling = true,
     bool FrustumCulling = true,
     bool CacheGridRegions = true,
     bool PixelCrispUpscaling = true,
