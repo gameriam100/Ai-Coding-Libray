@@ -28,7 +28,7 @@ internal static class IndexedChunkMeshDiagnostics
         for (int quad = 0; quad < quadCount; quad++)
         {
             uint first = (uint)(quad * 4);
-            uint[] expected = [first, first + 1, first + 2, first, first + 2, first + 3];
+            uint[] expected = [first, first + 1u, first + 2u, first, first + 2u, first + 3u];
             for (int i = 0; i < expected.Length; i++)
             {
                 if (mesh.Indices[expectedIndices++] != expected[i])
