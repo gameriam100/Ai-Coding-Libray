@@ -27,6 +27,9 @@ public partial class MainWindow
         try
         {
             if (!_openGlAvailable) return;
+            if (!_benchmarkRunning && Volatile.Read(ref _compositionFrameLoopActive) != 0 &&
+                Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0) == 0)
+                return;
             if (!_softwareGpuWarningShown && _renderBackend.IsSoftwareRenderer)
             {
                 _softwareGpuWarningShown = true;
@@ -269,6 +272,7 @@ public partial class MainWindow
             return;
 
         Interlocked.Exchange(ref _compositionFrameAccumulator, 0);
+        Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0);
         CompositionTarget.Rendering += ViewportCompositionTarget_Rendering;
     }
 
@@ -279,6 +283,7 @@ public partial class MainWindow
 
         CompositionTarget.Rendering -= ViewportCompositionTarget_Rendering;
         Interlocked.Exchange(ref _compositionFrameAccumulator, 0);
+        Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0);
     }
 
     private void ViewportCompositionTarget_Rendering(object? sender, EventArgs e)
@@ -288,6 +293,14 @@ public partial class MainWindow
             !IsVisible || WindowState == System.Windows.WindowState.Minimized)
             return;
 
+        if (e is RenderingEventArgs frameArgs)
+        {
+            if (frameArgs.RenderingTime == _lastCompositionRenderingTime)
+                return;
+            _lastCompositionRenderingTime = frameArgs.RenderingTime;
+        }
+
+        bool allowOpenGlFrame = _benchmarkRunning;
         if (_benchmarkRunning)
         {
             Interlocked.Exchange(ref _compositionFrameAccumulator, 0);
@@ -297,11 +310,14 @@ public partial class MainWindow
             int refreshRate = Math.Clamp(_displayRefreshRate, 24, 1000);
             int targetRate = Math.Clamp(GetEffectiveFrameRateLimit(), 1, refreshRate);
             int accumulated = Interlocked.Add(ref _compositionFrameAccumulator, targetRate);
-            if (accumulated < refreshRate)
-                return;
-            Interlocked.Exchange(ref _compositionFrameAccumulator, accumulated - refreshRate);
+            if (accumulated >= refreshRate)
+            {
+                Interlocked.Exchange(ref _compositionFrameAccumulator, accumulated - refreshRate);
+                allowOpenGlFrame = true;
+            }
         }
 
+        Volatile.Write(ref _compositionFrameRenderAllowed, allowOpenGlFrame ? 1 : 0);
         OpenGlViewport?.InvalidateVisual();
     }
 
