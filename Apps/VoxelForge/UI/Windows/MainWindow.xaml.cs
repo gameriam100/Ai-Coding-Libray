@@ -228,7 +228,7 @@ public partial class MainWindow : Window
     private bool _orbitCameraUpdatePending;
     private int _viewportInvalidationPending;
     private int _compositionFrameLoopActive;
-    private long _lastCompositionFrameTimestamp;
+    private int _compositionFrameAccumulator;
     private RawMouseInputService _rawMouseInput = null!;
     private PlayerSimulationService _playerSimulation = null!;
     private bool _cursorClipped;
