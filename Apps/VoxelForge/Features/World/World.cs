@@ -1162,26 +1162,6 @@ public partial class MainWindow
         return dx * dx + dy * dy + dz * dz <= (long)radiusChunks * radiusChunks;
     }
 
-    private void PublishRenderChunkCandidates(RenderChunkKey[] source, int cameraChunkX, int cameraChunkY,
-        int cameraChunkZ, int renderDistanceChunks)
-    {
-        int candidateRadius = ChunkVisibilityCandidateFilter.GetCandidateRadius(renderDistanceChunks);
-        var candidates = new GraphicsChunkKey[source.Length];
-        int candidateCount = 0;
-        foreach (RenderChunkKey key in source)
-        {
-            long dx = (long)key.X - cameraChunkX;
-            long dy = (long)key.Y - cameraChunkY;
-            long dz = (long)key.Z - cameraChunkZ;
-            if (!ChunkVisibilityCandidateFilter.ContainsOffset(dx, dy, dz, candidateRadius)) continue;
-            candidates[candidateCount++] = new GraphicsChunkKey(key.X, key.Y, key.Z);
-        }
-
-        if (candidateCount != candidates.Length)
-            Array.Resize(ref candidates, candidateCount);
-        _renderBackend.SetVisibleChunks(candidates);
-    }
-
     private bool HasUnbuiltChunksInRenderRange(int cameraChunkX, int cameraChunkY, int cameraChunkZ, int radiusChunks)
     {
         foreach (var key in _cachedRenderChunkKeys)
@@ -1271,25 +1251,8 @@ public partial class MainWindow
             cameraChunkY != _lastStreamCameraChunkY || cameraChunkZ != _lastStreamCameraChunkZ;
         bool rangeChanged = radiusChunks != _lastStreamRenderRadius;
 
-        RenderChunkKey[]? currentRenderableKeys = null;
         if (manifestChanged)
-        {
-            currentRenderableKeys = GetRenderableChunkKeys();
             _publishedChunkManifestRevision = _chunkManifestRevision;
-        }
-
-        // Keep the render thread's candidate array bounded to nearby populated chunks.
-        // Refresh only when the world, camera chunk, or render radius changes; mouse
-        // rotation inside a chunk never rebuilds or scans this array.
-        if (manifestChanged || cameraChunkChanged || rangeChanged || force)
-        {
-            RenderChunkKey[] candidateSource = currentRenderableKeys ??
-                (_chunkPrioritySortPending || _cachedRenderChunkKeys.Length == 0
-                    ? GetRenderableChunkKeys()
-                    : _cachedRenderChunkKeys);
-            PublishRenderChunkCandidates(candidateSource, cameraChunkX, cameraChunkY, cameraChunkZ,
-                radiusChunks);
-        }
 
         // Reorder only when the camera enters a different 16-block section or the
         // render-distance slider changes. Camera rotation inside the same chunk does
