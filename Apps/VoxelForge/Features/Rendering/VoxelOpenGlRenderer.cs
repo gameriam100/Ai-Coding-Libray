@@ -966,11 +966,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (allocator.CanAllocate(requiredBytes)) return 0;
 
         int currentCapacity = vertexBuffer ? _chunkVertexBufferCapacityBytes : _chunkIndexBufferCapacityBytes;
-        int requestedCapacity = currentCapacity == 0
-            ? NextBufferCapacity(requiredBytes)
-            : NextBufferCapacity(checked(currentCapacity + requiredBytes));
-        int nextCapacity = NextBufferCapacity(requestedCapacity);
-        return (long)nextCapacity - currentCapacity;
+        int requestedCapacity = NextSharedChunkBufferCapacity(vertexBuffer,
+            currentCapacity == 0 ? requiredBytes : checked(currentCapacity + requiredBytes));
+        return (long)requestedCapacity - currentCapacity;
     }
 
     private bool TryAllocateChunkRange(bool vertexBuffer, int requiredBytes, out int offset)
@@ -979,9 +977,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (allocator.TryAllocate(requiredBytes, out offset)) return true;
 
         int currentCapacity = vertexBuffer ? _chunkVertexBufferCapacityBytes : _chunkIndexBufferCapacityBytes;
-        int requestedCapacity = currentCapacity == 0
-            ? NextBufferCapacity(requiredBytes)
-            : NextBufferCapacity(checked(currentCapacity + requiredBytes));
+        int requestedCapacity = NextSharedChunkBufferCapacity(vertexBuffer,
+            currentCapacity == 0 ? requiredBytes : checked(currentCapacity + requiredBytes));
         if (requestedCapacity <= currentCapacity ||
             !EnsureChunkBufferCapacity(vertexBuffer, requestedCapacity))
         {
@@ -991,6 +988,17 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
         allocator.Grow(requestedCapacity);
         return allocator.TryAllocate(requiredBytes, out offset);
+    }
+
+    // Warm-start for a small nearby resident set: approximately 8 MiB of packed
+    // vertices and 2 MiB of indices, then geometric growth as the world streams.
+    private static int NextSharedChunkBufferCapacity(bool vertexBuffer, int requiredBytes)
+    {
+        int initialCapacity = vertexBuffer ? 8 * 1024 * 1024 : 2 * 1024 * 1024;
+        int capacity = initialCapacity;
+        while (capacity < requiredBytes && capacity <= int.MaxValue / 2)
+            capacity = checked(capacity * 2);
+        return Math.Max(requiredBytes, capacity);
     }
 
     private bool EnsureChunkBufferCapacity(bool vertexBuffer, int requestedCapacity)
@@ -1356,8 +1364,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             _lastUploadedBytes += (long)selectionFill.Length * sizeof(float);
         }
 
-        if (clearChunks || removalCount > 0 || uploadCount > 0)
-            RebuildResidentRegionEntries();
+        // Resident region ranges are maintained alongside chunk insertions/removals;
+        // do not rescan the complete resident chunk list after every upload batch.
     }
 
     private void UpsertResidentChunkEntry((int X, int Y, int Z) key, ChunkGpuMesh mesh)
@@ -1380,6 +1388,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             else high = middle;
         }
         _residentChunks.Insert(low, entry);
+        InsertResidentRegionEntry(region, entry.RegionModel, low);
     }
 
     private void RemoveResidentChunkEntry((int X, int Y, int Z) key)
@@ -1394,11 +1403,74 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (comparison == 0)
             {
                 _residentChunks.RemoveAt(middle);
+                RemoveResidentRegionEntry(region, middle);
                 return;
             }
             if (comparison < 0) low = middle + 1;
             else high = middle - 1;
         }
+    }
+
+    private void InsertResidentRegionEntry(GraphicsRegionKey region, Matrix4 regionModel, int chunkIndex)
+    {
+        int low = 0, high = _residentRegions.Count;
+        while (low < high)
+        {
+            int middle = low + ((high - low) >> 1);
+            if (CompareRegionKeys(_residentRegions[middle].Region, region) < 0) low = middle + 1;
+            else high = middle;
+        }
+
+        if (low < _residentRegions.Count && _residentRegions[low].Region == region)
+        {
+            RenderRegionEntry existing = _residentRegions[low];
+            _residentRegions[low] = existing with { ChunkCount = existing.ChunkCount + 1 };
+        }
+        else
+        {
+            _residentRegions.Insert(low, new RenderRegionEntry(region, regionModel, chunkIndex, 1));
+        }
+
+        for (int i = low + 1; i < _residentRegions.Count; i++)
+        {
+            RenderRegionEntry following = _residentRegions[i];
+            _residentRegions[i] = following with { FirstChunkIndex = following.FirstChunkIndex + 1 };
+        }
+    }
+
+    private void RemoveResidentRegionEntry(GraphicsRegionKey region, int chunkIndex)
+    {
+        int low = 0, high = _residentRegions.Count - 1;
+        while (low <= high)
+        {
+            int middle = low + ((high - low) >> 1);
+            int comparison = CompareRegionKeys(_residentRegions[middle].Region, region);
+            if (comparison == 0)
+            {
+                RenderRegionEntry existing = _residentRegions[middle];
+                if (existing.ChunkCount == 1)
+                    _residentRegions.RemoveAt(middle);
+                else
+                    _residentRegions[middle] = existing with { ChunkCount = existing.ChunkCount - 1 };
+
+                for (int i = middle + 1; i < _residentRegions.Count; i++)
+                {
+                    RenderRegionEntry following = _residentRegions[i];
+                    _residentRegions[i] = following with { FirstChunkIndex = following.FirstChunkIndex - 1 };
+                }
+                return;
+            }
+            if (comparison < 0) low = middle + 1;
+            else high = middle - 1;
+        }
+    }
+
+    private static int CompareRegionKeys(GraphicsRegionKey left, GraphicsRegionKey right)
+    {
+        int c = left.X.CompareTo(right.X);
+        if (c != 0) return c;
+        c = left.Y.CompareTo(right.Y);
+        return c != 0 ? c : left.Z.CompareTo(right.Z);
     }
 
     private static int CompareResidentEntries(RenderChunkEntry left, RenderChunkEntry right)
@@ -1431,22 +1503,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     // Rebuild only the compact region ranges; both lists retain capacity after warm-up.
-    private void RebuildResidentRegionEntries()
-    {
-        _residentRegions.Clear();
-        int firstChunk = 0;
-        while (firstChunk < _residentChunks.Count)
-        {
-            GraphicsRegionKey region = _residentChunks[firstChunk].Region;
-            int endChunk = firstChunk + 1;
-            while (endChunk < _residentChunks.Count && _residentChunks[endChunk].Region == region)
-                endChunk++;
-            _residentRegions.Add(new RenderRegionEntry(region,
-                _residentChunks[firstChunk].RegionModel, firstChunk, endChunk - firstChunk));
-            firstChunk = endChunk;
-        }
-    }
-
     private static void InitializeColorBuffer(int vao, int vbo)
     {
         GL.BindVertexArray(vao);
