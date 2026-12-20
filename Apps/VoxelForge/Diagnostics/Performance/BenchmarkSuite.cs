@@ -71,9 +71,6 @@ public partial class MainWindow
     private bool _benchmarkCompositionRenderingAttached;
     private SystemResourceSnapshot? _lastBenchmarkResourceSnapshot;
     private CancellationTokenSource? _benchmarkCancellation;
-    private int _automatedBaselineRunsRemaining;
-    private int _automatedBaselineRunIndex;
-    private string _automatedBaselineScene = "custom";
 
     private void InitializeBenchmarkSuite()
     {
@@ -83,13 +80,6 @@ public partial class MainWindow
     private async void RunBenchmark_Click(object sender, RoutedEventArgs e)
     {
         if (_benchmarkRunning || !_openGlAvailable || _renderShutdown.IsCancellationRequested) return;
-
-        if (_automatedBaselineRunsRemaining == 0)
-        {
-            _automatedBaselineRunsRemaining = 1;
-            _automatedBaselineRunIndex = 0;
-            _automatedBaselineScene = _voxels.Count == 0 ? "empty" : "standard-or-custom";
-        }
 
         _benchmarkRunning = true;
         _benchmarkCollectRenderSamples = false;
@@ -320,75 +310,11 @@ public partial class MainWindow
         StopBenchmarkButton.Visibility = Visibility.Collapsed;
         BenchmarkStatusText.Text = completed ? "Tests complete" : reason ?? "Tests stopped";
         BenchmarkResultsText.Text = BuildBenchmarkSummary(_lastBenchmarkReport);
-        if (_automatedBaselineRunsRemaining > 0)
-        {
-            if (completed)
-            {
-                _automatedBaselineRunIndex++;
-                try
-                {
-                    SaveAutomatedBaselineCapture(_automatedBaselineScene, _automatedBaselineRunIndex);
-                    _automatedBaselineRunsRemaining--;
-                    BenchmarkStatusText.Text = $"Full diagnostic capture {_automatedBaselineRunIndex}/3 saved";
-                }
-                catch (Exception ex)
-                {
-                    _automatedBaselineRunsRemaining = 0;
-                    BenchmarkStatusText.Text = $"Baseline save failed: {ex.Message}";
-                }
-                if (_automatedBaselineRunsRemaining > 0)
-                    Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
-                    {
-                        if (!_benchmarkRunning && !_renderShutdown.IsCancellationRequested)
-                            RunBenchmark_Click(this, new RoutedEventArgs());
-                    }));
-                else
-                    BenchmarkStatusText.Text = $"Full diagnostic capture saved: {_automatedBaselineScene}";
-            }
-            else
-            {
-                _automatedBaselineRunsRemaining = 0;
-                BenchmarkStatusText.Text = "Automated baseline sequence stopped; partial report retained in memory.";
-            }
-        }
         _benchmarkCancellation?.Dispose();
         _benchmarkCancellation = null;
         OpenGlViewport?.InvalidateVisual();
     }
 
-    private void SaveAutomatedBaselineCapture(string scene, int runIndex)
-    {
-        string outputFolder = ResolveDiagnosticOutputFolder();
-        Directory.CreateDirectory(outputFolder);
-        string timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        string path = Path.Combine(outputFolder, $"diagnostic-{scene}-run-{runIndex:00}-{timestamp}.json");
-        string json = System.Text.Json.JsonSerializer.Serialize(CreatePerformanceReport(),
-            new System.Text.Json.JsonSerializerOptions(JsonOptions) { WriteIndented = false });
-        File.WriteAllText(path, json);
-
-        foreach (string stalePath in Directory.EnumerateFiles(outputFolder, "diagnostic-*.json", SearchOption.TopDirectoryOnly)
-            .OrderByDescending(File.GetLastWriteTimeUtc)
-            .Skip(3))
-        {
-            try { File.Delete(stalePath); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
-    }
-
-    private string ResolveDiagnosticOutputFolder()
-    {
-        foreach (string start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
-        {
-            DirectoryInfo? directory = new DirectoryInfo(start);
-            for (int depth = 0; directory is not null && depth < 10; depth++, directory = directory.Parent)
-            {
-                if (Directory.Exists(Path.Combine(directory.FullName, ".git")) && Directory.Exists(Path.Combine(directory.FullName, "Apps", "VoxelForge")))
-                    return Path.Combine(directory.FullName, "Apps", "VoxelForge", "Diagnostics", "Results");
-            }
-        }
-        return Path.Combine(AppDataFolder, "Diagnostics", "Results");
-    }
     private static string BuildBenchmarkSummary(BenchmarkReport report)
     {
         var lines = new List<string>
