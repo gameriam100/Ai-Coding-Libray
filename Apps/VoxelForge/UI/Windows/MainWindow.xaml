@@ -119,7 +119,8 @@
                         <Grid>
                             <!-- MAIN MENU -->
                             <StackPanel x:Name="SectionMenu">
-                                <TextBlock Text="EDITOR MENU" FontSize="11" FontWeight="Bold" Foreground="#64748B" Margin="2,2,0,8" />
+                                <TextBlock Text="VoxelForge 1.5.105" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="2,0,0,3" />
+                                <TextBlock Text="EDITOR MENU" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="2,2,0,8" />
                                 <UniformGrid Columns="2">
                                     <Button Tag="blocks" Content="Blocks" MinHeight="44" Margin="3" Click="MenuItem_Click" />
                                     <Button Tag="brush" Content="Brush" MinHeight="44" Margin="3" Click="MenuItem_Click" />
