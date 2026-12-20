@@ -1,3 +1,4 @@
+1.5.107 — Reduced chunk mesh CPU allocations.
 1.5.106 — Improved chunk streaming and rendering.
 1.5.100–1.5.105 — Expanded graphics controls and diagnostics.
 1.5.90–1.5.99 — Simplified sky and chunk visibility.
