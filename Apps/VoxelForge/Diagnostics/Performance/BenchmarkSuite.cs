@@ -86,7 +86,7 @@ public partial class MainWindow
 
         if (_automatedBaselineRunsRemaining == 0)
         {
-            _automatedBaselineRunsRemaining = 3;
+            _automatedBaselineRunsRemaining = 1;
             _automatedBaselineRunIndex = 0;
             _automatedBaselineScene = _voxels.Count == 0 ? "empty" : "standard-or-custom";
         }
@@ -340,7 +340,7 @@ public partial class MainWindow
                             RunBenchmark_Click(this, new RoutedEventArgs());
                     }));
                 else
-                    BenchmarkStatusText.Text = $"Full diagnostic captures saved: {_automatedBaselineScene} (3/3)";
+                    BenchmarkStatusText.Text = $"Full diagnostic capture saved: {_automatedBaselineScene}";
             }
             else
             {
@@ -360,8 +360,17 @@ public partial class MainWindow
         string timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         string path = Path.Combine(outputFolder, $"diagnostic-{scene}-run-{runIndex:00}-{timestamp}.json");
         string json = System.Text.Json.JsonSerializer.Serialize(CreatePerformanceReport(),
-            new System.Text.Json.JsonSerializerOptions(JsonOptions) { WriteIndented = true });
+            new System.Text.Json.JsonSerializerOptions(JsonOptions) { WriteIndented = false });
         File.WriteAllText(path, json);
+
+        foreach (string stalePath in Directory.EnumerateFiles(outputFolder, "diagnostic-*.json", SearchOption.TopDirectoryOnly)
+            .OrderByDescending(File.GetLastWriteTimeUtc)
+            .Skip(3))
+        {
+            try { File.Delete(stalePath); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     private string ResolveDiagnosticOutputFolder()
