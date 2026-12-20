@@ -1183,9 +1183,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             long fadeStart = isNewMesh
                 ? System.Diagnostics.Stopwatch.GetTimestamp()
                 : previous!.FadeStartTimestamp;
+            long fadeStartDrawFrame = isNewMesh ? _chunkDrawFrame + 1 : 0;
             long lastVisible = isNewMesh ? 0 : previous!.LastVisibleFrame;
             _chunks[pair.Key] = new ChunkGpuMesh(vao, vbo,
-                pair.Value.Length / FloatsPerVertex, capacityBytes, fadeStart, lastVisible);
+                pair.Value.Length / FloatsPerVertex, capacityBytes, fadeStart, lastVisible,
+                fadeStartDrawFrame);
         }
 
         if (overlayPending)
@@ -1447,7 +1449,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 _chunks[key] = mesh;
                 double elapsed = (now - mesh.FadeStartTimestamp) /
                     (double)System.Diagnostics.Stopwatch.Frequency;
-                float chunkFade = (float)Math.Clamp(elapsed / ChunkFadeInSeconds, 0.0, 1.0);
+                float chunkFade = mesh.FadeStartDrawFrame == drawFrame
+                    ? (float)Math.Clamp(elapsed / ChunkFadeInSeconds, 0.0, 1.0)
+                    : 1f;
 
                 if (chunkFade < 1f) hasChunkFadeAnimation = true;
                 DrawChunkGpuMesh(mesh, chunk.Model, chunkFade);
@@ -1901,7 +1905,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private readonly record struct RenderChunkEntry(GraphicsChunkKey Key, Vector3 Center, Matrix4 Model);
     private sealed record RenderRegionBucket(Vector3 Center, float Radius, RenderChunkEntry[] Chunks);
     private sealed record ChunkGpuMesh(int Vao, int Vbo, int VertexCount, int CapacityBytes,
-        long FadeStartTimestamp = 0, long LastVisibleFrame = 0, long FadeOutStartTimestamp = 0);
+        long FadeStartTimestamp = 0, long LastVisibleFrame = 0, long FadeStartDrawFrame = 0,
+        long FadeOutStartTimestamp = 0);
 
     private const string PresentVertexShader = """
         #version 330 core
