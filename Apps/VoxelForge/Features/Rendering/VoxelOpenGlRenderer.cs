@@ -1135,7 +1135,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (!gpuMeasured) return 1;
 
         double gpuMs = previous.GpuMilliseconds;
-        if (previous.CpuMilliseconds < 4.0 && gpuMs < 5.0) return 3;
+        if (previous.CpuMilliseconds < 4.0 && gpuMs < 5.0) return 2;
         if (previous.CpuMilliseconds < 7.0 && gpuMs < 9.0) return 2;
         return 1;
     }
