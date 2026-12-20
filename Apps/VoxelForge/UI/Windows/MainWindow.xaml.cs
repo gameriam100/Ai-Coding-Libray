@@ -212,6 +212,8 @@ public partial class MainWindow : Window
     private int _dispatcherLatencyProbeRunning;
     private readonly DispatcherTimer _workerSchedulerWindowTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _resourceMetricsTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _settingsSaveTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(300) };
+    private readonly DispatcherTimer _statusToastTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2.5) };
     private readonly DispatcherTimer _skyTimeUiTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
     private bool _updatingSkyTimeUi;
     private SystemResourceMonitor? _systemResourceMonitor;
@@ -405,6 +407,12 @@ public partial class MainWindow : Window
         };
         _workerSchedulerWindowTimer.Tick += WorkerSchedulerWindowTimer_Tick;
         _resourceMetricsTimer.Tick += ResourceMetricsTimer_Tick;
+        _settingsSaveTimer.Tick += (_, _) => SaveUserSettingsNow();
+        _statusToastTimer.Tick += (_, _) =>
+        {
+            _statusToastTimer.Stop();
+            StatusToast.Visibility = Visibility.Collapsed;
+        };
         _skyTimeUiTimer.Tick += SkyTimeUiTimer_Tick;
         _skyTimeUiTimer.Start();
         Closed += (_, _) => _skyTimeUiTimer.Stop();
