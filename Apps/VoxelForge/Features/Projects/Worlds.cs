@@ -1,4 +1,5 @@
 using Microsoft.Win32;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.IO.Compression;
 using System.Text.Json;
@@ -295,7 +296,8 @@ public partial class MainWindow
         };
         if (dialog.ShowDialog(this) != true) return;
 
-        string temporary = dialog.FileName + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string destinationPath = dialog.FileName;
+        string temporary = destinationPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             if (world.Id == _activeWorldId)
@@ -315,7 +317,7 @@ public partial class MainWindow
                     using var entryStream = metadataEntry.Open();
                     JsonSerializer.Serialize(entryStream, world, JsonOptions);
                 }
-                File.Move(temporary, dialog.FileName, true);
+                File.Move(temporary, destinationPath, true);
             });
             ShowStatus($"Exported {world.Name} as a world ZIP.");
         }
@@ -331,13 +333,14 @@ public partial class MainWindow
         var dialog = new OpenFileDialog { Filter = "VoxelForge world archive (*.zip)|*.zip|All files (*.*)|*.*" };
         if (dialog.ShowDialog(this) != true) return;
 
+        string sourceZipPath = dialog.FileName;
         string temporaryWorld = Path.Combine(Path.GetTempPath(), "voxelforge-import-" + Guid.NewGuid().ToString("N") + ".vxf");
         try
         {
-            string importedName = Path.GetFileNameWithoutExtension(dialog.FileName);
+            string importedName = Path.GetFileNameWithoutExtension(sourceZipPath);
             await Task.Run(() =>
             {
-                using var archive = ZipFile.OpenRead(dialog.FileName);
+                using var archive = ZipFile.OpenRead(sourceZipPath);
                 ZipArchiveEntry entry = archive.GetEntry("world.vxf")
                     ?? throw new InvalidDataException("The ZIP does not contain world.vxf.");
                 if (entry.Length <= 0 || entry.Length > MaximumWorldArchiveBytes)
