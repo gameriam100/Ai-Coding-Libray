@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private const int MinRenderDistanceChunks = 2;
     private const int MaxRenderDistanceChunks = 31;
     private const int DefaultRenderDistanceChunks = 12;
+    private const int DefaultVerticalRenderDistanceChunks = 8;
     private const int ChunkStreamDelayMilliseconds = 120;
     private const double DefaultRenderDistance = DefaultRenderDistanceChunks * RenderChunkSize;
     private const double PlayerWidth = 0.6;
@@ -242,9 +243,13 @@ public partial class MainWindow : Window
     private int _activeAntiAliasingSamples;
     private bool _softwareGpuWarningShown;
     private double _renderDistanceBlocks = DefaultRenderDistance;
+    private int _verticalRenderDistanceChunks = DefaultVerticalRenderDistanceChunks;
     private int RenderDistanceChunks => MemoryBudget.ClampRadius(Math.Clamp(
         (int)Math.Round(_renderDistanceBlocks / RenderChunkSize),
         MinRenderDistanceChunks, MaxRenderDistanceChunks), MinRenderDistanceChunks);
+    private int HorizontalRenderDistanceChunks => RenderDistanceChunks;
+    private int VerticalRenderDistanceChunks => Math.Clamp(
+        _verticalRenderDistanceChunks, MinRenderDistanceChunks, MaxRenderDistanceChunks);
     private double EffectiveRenderDistanceBlocks => RenderDistanceChunks * (double)RenderChunkSize;
     private double _renderResolutionScale = 1.0;
     private bool _showEditorGrid = true;
@@ -275,6 +280,7 @@ public partial class MainWindow : Window
     private int _lastStreamCameraChunkY = int.MinValue;
     private int _lastStreamCameraChunkZ = int.MinValue;
     private int _lastStreamRenderRadius = -1;
+    private int _lastStreamVerticalRenderRadius = -1;
     private long _nextChunkStreamDispatchTimestamp;
     private readonly IVoxelRenderBackend _renderBackend;
     private readonly RenderBackendCoordinator _renderCoordinator;
@@ -725,6 +731,7 @@ public partial class MainWindow : Window
         public int MaxFrameRate { get; set; } = 60;
         public int AntiAliasingSamples { get; set; }
         public double RenderDistanceBlocks { get; set; } = DefaultRenderDistance;
+        public int VerticalRenderDistanceChunks { get; set; } = DefaultVerticalRenderDistanceChunks;
         public double RenderResolutionScale { get; set; } = 1.0;
         public int RenderScaleMigrationVersion { get; set; }
         public int VisualQualityMigrationVersion { get; set; }
