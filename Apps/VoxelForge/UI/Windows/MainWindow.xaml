@@ -333,7 +333,6 @@
                                             <TextBlock x:Name="AntiAliasingStatusText" Text="" Visibility="Collapsed" />
                                             <Separator Margin="0,7" />
                                             <TextBlock Text="FRAME PACING" Style="{StaticResource FieldLabel}" />
-                                            <CheckBox x:Name="VSyncBox" Content="VSync" IsChecked="True" Margin="0,2,0,6" Checked="VSync_Changed" Unchecked="VSync_Changed" />
                                             <DockPanel>
                                                 <TextBlock Text="Max FPS" Style="{StaticResource FieldLabel}" Margin="0" />
                                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
