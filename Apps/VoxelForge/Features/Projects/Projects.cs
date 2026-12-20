@@ -231,14 +231,26 @@ public partial class MainWindow
     {
         var dialog = new SaveFileDialog { Filter = "VoxelForge project (*.json)|*.json", FileName = SafeFileName(ExportNameBox.Text) + ".json" };
         if (dialog.ShowDialog(this) != true) return;
+        string? temporaryPath = null;
         try
         {
-            File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(CreateProjectDto(), JsonOptions));
+            string json = JsonSerializer.Serialize(CreateProjectDto(), JsonOptions);
+            temporaryPath = dialog.FileName + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllText(temporaryPath, json);
+            File.Move(temporaryPath, dialog.FileName, true);
+            temporaryPath = null;
             _currentProjectPath = dialog.FileName;
             AutoSaveStatus.Text = "Project saved";
             ShowStatus("Project saved.");
         }
         catch (Exception ex) { ShowStatus($"Save failed: {ex.Message}"); }
+        finally
+        {
+            if (temporaryPath is not null)
+            {
+                try { File.Delete(temporaryPath); } catch { }
+            }
+        }
     }
 
     private void OpenProject_Click(object sender, RoutedEventArgs e)
