@@ -103,7 +103,6 @@ public partial class MainWindow
                 _renderParticlesEnabled,
                 _renderEditorOverlaysEnabled);
             RenderOptimizationSettings renderOptimizations = new(
-                _chunkRegionCullingEnabled,
                 _chunkFrustumCullingEnabled,
                 _gridRegionCacheEnabled,
                 _pixelCrispUpscalingEnabled,
