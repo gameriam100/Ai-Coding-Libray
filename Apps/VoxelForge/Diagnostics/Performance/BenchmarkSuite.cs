@@ -109,14 +109,15 @@ public partial class MainWindow
         _performancePhases.TakeWindowSnapshot();
         _performancePhases.ResetDispatcherQueueWaitSummary();
         _dispatcherPrioritySampler.Reset();
-        _performancePhases.SetEnabled(true);
         _performanceDiagnostics.Reset();
         UpdateResourceMonitorLifecycle();
         _resourceMetricsTimer.Start();
         if (_systemResourceMonitor?.Latest is { } initialResourceSample)
             _benchmarkResourceSamples.Add(initialResourceSample);
-        StartDispatcherLatencyProbe();
 
+        // Keep synchronous GUI/edit diagnostics out of dispatcher latency samples.
+        // They intentionally block the UI thread and would otherwise dominate the
+        // input/background wait measurements before the render benchmark begins.
         Dictionary<string, int> layerBases = new(_blockLayerBases, StringComparer.Ordinal);
         try { _benchmarkCpuResults.AddRange(RunGuiDiagnosticSuite()); }
         catch (Exception ex) { _benchmarkCpuResults.Add(new CpuBenchmarkResult("GUI diagnostic failed: " + ex.GetType().Name, 0, 0, 0, 0)); }
@@ -136,6 +137,8 @@ public partial class MainWindow
                 benchmarkToken);
             if (!_benchmarkRunning || benchmarkToken.IsCancellationRequested) return;
             _benchmarkCpuResults.AddRange(cpuResults);
+            _performancePhases.SetEnabled(true);
+            StartDispatcherLatencyProbe();
             _benchmarkCollectRenderSamples = true;
             _benchmarkStageIndex = -1;
             BeginNextBenchmarkRenderStage();
