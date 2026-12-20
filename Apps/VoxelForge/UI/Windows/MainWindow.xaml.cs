@@ -225,6 +225,8 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _orbitCameraUpdateTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(8) };
     private bool _orbitCameraUpdatePending;
     private int _viewportInvalidationPending;
+    private int _compositionFrameLoopActive;
+    private long _lastCompositionFrameTimestamp;
     private RawMouseInputService _rawMouseInput = null!;
     private PlayerSimulationService _playerSimulation = null!;
     private bool _cursorClipped;
@@ -246,7 +248,6 @@ public partial class MainWindow : Window
     private int _gridDetail = 2;
     private long _lastRenderTimestamp;
     private long _lastUploadGpuTimingSampleTimestamp;
-    private bool _renderRequestDeferred;
     private long _fpsWindowStartTimestamp;
     private long _lastSuccessfulRenderTimestamp;
     private long _lastDiagnosticsHudUpdateTimestamp;
@@ -262,7 +263,6 @@ public partial class MainWindow : Window
     // Autosave runs at background dispatcher priority and only after the user is idle.
     private readonly DispatcherTimer _autosaveTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer _particleTimer = new() { Interval = TimeSpan.FromMilliseconds(30) };
-    private readonly DispatcherTimer _renderPacingTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(1) };
     private readonly DispatcherTimer _chunkBuildDebounceTimer = new() { Interval = TimeSpan.FromMilliseconds(135) };
     private readonly DispatcherTimer _chunkStreamingTimer = new(DispatcherPriority.Background)
     {
@@ -499,14 +499,6 @@ public partial class MainWindow : Window
         ContentRendered += (_, _) =>
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(InitializeEditorAfterFirstPaint));
         _editTimer.Tick += EditTimer_Tick;
-        _renderPacingTimer.Tick += (_, _) =>
-        {
-            _renderPacingTimer.Stop();
-            _renderRequestDeferred = false;
-            if (_openGlAvailable && !_renderShutdown.IsCancellationRequested && IsVisible &&
-                WindowState != WindowState.Minimized)
-                OpenGlViewport?.InvalidateVisual();
-        };
         _orbitCameraUpdateTimer.Tick += (_, _) =>
         {
             _orbitCameraUpdateTimer.Stop();
@@ -518,6 +510,7 @@ public partial class MainWindow : Window
         _particleTimer.Tick += ParticleTimer_Tick;
         Deactivated += (_, _) =>
         {
+            StopViewportCompositionLoop();
             StopMovementFrames();
             _pendingRawMouse.Clear();
             _rawMouseInput.ResetAbsolutePositions();
@@ -526,6 +519,7 @@ public partial class MainWindow : Window
         };
         Activated += (_, _) =>
         {
+            StartViewportCompositionLoop();
             if (_isInteractive && !_interactiveMenuOpen)
             {
                 _pendingRawMouse.Clear();
@@ -555,7 +549,8 @@ public partial class MainWindow : Window
             UpdateSelectionActionDescription();
             UpdateSelectionPickBanner();
             if (_editorStateInitialized) UpdateChunkVisibility(true);
-            if (_openGlAvailable) OpenGlViewport.InvalidateVisual();
+            StartViewportCompositionLoop();
+            RequestViewportRender();
             OpenGlViewport.Focus();
             UpdateFramePacingSettings();
         };
