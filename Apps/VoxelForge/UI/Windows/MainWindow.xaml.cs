@@ -535,6 +535,7 @@ public partial class MainWindow : Window
         }
         if (!restored)
         {
+            _autosaveChunkFiles = null;
             _voxels.Clear();
             _smallVoxels.Clear();
             _collisionOccupancy.Clear();
