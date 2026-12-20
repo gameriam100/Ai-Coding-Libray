@@ -100,7 +100,9 @@ public partial class MainWindow
             _placeSounds = data.PlaceSounds; _breakSounds = data.BreakSounds; _particlesEnabled = data.Particles;
             _effectsVolume = Math.Clamp(data.EffectsVolume, 0, 1); _isPinned = data.IsPinned;
             _verticalSyncEnabled = data.VerticalSyncEnabled;
-            _maxFrameRate = FrameRateOptions.Contains(data.MaxFrameRate) ? data.MaxFrameRate : 60;
+            _maxFrameRate = data.MaxFrameRate == 128
+                ? 120
+                : FrameRateOptions.Contains(data.MaxFrameRate) ? data.MaxFrameRate : 60;
             _antiAliasingSamples = new[] { 0, 2, 4, 8 }.Contains(data.AntiAliasingSamples) ? data.AntiAliasingSamples : 0;
             _renderDistanceBlocks = Math.Clamp(
                 (int)Math.Round(data.RenderDistanceBlocks / RenderChunkSize),
