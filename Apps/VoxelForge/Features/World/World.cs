@@ -992,6 +992,13 @@ public partial class MainWindow
 
                     if (task.IsCompletedSuccessfully)
                         ApplyChunkBuildResult(key, version, task.Result);
+                    else if (task.IsCanceled && _chunkBuildVersions.GetValueOrDefault(key) == version)
+                    {
+                        // A cancelled job that still owns the current generation did
+                        // not publish a mesh. Release its known marker so streaming can retry.
+                        _chunkMeshesKnown.Remove(key);
+                        _urgentChunkBuilds.Add(key);
+                    }
                     else if (task.IsFaulted && _chunkBuildVersions.GetValueOrDefault(key) == version)
                     {
                         _chunkMeshesKnown.Remove(key);
