@@ -25,6 +25,7 @@ public partial class MainWindow
         _renderVoidEnabled = RenderVoidBox.IsChecked == true;
         _renderFloorEnabled = RenderFloorBox.IsChecked == true;
         _renderGridEnabled = RenderGridPassBox.IsChecked == true;
+        bool wasChunkRenderingEnabled = _renderChunksEnabled;
         _renderChunksEnabled = RenderChunksBox.IsChecked == true;
         _gridRegionCacheEnabled = GridRegionCacheBox.IsChecked == true;
         _pixelCrispUpscalingEnabled = PixelCrispUpscalingBox.IsChecked == true;
@@ -48,6 +49,19 @@ public partial class MainWindow
             _emergencyQualityFallbackActive = false;
         UpdateResourceMonitorLifecycle();
         if (meshingChanged) RebuildWorldVisuals();
+        if (wasChunkRenderingEnabled != _renderChunksEnabled)
+        {
+            if (_renderChunksEnabled)
+            {
+                _chunkBuildQueueDirty = true;
+                Interlocked.Exchange(ref _nextChunkStreamDispatchTimestamp, 0);
+                UpdateChunkVisibility(true);
+            }
+            else
+            {
+                _chunkStreamingTimer.Stop();
+            }
+        }
         OpenGlViewport?.InvalidateVisual();
         SaveUserSettings();
     }
