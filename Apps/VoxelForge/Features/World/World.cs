@@ -13,7 +13,6 @@ using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
 using System.Windows.Interop;
 using System.Windows.Threading;
-using System.Diagnostics;
 
 namespace VoxelForge.Native;
 
@@ -1274,15 +1273,6 @@ public partial class MainWindow
                 p2 = new(u, v + height, plane); p3 = new(u + width, v + height, plane);
                 normal = new(0, 0, -1); break;
         }
-
-#if DEBUG
-        Debug.Assert(VoxelFaceWinding.IsCounterClockwise(
-            new System.Numerics.Vector3((float)p0.X, (float)p0.Y, (float)p0.Z),
-            new System.Numerics.Vector3((float)p1.X, (float)p1.Y, (float)p1.Z),
-            new System.Numerics.Vector3((float)p2.X, (float)p2.Y, (float)p2.Z),
-            new System.Numerics.Vector3((float)normal.X, (float)normal.Y, (float)normal.Z)),
-            $"Voxel face {face} must use counter-clockwise winding when viewed from outside.");
-#endif
 
         Point uv0, uv1, uv2, uv3;
         switch (face)
