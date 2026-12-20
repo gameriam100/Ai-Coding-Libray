@@ -2,6 +2,7 @@
 **/bin/
 **/obj/
 **/artifacts/
+**/Voxel_forge_exe/
 **/publish/
 *.user
 *.suo

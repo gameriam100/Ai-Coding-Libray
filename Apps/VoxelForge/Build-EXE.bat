@@ -33,9 +33,19 @@ echo Target architecture: 64-bit x64
 echo Runtime identifier: %RID%
 echo Configuration: Release
 echo Output: %EXE_PATH%
+echo Build files: %~dp0Voxel_forge_exe\build
 echo.
 echo Restoring packages...
 dotnet restore "%~dp0VoxelForge.Native.csproj" -r %RID%
+if errorlevel 1 goto :failed
+
+echo.
+echo Removing previous executable output...
+if exist "%~dp0bin" (
+rmdir /s /q "%~dp0bin"
+if errorlevel 1 goto :failed
+)
+mkdir "%~dp0bin"
 if errorlevel 1 goto :failed
 
 echo.
@@ -70,7 +80,7 @@ start "" "%EXE_PATH%"
 if errorlevel 1 goto :launch_failed
 echo VoxelForge has been started.
 echo.
-echo The executable and runtime files are placed directly in the bin folder.
+echo Old files in bin were cleared before publishing.
 exit /b 0
 
 :launch_failed

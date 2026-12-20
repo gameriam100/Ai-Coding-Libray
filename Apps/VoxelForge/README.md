@@ -9,13 +9,13 @@
 1. Install the **.NET 10 SDK**.
 2. Open the `Apps/VoxelForge` folder.
 3. Run `Build-EXE.bat`.
-4. The script builds and starts VoxelForge.
+4. The script clears old files from `bin`, builds, and starts VoxelForge.
 
 The executable is created directly in:
 
 `bin/VoxelForge.exe`
 
-Build intermediates are kept separately under `artifacts/build`.
+Build intermediates are stored separately in `Voxel_forge_exe/build`.
 
 VoxelForge is x64-only. It does not support 32-bit Windows.
 
@@ -41,7 +41,7 @@ Use **Run Full Tests** in the in-game diagnostics panel for the performance benc
 
 ## Documentation
 
-- [Update log](Documentation/UpdateLog.md)
+- [Complete update log](Documentation/UpdateLog.md)
 - [Update plans](Documentation/UpdatePlans.md)
 
 Keep changes small and focused. Build and run tests after code changes.
