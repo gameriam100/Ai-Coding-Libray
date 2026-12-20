@@ -45,6 +45,7 @@ public partial class MainWindow
                 MaxFrameRate = _maxFrameRate,
                 AntiAliasingSamples = _antiAliasingSamples,
                 RenderDistanceBlocks = _renderDistanceBlocks,
+                VerticalRenderDistanceChunks = _verticalRenderDistanceChunks,
                 RenderResolutionScale = _renderResolutionScale,
                 RenderScaleMigrationVersion = 1,
                 VisualQualityMigrationVersion = 1,
@@ -106,6 +107,8 @@ public partial class MainWindow
             _renderDistanceBlocks = Math.Clamp(
                 (int)Math.Round(data.RenderDistanceBlocks / RenderChunkSize),
                 MinRenderDistanceChunks, MaxRenderDistanceChunks) * RenderChunkSize;
+            _verticalRenderDistanceChunks = Math.Clamp(
+                data.VerticalRenderDistanceChunks, MinRenderDistanceChunks, MaxRenderDistanceChunks);
             _renderResolutionScale = data.RenderScaleMigrationVersion < 1
                 ? 1.0
                 : data.RenderResolutionScale >= 0.875 ? 1.0 : 0.5;
@@ -151,10 +154,10 @@ public partial class MainWindow
         MoveSpeedSlider.Value = _moveSpeed; SensitivitySlider.Value = _mouseSensitivity; FovSlider.Value = _fieldOfView;
         int fpsIndex = Array.IndexOf(FrameRateOptions, _maxFrameRate);
         FrameRateSlider.Value = fpsIndex >= 0 ? fpsIndex : 3;
-        RenderDistanceSlider.Value = Math.Clamp(
-            (int)Math.Round(_renderDistanceBlocks / RenderChunkSize),
-            MinRenderDistanceChunks, MaxRenderDistanceChunks);
-        RenderDistanceValue.Text = $"{RenderDistanceChunks} chunks";
+        HorizontalRenderDistanceSlider.Value = HorizontalRenderDistanceChunks;
+        HorizontalRenderDistanceValue.Text = $"{HorizontalRenderDistanceChunks} chunks";
+        VerticalRenderDistanceSlider.Value = VerticalRenderDistanceChunks;
+        VerticalRenderDistanceValue.Text = $"{VerticalRenderDistanceChunks} chunks";
         ShowEditorGridBox.IsChecked = _showEditorGrid;
         RenderSkyBox.IsChecked = _renderSkyEnabled;
         RenderVoidBox.IsChecked = _renderVoidEnabled;
@@ -198,7 +201,8 @@ public partial class MainWindow
         UpdateBrushSizeLabel();
         MoveSpeedValue.Text = $"{_moveSpeed:0.0}×"; SensitivityValue.Text = $"{Math.Round(_mouseSensitivity * 200):0}%";
         FrameRateValue.Text = _maxFrameRate <= 0 ? "Uncapped" : $"{GetEffectiveFrameRateLimit()} FPS";
-        RenderDistanceValue.Text = $"{RenderDistanceChunks} chunks";
+        HorizontalRenderDistanceValue.Text = $"{HorizontalRenderDistanceChunks} chunks";
+        VerticalRenderDistanceValue.Text = $"{VerticalRenderDistanceChunks} chunks";
         AntiAliasingStatusText.Text = string.Empty;
         AntiAliasingStatusText.Visibility = Visibility.Collapsed;
         FovValue.Text = $"{_fieldOfView:0}°"; BlockRangeValue.Text = $"{_blockRange:0} blocks";
