@@ -55,6 +55,7 @@ internal static class MemoryBudget
     private static int _cooldown;
     private static int _calmSamples;
     private static int _gpuRefusals;
+    private static int _gpuRefusalStreak;
 
     public static MemoryPressure Pressure => (MemoryPressure)Volatile.Read(ref _pressure);
     public static long GpuBytes => Interlocked.Read(ref _gpuBytes);
@@ -141,12 +142,15 @@ internal static class MemoryBudget
         long available = AvailablePhysicalBytes;
         long managedHeap = ManagedHeapBytes;
         int gpuRefusals = Interlocked.Exchange(ref _gpuRefusals, 0);
+        int gpuRefusalStreak = gpuRefusals > 0
+            ? Interlocked.Increment(ref _gpuRefusalStreak)
+            : Interlocked.Exchange(ref _gpuRefusalStreak, 0);
         if (total >= Interlocked.Read(ref _criticalBytes) || total >= TotalLimitBytes || gpu >= GpuLimitBytes ||
             (available > 0 && available < CriticalAvailableBytes) ||
-            gpuRefusals >= 8)
+            gpuRefusalStreak >= 2)
             return MemoryPressure.Critical;
         // A single transient allocation refusal is a warning. Repeated refusals in
-        // one sampling window indicate sustained GPU-budget saturation and trigger
+        // consecutive sampling windows indicate sustained GPU-budget saturation and trigger
         // the existing bounded radius-reduction recovery path.
         if (gpuRefusals > 0 || managedHeap >= ManagedHeapSoftLimitBytes)
             return MemoryPressure.High;
