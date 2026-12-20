@@ -196,13 +196,7 @@ public partial class MainWindow
                         record.Runs = runs;
                         record.Blocks = null;
                         record.BlockCount = blockCount;
-                        string migratedJson = JsonSerializer.Serialize(record, JsonOptions);
-                        _ = Task.Run(() =>
-                        {
-                            string temporaryPath = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                            try { File.WriteAllText(temporaryPath, migratedJson); File.Move(temporaryPath, file, true); }
-                            catch { try { if (File.Exists(temporaryPath)) File.Delete(temporaryPath); } catch { } }
-                        });
+                        record.NeedsMigration = true;
                     }
                     else
                     {
@@ -230,6 +224,18 @@ public partial class MainWindow
             }
 
             foreach (var record in loaded.OrderByDescending(item => item.SavedAt).Take(50)) _structures.Add(record);
+            foreach (StructureRecord record in _structures.Where(item => item.NeedsMigration))
+            {
+                record.NeedsMigration = false;
+                string migratedJson = JsonSerializer.Serialize(record, JsonOptions);
+                string migratedPath = record.FilePath!;
+                _ = Task.Run(() =>
+                {
+                    string temporaryPath = migratedPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    try { File.WriteAllText(temporaryPath, migratedJson); File.Move(temporaryPath, migratedPath, true); }
+                    catch { try { if (File.Exists(temporaryPath)) File.Delete(temporaryPath); } catch { } }
+                });
+            }
             var retained = _structures.Select(item => item.FilePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var record in loaded.Where(item => !retained.Contains(item.FilePath)))
                 if (record.FilePath is not null && File.Exists(record.FilePath)) File.Delete(record.FilePath);
