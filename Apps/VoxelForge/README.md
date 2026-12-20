@@ -1,6 +1,6 @@
 # VoxelForge
 
-**Version:** 1.5.82  
+**Version:** 1.5.83  
 **For:** Windows  
 **Built with:** C#, .NET 10, WPF, and OpenGL
 
@@ -24,11 +24,15 @@ VoxelForge now publishes as a 32-bit x86 application (`win-x86`) so it can run o
 
 The 1 GB figure is the minimum system-memory target, not a guarantee of smooth performance on every 1 GB PC. OpenGL driver memory and other Windows applications also use RAM. .NET 10 does not support Windows 7 or Windows 8.1; verify that the installed Windows edition is listed as supported by .NET 10 before building or running.
 
-## 3. Indexed chunk rendering
+## 3. Chunk visibility and culling
+
+The renderer's chunk candidate list is bounded to populated chunks around the camera and is rebuilt only when the world manifest, camera chunk, or render distance changes. Per-frame rendering skips chunks without a resident GPU mesh before running precise distance and frustum tests. The Performance report exposes candidate, resident, distance-rejected, frustum-rejected, and draw-submission counts. Block-face culling and greedy meshing remain mesh-build operations; OpenGL backface culling remains GPU-side.
+
+## 4. Indexed chunk rendering
 
 Each 16×16×16 render chunk now uploads one combined vertex buffer and one 32-bit index buffer. The existing greedy mesher and hidden-face culling still build exposed quads; the worker converts each six-vertex quad into four unique vertices plus six indices before GPU upload. UVs, normals, ambient occlusion, and sunlight values remain attached to their original corners. The Performance report includes resident mesh, vertex, index, and buffer-capacity counts.
 
-## 4. Runtime Data Storage — 5 Steps
+## 5. Runtime Data Storage — 5 Steps
 
 1. [x] **RLE storage core:** Added compact voxel runs to `Core/World/RleVoxelStorage.cs`, using 32×256×32 storage sections.
 2. [x] **Connect world storage:** The world now uses an RLE-backed dictionary.
@@ -38,7 +42,7 @@ Each 16×16×16 render chunk now uploads one combined vertex buffer and one 32-b
 
 Note: Biome IDs can be cached when supplied by a world-generation system. VoxelForge does not currently generate biomes.
 
-## 5. Run storage and mesh tests
+## 6. Run storage and mesh tests
 
 Run the standalone RLE tests with the .NET 10 SDK:
 
@@ -46,14 +50,14 @@ Run the standalone RLE tests with the .NET 10 SDK:
 
 This test project compiles the same `RleVoxelStorage.cs` and `IndexedChunkMesh.cs` sources used by VoxelForge and requires no WPF or NuGet packages. It checks randomized RLE writes, batch edits, vertical spans, negative coordinates, section boundaries, height caching, transitions, cloning, clearing, indexed triangle equivalence, empty meshes, incomplete quads, and index values beyond the 16-bit range. The VoxelForge Performance benchmark also checks the RLE dictionary adapter and measures the live editor, rendering, process memory, and audio. Run that benchmark on the target PC before comparing performance.
 
-## 6. Where to make changes
+## 7. Where to make changes
 
 - `UI` — windows, menus, and controls.
 - `Features` — world, camera, blocks, tools, audio, and rendering.
 - `Core` — shared engine systems.
 - `Diagnostics` — tests and performance reports.
 
-## 7. Update steps
+## 8. Update steps
 
 1. Find the file for the feature.
 2. Change one system at a time.
@@ -61,7 +65,7 @@ This test project compiles the same `RleVoxelStorage.cs` and `IndexedChunkMesh.c
 4. Fix all build errors.
 5. Open the app and test the change before starting another update.
 
-## 8. Top fixes to work on
+## 9. Top fixes to work on
 
 1. **Movement stutter** — make mouse turning and camera movement smooth.
 2. **Chunk loading** — stop chunk loading and unloading from causing pauses.
@@ -70,6 +74,6 @@ This test project compiles the same `RleVoxelStorage.cs` and `IndexedChunkMesh.c
 5. **Audio delay** — reduce sound lag and late playback.
 6. **Runtime data storage** — run the RLE tests and compare benchmark results on the target PC.
 
-## 9. Important rule
+## 10. Important rule
 
 Make small, focused changes. Keep working features intact. Build and test after each change.
