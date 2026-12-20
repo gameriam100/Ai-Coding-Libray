@@ -493,6 +493,167 @@ internal sealed class RleChunkColumn
         return true;
     }
 
+    public int GetHighestOccupiedY(int x, int z)
+    {
+        if (!_runs.TryGetValue(GetColumnIndex(x, z), out List<RleVoxelRun>? runs))
+            return -1;
+
+        int cursor = RleVoxelStorage.ColumnHeight;
+        for (int index = runs.Count - 1; index >= 0; index--)
+        {
+            RleVoxelRun run = runs[index];
+            cursor -= run.RunLength;
+            if (run.VoxelType != 0)
+                return cursor + run.RunLength - 1;
+        }
+
+        return -1;
+    }
+
+    public void AppendTransitions(
+        int x,
+        int z,
+        int originY,
+        int minLocalY,
+        int maxLocalY,
+        ref ushort previousType,
+        List<RleSurfaceTransition> transitions)
+    {
+        if (!_runs.TryGetValue(GetColumnIndex(x, z), out List<RleVoxelRun>? runs))
+        {
+            if (previousType != 0)
+            {
+                transitions.Add(new RleSurfaceTransition(originY + minLocalY, previousType, 0));
+                previousType = 0;
+            }
+            return;
+        }
+
+        int cursor = 0;
+        foreach (RleVoxelRun run in runs)
+        {
+            if (cursor >= maxLocalY) break;
+            int runEnd = cursor + run.RunLength;
+
+            if (cursor < minLocalY)
+            {
+                if (runEnd > minLocalY)
+                    previousType = run.VoxelType;
+            }
+            else if (run.VoxelType != previousType)
+            {
+                transitions.Add(new RleSurfaceTransition(originY + cursor, previousType, run.VoxelType));
+                previousType = run.VoxelType;
+            }
+
+            cursor = runEnd;
+        }
+    }
+
+    public int SetVoxelSpan(
+        int x,
+        int z,
+        int startY,
+        int length,
+        ushort voxelType,
+        out int occupancyDelta)
+    {
+        occupancyDelta = 0;
+        if (length <= 0 || startY < 0 || startY + length > RleVoxelStorage.ColumnHeight)
+            return 0;
+
+        int columnIndex = GetColumnIndex(x, z);
+        _runs.TryGetValue(columnIndex, out List<RleVoxelRun>? runs);
+        if (runs is null && voxelType == 0)
+            return 0;
+
+        if (runs is null)
+        {
+            runs = [new RleVoxelRun(0, RleVoxelStorage.ColumnHeight)];
+            _runs.Add(columnIndex, runs);
+        }
+
+        int endY = startY + length;
+        int cursor = 0;
+        int occupiedBefore = 0;
+        int sameTypeCount = 0;
+        foreach (RleVoxelRun run in runs)
+        {
+            int runEnd = cursor + run.RunLength;
+            int overlap = Math.Max(0, Math.Min(endY, runEnd) - Math.Max(startY, cursor));
+            if (overlap > 0)
+            {
+                if (run.VoxelType != 0) occupiedBefore += overlap;
+                if (run.VoxelType == voxelType) sameTypeCount += overlap;
+            }
+            cursor = runEnd;
+            if (cursor >= endY) break;
+        }
+
+        int changedCount = length - sameTypeCount;
+        if (changedCount == 0)
+            return 0;
+
+        int startIndex = SplitAt(runs, startY);
+        int endIndex = SplitAt(runs, endY);
+        runs.RemoveRange(startIndex, endIndex - startIndex);
+        runs.Insert(startIndex, new RleVoxelRun(voxelType, (ushort)length));
+        MergeAllRuns(runs);
+
+        occupancyDelta = (voxelType == 0 ? 0 : length) - occupiedBefore;
+        NonAirVoxelCount += occupancyDelta;
+
+        if (runs.Count == 1 && runs[0].VoxelType == 0 && runs[0].RunLength == RleVoxelStorage.ColumnHeight)
+            _runs.Remove(columnIndex);
+
+        return changedCount;
+    }
+
+    private static int SplitAt(List<RleVoxelRun> runs, int position)
+    {
+        if (position <= 0) return 0;
+
+        int cursor = 0;
+        for (int index = 0; index < runs.Count; index++)
+        {
+            int runEnd = cursor + runs[index].RunLength;
+            if (position == cursor) return index;
+            if (position == runEnd) return index + 1;
+            if (position > cursor && position < runEnd)
+            {
+                RleVoxelRun run = runs[index];
+                int firstLength = position - cursor;
+                int secondLength = runEnd - position;
+                runs[index] = new RleVoxelRun(run.VoxelType, (ushort)firstLength);
+                runs.Insert(index + 1, new RleVoxelRun(run.VoxelType, (ushort)secondLength));
+                return index + 1;
+            }
+            cursor = runEnd;
+        }
+
+        return runs.Count;
+    }
+
+    private static void MergeAllRuns(List<RleVoxelRun> runs)
+    {
+        for (int index = 0; index + 1 < runs.Count;)
+        {
+            RleVoxelRun current = runs[index];
+            RleVoxelRun next = runs[index + 1];
+            if (current.VoxelType == next.VoxelType)
+            {
+                runs[index] = new RleVoxelRun(
+                    current.VoxelType,
+                    (ushort)(current.RunLength + next.RunLength));
+                runs.RemoveAt(index + 1);
+            }
+            else
+            {
+                index++;
+            }
+        }
+    }
+
     public int SetVoxelTypes(
         int x,
         int z,
