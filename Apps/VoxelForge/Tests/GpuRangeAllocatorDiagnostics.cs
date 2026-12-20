@@ -28,8 +28,8 @@ internal static class GpuRangeAllocatorDiagnostics
         if (!allocator.TryAllocate(32, out int first) || first != 0)
             throw new InvalidOperationException("Initial GPU range allocation failed.");
         allocator.Grow(128);
-        if (!allocator.TryAllocate(64, out int second) || second != 64)
-            throw new InvalidOperationException("GPU range growth did not expose its new capacity.");
+        if (!allocator.TryAllocate(64, out int second) || second != 32)
+            throw new InvalidOperationException("GPU range growth did not coalesce and expose its new capacity.");
         allocator.Free(first, 32);
         allocator.Free(second, 64);
         if (!allocator.TryAllocate(128, out int full) || full != 0)
