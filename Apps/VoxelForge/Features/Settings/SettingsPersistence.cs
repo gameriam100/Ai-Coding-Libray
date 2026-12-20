@@ -65,6 +65,7 @@ public partial class MainWindow
                 BlockSunlightShadingEnabled = _blockSunlightShadingEnabled,
                 BlockAtmosphericFadeEnabled = _blockAtmosphericFadeEnabled,
                 NearestBlockTexturesEnabled = _nearestBlockTexturesEnabled,
+                MicrovoxelLodEnabled = _microvoxelLodEnabled,
                 RenderParticlesEnabled = _renderParticlesEnabled,
                 RenderEditorOverlaysEnabled = _renderEditorOverlaysEnabled,
                 AdaptiveMeshWorkersEnabled = _adaptiveMeshWorkersEnabled,
@@ -128,6 +129,7 @@ public partial class MainWindow
             _blockSunlightShadingEnabled = applyVisualDefaults ? false : data.BlockSunlightShadingEnabled;
             _blockAtmosphericFadeEnabled = applyVisualDefaults ? false : data.BlockAtmosphericFadeEnabled;
             _nearestBlockTexturesEnabled = data.NearestBlockTexturesEnabled;
+            _microvoxelLodEnabled = data.MicrovoxelLodEnabled;
             _renderParticlesEnabled = data.RenderParticlesEnabled;
             _renderEditorOverlaysEnabled = data.RenderEditorOverlaysEnabled;
             _adaptiveMeshWorkersEnabled = data.AdaptiveMeshWorkersEnabled;
@@ -173,6 +175,7 @@ public partial class MainWindow
         BlockSunlightShadingBox.IsChecked = _blockSunlightShadingEnabled;
         BlockAtmosphericFadeBox.IsChecked = _blockAtmosphericFadeEnabled;
         NearestBlockTexturesBox.IsChecked = _nearestBlockTexturesEnabled;
+        MicrovoxelLodBox.IsChecked = _microvoxelLodEnabled;
         RenderParticlesBox.IsChecked = _renderParticlesEnabled;
         RenderEditorOverlaysBox.IsChecked = _renderEditorOverlaysEnabled;
         AdaptiveMeshWorkersBox.IsChecked = _adaptiveMeshWorkersEnabled;
