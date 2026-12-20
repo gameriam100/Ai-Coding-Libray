@@ -157,18 +157,19 @@ internal sealed class RleVoxelStorage
                 _columns.Add(key, column);
             }
 
-            changedCount += column.SetVoxelSpan(
+            int sectionChanges = column.SetVoxelSpan(
                 FloorMod(x, ColumnWidth),
                 FloorMod(z, ColumnDepth),
                 localY,
                 spanLength,
                 voxelType,
                 out int occupancyDelta);
+            changedCount += sectionChanges;
             _storedVoxelCount += occupancyDelta;
 
             if (column.IsEmpty)
                 _columns.Remove(key);
-            if (changedCount > 0)
+            if (sectionChanges > 0)
                 MarkChunkDirty(key);
 
             y += spanLength;
