@@ -23,11 +23,9 @@ public partial class MainWindow : Window
     private const int RenderChunkSize = 16;
     private static readonly CpuHardwareProfile CpuHardware = CpuHardwareProfile.Detect();
     private static readonly int MaximumConcurrentChunkBuildJobs = CpuHardware.MaximumSafeMeshWorkers;
-    private const int MinRenderDistanceChunks = 4;
-    private const int MaxRenderDistanceChunks = 62;
-    private const int DefaultRenderDistanceChunks = 24;
-    private const int ChunkStreamingRetentionBufferChunks = 1;
-    private const int MaxChunkLoadsInFlight = 5;
+    private const int MinRenderDistanceChunks = 2;
+    private const int MaxRenderDistanceChunks = 31;
+    private const int DefaultRenderDistanceChunks = 12;
     private const int ChunkStreamDelayMilliseconds = 120;
     private const double DefaultRenderDistance = DefaultRenderDistanceChunks * RenderChunkSize;
     private const double PlayerWidth = 0.6;
@@ -234,9 +232,9 @@ public partial class MainWindow : Window
     private int _activeAntiAliasingSamples;
     private bool _softwareGpuWarningShown;
     private double _renderDistanceBlocks = DefaultRenderDistance;
-    private int RenderDistanceChunks => Math.Clamp(
+    private int RenderDistanceChunks => MemoryBudget.ClampRadius(Math.Clamp(
         (int)Math.Round(_renderDistanceBlocks / RenderChunkSize),
-        MinRenderDistanceChunks, MaxRenderDistanceChunks);
+        MinRenderDistanceChunks, MaxRenderDistanceChunks), MinRenderDistanceChunks);
     private double _renderResolutionScale = 1.0;
     private bool _showEditorGrid = true;
     private int _gridDetail = 2;
@@ -436,7 +434,7 @@ public partial class MainWindow : Window
         // Load saved rendering preferences before creating the fixed OpenGL context.
         LoadUserSettings();
 
-        int requestedSamples = _antiAliasingSamples;
+        int requestedSamples = MemoryBudget.ClampSamples(_antiAliasingSamples);
         _activeAntiAliasingSamples = 0;
         int[] sampleAttempts = requestedSamples switch
         {
