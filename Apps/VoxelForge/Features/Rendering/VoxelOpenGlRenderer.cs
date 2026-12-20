@@ -595,7 +595,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 GL.Enable(EnableCap.CullFace);
                 GL.CullFace(TriangleFace.Back);
                 GL.FrontFace(FrontFaceDirection.Ccw);
-                DrawParticles(camera, view, projection, aspect, renderDistance);
+                DrawParticles(view, projection);
                 GL.Disable(EnableCap.CullFace);
                 if (collectDiagnostics)
                     particlePassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -1665,46 +1665,20 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.Enable(EnableCap.DepthTest);
     }
 
-    private void DrawParticles(RenderCameraState camera, Matrix4 view, Matrix4 projection, float aspect, double renderDistance)
+    private void DrawParticles(Matrix4 view, Matrix4 projection)
     {
-        if (_particleFrameCount == 0 || _particleVao == 0) return;
-        Vector3 forward = camera.Forward.LengthSquared > 0 ? Vector3.Normalize(camera.Forward) : -Vector3.UnitZ;
-        Vector3 right = Vector3.Cross(forward, camera.Up);
-        if (right.LengthSquared < 1e-8f) right = Vector3.UnitX; else right.Normalize();
-        Vector3 up = Vector3.Cross(right, forward);
-        if (up.LengthSquared < 1e-8f) up = Vector3.UnitY; else up.Normalize();
-        float tanH = camera.Orthographic ? 0f : MathF.Tan(camera.FieldOfViewRadians * 0.5f);
-        float tanV = camera.Orthographic ? 0f : tanH / Math.Max(0.01f, aspect);
-        float hScale = camera.Orthographic ? 1f : MathF.Sqrt(1f + tanH * tanH);
-        float vScale = camera.Orthographic ? 1f : MathF.Sqrt(1f + tanV * tanV);
-        float halfWidth = camera.Orthographic ? camera.OrthographicWidth * 0.5f : 0f;
-        float halfHeight = camera.Orthographic ? halfWidth / Math.Max(0.01f, aspect) : 0f;
+        int visible = Math.Min(_particleFrameCount, MaxParticleInstances);
+        if (visible == 0 || _particleVao == 0) return;
 
-        int visible = 0;
-        for (int i = 0; i < _particleFrameCount && visible < MaxParticleInstances; i++)
+        for (int i = 0; i < visible; i++)
         {
             var p = _particleFrameSnapshot[i];
-            Vector3 delta = new(p.X - camera.Position.X, p.Y - camera.Position.Y, p.Z - camera.Position.Z);
-            float depth = Vector3.Dot(forward, delta);
-            float radius = Math.Max(0.05f, p.Size * 0.9f);
-            if (delta.LengthSquared > renderDistance * renderDistance || depth + radius < camera.NearPlane || depth - radius > camera.FarPlane) continue;
-            if (camera.Orthographic)
-            {
-                if (MathF.Abs(Vector3.Dot(delta, right)) > halfWidth + radius || MathF.Abs(Vector3.Dot(delta, up)) > halfHeight + radius) continue;
-            }
-            else
-            {
-                if (MathF.Abs(Vector3.Dot(delta, right)) > MathF.Max(0, depth) * tanH + radius * hScale ||
-                    MathF.Abs(Vector3.Dot(delta, up)) > MathF.Max(0, depth) * tanV + radius * vScale) continue;
-            }
-            int o = visible * ParticleFloatsPerInstance;
+            int o = i * ParticleFloatsPerInstance;
             _particleUploadScratch[o] = p.X; _particleUploadScratch[o + 1] = p.Y; _particleUploadScratch[o + 2] = p.Z;
             _particleUploadScratch[o + 3] = p.Size;
             _particleUploadScratch[o + 4] = p.R; _particleUploadScratch[o + 5] = p.G; _particleUploadScratch[o + 6] = p.B; _particleUploadScratch[o + 7] = p.Alpha;
             _particleUploadScratch[o + 8] = p.RotationX; _particleUploadScratch[o + 9] = p.RotationY; _particleUploadScratch[o + 10] = p.RotationZ;
-            visible++;
         }
-        if (visible == 0) return;
 
         GL.BindVertexArray(_particleVao);
         GL.BindBuffer(BufferTarget.ArrayBuffer, _particleInstanceVbo);
@@ -1716,7 +1690,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.UseProgram(_particleProgram);
         GL.UniformMatrix4(_particleViewLoc, true, ref view);
         GL.UniformMatrix4(_particleProjectionLoc, true, ref projection);
-        // Edit-animation cubes use alpha; ordinary debris remains fully opaque.
         GL.Enable(EnableCap.DepthTest);
         bool hasTransparentParticles = false;
         for (int i = 0; i < visible; i++)
