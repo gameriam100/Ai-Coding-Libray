@@ -25,10 +25,9 @@ internal static class MemoryBudget
     private const long CriticalAvailableBytes = 96L * Mb;
     private const long ResumeAvailableBytes = 256L * Mb;
     private const long SampleIntervalMilliseconds = 500;
-    private const long CompactIntervalSeconds = 5;
     private const int CooldownSamples = 3;
     private const int RecoverSamples = 10;
-    private const int MaxRadiusReduction = 29;
+    private const int MaxRadiusReduction = 8;
 
     public const int MaxMeshWorkers = 2;
 
@@ -109,7 +108,6 @@ internal static class MemoryBudget
         MemoryPressure next = Classify();
         Volatile.Write(ref _pressure, (int)next);
         AdjustRadius(next);
-        if (next == MemoryPressure.Critical) Compact(now);
     }
 
     private static MemoryPressure Classify()
@@ -118,11 +116,14 @@ internal static class MemoryBudget
         long gpu = GpuBytes;
         long available = AvailablePhysicalBytes;
         long managedHeap = ManagedHeapBytes;
-        if (Interlocked.Exchange(ref _gpuRefusals, 0) > 0 ||
-            managedHeap >= ManagedHeapSoftLimitBytes ||
-            total >= Interlocked.Read(ref _criticalBytes) || total >= TotalLimitBytes || gpu >= GpuLimitBytes ||
+        bool gpuAllocationRefused = Interlocked.Exchange(ref _gpuRefusals, 0) > 0;
+        if (total >= Interlocked.Read(ref _criticalBytes) || total >= TotalLimitBytes || gpu >= GpuLimitBytes ||
             (available > 0 && available < CriticalAvailableBytes))
             return MemoryPressure.Critical;
+        // A soft managed-heap threshold or one failed GPU allocation is a warning,
+        // not proof of process-wide exhaustion. Avoid emergency radius churn for these cases.
+        if (gpuAllocationRefused || managedHeap >= ManagedHeapSoftLimitBytes)
+            return MemoryPressure.High;
         if (total >= Interlocked.Read(ref _highBytes) || gpu >= GpuLimitBytes * 9 / 10 || managedHeap >= Interlocked.Read(ref _managedHeapHighBytes) ||
             (available > 0 && available < HighAvailableBytes))
             return MemoryPressure.High;
@@ -182,12 +183,4 @@ internal static class MemoryBudget
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
 
-    private static void Compact(long now)
-    {
-        long last = Interlocked.Read(ref _lastCompactTimestamp);
-        if (last != 0 && now - last < CompactIntervalSeconds * Stopwatch.Frequency) return;
-        Interlocked.Exchange(ref _lastCompactTimestamp, now);
-        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-        GC.Collect(2, GCCollectionMode.Forced, true, true);
-    }
 }
