@@ -96,7 +96,9 @@ public partial class MainWindow
             SaveQuickAccess();
             PersistWaypoints();
         }
-        SaveUserSettings();
+        _settingsSaveTimer.Stop();
+        _statusToastTimer.Stop();
+        SaveUserSettingsNow();
         if (_isInteractive) ExitInteractiveMode();
     }
 
@@ -104,9 +106,8 @@ public partial class MainWindow
     {
         StatusToastText.Text = message;
         StatusToast.Visibility = Visibility.Visible;
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
-        timer.Tick += (_, _) => { StatusToast.Visibility = Visibility.Collapsed; timer.Stop(); };
-        timer.Start();
+        _statusToastTimer.Stop();
+        _statusToastTimer.Start();
     }
 
     private static string SafeFileName(string value)
