@@ -286,6 +286,7 @@ public partial class MainWindow
         Interlocked.Exchange(ref _compositionFrameAccumulator, 0);
         Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0);
         _lastCompositionRenderingTime = TimeSpan.MinValue;
+        _lastCompositionFrameDispatchTime = TimeSpan.MinValue;
         CompositionTarget.Rendering += ViewportCompositionTarget_Rendering;
     }
 
@@ -316,18 +317,24 @@ public partial class MainWindow
         bool allowOpenGlFrame = _benchmarkRunning;
         if (_benchmarkRunning)
         {
-            Interlocked.Exchange(ref _compositionFrameAccumulator, 0);
+            _lastCompositionFrameDispatchTime = TimeSpan.MinValue;
+        }
+        else if (e is RenderingEventArgs pacedFrameArgs)
+        {
+            int targetRate = Math.Clamp(GetEffectiveFrameRateLimit(), 1, 1000);
+            TimeSpan minimumFrameInterval = TimeSpan.FromSeconds(1.0 / targetRate);
+            if (_lastCompositionFrameDispatchTime == TimeSpan.MinValue ||
+                pacedFrameArgs.RenderingTime - _lastCompositionFrameDispatchTime >= minimumFrameInterval)
+            {
+                allowOpenGlFrame = true;
+                _lastCompositionFrameDispatchTime = pacedFrameArgs.RenderingTime;
+            }
         }
         else
         {
-            int refreshRate = Math.Clamp(_displayRefreshRate, 24, 1000);
-            int targetRate = Math.Clamp(GetEffectiveFrameRateLimit(), 1, refreshRate);
-            int accumulated = Interlocked.Add(ref _compositionFrameAccumulator, targetRate);
-            if (accumulated >= refreshRate)
-            {
-                Interlocked.Exchange(ref _compositionFrameAccumulator, accumulated - refreshRate);
-                allowOpenGlFrame = true;
-            }
+            // If WPF does not provide a composition timestamp, avoid applying an
+            // assumed monitor-refresh ratio that can halve the selected frame rate.
+            allowOpenGlFrame = true;
         }
 
         Volatile.Write(ref _compositionFrameRenderAllowed, allowOpenGlFrame ? 1 : 0);
