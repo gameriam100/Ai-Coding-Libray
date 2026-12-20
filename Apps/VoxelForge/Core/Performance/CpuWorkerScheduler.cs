@@ -19,8 +19,8 @@ internal readonly record struct CpuWorkerAdjustment(
 /// </summary>
 internal sealed class CpuWorkerScheduler
 {
-    private int _maximumWorkers;
-    private int _recommendedWorkers;
+    private readonly int _maximumWorkers;
+    private readonly int _recommendedWorkers;
     private readonly int[] _jobsByConcurrency = new int[5];
     private readonly long[] _buildTicksByConcurrency = new long[5];
     private readonly long[] _allocatedBytesByConcurrency = new long[5];
@@ -46,18 +46,8 @@ internal sealed class CpuWorkerScheduler
     }
 
     public int CurrentLimit => Volatile.Read(ref _currentLimit);
-    public int MaximumLimit => Volatile.Read(ref _maximumWorkers);
-    public int RecommendedLimit => Volatile.Read(ref _recommendedWorkers);
-
-    public void ApplyResourceBudget(int maximumWorkers)
-    {
-        int next = Math.Clamp(maximumWorkers, 1, 4);
-        Volatile.Write(ref _maximumWorkers, next);
-        Volatile.Write(ref _recommendedWorkers, next);
-        Interlocked.Exchange(ref _currentLimit, next);
-        _pressureWindows = 0;
-        _headroomWindows = 0;
-    }
+    public int MaximumLimit => _maximumWorkers;
+    public int RecommendedLimit => _recommendedWorkers;
     public void SetFixedLimit(int limit)
     {
         int next = Math.Clamp(limit, 1, _maximumWorkers);
