@@ -9,7 +9,7 @@ void main()
 {
     vCubeDirection = aPosition;
     vec4 clip = vec4(aPosition, 1.0) * uViewProjection;
-    // Keep the skybox at the far depth plane. It is drawn with depth testing
-    // disabled before world geometry, so it never occludes scene objects.
+    // Keep the skybox at the far depth plane. It is drawn after opaque geometry
+    // with LEQUAL depth testing, so covered pixels reject the sky fragment.
     gl_Position = clip.xyww;
 }
