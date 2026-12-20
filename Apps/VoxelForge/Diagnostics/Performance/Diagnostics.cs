@@ -302,7 +302,8 @@ public partial class MainWindow
                 },
                 ChunkStreaming = new
                 {
-                    RenderDistanceBlocks = _renderDistanceBlocks,
+                    RequestedRenderDistanceBlocks = _renderDistanceBlocks,
+                    RenderDistanceBlocks = EffectiveRenderDistanceBlocks,
                     RenderDistanceChunks,
                     QueueDirty = _chunkBuildQueueDirty,
                     ActiveMeshBuildJobs = Volatile.Read(ref _activeChunkBuildJobs),
@@ -357,7 +358,8 @@ public partial class MainWindow
             {
                 VSync = _verticalSyncEnabled,
                 FrameRateLimit = _maxFrameRate,
-                RenderDistance = _renderDistanceBlocks,
+                RequestedRenderDistance = _renderDistanceBlocks,
+                RenderDistance = EffectiveRenderDistanceBlocks,
                 RenderResolutionScale = _renderResolutionScale,
                 RenderTests = new { _renderSkyEnabled, _renderVoidEnabled, _renderFloorEnabled, _renderGridEnabled, _renderChunksEnabled,
                     _chunkFrustumCullingEnabled, _gridRegionCacheEnabled, _greedyMeshingEnabled,
@@ -412,10 +414,10 @@ public partial class MainWindow
             $"Version: {applicationVersion} | OS: {RuntimeInformation.OSDescription}",
             $"CPU: {CpuHardware.ProcessorName} | {Environment.ProcessorCount} logical processors",
             $"GPU: {_renderBackend.GpuVendor} {_renderBackend.GpuRenderer} | {_renderBackend.ApiName}",
-            $"World: {_voxels.Count:N0} blocks | {_cellsByChunk.Count:N0} populated chunks | render distance {_renderDistanceBlocks} blocks",
+            $"World: {_voxels.Count:N0} blocks | {_cellsByChunk.Count:N0} populated chunks | render distance {EffectiveRenderDistanceBlocks} blocks ({RenderDistanceChunks} chunks)",
             $"Viewport: {OpenGlViewport.ActualWidth:0} x {OpenGlViewport.ActualHeight:0} | refresh {_displayRefreshRate} Hz | rolling FPS {_measuredFps:0} | last callback {frame.FrameCallbackIntervalMilliseconds:0.00} ms | render CPU {frame.CpuMilliseconds:0.00} ms",
             $"Settings: VSync={_verticalSyncEnabled} | FPS cap={_maxFrameRate} | scale={_renderResolutionScale:0.00} | frustum-cull={_chunkFrustumCullingEnabled} | greedy={_greedyMeshingEnabled} | face-cull={_blockFaceCullingEnabled} | AO={_blockAmbientOcclusionEnabled} | sunlight={_blockSunlightShadingEnabled}",
-            $"Chunk culling: candidates {_renderBackend.LastChunkCandidateCount:N0} | resident tested {_renderBackend.LastChunkResidentTestCount:N0} | distance rejected {_renderBackend.LastChunkDistanceRejectedCount:N0} | frustum rejected {_renderBackend.LastChunkFrustumRejectedCount:N0} | draw submissions {_renderBackend.LastChunkDrawSubmissionCount:N0}",
+            $"Chunk meshes: {_renderBackend.ResidentChunkMeshCount:N0} | packed vertices {PackedVoxelVertexBuilder.Stride} B (44 B float) | chunk culling: candidates {_renderBackend.LastChunkCandidateCount:N0} | resident tested {_renderBackend.LastChunkResidentTestCount:N0} | distance rejected {_renderBackend.LastChunkDistanceRejectedCount:N0} | frustum rejected {_renderBackend.LastChunkFrustumRejectedCount:N0} | draw submissions {_renderBackend.LastChunkDrawSubmissionCount:N0}",
             $"Memory: working set {FormatResourceBytes(process.WorkingSet64)} | private {FormatResourceBytes(process.PrivateMemorySize64)} | managed {FormatResourceBytes(GC.GetTotalMemory(false))} | threads {process.Threads.Count}"
         };
 
