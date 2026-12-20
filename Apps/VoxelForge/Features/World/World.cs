@@ -1292,7 +1292,7 @@ public partial class MainWindow
                     ? GetRenderableChunkKeys()
                     : _cachedRenderChunkKeys);
             PublishRenderChunkCandidates(candidateSource, cameraChunkX, cameraChunkY, cameraChunkZ,
-                streamRadiusChunks + 1);
+                radiusChunks + 2);
         }
 
         // Reorder only when the camera enters a different 16-block section or the
