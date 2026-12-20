@@ -1248,13 +1248,40 @@ public partial class MainWindow
 
     private void UpdateChunkVisibility(bool force = false)
     {
-        if (!_openGlAvailable) return;
-        long started = System.Diagnostics.Stopwatch.GetTimestamp();
-        try { UpdateChunkVisibilityCore(force); }
-        finally
+        if (!_openGlAvailable || _renderShutdown.IsCancellationRequested ||
+            Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+            return;
+
+        // Camera motion can cross chunk boundaries inside the OpenGL render callback.
+        // Defer the world/index scans and queue maintenance to a coalesced Background
+        // dispatcher task so the current frame can finish without streaming work inline.
+        if (force)
+            Interlocked.Exchange(ref _chunkVisibilityForcePending, 1);
+        if (Interlocked.Exchange(ref _chunkVisibilityUpdatePending, 1) != 0)
+            return;
+
+        try
         {
-            _performancePhases.RecordChunkVisibility(
-                (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                Interlocked.Exchange(ref _chunkVisibilityUpdatePending, 0);
+                bool forceUpdate = Interlocked.Exchange(ref _chunkVisibilityForcePending, 0) != 0;
+                if (!_openGlAvailable || _renderShutdown.IsCancellationRequested)
+                    return;
+
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                try { UpdateChunkVisibilityCore(forceUpdate); }
+                finally
+                {
+                    _performancePhases.RecordChunkVisibility(
+                        (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+                }
+            }));
+        }
+        catch (InvalidOperationException)
+        {
+            Interlocked.Exchange(ref _chunkVisibilityUpdatePending, 0);
+            Interlocked.Exchange(ref _chunkVisibilityForcePending, 0);
         }
     }
 
