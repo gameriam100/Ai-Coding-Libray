@@ -6,7 +6,7 @@
 1.5.71 — Reduced audio latency and settings.
 1.5.70 — Restored mixed microblock chunk rendering.
 1.5.69 — Improved rendering stability and uploads.
-1.5.68 — Automated diagnostic baseline capture.
+1.5.68 — Automated diagnostic baseline capture process.
 1.5.67 — Added WPF callback benchmark statistics.
 1.5.66 — Recorded dispatcher delay diagnostic measurements.
 1.5.65 — Added dispatcher queue wait statistics.
@@ -16,7 +16,7 @@
 1.5.61 — Improved dispatcher priority and baselines.
 1.5.60 — Added compact diagnostic report copying.
 1.5.59 — Restored compact menu and sky.
-1.5.58 — Added benchmark fixtures and regression tests.
+1.5.58 — Added benchmark fixtures and tests.
 1.5.57 — Confirmed native architecture and transitions.
 1.5.56 — Widened menu and refined controls.
 1.5.55 — Restored camera behavior and textures.
@@ -55,7 +55,7 @@
 1.5.22 — Improved raycasting and placement feedback.
 1.5.21 — Separated input, simulation, camera services.
 1.5.20 — Batched autosave snapshots and retries.
-1.5.19 — Reduced meshing allocations and sunlight queries.
+1.5.19 — Reduced meshing allocations, sunlight lookups.
 1.5.18 — Added hierarchical chunk visibility checks.
 1.5.17 — Added asynchronous GPU timing diagnostics.
 1.5.16 — Skipped unnecessary empty rendering passes.
