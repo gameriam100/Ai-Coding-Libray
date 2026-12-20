@@ -12,10 +12,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.87</Version>
-    <AssemblyVersion>1.5.87.0</AssemblyVersion>
-    <FileVersion>1.5.87.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.87 - depth-tested sky and cached cloud noise</InformationalVersion>
+    <Version>1.5.88</Version>
+    <AssemblyVersion>1.5.88.0</AssemblyVersion>
+    <FileVersion>1.5.88.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.88 - depth-tested sky and cached cloud noise</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
