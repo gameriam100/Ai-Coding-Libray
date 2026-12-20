@@ -70,16 +70,31 @@ public partial class MainWindow
     }
 
 
+    private void UpdateResourceMonitorLifecycle()
+    {
+        if (_renderShutdown.IsCancellationRequested || Dispatcher.HasShutdownStarted ||
+            Dispatcher.HasShutdownFinished)
+            return;
+
+        _systemResourceMonitor ??= new SystemResourceMonitor(gpuEnabled: true);
+        _systemResourceMonitor.Start();
+        if (!_resourceMetricsTimer.IsEnabled)
+            _resourceMetricsTimer.Start();
+        UpdateDiagnosticsHud(_systemResourceMonitor.Latest);
+    }
+
     private void ResourceMetricsTimer_Tick(object? sender, EventArgs e)
     {
-        if (!_benchmarkRunning) return;
         SystemResourceSnapshot? sample = _systemResourceMonitor?.Latest;
-        if (sample is null) return;
-        if (_benchmarkResourceSamples.Count == 0 ||
-            _benchmarkResourceSamples[^1].TimestampUtc != sample.TimestampUtc)
-            _benchmarkResourceSamples.Add(sample);
         UpdateDiagnosticsHud(sample);
-        if (!string.IsNullOrWhiteSpace(sample.GpuCounterStatus) &&
+        if (sample is null) return;
+
+        if (_benchmarkRunning &&
+            (_benchmarkResourceSamples.Count == 0 ||
+             _benchmarkResourceSamples[^1].TimestampUtc != sample.TimestampUtc))
+            _benchmarkResourceSamples.Add(sample);
+
+        if (_benchmarkRunning && !string.IsNullOrWhiteSpace(sample.GpuCounterStatus) &&
             !sample.GpuCounterStatus.StartsWith("Windows GPU Engine", StringComparison.Ordinal))
             BenchmarkStatusText.ToolTip = sample.GpuCounterStatus;
     }
@@ -90,14 +105,16 @@ public partial class MainWindow
         long lastFrame = Interlocked.Read(ref _lastSuccessfulRenderTimestamp);
         bool idle = lastFrame == 0 || System.Diagnostics.Stopwatch.GetTimestamp() - lastFrame >
             (long)(1.5 * System.Diagnostics.Stopwatch.Frequency);
-        double frameMs = idle ? 0 : render.FrameCallbackIntervalMilliseconds;
-        string cpu = sample is null ? "CPU —" : $"CPU {sample.ProcessCpuPercentOfMachine:0}%";
-        string gpu = sample is null ? "GPU —" : sample.ProcessGpuPeakEnginePercent > 0
+        double fps = idle ? 0 : _measuredFps;
+        double frameMs = fps > 0 ? 1000.0 / fps : 0;
+        string fpsText = idle || fps <= 0 ? "FPS —" : $"FPS {fps:0}";
+        string cpu = sample is null ? "CPU …" : $"CPU {sample.ProcessCpuPercentOfMachine:0}%";
+        string gpu = sample is null ? "GPU …" : sample.ProcessGpuPeakEnginePercent > 0
             ? $"GPU {sample.ProcessGpuPeakEnginePercent:0}%" : "GPU N/A";
-        string ram = sample is null ? "RAM —" : $"RAM {FormatResourceBytes(sample.ProcessWorkingSetBytes)}";
-        string nextText = idle
-            ? $"{cpu}  ·  {gpu}  ·  {ram}"
-            : $"{frameMs:0.0} ms  ·  {cpu}  ·  {gpu}  ·  {ram}";
+        string ram = sample is null ? "RAM …" : $"RAM {FormatResourceBytes(sample.ProcessWorkingSetBytes)}";
+        string nextText = frameMs > 0
+            ? $"{fpsText}  ·  {frameMs:0.0} ms  ·  {cpu}  ·  {gpu}  ·  {ram}"
+            : $"{fpsText}  ·  {cpu}  ·  {gpu}  ·  {ram}";
         if (!string.Equals(DiagnosticsHudText.Text, nextText, StringComparison.Ordinal))
             DiagnosticsHudText.Text = nextText;
     }
