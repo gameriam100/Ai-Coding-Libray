@@ -963,7 +963,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     {
         lock (_commandSync)
         {
-            if (!_pendingChunkUploads.ContainsKey(key))
+            if (!_clearChunksPending && !_pendingChunkRemovals.Contains(key) && !_pendingChunkUploads.ContainsKey(key))
                 _pendingChunkUploads[key] = mesh;
             Volatile.Write(ref _pendingGpuWork, HasPendingGpuCommands_NoLock() ? 1 : 0);
         }
