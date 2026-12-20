@@ -11,10 +11,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.79</Version>
-    <AssemblyVersion>1.5.79.0</AssemblyVersion>
-    <FileVersion>1.5.79.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.79 - RLE final validation and diagnostics</InformationalVersion>
+    <Version>1.5.80</Version>
+    <AssemblyVersion>1.5.80.0</AssemblyVersion>
+    <FileVersion>1.5.80.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.80 - publish compile fixes</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
@@ -29,6 +29,7 @@
   <ItemGroup>
     <ApplicationDefinition Include="App/Startup/App.xaml" />
     <Page Include="UI/Windows/MainWindow.xaml" />
+    <Compile Remove="Tests/**/*.cs" />
     <Compile Update="App/Startup/App.xaml.cs">
       <DependentUpon>App.xaml</DependentUpon>
     </Compile>
