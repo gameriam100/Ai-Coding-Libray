@@ -1,3 +1,5 @@
+using System.IO;
+
 namespace VoxelForge.Native;
 
 public partial class MainWindow
@@ -65,7 +67,7 @@ public partial class MainWindow
         public bool TryGetValue(Cell key, out BlockDefinition value)
         {
             ushort type = _storage.GetVoxelType(key.X, key.Y, key.Z);
-            if (type != 0 && _blockByType.TryGetValue(type, out BlockDefinition block))
+            if (type != 0 && _blockByType.TryGetValue(type, out BlockDefinition? block) && block is not null)
             {
                 value = block;
                 return true;
@@ -158,7 +160,7 @@ public partial class MainWindow
         {
             foreach (RleStoredVoxel voxel in _storage.EnumerateVoxels())
             {
-                if (!_blockByType.TryGetValue(voxel.VoxelType, out BlockDefinition block))
+                if (!_blockByType.TryGetValue(voxel.VoxelType, out BlockDefinition? block) || block is null)
                     throw new InvalidDataException($"Unknown runtime voxel type: {voxel.VoxelType}");
 
                 yield return new KeyValuePair<Cell, BlockDefinition>(
