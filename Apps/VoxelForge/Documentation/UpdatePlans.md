@@ -7,14 +7,14 @@
 - Added a Worlds library with fixed search, create/load/delete controls, per-world incremental autosaves, and ZIP import/export containing a complete binary world snapshot.
 - Removed Minecraft structure export and resource-pack importing; Voxel Forge now uses its built-in block textures only.
 - S4: Structure files now use a block palette and RLE runs (including compact air runs) instead of one nullable entry per cell; legacy structure files are migrated on load.
-- Rendering P1-P6: shared static quad indices, an opaque no-discard interior pass, front-to-back region ordering, invalidation-driven rendering with animation redraws, back-face culling enabled after six-face winding validation, and per-region model-view-projection matrices.
+- Rendering P1-P6: shared static quad indices, an opaque no-discard interior pass, front-to-back region ordering, invalidation-driven rendering with animation redraws, back-face culling left disabled pending visual verification of generated mesh winding, and per-region model-view-projection matrices.
 
 ## Next
 
 1. Add binary project round-trip tests, including malformed files and legacy JSON compatibility.
 2. Add chunk-index tests for span splitting, merging, negative coordinates, and chunk-boundary edits.
 3. Build and run the standalone tests on Windows, including the six-face winding regression.
-4. Verify back-face culling, idle redraw behavior, and GPU frame times on the target integrated GPU.
+4. Visually verify all generated greedy and microvoxel face windings before reconsidering back-face culling; measure idle redraw behavior and GPU frame times on the target integrated GPU.
 5. Recheck autosave recovery after interrupted writes and dispatcher responsiveness with copied in-game diagnostics.
 
 ## Later
