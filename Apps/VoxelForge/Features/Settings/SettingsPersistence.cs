@@ -305,6 +305,7 @@ public partial class MainWindow
         _autosaveInProgress = true;
         string? manifestTemporaryPath = null;
         var newlyWrittenFiles = new List<string>();
+        bool manifestCommitted = false;
         try
         {
             await Dispatcher.Yield(DispatcherPriority.Background);
@@ -334,6 +335,7 @@ public partial class MainWindow
                 string finalPath = Path.Combine(AutosaveChunksFolder, fileName);
                 string tempPath = finalPath + ".tmp";
                 newlyWrittenFiles.Add(finalPath);
+                newlyWrittenFiles.Add(tempPath);
                 var chunkFile = new AutosaveChunkFile
                 {
                     Spans = chunk.Spans.Select(span => new AutosaveSpanDto
@@ -375,6 +377,7 @@ public partial class MainWindow
             {
                 File.Move(manifestTemporaryPath, AutosaveManifestPath, true);
                 manifestTemporaryPath = null;
+                manifestCommitted = true;
                 _autosaveChunkFiles = updatedFiles;
                 _voxels.AcknowledgeAutosaveChunks(chunks);
                 if (_autosaveRevision == snapshotRevision)
@@ -404,6 +407,8 @@ public partial class MainWindow
         }
         finally
         {
+            if (!manifestCommitted)
+                foreach (string path in newlyWrittenFiles) { try { if (File.Exists(path)) File.Delete(path); } catch { } }
             if (manifestTemporaryPath is not null)
             {
                 try { File.Delete(manifestTemporaryPath); } catch { }
