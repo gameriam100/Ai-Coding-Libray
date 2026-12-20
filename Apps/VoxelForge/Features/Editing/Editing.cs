@@ -497,21 +497,24 @@ public partial class MainWindow
 
     private SmartPlacementResolver.Result ResolveSmartPlacement(HitInfo hit, Point point, double gridSize)
     {
-        var ray = GetRay(point);
-        Vector3D rayDirection = ray?.Direction ?? new Vector3D(0, 0, -1);
-        bool exactFaceOverride = Keyboard.IsKeyDown(Key.LeftAlt) || Keyboard.IsKeyDown(Key.RightAlt);
-        double verticalIntent = ComputeCameraVerticalBuildIntent(rayDirection);
-        return SmartPlacementResolver.Resolve(
-            hit.Cell.X, hit.Cell.Y, hit.Cell.Z,
-            hit.Point, hit.Normal, rayDirection,
-            gridSize, snapRadius: 0.22,
-            // Placement follows the face actually hit by the cursor. Predictive
-            // top-face assistance could move the preview to a neighboring block.
-            enabled: false,
-            overrideAssist: exactFaceOverride,
-            isFloor: hit.IsFloor,
-            verticalBuildingAssist: false,
-            verticalIntentScore: verticalIntent);
+        // Match Minecraft placement: the target is exactly one cell beyond the
+        // face under the cursor. A top-face hit therefore places directly above.
+        Vector3D normal = hit.Normal;
+        if (normal.LengthSquared < 1e-10)
+            normal = new Vector3D(0, 1, 0);
+        else
+            normal.Normalize();
+
+        Cell target = hit.Cell;
+        if (!hit.IsFloor)
+        {
+            int axis = DominantAxis(normal);
+            int sign = VectorAxisValue(normal, axis) < 0 ? -1 : 1;
+            target = OffsetCell(target, axis, sign);
+        }
+
+        return new SmartPlacementResolver.Result(
+            target.X, target.Y, target.Z, normal, Snapped: true, Assisted: false);
     }
 
     private MicroCell ResolveAdjacentMicroCell(HitInfo hit, Point point, out bool assisted)
