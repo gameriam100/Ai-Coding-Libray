@@ -176,6 +176,7 @@ public partial class MainWindow
         bool wasSuppressed = _suppressUiEvents;
         _suppressUiEvents = true;
         _renderDistanceBlocks = renderDistanceChunks * RenderChunkSize;
+        _verticalRenderDistanceChunks = renderDistanceChunks;
         _renderResolutionScale = renderScale;
         _antiAliasingSamples = antiAliasing;
         _renderSkyEnabled = true;
@@ -195,8 +196,10 @@ public partial class MainWindow
         _adaptiveMeshWorkersEnabled = true;
         _emergencyFallbackEnabled = false;
 
-        RenderDistanceSlider.Value = renderDistanceChunks;
-        RenderDistanceValue.Text = $"{renderDistanceChunks} chunks";
+        HorizontalRenderDistanceSlider.Value = renderDistanceChunks;
+        HorizontalRenderDistanceValue.Text = $"{renderDistanceChunks} chunks";
+        VerticalRenderDistanceSlider.Value = renderDistanceChunks;
+        VerticalRenderDistanceValue.Text = $"{renderDistanceChunks} chunks";
         RenderResolutionScaleBox.SelectedItem = RenderResolutionScaleBox.Items.Cast<ComboBoxItem>()
             .FirstOrDefault(x => x.Tag?.ToString() == _renderResolutionScale.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
         PixelCrispUpscalingBox.IsChecked = _pixelCrispUpscalingEnabled;
@@ -335,17 +338,31 @@ public partial class MainWindow
         SaveUserSettings();
     }
 
-    private void RenderDistanceSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void HorizontalRenderDistanceSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_suppressUiEvents) return;
         SetGraphicsPresetCustom();
-        int chunks = Math.Clamp((int)Math.Round(RenderDistanceSlider.Value), MinRenderDistanceChunks, MaxRenderDistanceChunks);
+        int chunks = Math.Clamp((int)Math.Round(HorizontalRenderDistanceSlider.Value), MinRenderDistanceChunks, MaxRenderDistanceChunks);
         _renderDistanceBlocks = chunks * RenderChunkSize;
         _chunkBuildQueueDirty = true;
         Interlocked.Exchange(ref _nextChunkStreamDispatchTimestamp, 0);
         UpdateChunkVisibility(true);
         UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
-        RenderDistanceValue.Text = $"{RenderDistanceChunks} chunks";
+        HorizontalRenderDistanceValue.Text = $"{HorizontalRenderDistanceChunks} chunks";
+        RequestViewportRender();
+        SaveUserSettings();
+    }
+
+    private void VerticalRenderDistanceSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressUiEvents) return;
+        SetGraphicsPresetCustom();
+        _verticalRenderDistanceChunks = Math.Clamp((int)Math.Round(VerticalRenderDistanceSlider.Value),
+            MinRenderDistanceChunks, MaxRenderDistanceChunks);
+        _chunkBuildQueueDirty = true;
+        Interlocked.Exchange(ref _nextChunkStreamDispatchTimestamp, 0);
+        UpdateChunkVisibility(true);
+        VerticalRenderDistanceValue.Text = $"{VerticalRenderDistanceChunks} chunks";
         RequestViewportRender();
         SaveUserSettings();
     }
