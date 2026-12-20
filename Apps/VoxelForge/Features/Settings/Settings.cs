@@ -434,6 +434,7 @@ public partial class MainWindow
     {
         double? time = _renderBackend.GetSkyTime();
         if (time is null) return;
+        UpdateSkyAnimationTimer();
         double hours = time.Value * 24.0;
         SkyTimeValue.Text = $"{(int)hours:00}:{(int)Math.Floor((hours - Math.Floor(hours)) * 60):00}";
         if (!SkyTimeSlider.IsMouseCaptureWithin)
@@ -444,11 +445,25 @@ public partial class MainWindow
         }
     }
 
+    private void UpdateSkyAnimationTimer()
+    {
+        double? speed = _renderBackend.GetSkyTimeSpeed();
+        if (IsActive && speed is double value && value != 0)
+        {
+            if (!_skyAnimationTimer.IsEnabled) _skyAnimationTimer.Start();
+        }
+        else
+        {
+            _skyAnimationTimer.Stop();
+        }
+    }
+
     private void SkyTimeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_updatingSkyTimeUi || _suppressUiEvents || !IsLoaded) return;
         _renderBackend.SetSkyTime(Math.Clamp(SkyTimeSlider.Value / 24.0, 0.0, 0.999999));
         SkyTimeUiTimer_Tick(this, EventArgs.Empty);
+        RequestViewportRender();
     }
 
     private void SkyTimePreset_Click(object sender, RoutedEventArgs e)
@@ -457,6 +472,7 @@ public partial class MainWindow
             System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double phase)) return;
         _renderBackend.SetSkyTime(phase);
         SkyTimeUiTimer_Tick(this, EventArgs.Empty);
+        RequestViewportRender();
     }
 
     private void SkyTimeSpeed_Changed(object sender, SelectionChangedEventArgs e)
@@ -465,5 +481,7 @@ public partial class MainWindow
             !double.TryParse(item.Tag?.ToString(), System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out double speed)) return;
         _renderBackend.SetSkyTimeSpeed(speed);
+        UpdateSkyAnimationTimer();
+        RequestViewportRender();
     }
 }
