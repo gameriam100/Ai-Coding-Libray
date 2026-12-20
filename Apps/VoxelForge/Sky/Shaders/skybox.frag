@@ -27,6 +27,7 @@ uniform float uCloudCoverage;
 uniform float uCloudOpacity;
 uniform float uCloudDriftSpeed;
 uniform vec3 uCloudColor;
+uniform sampler2D uCloudNoiseTexture;
 
 out vec4 FragColor;
 
@@ -44,25 +45,6 @@ float hash31(vec3 p)
     return fract((p.x + p.y) * p.z);
 }
 
-float valueNoise(vec2 p)
-{
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    float a = hash21(i);
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-
-float cloudNoise(vec2 p)
-{
-    float n = valueNoise(p) * 0.57;
-    n += valueNoise(p * 2.03 + 17.4) * 0.28;
-    n += valueNoise(p * 4.07 - 9.2) * 0.15;
-    return n;
-}
 
 void main()
 {
@@ -134,7 +116,7 @@ void main()
                               uSkyTime * uCloudDriftSpeed * 0.37);
             float cloudCellDensity = max(8.0, uCloudCellSize);
             vec2 cloudUv = (cloudPosition.xz - drift) / cloudCellDensity;
-            float cloudField = cloudNoise(cloudUv);
+            float cloudField = texture(uCloudNoiseTexture, cloudUv / 256.0).r;
             float cloudMask = smoothstep(0.61 - uCloudCoverage * 0.25,
                                          0.73 - uCloudCoverage * 0.18, cloudField);
             float cloudAlpha = cloudMask * uCloudOpacity;
