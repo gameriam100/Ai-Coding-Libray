@@ -11,6 +11,7 @@
 - Chunk visibility uses conservative region and chunk frustum bounds; camera/frustum parameters are precomputed once per frame and reused without background culling jobs or per-frame allocations.
 - Region occlusion culling uses a small round-robin budget of delayed OpenGL queries; stale or unavailable results draw normally, and camera, projection, or mesh changes invalidate cached occlusion.
 - Greedy block meshing groups exposed faces by atlas texture layer, face direction, plane, and sunlight bucket, allowing compatible faces from different block IDs to share quads; microvoxels retain their separate fine-grid mesher.
+- Initial distance LOD keeps the full mesh near the camera and draws only the regular-block mesh beyond 55% of render distance (with a 48-block minimum threshold), omitting fine microvoxel geometry without rebuilding or re-uploading chunks.
 
 ## Next
 
