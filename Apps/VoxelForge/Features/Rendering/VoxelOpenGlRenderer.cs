@@ -1449,10 +1449,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 continue;
             }
 
-            if (frustumCulling && !IsChunkSphereVisible(chunkDelta, ChunkBoundingRadius, camera, renderDistance,
+            if (frustumCulling && !IsChunkFrustumVisible(chunkDelta, ChunkBoundingRadius, camera,
                     forward, right, up, tanHalfHorizontal, tanHalfVertical,
-                    horizontalPlaneScale, verticalPlaneScale, orthoHalfWidth, orthoHalfHeight,
-                    enforceRenderDistance: false))
+                    horizontalPlaneScale, verticalPlaneScale, orthoHalfWidth, orthoHalfHeight))
             {
                 frustumRejectedCount++;
                 continue;
@@ -1486,15 +1485,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _lastTotalDrawCalls++;
     }
 
-    private static bool IsChunkSphereVisible(Vector3 delta, float radius, RenderCameraState camera,
-        double renderDistance, Vector3 forward, Vector3 right, Vector3 up,
+    private static bool IsChunkFrustumVisible(Vector3 delta, float radius, RenderCameraState camera,
+        Vector3 forward, Vector3 right, Vector3 up,
         float tanHalfHorizontal, float tanHalfVertical,
         float horizontalPlaneScale, float verticalPlaneScale,
-        float orthoHalfWidth, float orthoHalfHeight, bool enforceRenderDistance = true)
+        float orthoHalfWidth, float orthoHalfHeight)
     {
-        float maxVisibleDistance = (float)renderDistance + radius;
-        if (enforceRenderDistance && delta.LengthSquared > maxVisibleDistance * maxVisibleDistance) return false;
-
         float depth = Vector3.Dot(forward, delta);
         if (depth + radius < camera.NearPlane || depth - radius > camera.FarPlane) return false;
 
