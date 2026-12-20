@@ -1166,27 +1166,19 @@ public partial class MainWindow
         int cameraChunkZ, int renderDistanceChunks)
     {
         int candidateRadius = ChunkVisibilityCandidateFilter.GetCandidateRadius(renderDistanceChunks);
+        var candidates = new GraphicsChunkKey[source.Length];
         int candidateCount = 0;
         foreach (RenderChunkKey key in source)
         {
             long dx = (long)key.X - cameraChunkX;
             long dy = (long)key.Y - cameraChunkY;
             long dz = (long)key.Z - cameraChunkZ;
-            if (ChunkVisibilityCandidateFilter.ContainsOffset(dx, dy, dz, candidateRadius))
-                candidateCount++;
-        }
-
-        var candidates = new GraphicsChunkKey[candidateCount];
-        int writeIndex = 0;
-        foreach (RenderChunkKey key in source)
-        {
-            long dx = (long)key.X - cameraChunkX;
-            long dy = (long)key.Y - cameraChunkY;
-            long dz = (long)key.Z - cameraChunkZ;
             if (!ChunkVisibilityCandidateFilter.ContainsOffset(dx, dy, dz, candidateRadius)) continue;
-            candidates[writeIndex++] = new GraphicsChunkKey(key.X, key.Y, key.Z);
+            candidates[candidateCount++] = new GraphicsChunkKey(key.X, key.Y, key.Z);
         }
 
+        if (candidateCount != candidates.Length)
+            Array.Resize(ref candidates, candidateCount);
         _renderBackend.SetVisibleChunks(candidates);
     }
 
