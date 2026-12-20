@@ -140,13 +140,15 @@ internal static class MemoryBudget
         long gpu = GpuBytes;
         long available = AvailablePhysicalBytes;
         long managedHeap = ManagedHeapBytes;
-        bool gpuAllocationRefused = Interlocked.Exchange(ref _gpuRefusals, 0) > 0;
+        int gpuRefusals = Interlocked.Exchange(ref _gpuRefusals, 0);
         if (total >= Interlocked.Read(ref _criticalBytes) || total >= TotalLimitBytes || gpu >= GpuLimitBytes ||
-            (available > 0 && available < CriticalAvailableBytes))
+            (available > 0 && available < CriticalAvailableBytes) ||
+            gpuRefusals >= 8)
             return MemoryPressure.Critical;
-        // A soft managed-heap threshold or one failed GPU allocation is a warning,
-        // not proof of process-wide exhaustion. Avoid emergency radius churn for these cases.
-        if (gpuAllocationRefused || managedHeap >= ManagedHeapSoftLimitBytes)
+        // A single transient allocation refusal is a warning. Repeated refusals in
+        // one sampling window indicate sustained GPU-budget saturation and trigger
+        // the existing bounded radius-reduction recovery path.
+        if (gpuRefusals > 0 || managedHeap >= ManagedHeapSoftLimitBytes)
             return MemoryPressure.High;
         if (total >= Interlocked.Read(ref _highBytes) || gpu >= GpuLimitBytes * 9 / 10 || managedHeap >= Interlocked.Read(ref _managedHeapHighBytes) ||
             (available > 0 && available < HighAvailableBytes))
