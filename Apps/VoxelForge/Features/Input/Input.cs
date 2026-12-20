@@ -30,7 +30,7 @@ public partial class MainWindow
             _particlePool.Clear();
             _particleTimer.Stop();
             _renderBackend.SetParticles(Array.Empty<ParticleInstance>());
-            OpenGlViewport?.InvalidateVisual();
+            RequestViewportRender();
         }
         SaveUserSettings();
     }
