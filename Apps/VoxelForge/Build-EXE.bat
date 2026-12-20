@@ -33,7 +33,7 @@ echo Target architecture: 64-bit x64
 echo Runtime identifier: %RID%
 echo Configuration: Release
 echo Output: %EXE_PATH%
-echo Build files: %~dp0Voxel_forge_exe\build
+echo Build files: %~dp0VoxelForge_exe
 echo.
 echo Restoring packages...
 dotnet restore "%~dp0VoxelForge.Native.csproj" -r %RID%
