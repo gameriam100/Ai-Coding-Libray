@@ -37,7 +37,7 @@ internal readonly record struct RenderFrameSnapshot(
 /// </summary>
 internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 {
-    private const int FloatsPerVertex = 11;
+    private const int FloatsPerVertex = IndexedChunkMeshBuilder.FloatsPerVertex;
     private const int BytesPerVertex = FloatsPerVertex * sizeof(float);
     private const int TextureSize = 16;
     private const int WorldHeight = 300;
@@ -55,11 +55,16 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     // Zero means the GPU command queues are empty. This lets idle frames avoid
     // taking the command lock merely to discover that there is nothing to upload.
     private int _pendingGpuWork;
-    private readonly Dictionary<(int X, int Y, int Z), float[]> _pendingChunkUploads = new();
+    private int _residentChunkMeshCount;
+    private long _residentChunkVertexCount;
+    private long _residentChunkIndexCount;
+    private long _residentChunkVertexBufferBytes;
+    private long _residentChunkIndexBufferBytes;
+    private readonly Dictionary<(int X, int Y, int Z), IndexedChunkMesh> _pendingChunkUploads = new();
     private readonly HashSet<(int X, int Y, int Z)> _pendingChunkRemovals = new();
     // Reused by the GL render callback so idle frames do not allocate empty queue snapshots.
-    private readonly KeyValuePair<(int X, int Y, int Z), float[]>[] _pendingUploadScratch =
-        new KeyValuePair<(int X, int Y, int Z), float[]>[MaxChunkUploadsPerFrame];
+    private readonly KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh>[] _pendingUploadScratch =
+        new KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh>[MaxChunkUploadsPerFrame];
     private (int X, int Y, int Z)[] _pendingRemovalScratch = Array.Empty<(int X, int Y, int Z)>();
     private bool _clearChunksPending;
 
@@ -173,6 +178,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     public bool IsInitializationPending => !_initialized;
     public long GridPreparationRequestCount => Interlocked.Read(ref _gridPreparationRequestCount);
     public long GridBufferUploadCount => Interlocked.Read(ref _gridBufferUploadCount);
+    public int ResidentChunkMeshCount => Volatile.Read(ref _residentChunkMeshCount);
+    public long ResidentChunkVertexCount => Interlocked.Read(ref _residentChunkVertexCount);
+    public long ResidentChunkIndexCount => Interlocked.Read(ref _residentChunkIndexCount);
+    public long ResidentChunkVertexBufferBytes => Interlocked.Read(ref _residentChunkVertexBufferBytes);
+    public long ResidentChunkIndexBufferBytes => Interlocked.Read(ref _residentChunkIndexBufferBytes);
+
     public int PendingChunkUploadCount
     {
         get
@@ -186,14 +197,14 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _pendingAtlasLayerCount;
     private bool _atlasUploadPending;
 
-    public void SetChunkMesh(int chunkX, int chunkY, int chunkZ, float[] vertices)
+    public void SetChunkMesh(int chunkX, int chunkY, int chunkZ, IndexedChunkMesh mesh)
     {
         if (_disposed) return;
         var key = (chunkX, chunkY, chunkZ);
         lock (_commandSync)
         {
             _pendingChunkRemovals.Remove(key);
-            _pendingChunkUploads[key] = vertices ?? Array.Empty<float>();
+            _pendingChunkUploads[key] = mesh ?? IndexedChunkMesh.Empty;
             Volatile.Write(ref _pendingGpuWork, 1);
         }
     }
@@ -930,19 +941,30 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, (IntPtr)requiredBytes, data);
     }
 
-    private static void DeleteChunkGpuMesh(ChunkGpuMesh mesh)
+    private void AccountChunkMeshRemoval(ChunkGpuMesh mesh)
     {
-        if (mesh.Vbo != 0) GL.DeleteBuffer(mesh.Vbo);
-        if (mesh.Vao != 0) GL.DeleteVertexArray(mesh.Vao);
-        MemoryBudget.AddGpu(-mesh.CapacityBytes);
+        MemoryBudget.AddGpu(-mesh.GpuCapacityBytes);
+        Interlocked.Decrement(ref _residentChunkMeshCount);
+        Interlocked.Add(ref _residentChunkVertexCount, -mesh.VertexCount);
+        Interlocked.Add(ref _residentChunkIndexCount, -mesh.IndexCount);
+        Interlocked.Add(ref _residentChunkVertexBufferBytes, -mesh.VertexCapacityBytes);
+        Interlocked.Add(ref _residentChunkIndexBufferBytes, -mesh.IndexCapacityBytes);
     }
 
-    private void RequeueChunkUpload((int X, int Y, int Z) key, float[] vertices)
+    private void DeleteChunkGpuMesh(ChunkGpuMesh mesh)
+    {
+        if (mesh.Vbo != 0) GL.DeleteBuffer(mesh.Vbo);
+        if (mesh.Ebo != 0) GL.DeleteBuffer(mesh.Ebo);
+        if (mesh.Vao != 0) GL.DeleteVertexArray(mesh.Vao);
+        AccountChunkMeshRemoval(mesh);
+    }
+
+    private void RequeueChunkUpload((int X, int Y, int Z) key, IndexedChunkMesh mesh)
     {
         lock (_commandSync)
         {
             if (!_pendingChunkUploads.ContainsKey(key))
-                _pendingChunkUploads[key] = vertices;
+                _pendingChunkUploads[key] = mesh;
             Volatile.Write(ref _pendingGpuWork, HasPendingGpuCommands_NoLock() ? 1 : 0);
         }
     }
@@ -962,6 +984,17 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (previous.CpuMilliseconds < 4.0 && gpuMs < 5.0) return 3;
         if (previous.CpuMilliseconds < 7.0 && gpuMs < 9.0) return 2;
         return 1;
+    }
+
+    private void OrphanAndUploadElementBuffer(int capacityBytes, int requiredBytes, uint[] data)
+    {
+        if (capacityBytes <= 0 || requiredBytes < 0 || requiredBytes > capacityBytes)
+            throw new ArgumentOutOfRangeException(nameof(capacityBytes), "Element buffer capacity must cover the upload.");
+        if (requiredBytes == 0) return;
+        GL.BufferData(BufferTarget.ElementArrayBuffer, (IntPtr)capacityBytes, IntPtr.Zero, BufferUsageHint.StreamDraw);
+        _lastBufferOrphanCount++;
+        _lastBufferOrphanedBytes += capacityBytes;
+        GL.BufferSubData(BufferTarget.ElementArrayBuffer, IntPtr.Zero, (IntPtr)requiredBytes, data);
     }
 
     private void ProcessPendingUploads(int chunkUploadBudget)
@@ -1003,7 +1036,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             long selectedUploadBytes = 0;
             foreach (var upload in _pendingChunkUploads)
             {
-                long uploadBytes = (long)upload.Value.Length * sizeof(float);
+                long uploadBytes = upload.Value.UploadBytes;
                 if (uploadCount > 0 && selectedUploadBytes + uploadBytes > MaxChunkUploadBytesPerFrame)
                     break;
                 _pendingUploadScratch[uploadCount++] = upload;
@@ -1071,7 +1104,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         {
             var pair = _pendingUploadScratch[uploadIndex];
             _pendingUploadScratch[uploadIndex] = default;
-            if (pair.Value.Length == 0)
+            if (pair.Value.IsEmpty)
             {
                 if (_chunks.Remove(pair.Key, out var emptyOld))
                     DeleteChunkGpuMesh(emptyOld);
@@ -1079,27 +1112,37 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             }
 
             bool isNewMesh = !_chunks.TryGetValue(pair.Key, out var previous);
-            int requiredBytes = checked(pair.Value.Length * sizeof(float));
-            int capacityBytes = isNewMesh ? NextBufferCapacity(requiredBytes) : previous!.CapacityBytes;
-            if (requiredBytes > capacityBytes)
-                capacityBytes = NextBufferCapacity(requiredBytes);
-            long previousCapacityBytes = isNewMesh ? 0L : previous!.CapacityBytes;
-            long additionalGpuBytes = capacityBytes - previousCapacityBytes;
+            IndexedChunkMesh indexedMesh = pair.Value;
+            int requiredVertexBytes = checked(indexedMesh.Vertices.Length * sizeof(float));
+            int requiredIndexBytes = checked(indexedMesh.Indices.Length * sizeof(uint));
+            int vertexCapacityBytes = isNewMesh ? NextBufferCapacity(requiredVertexBytes) : previous!.VertexCapacityBytes;
+            if (requiredVertexBytes > vertexCapacityBytes)
+                vertexCapacityBytes = NextBufferCapacity(requiredVertexBytes);
+            int indexCapacityBytes = isNewMesh ? NextBufferCapacity(requiredIndexBytes) : previous!.IndexCapacityBytes;
+            if (requiredIndexBytes > indexCapacityBytes)
+                indexCapacityBytes = NextBufferCapacity(requiredIndexBytes);
+
+            long previousGpuBytes = isNewMesh ? 0L : previous!.GpuCapacityBytes;
+            long additionalGpuBytes = (long)vertexCapacityBytes + indexCapacityBytes - previousGpuBytes;
             if (additionalGpuBytes > 0 && MemoryBudget.GpuBytes + additionalGpuBytes > MemoryBudget.GpuLimitBytes)
             {
-                RequeueChunkUpload(pair.Key, pair.Value);
+                RequeueChunkUpload(pair.Key, indexedMesh);
                 MemoryBudget.NoteGpuRefusal();
                 continue;
             }
+
             int vao = isNewMesh ? GL.GenVertexArray() : previous!.Vao;
             int vbo = isNewMesh ? GL.GenBuffer() : previous!.Vbo;
+            int ebo = isNewMesh ? GL.GenBuffer() : previous!.Ebo;
             bool uploaded = false;
             try
             {
                 GL.BindVertexArray(vao);
                 GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
-                OrphanAndUploadArrayBuffer(capacityBytes, requiredBytes, pair.Value);
-                _lastUploadedBytes += requiredBytes;
+                OrphanAndUploadArrayBuffer(vertexCapacityBytes, requiredVertexBytes, indexedMesh.Vertices);
+                GL.BindBuffer(BufferTarget.ElementArrayBuffer, ebo);
+                OrphanAndUploadElementBuffer(indexCapacityBytes, requiredIndexBytes, indexedMesh.Indices);
+                _lastUploadedBytes += requiredVertexBytes + requiredIndexBytes;
 
                 if (isNewMesh)
                 {
@@ -1123,14 +1166,21 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 GL.BindVertexArray(0);
                 if (!uploaded && isNewMesh)
                 {
+                    GL.DeleteBuffer(ebo);
                     GL.DeleteBuffer(vbo);
                     GL.DeleteVertexArray(vao);
                 }
             }
 
             MemoryBudget.AddGpu(additionalGpuBytes);
-            _chunks[pair.Key] = new ChunkGpuMesh(vao, vbo,
-                pair.Value.Length / FloatsPerVertex, capacityBytes);
+            if (isNewMesh)
+                Interlocked.Increment(ref _residentChunkMeshCount);
+            Interlocked.Add(ref _residentChunkVertexCount, indexedMesh.VertexCount - (isNewMesh ? 0 : previous!.VertexCount));
+            Interlocked.Add(ref _residentChunkIndexCount, indexedMesh.IndexCount - (isNewMesh ? 0 : previous!.IndexCount));
+            Interlocked.Add(ref _residentChunkVertexBufferBytes, vertexCapacityBytes - (isNewMesh ? 0 : previous!.VertexCapacityBytes));
+            Interlocked.Add(ref _residentChunkIndexBufferBytes, indexCapacityBytes - (isNewMesh ? 0 : previous!.IndexCapacityBytes));
+            _chunks[pair.Key] = new ChunkGpuMesh(vao, vbo, ebo,
+                indexedMesh.VertexCount, indexedMesh.IndexCount, vertexCapacityBytes, indexCapacityBytes);
         }
 
         if (overlayPending)
@@ -1391,7 +1441,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     {
         GL.UniformMatrix4(_blockModelLoc, true, ref model);
         GL.BindVertexArray(mesh.Vao);
-        GL.DrawArrays(PrimitiveType.Triangles, 0, mesh.VertexCount);
+        GL.DrawElements(PrimitiveType.Triangles, mesh.IndexCount, DrawElementsType.UnsignedInt, IntPtr.Zero);
         _lastChunkDrawCalls++;
         _lastTotalDrawCalls++;
     }
@@ -1695,7 +1745,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         {
             if (mesh.Vao != 0) { try { GL.DeleteVertexArray(mesh.Vao); } catch { } }
             if (mesh.Vbo != 0) { try { GL.DeleteBuffer(mesh.Vbo); } catch { } }
-            MemoryBudget.AddGpu(-mesh.CapacityBytes);
+            if (mesh.Ebo != 0) { try { GL.DeleteBuffer(mesh.Ebo); } catch { } }
+            AccountChunkMeshRemoval(mesh);
         }
         _chunks.Clear();
         DeleteVertexArraySafe(ref _particleVao);
@@ -1787,19 +1838,23 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             _pendingSelectionFill = Array.Empty<float>();
         }
         foreach (var mesh in _chunks.Values)
-            MemoryBudget.AddGpu(-mesh.CapacityBytes);
+            AccountChunkMeshRemoval(mesh);
         _chunks.Clear();
     }
 
     private static int NextBufferCapacity(int requiredBytes)
     {
-        int capacity = 4096;
+        int capacity = 256;
         while (capacity < requiredBytes && capacity <= int.MaxValue / 2) capacity *= 2;
         return Math.Max(requiredBytes, capacity);
     }
 
     private readonly record struct RenderChunkEntry(GraphicsChunkKey Key, Vector3 Center, Matrix4 Model);
-    private sealed record ChunkGpuMesh(int Vao, int Vbo, int VertexCount, int CapacityBytes);
+    private sealed record ChunkGpuMesh(int Vao, int Vbo, int Ebo, int VertexCount, int IndexCount,
+        int VertexCapacityBytes, int IndexCapacityBytes)
+    {
+        public long GpuCapacityBytes => (long)VertexCapacityBytes + IndexCapacityBytes;
+    }
 
     private const string PresentVertexShader = """
         #version 330 core
