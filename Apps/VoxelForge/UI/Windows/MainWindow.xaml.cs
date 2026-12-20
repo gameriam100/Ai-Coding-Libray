@@ -58,12 +58,12 @@ public partial class MainWindow : Window
     private static readonly SolidColorBrush PlacementHintBlockedText = CreateFrozenBrush(Color.FromRgb(153, 27, 27));
 
 
-    private readonly Dictionary<Cell, BlockDefinition> _voxels = new();
+    private readonly List<BlockDefinition> _blocks = CreateBlockRegistry();
+    private readonly RleVoxelDictionary _voxels = new(_blocks);
     private readonly CollisionOccupancyMap _collisionOccupancy = new();
     // Microvoxels use integer coordinates at 1/16 of a normal block per axis.
     // Minecraft structure exports intentionally continue to serialize only _voxels.
     private readonly Dictionary<MicroCell, BlockDefinition> _smallVoxels = new();
-    private readonly List<BlockDefinition> _blocks = CreateBlockRegistry();
     private readonly Dictionary<string, int> _blockLayerBases = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<UIElement>> _paletteElementCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<BlockDefinition>> _paletteBlocksCache = new(StringComparer.OrdinalIgnoreCase);
