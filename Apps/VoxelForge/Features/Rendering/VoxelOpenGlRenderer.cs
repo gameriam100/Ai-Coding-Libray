@@ -1862,6 +1862,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         UpdateOcclusionView(camera, forward, aspect, renderDistance, verticalRenderDistance);
         PollOcclusionQueries();
         int regionCount = _frontToBackRegions.Count;
+        // Reserve the region-result set up front so completed queries do not trigger
+        // repeated hash-table growth while the frame is being submitted.
+        _occludedRegions.EnsureCapacity(regionCount);
         if (regionCount > 0) _occlusionQueryCursor %= regionCount;
         int occlusionQueriesIssued = 0;
         // Frustum parameters are calculated once, then reused for every region and chunk.
@@ -1941,6 +1944,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private void InitializeOcclusionResources()
     {
+        // Software renderers pay more for query bookkeeping than they usually save.
+        if (IsSoftwareRenderer) return;
         try
         {
             _occlusionBoxVao = GL.GenVertexArray();
