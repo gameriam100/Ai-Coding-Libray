@@ -2,10 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:glWpfControl="clr-namespace:OpenTK.Wpf;assembly=GLWpfControl"
-        Title="VoxelForge 1.5.100"
+        Title="VoxelForge 1.5.105"
         Width="1280" Height="780" MinWidth="900" MinHeight="620"
         WindowStartupLocation="CenterScreen" Background="#EEF2F7"
-        Loaded="Window_Loaded" Closing="Window_Closing"
+        Loaded="Window_Loaded" Closing="Window_Closing" LocationChanged="Window_LocationChanged"
         PreviewKeyDown="Window_PreviewKeyDown" PreviewKeyUp="Window_PreviewKeyUp">
     <Window.Resources>
         <Style TargetType="{x:Type Button}">
@@ -82,60 +82,56 @@
                 BorderThickness="1" Background="#F7FFFFFF" SnapsToDevicePixels="True">
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="104" />
-                    <ColumnDefinition Width="374" />
+                    <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Border Grid.Column="0" Background="#F7F9FC" BorderBrush="#DBE3EC" BorderThickness="0,0,1,0" CornerRadius="12,0,0,12">
-                    <DockPanel LastChildFill="True">
-                        <StackPanel DockPanel.Dock="Top" Margin="6,10,6,8">
-                            <Border Padding="3,6,3,9" BorderBrush="#DCE4EC" BorderThickness="0,0,0,1" Margin="0,0,0,5">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <Border Width="38" Height="38" CornerRadius="9" Background="#E8F2FF" HorizontalAlignment="Center">
-                                        <TextBlock Text="V" FontSize="24" FontWeight="Bold" Foreground="#2563EB" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                    </Border>
-                                    <TextBlock Text="VoxelForge" FontSize="10" FontWeight="Bold" Foreground="#475569" Margin="0,4,0,0" />
-                                    <TextBlock Text="VERSION 1.5.104" FontSize="9" Foreground="#94A3B8" Margin="0,1,0,0" />
-                                </StackPanel>
-                            </Border>
-                            <Button x:Name="NavBlocks" Tag="blocks" Content="🧱" ToolTip="Blocks" Style="{StaticResource NavButton}" Click="TabNav_Click" />
-                            <Button x:Name="NavBrush" Tag="brush" Content="🖌️" ToolTip="Brush" Style="{StaticResource NavButton}" Click="TabNav_Click" />
-                            <Button x:Name="NavSelection" Tag="selection" Content="🔲" ToolTip="Selection" Style="{StaticResource NavButton}" Click="TabNav_Click" />
-                            <Button x:Name="NavStructures" Tag="structures" Content="🏗️" ToolTip="Structures" Style="{StaticResource NavButton}" Click="TabNav_Click" />
-                            <Button x:Name="NavWaypoints" Tag="waypoints" Content="📍" ToolTip="Waypoints" Style="{StaticResource NavButton}" Click="TabNav_Click" />
-                            <Button x:Name="NavSettings" Tag="settings" Content="⚙️" ToolTip="Settings" Style="{StaticResource NavButton}" Click="TabNav_Click" />
-                            <Button x:Name="NavExport" Tag="export" Content="📤" ToolTip="Export" Style="{StaticResource NavButton}" Click="TabNav_Click" />
-                            <Button x:Name="NavKeybinds" Tag="keybinds" Content="⌨️" ToolTip="Keybinds" Style="{StaticResource NavButton}" Click="TabNav_Click" />
-                        </StackPanel>
-                        <StackPanel DockPanel.Dock="Bottom" Margin="6,5,6,8">
-                            <Separator Margin="0,0,0,6" />
-                            <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-                                <Button Grid.Column="0" Content="↶" ToolTip="Undo (Ctrl+Z)" FontSize="17" Padding="2" Click="Undo_Click" />
-                                <Button Grid.Column="1" Content="↷" ToolTip="Redo (Ctrl+Y)" FontSize="17" Padding="2" Click="Redo_Click" />
-                            </Grid>
-                            <Button x:Name="PinButton" Content="📍" FontSize="18" Padding="4" ToolTip="Unpinned: click the viewport to enter first-person mode" Click="TogglePin_Click" />
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
+                
 
-                <Grid Grid.Column="1" Margin="0">
+                <Grid Grid.Column="0" Margin="0">
                     <Grid.RowDefinitions><RowDefinition Height="50"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#DBE3EC" BorderThickness="0,0,0,1" Padding="12,8" CornerRadius="0,12,0,0">
                         <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock x:Name="PaneTitle" Text="Blocks" FontSize="14" FontWeight="SemiBold" Foreground="#172033" />
-                            </StackPanel>
-                            <Border Grid.Column="1" Background="#F7F9FC" BorderBrush="#DBE3EC" BorderThickness="1" CornerRadius="6" Padding="6,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="BackMenuButton" Grid.Column="0" Content="‹ Menu" Padding="7,3" Margin="0,0,8,0"
+                                    Click="BackMenu_Click" Visibility="Collapsed" />
+                            <TextBlock x:Name="PaneTitle" Grid.Column="1" Text="Menu" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="#172033" VerticalAlignment="Center" />
+                            <Border Grid.Column="2" Background="#F7F9FC" BorderBrush="#DBE3EC" BorderThickness="1" CornerRadius="6" Padding="5,3" Margin="4,0">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Border x:Name="SelectedBlockPreview" Width="15" Height="15" Background="#5E9D34" CornerRadius="3" Margin="0,0,5,0" />
-                                    <TextBlock x:Name="SelectedBlockLabel" Text="Grass Block" FontSize="10" FontWeight="SemiBold" Foreground="#334155" MaxWidth="78" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="SelectedBlockLabel" Text="Grass Block" FontSize="10" FontWeight="SemiBold"
+                                               Foreground="#334155" MaxWidth="66" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Border>
+                            <Button Grid.Column="3" Content="↶" ToolTip="Undo (Ctrl+Z)" FontSize="16" Padding="4,2" Width="30" Click="Undo_Click" />
+                            <Button Grid.Column="4" Content="↷" ToolTip="Redo (Ctrl+Y)" FontSize="16" Padding="4,2" Width="30" Click="Redo_Click" />
+                            <Button x:Name="PinButton" Grid.Column="5" Content="📍" FontSize="16" Padding="4,2" Width="30"
+                                    ToolTip="Unpinned: click the viewport to enter first-person mode" Click="TogglePin_Click" />
                         </Grid>
                     </Border>
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="8">
                         <Grid>
+                            <!-- MAIN MENU -->
+                            <StackPanel x:Name="SectionMenu">
+                                <TextBlock Text="EDITOR MENU" FontSize="11" FontWeight="Bold" Foreground="#64748B" Margin="2,2,0,8" />
+                                <UniformGrid Columns="2">
+                                    <Button Tag="blocks" Content="Blocks" MinHeight="44" Margin="3" Click="MenuItem_Click" />
+                                    <Button Tag="brush" Content="Brush" MinHeight="44" Margin="3" Click="MenuItem_Click" />
+                                    <Button Tag="selection" Content="Selection" MinHeight="44" Margin="3" Click="MenuItem_Click" />
+                                    <Button Tag="structures" Content="Structures" MinHeight="44" Margin="3" Click="MenuItem_Click" />
+                                    <Button Tag="waypoints" Content="Waypoints" MinHeight="44" Margin="3" Click="MenuItem_Click" />
+                                    <Button Tag="settings" Content="Settings" MinHeight="44" Margin="3" Click="MenuItem_Click" />
+                                    <Button Tag="export" Content="Export" MinHeight="44" Margin="3" Click="MenuItem_Click" />
+                                    <Button Tag="keybinds" Content="Keybinds" MinHeight="44" Margin="3" Click="MenuItem_Click" />
+                                </UniformGrid>
+                                <TextBlock Text="Choose a section. Use Back to return to this menu." FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="3,8,3,0" />
+                            </StackPanel>
                             <!-- BLOCKS -->
                             <StackPanel x:Name="SectionBlocks">
                                 <StackPanel x:Name="BlockHomeScreen">
@@ -281,7 +277,16 @@
 
                             <!-- SETTINGS -->
                             <StackPanel x:Name="SectionSettings" Visibility="Collapsed">
-                                <Expander Header="Graphics and performance" IsExpanded="True" Margin="0,0,0,7" FontWeight="SemiBold">
+                                <StackPanel x:Name="SettingsCategoryMenu">
+                                    <TextBlock Text="SETTINGS" FontSize="11" FontWeight="Bold" Foreground="#64748B" Margin="2,2,0,8" />
+                                    <Button Tag="graphics" Content="Graphics and Performance" MinHeight="42" HorizontalContentAlignment="Left" Click="SettingsMenuItem_Click" />
+                                    <Button Tag="time" Content="World Time" MinHeight="42" HorizontalContentAlignment="Left" Click="SettingsMenuItem_Click" />
+                                    <Button Tag="controls" Content="Controls" MinHeight="42" HorizontalContentAlignment="Left" Click="SettingsMenuItem_Click" />
+                                    <Button Tag="world" Content="World" MinHeight="42" HorizontalContentAlignment="Left" Click="SettingsMenuItem_Click" />
+                                    <Button Tag="effects" Content="Effects" MinHeight="42" HorizontalContentAlignment="Left" Click="SettingsMenuItem_Click" />
+                                </StackPanel>
+                                <StackPanel x:Name="SettingsGraphicsSection" Visibility="Collapsed">
+                                    <TextBlock Text="Graphics and Performance" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
                                     <Border Style="{StaticResource SectionCard}">
                                         <StackPanel>
                                             <TextBlock Text="GRAPHICS PRESET" Style="{StaticResource FieldLabel}" />
@@ -304,11 +309,11 @@
                                             <Separator Margin="0,3,0,7" />
                                             <TextBlock Text="DISPLAY QUALITY" Style="{StaticResource FieldLabel}" />
                                             <CheckBox x:Name="ShowEditorGridBox" Content="Show editor grid" IsChecked="True" Margin="0,2,0,3" Checked="GridSettings_Changed" Unchecked="GridSettings_Changed" />
-                                            <TextBlock Text="Grid detail" Style="{StaticResource FieldLabel}" Margin="0,4,0,2" />
-                                            <ComboBox x:Name="GridDetailBox" SelectedIndex="2" SelectionChanged="GridSettings_Changed">
-                                                <ComboBoxItem Content="Low" Tag="0" />
-                                                <ComboBoxItem Content="Medium" Tag="1" />
-                                                <ComboBoxItem Content="High" Tag="2" />
+                                            <TextBlock Text="Grid size" Style="{StaticResource FieldLabel}" Margin="0,4,0,2" />
+                                            <ComboBox x:Name="GridSizeBox" SelectedIndex="2" SelectionChanged="GridSettings_Changed">
+                                                <ComboBoxItem Content="4 block spacing" Tag="0" />
+                                                <ComboBoxItem Content="2 block spacing" Tag="1" />
+                                                <ComboBoxItem Content="1 block spacing" Tag="2" />
                                             </ComboBox>
                                             <TextBlock Text="Render resolution" FontWeight="Bold" Foreground="#334155" Margin="0,5,0,2" />
                                             <ComboBox x:Name="RenderResolutionScaleBox" SelectedIndex="0" SelectionChanged="RenderResolutionScale_Changed">
@@ -332,8 +337,8 @@
                                                 <TextBlock Text="Max FPS" Style="{StaticResource FieldLabel}" Margin="0" />
                                                 <TextBlock x:Name="FrameRateValue" Text="60 FPS" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
                                             </DockPanel>
-                                            <Slider x:Name="FrameRateSlider" Minimum="0" Maximum="5" Value="3" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="FrameRateSlider_ValueChanged" />
-                                            <TextBlock Text="24     30     50     60     120     Unlimited" FontSize="9" Foreground="#64748B" TextAlignment="Center" Margin="0,0,0,5" />
+                                            <Slider x:Name="FrameRateSlider" Minimum="0" Maximum="5" Value="5" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="FrameRateSlider_ValueChanged" />
+                                            <TextBlock Text="24     30     50     60     120     Display refresh" FontSize="9" Foreground="#64748B" TextAlignment="Center" Margin="0,0,0,5" />
                                             <TextBlock x:Name="FramePacingStatusText" Text="" Visibility="Collapsed" />
                                             <DockPanel>
                                                 <TextBlock Text="Render distance" Style="{StaticResource FieldLabel}" Margin="0" />
@@ -345,7 +350,7 @@
                                             <CheckBox x:Name="RenderSkyBox" Content="Sky background" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <CheckBox x:Name="RenderVoidBox" Content="Open void below horizon" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <CheckBox x:Name="RenderFloorBox" Content="Imaginary floor" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-                                            <CheckBox x:Name="RenderGridPassBox" Content="Grid lines" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+                                            <CheckBox x:Name="RenderGridPassBox" Content="Grid lines" IsChecked="True" Checked="GridPass_Changed" Unchecked="GridPass_Changed" />
                                             <CheckBox x:Name="RenderChunksBox" Content="Blocks and chunk meshes" ToolTip="Also pauses chunk streaming and GPU mesh uploads when disabled." IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                             <TextBlock Text="GRID FOOTPRINT" Style="{StaticResource FieldLabel}" />
                                             <TextBlock Text="One chunk only · 16 × 16 blocks" FontSize="9" Foreground="#64748B" Margin="0,2,0,5" />
@@ -364,9 +369,10 @@
                                             <CheckBox x:Name="EmergencyFallbackBox" Content="Allow emergency quality reduction (may blur blocks)" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
                                         </StackPanel>
                                     </Border>
-                                </Expander>
+                                </StackPanel>
 
-                                <Expander Header="World time and day/night" IsExpanded="False" Margin="0,0,0,7" FontWeight="SemiBold">
+                                <StackPanel x:Name="SettingsTimeSection" Visibility="Collapsed">
+                                    <TextBlock Text="World Time" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
                                     <Border Style="{StaticResource SectionCard}">
                                         <StackPanel>
                                             <DockPanel>
@@ -392,9 +398,10 @@
                                             <TextBlock Text="Changes apply immediately to the sky, sun, moon, stars, clouds, and voxel lighting." FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="0,6,0,0" />
                                         </StackPanel>
                                     </Border>
-                                </Expander>
+                                </StackPanel>
 
-                                <Expander Header="Controls" IsExpanded="False" Margin="0,0,0,7" FontWeight="SemiBold">
+                                <StackPanel x:Name="SettingsControlsSection" Visibility="Collapsed">
+                                    <TextBlock Text="Controls" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
                                     <Border Style="{StaticResource SectionCard}">
                                         <StackPanel>
                                             <DockPanel><TextBlock Text="Move speed" Style="{StaticResource FieldLabel}" Margin="0"/><TextBlock x:Name="MoveSpeedValue" Text="1.0×" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" /></DockPanel>
@@ -408,9 +415,10 @@
                                             <Slider x:Name="BlockRangeSlider" Minimum="1" Maximum="64" Value="6" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="BlockRangeSlider_ValueChanged" />
                                         </StackPanel>
                                     </Border>
-                                </Expander>
+                                </StackPanel>
 
-                                <Expander Header="World" IsExpanded="False" Margin="0,0,0,7" FontWeight="SemiBold">
+                                <StackPanel x:Name="SettingsWorldSection" Visibility="Collapsed">
+                                    <TextBlock Text="World" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
                                     <Border Style="{StaticResource SectionCard}">
                                         <StackPanel>
                                             <TextBlock Text="Infinite horizontal build area" FontWeight="SemiBold" Foreground="#334155" Margin="0,4,0,2" />
@@ -419,9 +427,10 @@
                                             <CheckBox x:Name="TwoDModeBox" Content="2D view" ToolTip="Locks to one of six directions." Margin="0,2" Checked="TwoDMode_Changed" Unchecked="TwoDMode_Changed" />
                                         </StackPanel>
                                     </Border>
-                                </Expander>
+                                </StackPanel>
 
-                                <Expander Header="Effects" IsExpanded="False" Margin="0,0,0,7" FontWeight="SemiBold">
+                                <StackPanel x:Name="SettingsEffectsSection" Visibility="Collapsed">
+                                    <TextBlock Text="Effects" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
                                     <Border Style="{StaticResource SectionCard}">
                                         <StackPanel>
                                             <CheckBox x:Name="PlaceSoundsBox" Content="Place sounds" IsChecked="True" Checked="Effects_Changed" Unchecked="Effects_Changed" />
@@ -431,7 +440,7 @@
                                             <Slider x:Name="EffectsVolumeSlider" Minimum="0" Maximum="100" Value="60" TickFrequency="5" ValueChanged="EffectsVolumeSlider_ValueChanged" />
                                         </StackPanel>
                                     </Border>
-                                </Expander>
+                                </StackPanel>
                             </StackPanel>
 
                             <!-- EXPORT -->
