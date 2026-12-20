@@ -43,7 +43,7 @@ public partial class MainWindow
         _renderEditorOverlaysEnabled = RenderEditorOverlaysBox.IsChecked == true;
         _adaptiveMeshWorkersEnabled = AdaptiveMeshWorkersBox.IsChecked == true;
         if (!_adaptiveMeshWorkersEnabled)
-            _cpuWorkerScheduler.SetFixedLimit(_cpuWorkerScheduler.RecommendedLimit);
+            _cpuWorkerScheduler.SetFixedLimit(_resourceBudget.MaxMeshWorkers);
         _emergencyFallbackEnabled = EmergencyFallbackBox.IsChecked == true;
         if (!_emergencyFallbackEnabled)
             _emergencyQualityFallbackActive = false;
@@ -66,14 +66,51 @@ public partial class MainWindow
         SaveUserSettings();
     }
 
-    private void RamLimitSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void ResourceUseSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_suppressUiEvents || !IsLoaded) return;
-        _ramLimitGb = Math.Clamp((int)Math.Round(RamLimitSlider.Value), 1, 10);
-        RamLimitValue.Text = $"{_ramLimitGb} GB";
+        int index = Math.Clamp((int)Math.Round(ResourceUseSlider.Value), 0, ResourceUseOptions.Length - 1);
+        int next = ResourceUseOptions[index];
+        if (_resourceUsePercent == next) return;
+        _resourceUsePercent = next;
+        ApplyResourceUseProfile();
         SaveUserSettings();
-        ShowStatus($"RAM limit saved: {_ramLimitGb} GB.");
+        ShowStatus($"Resource budget set to {next}% · {_resourceBudget.MaxMeshWorkers} mesh workers max");
     }
+
+    private void ApplyResourceUseProfile(bool updateWorld = true)
+    {
+        if (!ResourceUseOptions.Contains(_resourceUsePercent))
+            _resourceUsePercent = CpuHardware.RecommendedResourceUsePercent;
+        _resourceBudget = CpuHardware.CreateResourceBudget(_resourceUsePercent);
+        MemoryBudget.Configure(_resourceBudget);
+        _cpuWorkerScheduler.ApplyResourceBudget(_resourceBudget.MaxMeshWorkers);
+        if (!_adaptiveMeshWorkersEnabled)
+            _cpuWorkerScheduler.SetFixedLimit(_resourceBudget.MaxMeshWorkers);
+
+        if (ResourceUseValue is not null)
+            ResourceUseValue.Text = $"{_resourceUsePercent}% · {GetResourceUseName(_resourceUsePercent)}";
+        if (ResourceHardwareSummary is not null)
+            ResourceHardwareSummary.Text = $"{CpuHardware.ToDisplayString()}\nBudget: " +
+                $"{_resourceBudget.MaxMeshWorkers} mesh workers · {_resourceBudget.MaxLoadsInFlight} chunk loads · " +
+                $"{_resourceBudget.MaxChunkUploadsPerFrame} uploads/frame";
+
+        if (updateWorld && _openGlAvailable && _editorStateInitialized && _renderChunksEnabled)
+        {
+            _chunkBuildQueueDirty = true;
+            Interlocked.Exchange(ref _nextChunkStreamDispatchTimestamp, 0);
+            UpdateChunkVisibility(true);
+        }
+        RequestViewportRender();
+    }
+
+    private static string GetResourceUseName(int percent) => percent switch
+    {
+        10 => "Low",
+        30 => "Medium",
+        50 => "High",
+        _ => "Auto"
+    };
 
     private void UpdateResourceMonitorLifecycle()
     {
