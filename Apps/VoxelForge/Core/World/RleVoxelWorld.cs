@@ -135,27 +135,6 @@ public partial class MainWindow
                 yield return new RleStoredVoxel(cell.X, cell.Y, cell.Z, 0);
         }
 
-        public void Add(KeyValuePair<Cell, BlockDefinition> item) => Add(item.Key, item.Value);
-
-        public bool Contains(KeyValuePair<Cell, BlockDefinition> item) =>
-            TryGetValue(item.Key, out BlockDefinition block) &&
-            string.Equals(block.Id, item.Value.Id, StringComparison.OrdinalIgnoreCase);
-
-        public void CopyTo(KeyValuePair<Cell, BlockDefinition>[] array, int arrayIndex)
-        {
-            ArgumentNullException.ThrowIfNull(array);
-            if (arrayIndex < 0 || arrayIndex > array.Length)
-                throw new ArgumentOutOfRangeException(nameof(arrayIndex));
-            if (array.Length - arrayIndex < Count)
-                throw new ArgumentException("The destination array is too small.", nameof(array));
-
-            foreach (KeyValuePair<Cell, BlockDefinition> pair in this)
-                array[arrayIndex++] = pair;
-        }
-
-        public bool Remove(KeyValuePair<Cell, BlockDefinition> item) =>
-            Contains(item) && Remove(item.Key);
-
         public IEnumerator<KeyValuePair<Cell, BlockDefinition>> GetEnumerator()
         {
             foreach (RleStoredVoxel voxel in _storage.EnumerateVoxels())
