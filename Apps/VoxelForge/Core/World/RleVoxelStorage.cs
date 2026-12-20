@@ -54,10 +54,14 @@ internal sealed class RleVoxelStorage
             _columns.Add(key, column);
         }
 
+        ushort previousType = column.GetVoxelType(localX, localY, localZ);
         if (!column.SetVoxelType(localX, localY, localZ, voxelType))
             return false;
 
-        _storedVoxelCount += voxelType == 0 ? -1 : 1;
+        if (previousType == 0 && voxelType != 0)
+            _storedVoxelCount++;
+        else if (previousType != 0 && voxelType == 0)
+            _storedVoxelCount--;
 
         if (column.IsEmpty)
             _columns.Remove(key);
@@ -216,10 +220,10 @@ internal sealed class RleChunkColumn
 
         MergeAdjacentRuns(runs, runIndex);
 
-        if (voxelType == 0)
-            NonAirVoxelCount--;
-        else
+        if (previousType == 0 && voxelType != 0)
             NonAirVoxelCount++;
+        else if (previousType != 0 && voxelType == 0)
+            NonAirVoxelCount--;
 
         if (runs.Count == 1 && runs[0].VoxelType == 0 && runs[0].RunLength == RleVoxelStorage.ColumnHeight)
             _runs[columnIndex] = null;
