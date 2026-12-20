@@ -193,9 +193,7 @@ public partial class MainWindow
         _collisionOccupancy.SetOccupied(cell);
         var key = GetRenderChunkKey(cell);
         bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
-        if (!_cellsByChunk.TryGetValue(key, out var cells))
-            _cellsByChunk[key] = cells = new List<Cell>();
-        cells.Add(cell);
+        AddCellToChunkIndex(key, cell);
         if (!chunkWasPresent)
         {
             _chunkManifestRevision++;
@@ -239,9 +237,7 @@ public partial class MainWindow
             _collisionOccupancy.SetOccupied(cell);
             RenderChunkKey key = GetRenderChunkKey(cell);
             bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
-            if (!_cellsByChunk.TryGetValue(key, out List<Cell>? cells))
-                _cellsByChunk[key] = cells = new List<Cell>();
-            cells.Add(cell);
+            AddCellToChunkIndex(key, cell);
             if (!chunkWasPresent)
             {
                 _chunkManifestRevision++;
@@ -264,12 +260,7 @@ public partial class MainWindow
         {
             _collisionOccupancy.ClearOccupied(cell);
             RenderChunkKey key = GetRenderChunkKey(cell);
-            if (_cellsByChunk.TryGetValue(key, out List<Cell>? indexedCells))
-            {
-                indexedCells.Remove(cell);
-                if (indexedCells.Count == 0)
-                    _cellsByChunk.Remove(key);
-            }
+            RemoveCellFromChunkIndex(key, cell);
 
             if (!_cellsByChunk.ContainsKey(key) && !_smallCellsByChunk.ContainsKey(key))
             {
@@ -308,9 +299,7 @@ public partial class MainWindow
             _collisionOccupancy.SetOccupied(cell);
             RenderChunkKey key = GetRenderChunkKey(cell);
             bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
-            if (!_cellsByChunk.TryGetValue(key, out List<Cell>? cells))
-                _cellsByChunk[key] = cells = new List<Cell>();
-            cells.Add(cell);
+            AddCellToChunkIndex(key, cell);
             if (!chunkWasPresent)
             {
                 _chunkManifestRevision++;
@@ -344,12 +333,7 @@ public partial class MainWindow
         {
             _collisionOccupancy.ClearOccupied(cell);
             RenderChunkKey key = GetRenderChunkKey(cell);
-            if (_cellsByChunk.TryGetValue(key, out List<Cell>? indexedCells))
-            {
-                indexedCells.Remove(cell);
-                if (indexedCells.Count == 0)
-                    _cellsByChunk.Remove(key);
-            }
+            RemoveCellFromChunkIndex(key, cell);
 
             if (!_cellsByChunk.ContainsKey(key) && !_smallCellsByChunk.ContainsKey(key))
             {
@@ -368,11 +352,7 @@ public partial class MainWindow
         if (!_voxels.Remove(cell)) return false;
         _collisionOccupancy.ClearOccupied(cell);
         var key = GetRenderChunkKey(cell);
-        if (_cellsByChunk.TryGetValue(key, out var cells))
-        {
-            cells.Remove(cell);
-            if (cells.Count == 0) _cellsByChunk.Remove(key);
-        }
+        RemoveCellFromChunkIndex(key, cell);
         if (!_cellsByChunk.ContainsKey(key) && !_smallCellsByChunk.ContainsKey(key))
         {
             _chunkManifestRevision++;
