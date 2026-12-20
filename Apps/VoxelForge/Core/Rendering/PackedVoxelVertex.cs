@@ -50,10 +50,6 @@ internal static class PackedVoxelVertexBuilder
     public static PackedVoxelVertex PackVertex(float[] source, int sourceOffset,
         int regionOffsetX, int regionOffsetY, int regionOffsetZ)
     {
-        ArgumentNullException.ThrowIfNull(source);
-        if (sourceOffset < 0 || sourceOffset > source.Length - SourceFloatsPerVertex)
-            throw new ArgumentOutOfRangeException(nameof(sourceOffset));
-
         return new PackedVoxelVertex
         {
             X = PackNormalized16((source[sourceOffset] + regionOffsetX) / RegionSize),
