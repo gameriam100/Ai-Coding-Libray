@@ -24,8 +24,12 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly int _moonColorLocation;
     private readonly int _sunEnabledLocation;
     private readonly int _moonEnabledLocation;
-    private readonly int _sunRadiusLocation;
-    private readonly int _moonRadiusLocation;
+    private readonly int _sunDiscOuterDotLocation;
+    private readonly int _sunDiscInnerDotLocation;
+    private readonly int _moonDiscOuterDotLocation;
+    private readonly int _moonDiscInnerDotLocation;
+    private readonly int _sunVisibilityLocation;
+    private readonly int _moonVisibilityLocation;
     private readonly bool _sunEnabled;
     private readonly bool _moonEnabled;
     private readonly Vector3 _sunColor;
@@ -33,6 +37,10 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly float _sunAngularRadius;
     private readonly float _moonAngularRadius;
     private readonly float _moonPhaseOffset;
+    private readonly float _sunDiscOuterDot;
+    private readonly float _sunDiscInnerDot;
+    private readonly float _moonDiscOuterDot;
+    private readonly float _moonDiscInnerDot;
     private readonly bool _lightingEnabled;
     private readonly float _ambientDay;
     private readonly float _ambientNight;
@@ -67,6 +75,10 @@ internal sealed class SkyboxMesh : IDisposable
         _sunAngularRadius = (float)sunConfig.GetProperty("angularRadius").GetDouble();
         _moonAngularRadius = (float)moonConfig.GetProperty("angularRadius").GetDouble();
         _moonPhaseOffset = (float)moonConfig.GetProperty("phaseOffset").GetDouble();
+        _sunDiscOuterDot = MathF.Cos(_sunAngularRadius * 1.18f);
+        _sunDiscInnerDot = MathF.Cos(_sunAngularRadius * 0.88f);
+        _moonDiscOuterDot = MathF.Cos(_moonAngularRadius * 1.20f);
+        _moonDiscInnerDot = MathF.Cos(_moonAngularRadius * 0.88f);
 
         if (!float.IsFinite(_sunAngularRadius) || _sunAngularRadius <= 0f || _sunAngularRadius >= 0.1f ||
             !float.IsFinite(_moonAngularRadius) || _moonAngularRadius <= 0f || _moonAngularRadius >= 0.1f ||
@@ -116,8 +128,12 @@ internal sealed class SkyboxMesh : IDisposable
         _moonColorLocation = GL.GetUniformLocation(_program, "uMoonColor");
         _sunEnabledLocation = GL.GetUniformLocation(_program, "uSunEnabled");
         _moonEnabledLocation = GL.GetUniformLocation(_program, "uMoonEnabled");
-        _sunRadiusLocation = GL.GetUniformLocation(_program, "uSunAngularRadius");
-        _moonRadiusLocation = GL.GetUniformLocation(_program, "uMoonAngularRadius");
+        _sunDiscOuterDotLocation = GL.GetUniformLocation(_program, "uSunDiscOuterDot");
+        _sunDiscInnerDotLocation = GL.GetUniformLocation(_program, "uSunDiscInnerDot");
+        _moonDiscOuterDotLocation = GL.GetUniformLocation(_program, "uMoonDiscOuterDot");
+        _moonDiscInnerDotLocation = GL.GetUniformLocation(_program, "uMoonDiscInnerDot");
+        _sunVisibilityLocation = GL.GetUniformLocation(_program, "uSunVisibility");
+        _moonVisibilityLocation = GL.GetUniformLocation(_program, "uMoonVisibility");
 
         _vao = GL.GenVertexArray();
     }
@@ -149,8 +165,8 @@ internal sealed class SkyboxMesh : IDisposable
         double skyTime = _clock.getTime();
         (Vector3 zenith, Vector3 horizon, Vector3 upperHorizon) = SampleColors(skyTime);
         Vector3 sunDirection = GetSunDirection(skyTime);
-        float moonAngle = (float)((skyTime - 0.25) * Math.PI * 2.0) + MathF.PI +
-                          _moonPhaseOffset * MathF.PI * 2.0;
+        float moonAngle = (float)(((skyTime - 0.25) * Math.PI * 2.0) +
+                          Math.PI + _moonPhaseOffset * Math.PI * 2.0);
         Vector3 moonDirection = Vector3.Normalize(new Vector3(
             MathF.Cos(moonAngle), MathF.Sin(moonAngle), 0f));
 
@@ -169,8 +185,14 @@ internal sealed class SkyboxMesh : IDisposable
         GL.Uniform3(_moonColorLocation, _moonColor.X, _moonColor.Y, _moonColor.Z);
         GL.Uniform1(_sunEnabledLocation, _sunEnabled ? 1 : 0);
         GL.Uniform1(_moonEnabledLocation, _moonEnabled ? 1 : 0);
-        GL.Uniform1(_sunRadiusLocation, _sunAngularRadius);
-        GL.Uniform1(_moonRadiusLocation, _moonAngularRadius);
+        float sunVisibility = SmoothStep(-0.075f, 0.035f, sunDirection.Y);
+        float moonVisibility = 1f - SmoothStep(-0.16f, 0.08f, sunDirection.Y);
+        GL.Uniform1(_sunDiscOuterDotLocation, _sunDiscOuterDot);
+        GL.Uniform1(_sunDiscInnerDotLocation, _sunDiscInnerDot);
+        GL.Uniform1(_moonDiscOuterDotLocation, _moonDiscOuterDot);
+        GL.Uniform1(_moonDiscInnerDotLocation, _moonDiscInnerDot);
+        GL.Uniform1(_sunVisibilityLocation, sunVisibility);
+        GL.Uniform1(_moonVisibilityLocation, moonVisibility);
 
         GL.Enable(EnableCap.DepthTest);
         GL.DepthFunc(DepthFunction.Lequal);
@@ -197,6 +219,12 @@ internal sealed class SkyboxMesh : IDisposable
         float ambient = _lightingEnabled ? _ambientNight + (_ambientDay - _ambientNight) * daylight : 0.78f;
         float direct = _lightingEnabled ? _directIntensity * daylight : 0.22f;
         return (sunDirection, ambient, direct, _lightingEnabled ? _lightingSunColor : Vector3.One);
+    }
+
+    private static float SmoothStep(float edge0, float edge1, float value)
+    {
+        float t = Math.Clamp((value - edge0) / (edge1 - edge0), 0f, 1f);
+        return t * t * (3f - 2f * t);
     }
 
     private static Vector3 GetSunDirection(double time)
