@@ -311,6 +311,7 @@ public partial class MainWindow : Window
     private bool _blockSunlightShadingEnabled;
     private bool _blockAtmosphericFadeEnabled;
     private bool _nearestBlockTexturesEnabled = true;
+    private bool _microvoxelLodEnabled = true;
     private bool _renderParticlesEnabled = true;
     private bool _renderEditorOverlaysEnabled = true;
     private bool _adaptiveMeshWorkersEnabled = true;
@@ -777,6 +778,7 @@ public partial class MainWindow : Window
         public bool BlockSunlightShadingEnabled { get; set; } = true;
         public bool BlockAtmosphericFadeEnabled { get; set; }
         public bool NearestBlockTexturesEnabled { get; set; } = true;
+        public bool MicrovoxelLodEnabled { get; set; } = true;
         public bool RenderParticlesEnabled { get; set; } = true;
         public bool RenderEditorOverlaysEnabled { get; set; } = true;
         public bool AdaptiveMeshWorkersEnabled { get; set; } = true;
