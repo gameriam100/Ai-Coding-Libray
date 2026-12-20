@@ -2808,10 +2808,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             vec3 litColor = texel.rgb * faceLight * mix(vec3(1.0), uSunColor, warmSun) * ambientOcclusion * voxelSunShadow;
             vec3 cameraDelta = vWorldPosition - uCameraPosition;
             float distanceSquared = dot(cameraDelta, cameraDelta);
+            vec3 horizonHaze = vec3(0.70, 0.81, 0.89);
             if (uAtmosphereEnabled != 0)
             {
                 float atmosphericFade = smoothstep(uAtmosphereStartSquared, uAtmosphereEndSquared, distanceSquared);
-                vec3 horizonHaze = vec3(0.70, 0.81, 0.89);
                 litColor = mix(litColor, horizonHaze, atmosphericFade);
             }
             float horizontalDistance = length(cameraDelta.xz);
@@ -2821,14 +2821,17 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             float verticalFade = 1.0 - smoothstep(
                 uEdgeFadeVerticalStart, uEdgeFadeVerticalEnd, verticalDistance);
             float edgeFade = min(horizontalFade, verticalFade);
-            float lodFade = uLodFadeEnabled != 0
-                ? 1.0 - smoothstep(uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared)
-                : 1.0;
-            float combinedFade = min(edgeFade, lodFade);
-            // A screen-locked ordered pattern avoids irregular world-space hash noise
-            // and keeps the fade boundary regular instead of producing wavy silhouettes.
-            float dither = Bayer4Threshold(ivec2(gl_FragCoord.xy));
-            if (dither >= combinedFade) discard;
+            // Fade the render-distance boundary into the horizon color instead of
+            // discarding random fragments; this keeps distant block silhouettes solid.
+            litColor = mix(litColor, horizonHaze, 1.0 - edgeFade);
+            if (uLodFadeEnabled != 0)
+            {
+                float lodFade = 1.0 - smoothstep(
+                    uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared);
+                // Ordered screen-space coverage is reserved for microvoxel LOD only.
+                float dither = Bayer4Threshold(ivec2(gl_FragCoord.xy));
+                if (dither >= lodFade) discard;
+            }
             FragColor = vec4(litColor, texel.a);
         }
         """;
