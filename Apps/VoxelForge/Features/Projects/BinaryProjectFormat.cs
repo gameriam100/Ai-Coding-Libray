@@ -9,7 +9,7 @@ public partial class MainWindow
 {
     private static readonly byte[] BinaryProjectMagic = "VXFP"u8.ToArray();
     private const ushort BinaryProjectVersion = 1;
-    private const int MaximumProjectMetadataBytes = 16 * 1024 * 1024;
+    private const int MaximumProjectMetadataBytes = 64 * 1024 * 1024;
     private const int MaximumProjectRuns = 2_000_000;
     private const int MaximumProjectBlocks = 2_000_000;
     private const int MaximumPaletteEntries = ushort.MaxValue;
