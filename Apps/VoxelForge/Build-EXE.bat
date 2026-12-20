@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title VoxelForge 1.5.106 - 64-bit Publish
+title VoxelForge 1.5.109 - 64-bit Publish
 
 echo ================================================
-echo   VoxelForge 1.5.106 - 64-bit Publish
+echo   VoxelForge 1.5.109 - 64-bit Publish
 echo ================================================
 echo.
 
@@ -34,6 +34,11 @@ echo Runtime identifier: %RID%
 echo Configuration: Release
 echo Output: %EXE_PATH%
 echo Build files: %~dp0VoxelForge_exe
+echo.
+echo Removing stale build folders...
+if exist "%~dp0VoxelForge_exe" rmdir /s /q "%~dp0VoxelForge_exe"
+if exist "%~dp0Voxel_forge_exe" rmdir /s /q "%~dp0Voxel_forge_exe"
+if errorlevel 1 goto :failed
 echo.
 echo Restoring packages...
 dotnet restore "%~dp0VoxelForge.Native.csproj" -r %RID%
@@ -75,12 +80,18 @@ if not exist "%EXE_PATH%" (
 echo ERROR: The publish completed but VoxelForge.exe was not found.
 goto :failed
 )
+echo Removing outdated executable copies and intermediates...
+for /r "%~dp0" %%F in (*.exe) do if /I not "%%~fF"=="%EXE_PATH%" del /q "%%~fF"
+if exist "%~dp0VoxelForge_exe" rmdir /s /q "%~dp0VoxelForge_exe"
+if exist "%~dp0Voxel_forge_exe" rmdir /s /q "%~dp0Voxel_forge_exe"
+if errorlevel 1 goto :failed
+echo.
 echo Launching VoxelForge...
 start "" "%EXE_PATH%"
 if errorlevel 1 goto :launch_failed
 echo VoxelForge has been started.
 echo.
-echo Old files in bin were cleared before publishing.
+echo Old executables and intermediate build files were removed.
 exit /b 0
 
 :launch_failed
