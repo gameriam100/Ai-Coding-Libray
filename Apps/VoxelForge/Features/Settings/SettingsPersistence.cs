@@ -20,6 +20,14 @@ public partial class MainWindow
 {
     private void SaveUserSettings()
     {
+        _settingsSaveTimer.Stop();
+        _settingsSaveTimer.Start();
+    }
+
+    private void SaveUserSettingsNow()
+    {
+        _settingsSaveTimer.Stop();
+        string temporaryPath = SettingsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             Directory.CreateDirectory(AppDataFolder);
@@ -65,9 +73,13 @@ public partial class MainWindow
                 RamLimitGb = _ramLimitGb,
                 MouseSensitivityScaleVersion = 1
             };
-            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(data, JsonOptions));
+            File.WriteAllText(temporaryPath, JsonSerializer.Serialize(data, JsonOptions));
+            File.Move(temporaryPath, SettingsPath, overwrite: true);
         }
-        catch { }
+        catch
+        {
+            try { if (File.Exists(temporaryPath)) File.Delete(temporaryPath); } catch { }
+        }
     }
 
     private void LoadUserSettings()
