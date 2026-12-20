@@ -62,8 +62,16 @@ public partial class MainWindow
         (_cellsByChunk.TryGetValue(key, out var blocks) && blocks.Count > 0) ||
         (_smallCellsByChunk.TryGetValue(key, out var microBlocks) && microBlocks.Count > 0);
 
-    private RenderChunkKey[] GetRenderableChunkKeys() =>
-        _cellsByChunk.Keys.Concat(_smallCellsByChunk.Keys).Distinct().ToArray();
+    private RenderChunkKey[] GetRenderableChunkKeys()
+    {
+        var keys = new HashSet<RenderChunkKey>(_cellsByChunk.Keys);
+        foreach (RenderChunkKey key in _smallCellsByChunk.Keys)
+            keys.Add(key);
+
+        var result = new RenderChunkKey[keys.Count];
+        keys.CopyTo(result);
+        return result;
+    }
 
     private static int FloorDiv(int value, int divisor)
     {
@@ -1312,15 +1320,22 @@ public partial class MainWindow
         // chunks at the edge of the view from being evicted and rebuilt as the player
         // moves across chunk boundaries, while keeping residency bounded.
         bool removedAny = false;
-        foreach (var key in _chunkMeshesKnown.ToArray())
+        _chunkMeshRemovalBuffer.Clear();
+        foreach (var key in _chunkMeshesKnown)
+            if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, streamRadiusChunks))
+                _chunkMeshRemovalBuffer.Add(key);
+        foreach (var key in _chunkMeshRemovalBuffer)
         {
-            if (IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, streamRadiusChunks)) continue;
             RemoveChunkVisual(key, invalidateViewport: false);
             removedAny = true;
         }
-        foreach (var key in _urgentChunkBuilds.ToArray())
+
+        _urgentChunkRemovalBuffer.Clear();
+        foreach (var key in _urgentChunkBuilds)
             if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, streamRadiusChunks))
-                _urgentChunkBuilds.Remove(key);
+                _urgentChunkRemovalBuffer.Add(key);
+        foreach (var key in _urgentChunkRemovalBuffer)
+            _urgentChunkBuilds.Remove(key);
         if (removedAny) OpenGlViewport?.InvalidateVisual();
 
         // A chunk is considered in-flight until both CPU meshing and its GPU upload
