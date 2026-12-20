@@ -62,7 +62,7 @@ public partial class MainWindow
                 _chunkStreamingTimer.Stop();
             }
         }
-        OpenGlViewport?.InvalidateVisual();
+        RequestViewportRender();
         SaveUserSettings();
     }
 
@@ -99,7 +99,7 @@ public partial class MainWindow
         _showEditorGrid = ShowEditorGridBox.IsChecked == true;
         if (GridDetailBox.SelectedItem is ComboBoxItem item && int.TryParse(item.Tag?.ToString(), out int detail))
             _gridDetail = Math.Clamp(detail, 0, 2);
-        OpenGlViewport?.InvalidateVisual();
+        RequestViewportRender();
         SaveUserSettings();
     }
 
@@ -112,7 +112,7 @@ public partial class MainWindow
             _ => 0.5
         };
         RenderResolutionStatusText.Text = $"{_renderResolutionScale * 100:0}% · Full-size picking";
-        OpenGlViewport?.InvalidateVisual();
+        RequestViewportRender();
         SaveUserSettings();
     }
 
@@ -159,7 +159,7 @@ public partial class MainWindow
         UpdateChunkVisibility(true);
         UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
         RenderDistanceValue.Text = $"{RenderDistanceChunks} chunks";
-        OpenGlViewport?.InvalidateVisual();
+        RequestViewportRender();
         SaveUserSettings();
     }
 
@@ -227,8 +227,7 @@ public partial class MainWindow
     private void UpdateFramePacingSettings()
     {
         Interlocked.Exchange(ref _lastRenderTimestamp, 0);
-        _renderRequestDeferred = false;
-        _renderPacingTimer.Stop();
+        Interlocked.Exchange(ref _lastCompositionFrameTimestamp, 0);
         if (!_displayRefreshRateInitialized && IsLoaded)
         {
             _displayRefreshRate = GetDisplayRefreshRate();
@@ -236,7 +235,7 @@ public partial class MainWindow
         }
         FramePacingStatusText.Text = string.Empty;
         FramePacingStatusText.Visibility = Visibility.Collapsed;
-        OpenGlViewport?.InvalidateVisual();
+        RequestViewportRender();
     }
     private void FovSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
