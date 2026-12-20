@@ -642,20 +642,9 @@ public partial class MainWindow
 
     private double GetEditorRayTraceReachBlocks()
     {
-        double cameraOffset = 0;
-        if (!_isInteractive)
-        {
-            cameraOffset = CurrentCamera switch
-            {
-                PerspectiveCamera perspective => (perspective.Position - _focus).Length,
-                OrthographicCamera orthographic => (orthographic.Position - _focus).Length,
-                _ => 0
-            };
-        }
-
-        return Math.Clamp(
-            EffectiveRenderDistanceBlocks + cameraOffset,
-            1.0, 2048.0);
+        // Raycasts originate at the active camera, so their infinite range must
+        // match the renderer's camera-centered chunk distance exactly.
+        return Math.Clamp(EffectiveRenderDistanceBlocks, 1.0, 2048.0);
     }
 
     private bool HasPickableCellsInChunk(RenderChunkKey key, bool includeSmallBlocks)
@@ -989,7 +978,7 @@ public partial class MainWindow
         return hit.Cell with { Z = hit.Cell.Z + (n.Z >= 0 ? 1 : -1) };
     }
 
-    private void UpdatePreview(Point point, double minimumIntervalMilliseconds = 25)
+    private void UpdatePreview(Point point, double minimumIntervalMilliseconds = 8)
     {
         _lastPreviewPoint = point;
         if (_strokeActive)
