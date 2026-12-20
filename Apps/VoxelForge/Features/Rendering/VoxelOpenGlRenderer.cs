@@ -1293,7 +1293,13 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             int requiredIndexBytes = checked(indexedMesh.IndexCount * sizeof(uint));
             int vertexCapacityBytes = NextChunkBufferCapacity(requiredVertexBytes);
             int indexCapacityBytes = NextChunkBufferCapacity(requiredIndexBytes);
-            long bufferGrowthBytes =
+            // Reuse a chunk's existing GPU ranges when its replacement mesh still
+            // fits. Rebuilding an edited chunk should not allocate a second copy of
+            // buffers that are already large enough, then free the old ranges.
+            bool reusePreviousRanges = hasPrevious &&
+                previous!.VertexCapacityBytes >= vertexCapacityBytes &&
+                previous.IndexCapacityBytes >= indexCapacityBytes;
+            long bufferGrowthBytes = reusePreviousRanges ? 0 :
                 GetRequiredSharedBufferGrowthBytes(true, vertexCapacityBytes) +
                 GetRequiredSharedBufferGrowthBytes(false, indexCapacityBytes);
             if (bufferGrowthBytes > 0 && MemoryBudget.GpuBytes + bufferGrowthBytes > MemoryBudget.GpuLimitBytes)
@@ -1302,15 +1308,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 MemoryBudget.NoteGpuRefusal();
                 continue;
             }
-
-            // Reuse a chunk's existing GPU ranges when its replacement mesh still
-            // fits. Rebuilding an edited chunk should not allocate a second copy of
-            // buffers that are already large enough, then free the old ranges.
-            bool reusePreviousRanges = hasPrevious &&
-                previous!.VertexCapacityBytes >= vertexCapacityBytes &&
-                previous.IndexCapacityBytes >= indexCapacityBytes;
             int vertexOffsetBytes = reusePreviousRanges ? previous!.VertexOffsetBytes : -1;
             int indexOffsetBytes = reusePreviousRanges ? previous!.IndexOffsetBytes : -1;
+            int committedVertexCapacityBytes = reusePreviousRanges ? previous!.VertexCapacityBytes : vertexCapacityBytes;
+            int committedIndexCapacityBytes = reusePreviousRanges ? previous!.IndexCapacityBytes : indexCapacityBytes;
             bool allocatedVertexRange = false;
             bool allocatedIndexRange = false;
             bool meshCommitted = false;
@@ -1348,7 +1349,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 _lastUploadedBytes += requiredVertexBytes + requiredIndexBytes;
 
                 var uploadedMesh = new ChunkGpuMesh(vertexOffsetBytes, indexOffsetBytes,
-                    indexedMesh.VertexCount, indexedMesh.IndexCount, vertexCapacityBytes, indexCapacityBytes);
+                    indexedMesh.VertexCount, indexedMesh.IndexCount, committedVertexCapacityBytes, committedIndexCapacityBytes);
                 // Keep the old dictionary entry and its GPU ranges valid until the
                 // resident index has been updated successfully.
                 UpsertResidentChunkEntry(pair.Key, uploadedMesh);
@@ -1360,9 +1361,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 Interlocked.Add(ref _residentChunkVertexCount, indexedMesh.VertexCount - (hasPrevious ? previous!.VertexCount : 0));
                 Interlocked.Add(ref _residentChunkIndexCount, indexedMesh.IndexCount - (hasPrevious ? previous!.IndexCount : 0));
                 Interlocked.Add(ref _residentChunkVertexBufferBytes,
-                    vertexCapacityBytes - (hasPrevious ? previous!.VertexCapacityBytes : 0));
+                    committedVertexCapacityBytes - (hasPrevious ? previous!.VertexCapacityBytes : 0));
                 Interlocked.Add(ref _residentChunkIndexBufferBytes,
-                    indexCapacityBytes - (hasPrevious ? previous!.IndexCapacityBytes : 0));
+                    committedIndexCapacityBytes - (hasPrevious ? previous!.IndexCapacityBytes : 0));
 
                 if (hasPrevious && !reusePreviousRanges)
                 {
