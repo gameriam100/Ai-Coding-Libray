@@ -42,22 +42,15 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private const int TextureSize = 16;
     private const int WorldHeight = 300;
     private const double ChunkFadeInSeconds = 0.8;
-    private const double ChunkFadeOutSeconds = 0.8;
     private const int MaxChunkUploadsPerFrame = 3;
     private const long MaxChunkUploadBytesPerFrame = 12L * 1024L * 1024L;
     private const int MaxParticleInstances = 1024;
     private const int ParticleFloatsPerInstance = 11;
-    private const int VisibilityRegionChunkSpan = 4;
-    private const float VisibilityRegionWorldSize = VisibilityRegionChunkSpan * 16f;
-    private const float VisibilityRegionRadius = 55.42562584f;
     private const float ChunkBoundingRadius = 13.85640646f;
 
     // Stable per-chunk GPU buffers: meshes are replaced atomically after upload.
     private readonly Dictionary<(int X, int Y, int Z), ChunkGpuMesh> _chunks = new();
-    private readonly Dictionary<(int X, int Y, int Z), ChunkGpuMesh> _fadingOutChunks = new();
-    private readonly List<(int X, int Y, int Z)> _expiredChunkFades = new();
-    private GraphicsChunkKey[] _visibleChunkKeys = Array.Empty<GraphicsChunkKey>();
-    private RenderRegionBucket[] _visibleRenderRegions = Array.Empty<RenderRegionBucket>();
+    private RenderChunkEntry[] _visibleChunks = Array.Empty<RenderChunkEntry>();
     private readonly object _commandSync = new();
     // Zero means the GPU command queues are empty. This lets idle frames avoid
     // taking the command lock merely to discover that there is nothing to upload.
@@ -207,61 +200,30 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     public void SetVisibleChunks(IReadOnlyList<GraphicsChunkKey> keys)
     {
         if (_disposed) return;
-        var current = Volatile.Read(ref _visibleChunkKeys);
+        var current = Volatile.Read(ref _visibleChunks);
         if (keys.Count == current.Length)
         {
             bool same = true;
             for (int i = 0; i < keys.Count; i++)
-                if (keys[i] != current[i]) { same = false; break; }
+                if (keys[i] != current[i].Key) { same = false; break; }
             if (same) return;
         }
 
-        // Build the coarse visibility hierarchy only when the world's occupied-chunk
-        // manifest changes. No grouping, sorting, or allocation is done per frame.
-        var copy = new GraphicsChunkKey[keys.Count];
-        var grouped = new Dictionary<GraphicsChunkKey, List<RenderChunkEntry>>();
+        // Keep compact per-chunk data cached when the world manifest changes.
+        // Rendering then performs only distance and optional frustum checks.
+        var copy = new RenderChunkEntry[keys.Count];
         for (int i = 0; i < keys.Count; i++)
         {
             GraphicsChunkKey key = keys[i];
-            copy[i] = key;
-            var regionKey = new GraphicsChunkKey(
-                FloorDivide(key.X, VisibilityRegionChunkSpan),
-                FloorDivide(key.Y, VisibilityRegionChunkSpan),
-                FloorDivide(key.Z, VisibilityRegionChunkSpan));
-            if (!grouped.TryGetValue(regionKey, out var entries))
-            {
-                entries = new List<RenderChunkEntry>();
-                grouped.Add(regionKey, entries);
-            }
-
             var center = new Vector3(
                 key.X * 16f + 8f,
                 key.Y * 16f + 8f,
                 key.Z * 16f + 8f);
             Matrix4 model = Matrix4.CreateTranslation(key.X * 16f, key.Y * 16f, key.Z * 16f);
-            entries.Add(new RenderChunkEntry(key, center, model));
+            copy[i] = new RenderChunkEntry(key, center, model);
         }
 
-        var regions = new RenderRegionBucket[grouped.Count];
-        int regionIndex = 0;
-        foreach (var pair in grouped)
-        {
-            var center = new Vector3(
-                pair.Key.X * VisibilityRegionWorldSize + VisibilityRegionWorldSize * 0.5f,
-                pair.Key.Y * VisibilityRegionWorldSize + VisibilityRegionWorldSize * 0.5f,
-                pair.Key.Z * VisibilityRegionWorldSize + VisibilityRegionWorldSize * 0.5f);
-            regions[regionIndex++] = new RenderRegionBucket(center, VisibilityRegionRadius, pair.Value.ToArray());
-        }
-
-        Volatile.Write(ref _visibleChunkKeys, copy);
-        Volatile.Write(ref _visibleRenderRegions, regions);
-    }
-
-    private static int FloorDivide(int value, int divisor)
-    {
-        int quotient = value / divisor;
-        if (value % divisor < 0) quotient--;
-        return quotient;
+        Volatile.Write(ref _visibleChunks, copy);
     }
 
     // Calls from the application publish immutable latest-value state. The GLWpfControl
@@ -416,7 +378,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (collectDiagnostics)
                 uploadCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         }
-        PruneExpiredChunkFades(System.Diagnostics.Stopwatch.GetTimestamp());
         ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures);
 
         // The common editor frame has no particles. Avoid entering the shared command
@@ -566,14 +527,14 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                     gridPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
 
-            if (quality.DrawChunkPass && (_chunks.Count > 0 || _fadingOutChunks.Count > 0))
+            if (quality.DrawChunkPass && _chunks.Count > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 GL.Enable(EnableCap.CullFace);
                 GL.CullFace(TriangleFace.Back);
                 GL.FrontFace(FrontFaceDirection.Ccw);
                 DrawChunks(camera, view, projection, aspect, renderDistance,
-                    optimizations.RegionCulling, optimizations.FrustumCulling, optimizations.AtmosphericFade);
+                    optimizations.FrustumCulling, optimizations.AtmosphericFade);
                 GL.Disable(EnableCap.CullFace);
                 if (collectDiagnostics)
                     chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -963,42 +924,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, (IntPtr)requiredBytes, data);
     }
 
-    private void RetireChunkGpuMesh((int X, int Y, int Z) key, ChunkGpuMesh mesh)
-    {
-        if (mesh.FadeStartTimestamp != 0 && mesh.LastVisibleFrame == _chunkDrawFrame)
-        {
-            if (_fadingOutChunks.Remove(key, out var previousFade))
-                DeleteChunkGpuMesh(previousFade);
-            _fadingOutChunks[key] = mesh with
-            {
-                FadeOutStartTimestamp = System.Diagnostics.Stopwatch.GetTimestamp()
-            };
-            return;
-        }
-
-        DeleteChunkGpuMesh(mesh);
-    }
-
-    private void PruneExpiredChunkFades(long now)
-    {
-        if (_fadingOutChunks.Count == 0) return;
-
-        _expiredChunkFades.Clear();
-        foreach (var pair in _fadingOutChunks)
-        {
-            double elapsed = (now - pair.Value.FadeOutStartTimestamp) /
-                (double)System.Diagnostics.Stopwatch.Frequency;
-            if (elapsed >= ChunkFadeOutSeconds)
-                _expiredChunkFades.Add(pair.Key);
-        }
-
-        foreach (var key in _expiredChunkFades)
-        {
-            if (_fadingOutChunks.Remove(key, out var mesh))
-                DeleteChunkGpuMesh(mesh);
-        }
-    }
-
     private static void DeleteChunkGpuMesh(ChunkGpuMesh mesh)
     {
         if (mesh.Vbo != 0) GL.DeleteBuffer(mesh.Vbo);
@@ -1114,9 +1039,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             foreach (var old in _chunks.Values)
                 DeleteChunkGpuMesh(old);
             _chunks.Clear();
-            foreach (var old in _fadingOutChunks.Values)
-                DeleteChunkGpuMesh(old);
-            _fadingOutChunks.Clear();
         }
         else
         {
@@ -1124,7 +1046,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             {
                 var key = _pendingRemovalScratch[removalIndex];
                 if (_chunks.Remove(key, out var old))
-                    RetireChunkGpuMesh(key, old);
+                    DeleteChunkGpuMesh(old);
             }
         }
 
@@ -1135,12 +1057,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (pair.Value.Length == 0)
             {
                 if (_chunks.Remove(pair.Key, out var emptyOld))
-                    RetireChunkGpuMesh(pair.Key, emptyOld);
+                    DeleteChunkGpuMesh(emptyOld);
                 continue;
             }
-
-            if (_fadingOutChunks.Remove(pair.Key, out var fadingOld))
-                DeleteChunkGpuMesh(fadingOld);
 
             bool isNewMesh = !_chunks.TryGetValue(pair.Key, out var previous);
             int vao = isNewMesh ? GL.GenVertexArray() : previous!.Vao;
@@ -1190,10 +1109,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 ? System.Diagnostics.Stopwatch.GetTimestamp()
                 : previous!.FadeStartTimestamp;
             long fadeStartDrawFrame = isNewMesh ? _chunkDrawFrame + 1 : 0;
-            long lastVisible = isNewMesh ? 0 : previous!.LastVisibleFrame;
             _chunks[pair.Key] = new ChunkGpuMesh(vao, vbo,
-                pair.Value.Length / FloatsPerVertex, capacityBytes, fadeStart, lastVisible,
-                fadeStartDrawFrame);
+                pair.Value.Length / FloatsPerVertex, capacityBytes, fadeStart, fadeStartDrawFrame);
         }
 
         if (overlayPending)
@@ -1385,10 +1302,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private void DrawChunks(RenderCameraState camera, Matrix4 view, Matrix4 projection, float aspect,
-        double renderDistance, bool regionCulling, bool frustumCulling, bool atmosphericFade)
+        double renderDistance, bool frustumCulling, bool atmosphericFade)
     {
-        var visibleRegions = Volatile.Read(ref _visibleRenderRegions);
-        if ((_chunks.Count == 0 || visibleRegions.Length == 0) && _fadingOutChunks.Count == 0) return;
+        var visibleChunks = Volatile.Read(ref _visibleChunks);
+        if (_chunks.Count == 0 || visibleChunks.Length == 0) return;
 
         GL.UseProgram(_blockProgram);
         GL.UniformMatrix4(_blockViewLoc, true, ref view);
@@ -1402,8 +1319,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.ActiveTexture(TextureUnit.Texture0);
         GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
         GL.Uniform1(_blockAtlasLoc, 0);
-        // Chunk appearance is animated when a chunk first becomes visible, not
-        // based on its distance from the camera.
         GL.Uniform1(_blockAtmosphereLoc, 0);
         GL.Disable(EnableCap.Blend);
         GL.DepthMask(true);
@@ -1426,63 +1341,28 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         float orthoHalfHeight = camera.Orthographic ? orthoHalfWidth / Math.Max(0.01f, aspect) : 0f;
         bool hasChunkFadeAnimation = false;
 
-        // Chunk bounds, rather than rounded integer chunk coordinates, define
-        // the cutoff so sections can enter the atmospheric fade zone smoothly.
-        // First reject whole 64-block regions. Only surviving regions perform
-        // per-chunk tests and dictionary lookups. Region bounds remain conservative.
-        foreach (var region in visibleRegions)
+        // Each chunk is tested directly; the former 4x4x4 region hierarchy
+        // added another layer of grouping and rejection to this small render pass.
+        foreach (var chunk in visibleChunks)
         {
-            Vector3 regionDelta = region.Center - camera.Position;
-            if (regionCulling && !IsChunkSphereVisible(regionDelta, region.Radius, camera, renderDistance,
+            Vector3 chunkDelta = chunk.Center - camera.Position;
+            float maxDistance = (float)renderDistance + ChunkBoundingRadius;
+            if (chunkDelta.LengthSquared > maxDistance * maxDistance) continue;
+            if (frustumCulling && !IsChunkSphereVisible(chunkDelta, ChunkBoundingRadius, camera, renderDistance,
                     forward, right, up, tanHalfHorizontal, tanHalfVertical,
                     horizontalPlaneScale, verticalPlaneScale, orthoHalfWidth, orthoHalfHeight))
                 continue;
 
-            foreach (var chunk in region.Chunks)
-            {
-                Vector3 chunkDelta = chunk.Center - camera.Position;
-                float maxDistance = (float)renderDistance + ChunkBoundingRadius;
-                if (chunkDelta.LengthSquared > maxDistance * maxDistance) continue;
-                if (frustumCulling && !IsChunkSphereVisible(chunkDelta, ChunkBoundingRadius, camera, renderDistance,
-                        forward, right, up, tanHalfHorizontal, tanHalfVertical,
-                        horizontalPlaneScale, verticalPlaneScale, orthoHalfWidth, orthoHalfHeight))
-                    continue;
-
-                var key = (chunk.Key.X, chunk.Key.Y, chunk.Key.Z);
-                if (!_chunks.TryGetValue(key, out var mesh)) continue;
-
-                mesh = mesh with { LastVisibleFrame = drawFrame };
-                _chunks[key] = mesh;
-                double elapsed = (now - mesh.FadeStartTimestamp) /
-                    (double)System.Diagnostics.Stopwatch.Frequency;
-                float chunkFade = mesh.FadeStartDrawFrame == drawFrame
-                    ? (float)Math.Clamp(elapsed / ChunkFadeInSeconds, 0.0, 1.0)
-                    : 1f;
-
-                if (chunkFade < 1f) hasChunkFadeAnimation = true;
-                DrawChunkGpuMesh(mesh, chunk.Model, chunkFade);
-            }
-        }
-
-        foreach (var pair in _fadingOutChunks)
-        {
-            double elapsed = (now - pair.Value.FadeOutStartTimestamp) /
+            var key = (chunk.Key.X, chunk.Key.Y, chunk.Key.Z);
+            if (!_chunks.TryGetValue(key, out var mesh)) continue;
+            double elapsed = (now - mesh.FadeStartTimestamp) /
                 (double)System.Diagnostics.Stopwatch.Frequency;
-            if (elapsed >= ChunkFadeOutSeconds) continue;
+            float chunkFade = mesh.FadeStartDrawFrame == drawFrame
+                ? (float)Math.Clamp(elapsed / ChunkFadeInSeconds, 0.0, 1.0)
+                : 1f;
 
-            hasChunkFadeAnimation = true;
-            var key = pair.Key;
-            Vector3 center = new(key.X * 16f + 8f, key.Y * 16f + 8f, key.Z * 16f + 8f);
-            Vector3 chunkDelta = center - camera.Position;
-            if (frustumCulling && !IsChunkSphereVisible(chunkDelta, ChunkBoundingRadius, camera, renderDistance,
-                    forward, right, up, tanHalfHorizontal, tanHalfVertical,
-                    horizontalPlaneScale, verticalPlaneScale, orthoHalfWidth, orthoHalfHeight,
-                    enforceRenderDistance: false))
-                continue;
-
-            Matrix4 model = Matrix4.CreateTranslation(key.X * 16f, key.Y * 16f, key.Z * 16f);
-            float opacity = (float)Math.Clamp(1.0 - elapsed / ChunkFadeOutSeconds, 0.0, 1.0);
-            DrawChunkGpuMesh(pair.Value, model, opacity);
+            if (chunkFade < 1f) hasChunkFadeAnimation = true;
+            DrawChunkGpuMesh(mesh, chunk.Model, chunkFade);
         }
 
         GL.BindVertexArray(0);
@@ -1801,13 +1681,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (mesh.Vbo != 0) { try { GL.DeleteBuffer(mesh.Vbo); } catch { } }
         }
         _chunks.Clear();
-        foreach (var mesh in _fadingOutChunks.Values)
-        {
-            if (mesh.Vao != 0) { try { GL.DeleteVertexArray(mesh.Vao); } catch { } }
-            if (mesh.Vbo != 0) { try { GL.DeleteBuffer(mesh.Vbo); } catch { } }
-        }
-        _fadingOutChunks.Clear();
-
         DeleteVertexArraySafe(ref _particleVao);
         DeleteBufferSafe(ref _particleCubeVbo);
         DeleteBufferSafe(ref _particleInstanceVbo);
@@ -1888,8 +1761,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         {
             _pendingChunkUploads.Clear();
             _pendingChunkRemovals.Clear();
-            _visibleChunkKeys = Array.Empty<GraphicsChunkKey>();
-            Volatile.Write(ref _visibleRenderRegions, Array.Empty<RenderRegionBucket>());
+            Volatile.Write(ref _visibleChunks, Array.Empty<RenderChunkEntry>());
             Volatile.Write(ref _particleInstanceCount, 0);
             _particleFrameCount = 0;
             Volatile.Write(ref _pendingGpuWork, 0);
@@ -1898,7 +1770,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             _pendingSelectionFill = Array.Empty<float>();
         }
         _chunks.Clear();
-        _fadingOutChunks.Clear();
     }
 
     private static int NextBufferCapacity(int requiredBytes)
@@ -1909,10 +1780,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private readonly record struct RenderChunkEntry(GraphicsChunkKey Key, Vector3 Center, Matrix4 Model);
-    private sealed record RenderRegionBucket(Vector3 Center, float Radius, RenderChunkEntry[] Chunks);
     private sealed record ChunkGpuMesh(int Vao, int Vbo, int VertexCount, int CapacityBytes,
-        long FadeStartTimestamp = 0, long LastVisibleFrame = 0, long FadeStartDrawFrame = 0,
-        long FadeOutStartTimestamp = 0);
+        long FadeStartTimestamp = 0, long FadeStartDrawFrame = 0);
 
     private const string PresentVertexShader = """
         #version 330 core
