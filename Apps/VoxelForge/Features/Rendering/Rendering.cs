@@ -27,6 +27,18 @@ public partial class MainWindow
         try
         {
             if (!_openGlAvailable) return;
+            // GLWpfControl guarantees its OpenGL context is current during Render.
+            // Apply swap pacing here rather than from the settings UI thread.
+            var graphicsContext = OpenGlViewport?.Context;
+            if (graphicsContext is { IsCurrent: true })
+            {
+                int swapInterval = _verticalSyncEnabled ? 1 : 0;
+                if (Volatile.Read(ref _lastAppliedSwapInterval) != swapInterval)
+                {
+                    graphicsContext.SwapInterval = swapInterval;
+                    Volatile.Write(ref _lastAppliedSwapInterval, swapInterval);
+                }
+            }
             if (!_benchmarkRunning && Volatile.Read(ref _compositionFrameLoopActive) != 0 &&
                 Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0) == 0)
                 return;
