@@ -150,19 +150,7 @@ internal sealed class RenderPreparationWorker : IDisposable
 
         // No artificial ground plane is generated; the world remains open below.
 
-        float[]? voidVertices = null;
-        if (request.DrawVoid)
-        {
-            const float voidY = -10.12f;
-            float voidRadius = (float)request.RenderDistance + regionHalf + 96f;
-            float voidMinX = centerX - voidRadius, voidMaxX = centerX + voidRadius;
-            float voidMinZ = centerZ - voidRadius, voidMaxZ = centerZ + voidRadius;
-            voidVertices =
-            [
-                voidMinX, voidY, voidMinZ, voidMaxX, voidY, voidMinZ, voidMaxX, voidY, voidMaxZ,
-                voidMinX, voidY, voidMinZ, voidMaxX, voidY, voidMaxZ, voidMinX, voidY, voidMaxZ
-            ];
-        }
+        float[]? voidVertices = Array.Empty<float>();
 
         var combined = new List<float>(Math.Max(128, (int)(64f / gridStep) * 12));
         const float gridY = 0.002f;
