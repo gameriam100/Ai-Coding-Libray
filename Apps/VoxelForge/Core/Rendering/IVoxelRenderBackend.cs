@@ -87,6 +87,11 @@ internal interface IVoxelRenderBackend : IDisposable
     long ResidentChunkIndexCount { get; }
     long ResidentChunkVertexBufferBytes { get; }
     long ResidentChunkIndexBufferBytes { get; }
+    int LastChunkCandidateCount { get; }
+    int LastChunkResidentTestCount { get; }
+    int LastChunkDistanceRejectedCount { get; }
+    int LastChunkFrustumRejectedCount { get; }
+    int LastChunkDrawSubmissionCount { get; }
     event Action? RenderWorkReady;
     RenderFrameMetrics LastFrameMetrics { get; }
 
