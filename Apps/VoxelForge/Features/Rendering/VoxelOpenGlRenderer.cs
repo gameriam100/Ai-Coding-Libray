@@ -1290,6 +1290,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             int indexOffsetBytes = -1;
             bool allocatedVertexRange = false;
             bool allocatedIndexRange = false;
+            bool meshCommitted = false;
 
             if (!TryAllocateChunkRange(true, vertexCapacityBytes, out vertexOffsetBytes))
             {
@@ -1326,6 +1327,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 // resident index has been updated successfully.
                 UpsertResidentChunkEntry(pair.Key, uploadedMesh);
                 _chunks[pair.Key] = uploadedMesh;
+                meshCommitted = true;
 
                 if (!hasPrevious)
                     Interlocked.Increment(ref _residentChunkMeshCount);
@@ -1348,8 +1350,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 // Restore sorted chunk and region indices from the authoritative
                 // dictionary if an exception interrupted the incremental update.
                 RebuildResidentEntriesFromChunks();
-                if (allocatedVertexRange) _chunkVertexRanges.Free(vertexOffsetBytes, vertexCapacityBytes);
-                if (allocatedIndexRange) _chunkIndexRanges.Free(indexOffsetBytes, indexCapacityBytes);
+                if (!meshCommitted)
+                {
+                    if (allocatedVertexRange) _chunkVertexRanges.Free(vertexOffsetBytes, vertexCapacityBytes);
+                    if (allocatedIndexRange) _chunkIndexRanges.Free(indexOffsetBytes, indexCapacityBytes);
+                }
                 throw;
             }
         }
