@@ -24,6 +24,7 @@ internal readonly record struct RenderFrameSnapshot(
     int PixelWidth,
     int PixelHeight,
     double RenderDistance,
+    double VerticalRenderDistance,
     float RenderScale,
     RenderQualitySettings Quality,
     RenderOptimizationSettings Optimizations,
@@ -119,8 +120,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _atlasLayers;
     private int _blockModelLoc, _blockViewLoc, _blockProjectionLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc, _blockAtmosphereLoc;
     private int _blockAmbientLoc, _blockDirectLoc, _blockSunColorLoc;
-    private int _blockEdgeFadeStartSquaredLoc;
-    private int _blockEdgeFadeEndSquaredLoc;
+    private int _blockEdgeFadeHorizontalStartLoc;
+    private int _blockEdgeFadeHorizontalEndLoc;
+    private int _blockEdgeFadeVerticalStartLoc;
+    private int _blockEdgeFadeVerticalEndLoc;
     private int _blockAtmosphereStartSquaredLoc, _blockAtmosphereEndSquaredLoc;
     private bool _atlasNearestFilter = true;
     private int _lineModelLoc, _lineViewLoc, _lineProjectionLoc, _lineColorLoc;
@@ -344,6 +347,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             Interlocked.Exchange(ref _presentationFramebufferRefreshPending, 1);
         }
         double renderDistance = frame.RenderDistance;
+        double verticalRenderDistance = frame.VerticalRenderDistance;
         float renderScale = Math.Clamp(frame.RenderScale, 0.5f, MemoryBudget.MaxRenderScale);
         RenderQualitySettings quality = frame.Quality;
         RenderOptimizationSettings optimizations = frame.Optimizations;
@@ -511,7 +515,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (quality.DrawChunkPass && _chunks.Count > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                DrawChunks(camera, view, projection, renderDistance, aspect);
+                DrawChunks(camera, view, projection, renderDistance, verticalRenderDistance, aspect);
                 if (collectDiagnostics)
                     chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
@@ -765,8 +769,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _blockCameraLoc = GL.GetUniformLocation(_blockProgram, "uCameraPosition");
         _blockAtlasLoc = GL.GetUniformLocation(_blockProgram, "uAtlas");
         _blockAtmosphereLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEnabled");
-        _blockEdgeFadeStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeStartSquared");
-        _blockEdgeFadeEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeEndSquared");
+        _blockEdgeFadeHorizontalStartLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeHorizontalStart");
+        _blockEdgeFadeHorizontalEndLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeHorizontalEnd");
+        _blockEdgeFadeVerticalStartLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeVerticalStart");
+        _blockEdgeFadeVerticalEndLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeVerticalEnd");
         _blockAtmosphereStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereStartSquared");
         _blockAtmosphereEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEndSquared");
         _lineModelLoc = GL.GetUniformLocation(_lineProgram, "uModel");
@@ -1758,7 +1764,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private static bool IsRegionVisible(GraphicsRegionKey region, RenderCameraState camera,
-        Vector3 forward, Vector3 right, Vector3 up, float aspect, double renderDistance)
+        Vector3 forward, Vector3 right, Vector3 up, float aspect,
+        double horizontalRenderDistance, double verticalRenderDistance)
     {
         const float halfExtent = 16f;
         const float boundingRadius = 27.713f;
@@ -1768,8 +1775,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             region.Z * 32f + halfExtent);
         Vector3 delta = center - camera.Position;
 
-        float maxDistance = Math.Max((float)renderDistance, camera.NearPlane) + boundingRadius;
-        if (delta.LengthSquared > maxDistance * maxDistance)
+        float horizontalDistance = MathF.Sqrt(delta.X * delta.X + delta.Z * delta.Z);
+        if (horizontalDistance > Math.Max((float)horizontalRenderDistance, camera.NearPlane) + boundingRadius ||
+            MathF.Abs(delta.Y) > (float)verticalRenderDistance + boundingRadius)
             return false;
 
         float depth = Vector3.Dot(delta, forward);
@@ -1801,7 +1809,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private static bool IsChunkVisible(RenderChunkEntry chunk, RenderCameraState camera,
-        Vector3 forward, Vector3 right, Vector3 up, float aspect, double renderDistance)
+        Vector3 forward, Vector3 right, Vector3 up, float aspect,
+        double horizontalRenderDistance, double verticalRenderDistance)
     {
         const float boundingRadius = 13.8565f;
         Vector3 center = new(
@@ -1810,8 +1819,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             chunk.ChunkZ * 16f + 8f);
         Vector3 delta = center - camera.Position;
 
-        float maxDistance = Math.Max((float)renderDistance, camera.NearPlane) + boundingRadius;
-        if (delta.LengthSquared > maxDistance * maxDistance)
+        float horizontalDistance = MathF.Sqrt(delta.X * delta.X + delta.Z * delta.Z);
+        if (horizontalDistance > Math.Max((float)horizontalRenderDistance, camera.NearPlane) + boundingRadius ||
+            MathF.Abs(delta.Y) > (float)verticalRenderDistance + boundingRadius)
             return false;
 
         float depth = Vector3.Dot(delta, forward);
@@ -1839,7 +1849,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private void DrawChunks(RenderCameraState camera, Matrix4 view, Matrix4 projection,
-        double renderDistance, float aspect)
+        double renderDistance, double verticalRenderDistance, float aspect)
     {
         var residentChunks = _residentChunks;
         var residentRegions = _residentRegions;
@@ -1885,24 +1895,30 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.Uniform1(_blockAtmosphereLoc, 0);
         GL.Disable(EnableCap.Blend);
         GL.DepthMask(true);
-        float fadeEndDistance = Math.Max(1f, (float)renderDistance);
-        float fadeStartDistance = Math.Max(0f, fadeEndDistance - ChunkEdgeFadeWidth);
-        GL.Uniform1(_blockEdgeFadeStartSquaredLoc, fadeStartDistance * fadeStartDistance);
-        GL.Uniform1(_blockEdgeFadeEndSquaredLoc, fadeEndDistance * fadeEndDistance);
+        float horizontalFadeEnd = Math.Max(1f, (float)renderDistance);
+        float verticalFadeEnd = Math.Max(1f, (float)verticalRenderDistance);
+        GL.Uniform1(_blockEdgeFadeHorizontalStartLoc,
+            Math.Max(0f, horizontalFadeEnd - ChunkEdgeFadeWidth));
+        GL.Uniform1(_blockEdgeFadeHorizontalEndLoc, horizontalFadeEnd);
+        GL.Uniform1(_blockEdgeFadeVerticalStartLoc,
+            Math.Max(0f, verticalFadeEnd - ChunkEdgeFadeWidth));
+        GL.Uniform1(_blockEdgeFadeVerticalEndLoc, verticalFadeEnd);
 
         int visibleChunkCount = 0;
         int drawSubmissionCount = 0;
         GL.BindVertexArray(_chunkVao);
         foreach (RenderRegionEntry regionEntry in residentRegions)
         {
-            if (!IsRegionVisible(regionEntry.Region, camera, forward, right, up, aspect, renderDistance))
+            if (!IsRegionVisible(regionEntry.Region, camera, forward, right, up, aspect,
+                renderDistance, verticalRenderDistance))
                 continue;
 
             int drawCount = 0;
             for (int i = 0; i < regionEntry.ChunkCount; i++)
             {
                 RenderChunkEntry chunkEntry = residentChunks[regionEntry.FirstChunkIndex + i];
-                if (!IsChunkVisible(chunkEntry, camera, forward, right, up, aspect, renderDistance))
+                if (!IsChunkVisible(chunkEntry, camera, forward, right, up, aspect,
+                    renderDistance, verticalRenderDistance))
                     continue;
 
                 ChunkGpuMesh mesh = chunkEntry.Mesh;
@@ -2403,8 +2419,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         uniform sampler2DArray uAtlas;
         uniform vec3 uCameraPosition;
         uniform int uAtmosphereEnabled;
-        uniform float uEdgeFadeStartSquared;
-        uniform float uEdgeFadeEndSquared;
+        uniform float uEdgeFadeHorizontalStart;
+        uniform float uEdgeFadeHorizontalEnd;
+        uniform float uEdgeFadeVerticalStart;
+        uniform float uEdgeFadeVerticalEnd;
         uniform float uAmbientIntensity;
         uniform float uDirectIntensity;
         uniform vec3 uSunColor;
@@ -2429,7 +2447,13 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 vec3 horizonHaze = vec3(0.70, 0.81, 0.89);
                 litColor = mix(litColor, horizonHaze, atmosphericFade);
             }
-            float edgeFade = 1.0 - smoothstep(uEdgeFadeStartSquared, uEdgeFadeEndSquared, distanceSquared);
+            float horizontalDistance = length(cameraDelta.xz);
+            float verticalDistance = abs(cameraDelta.y);
+            float horizontalFade = 1.0 - smoothstep(
+                uEdgeFadeHorizontalStart, uEdgeFadeHorizontalEnd, horizontalDistance);
+            float verticalFade = 1.0 - smoothstep(
+                uEdgeFadeVerticalStart, uEdgeFadeVerticalEnd, verticalDistance);
+            float edgeFade = min(horizontalFade, verticalFade);
             float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
             if (dither >= edgeFade) discard;
             FragColor = vec4(litColor, texel.a);
