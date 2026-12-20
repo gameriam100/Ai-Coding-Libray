@@ -1159,9 +1159,9 @@ public partial class MainWindow
     }
 
     private void PublishRenderChunkCandidates(RenderChunkKey[] source, int cameraChunkX, int cameraChunkY,
-        int cameraChunkZ, int candidateRadiusChunks)
+        int cameraChunkZ, int renderDistanceChunks)
     {
-        int candidateRadius = ChunkVisibilityCandidateFilter.GetCandidateRadius(candidateRadiusChunks - 2);
+        int candidateRadius = ChunkVisibilityCandidateFilter.GetCandidateRadius(renderDistanceChunks);
         int candidateCount = 0;
         foreach (RenderChunkKey key in source)
         {
@@ -1292,7 +1292,7 @@ public partial class MainWindow
                     ? GetRenderableChunkKeys()
                     : _cachedRenderChunkKeys);
             PublishRenderChunkCandidates(candidateSource, cameraChunkX, cameraChunkY, cameraChunkZ,
-                ChunkVisibilityCandidateFilter.GetCandidateRadius(radiusChunks));
+                radiusChunks);
         }
 
         // Reorder only when the camera enters a different 16-block section or the
