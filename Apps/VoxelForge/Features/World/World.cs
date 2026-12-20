@@ -579,6 +579,7 @@ public partial class MainWindow
 
     private void QueueChunkBuild(RenderChunkKey key, bool bypassDebounce = false)
     {
+        if (!_renderChunksEnabled) return;
         bool urgent = bypassDebounce || _urgentChunkBuilds.Remove(key);
         bool hasBlocks = _cellsByChunk.TryGetValue(key, out var indexedCells) && indexedCells.Count > 0;
         bool hasMicroBlocks = _smallCellsByChunk.TryGetValue(key, out var indexedMicroCells) && indexedMicroCells.Count > 0;
@@ -812,7 +813,7 @@ public partial class MainWindow
 
     private void DrainUrgentChunkBuilds()
     {
-        if (_urgentChunkBuilds.Count == 0 || !_openGlAvailable) return;
+        if (!_renderChunksEnabled || _urgentChunkBuilds.Count == 0 || !_openGlAvailable) return;
         Point3D camera = GetBuildPriorityCameraPosition();
         int cameraChunkX = (int)Math.Floor(camera.X / RenderChunkSize);
         int cameraChunkY = (int)Math.Floor(camera.Y / RenderChunkSize);
@@ -1175,13 +1176,17 @@ public partial class MainWindow
 
     private void ScheduleChunkStreaming()
     {
-        if (!_openGlAvailable || _renderShutdown.IsCancellationRequested || !_chunkBuildQueueDirty) return;
+        if (!_openGlAvailable || !_renderChunksEnabled || _renderShutdown.IsCancellationRequested || !_chunkBuildQueueDirty) return;
         EnsureWorkerSchedulerSampling();
         if (!_chunkStreamingTimer.IsEnabled) _chunkStreamingTimer.Start();
     }
 
     private void RequestChunkPrioritySort(int cameraChunkX, int cameraChunkY, int cameraChunkZ)
     {
+        _lastChunkPrioritySortX = cameraChunkX;
+        _lastChunkPrioritySortY = cameraChunkY;
+        _lastChunkPrioritySortZ = cameraChunkZ;
+        _chunkPrioritySortRefreshPending = false;
         RenderChunkKey[] keys = GetRenderableChunkKeys();
         int revision = ++_chunkPrioritySortRevision;
         _chunkPrioritySortPending = true;
@@ -1216,6 +1221,16 @@ public partial class MainWindow
                     _cachedRenderChunkKeys = keys;
                     _chunkPrioritySortPending = false;
                     _chunkBuildQueueDirty = true;
+                    if (_chunkPrioritySortRefreshPending)
+                    {
+                        _chunkPrioritySortRefreshPending = false;
+                        Point3D latestCamera = GetBuildPriorityCameraPosition();
+                        RequestChunkPrioritySort(
+                            (int)Math.Floor(latestCamera.X / RenderChunkSize),
+                            (int)Math.Floor(latestCamera.Y / RenderChunkSize),
+                            (int)Math.Floor(latestCamera.Z / RenderChunkSize));
+                        return;
+                    }
                     UpdateChunkVisibility();
                 }));
             }
@@ -1239,6 +1254,13 @@ public partial class MainWindow
 
     private void UpdateChunkVisibilityCore(bool force)
     {
+        if (!_renderChunksEnabled)
+        {
+            _chunkStreamingTimer.Stop();
+            _chunkBuildQueueDirty = true;
+            return;
+        }
+
         MemoryBudget.Sample();
         Point3D camera = GetBuildPriorityCameraPosition();
         int cameraChunkX = (int)Math.Floor(camera.X / RenderChunkSize);
@@ -1254,9 +1276,16 @@ public partial class MainWindow
         if (manifestChanged)
             _publishedChunkManifestRevision = _chunkManifestRevision;
 
-        // Reorder only when the camera enters a different 16-block section or the
-        // render-distance slider changes. Camera rotation inside the same chunk does
-        // not sort or rebuild the world's chunk list.
+        long sortDx = (long)cameraChunkX - _lastChunkPrioritySortX;
+        long sortDy = (long)cameraChunkY - _lastChunkPrioritySortY;
+        long sortDz = (long)cameraChunkZ - _lastChunkPrioritySortZ;
+        bool prioritySortDue = _cachedRenderChunkKeys.Length == 0 ||
+            manifestChanged || rangeChanged || force ||
+            sortDx * sortDx + sortDy * sortDy + sortDz * sortDz >= 16;
+
+        // Streaming retention still updates at every 16-block boundary, but the
+        // full all-chunk priority sort only refreshes after four chunks of travel
+        // or a world/range change.
         if (manifestChanged || cameraChunkChanged || rangeChanged || force)
         {
             _lastStreamCameraChunkX = cameraChunkX;
@@ -1264,7 +1293,13 @@ public partial class MainWindow
             _lastStreamCameraChunkZ = cameraChunkZ;
             _lastStreamRenderRadius = radiusChunks;
             _chunkBuildQueueDirty = true;
-            RequestChunkPrioritySort(cameraChunkX, cameraChunkY, cameraChunkZ);
+            if (prioritySortDue)
+            {
+                if (_chunkPrioritySortPending)
+                    _chunkPrioritySortRefreshPending = true;
+                else
+                    RequestChunkPrioritySort(cameraChunkX, cameraChunkY, cameraChunkZ);
+            }
         }
 
         if (_chunkPrioritySortPending) return;
