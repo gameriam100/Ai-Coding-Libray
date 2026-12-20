@@ -1345,7 +1345,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 GL.BindVertexArray(0);
                 _lastUploadedBytes += requiredVertexBytes;
                 var uploadedMesh = new ChunkGpuMesh(vertexOffsetBytes,
-                    indexedMesh.VertexCount, indexedMesh.IndexCount, committedVertexCapacityBytes);
+                    indexedMesh.VertexCount, indexedMesh.IndexCount, indexedMesh.BaseIndexCount,
+                    committedVertexCapacityBytes);
                 // Keep the old dictionary entry and its GPU ranges valid until the
                 // resident index has been updated successfully.
                 UpsertResidentChunkEntry(pair.Key, uploadedMesh);
@@ -1906,6 +1907,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount,
                 view, projection, _blockOpaqueProgram, ref occlusionQueriesIssued);
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
+                camera.Position, (float)Math.Max(48.0, renderDistance * 0.55) *
+                    (float)Math.Max(48.0, renderDistance * 0.55),
                 _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
@@ -1932,6 +1935,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount,
                 view, projection, _blockProgram, ref occlusionQueriesIssued);
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
+                camera.Position, (float)Math.Max(48.0, renderDistance * 0.55) *
+                    (float)Math.Max(48.0, renderDistance * 0.55),
                 _blockModelViewProjectionLoc, _blockRegionTranslationLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
@@ -2176,7 +2181,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private int DrawChunkRegion(RenderRegionEntry regionEntry, List<RenderChunkEntry> residentChunks,
-        RenderFrustum frustum, Matrix4 viewProjection,
+        RenderFrustum frustum, Matrix4 viewProjection, Vector3 cameraPosition, float lodDistanceSquared,
         int modelViewProjectionLoc, int regionTranslationLoc)
     {
         const float regionBoundingRadius = 27.713f;
@@ -2196,7 +2201,13 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 chunkEntry.ChunkY * 16f + 8f,
                 chunkEntry.ChunkZ * 16f + 8f);
             if (!frustum.IntersectsSphere(chunkCenter, 13.8565f)) continue;
-            _multiDrawCounts[drawCount] = chunkEntry.Mesh.IndexCount;
+            Vector3 cameraDelta = chunkCenter - cameraPosition;
+            bool useDistantLod = cameraDelta.LengthSquared > lodDistanceSquared;
+            int indexCount = useDistantLod
+                ? chunkEntry.Mesh.BaseIndexCount
+                : chunkEntry.Mesh.IndexCount;
+            if (indexCount <= 0) continue;
+            _multiDrawCounts[drawCount] = indexCount;
             _multiDrawOffsets[drawCount] = IntPtr.Zero;
             _multiDrawBaseVertices[drawCount] = chunkEntry.Mesh.BaseVertex;
             drawCount++;
@@ -2638,7 +2649,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GraphicsRegionKey Region, Matrix4 RegionModel, int ChunkX, int ChunkY, int ChunkZ, ChunkGpuMesh Mesh);
     private readonly record struct RenderRegionEntry(GraphicsRegionKey Region, Matrix4 RegionModel, int FirstChunkIndex, int ChunkCount);
     private sealed record ChunkGpuMesh(int VertexOffsetBytes, int VertexCount,
-        int IndexCount, int VertexCapacityBytes)
+        int IndexCount, int BaseIndexCount, int VertexCapacityBytes)
     {
         public int BaseVertex => VertexOffsetBytes / PackedVoxelVertexBuilder.Stride;
     }
