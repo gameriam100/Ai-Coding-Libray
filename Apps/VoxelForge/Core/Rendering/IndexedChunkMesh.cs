@@ -30,14 +30,14 @@ internal static class IndexedChunkMeshBuilder
         int totalQuads = checked(blockQuads + microQuads);
         if (totalQuads == 0) return IndexedChunkMesh.Empty;
 
-        float[] vertices = new float[checked(totalQuads * IndexedFloatsPerQuad)];
+        PackedVoxelVertex[] vertices = new PackedVoxelVertex[checked(totalQuads * VerticesPerQuad)];
         uint[] indices = new uint[checked(totalQuads * IndicesPerQuad)];
 
-        CopyQuads(blockTriangleVertices, 0, vertices, indices, cancellationToken);
-        CopyQuads(microTriangleVertices, blockQuads, vertices, indices, cancellationToken);
-        PackedVoxelVertex[] packedVertices = PackedVoxelVertexBuilder.Build(
-            vertices, regionOffsetX, regionOffsetY, regionOffsetZ, cancellationToken);
-        return new IndexedChunkMesh(packedVertices, indices);
+        CopyQuads(blockTriangleVertices, 0, vertices, indices, cancellationToken,
+            regionOffsetX, regionOffsetY, regionOffsetZ);
+        CopyQuads(microTriangleVertices, blockQuads, vertices, indices, cancellationToken,
+            regionOffsetX, regionOffsetY, regionOffsetZ);
+        return new IndexedChunkMesh(vertices, indices);
     }
 
     private static int GetQuadCount(float[] triangleVertices)
@@ -47,8 +47,8 @@ internal static class IndexedChunkMeshBuilder
         return triangleVertices.Length / TriangleFloatsPerQuad;
     }
 
-    private static void CopyQuads(float[] source, int firstOutputQuad, float[] vertices, uint[] indices,
-        CancellationToken cancellationToken)
+    private static void CopyQuads(float[] source, int firstOutputQuad, PackedVoxelVertex[] vertices,
+        uint[] indices, CancellationToken cancellationToken, int regionOffsetX, int regionOffsetY, int regionOffsetZ)
     {
         int quadCount = source.Length / TriangleFloatsPerQuad;
         for (int quad = 0; quad < quadCount; quad++)
@@ -57,13 +57,17 @@ internal static class IndexedChunkMeshBuilder
 
             int sourceOffset = quad * TriangleFloatsPerQuad;
             int outputQuad = firstOutputQuad + quad;
-            int vertexOffset = outputQuad * IndexedFloatsPerQuad;
+            int vertexOffset = outputQuad * VerticesPerQuad;
+            vertices[vertexOffset] = PackedVoxelVertexBuilder.PackVertex(
+                source, sourceOffset, regionOffsetX, regionOffsetY, regionOffsetZ);
+            vertices[vertexOffset + 1] = PackedVoxelVertexBuilder.PackVertex(
+                source, sourceOffset + FloatsPerVertex, regionOffsetX, regionOffsetY, regionOffsetZ);
+            vertices[vertexOffset + 2] = PackedVoxelVertexBuilder.PackVertex(
+                source, sourceOffset + 2 * FloatsPerVertex, regionOffsetX, regionOffsetY, regionOffsetZ);
+            vertices[vertexOffset + 3] = PackedVoxelVertexBuilder.PackVertex(
+                source, sourceOffset + 5 * FloatsPerVertex, regionOffsetX, regionOffsetY, regionOffsetZ);
 
-            Array.Copy(source, sourceOffset, vertices, vertexOffset, 3 * FloatsPerVertex);
-            Array.Copy(source, sourceOffset + 5 * FloatsPerVertex,
-                vertices, vertexOffset + 3 * FloatsPerVertex, FloatsPerVertex);
-
-            uint firstVertex = checked((uint)(outputQuad * VerticesPerQuad));
+            uint firstVertex = checked((uint)vertexOffset);
             int indexOffset = outputQuad * IndicesPerQuad;
             indices[indexOffset] = firstVertex;
             indices[indexOffset + 1] = firstVertex + 1u;
