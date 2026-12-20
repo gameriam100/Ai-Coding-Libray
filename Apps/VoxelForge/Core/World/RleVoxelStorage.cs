@@ -309,17 +309,23 @@ internal sealed class RleVoxelStorage
         _storedVoxelCount = source._storedVoxelCount;
     }
 
-    public IEnumerable<RleStoredVoxel> EnumerateVoxels()
+    public IEnumerable<RleVoxelSpan> EnumerateSpans()
     {
         foreach (KeyValuePair<RleChunkKey, RleChunkColumn> entry in _columns)
         {
             int originX = entry.Key.X * ColumnWidth;
             int originY = entry.Key.Section * ColumnHeight;
             int originZ = entry.Key.Z * ColumnDepth;
-
-            foreach (RleStoredVoxel voxel in entry.Value.EnumerateVoxels(originX, originY, originZ))
-                yield return voxel;
+            foreach (RleVoxelSpan span in entry.Value.EnumerateSpans(originX, originY, originZ))
+                yield return span;
         }
+    }
+
+    public IEnumerable<RleStoredVoxel> EnumerateVoxels()
+    {
+        foreach (RleVoxelSpan span in EnumerateSpans())
+            for (int offset = 0; offset < span.Length; offset++)
+                yield return new RleStoredVoxel(span.X, span.StartY + offset, span.Z, span.VoxelType);
     }
 
     public void Clear()
@@ -745,6 +751,23 @@ internal sealed class RleChunkColumn
             clone._runs.Add(entry.Key, new List<RleVoxelRun>(entry.Value));
 
         return clone;
+    }
+
+    public IEnumerable<RleVoxelSpan> EnumerateSpans(int originX, int originY, int originZ)
+    {
+        foreach (KeyValuePair<int, List<RleVoxelRun>> entry in _runs)
+        {
+            int localX = entry.Key % RleVoxelStorage.ColumnWidth;
+            int localZ = entry.Key / RleVoxelStorage.ColumnWidth;
+            int localY = 0;
+            foreach (RleVoxelRun run in entry.Value)
+            {
+                if (run.VoxelType != 0)
+                    yield return new RleVoxelSpan(originX + localX, originZ + localZ,
+                        originY + localY, run.RunLength, run.VoxelType);
+                localY += run.RunLength;
+            }
+        }
     }
 
     public IEnumerable<RleStoredVoxel> EnumerateVoxels(int originX, int originY, int originZ)
