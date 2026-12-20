@@ -1,5 +1,9 @@
 # Update Plans
 
+## Completed
+
+- Replaced the `IDictionary` compatibility wrapper with a typed `RleVoxelWorld` backed directly by `RleVoxelStorage`; editor, project, undo/redo, and export paths now use the RLE world API. The separate microvoxel layer remains isolated because it uses a different coordinate scale.
+
 ## Next
 
 1. Add binary project round-trip tests, including malformed files and legacy JSON compatibility.
