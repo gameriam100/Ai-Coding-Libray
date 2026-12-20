@@ -235,6 +235,7 @@ public partial class MainWindow : Window
     private bool _cursorClipped;
     private long _lastInteractiveInputTimestamp;
     private bool _verticalSyncEnabled = true;
+    private int _lastAppliedSwapInterval = int.MinValue;
     private int _maxFrameRate = 0;
     private int _displayRefreshRate = 60;
     private bool _displayRefreshRateInitialized;
