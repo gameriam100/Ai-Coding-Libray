@@ -24,8 +24,9 @@ internal static class IndexedChunkMeshDiagnostics
 
         const int floatsPerVertex = IndexedChunkMeshBuilder.FloatsPerVertex;
         const int quadCount = 3;
-        if (mesh.VertexCount != quadCount * 4 || mesh.IndexCount != quadCount * 6)
-            throw new InvalidOperationException("Packed indexed mesh vertex or index count is incorrect.");
+        if (mesh.VertexCount != quadCount * 4 || mesh.IndexCount != quadCount * 6 ||
+            mesh.BaseQuadCount != 2 || mesh.BaseIndexCount != 12)
+            throw new InvalidOperationException("Packed indexed mesh vertex, index, or base LOD range is incorrect.");
 
         int expectedIndices = 0;
         for (int quad = 0; quad < quadCount; quad++)
@@ -92,7 +93,7 @@ internal static class IndexedChunkMeshDiagnostics
             new() { X = 1 }, new() { X = 2 }, new() { X = 3 }, new() { X = 4 }
         };
         IndexedChunkMesh mesh = IndexedChunkMeshBuilder.BuildPacked(vertices, CancellationToken.None);
-        if (mesh.VertexCount != 4 || mesh.IndexCount != 6 ||
+        if (mesh.VertexCount != 4 || mesh.IndexCount != 6 || mesh.BaseIndexCount != 6 ||
             mesh.Vertices[3].X != 4 || IndexedChunkMeshBuilder.GetSharedQuadIndex(5) != 3)
             throw new InvalidOperationException("Shared packed-list mesh output was incorrect.");
     }
