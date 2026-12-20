@@ -68,7 +68,7 @@ public partial class MainWindow
                 RenderEditorOverlaysEnabled = _renderEditorOverlaysEnabled,
                 AdaptiveMeshWorkersEnabled = _adaptiveMeshWorkersEnabled,
                 EmergencyFallbackEnabled = _emergencyFallbackEnabled,
-                RamLimitGb = _ramLimitGb,
+                ResourceUsePercent = _resourceUsePercent,
                 MouseSensitivityScaleVersion = 1
             };
             File.WriteAllText(temporaryPath, JsonSerializer.Serialize(data, JsonOptions));
@@ -126,7 +126,8 @@ public partial class MainWindow
             _renderEditorOverlaysEnabled = data.RenderEditorOverlaysEnabled;
             _adaptiveMeshWorkersEnabled = data.AdaptiveMeshWorkersEnabled;
             _emergencyFallbackEnabled = data.EmergencyFallbackEnabled;
-            _ramLimitGb = Math.Clamp(data.RamLimitGb, 1, 10);
+            if (ResourceUseOptions.Contains(data.ResourceUsePercent))
+                _resourceUsePercent = data.ResourceUsePercent;
             _gridDetail = Math.Clamp(data.GridDetail, 0, 2);
             if (_blocks.Any(b => b.Id == data.SelectedBlockId)) SelectedBlock = FindBlock(data.SelectedBlockId);
             if (new[] { "blocks", "brush", "selection", "structures", "waypoints", "settings", "export", "keybinds" }.Contains(data.ActiveTab)) _activeTab = data.ActiveTab;
@@ -170,8 +171,10 @@ public partial class MainWindow
         RenderEditorOverlaysBox.IsChecked = _renderEditorOverlaysEnabled;
         AdaptiveMeshWorkersBox.IsChecked = _adaptiveMeshWorkersEnabled;
         EmergencyFallbackBox.IsChecked = _emergencyFallbackEnabled;
-        RamLimitSlider.Value = _ramLimitGb;
-        RamLimitValue.Text = $"{_ramLimitGb} GB";
+        int resourceIndex = Array.IndexOf(ResourceUseOptions, _resourceUsePercent);
+        ResourceUseSlider.Value = resourceIndex >= 0 ? resourceIndex : 1;
+        ResourceUseValue.Text = $"{_resourceUsePercent}% · {GetResourceUseName(_resourceUsePercent)}";
+        ResourceHardwareSummary.Text = CpuHardware.ToDisplayString();
         DiagnosticsHudBorder.Visibility = Visibility.Visible;
         GridDetailBox.SelectedItem = GridDetailBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _gridDetail.ToString());
         RenderResolutionScaleBox.SelectedItem = RenderResolutionScaleBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _renderResolutionScale.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
