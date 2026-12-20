@@ -1088,9 +1088,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (!gpuMeasured) return 1;
 
         double gpuMs = previous.GpuMilliseconds;
-        int profileMaximum = MemoryBudget.MaxChunkUploadsPerFrame;
-        if (previous.CpuMilliseconds < 4.0 && gpuMs < 5.0) return profileMaximum;
-        if (previous.CpuMilliseconds < 7.0 && gpuMs < 9.0) return Math.Min(2, profileMaximum);
+        if (previous.CpuMilliseconds < 4.0 && gpuMs < 5.0) return 3;
+        if (previous.CpuMilliseconds < 7.0 && gpuMs < 9.0) return 2;
         return 1;
     }
 
@@ -1146,7 +1145,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 foreach (var upload in _pendingChunkUploads)
                 {
                     long uploadBytes = upload.Value.UploadBytes;
-                    if (uploadCount > 0 && selectedUploadBytes + uploadBytes > MemoryBudget.MaxChunkUploadBytesPerFrame)
+                    if (uploadCount > 0 && selectedUploadBytes + uploadBytes > MaxChunkUploadBytesPerFrame)
                         break;
                     _pendingUploadScratch[uploadCount++] = upload;
                     selectedUploadBytes += uploadBytes;
@@ -1840,12 +1839,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         int detail = Math.Clamp(requestedDetail, 0, 2);
         int cameraChunkX = (int)MathF.Floor(gridAnchorX / 16f);
         int cameraChunkZ = (int)MathF.Floor(gridAnchorZ / 16f);
-        // Keep the detailed grid anchored to the actual focus instead of the
-        // centre of a large cached region, which could be hundreds of blocks away.
-        int cacheAnchorSpan = cacheRegions ? 4 : 1;
-        int regionChunkSpan = cacheRegions ? 6 : 1;
-        int anchorChunkX = FloorToMultiple(cameraChunkX, cacheAnchorSpan) - (cacheRegions ? 1 : 0);
-        int anchorChunkZ = FloorToMultiple(cameraChunkZ, cacheAnchorSpan) - (cacheRegions ? 1 : 0);
+        // The editor grid is exactly one 16x16 chunk around the active position.
+        int regionChunkSpan = 1;
+        int anchorChunkX = cameraChunkX;
+        int anchorChunkZ = cameraChunkZ;
 
         if (!showGrid && !drawFloor && !drawVoid)
         {
