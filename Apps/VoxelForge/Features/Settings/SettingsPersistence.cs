@@ -97,7 +97,7 @@ public partial class MainWindow
                 MinRenderDistanceChunks, MaxRenderDistanceChunks) * RenderChunkSize;
             _renderResolutionScale = data.RenderScaleMigrationVersion < 1
                 ? 1.0
-                : data.RenderResolutionScale >= 0.875 ? 1.0 : data.RenderResolutionScale >= 0.625 ? 0.75 : 0.5;
+                : data.RenderResolutionScale >= 0.875 ? 1.0 : 0.5;
             _showEditorGrid = data.ShowEditorGrid;
             _renderSkyEnabled = applyVisualDefaults || data.RenderSkyEnabled;
             _renderVoidEnabled = data.RenderVoidEnabled;
