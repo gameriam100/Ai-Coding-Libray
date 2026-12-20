@@ -116,7 +116,7 @@ public partial class MainWindow
                 yield return new RleStoredVoxel(cell.X, cell.Y, cell.Z, 0);
         }
 
-        public Add(KeyValuePair<Cell, BlockDefinition> item) => Add(item.Key, item.Value);
+        public void Add(KeyValuePair<Cell, BlockDefinition> item) => Add(item.Key, item.Value);
 
         public bool Contains(KeyValuePair<Cell, BlockDefinition> item) =>
             TryGetValue(item.Key, out BlockDefinition block) &&
