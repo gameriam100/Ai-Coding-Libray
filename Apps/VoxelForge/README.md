@@ -58,7 +58,7 @@ This test project compiles the same `RleVoxelStorage.cs` source used by VoxelFor
 3. **Chunk fades** — keep edge fades smooth without extra rendering work.
 4. **Block editing** — make placing, breaking, and undo fast, with no flicker.
 5. **Audio delay** — reduce sound lag and late playback.
-6. **Runtime data storage** — complete the five steps above.
+6. **Runtime data storage** — run the RLE tests and compare benchmark results on the target PC.
 
 ## 7. Important rule
 
