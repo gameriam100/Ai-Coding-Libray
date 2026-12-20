@@ -807,6 +807,8 @@ public partial class MainWindow : Window
         public int BlockCount { get; set; }
         public DateTime SavedAt { get; set; } = DateTime.UtcNow;
         public string? FilePath { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool NeedsMigration { get; set; }
         public string Summary => $"{Size[0]} × {Size[1]} × {Size[2]}  ·  {BlockCount:N0} blocks";
     }
     private sealed class StructureRun
