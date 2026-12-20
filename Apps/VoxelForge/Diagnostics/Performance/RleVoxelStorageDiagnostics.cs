@@ -30,6 +30,7 @@ internal static class RleVoxelStorageDiagnostics
     {
         long allocationStart = GC.GetAllocatedBytesForCurrentThread();
         long start = Stopwatch.GetTimestamp();
+        VerifyDirtyChunkTracking();
         var storage = new RleVoxelStorage();
         var reference = new Dictionary<(int X, int Y, int Z), ushort>();
         var random = new Random(0x51EED);
@@ -171,6 +172,34 @@ internal static class RleVoxelStorageDiagnostics
         return new RleStorageDiagnosticResult(
             $"RLE regression: {MixedOperationCount:N0} mixed operations + cache/transition/clone checks",
             elapsed, allocated, checked((int)storage.StoredVoxelCount), "voxels", 1);
+    }
+
+    private static void VerifyDirtyChunkTracking()
+    {
+        var storage = new RleVoxelStorage();
+        storage.SetVoxelType(1, 1, 1, 5);
+        IReadOnlyList<RleChunkSnapshot> initial = storage.CaptureDirtyChunkSnapshots(includeAll: false);
+        if (initial.Count != 1 || initial[0].Spans.Length == 0)
+            throw new InvalidDataException("A voxel edit did not produce a dirty chunk snapshot.");
+        storage.AcknowledgeDirtyChunkSnapshots(initial);
+        if (storage.CaptureDirtyChunkSnapshots(includeAll: false).Count != 0)
+            throw new InvalidDataException("Acknowledging an unchanged chunk did not clear its dirty state.");
+
+        storage.SetVoxelType(33, 1, 1, 6);
+        IReadOnlyList<RleChunkSnapshot> stale = storage.CaptureDirtyChunkSnapshots(includeAll: false);
+        storage.SetVoxelType(34, 1, 1, 6);
+        storage.AcknowledgeDirtyChunkSnapshots(stale);
+        if (storage.CaptureDirtyChunkSnapshots(includeAll: false).Count != 1)
+            throw new InvalidDataException("A stale autosave snapshot cleared a chunk that changed during the save.");
+
+        storage.SetVoxelType(33, 1, 1, 0);
+        storage.SetVoxelType(34, 1, 1, 0);
+        IReadOnlyList<RleChunkSnapshot> deletion = storage.CaptureDirtyChunkSnapshots(includeAll: false);
+        if (deletion.Count != 1 || deletion[0].Spans.Length != 0)
+            throw new InvalidDataException("Removing a chunk's final voxels did not produce a deletion snapshot.");
+        storage.AcknowledgeDirtyChunkSnapshots(deletion);
+        if (storage.CaptureDirtyChunkSnapshots(includeAll: false).Count != 0)
+            throw new InvalidDataException("Acknowledging a chunk deletion did not clear its dirty state.");
     }
 
     private static void VerifyEnumeration(
