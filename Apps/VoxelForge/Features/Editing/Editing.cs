@@ -652,8 +652,8 @@ public partial class MainWindow
         }
 
         return Math.Clamp(
-            EffectiveRenderDistanceBlocks + cameraOffset + RenderChunkSize,
-            32.0, 2048.0);
+            EffectiveRenderDistanceBlocks + cameraOffset,
+            1.0, 2048.0);
     }
 
     private bool HasPickableCellsInChunk(RenderChunkKey key, bool includeSmallBlocks)
@@ -1036,10 +1036,7 @@ public partial class MainWindow
                 bool microOccupied = _smallVoxels.ContainsKey(microTarget) || _collisionOccupancy.IsOccupied(ToBlockCell(microTarget));
                 bool valid = _brushMode == "Paint" ? microOccupied : !microOccupied;
                 var color = !valid ? PreviewInvalidColor : assisted ? PreviewWarningColor : PreviewValidColor;
-                MicroCell? breakTarget = _brushMode != "Paint" && (_smallVoxels.ContainsKey(hitMicro) || _collisionOccupancy.IsOccupied(ToBlockCell(hitMicro)))
-                    ? hitMicro
-                    : null;
-                SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(microTarget, color, breakTarget, PreviewBreakTargetColor));
+                SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(microTarget));
                 ModeLabelText(valid);
                 string stateText = !valid
                     ? $"BLOCKED · micro {microTarget.X},{microTarget.Y},{microTarget.Z} · LMB BREAK {hitMicro.X},{hitMicro.Y},{hitMicro.Z}"
@@ -1083,9 +1080,6 @@ public partial class MainWindow
         var validCells = new HashSet<Cell>();
         var warningCells = new HashSet<Cell>();
         var invalidCells = new HashSet<Cell>();
-        var breakTargetCells = new HashSet<Cell>();
-        if (_brushMode != "Paint" && !hit.IsFloor && IsFullBlockOccupied(hit.Cell))
-            breakTargetCells.Add(hit.Cell);
         foreach (var cell in GetBrushCells(target.Value).Distinct())
         {
             bool inBounds = InBounds(cell);
@@ -1102,8 +1096,7 @@ public partial class MainWindow
         var surfaceVertices = BuildPreviewSurfaceVertices(
             validCells, PreviewValidColor,
             invalidCells, PreviewInvalidColor,
-            warningCells, PreviewWarningColor,
-            breakTargetCells, PreviewBreakTargetColor);
+            warningCells, PreviewWarningColor);
         SetPreviewGeometry(surfaceVertices);
 
         bool previewValid = invalidCells.Count == 0 && validCells.Count + warningCells.Count > 0;
@@ -1182,33 +1175,36 @@ public partial class MainWindow
         if (PlacementHintBorder is not null) PlacementHintBorder.Visibility = Visibility.Collapsed;
     }
 
-    private static float[] BuildSmallPreviewSurfaceVertices(
-        MicroCell cell, Color color, MicroCell? breakTarget = null, Color? breakColor = null)
+    private static float[] BuildSmallPreviewSurfaceVertices(MicroCell cell)
     {
         const float size = 1f / 16f;
-        var vertices = new List<float>(2 * 6 * 6 * 7);
-        AddCell(cell, color);
-        if (breakTarget is { } breaking && breaking != cell)
-            AddCell(breaking, breakColor ?? PreviewBreakTargetColor);
-        return vertices.ToArray();
-
-        void AddCell(MicroCell target, Color targetColor)
+        const float epsilon = 0.0015f;
+        float x0 = cell.X * size - epsilon;
+        float y0 = cell.Y * size - epsilon;
+        float z0 = cell.Z * size - epsilon;
+        float x1 = (cell.X + 1) * size + epsilon;
+        float y1 = (cell.Y + 1) * size + epsilon;
+        float z1 = (cell.Z + 1) * size + epsilon;
+        Point3D[] corners =
+        [
+            new(x0,y0,z0), new(x1,y0,z0), new(x1,y1,z0), new(x0,y1,z0),
+            new(x0,y0,z1), new(x1,y0,z1), new(x1,y1,z1), new(x0,y1,z1)
+        ];
+        int[] edges = [0,1,1,2,2,3,3,0,4,5,5,6,6,7,7,4,0,4,1,5,2,6,3,7];
+        var vertices = new float[edges.Length / 2 * 2 * 7];
+        int offset = 0;
+        foreach (int index in edges)
         {
-            var faces = CubeFaces();
-            float ox = target.X * size, oy = target.Y * size, oz = target.Z * size;
-            float r = targetColor.R / 255f, g = targetColor.G / 255f, b = targetColor.B / 255f, a = targetColor.A / 255f;
-            foreach (var face in faces)
-            {
-                Add(face.A); Add(face.B); Add(face.C); Add(face.A); Add(face.C); Add(face.D);
-            }
-            void Add(Point3D p)
-            {
-                vertices.Add(ox + (float)p.X * size);
-                vertices.Add(oy + (float)p.Y * size);
-                vertices.Add(oz + (float)p.Z * size);
-                vertices.Add(r); vertices.Add(g); vertices.Add(b); vertices.Add(a);
-            }
+            Point3D point = corners[index];
+            vertices[offset++] = (float)point.X;
+            vertices[offset++] = (float)point.Y;
+            vertices[offset++] = (float)point.Z;
+            vertices[offset++] = 0f;
+            vertices[offset++] = 0f;
+            vertices[offset++] = 0f;
+            vertices[offset++] = 1f;
         }
+        return vertices;
     }
 
     private static float[] BuildPreviewSurfaceVertices(
@@ -1221,58 +1217,69 @@ public partial class MainWindow
         allCells.UnionWith(invalidCells);
         if (warningCells is not null) allCells.UnionWith(warningCells);
         if (breakTargetCells is not null) allCells.UnionWith(breakTargetCells);
+        if (allCells.Count == 0) return Array.Empty<float>();
 
-        int totalCount = allCells.Count;
-        int exposedFaces = 0;
+        // Emit only the outside edges of exposed faces. Placement previews no longer
+        // draw translucent colored cubes or a second outline around the hit block.
+        var edges = new HashSet<(int Ax, int Ay, int Az, int Bx, int By, int Bz)>();
+        var output = new List<float>(allCells.Count * 24 * 7);
+        var faces = CubeFaces();
         foreach (Cell cell in allCells)
         {
-            if (!allCells.Contains(cell with { X = cell.X - 1 })) exposedFaces++;
-            if (!allCells.Contains(cell with { X = cell.X + 1 })) exposedFaces++;
-            if (!allCells.Contains(cell with { Y = cell.Y - 1 })) exposedFaces++;
-            if (!allCells.Contains(cell with { Y = cell.Y + 1 })) exposedFaces++;
-            if (!allCells.Contains(cell with { Z = cell.Z - 1 })) exposedFaces++;
-            if (!allCells.Contains(cell with { Z = cell.Z + 1 })) exposedFaces++;
-        }
-        var vertices = new List<float>(Math.Max(256, exposedFaces * 6 * 7));
-        AddCells(validCells, validColor, allCells, vertices);
-        if (warningCells is not null)
-            AddCells(warningCells, warningColor ?? PreviewWarningColor, allCells, vertices);
-        AddCells(invalidCells, invalidColor, allCells, vertices);
-        if (breakTargetCells is not null)
-            AddCells(breakTargetCells, breakTargetColor ?? PreviewBreakTargetColor, allCells, vertices);
-        return vertices.ToArray();
-
-        static void AddCells(HashSet<Cell> cells, Color color, HashSet<Cell> allCells, List<float> output)
-        {
-            if (cells.Count == 0) return;
-            float red = color.R / 255f, green = color.G / 255f, blue = color.B / 255f, alpha = color.A / 255f;
-            var faces = CubeFaces();
-            foreach (var cell in cells)
+            for (int faceIndex = 0; faceIndex < faces.Length; faceIndex++)
             {
-                for (int faceIndex = 0; faceIndex < faces.Length; faceIndex++)
+                Cell neighbor = faceIndex switch
                 {
-                    Cell neighbor = faceIndex switch
-                    {
-                        0 => new Cell(cell.X, cell.Y + 1, cell.Z),
-                        1 => new Cell(cell.X, cell.Y - 1, cell.Z),
-                        2 => new Cell(cell.X + 1, cell.Y, cell.Z),
-                        3 => new Cell(cell.X - 1, cell.Y, cell.Z),
-                        4 => new Cell(cell.X, cell.Y, cell.Z + 1),
-                        _ => new Cell(cell.X, cell.Y, cell.Z - 1)
-                    };
-                    if (allCells.Contains(neighbor)) continue;
-                    var face = faces[faceIndex];
-                    Add(face.A); Add(face.B); Add(face.C); Add(face.A); Add(face.C); Add(face.D);
-
-                    void Add(Point3D local)
-                    {
-                        output.Add((float)(local.X + cell.X + face.Normal.X * 0.004));
-                        output.Add((float)(local.Y + cell.Y + face.Normal.Y * 0.004));
-                        output.Add((float)(local.Z + cell.Z + face.Normal.Z * 0.004));
-                        output.Add(red); output.Add(green); output.Add(blue); output.Add(alpha);
-                    }
-                }
+                    0 => cell with { Y = cell.Y + 1 },
+                    1 => cell with { Y = cell.Y - 1 },
+                    2 => cell with { X = cell.X + 1 },
+                    3 => cell with { X = cell.X - 1 },
+                    4 => cell with { Z = cell.Z + 1 },
+                    _ => cell with { Z = cell.Z - 1 }
+                };
+                if (allCells.Contains(neighbor)) continue;
+                var face = faces[faceIndex];
+                Point3D a = new(cell.X + face.A.X + face.Normal.X * 0.003,
+                    cell.Y + face.A.Y + face.Normal.Y * 0.003,
+                    cell.Z + face.A.Z + face.Normal.Z * 0.003);
+                Point3D b = new(cell.X + face.B.X + face.Normal.X * 0.003,
+                    cell.Y + face.B.Y + face.Normal.Y * 0.003,
+                    cell.Z + face.B.Z + face.Normal.Z * 0.003);
+                Point3D c = new(cell.X + face.C.X + face.Normal.X * 0.003,
+                    cell.Y + face.C.Y + face.Normal.Y * 0.003,
+                    cell.Z + face.C.Z + face.Normal.Z * 0.003);
+                Point3D d = new(cell.X + face.D.X + face.Normal.X * 0.003,
+                    cell.Y + face.D.Y + face.Normal.Y * 0.003,
+                    cell.Z + face.D.Z + face.Normal.Z * 0.003);
+                AddEdge(a, b); AddEdge(b, c); AddEdge(c, d); AddEdge(d, a);
             }
+        }
+        return output.ToArray();
+
+        void AddEdge(Point3D a, Point3D b)
+        {
+            int ax = (int)Math.Round(a.X), ay = (int)Math.Round(a.Y), az = (int)Math.Round(a.Z);
+            int bx = (int)Math.Round(b.X), by = (int)Math.Round(b.Y), bz = (int)Math.Round(b.Z);
+            if (ax > bx || (ax == bx && (ay > by || (ay == by && az > bz))))
+            {
+                (ax, bx) = (bx, ax);
+                (ay, by) = (by, ay);
+                (az, bz) = (bz, az);
+                (a, b) = (b, a);
+            }
+            if (!edges.Add((ax, ay, az, bx, by, bz))) return;
+            AddVertex(a); AddVertex(b);
+        }
+
+        void AddVertex(Point3D point)
+        {
+            output.Add((float)point.X);
+            output.Add((float)point.Y);
+            output.Add((float)point.Z);
+            output.Add(0f);
+            output.Add(0f);
+            output.Add(0f);
+            output.Add(1f);
         }
     }
 
