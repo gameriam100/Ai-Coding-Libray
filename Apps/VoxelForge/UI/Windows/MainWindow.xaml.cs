@@ -232,7 +232,6 @@ public partial class MainWindow : Window
     private bool _orbitCameraUpdatePending;
     private int _viewportInvalidationPending;
     private int _compositionFrameLoopActive;
-    private int _compositionFrameAccumulator;
     private int _compositionFrameRenderAllowed;
     private TimeSpan _lastCompositionRenderingTime = TimeSpan.MinValue;
     private TimeSpan _lastCompositionFrameDispatchTime = TimeSpan.MinValue;
@@ -240,11 +239,7 @@ public partial class MainWindow : Window
     private PlayerSimulationService _playerSimulation = null!;
     private bool _cursorClipped;
     private long _lastInteractiveInputTimestamp;
-    private bool _verticalSyncEnabled = true;
-    private int _lastAppliedSwapInterval = int.MinValue;
     private int _maxFrameRate = 0;
-    private int _displayRefreshRate = 60;
-    private bool _displayRefreshRateInitialized;
     private int _antiAliasingSamples;
     private int _activeAntiAliasingSamples;
     private bool _softwareGpuWarningShown;
@@ -334,63 +329,6 @@ public partial class MainWindow : Window
 
     [DllImport("user32.dll", EntryPoint = "ClipCursor", SetLastError = true)]
     private static extern bool ReleaseClipCursor(IntPtr rect);
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct MonitorInfoEx
-    {
-        public int Size;
-        public NativeRect Monitor;
-        public NativeRect Work;
-        public uint Flags;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct NativeDevMode
-    {
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
-        public ushort SpecVersion;
-        public ushort DriverVersion;
-        public ushort Size;
-        public ushort DriverExtra;
-        public uint Fields;
-        public int PositionX;
-        public int PositionY;
-        public uint DisplayOrientation;
-        public uint DisplayFixedOutput;
-        public short Color;
-        public short Duplex;
-        public short YResolution;
-        public short TTOption;
-        public short Collate;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FormName;
-        public ushort LogPixels;
-        public uint BitsPerPel;
-        public uint PelsWidth;
-        public uint PelsHeight;
-        public uint DisplayFlags;
-        public uint DisplayFrequency;
-        public uint IcmMethod;
-        public uint IcmIntent;
-        public uint MediaType;
-        public uint DitherType;
-        public uint Reserved1;
-        public uint Reserved2;
-        public uint PanningWidth;
-        public uint PanningHeight;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetMonitorInfoW")]
-    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfoEx info);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "EnumDisplaySettingsW")]
-    private static extern bool EnumDisplaySettings(string deviceName, int modeNumber, ref NativeDevMode devMode);
-
-    private const uint MonitorDefaultToNearest = 2;
-    private const int EnumCurrentSettings = -1;
 
     public MainWindow()
     {
@@ -789,7 +727,6 @@ public partial class MainWindow : Window
         public double EffectsVolume { get; set; } = 0.6;
         public bool IsPinned { get; set; }
         public string ActiveTab { get; set; } = "blocks";
-        public bool VerticalSyncEnabled { get; set; } = true;
         public int MaxFrameRate { get; set; } = 60;
         public int AntiAliasingSamples { get; set; }
         public double RenderDistanceBlocks { get; set; } = DefaultRenderDistance;
