@@ -1303,28 +1303,37 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 continue;
             }
 
-            int vertexOffsetBytes = -1;
-            int indexOffsetBytes = -1;
+            // Reuse a chunk's existing GPU ranges when its replacement mesh still
+            // fits. Rebuilding an edited chunk should not allocate a second copy of
+            // buffers that are already large enough, then free the old ranges.
+            bool reusePreviousRanges = hasPrevious &&
+                previous!.VertexCapacityBytes >= vertexCapacityBytes &&
+                previous.IndexCapacityBytes >= indexCapacityBytes;
+            int vertexOffsetBytes = reusePreviousRanges ? previous!.VertexOffsetBytes : -1;
+            int indexOffsetBytes = reusePreviousRanges ? previous!.IndexOffsetBytes : -1;
             bool allocatedVertexRange = false;
             bool allocatedIndexRange = false;
             bool meshCommitted = false;
 
-            if (!TryAllocateChunkRange(true, vertexCapacityBytes, out vertexOffsetBytes))
+            if (!reusePreviousRanges)
             {
-                RequeueChunkUpload(pair.Key, indexedMesh);
-                MemoryBudget.NoteGpuRefusal();
-                continue;
-            }
-            allocatedVertexRange = true;
+                if (!TryAllocateChunkRange(true, vertexCapacityBytes, out vertexOffsetBytes))
+                {
+                    RequeueChunkUpload(pair.Key, indexedMesh);
+                    MemoryBudget.NoteGpuRefusal();
+                    continue;
+                }
+                allocatedVertexRange = true;
 
-            if (!TryAllocateChunkRange(false, indexCapacityBytes, out indexOffsetBytes))
-            {
-                _chunkVertexRanges.Free(vertexOffsetBytes, vertexCapacityBytes);
-                RequeueChunkUpload(pair.Key, indexedMesh);
-                MemoryBudget.NoteGpuRefusal();
-                continue;
+                if (!TryAllocateChunkRange(false, indexCapacityBytes, out indexOffsetBytes))
+                {
+                    _chunkVertexRanges.Free(vertexOffsetBytes, vertexCapacityBytes);
+                    RequeueChunkUpload(pair.Key, indexedMesh);
+                    MemoryBudget.NoteGpuRefusal();
+                    continue;
+                }
+                allocatedIndexRange = true;
             }
-            allocatedIndexRange = true;
 
             try
             {
@@ -1355,7 +1364,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 Interlocked.Add(ref _residentChunkIndexBufferBytes,
                     indexCapacityBytes - (hasPrevious ? previous!.IndexCapacityBytes : 0));
 
-                if (hasPrevious)
+                if (hasPrevious && !reusePreviousRanges)
                 {
                     _chunkVertexRanges.Free(previous!.VertexOffsetBytes, previous.VertexCapacityBytes);
                     _chunkIndexRanges.Free(previous!.IndexOffsetBytes, previous.IndexCapacityBytes);
