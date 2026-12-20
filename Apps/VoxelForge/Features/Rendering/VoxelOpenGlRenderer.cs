@@ -966,13 +966,13 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private long GetRequiredSharedBufferGrowthBytes(int requiredBytes)
     {
         if (_chunkVertexRanges.CanAllocate(requiredBytes)) return 0;
-        return (long)NextSharedChunkBufferCapacity(requiredBytes) - _chunkVertexBufferCapacityBytes;
+        return (long)NextSharedChunkBufferCapacity(checked(_chunkVertexBufferCapacityBytes + requiredBytes)) - _chunkVertexBufferCapacityBytes;
     }
 
     private bool TryAllocateChunkRange(int requiredBytes, out int offset)
     {
         if (_chunkVertexRanges.TryAllocate(requiredBytes, out offset)) return true;
-        int requestedCapacity = NextSharedChunkBufferCapacity(requiredBytes);
+        int requestedCapacity = NextSharedChunkBufferCapacity(checked(_chunkVertexBufferCapacityBytes + requiredBytes));
         if (requestedCapacity <= _chunkVertexBufferCapacityBytes || !EnsureChunkBufferCapacity(requestedCapacity))
         { offset = -1; return false; }
         _chunkVertexRanges.Grow(requestedCapacity);
@@ -1280,7 +1280,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
             if (!reusePreviousRanges)
             {
-                if (!TryAllocateChunkRange(true, vertexCapacityBytes, out vertexOffsetBytes))
+                if (!TryAllocateChunkRange(vertexCapacityBytes, out vertexOffsetBytes))
                 {
                     RequeueChunkUpload(pair.Key, indexedMesh);
                     MemoryBudget.NoteGpuRefusal();
@@ -2161,6 +2161,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         MemoryBudget.AddGpu(-((long)_chunkVertexBufferCapacityBytes + _chunkIndexBufferCapacityBytes));
         _chunkVertexBufferCapacityBytes = 0;
         _chunkIndexBufferCapacityBytes = 0;
+        Interlocked.Exchange(ref _residentChunkIndexBufferBytes, 0);
         _chunkVertexRanges.Reset();
         DeleteVertexArraySafe(ref _particleVao);
         DeleteBufferSafe(ref _particleCubeVbo);
