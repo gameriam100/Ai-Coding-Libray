@@ -42,7 +42,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private const int WorldHeight = 300;
     private const float ChunkEdgeFadeWidth = 16f;
     private const int MaxChunkUploadsPerFrame = 3;
-    private const long MaxChunkUploadBytesPerFrame = 12L * 1024L * 1024L;
+    private const long MaxChunkUploadBytesPerFrame = 6L * 1024L * 1024L;
     private const int MaxParticleInstances = 1024;
     private const int ParticleFloatsPerInstance = 11;
 
@@ -384,7 +384,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (hasProcessableCommands)
             {
                 long uploadStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                ProcessPendingUploads(GetChunkUploadBudget(), processChunkUploads);
+                ProcessPendingUploads(GetChunkUploadBudget(), GetChunkUploadByteBudget(), processChunkUploads);
                 if (collectDiagnostics)
                     uploadCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
@@ -1121,9 +1121,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int GetChunkUploadBudget()
     {
         RenderFrameMetrics previous = LastFrameMetrics;
-        if (IsSoftwareRenderer)
-            return 1;
-        if (previous.CpuMilliseconds <= 0 || previous.FrameCallbackIntervalMilliseconds > 20.5)
+        if (IsSoftwareRenderer || previous.CpuMilliseconds <= 0 ||
+            previous.FrameCallbackIntervalMilliseconds > 20.5)
             return 1;
 
         bool gpuMeasured = previous.GpuTimingSupported && previous.GpuSamplesCompleted > 0;
@@ -1133,6 +1132,24 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (previous.CpuMilliseconds < 4.0 && gpuMs < 5.0) return 3;
         if (previous.CpuMilliseconds < 7.0 && gpuMs < 9.0) return 2;
         return 1;
+    }
+
+    private long GetChunkUploadByteBudget()
+    {
+        RenderFrameMetrics previous = LastFrameMetrics;
+        if (IsSoftwareRenderer || previous.CpuMilliseconds <= 0 ||
+            previous.FrameCallbackIntervalMilliseconds > 20.5)
+            return 1L * 1024L * 1024L;
+
+        if (!previous.GpuTimingSupported || previous.GpuSamplesCompleted <= 0)
+            return 2L * 1024L * 1024L;
+
+        // Keep uploads small while either side of the render pipeline is busy.
+        if (previous.CpuMilliseconds >= 7.0 || previous.GpuMilliseconds >= 9.0)
+            return 1L * 1024L * 1024L;
+        if (previous.CpuMilliseconds >= 4.0 || previous.GpuMilliseconds >= 5.0)
+            return 3L * 1024L * 1024L;
+        return MaxChunkUploadBytesPerFrame;
     }
 
     private void OrphanAndUploadElementBuffer(int capacityBytes, int requiredBytes, uint[] data)
@@ -1146,7 +1163,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.BufferSubData(BufferTarget.ElementArrayBuffer, IntPtr.Zero, (IntPtr)requiredBytes, data);
     }
 
-    private void ProcessPendingUploads(int chunkUploadBudget, bool processChunkUploads)
+    private void ProcessPendingUploads(int chunkUploadBudget, long chunkUploadByteBudget, bool processChunkUploads)
     {
         byte[]? atlasPixels;
         int atlasLayerCount;
@@ -1187,7 +1204,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 foreach (var upload in _pendingChunkUploads)
                 {
                     long uploadBytes = upload.Value.UploadBytes;
-                    if (uploadCount > 0 && selectedUploadBytes + uploadBytes > MaxChunkUploadBytesPerFrame)
+                    if (uploadCount > 0 && selectedUploadBytes + uploadBytes > chunkUploadByteBudget)
                         break;
                     _pendingUploadScratch[uploadCount++] = upload;
                     selectedUploadBytes += uploadBytes;
