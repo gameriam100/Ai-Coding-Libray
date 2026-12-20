@@ -27,18 +27,6 @@ public partial class MainWindow
         try
         {
             if (!_openGlAvailable) return;
-            // GLWpfControl guarantees its OpenGL context is current during Render.
-            // Apply swap pacing here rather than from the settings UI thread.
-            var graphicsContext = OpenGlViewport?.Context;
-            if (graphicsContext is { IsCurrent: true })
-            {
-                int swapInterval = _verticalSyncEnabled ? 1 : 0;
-                if (Volatile.Read(ref _lastAppliedSwapInterval) != swapInterval)
-                {
-                    graphicsContext.SwapInterval = swapInterval;
-                    Volatile.Write(ref _lastAppliedSwapInterval, swapInterval);
-                }
-            }
             if (!_benchmarkRunning && Volatile.Read(ref _compositionFrameLoopActive) != 0 &&
                 Interlocked.Exchange(ref _compositionFrameRenderAllowed, 0) == 0)
                 return;
@@ -314,14 +302,16 @@ public partial class MainWindow
             _lastCompositionRenderingTime = frameArgs.RenderingTime;
         }
 
-        bool allowOpenGlFrame = _benchmarkRunning;
-        if (_benchmarkRunning)
+        // WPF composition is the only frame clock. Apply a limiter only when
+        // the user selected an explicit FPS cap; zero means no app-side cap.
+        bool allowOpenGlFrame = _benchmarkRunning || _maxFrameRate <= 0;
+        if (_benchmarkRunning || _maxFrameRate <= 0)
         {
             _lastCompositionFrameDispatchTime = TimeSpan.MinValue;
         }
         else if (e is RenderingEventArgs pacedFrameArgs)
         {
-            int targetRate = Math.Clamp(GetEffectiveFrameRateLimit(), 1, 1000);
+            int targetRate = Math.Clamp(_maxFrameRate, 1, 1000);
             TimeSpan minimumFrameInterval = TimeSpan.FromSeconds(1.0 / targetRate);
             if (_lastCompositionFrameDispatchTime == TimeSpan.MinValue ||
                 pacedFrameArgs.RenderingTime - _lastCompositionFrameDispatchTime >= minimumFrameInterval)
@@ -332,8 +322,6 @@ public partial class MainWindow
         }
         else
         {
-            // If WPF does not provide a composition timestamp, avoid applying an
-            // assumed monitor-refresh ratio that can halve the selected frame rate.
             allowOpenGlFrame = true;
         }
 
