@@ -88,6 +88,8 @@ public partial class MainWindow
 
         public IEnumerable<RleVoxelSpan> EnumerateSpans() => _storage.EnumerateSpans();
 
+        public ushort GetVoxelType(Cell cell) => _storage.GetVoxelType(cell.X, cell.Y, cell.Z);
+
         public void SetBiomeValue(int x, int z, ushort biomeId) =>
             _storage.SetBiomeValue(x, z, biomeId);
 
