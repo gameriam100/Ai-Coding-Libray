@@ -945,9 +945,10 @@ public partial class MainWindow
                         ComputeGreedyCornerAo(quad, surface.Key.Face, key, occupancy, cornerAo);
                     else
                         cornerAo.Fill(1f);
-                    for (int i = 0; i < triangleOrder.Length; i++)
+                    // Store each quad corner once; BuildPacked creates the six triangle indices.
+                    for (int i = 0; i < 4; i++)
                     {
-                        int vertexIndex = triangleOrder[i];
+                        int vertexIndex = i;
                         Point3D point = quad.GetPoint(vertexIndex);
                         Point uv = quad.GetUv(vertexIndex);
                         float ao = cornerAo[vertexIndex];
@@ -998,9 +999,10 @@ public partial class MainWindow
                 if (hidden) continue;
                 var quad = CreateGreedyQuad(face, 0, 0, 0, 1, 1);
                 int textureLayer = layerBase + (face switch { 0 => 0, 1 => 1, _ => 2 });
-                for (int vi = 0; vi < order.Length; vi++)
+                // Store four unique corners; indexed mesh construction supplies triangle order.
+                for (int vi = 0; vi < 4; vi++)
                 {
-                    int vertex = order[vi];
+                    int vertex = vi;
                     Point3D p = quad.GetPoint(vertex);
                     Point uv = quad.GetUv(vertex);
                     output.Add(PackedVoxelVertexBuilder.PackVertex(
