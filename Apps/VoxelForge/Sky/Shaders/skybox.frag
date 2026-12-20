@@ -31,13 +31,6 @@ uniform sampler2D uCloudNoiseTexture;
 
 out vec4 FragColor;
 
-float hash21(vec2 p)
-{
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
-}
-
 float hash31(vec3 p)
 {
     p = fract(p * 0.1031);
@@ -102,8 +95,8 @@ void main()
         }
     }
 
-    // One intersection and three inexpensive noise octaves replace hundreds
-    // of ray-march samples. The cloud layer is world-space stable and drifts
+    // One intersection and one texture sample replace repeated per-pixel
+    // noise hashing. The cached field remains world-space stable and drifts
     // slowly with the sky clock.
     if (uCloudsEnabled != 0 && worldDirection.y > 0.035)
     {
