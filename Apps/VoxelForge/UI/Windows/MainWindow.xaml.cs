@@ -266,7 +266,6 @@ public partial class MainWindow : Window
     private int _autosaveRevision;
     private Dictionary<string, string>? _autosaveChunkFiles;
     private string? _currentProjectPath;
-    private string _resourcePackName = "Built-in textures";
 
     private readonly DispatcherTimer _editTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     // Autosave runs at background dispatcher priority and only after the user is idle.
@@ -792,12 +791,21 @@ public partial class MainWindow : Window
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
         public string Name { get; set; } = "Structure";
         public int[] Size { get; set; } = [1, 1, 1];
-        public List<string?> Blocks { get; set; } = [];
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public List<string?>? Blocks { get; set; }
+        public List<string> Palette { get; set; } = [];
+        public List<StructureRun> Runs { get; set; } = [];
         public int BlockCount { get; set; }
         public DateTime SavedAt { get; set; } = DateTime.UtcNow;
         public string? FilePath { get; set; }
         public string Summary => $"{Size[0]} × {Size[1]} × {Size[2]}  ·  {BlockCount:N0} blocks";
     }
+    private sealed class StructureRun
+    {
+        public int PaletteIndex { get; set; }
+        public int Length { get; set; }
+    }
+
     private sealed class WaypointRecord
     {
         public string Name { get; set; } = "Waypoint";
@@ -822,46 +830,5 @@ public partial class MainWindow : Window
         public bool IsFadeIn { get; set; }
     }
 
-    private sealed class BedrockWriter : IDisposable
-    {
-        private readonly BinaryWriter _w; private readonly bool _leaveOpen;
-        public BedrockWriter(Stream stream, bool leaveOpen = false) { _w = new BinaryWriter(stream, Encoding.UTF8, leaveOpen); _leaveOpen = leaveOpen; }
-        public void Byte(byte b) => _w.Write(b);
-        public void Int(int v) => _w.Write(v);
-        public void String(string s) { var data = Encoding.UTF8.GetBytes(s); _w.Write((ushort)data.Length); _w.Write(data); }
-        public void NamedInt(string name, int value) { Byte(3); String(name); Int(value); }
-        public void NamedString(string name, string value) { Byte(8); String(name); String(value); }
-        public void NamedCompoundStart(string name) { Byte(10); String(name); }
-        public void CompoundStart() => Byte(10);
-        public void NamedListStart(string name, byte elementType, int count) { Byte(9); String(name); Byte(elementType); Int(count); }
-        public void ListIntStart(int count) { Byte(9); Int(count); }
-        public void NamedEnd() => Byte(0);
-        public void Flush() => _w.Flush();
-        public void Dispose() { if (!_leaveOpen) _w.Dispose(); }
-    }
 
-    private sealed class JavaNbtWriter : IDisposable
-    {
-        private readonly Stream _stream; private readonly bool _leaveOpen;
-        public JavaNbtWriter(Stream stream, bool leaveOpen = false) { _stream = stream; _leaveOpen = leaveOpen; }
-        public void Byte(byte value) => _stream.WriteByte(value);
-        public void Int(int value)
-        {
-            Span<byte> b = stackalloc byte[4];
-            b[0] = (byte)(value >> 24); b[1] = (byte)(value >> 16); b[2] = (byte)(value >> 8); b[3] = (byte)value;
-            _stream.Write(b);
-        }
-        public void String(string value)
-        {
-            byte[] data = Encoding.UTF8.GetBytes(value);
-            if (data.Length > ushort.MaxValue) throw new InvalidDataException("NBT string too long.");
-            _stream.WriteByte((byte)(data.Length >> 8)); _stream.WriteByte((byte)data.Length); _stream.Write(data);
-        }
-        public void NamedInt(string name, int value) { Byte(3); String(name); Int(value); }
-        public void NamedString(string name, string value) { Byte(8); String(name); String(value); }
-        public void NamedIntList(string name, IReadOnlyList<int> values) { Byte(9); String(name); Byte(3); Int(values.Count); foreach (int value in values) Int(value); }
-        public void NamedListHeader(string name, byte elementType, int count) { Byte(9); String(name); Byte(elementType); Int(count); }
-        public void Flush() => _stream.Flush();
-        public void Dispose() { if (!_leaveOpen) _stream.Dispose(); }
-    }
 }
