@@ -64,9 +64,12 @@ public partial class MainWindow
             Directory.CreateDirectory(StructuresFolder);
             record.FilePath = Path.Combine(StructuresFolder, SafeFileName(record.Name) + "-" + record.Id[..8] + ".json");
             string outputPath = record.FilePath;
-            string json = JsonSerializer.Serialize(record, JsonOptions);
             ShowStatus($"Saving {record.Name}...");
-            await Task.Run(() => File.WriteAllText(outputPath, json));
+            await Task.Run(() =>
+            {
+                string json = JsonSerializer.Serialize(record, JsonOptions);
+                File.WriteAllText(outputPath, json);
+            });
             LoadStructures();
             ShowStatus($"Saved {record.Name} ({sizeX} × {sizeY} × {sizeZ}) · {record.BlockCount:N0} blocks.");
         }
