@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title VoxelForge 1.5.82 - 32-bit Low-Memory Publish
+title VoxelForge 1.5.83 - 32-bit Low-Memory Publish
 
 echo ================================================
-echo   VoxelForge 1.5.82 - 32-bit Low-Memory Publish
+echo   VoxelForge 1.5.83 - 32-bit Low-Memory Publish
 echo ================================================
 echo.
 
