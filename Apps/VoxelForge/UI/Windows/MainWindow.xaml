@@ -151,15 +151,6 @@
                                     <Button Tag="terrain" Content="Nature" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
                                     <Button Tag="wool" Content="Wool" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
                                     <Button Tag="concrete" Content="Concrete" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
-                                    <Border Style="{StaticResource SectionCard}" Margin="0,8,0,0">
-                                        <StackPanel>
-                                            <TextBlock Text="RESOURCE PACK TEXTURES" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
-                                            <Button Content="Import .mcpack / .zip" Background="#2563EB" Foreground="White" Click="ImportPackZip_Click" />
-                                            <Button Content="Import extracted folder" Click="ImportPackFolder_Click" />
-                                            <TextBlock x:Name="ResourcePackStatus" Text="Using built-in textures." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="0,4" />
-                                            <Button Content="Restore defaults" Click="ResetPack_Click" />
-                                        </StackPanel>
-                                    </Border>
                                 </StackPanel>
                                 <StackPanel x:Name="BlockPaletteScreen" Visibility="Collapsed">
                                     <Button Content="← Back" HorizontalAlignment="Left" Padding="8,5" Click="BackToCategories_Click" />
@@ -467,10 +458,6 @@
                                         </UniformGrid>
                                         <Button Content="Export Selected World ZIP" Background="#2563EB" Foreground="White" Click="ExportWorldZip_Click" />
                                         <TextBlock x:Name="AutoSaveStatus" Text="Auto-save ready" FontSize="10" Foreground="#047857" Margin="0,5,0,2" />
-                                        <Separator Margin="0,8" />
-                                        <TextBlock Text="MINECRAFT STRUCTURE EXPORT" FontWeight="Bold" Foreground="#334155" />
-                                        <Button Content="Download Bedrock .mcstructure" Background="#2563EB" Foreground="White" Click="ExportBedrock_Click" />
-                                        <Button Content="Download Java .nbt" Background="#059669" Foreground="White" Click="ExportJava_Click" />
                                         <Separator Margin="0,8" />
                                         <TextBlock Text="BUILD INFO" FontWeight="Bold" Foreground="#334155" />
                                         <TextBlock x:Name="StatsLabel" Text="0 blocks" FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="0,4" />
