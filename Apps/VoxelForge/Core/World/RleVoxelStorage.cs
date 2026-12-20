@@ -8,6 +8,8 @@ internal readonly record struct RleVoxelSpan(int X, int Z, int StartY, int Lengt
 
 internal readonly record struct RleSurfaceTransition(int Y, ushort BelowType, ushort AboveType);
 
+internal sealed record RleChunkSnapshot(string Key, int X, int Section, int Z, long Version, RleVoxelSpan[] Spans);
+
 internal sealed class RleVoxelStorage
 {
     public const int ColumnWidth = 32;
@@ -16,6 +18,8 @@ internal sealed class RleVoxelStorage
 
     private readonly Dictionary<RleChunkKey, RleChunkColumn> _columns = new();
     private readonly Dictionary<RleWorldColumnKey, RleColumnMetadata> _columnMetadata = new();
+    private readonly HashSet<RleChunkKey> _dirtyChunks = new();
+    private readonly Dictionary<RleChunkKey, long> _chunkVersions = new();
     private long _storedVoxelCount;
 
     public long StoredVoxelCount => _storedVoxelCount;
@@ -71,6 +75,7 @@ internal sealed class RleVoxelStorage
         if (column.IsEmpty)
             _columns.Remove(key);
 
+        MarkChunkDirty(key);
         InvalidateHeightCache(x, z);
         return true;
     }
@@ -116,7 +121,10 @@ internal sealed class RleVoxelStorage
             if (column.IsEmpty)
                 _columns.Remove(key.Chunk);
             if (columnChanges > 0)
+            {
+                MarkChunkDirty(key.Chunk);
                 InvalidateHeightCache(key.Chunk.X * ColumnWidth + key.LocalX, key.Chunk.Z * ColumnDepth + key.LocalZ);
+            }
         }
 
         return changedCount;
@@ -160,6 +168,8 @@ internal sealed class RleVoxelStorage
 
             if (column.IsEmpty)
                 _columns.Remove(key);
+            if (changedCount > 0)
+                MarkChunkDirty(key);
 
             y += spanLength;
         }
@@ -279,6 +289,43 @@ internal sealed class RleVoxelStorage
         return metadata;
     }
 
+    public IReadOnlyList<RleChunkSnapshot> CaptureDirtyChunkSnapshots(bool includeAll)
+    {
+        IEnumerable<RleChunkKey> keys = includeAll ? _columns.Keys.Concat(_dirtyChunks).Distinct() : _dirtyChunks;
+        var snapshots = new List<RleChunkSnapshot>();
+        foreach (RleChunkKey key in keys)
+        {
+            RleVoxelSpan[] spans = _columns.TryGetValue(key, out RleChunkColumn? column)
+                ? column.EnumerateSpans(key.X * ColumnWidth, key.Section * ColumnHeight, key.Z * ColumnDepth).ToArray()
+                : Array.Empty<RleVoxelSpan>();
+            _chunkVersions.TryGetValue(key, out long version);
+            snapshots.Add(new RleChunkSnapshot($"{key.X}_{key.Section}_{key.Z}", key.X, key.Section, key.Z, version, spans));
+        }
+        return snapshots;
+    }
+
+    public void AcknowledgeDirtyChunkSnapshots(IEnumerable<RleChunkSnapshot> snapshots)
+    {
+        foreach (RleChunkSnapshot snapshot in snapshots)
+        {
+            var key = new RleChunkKey(snapshot.X, snapshot.Section, snapshot.Z);
+            if (_chunkVersions.TryGetValue(key, out long version) && version == snapshot.Version)
+                _dirtyChunks.Remove(key);
+        }
+    }
+
+    public void AcknowledgeAllChanges()
+    {
+        _dirtyChunks.Clear();
+    }
+
+    private void MarkChunkDirty(RleChunkKey key)
+    {
+        _dirtyChunks.Add(key);
+        _chunkVersions.TryGetValue(key, out long version);
+        _chunkVersions[key] = version + 1;
+    }
+
     public RleVoxelStorage Clone()
     {
         var clone = new RleVoxelStorage
@@ -290,6 +337,8 @@ internal sealed class RleVoxelStorage
             clone._columns.Add(entry.Key, entry.Value.Clone());
         foreach (KeyValuePair<RleWorldColumnKey, RleColumnMetadata> entry in _columnMetadata)
             clone._columnMetadata.Add(entry.Key, entry.Value.Clone());
+        foreach (RleChunkKey key in _dirtyChunks) clone._dirtyChunks.Add(key);
+        foreach (KeyValuePair<RleChunkKey, long> entry in _chunkVersions) clone._chunkVersions.Add(entry.Key, entry.Value);
 
         return clone;
     }
@@ -299,6 +348,7 @@ internal sealed class RleVoxelStorage
         ArgumentNullException.ThrowIfNull(source);
         if (ReferenceEquals(this, source)) return;
 
+        foreach (RleChunkKey key in _columns.Keys.Concat(source._columns.Keys).Distinct()) MarkChunkDirty(key);
         _columns.Clear();
         foreach (KeyValuePair<RleChunkKey, RleChunkColumn> entry in source._columns)
             _columns.Add(entry.Key, entry.Value.Clone());
@@ -330,6 +380,7 @@ internal sealed class RleVoxelStorage
 
     public void Clear()
     {
+        foreach (RleChunkKey key in _columns.Keys.ToArray()) MarkChunkDirty(key);
         _columns.Clear();
         _columnMetadata.Clear();
         _storedVoxelCount = 0;
