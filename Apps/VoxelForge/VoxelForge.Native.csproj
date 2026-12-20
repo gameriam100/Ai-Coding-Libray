@@ -11,10 +11,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.73</Version>
-    <AssemblyVersion>1.5.73.0</AssemblyVersion>
-    <FileVersion>1.5.73.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.73 - diagnostics compile fix</InformationalVersion>
+    <Version>1.5.74</Version>
+    <AssemblyVersion>1.5.74.0</AssemblyVersion>
+    <FileVersion>1.5.74.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.74 - shader chunk edge fade</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
