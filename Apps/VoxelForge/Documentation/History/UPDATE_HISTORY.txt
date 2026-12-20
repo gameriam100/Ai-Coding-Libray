@@ -1,3 +1,5 @@
+1.5.70 | Restored mixed microblock chunk rendering and visibility in streaming pipeline.
+1.5.69 | Improved rendering stability through combined clears and adaptive chunk uploads.
 1.5.68 | Automated three-run baseline capture and per-run diagnostic report file saving.
 1.5.67 | Added full-benchmark WPF callback statistics beside dispatcher queue delays for comparison.
 1.5.66 | Recorded Run 05 and identified dispatcher delay for targeted follow-up.
