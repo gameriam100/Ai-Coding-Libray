@@ -69,6 +69,75 @@ internal sealed class RleVoxelStorage
         return true;
     }
 
+    public int SetVoxelTypes(IEnumerable<RleStoredVoxel> updates)
+    {
+        ArgumentNullException.ThrowIfNull(updates);
+
+        var grouped = new Dictionary<RleColumnKey, List<(int Y, ushort VoxelType)>>();
+        foreach (RleStoredVoxel voxel in updates)
+        {
+            if (voxel.Y < 0) continue;
+
+            RleChunkKey chunkKey = GetKey(voxel.X, voxel.Y, voxel.Z);
+            var columnKey = new RleColumnKey(
+                chunkKey,
+                FloorMod(voxel.X, ColumnWidth),
+                FloorMod(voxel.Z, ColumnDepth));
+
+            if (!grouped.TryGetValue(columnKey, out List<(int Y, ushort VoxelType)>? columnUpdates))
+                grouped[columnKey] = columnUpdates = new List<(int Y, ushort VoxelType)>();
+
+            columnUpdates.Add((voxel.Y % ColumnHeight, voxel.VoxelType));
+        }
+
+        int changedCount = 0;
+        foreach (KeyValuePair<RleColumnKey, List<(int Y, ushort VoxelType)>> entry in grouped)
+        {
+            RleColumnKey key = entry.Key;
+            if (!_columns.TryGetValue(key.Chunk, out RleChunkColumn? column))
+            {
+                if (!entry.Value.Any(update => update.VoxelType != 0))
+                    continue;
+
+                column = new RleChunkColumn();
+                _columns.Add(key.Chunk, column);
+            }
+
+            changedCount += column.SetVoxelTypes(key.LocalX, key.LocalZ, entry.Value, out int occupancyDelta);
+            _storedVoxelCount += occupancyDelta;
+
+            if (column.IsEmpty)
+                _columns.Remove(key.Chunk);
+        }
+
+        return changedCount;
+    }
+
+    public RleVoxelStorage Clone()
+    {
+        var clone = new RleVoxelStorage
+        {
+            _storedVoxelCount = _storedVoxelCount
+        };
+
+        foreach (KeyValuePair<RleChunkKey, RleChunkColumn> entry in _columns)
+            clone._columns.Add(entry.Key, entry.Value.Clone());
+
+        return clone;
+    }
+
+    public void CopyFrom(RleVoxelStorage source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (ReferenceEquals(this, source)) return;
+
+        _columns.Clear();
+        foreach (KeyValuePair<RleChunkKey, RleChunkColumn> entry in source._columns)
+            _columns.Add(entry.Key, entry.Value.Clone());
+
+        _storedVoxelCount = source._storedVoxelCount;
+    }
+
     public IEnumerable<RleStoredVoxel> EnumerateVoxels()
     {
         foreach (KeyValuePair<RleChunkKey, RleChunkColumn> entry in _columns)
@@ -138,6 +207,7 @@ internal sealed class RleVoxelStorage
     }
 
     private readonly record struct RleChunkKey(int X, int Section, int Z);
+    private readonly record struct RleColumnKey(RleChunkKey Chunk, int LocalX, int LocalZ);
 }
 
 internal sealed class RleChunkColumn
@@ -227,6 +297,98 @@ internal sealed class RleChunkColumn
             _runs.Remove(columnIndex);
 
         return true;
+    }
+
+    public int SetVoxelTypes(
+        int x,
+        int z,
+        IReadOnlyList<(int Y, ushort VoxelType)> updates,
+        out int occupancyDelta)
+    {
+        occupancyDelta = 0;
+        if (updates.Count == 0) return 0;
+
+        int columnIndex = GetColumnIndex(x, z);
+        _runs.TryGetValue(columnIndex, out List<RleVoxelRun>? existingRuns);
+
+        var currentTypes = new ushort[RleVoxelStorage.ColumnHeight];
+        int beforeCount = 0;
+        if (existingRuns is not null)
+        {
+            int y = 0;
+            foreach (RleVoxelRun run in existingRuns)
+            {
+                if (run.VoxelType != 0)
+                {
+                    Array.Fill(currentTypes, run.VoxelType, y, run.RunLength);
+                    beforeCount += run.RunLength;
+                }
+                y += run.RunLength;
+            }
+        }
+
+        ushort[] updatedTypes = (ushort[])currentTypes.Clone();
+        var touched = new bool[RleVoxelStorage.ColumnHeight];
+        foreach ((int y, ushort voxelType) in updates)
+        {
+            if ((uint)y >= RleVoxelStorage.ColumnHeight) continue;
+            updatedTypes[y] = voxelType;
+            touched[y] = true;
+        }
+
+        int changedCount = 0;
+        int afterCount = 0;
+        for (int y = 0; y < RleVoxelStorage.ColumnHeight; y++)
+        {
+            if (touched[y] && currentTypes[y] != updatedTypes[y])
+                changedCount++;
+            if (updatedTypes[y] != 0)
+                afterCount++;
+        }
+
+        if (changedCount == 0) return 0;
+
+        occupancyDelta = afterCount - beforeCount;
+        NonAirVoxelCount += occupancyDelta;
+
+        if (afterCount == 0)
+        {
+            _runs.Remove(columnIndex);
+            return changedCount;
+        }
+
+        var rebuiltRuns = new List<RleVoxelRun>();
+        ushort runType = updatedTypes[0];
+        int runLength = 1;
+        for (int y = 1; y < updatedTypes.Length; y++)
+        {
+            if (updatedTypes[y] == runType)
+            {
+                runLength++;
+                continue;
+            }
+
+            rebuiltRuns.Add(new RleVoxelRun(runType, (ushort)runLength));
+            runType = updatedTypes[y];
+            runLength = 1;
+        }
+        rebuiltRuns.Add(new RleVoxelRun(runType, (ushort)runLength));
+        _runs[columnIndex] = rebuiltRuns;
+
+        return changedCount;
+    }
+
+    public RleChunkColumn Clone()
+    {
+        var clone = new RleChunkColumn
+        {
+            NonAirVoxelCount = NonAirVoxelCount
+        };
+
+        foreach (KeyValuePair<int, List<RleVoxelRun>> entry in _runs)
+            clone._runs.Add(entry.Key, new List<RleVoxelRun>(entry.Value));
+
+        return clone;
     }
 
     public IEnumerable<RleStoredVoxel> EnumerateVoxels(int originX, int originY, int originZ)
