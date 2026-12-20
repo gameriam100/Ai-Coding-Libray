@@ -20,7 +20,7 @@ Keep the local `bin` and `obj` folders. They help later builds run faster.
 
 ## 2. Minimum target: 32-bit Windows and 1 GB RAM
 
-VoxelForge now publishes as a 32-bit x86 application (`win-x86`) so it can run on compatible 32-bit Windows installations and on 64-bit Windows. The runtime is configured for a 512 MiB managed-heap hard limit, a 288 MiB estimated GPU budget, at most two mesh workers, and adaptive chunk-loading limits. Render distance and render resolution are reduced automatically when memory pressure rises; multisample anti-aliasing is disabled for this low-memory target.
+VoxelForge now publishes as a 32-bit x86 application (`win-x86`) so it can run on compatible 32-bit Windows installations and on 64-bit Windows. The runtime is configured for a 512 MiB managed-heap hard limit, a 288 MiB estimated GPU budget, at most two mesh workers, and adaptive chunk-loading limits. It checks available physical RAM as well as private process memory and estimated GPU allocations. Render distance and render resolution are reduced automatically when memory pressure rises; multisample anti-aliasing is disabled for this low-memory target.
 
 The 1 GB figure is the minimum system-memory target, not a guarantee of smooth performance on every 1 GB PC. OpenGL driver memory and other Windows applications also use RAM. .NET 10 does not support Windows 7 or Windows 8.1; verify that the installed Windows edition is listed as supported by .NET 10 before building or running.
 
