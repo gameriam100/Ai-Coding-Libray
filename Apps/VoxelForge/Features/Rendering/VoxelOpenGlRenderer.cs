@@ -42,8 +42,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private const int TextureSize = 16;
     private const int WorldHeight = 300;
     private const float ChunkEdgeFadeWidth = 16f;
-    private const int MaxChunkUploadsPerFrame = 2;
-    private const long MaxChunkUploadBytesPerFrame = 2L * 1024L * 1024L;
+    private const int MaxChunkUploadsPerFrame = 3;
+    private const long MaxChunkUploadBytesPerFrame = 3L * 1024L * 1024L;
     private const int MaxParticleInstances = 1024;
     private const int ParticleFloatsPerInstance = 11;
 
@@ -520,20 +520,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (quality.DrawChunkPass && _chunks.Count > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                // Production block and microblock quads share the same verified
-                // counter-clockwise winding. Cull only chunk geometry; other passes
-                // retain their existing two-sided behavior.
-                GL.FrontFace(FrontFaceDirection.Ccw);
-                GL.CullFace(CullFaceMode.Back);
-                GL.Enable(EnableCap.CullFace);
-                try
-                {
-                    DrawChunks(camera, view, projection, renderDistance, verticalRenderDistance, aspect);
-                }
-                finally
-                {
-                    GL.Disable(EnableCap.CullFace);
-                }
+                // Keep chunk faces two-sided until winding is visually verified
+                // across all generated greedy and microvoxel mesh variants.
+                GL.Disable(EnableCap.CullFace);
+                DrawChunks(camera, view, projection, renderDistance, verticalRenderDistance, aspect);
                 if (collectDiagnostics)
                     chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
@@ -1987,18 +1977,21 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private void DrawPreviewSurfaces(Matrix4 view, Matrix4 projection)
     {
         if (_previewVertexCount <= 0 || _previewVao == 0) return;
-        GL.Enable(EnableCap.Blend);
-        GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+        // Preview geometry is a bold black wireframe, depth-tested against the
+        // world so it outlines the selected target without painting through blocks.
+        GL.Enable(EnableCap.DepthTest);
+        GL.Disable(EnableCap.Blend);
         GL.DepthMask(false);
+        GL.LineWidth(3.5f);
         GL.UseProgram(_overlayProgram);
         GL.UniformMatrix4(_overlayViewLoc, true, ref view);
         GL.UniformMatrix4(_overlayProjectionLoc, true, ref projection);
         GL.BindVertexArray(_previewVao);
-        GL.DrawArrays(PrimitiveType.Triangles, 0, _previewVertexCount);
+        GL.DrawArrays(PrimitiveType.Lines, 0, _previewVertexCount);
         _lastTotalDrawCalls++;
         GL.BindVertexArray(0);
+        GL.LineWidth(1f);
         GL.DepthMask(true);
-        GL.Disable(EnableCap.Blend);
     }
 
     private void DrawSelectionFill(Matrix4 view, Matrix4 projection)
