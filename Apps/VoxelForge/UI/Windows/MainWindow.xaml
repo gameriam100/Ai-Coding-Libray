@@ -350,9 +350,9 @@
                                             <TextBlock x:Name="FramePacingStatusText" Text="" Visibility="Collapsed" />
                                             <DockPanel>
                                                 <TextBlock Text="Render distance" Style="{StaticResource FieldLabel}" Margin="0" />
-                                                <TextBlock x:Name="RenderDistanceValue" Text="24 chunks" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
+                                                <TextBlock x:Name="RenderDistanceValue" Text="12 chunks" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" FontWeight="Bold" />
                                             </DockPanel>
-                                            <Slider x:Name="RenderDistanceSlider" Minimum="4" Maximum="62" Value="24" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="RenderDistanceSlider_ValueChanged" />
+                                            <Slider x:Name="RenderDistanceSlider" Minimum="2" Maximum="31" Value="12" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="RenderDistanceSlider_ValueChanged" />
                                         </StackPanel>
                                     </Border>
                                 </Expander>
