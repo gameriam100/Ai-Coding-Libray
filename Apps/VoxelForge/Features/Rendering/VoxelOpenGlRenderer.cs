@@ -1931,7 +1931,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             _lastTotalDrawCalls++;
         }
 
-        // Only edge regions run the dithered fade shader and its discard.
+        // Edge regions use a horizon-color fade; interior regions stay on the opaque shader.
         SetBlockLightingUniforms(_blockProgram, _blockSunLoc, _blockAmbientLoc,
             _blockDirectLoc, _blockSunColorLoc, _blockCameraLoc, _blockAtlasLoc,
             _blockAtmosphereLoc, camera, skyLighting);
@@ -1961,8 +1961,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             _lastTotalDrawCalls++;
         }
 
-        // Microvoxel detail is a separate, distance-dithered pass. This lets the
-        // shader fade fragments smoothly while base block geometry stays stable.
+        // Microvoxel detail is a separate pass. Its optional ordered coverage fade
+        // removes distant detail while base block geometry stays solid.
         GL.Uniform1(_blockLodFadeEnabledLoc, microvoxelLodEnabled ? 1 : 0);
         for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
         {
@@ -2240,7 +2240,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (drawMicroGeometry)
             {
                 // Keep a whole chunk until its bounding sphere is beyond the fade
-                // end; the fragment shader performs the smooth per-pixel cutoff.
+                // end; the fragment shader applies ordered coverage to microvoxel detail.
                 Vector3 cameraDelta = chunkCenter - cameraPosition;
                 float conservativeEnd = MathF.Sqrt(lodFadeEndSquared) + 13.8565f;
                 if ((microvoxelLodEnabled && cameraDelta.LengthSquared > conservativeEnd * conservativeEnd) ||
