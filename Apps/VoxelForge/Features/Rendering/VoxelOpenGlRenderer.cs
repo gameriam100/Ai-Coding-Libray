@@ -53,6 +53,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     // Incrementally maintained sorted lists retain capacity during streaming.
     private readonly List<RenderChunkEntry> _residentChunks = new();
     private readonly List<RenderRegionEntry> _residentRegions = new();
+    private readonly List<RenderRegionEntry> _frontToBackRegions = new();
+    private Vector3 _regionSortCameraPosition;
+    private readonly Comparison<RenderRegionEntry> _frontToBackRegionComparer;
     private int _chunkVao;
     private int _chunkVbo;
     private int _chunkEbo;
@@ -117,7 +120,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _voidVertexCount;
     private int _atlasTexture;
     private int _atlasLayers;
-    private int _blockModelLoc, _blockViewLoc, _blockProjectionLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc, _blockAtmosphereLoc;
+    private int _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc, _blockAtmosphereLoc;
     private int _blockAmbientLoc, _blockDirectLoc, _blockSunColorLoc;
     private int _blockEdgeFadeHorizontalStartLoc;
     private int _blockEdgeFadeHorizontalEndLoc;
@@ -758,9 +761,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _gridColorVao = GL.GenVertexArray();
         _gridColorVbo = GL.GenBuffer();
         InitializeColorBuffer(_gridColorVao, _gridColorVbo);
-        _blockModelLoc = GL.GetUniformLocation(_blockProgram, "uModel");
-        _blockViewLoc = GL.GetUniformLocation(_blockProgram, "uView");
-        _blockProjectionLoc = GL.GetUniformLocation(_blockProgram, "uProjection");
+        _blockModelViewProjectionLoc = GL.GetUniformLocation(_blockProgram, "uModelViewProjection");
+        _blockRegionTranslationLoc = GL.GetUniformLocation(_blockProgram, "uRegionTranslation");
         _blockSunLoc = GL.GetUniformLocation(_blockProgram, "uSunDirection");
         _blockAmbientLoc = GL.GetUniformLocation(_blockProgram, "uAmbientIntensity");
         _blockDirectLoc = GL.GetUniformLocation(_blockProgram, "uDirectIntensity");
@@ -1607,6 +1609,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     public VoxelOpenGlRenderer(PerformancePhaseCollector phaseTimings)
     {
+        _frontToBackRegionComparer = CompareRegionsFrontToBack;
         _renderPreparation = new RenderPreparationWorker(phaseTimings);
         _renderPreparationReadyHandler = () => RenderWorkReady?.Invoke();
         _renderPreparation.WorkCompleted += _renderPreparationReadyHandler;
@@ -1700,6 +1703,16 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             GL.DepthMask(true);
             GL.Disable(EnableCap.Blend);
         }
+    }
+
+    private int CompareRegionsFrontToBack(RenderRegionEntry left, RenderRegionEntry right)
+    {
+        Vector3 leftCenter = new(left.Region.X * 32f + 16f, left.Region.Y * 32f + 16f, left.Region.Z * 32f + 16f);
+        Vector3 rightCenter = new(right.Region.X * 32f + 16f, right.Region.Y * 32f + 16f, right.Region.Z * 32f + 16f);
+        float leftDistance = (leftCenter - _regionSortCameraPosition).LengthSquared;
+        float rightDistance = (rightCenter - _regionSortCameraPosition).LengthSquared;
+        int distanceOrder = leftDistance.CompareTo(rightDistance);
+        return distanceOrder != 0 ? distanceOrder : CompareRegionKeys(left.Region, right.Region);
     }
 
     private static bool IsRegionVisible(GraphicsRegionKey region, RenderCameraState camera,
@@ -1806,6 +1819,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             _multiDrawBaseVertices = new int[residentChunkCount];
         }
 
+        _regionSortCameraPosition = camera.Position;
+        _frontToBackRegions.Clear();
+        _frontToBackRegions.AddRange(residentRegions);
+        _frontToBackRegions.Sort(_frontToBackRegionComparer);
+        residentRegions = _frontToBackRegions;
+
         Vector3 forward = camera.Forward.LengthSquared > 1e-8f
             ? Vector3.Normalize(camera.Forward)
             : -Vector3.UnitZ;
@@ -1820,8 +1839,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         Vector3 up = Vector3.Normalize(Vector3.Cross(right, forward));
 
         GL.UseProgram(_blockProgram);
-        GL.UniformMatrix4(_blockViewLoc, true, ref view);
-        GL.UniformMatrix4(_blockProjectionLoc, true, ref projection);
         var skyLighting = _skyboxMesh?.GetLightingState() ?? (new Vector3(-0.42f, 0.86f, -0.30f), 0.78f, 0.22f, Vector3.One);
         GL.Uniform3(_blockSunLoc, skyLighting.Item1.X, skyLighting.Item1.Y, skyLighting.Item1.Z);
         GL.Uniform1(_blockAmbientLoc, skyLighting.Item2);
@@ -1870,7 +1887,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 continue;
 
             Matrix4 regionModel = regionEntry.RegionModel;
-            GL.UniformMatrix4(_blockModelLoc, true, ref regionModel);
+            Matrix4 regionModelViewProjection = regionModel * viewProjection;
+            GL.UniformMatrix4(_blockModelViewProjectionLoc, true, ref regionModelViewProjection);
+            GL.Uniform3(_blockRegionTranslationLoc, regionEntry.Region.X * (float)ChunkRegionSize,
+                regionEntry.Region.Y * (float)ChunkRegionSize, regionEntry.Region.Z * (float)ChunkRegionSize);
             GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles,
                 _multiDrawCounts, DrawElementsType.UnsignedInt,
                 _multiDrawOffsets, drawCount, _multiDrawBaseVertices);
@@ -2155,6 +2175,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _chunks.Clear();
         _residentChunks.Clear();
         _residentRegions.Clear();
+        _frontToBackRegions.Clear();
         DeleteVertexArraySafe(ref _chunkVao);
         DeleteBufferSafe(ref _chunkVbo);
         DeleteBufferSafe(ref _chunkEbo);
@@ -2310,9 +2331,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         layout(location=3) in float aLayer;
         layout(location=4) in float aAo;
         layout(location=5) in float aSunlight;
-        uniform mat4 uModel;
-        uniform mat4 uView;
-        uniform mat4 uProjection;
+        uniform mat4 uModelViewProjection;
+        uniform vec3 uRegionTranslation;
         uniform vec3 uSunDirection;
         out vec3 vNormal;
         out vec3 vWorldPosition;
@@ -2334,9 +2354,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         void main()
         {
             vec3 regionPosition = aPackedPosition * 32.0;
-            vec4 worldPosition = vec4(regionPosition, 1.0) * uModel;
-            gl_Position = worldPosition * uView * uProjection;
-            vWorldPosition = worldPosition.xyz;
+            vWorldPosition = regionPosition + uRegionTranslation;
+            gl_Position = vec4(regionPosition, 1.0) * uModelViewProjection;
             vNormal = DecodeNormal(aNormalIndex);
             vUv = aPackedUv * 16.0;
             vLayer = aLayer;
