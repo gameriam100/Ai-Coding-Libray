@@ -1029,7 +1029,9 @@ public partial class MainWindow
                 _lastPreviewSignature = microSignature;
                 bool microOccupied = _smallVoxels.ContainsKey(microTarget) || _collisionOccupancy.IsOccupied(ToBlockCell(microTarget));
                 bool valid = _brushMode == "Paint" ? microOccupied : !microOccupied;
-                SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(microTarget));
+                // The cursor outline marks the occupied microcell under the cursor; placement still targets the adjacent microcell.
+                MicroCell outlineCell = hit.IsFloor ? microTarget : hitMicro;
+                SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(outlineCell));
                 ModeLabelText(valid);
                 string stateText = !valid
                     ? $"BLOCKED · micro {microTarget.X},{microTarget.Y},{microTarget.Z} · LMB BREAK {hitMicro.X},{hitMicro.Y},{hitMicro.Z}"
@@ -1086,10 +1088,16 @@ public partial class MainWindow
             else validCells.Add(cell);
         }
 
-        var surfaceVertices = BuildPreviewSurfaceVertices(
-            validCells, PreviewValidColor,
-            invalidCells, PreviewInvalidColor,
-            warningCells, PreviewWarningColor);
+        // Keep the selection outline on the block actually hit by the cursor.
+        // The placement target remains adjacent (target.Value), so top-face stacking still works.
+        float[] surfaceVertices = _brushMode == "Drawing" || hit.IsFloor
+            ? BuildPreviewSurfaceVertices(
+                validCells, PreviewValidColor,
+                invalidCells, PreviewInvalidColor,
+                warningCells, PreviewWarningColor)
+            : BuildPreviewSurfaceVertices(
+                new HashSet<Cell> { hit.Cell }, PreviewValidColor,
+                new HashSet<Cell>(), PreviewInvalidColor);
         SetPreviewGeometry(surfaceVertices);
 
         bool previewValid = invalidCells.Count == 0 && validCells.Count + warningCells.Count > 0;
