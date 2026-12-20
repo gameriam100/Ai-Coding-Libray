@@ -160,7 +160,7 @@ public partial class MainWindow
     private void Undo()
     {
         if (_undo.Count == 0) return;
-        _redo.Push(_voxels.ToDictionary(p => p.Key, p => p.Value.Id));
+        _redo.Push(_voxels.CaptureSnapshot());
         _smallRedo.Push(_smallVoxels.ToDictionary(p => p.Key, p => p.Value.Id));
         RestoreSnapshot(_undo.Pop(), _smallUndo.Pop());
         ShowStatus("Undo.");
@@ -170,7 +170,7 @@ public partial class MainWindow
     private void Redo()
     {
         if (_redo.Count == 0) return;
-        _undo.Push(_voxels.ToDictionary(p => p.Key, p => p.Value.Id));
+        _undo.Push(_voxels.CaptureSnapshot());
         _smallUndo.Push(_smallVoxels.ToDictionary(p => p.Key, p => p.Value.Id));
         RestoreSnapshot(_redo.Pop(), _smallRedo.Pop());
         ShowStatus("Redo.");
@@ -179,7 +179,7 @@ public partial class MainWindow
 
     private void PushUndo()
     {
-        _undo.Push(_voxels.ToDictionary(p => p.Key, p => p.Value.Id));
+        _undo.Push(_voxels.CaptureSnapshot());
         _smallUndo.Push(_smallVoxels.ToDictionary(p => p.Key, p => p.Value.Id));
         while (_undo.Count > 40)
         {
@@ -194,15 +194,27 @@ public partial class MainWindow
         _smallRedo.Clear();
     }
 
-    private void RestoreSnapshot(Dictionary<Cell, string> snapshot, Dictionary<MicroCell, string>? smallSnapshot = null)
+    private void RestoreSnapshot(RleVoxelDictionary.Snapshot snapshot, Dictionary<MicroCell, string>? smallSnapshot = null)
     {
         var blocksById = _blocks.ToDictionary(block => block.Id, StringComparer.OrdinalIgnoreCase);
         var targetSmall = smallSnapshot ?? new Dictionary<MicroCell, string>();
-        var changedCells = new List<Cell>();
+        var changedCellSet = new HashSet<Cell>();
         var changedMicroCells = new List<MicroCell>();
 
-        // Remove micro-blocks that are absent from the target snapshot or are covered
-        // by a restored full-size block before reconciling the large-block map.
+        foreach (KeyValuePair<Cell, BlockDefinition> pair in _voxels)
+        {
+            if (!snapshot.TryGetValue(pair.Key, out BlockDefinition target) ||
+                !string.Equals(pair.Value.Id, target.Id, StringComparison.OrdinalIgnoreCase))
+                changedCellSet.Add(pair.Key);
+        }
+
+        foreach (KeyValuePair<Cell, BlockDefinition> pair in snapshot)
+        {
+            if (!_voxels.TryGetValue(pair.Key, out BlockDefinition current) ||
+                !string.Equals(pair.Value.Id, current.Id, StringComparison.OrdinalIgnoreCase))
+                changedCellSet.Add(pair.Key);
+        }
+
         foreach (var cell in _smallVoxels.Keys.ToArray())
         {
             bool remove = snapshot.ContainsKey(ToBlockCell(cell)) ||
@@ -212,20 +224,10 @@ public partial class MainWindow
             if (remove && RemoveSmallVoxel(cell)) changedMicroCells.Add(cell);
         }
 
-        foreach (var cell in _voxels.Keys.ToArray())
+        if (changedCellSet.Count > 0)
         {
-            bool keep = snapshot.TryGetValue(cell, out string? targetId) &&
-                string.Equals(_voxels[cell].Id, targetId, StringComparison.OrdinalIgnoreCase);
-            if (!keep && RemoveVoxel(cell)) changedCells.Add(cell);
-        }
-
-        foreach (var pair in snapshot)
-        {
-            if (!InBounds(pair.Key) || !blocksById.TryGetValue(pair.Value, out var block)) continue;
-            if (_voxels.TryGetValue(pair.Key, out var current) &&
-                string.Equals(current.Id, block.Id, StringComparison.OrdinalIgnoreCase)) continue;
-            SetVoxel(pair.Key, block);
-            changedCells.Add(pair.Key);
+            _voxels.RestoreSnapshot(snapshot);
+            RebuildChunkIndex();
         }
 
         foreach (var pair in targetSmall)
@@ -237,9 +239,11 @@ public partial class MainWindow
             if (SetSmallVoxel(pair.Key, block)) changedMicroCells.Add(pair.Key);
         }
 
-        if (changedCells.Count > 0) RefreshChunksForCells(changedCells, immediateBuild: false);
-        if (changedMicroCells.Count > 0) RefreshChunksForMicroCells(changedMicroCells, immediateBuild: false);
-        if (changedCells.Count == 0 && changedMicroCells.Count == 0)
+        if (changedCellSet.Count > 0)
+            RefreshChunksForCells(changedCellSet, immediateBuild: false);
+        if (changedMicroCells.Count > 0)
+            RefreshChunksForMicroCells(changedMicroCells, immediateBuild: false);
+        if (changedCellSet.Count == 0 && changedMicroCells.Count == 0)
         {
             UpdateStats();
             UpdateSelectionVisual();
