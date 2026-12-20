@@ -410,7 +410,8 @@ public partial class MainWindow
             $"GPU: {_renderBackend.GpuVendor} {_renderBackend.GpuRenderer} | {_renderBackend.ApiName}",
             $"World: {_voxels.Count:N0} blocks | {_cellsByChunk.Count:N0} populated chunks | render distance {_renderDistanceBlocks} blocks",
             $"Viewport: {OpenGlViewport.ActualWidth:0} x {OpenGlViewport.ActualHeight:0} | refresh {_displayRefreshRate} Hz | rolling FPS {_measuredFps:0} | last callback {frame.FrameCallbackIntervalMilliseconds:0.00} ms | render CPU {frame.CpuMilliseconds:0.00} ms",
-            $"Settings: VSync={_verticalSyncEnabled} | FPS cap={_maxFrameRate} | scale={_renderResolutionScale:0.00} | greedy={_greedyMeshingEnabled} | face-cull={_blockFaceCullingEnabled} | AO={_blockAmbientOcclusionEnabled} | sunlight={_blockSunlightShadingEnabled}",
+            $"Settings: VSync={_verticalSyncEnabled} | FPS cap={_maxFrameRate} | scale={_renderResolutionScale:0.00} | frustum-cull={_chunkFrustumCullingEnabled} | greedy={_greedyMeshingEnabled} | face-cull={_blockFaceCullingEnabled} | AO={_blockAmbientOcclusionEnabled} | sunlight={_blockSunlightShadingEnabled}",
+            $"Chunk culling: candidates {_renderBackend.LastChunkCandidateCount:N0} | resident tested {_renderBackend.LastChunkResidentTestCount:N0} | distance rejected {_renderBackend.LastChunkDistanceRejectedCount:N0} | frustum rejected {_renderBackend.LastChunkFrustumRejectedCount:N0} | draw submissions {_renderBackend.LastChunkDrawSubmissionCount:N0}",
             $"Memory: working set {FormatResourceBytes(process.WorkingSet64)} | private {FormatResourceBytes(process.PrivateMemorySize64)} | managed {FormatResourceBytes(GC.GetTotalMemory(false))} | threads {process.Threads.Count}"
         };
 
