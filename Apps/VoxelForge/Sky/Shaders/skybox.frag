@@ -24,6 +24,7 @@ uniform float uMoonDiscOuterDot;
 uniform float uMoonDiscInnerDot;
 uniform float uSunVisibility;
 uniform float uMoonVisibility;
+uniform int uVoidEnabled;
 
 out vec4 FragColor;
 
@@ -40,9 +41,12 @@ void main()
     float zenithBlend = smoothstep(0.20, 0.86, elevation);
     vec3 sky = mix(mix(uHorizonColor, uUpperHorizonColor, horizonBlend),
                    uZenithColor, zenithBlend);
-    vec3 voidColor = vec3(0.008, 0.014, 0.026);
-    float belowHorizon = 1.0 - smoothstep(-0.075, 0.035, elevation);
-    sky = mix(sky, voidColor, belowHorizon);
+    if (uVoidEnabled != 0)
+    {
+        vec3 voidColor = vec3(0.008, 0.014, 0.026);
+        float belowHorizon = 1.0 - smoothstep(-0.075, 0.035, elevation);
+        sky = mix(sky, voidColor, belowHorizon);
+    }
 
     if (uSunEnabled != 0)
     {
