@@ -15,11 +15,12 @@ internal static class Program
                 Console.WriteLine($"  Iterations: {result.Iterations:N0}");
             }
 
+            CollisionOccupancyMapDiagnostics.RunAll();
             IndexedChunkMeshDiagnostics.RunAll();
             PackedVoxelVertexDiagnostics.RunAll();
             GpuRangeAllocatorDiagnostics.RunAll();
             ChunkVisibilityCandidateDiagnostics.RunAll();
-            Console.WriteLine("PASS: packed mesh, GPU range, and chunk visibility checks completed.");
+            Console.WriteLine("PASS: signed collision occupancy, packed mesh, GPU range, and chunk visibility checks completed.");
             Console.WriteLine("PASS: all storage and mesh regression checks completed.");
             return 0;
         }
