@@ -1850,10 +1850,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             return;
         }
 
-        // Keep nearby structures untouched through eight 16-block chunks.
-        // Spread the microvoxel transition over a long distance to make it subtle.
-        float lodFadeStart = 8.0f * 16.0f;
-        float lodFadeEnd = (float)Math.Max(lodFadeStart + 8.0 * 16.0, renderDistance * 0.98);
+        // Keep structures untouched through sixteen 16-block chunks.
+        // Cap the maximum detail reduction so distant microvoxel edges remain stable.
+        float lodFadeStart = 16.0f * 16.0f;
+        float lodFadeEnd = (float)Math.Max(lodFadeStart + 16.0 * 16.0, renderDistance * 0.98);
         float lodFadeStartSquared = lodFadeStart * lodFadeStart;
         float lodFadeEndSquared = lodFadeEnd * lodFadeEnd;
         if (_multiDrawCounts.Length < residentChunkCount)
@@ -2828,9 +2828,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             {
                 float lodFade = 1.0 - smoothstep(
                     uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared);
+                // Limit coverage loss to 15%; distant microvoxels remain mostly intact.
+                float lodCoverage = 1.0 - (1.0 - lodFade) * 0.15;
                 // Ordered screen-space coverage is reserved for microvoxel LOD only.
                 float dither = Bayer4Threshold(ivec2(gl_FragCoord.xy));
-                if (dither >= lodFade) discard;
+                if (dither >= lodCoverage) discard;
             }
             FragColor = vec4(litColor, texel.a);
         }
