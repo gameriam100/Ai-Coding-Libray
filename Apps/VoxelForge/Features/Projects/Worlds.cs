@@ -208,6 +208,7 @@ public partial class MainWindow
         }
 
         ApplyProjectDto(project);
+        if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
         ExportNameBox.Text = world.Name;
         world.UpdatedUtc = DateTime.UtcNow;
         SaveWorldMetadata(world);
@@ -328,8 +329,9 @@ public partial class MainWindow
                                 if (string.IsNullOrWhiteSpace(fileName) || Path.GetFileName(fileName) != fileName)
                                     throw new InvalidDataException("The world autosave contains an invalid chunk filename.");
                                 string chunkPath = Path.Combine(WorldFolder(world.Id), "AutosaveChunks", fileName);
-                                if (File.Exists(chunkPath))
-                                    archive.CreateEntryFromFile(chunkPath, "AutosaveChunks/" + fileName, CompressionLevel.Optimal);
+                                if (!File.Exists(chunkPath))
+                                    throw new InvalidDataException("A referenced world autosave chunk is missing.");
+                                archive.CreateEntryFromFile(chunkPath, "AutosaveChunks/" + fileName, CompressionLevel.Optimal);
                             }
                         }
                     }
@@ -446,6 +448,7 @@ public partial class MainWindow
 
     private sealed class WorldRecord
     {
+        public WorldRecord() { }
         public string Id { get; set; } = "";
         public string Name { get; set; } = "World";
         public DateTime CreatedUtc { get; set; }
