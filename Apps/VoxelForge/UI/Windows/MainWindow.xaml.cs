@@ -120,7 +120,8 @@ public partial class MainWindow : Window
             ?? throw new InvalidOperationException("The block registry is empty.");
         set => _selectedBlockValue = value ?? throw new ArgumentNullException(nameof(value));
     }
-    private string _activeTab = "blocks";
+    private string _activeTab = "menu";
+    private string _activeSettingsPage = "menu";
     private string _activeCategory = "terrain";
     private string _brushMode = "Vanilla";
     private string _drawingPlane = "Floor";
@@ -234,7 +235,7 @@ public partial class MainWindow : Window
     private bool _cursorClipped;
     private long _lastInteractiveInputTimestamp;
     private bool _verticalSyncEnabled = true;
-    private int _maxFrameRate = 60;
+    private int _maxFrameRate = 0;
     private int _displayRefreshRate = 60;
     private bool _displayRefreshRateInitialized;
     private int _antiAliasingSamples;
@@ -599,7 +600,7 @@ public partial class MainWindow : Window
         UpdateStats();
         RenderQuickAccess();
         PopulateBlockPalette();
-        SwitchTab(_activeTab);
+        OpenMenuSection(_activeTab);
         _editorStateInitialized = true;
         UpdateViewportHudVisibility();
         UpdateSelectionInfo();
