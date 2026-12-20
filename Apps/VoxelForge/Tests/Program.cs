@@ -16,8 +16,10 @@ internal static class Program
             }
 
             IndexedChunkMeshDiagnostics.RunAll();
+            PackedVoxelVertexDiagnostics.RunAll();
+            GpuRangeAllocatorDiagnostics.RunAll();
             ChunkVisibilityCandidateDiagnostics.RunAll();
-            Console.WriteLine("PASS: indexed mesh and chunk visibility candidate checks completed.");
+            Console.WriteLine("PASS: packed mesh, GPU range, and chunk visibility checks completed.");
             Console.WriteLine("PASS: all storage and mesh regression checks completed.");
             return 0;
         }
