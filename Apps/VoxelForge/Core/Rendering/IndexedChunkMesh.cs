@@ -4,8 +4,11 @@ internal sealed record IndexedChunkMesh(PackedVoxelVertex[] Vertices, int QuadCo
 {
     public static IndexedChunkMesh Empty { get; } = new(Array.Empty<PackedVoxelVertex>(), 0);
     public bool IsEmpty => QuadCount == 0;
+    // The base-block range is a valid distant LOD; microvoxel quads follow it.
+    public int BaseQuadCount { get; init; } = QuadCount;
     public int VertexCount => Vertices.Length;
     public int IndexCount => checked(QuadCount * 6);
+    public int BaseIndexCount => checked(BaseQuadCount * 6);
     public long UploadBytes => (long)Vertices.Length * PackedVoxelVertexBuilder.Stride;
 }
 
@@ -34,17 +37,35 @@ internal static class IndexedChunkMeshBuilder
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(packedVertices);
+        if ((packedVertices.Count & 3) != 0)
+            throw new ArgumentException("Packed chunk data must contain complete four-vertex quads.");
+        return BuildPacked(packedVertices, packedVertices.Count / VerticesPerQuad, cancellationToken);
+    }
+
+    public static IndexedChunkMesh BuildPacked(List<PackedVoxelVertex> packedVertices,
+        int baseQuadCount, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(packedVertices);
         cancellationToken.ThrowIfCancellationRequested();
 
         int totalVertices = packedVertices.Count;
-        if (totalVertices == 0) return IndexedChunkMesh.Empty;
+        if (totalVertices == 0)
+        {
+            if (baseQuadCount != 0) throw new ArgumentOutOfRangeException(nameof(baseQuadCount));
+            return IndexedChunkMesh.Empty;
+        }
         if ((totalVertices & 3) != 0)
             throw new ArgumentException("Packed chunk data must contain complete four-vertex quads.");
 
         int totalQuads = totalVertices / VerticesPerQuad;
+        if (baseQuadCount < 0 || baseQuadCount > totalQuads)
+            throw new ArgumentOutOfRangeException(nameof(baseQuadCount));
         ValidateQuadLimit(totalQuads);
         // The mesh takes ownership of this one final vertex array.
-        return new IndexedChunkMesh(packedVertices.ToArray(), totalQuads);
+        return new IndexedChunkMesh(packedVertices.ToArray(), totalQuads)
+        {
+            BaseQuadCount = baseQuadCount
+        };
     }
 
     public static IndexedChunkMesh Build(float[] blockTriangleVertices, float[] microTriangleVertices,
@@ -65,7 +86,7 @@ internal static class IndexedChunkMeshBuilder
             regionOffsetX, regionOffsetY, regionOffsetZ);
         CopyQuads(microTriangleVertices, blockQuads, vertices, cancellationToken,
             regionOffsetX, regionOffsetY, regionOffsetZ);
-        return new IndexedChunkMesh(vertices, totalQuads);
+        return new IndexedChunkMesh(vertices, totalQuads) { BaseQuadCount = blockQuads };
     }
 
     private static void ValidateQuadLimit(int quadCount)
