@@ -92,6 +92,7 @@ public partial class MainWindow : Window
     private bool _editorStateInitialized;
     private int _activeChunkBuildJobs;
     private string? _lastPreviewSignature;
+    private bool _previewGeometryActive;
     private DateTime _lastPreviewBuild = DateTime.MinValue;
     private DateTime _lastEditTick = DateTime.UtcNow;
     private readonly ObservableCollection<StructureRecord> _structures = new();
