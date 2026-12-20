@@ -238,7 +238,7 @@
                             <StackPanel x:Name="SectionStructures" Visibility="Collapsed">
                                 <TextBlock Text="SAVE SELECTION" Style="{StaticResource FieldLabel}" />
                                 <TextBox x:Name="StructureNameBox" Text="My Structure" />
-                                <Button Content="Save selected structure" Background="#2563EB" Foreground="White" Click="SaveStructure_Click" />
+                                <Button x:Name="SaveStructureButton" Content="Save selected structure" Background="#2563EB" Foreground="White" Click="SaveStructure_Click" />
                                 <TextBox x:Name="StructureSearchBox" Margin="0,8,0,4" ToolTip="Search structures" TextChanged="StructureSearch_TextChanged" />
                                 <ListBox x:Name="StructuresListBox" Height="390" SelectedValuePath="Id"
                                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
@@ -455,8 +455,8 @@
                                     <StackPanel>
                                         <TextBlock Text="PROJECT FILE" FontWeight="Bold" Foreground="#334155" />
                                         <TextBox x:Name="ExportNameBox" Text="my_chunk_build" />
-                                        <Button Content="Save project (.json)" Click="SaveProject_Click" />
-                                        <Button Content="Open project (.json)" Click="OpenProject_Click" />
+                                        <Button x:Name="SaveProjectButton" Content="Save project (.vxf)" Click="SaveProject_Click" />
+                                        <Button x:Name="OpenProjectButton" Content="Open project" Click="OpenProject_Click" />
                                         <TextBlock x:Name="AutoSaveStatus" Text="Auto-save ready" FontSize="10" Foreground="#047857" Margin="0,3" />
                                         <Separator Margin="0,8" />
                                         <TextBlock Text="MINECRAFT STRUCTURE" FontWeight="Bold" Foreground="#334155" />
