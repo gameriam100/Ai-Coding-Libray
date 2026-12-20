@@ -1,8 +1,8 @@
 # VoxelForge
 
-**Version:** 1.5.83  
+**Version:** 1.5.84  
 **For:** Windows  
-**Built with:** C#, .NET 10, WPF, and OpenGL
+**Built with:** C#, .NET 10, WPF, and OpenGL 3.3
 
 ## 1. Build and run
 
@@ -20,19 +20,29 @@ Keep the local `bin` and `obj` folders. They help later builds run faster.
 
 ## 2. Minimum target: 32-bit Windows and 1 GB RAM
 
-VoxelForge now publishes as a 32-bit x86 application (`win-x86`) so it can run on compatible 32-bit Windows installations and on 64-bit Windows. The runtime uses a 448 MiB managed-heap pressure threshold with memory-conserving garbage collection, a 288 MiB estimated GPU budget, at most two mesh workers, and adaptive chunk-loading limits. It checks available physical RAM as well as private process memory and estimated GPU allocations. Render distance and render resolution are reduced automatically when memory pressure rises; multisample anti-aliasing is disabled for this low-memory target.
+VoxelForge publishes as a 32-bit x86 application (`win-x86`) for compatible 32-bit Windows installations and 64-bit Windows. The runtime uses a 448 MiB managed-heap pressure threshold with memory-conserving garbage collection, a 288 MiB estimated GPU budget, at most two mesh workers, and adaptive chunk-loading limits. It checks available physical RAM as well as private process memory and estimated GPU allocations. Render distance and render resolution are reduced automatically when memory pressure rises; multisample anti-aliasing is disabled for this low-memory target.
 
 The 1 GB figure is the minimum system-memory target, not a guarantee of smooth performance on every 1 GB PC. OpenGL driver memory and other Windows applications also use RAM. .NET 10 does not support Windows 7 or Windows 8.1; verify that the installed Windows edition is listed as supported by .NET 10 before building or running.
 
-## 3. Chunk visibility and culling
+## 3. Render distance and chunk streaming
 
-The renderer's chunk candidate list is bounded to populated chunks around the camera and is rebuilt only when the world manifest, camera chunk, or render distance changes. Per-frame rendering skips chunks without a resident GPU mesh before running precise distance and frustum tests. The Performance report exposes candidate, resident, distance-rejected, frustum-rejected, and draw-submission counts. Block-face culling and greedy meshing remain mesh-build operations; OpenGL backface culling remains GPU-side.
+The render-distance setting is measured in 16-block chunks and uses one effective radius for chunk streaming, camera clipping, grid range, and renderer distance culling. The slider range is 2–31 chunks. Memory pressure may temporarily lower the effective radius; the Performance report displays both the requested and effective distance. Chunk loading is capped and dispatched in small batches to avoid large loading spikes.
 
-## 4. Indexed chunk rendering
+The world streams in all three axes around the camera. The render candidate list includes a small safety margin around the selected radius so chunks at the edge are not clipped before their geometry is considered.
 
-Each 16×16×16 render chunk now uploads one combined vertex buffer and one 32-bit index buffer. The existing greedy mesher and hidden-face culling still build exposed quads; the worker converts each six-vertex quad into four unique vertices plus six indices before GPU upload. UVs, normals, ambient occlusion, and sunlight values remain attached to their original corners. The Performance report includes resident mesh, vertex, index, and buffer-capacity counts.
+## 4. Chunk visibility and culling
 
-## 5. Runtime Data Storage — 5 Steps
+The renderer's chunk candidate list is bounded to populated chunks around the camera and is rebuilt only when the world manifest, camera chunk, or effective render distance changes. Per-frame rendering skips chunks without a resident GPU mesh before distance and optional frustum tests. Block-face culling and greedy meshing remain mesh-build operations; OpenGL backface culling remains GPU-side.
+
+## 5. Batched, packed chunk rendering
+
+The logical world chunk size remains 16×16×16. Each mesh is stored in shared growable vertex and index buffers rather than creating a separate OpenGL buffer pair for every chunk. Two-by-two-by-two logical chunks are grouped into 32×32×32 render regions. Visible meshes in each region use one `glMultiDrawElementsBaseVertex` submission with per-chunk index offsets and base vertices. OpenGL 3.3 supports this multi-draw operation without requiring OpenGL 4.x features.
+
+The indexed mesh keeps four vertices and six 32-bit indices per quad. Its worker-built vertex format is packed to 16 bytes per vertex instead of 44 bytes in the previous float layout: positions and UVs use normalized 16-bit values, face normals use a small direction index, texture layers use 16 bits, and ambient-occlusion/sunlight values use 8 bits each. Packing runs on mesh workers, not in the render callback. Replacements receive fresh buffer ranges before old ranges are released, preventing uploads from overwriting geometry that the GPU may still be drawing.
+
+Particle rendering already uses instanced drawing; it remains a separate pass. Diagnostics report shared buffer capacity, active chunk ranges, packed vertex stride, visible candidates, and draw submissions.
+
+## 6. Runtime data storage — 5 steps
 
 1. [x] **RLE storage core:** Added compact voxel runs to `Core/World/RleVoxelStorage.cs`, using 32×256×32 storage sections.
 2. [x] **Connect world storage:** The world now uses an RLE-backed dictionary.
@@ -42,38 +52,21 @@ Each 16×16×16 render chunk now uploads one combined vertex buffer and one 32-b
 
 Note: Biome IDs can be cached when supplied by a world-generation system. VoxelForge does not currently generate biomes.
 
-## 6. Run storage and mesh tests
+## 7. Run storage and renderer tests
 
-Run the standalone RLE tests with the .NET 10 SDK:
+Run the standalone tests with the .NET 10 SDK:
 
 `dotnet run --project Apps/VoxelForge/Tests/RleStorage.Tests.csproj -c Release`
 
-This test project compiles the same `RleVoxelStorage.cs`, `IndexedChunkMesh.cs`, and `ChunkVisibilityCandidateFilter.cs` sources used by VoxelForge and requires no WPF or NuGet packages. It checks randomized RLE writes, batch edits, vertical spans, negative coordinates, section boundaries, height caching, transitions, cloning, clearing, indexed triangle equivalence, empty meshes, incomplete quads, and index values beyond the 16-bit range, and that the camera-radius candidate filter never omits chunks within the render-distance boundary. The VoxelForge Performance benchmark also checks the RLE dictionary adapter and measures the live editor, rendering, process memory, and audio. Run that benchmark on the target PC before comparing performance.
+The test project checks RLE storage, indexed triangle order, packed vertex quantization and 16-byte layout, region offsets for negative and positive chunk coordinates, GPU range allocation/coalescing, and chunk-visibility candidate bounds. The VoxelForge Performance benchmark measures the live editor, rendering, process memory, and audio. Run it on the target PC before comparing performance.
 
-## 7. Where to make changes
+## 8. Where to make changes
 
 - `UI` — windows, menus, and controls.
 - `Features` — world, camera, blocks, tools, audio, and rendering.
 - `Core` — shared engine systems.
 - `Diagnostics` — tests and performance reports.
 
-## 8. Update steps
-
-1. Find the file for the feature.
-2. Change one system at a time.
-3. Run `Build-EXE.bat`.
-4. Fix all build errors.
-5. Open the app and test the change before starting another update.
-
-## 9. Top fixes to work on
-
-1. **Movement stutter** — make mouse turning and camera movement smooth.
-2. **Chunk loading** — stop chunk loading and unloading from causing pauses.
-3. **Chunk fades** — keep edge fades smooth without extra rendering work.
-4. **Block editing** — make placing, breaking, and undo fast, with no flicker.
-5. **Audio delay** — reduce sound lag and late playback.
-6. **Runtime data storage** — run the RLE tests and compare benchmark results on the target PC.
-
-## 10. Important rule
+## 9. Important rule
 
 Make small, focused changes. Keep working features intact. Build and test after each change.
