@@ -111,6 +111,29 @@ public partial class MainWindow
             SetMany(values);
         }
 
+        public IReadOnlyList<AutosaveChunkSnapshot> CaptureAutosaveChunkSnapshots(bool includeAll)
+        {
+            return _storage.CaptureDirtyChunkSnapshots(includeAll)
+                .Select(chunk => new AutosaveChunkSnapshot(
+                    chunk.Key, chunk.X, chunk.Section, chunk.Z, chunk.Version,
+                    chunk.Spans.Select(span => new AutosaveVoxelSpan(
+                        span.X, span.Z, span.StartY, span.Length,
+                        _blockByType.TryGetValue(span.VoxelType, out BlockDefinition? block) ? block.Id : throw new InvalidDataException($"Unknown runtime voxel type: {span.VoxelType}")))
+                    .ToArray()))
+                .ToArray();
+        }
+
+        public void AcknowledgeAutosaveChunks(IReadOnlyList<AutosaveChunkSnapshot> snapshots)
+        {
+            _storage.AcknowledgeDirtyChunkSnapshots(snapshots.Select(snapshot =>
+                new RleChunkSnapshot(snapshot.Key, snapshot.X, snapshot.Section, snapshot.Z, snapshot.Version, Array.Empty<RleVoxelSpan>())));
+        }
+
+        public void AcknowledgeAllChanges() => _storage.AcknowledgeAllChanges();
+
+        public sealed record AutosaveVoxelSpan(int X, int Z, int StartY, int Length, string BlockId);
+        public sealed record AutosaveChunkSnapshot(string Key, int X, int Section, int Z, long Version, AutosaveVoxelSpan[] Spans);
+
         public Snapshot CaptureSnapshot() => new(_storage.Clone(), _blockByType);
 
         public void RestoreSnapshot(Snapshot snapshot)
