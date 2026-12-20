@@ -42,8 +42,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private const int TextureSize = 16;
     private const int WorldHeight = 300;
     private const float ChunkEdgeFadeWidth = 16f;
-    private const int MaxChunkUploadsPerFrame = 3;
-    private const long MaxChunkUploadBytesPerFrame = 6L * 1024L * 1024L;
+    private const int MaxChunkUploadsPerFrame = 2;
+    private const long MaxChunkUploadBytesPerFrame = 2L * 1024L * 1024L;
     private const int MaxParticleInstances = 1024;
     private const int ParticleFloatsPerInstance = 11;
 
@@ -1145,16 +1145,16 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         RenderFrameMetrics previous = LastFrameMetrics;
         if (IsSoftwareRenderer || previous.CpuMilliseconds <= 0 ||
             previous.FrameCallbackIntervalMilliseconds > 20.5)
-            return 1L * 1024L * 1024L;
+            return 512L * 1024L;
 
         if (!previous.GpuTimingSupported || previous.GpuSamplesCompleted <= 0)
-            return 2L * 1024L * 1024L;
+            return 512L * 1024L;
 
         // Keep uploads small while either side of the render pipeline is busy.
         if (previous.CpuMilliseconds >= 7.0 || previous.GpuMilliseconds >= 9.0)
             return 1L * 1024L * 1024L;
         if (previous.CpuMilliseconds >= 4.0 || previous.GpuMilliseconds >= 5.0)
-            return 3L * 1024L * 1024L;
+            return 1L * 1024L * 1024L;
         return MaxChunkUploadBytesPerFrame;
     }
 
