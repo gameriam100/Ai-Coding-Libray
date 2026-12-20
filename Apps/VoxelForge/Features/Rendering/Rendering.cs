@@ -287,7 +287,7 @@ public partial class MainWindow
 
     private void RenderBackend_RenderWorkReady() => RequestViewportRender();
 
-    // Worker requests are coalesced before invalidating the continuously rendered GL control.
+    // Worker requests are coalesced before invalidating the GL viewport.
     private void RequestViewportRender()
     {
         if (!_openGlAvailable || _renderShutdown.IsCancellationRequested ||
