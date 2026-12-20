@@ -1,30 +1,46 @@
 # VoxelForge
 
-**Version:** 1.5.71  
-**Technology:** C#, .NET 10, WPF, OpenGL  
-**Platform:** Windows x64 and ARM64
+**Version:** 1.5.74  
+**For:** Windows  
+**Built with:** C#, .NET 10, WPF, and OpenGL
 
-This folder contains the complete VoxelForge source project. The build script performs a single incremental publish and retains local `bin/`, `obj/`, and publish output. Keep these local build caches between updates; they are intentionally excluded from Git.
+## 1. Build and run
 
-## Native runtime boundary
+1. Install the **.NET 10 SDK** for Windows.
+2. Download or clone this repository.
+3. Open the `Apps/VoxelForge` folder.
+4. Double-click `Build-EXE.bat`.
+5. When it finishes, VoxelForge starts automatically.
 
-VoxelForge is implemented as a native Windows application in C# on .NET 10, using WPF for its desktop UI and OpenTK/OpenGL for rendering. NAudio provides audio playback. The original HTML editor is a reference for expected appearance and interaction only; it is not loaded, embedded, called, or required at runtime. VoxelForge has no HTML/JavaScript application layer, WebView/browser control, or browser-engine dependency. New application features must be implemented in the native C# project.
+The app is saved here:
 
-## Start here
+`Apps/VoxelForge/artifacts/VoxelForge-EXE/VoxelForge.exe`
 
-- Open `VoxelForge.Native.sln` in Visual Studio, or run `Build-EXE.bat` on Windows.
-- Build and publish locally with `Build-EXE.bat` on Windows.
-- Read `Documentation/Architecture/PROJECT_STRUCTURE.md` for the source map.
-- Read `Documentation/Architecture/ENGINE_REWRITE_PLAN.md` for the staged 10-step engine rewrite.
-- Read `Documentation/Benchmarks/STEP1_BASELINE_AND_FEATURE_CHECKLIST.md` for benchmark fixtures, automated three-run capture, and the feature regression checklist.
-- Read `Documentation/Guides/RESOURCE_DIAGNOSTICS_GUIDE.txt` for performance reports and benchmark interpretation.
-- Read `Documentation/Diagnostics/DIAGNOSTIC_RESULTS.md` for the recorded Step 1 diagnostic results and priority list.
-- Read `Documentation/History/UPDATE_HISTORY.txt` for the update history.
+Keep the local `bin` and `obj` folders. They help later builds run faster.
 
-## Main folders
+## 2. Where to make changes
 
-`App` contains startup; `UI` contains WPF windows; `Features` contains editor systems; `Core` contains shared engine services; `Platform` contains Windows and hardware integration; `Diagnostics` contains profiling and resource monitoring; `Documentation` contains architecture and guides.
+- `UI` — windows, menus, and controls.
+- `Features` — world, camera, blocks, tools, audio, and rendering.
+- `Core` — shared engine systems.
+- `Diagnostics` — tests and performance reports.
 
-The GUI spacing, typography, color, and interaction standard is documented in `Documentation/Guides/GUI_STYLE_RULES.md`.
+## 3. Update steps
 
-Generated `bin/`, `obj/`, and `artifacts/` output is excluded from source control. User worlds and settings stay under the local application-data folder, not in this source tree.
+1. Find the file for the feature.
+2. Change one system at a time.
+3. Run `Build-EXE.bat`.
+4. Fix all build errors.
+5. Open the app and test the change before starting another update.
+
+## 4. Top fixes to work on
+
+1. **Movement stutter** — make mouse turning and camera movement smooth.
+2. **Chunk loading** — stop chunk loading and unloading from causing pauses.
+3. **Chunk fades** — keep edge fades smooth without extra rendering work.
+4. **Block editing** — make placing, breaking, and undo fast, with no flicker.
+5. **Audio delay** — reduce sound lag and late playback.
+
+## 5. Important rule
+
+Make small, focused changes. Keep working features intact. Build and test after each change.
