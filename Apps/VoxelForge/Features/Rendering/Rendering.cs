@@ -268,7 +268,7 @@ public partial class MainWindow
         if (Interlocked.Exchange(ref _compositionFrameLoopActive, 1) != 0)
             return;
 
-        Interlocked.Exchange(ref _lastCompositionFrameTimestamp, 0);
+        Interlocked.Exchange(ref _compositionFrameAccumulator, 0);
         CompositionTarget.Rendering += ViewportCompositionTarget_Rendering;
     }
 
@@ -278,7 +278,7 @@ public partial class MainWindow
             return;
 
         CompositionTarget.Rendering -= ViewportCompositionTarget_Rendering;
-        Interlocked.Exchange(ref _lastCompositionFrameTimestamp, 0);
+        Interlocked.Exchange(ref _compositionFrameAccumulator, 0);
     }
 
     private void ViewportCompositionTarget_Rendering(object? sender, EventArgs e)
@@ -288,18 +288,20 @@ public partial class MainWindow
             !IsVisible || WindowState == System.Windows.WindowState.Minimized)
             return;
 
-        double intervalSeconds = _benchmarkRunning ? 0 : GetEffectiveFrameIntervalSeconds();
-        long now = System.Diagnostics.Stopwatch.GetTimestamp();
-        long previous = Interlocked.Read(ref _lastCompositionFrameTimestamp);
-        if (intervalSeconds > 0 && previous > 0)
+        if (_benchmarkRunning)
         {
-            long intervalTicks = Math.Max(1, (long)Math.Round(
-                intervalSeconds * System.Diagnostics.Stopwatch.Frequency));
-            if (now - previous < intervalTicks)
+            Interlocked.Exchange(ref _compositionFrameAccumulator, 0);
+        }
+        else
+        {
+            int refreshRate = Math.Clamp(_displayRefreshRate, 24, 1000);
+            int targetRate = Math.Clamp(GetEffectiveFrameRateLimit(), 1, refreshRate);
+            int accumulated = Interlocked.Add(ref _compositionFrameAccumulator, targetRate);
+            if (accumulated < refreshRate)
                 return;
+            Interlocked.Exchange(ref _compositionFrameAccumulator, accumulated - refreshRate);
         }
 
-        Interlocked.Exchange(ref _lastCompositionFrameTimestamp, now);
         OpenGlViewport?.InvalidateVisual();
     }
 
