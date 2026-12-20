@@ -41,7 +41,7 @@ internal sealed class PositionalAudioEngine : IDisposable
             var wasapi = new WasapiPlayerBuilder()
                 .WithSharedMode()
                 .WithEventSync()
-                .WithLatency(40)
+                .WithLatency(16)
                 .WithLowLatency()
                 .WithMmcssThreadPriority("Pro Audio")
                 .Build();
@@ -63,7 +63,7 @@ internal sealed class PositionalAudioEngine : IDisposable
             {
                 fallback = new WaveOut
                 {
-                    BufferMilliseconds = 12,
+                    BufferMilliseconds = 8,
                     NumberOfBuffers = 3
                 };
                 fallback.Init(_provider);
