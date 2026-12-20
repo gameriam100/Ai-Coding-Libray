@@ -18,7 +18,7 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
-    private void SaveStructure_Click(object sender, RoutedEventArgs e)
+    private async void SaveStructure_Click(object sender, RoutedEventArgs e)
     {
         if (_selectionA is null || _selectionB is null) { ShowStatus("Pick both selection corners before saving."); return; }
         var a = _selectionA.Value; var b = _selectionB.Value;
@@ -38,35 +38,55 @@ public partial class MainWindow
             Id = Guid.NewGuid().ToString("N"),
             Name = string.IsNullOrWhiteSpace(StructureNameBox.Text) ? $"Structure {_structures.Count + 1}" : StructureNameBox.Text.Trim()[..Math.Min(40, StructureNameBox.Text.Trim().Length)],
             Size = [sizeX, sizeY, sizeZ],
-            Blocks = new List<string?>((int)volume),
+            Blocks = [],
             SavedAt = DateTime.UtcNow
         };
+        // Clone the RLE world once on the UI thread. Selection expansion, JSON
+        // serialization and disk I/O operate only on that immutable snapshot.
+        var snapshot = _voxels.CaptureSnapshot();
 
-        // Store the entire selected volume in Y/Z/X order, including air cells,
-        // matching the original app's saved-structure data model.
-        for (int y = 0; y < sizeY; y++)
-        for (int z = 0; z < sizeZ; z++)
-        for (int x = 0; x < sizeX; x++)
-        {
-            if (_voxels.TryGetValue(new Cell(minX + x, minY + y, minZ + z), out var block))
-            {
-                record.Blocks.Add(block.Id);
-                record.BlockCount++;
-            }
-            else record.Blocks.Add(null);
-        }
-
-        if (record.BlockCount == 0) { ShowStatus("The selected area is empty."); return; }
-
+        SaveStructureButton.IsEnabled = false;
         try
         {
             Directory.CreateDirectory(StructuresFolder);
             record.FilePath = Path.Combine(StructuresFolder, SafeFileName(record.Name) + "-" + record.Id[..8] + ".json");
-            File.WriteAllText(record.FilePath, JsonSerializer.Serialize(record, JsonOptions));
+            string outputPath = record.FilePath;
+            ShowStatus($"Saving {record.Name}...");
+            bool saved = await Task.Run(() =>
+            {
+                var blocks = new List<string?>((int)volume);
+                int blockCount = 0;
+                // Preserve the legacy Y/Z/X layout, including null air cells.
+                for (int y = 0; y < sizeY; y++)
+                for (int z = 0; z < sizeZ; z++)
+                for (int x = 0; x < sizeX; x++)
+                {
+                    if (snapshot.TryGetValue(new Cell(minX + x, minY + y, minZ + z), out BlockDefinition block))
+                    {
+                        blocks.Add(block.Id);
+                        blockCount++;
+                    }
+                    else blocks.Add(null);
+                }
+
+                if (blockCount == 0) return false;
+                record.Blocks = blocks;
+                record.BlockCount = blockCount;
+                string json = JsonSerializer.Serialize(record, JsonOptions);
+                File.WriteAllText(outputPath, json);
+                return true;
+            });
+
+            if (!saved)
+            {
+                ShowStatus("The selected area is empty.");
+                return;
+            }
             LoadStructures();
             ShowStatus($"Saved {record.Name} ({sizeX} × {sizeY} × {sizeZ}) · {record.BlockCount:N0} blocks.");
         }
         catch (Exception ex) { ShowStatus($"Could not save structure: {ex.Message}"); }
+        finally { SaveStructureButton.IsEnabled = true; }
     }
 
     private void LoadStructures()
@@ -227,25 +247,52 @@ public partial class MainWindow
         catch (Exception ex) { ShowStatus($"Could not save viewpoints: {ex.Message}"); }
     }
 
-    private void SaveProject_Click(object sender, RoutedEventArgs e)
+    private async void SaveProject_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new SaveFileDialog { Filter = "VoxelForge project (*.json)|*.json", FileName = SafeFileName(ExportNameBox.Text) + ".json" };
+        var dialog = new SaveFileDialog
+        {
+            Filter = "VoxelForge binary project (*.vxf)|*.vxf",
+            DefaultExt = ".vxf",
+            AddExtension = true,
+            FileName = SafeFileName(ExportNameBox.Text) + ".vxf"
+        };
         if (dialog.ShowDialog(this) != true) return;
+
         string? temporaryPath = null;
+        SaveProjectButton.IsEnabled = false;
+        OpenProjectButton.IsEnabled = false;
+        AutoSaveStatus.Text = "Saving project...";
         try
         {
-            string json = JsonSerializer.Serialize(CreateProjectDto(), JsonOptions);
-            temporaryPath = dialog.FileName + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            File.WriteAllText(temporaryPath, json);
-            File.Move(temporaryPath, dialog.FileName, true);
+            // CaptureSnapshot performs the one UI-thread clone. Compression and disk I/O
+            // then run on a worker without touching the live world.
+            var snapshot = _voxels.CaptureSnapshot();
+            var metadata = CreateProjectDto(includeBlocks: false);
+            string destinationPath = dialog.FileName;
+            temporaryPath = destinationPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            string writePath = temporaryPath;
+
+            await Task.Run(() =>
+            {
+                using (var stream = new FileStream(writePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    WriteBinaryProject(stream, metadata, snapshot);
+                File.Move(writePath, destinationPath, true);
+            });
+
             temporaryPath = null;
-            _currentProjectPath = dialog.FileName;
+            _currentProjectPath = destinationPath;
             AutoSaveStatus.Text = "Project saved";
             ShowStatus("Project saved.");
         }
-        catch (Exception ex) { ShowStatus($"Save failed: {ex.Message}"); }
+        catch (Exception ex)
+        {
+            AutoSaveStatus.Text = "Save failed";
+            ShowStatus($"Save failed: {ex.Message}");
+        }
         finally
         {
+            SaveProjectButton.IsEnabled = true;
+            OpenProjectButton.IsEnabled = true;
             if (temporaryPath is not null)
             {
                 try { File.Delete(temporaryPath); } catch { }
@@ -253,27 +300,44 @@ public partial class MainWindow
         }
     }
 
-    private void OpenProject_Click(object sender, RoutedEventArgs e)
+    private async void OpenProject_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Filter = "VoxelForge project (*.json)|*.json" };
+        var dialog = new OpenFileDialog
+        {
+            Filter = "VoxelForge projects (*.vxf;*.json)|*.vxf;*.json|All files (*.*)|*.*"
+        };
         if (dialog.ShowDialog(this) != true) return;
+
+        SaveProjectButton.IsEnabled = false;
+        OpenProjectButton.IsEnabled = false;
+        AutoSaveStatus.Text = "Loading project...";
         try
         {
-            var dto = JsonSerializer.Deserialize<ProjectDto>(File.ReadAllText(dialog.FileName), JsonOptions)
-                      ?? throw new InvalidDataException("The project file is empty or invalid.");
+            // Both binary decompression and legacy JSON parsing happen off the UI thread.
+            ProjectDto dto = await Task.Run(() => ReadProjectFile(dialog.FileName));
             ApplyProjectDto(dto);
             _currentProjectPath = dialog.FileName;
+            AutoSaveStatus.Text = "Project loaded";
             ShowStatus($"Opened project ({_voxels.Count:N0} blocks).");
         }
-        catch (Exception ex) { ShowStatus($"Open failed: {ex.Message}"); }
+        catch (Exception ex)
+        {
+            AutoSaveStatus.Text = "Open failed";
+            ShowStatus($"Open failed: {ex.Message}");
+        }
+        finally
+        {
+            SaveProjectButton.IsEnabled = true;
+            OpenProjectButton.IsEnabled = true;
+        }
     }
 
-    private ProjectDto CreateProjectDto(List<BlockDto>? blockSnapshot = null)
+    private ProjectDto CreateProjectDto(List<BlockDto>? blockSnapshot = null, bool includeBlocks = true)
     {
         return new ProjectDto
         {
             ChunkCount = 1,
-            Blocks = blockSnapshot ?? _voxels.Select(p => new BlockDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, Id = p.Value.Id }).ToList(),
+            Blocks = blockSnapshot ?? (includeBlocks ? _voxels.Select(p => new BlockDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, Id = p.Value.Id }).ToList() : []),
             SelectedBlockId = SelectedBlock.Id,
             BrushMode = _brushMode, DrawingPlane = _drawingPlane, BrushShape = _brushShape, BrushSize = _brushSize,
             BuildSpeed = _buildSpeed, PlaceSpeed = _placeSpeed, MirrorX = _mirrorX, MirrorY = _mirrorY,
@@ -342,7 +406,7 @@ public partial class MainWindow
             UpdateCamera();
         }
         finally { _loadingProject = false; }
-        SaveProjectToAutosave();
+        ScheduleAutosave();
     }
 
 }
