@@ -26,7 +26,7 @@ The 1 GB figure is the minimum system-memory target, not a guarantee of smooth p
 
 ## 3. Render distance and chunk streaming
 
-The render-distance setting is measured in 16-block chunks and uses one effective radius for chunk streaming, camera clipping, grid range, and renderer distance culling. The slider range is 2–31 chunks. Memory pressure may temporarily lower the effective radius; the Performance report displays both the requested and effective distance. Chunk loading is capped and dispatched in small batches to avoid large loading spikes.
+The render-distance setting is measured in 16-block chunks and uses one effective radius for chunk streaming, camera clipping, grid range, and renderer distance culling. The slider range is 2–31 chunks. Memory pressure may temporarily lower the effective radius; the Performance report displays both the requested and effective distance. The separate emergency freeze fallback can temporarily cap the draw pass at 96 blocks while it lowers other visual costs. Chunk loading is capped and dispatched in small batches to avoid large loading spikes.
 
 The world streams in all three axes around the camera. The render candidate list includes a small safety margin around the selected radius so chunks at the edge are not clipped before their geometry is considered.
 
