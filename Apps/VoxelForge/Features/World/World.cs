@@ -1351,23 +1351,23 @@ public partial class MainWindow
         OpenGlViewport.InvalidateVisual();
     }
 
-    private bool IsChunkWithinRenderRange(RenderChunkKey key, int cameraChunkX, int cameraChunkY, int cameraChunkZ, int radiusChunks)
+    private bool IsChunkWithinRenderRange(RenderChunkKey key, int cameraChunkX, int cameraChunkY, int cameraChunkZ,
+        int horizontalRadiusChunks, int verticalRadiusChunks)
     {
-        // Use a horizontal circle instead of a 3D sphere. Keep the existing
-        // radius as the vertical cap for now; this prevents distant X/Z corners
-        // from streaming while preserving the current maximum height range.
         long dx = (long)key.X - cameraChunkX;
         long dy = Math.Abs((long)key.Y - cameraChunkY);
         long dz = (long)key.Z - cameraChunkZ;
-        long radiusSquared = (long)radiusChunks * radiusChunks;
-        return dx * dx + dz * dz <= radiusSquared && dy <= radiusChunks;
+        long radiusSquared = (long)horizontalRadiusChunks * horizontalRadiusChunks;
+        return dx * dx + dz * dz <= radiusSquared && dy <= verticalRadiusChunks;
     }
 
-    private bool HasUnbuiltChunksInRenderRange(int cameraChunkX, int cameraChunkY, int cameraChunkZ, int radiusChunks)
+    private bool HasUnbuiltChunksInRenderRange(int cameraChunkX, int cameraChunkY, int cameraChunkZ,
+        int horizontalRadiusChunks, int verticalRadiusChunks)
     {
         foreach (var key in _cachedRenderChunkKeys)
         {
-            if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radiusChunks)) continue;
+            if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
+                horizontalRadiusChunks, verticalRadiusChunks)) continue;
             if (_chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key)) continue;
             return true;
         }
@@ -1494,12 +1494,15 @@ public partial class MainWindow
         int cameraChunkX = (int)Math.Floor(camera.X / RenderChunkSize);
         int cameraChunkY = (int)Math.Floor(camera.Y / RenderChunkSize);
         int cameraChunkZ = (int)Math.Floor(camera.Z / RenderChunkSize);
-        int radiusChunks = RenderDistanceChunks;
-        int streamRadiusChunks = radiusChunks + MemoryBudget.RetentionBufferChunks;
+        int horizontalRadiusChunks = HorizontalRenderDistanceChunks;
+        int verticalRadiusChunks = VerticalRenderDistanceChunks;
+        int streamHorizontalRadiusChunks = horizontalRadiusChunks + MemoryBudget.RetentionBufferChunks;
+        int streamVerticalRadiusChunks = verticalRadiusChunks + MemoryBudget.RetentionBufferChunks;
         bool manifestChanged = _publishedChunkManifestRevision != _chunkManifestRevision;
         bool cameraChunkChanged = cameraChunkX != _lastStreamCameraChunkX ||
             cameraChunkY != _lastStreamCameraChunkY || cameraChunkZ != _lastStreamCameraChunkZ;
-        bool rangeChanged = radiusChunks != _lastStreamRenderRadius;
+        bool rangeChanged = horizontalRadiusChunks != _lastStreamRenderRadius ||
+            verticalRadiusChunks != _lastStreamVerticalRenderRadius;
 
         if (manifestChanged)
             _publishedChunkManifestRevision = _chunkManifestRevision;
@@ -1519,7 +1522,8 @@ public partial class MainWindow
             _lastStreamCameraChunkX = cameraChunkX;
             _lastStreamCameraChunkY = cameraChunkY;
             _lastStreamCameraChunkZ = cameraChunkZ;
-            _lastStreamRenderRadius = radiusChunks;
+            _lastStreamRenderRadius = horizontalRadiusChunks;
+            _lastStreamVerticalRenderRadius = verticalRadiusChunks;
             _chunkBuildQueueDirty = true;
             if (prioritySortDue)
             {
@@ -1542,7 +1546,8 @@ public partial class MainWindow
         bool removedAny = false;
         _chunkMeshRemovalBuffer.Clear();
         foreach (var key in _chunkMeshesKnown)
-            if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, streamRadiusChunks))
+            if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
+                streamHorizontalRadiusChunks, streamVerticalRadiusChunks))
                 _chunkMeshRemovalBuffer.Add(key);
         foreach (var key in _chunkMeshRemovalBuffer)
         {
@@ -1552,7 +1557,8 @@ public partial class MainWindow
 
         _urgentChunkRemovalBuffer.Clear();
         foreach (var key in _urgentChunkBuilds)
-            if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, streamRadiusChunks))
+            if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
+                streamHorizontalRadiusChunks, streamVerticalRadiusChunks))
                 _urgentChunkRemovalBuffer.Add(key);
         foreach (var key in _urgentChunkRemovalBuffer)
             _urgentChunkBuilds.Remove(key);
@@ -1575,7 +1581,8 @@ public partial class MainWindow
         {
             foreach (var key in _cachedRenderChunkKeys)
             {
-                if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, streamRadiusChunks)) continue;
+                if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
+                    streamHorizontalRadiusChunks, streamVerticalRadiusChunks)) continue;
                 if (_chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key)) continue;
                 if (!MemoryBudget.CanAdmitChunk()) break;
                 QueueChunkBuild(key, bypassDebounce: true);
@@ -1587,8 +1594,10 @@ public partial class MainWindow
                     nowTimestamp + (long)(ChunkStreamDelayMilliseconds * System.Diagnostics.Stopwatch.Frequency / 1000.0));
         }
 
-        bool hasMoreInRange = HasUnbuiltChunksInRenderRange(cameraChunkX, cameraChunkY, cameraChunkZ, streamRadiusChunks);
-        bool hasUrgentInRange = _urgentChunkBuilds.Any(key => IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, streamRadiusChunks));
+        bool hasMoreInRange = HasUnbuiltChunksInRenderRange(cameraChunkX, cameraChunkY, cameraChunkZ,
+            streamHorizontalRadiusChunks, streamVerticalRadiusChunks);
+        bool hasUrgentInRange = _urgentChunkBuilds.Any(key => IsChunkWithinRenderRange(key,
+            cameraChunkX, cameraChunkY, cameraChunkZ, streamHorizontalRadiusChunks, streamVerticalRadiusChunks));
         _chunkBuildQueueDirty = hasMoreInRange || hasUrgentInRange;
         if (_chunkBuildQueueDirty) ScheduleChunkStreaming();
         else _chunkStreamingTimer.Stop();
