@@ -59,7 +59,7 @@ public partial class MainWindow
             throw new InvalidOperationException("There are no full blocks to export.");
         int minX = int.MaxValue, minY = int.MaxValue, minZ = int.MaxValue;
         int maxX = int.MinValue, maxY = int.MinValue, maxZ = int.MinValue;
-        foreach (Cell cell in _voxels.Keys)
+        foreach (Cell cell in _voxels.EnumerateCells())
         {
             minX = Math.Min(minX, cell.X); minY = Math.Min(minY, cell.Y); minZ = Math.Min(minZ, cell.Z);
             maxX = Math.Max(maxX, cell.X); maxY = Math.Max(maxY, cell.Y); maxZ = Math.Max(maxZ, cell.Z);
@@ -89,7 +89,7 @@ public partial class MainWindow
 
         var palette = new List<string> { "minecraft:air" };
         var paletteIndex = new Dictionary<string, int>(StringComparer.Ordinal) { ["minecraft:air"] = 0 };
-        foreach (BlockDefinition block in _voxels.Values)
+        foreach (BlockDefinition block in _voxels.EnumerateBlocks())
         {
             string name = "minecraft:" + block.Id;
             if (!paletteIndex.ContainsKey(name))
@@ -146,7 +146,7 @@ public partial class MainWindow
         using var writer = new JavaNbtWriter(output, leaveOpen: true);
         var palette = new List<string> { "minecraft:air" };
         var paletteIndex = new Dictionary<string, int>(StringComparer.Ordinal) { ["minecraft:air"] = 0 };
-        foreach (BlockDefinition block in _voxels.Values)
+        foreach (BlockDefinition block in _voxels.EnumerateBlocks())
         {
             string id = "minecraft:" + block.Id;
             if (!paletteIndex.ContainsKey(id))
