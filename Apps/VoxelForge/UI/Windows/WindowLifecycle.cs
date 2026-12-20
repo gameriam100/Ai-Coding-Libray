@@ -33,9 +33,6 @@ public partial class MainWindow
         UpdateCamera();
         if (_editorStateInitialized) UpdateChunkVisibility(true);
         UpdateResourceMonitorLifecycle();
-        _displayRefreshRate = GetDisplayRefreshRate();
-        _displayRefreshRateInitialized = true;
-        UpdateFramePacingSettings();
         StartViewportCompositionLoop();
         RequestViewportRender();
         OpenGlViewport.Focus();
@@ -43,16 +40,7 @@ public partial class MainWindow
 
     private void Window_LocationChanged(object? sender, EventArgs e)
     {
-        if (!IsLoaded || WindowState == System.Windows.WindowState.Minimized)
-            return;
-
-        int refreshRate = GetDisplayRefreshRate();
-        if (_displayRefreshRateInitialized && refreshRate == _displayRefreshRate)
-            return;
-
-        _displayRefreshRate = refreshRate;
-        _displayRefreshRateInitialized = true;
-        UpdateFramePacingSettings();
+        // Frame pacing is controlled only by the user's FPS setting.
     }
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
