@@ -82,10 +82,15 @@ internal interface IVoxelRenderBackend : IDisposable
     void SetSkyTimeSpeed(double multiplier);
     bool IsInitializationPending { get; }
     int PendingChunkUploadCount { get; }
+    int ResidentChunkMeshCount { get; }
+    long ResidentChunkVertexCount { get; }
+    long ResidentChunkIndexCount { get; }
+    long ResidentChunkVertexBufferBytes { get; }
+    long ResidentChunkIndexBufferBytes { get; }
     event Action? RenderWorkReady;
     RenderFrameMetrics LastFrameMetrics { get; }
 
-    void SetChunkMesh(int chunkX, int chunkY, int chunkZ, float[] vertices);
+    void SetChunkMesh(int chunkX, int chunkY, int chunkZ, IndexedChunkMesh mesh);
     void SetVisibleChunks(IReadOnlyList<GraphicsChunkKey> keys);
     void SetOverlayLines(float[] vertices);
     void SetPreviewSurfaces(float[] vertices);
