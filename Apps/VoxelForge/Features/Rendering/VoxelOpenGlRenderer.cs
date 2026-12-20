@@ -189,9 +189,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private long _occlusionEpoch;
     private int _occlusionQueryCursor;
     private bool _occlusionCameraInitialized;
-    private Vector3 _occlusionCameraPosition, _occlusionCameraForward;
+    private Vector3 _occlusionCameraPosition, _occlusionCameraForward, _occlusionCameraUp;
     private bool _occlusionCameraOrthographic;
-    private float _occlusionCameraFov, _occlusionCameraWidth, _occlusionAspect;
+    private float _occlusionCameraFov, _occlusionCameraWidth, _occlusionCameraNear, _occlusionCameraFar, _occlusionAspect;
     private double _occlusionRenderDistance, _occlusionVerticalDistance;
     private bool _gpuTimerQueriesSupported;
     private bool _gpuTimerQueriesInitializationAttempted;
@@ -1862,6 +1862,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         UpdateOcclusionView(camera, forward, aspect, renderDistance, verticalRenderDistance);
         PollOcclusionQueries();
         int regionCount = _frontToBackRegions.Count;
+        if (regionCount > 0) _occlusionQueryCursor %= regionCount;
         int occlusionQueriesIssued = 0;
         // Frustum parameters are calculated once, then reused for every region and chunk.
         RenderFrustum frustum = new(camera, forward, right, up, aspect,
@@ -1891,6 +1892,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
         {
             RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
+            if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
             if (!IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
                 horizontalFadeStart, verticalFadeStart)) continue;
             if (_occludedRegions.Contains(regionEntry.Region)) continue;
@@ -1916,6 +1918,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
         {
             RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
+            if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
             if (IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
                 horizontalFadeStart, verticalFadeStart)) continue;
             if (_occludedRegions.Contains(regionEntry.Region)) continue;
@@ -1976,11 +1979,14 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private static float[] CreateOcclusionBoxVertices()
     {
-        const float size = 32f;
-        Vector3 p000 = new(0, 0, 0), p100 = new(size, 0, 0);
-        Vector3 p010 = new(0, size, 0), p110 = new(size, size, 0);
-        Vector3 p001 = new(0, 0, size), p101 = new(size, 0, size);
-        Vector3 p011 = new(0, size, size), p111 = new(size, size, size);
+        // Slightly expand the proxy beyond the region so tiny camera changes
+        // cannot turn a previously occluded result into a visible sliver.
+        const float min = -1f;
+        const float max = 33f;
+        Vector3 p000 = new(min, min, min), p100 = new(max, min, min);
+        Vector3 p010 = new(min, max, min), p110 = new(max, max, min);
+        Vector3 p001 = new(min, min, max), p101 = new(max, min, max);
+        Vector3 p011 = new(min, max, max), p111 = new(max, max, max);
         var vertices = new List<float>(108);
         AddOcclusionQuad(vertices, p000, p010, p110, p100);
         AddOcclusionQuad(vertices, p001, p101, p111, p011);
@@ -2005,12 +2011,17 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private void UpdateOcclusionView(RenderCameraState camera, Vector3 forward, float aspect,
         double renderDistance, double verticalRenderDistance)
     {
+        Vector3 up = camera.Up.LengthSquared > 1e-8f
+            ? Vector3.Normalize(camera.Up) : Vector3.UnitY;
         bool changed = !_occlusionCameraInitialized ||
-            (camera.Position - _occlusionCameraPosition).LengthSquared > 0.0625f ||
-            Vector3.Dot(forward, _occlusionCameraForward) < 0.9998f ||
+            (camera.Position - _occlusionCameraPosition).LengthSquared > 0.0025f ||
+            Vector3.Dot(forward, _occlusionCameraForward) < 0.99998f ||
+            Vector3.Dot(up, _occlusionCameraUp) < 0.99998f ||
             camera.Orthographic != _occlusionCameraOrthographic ||
             MathF.Abs(camera.FieldOfViewRadians - _occlusionCameraFov) > 0.0001f ||
             MathF.Abs(camera.OrthographicWidth - _occlusionCameraWidth) > 0.01f ||
+            MathF.Abs(camera.NearPlane - _occlusionCameraNear) > 0.001f ||
+            MathF.Abs(camera.FarPlane - _occlusionCameraFar) > 0.1f ||
             MathF.Abs(aspect - _occlusionAspect) > 0.001f ||
             Math.Abs(renderDistance - _occlusionRenderDistance) > 0.5 ||
             Math.Abs(verticalRenderDistance - _occlusionVerticalDistance) > 0.5;
@@ -2020,12 +2031,22 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _occlusionCameraInitialized = true;
         _occlusionCameraPosition = camera.Position;
         _occlusionCameraForward = forward;
+        _occlusionCameraUp = up;
         _occlusionCameraOrthographic = camera.Orthographic;
         _occlusionCameraFov = camera.FieldOfViewRadians;
         _occlusionCameraWidth = camera.OrthographicWidth;
+        _occlusionCameraNear = camera.NearPlane;
+        _occlusionCameraFar = camera.FarPlane;
         _occlusionAspect = aspect;
         _occlusionRenderDistance = renderDistance;
         _occlusionVerticalDistance = verticalRenderDistance;
+    }
+
+    private static bool IsRegionInFrustum(GraphicsRegionKey region, RenderFrustum frustum)
+    {
+        const float regionBoundingRadius = 27.713f;
+        Vector3 center = new(region.X * 32f + 16f, region.Y * 32f + 16f, region.Z * 32f + 16f);
+        return frustum.IntersectsSphere(center, regionBoundingRadius);
     }
 
     private void InvalidateOcclusionResults()
