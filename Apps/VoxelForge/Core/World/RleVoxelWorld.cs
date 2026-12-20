@@ -197,6 +197,18 @@ public partial class MainWindow
 
             public bool ContainsKey(Cell key) => Storage.GetVoxelType(key.X, key.Y, key.Z) != 0;
 
+            public IEnumerable<BlockSpan> EnumerateSpans()
+            {
+                foreach (RleVoxelSpan span in Storage.EnumerateSpans())
+                {
+                    if (!_blockByType.TryGetValue(span.VoxelType, out BlockDefinition? block) || block is null)
+                        throw new InvalidDataException($"Unknown runtime voxel type: {span.VoxelType}");
+                    yield return new BlockSpan(span.X, span.Z, span.StartY, span.Length, block.Id);
+                }
+            }
+
+            public sealed record BlockSpan(int X, int Z, int StartY, int Length, string BlockId);
+
             public bool TryGetValue(Cell key, out BlockDefinition value)
             {
                 ushort type = Storage.GetVoxelType(key.X, key.Y, key.Z);
