@@ -79,6 +79,7 @@ public partial class MainWindow
         _blockSunlightShadingEnabled = BlockSunlightShadingBox.IsChecked == true;
         _blockAtmosphericFadeEnabled = BlockAtmosphericFadeBox.IsChecked == true;
         _nearestBlockTexturesEnabled = NearestBlockTexturesBox.IsChecked == true;
+        _microvoxelLodEnabled = MicrovoxelLodBox.IsChecked == true;
         _renderParticlesEnabled = RenderParticlesBox.IsChecked == true;
         _renderEditorOverlaysEnabled = RenderEditorOverlaysBox.IsChecked == true;
         _adaptiveMeshWorkersEnabled = AdaptiveMeshWorkersBox.IsChecked == true;
