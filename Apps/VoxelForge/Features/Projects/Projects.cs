@@ -118,20 +118,22 @@ public partial class MainWindow
         if (StructuresListBox.SelectedItem is not StructureRecord record) return;
         if (record.BlockCount == 0 || record.Blocks.Count == 0) { ShowStatus("This structure contains no blocks."); return; }
         PushUndo();
-        _voxels.Clear();
         _collisionOccupancy.Clear();
         _smallVoxels.Clear();
+        var blocksById = _blocks.ToDictionary(block => block.Id, StringComparer.OrdinalIgnoreCase);
+        var loadedBlocks = new List<KeyValuePair<Cell, BlockDefinition>>(record.BlockCount);
         int index = 0;
         for (int y = 0; y < record.Size[1]; y++)
         for (int z = 0; z < record.Size[2]; z++)
         for (int x = 0; x < record.Size[0]; x++)
         {
             string? id = record.Blocks[index++];
-            if (string.IsNullOrWhiteSpace(id)) continue;
-            var block = _blocks.FirstOrDefault(item => item.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (string.IsNullOrWhiteSpace(id) || !blocksById.TryGetValue(id, out BlockDefinition? block)) continue;
             var cell = new Cell(x, y, z);
-            if (block is not null && InBounds(cell)) { _voxels[cell] = block; _collisionOccupancy.SetOccupied(cell); }
+            if (InBounds(cell))
+                loadedBlocks.Add(new KeyValuePair<Cell, BlockDefinition>(cell, block));
         }
+        _voxels.ReplaceAll(loadedBlocks);
         RebuildWorldVisuals(); ScheduleAutosave(); ShowStatus($"Replaced the build with {record.Name}.");
     }
 
@@ -283,16 +285,18 @@ public partial class MainWindow
         _loadingProject = true;
         try
         {
-            _voxels.Clear();
             _collisionOccupancy.Clear();
             _smallVoxels.Clear();
+            var blocksById = _blocks.ToDictionary(block => block.Id, StringComparer.OrdinalIgnoreCase);
+            var loadedBlocks = new List<KeyValuePair<Cell, BlockDefinition>>(dto.Blocks.Count);
             foreach (var item in dto.Blocks)
             {
-                if (item is null) continue;
-                var block = _blocks.FirstOrDefault(b => b.Id == item.Id);
+                if (item is null || !blocksById.TryGetValue(item.Id, out BlockDefinition? block)) continue;
                 var cell = new Cell(item.X, item.Y, item.Z);
-                if (block is not null && InBounds(cell)) { _voxels[cell] = block; _collisionOccupancy.SetOccupied(cell); }
+                if (InBounds(cell))
+                    loadedBlocks.Add(new KeyValuePair<Cell, BlockDefinition>(cell, block));
             }
+            _voxels.ReplaceAll(loadedBlocks);
             SelectedBlock = _blocks.FirstOrDefault(b => b.Id == dto.SelectedBlockId) ?? FindBlock("grass_block");
             _brushMode = new[] { "Vanilla", "Drawing", "Paint" }.Contains(dto.BrushMode) ? dto.BrushMode : "Vanilla";
             _drawingPlane = dto.DrawingPlane == "Wall" ? "Wall" : "Floor";
