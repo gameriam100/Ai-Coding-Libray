@@ -94,7 +94,7 @@
                                         <TextBlock Text="V" FontSize="24" FontWeight="Bold" Foreground="#2563EB" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Border>
                                     <TextBlock Text="VoxelForge" FontSize="10" FontWeight="Bold" Foreground="#475569" Margin="0,4,0,0" />
-                                    <TextBlock Text="VERSION 1.5.101" FontSize="9" Foreground="#94A3B8" Margin="0,1,0,0" />
+                                    <TextBlock Text="VERSION 1.5.102" FontSize="9" Foreground="#94A3B8" Margin="0,1,0,0" />
                                 </StackPanel>
                             </Border>
                             <Button x:Name="NavBlocks" Tag="blocks" Content="🧱" ToolTip="Blocks" Style="{StaticResource NavButton}" Click="TabNav_Click" />
