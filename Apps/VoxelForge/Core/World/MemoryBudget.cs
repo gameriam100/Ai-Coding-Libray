@@ -73,7 +73,12 @@ internal static class MemoryBudget
 
     public static int RetentionBufferChunks => Pressure == MemoryPressure.Normal ? 1 : 0;
 
-    public static float MaxRenderScale => Pressure == MemoryPressure.Critical ? 0.5f : 0.75f;
+    public static float MaxRenderScale => Pressure switch
+    {
+        MemoryPressure.Normal => 1.0f,
+        MemoryPressure.High => 0.75f,
+        _ => 0.5f
+    };
 
     public static int ClampSamples(int requestedSamples) => Math.Clamp(requestedSamples, 0, 8);
 

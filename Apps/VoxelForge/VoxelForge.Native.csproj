@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.114</Version>
-    <AssemblyVersion>1.5.114.0</AssemblyVersion>
-    <FileVersion>1.5.114.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.114 - exact 16x16 pixel texture sampling</InformationalVersion>
+    <Version>1.5.115</Version>
+    <AssemblyVersion>1.5.115.0</AssemblyVersion>
+    <FileVersion>1.5.115.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.115 - higher-detail pixel textures and full-resolution rendering</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
