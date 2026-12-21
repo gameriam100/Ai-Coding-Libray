@@ -1462,7 +1462,9 @@ public partial class MainWindow
 
     private bool ApplyCustomShapeAt(Cell parent, bool[] shape)
     {
-        if (!CanPlaceCell(parent)) return false;
+        // Test the actual occupied microvoxels below instead of rejecting the
+        // whole 1x1x1 cell when only empty space intersects the player.
+        if (!InBounds(parent) || _collisionOccupancy.IsOccupied(parent)) return false;
         if (_smallVoxels.Keys.Any(micro => ToBlockCell(micro) == parent))
         {
             ShowStatus("That block space already contains small blocks.");
