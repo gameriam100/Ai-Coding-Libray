@@ -35,7 +35,7 @@ internal sealed class TextureMakerWindow : Window
 
     public TextureMakerResult? Result { get; private set; }
 
-    public TextureMakerWindow()
+    public TextureMakerWindow(string? blockName = null, BitmapSource? topTexture = null, BitmapSource? sideTexture = null, BitmapSource? bottomTexture = null)
     {
         Title = "VoxelForge · Texture Maker";
         Width = 900;
@@ -247,6 +247,11 @@ internal sealed class TextureMakerWindow : Window
         DockPanel.SetDock(save, Dock.Right);
         footer.Children.Add(save);
 
+        if (!string.IsNullOrWhiteSpace(blockName)) _nameBox.Text = blockName;
+        if (topTexture is not null) _faces[0] = ExpandTextureTo32(topTexture);
+        if (sideTexture is not null) _faces[1] = ExpandTextureTo32(sideTexture);
+        if (bottomTexture is not null) _faces[2] = ExpandTextureTo32(bottomTexture);
+        SynchronizeSharedTextures();
         RefreshCanvas();
         UpdateFaceButtons();
         UpdateToolButtons(tools);
@@ -625,6 +630,20 @@ internal sealed class TextureMakerWindow : Window
     private void RefreshCanvas()
     {
         _canvas.Source = BitmapSource.Create(CanvasSize, CanvasSize, 96, 96, PixelFormats.Bgra32, null, _faces[_faceIndex], CanvasSize * 4);
+    }
+
+    private static byte[] ExpandTextureTo32(BitmapSource source)
+    {
+        BitmapSource converted = source.Format == PixelFormats.Bgra32 ? source : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        if (converted.PixelWidth != 16 || converted.PixelHeight != 16)
+            throw new ArgumentException("Texture editor input must be 16×16 pixels.", nameof(source));
+        byte[] input = new byte[16 * 16 * 4];
+        converted.CopyPixels(input, 16 * 4, 0);
+        byte[] output = new byte[CanvasSize * CanvasSize * 4];
+        for (int y = 0; y < CanvasSize; y++)
+        for (int x = 0; x < CanvasSize; x++)
+            Buffer.BlockCopy(input, ((y / 2) * 16 + x / 2) * 4, output, (y * CanvasSize + x) * 4, 4);
+        return output;
     }
 
     private static BitmapSource Downsample(byte[] source)
