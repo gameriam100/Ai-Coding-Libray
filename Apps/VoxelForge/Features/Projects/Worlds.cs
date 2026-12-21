@@ -173,6 +173,30 @@ public partial class MainWindow
         }
     }
 
+    private void RenameWorld_Click(object sender, RoutedEventArgs e)
+    {
+        if (WorldsListBox.SelectedItem is not WorldRecord world) return;
+        string? name = PromptForWorldName("Rename world", world.Name);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        name = name.Trim();
+        if (name.Length > 64) name = name[..64];
+        if (string.Equals(name, world.Name, StringComparison.Ordinal)) return;
+
+        try
+        {
+            world.Name = name;
+            world.UpdatedUtc = DateTime.UtcNow;
+            SaveWorldMetadata(world);
+            if (world.Id == _activeWorldId) ExportNameBox.Text = world.Name;
+            FilterWorlds();
+            WorldsListBox.SelectedItem = _visibleWorlds.FirstOrDefault(item => item.Id == world.Id);
+            ShowStatus($"Renamed world to {world.Name}.");
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"Could not rename world: {ex.Message}");
+        }
+    }
     private async void LoadWorld_Click(object sender, RoutedEventArgs e)
     {
         if (WorldsListBox.SelectedItem is not WorldRecord world) return;
