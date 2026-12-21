@@ -668,7 +668,7 @@ public partial class MainWindow : Window
 
     private readonly record struct RenderChunkKey(int X, int Y, int Z);
 
-    private readonly record struct SunlightOccupancySnapshot(
+    private readonly record struct SkylightHeightSnapshot(
         int[] SurfaceHeights, int MinX, int MinZ, int SizeX, int SizeZ)
     {
         public int GetSurfaceHeight(int x, int z)
