@@ -2892,7 +2892,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             // multiplying the texture into near-black values in corners or shadows.
             float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * vSun);
             float ambientOcclusion = mix(0.82, 1.0, clamp(vAo, 0.0, 1.0));
-            float voxelSunShadow = mix(0.74, 1.0, clamp(vSunlight, 0.0, 1.0));
+            float voxelSunShadow = mix(0.28, 1.0, clamp(vSunlight, 0.0, 1.0));
             float warmSun = clamp(uDirectIntensity * vSun * 0.40, 0.0, 0.40);
             vec3 litColor = texel.rgb * faceLight * mix(vec3(1.0), uSunColor, warmSun) * ambientOcclusion * voxelSunShadow;
             vec3 cameraDelta = vWorldPosition - uCameraPosition;
@@ -2946,7 +2946,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             vec4 texel = texture(uAtlas, vec3(vUv, vLayer));
             float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * vSun);
             float ambientOcclusion = mix(0.82, 1.0, clamp(vAo, 0.0, 1.0));
-            float voxelSunShadow = mix(0.74, 1.0, clamp(vSunlight, 0.0, 1.0));
+            float voxelSunShadow = mix(0.28, 1.0, clamp(vSunlight, 0.0, 1.0));
             float warmSun = clamp(uDirectIntensity * vSun * 0.40, 0.0, 0.40);
             vec3 litColor = texel.rgb * faceLight * mix(vec3(1.0), uSunColor, warmSun) * ambientOcclusion * voxelSunShadow;
             vec3 cameraDelta = vWorldPosition - uCameraPosition;
