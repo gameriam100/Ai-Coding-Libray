@@ -341,11 +341,15 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         }
         else
         {
+            int bytesPerLayer = TextureSize * TextureSize * 4;
             for (int i = 0; i < layers.Count; i++)
             {
-                var layer = layers[i];
-                System.Buffer.BlockCopy(layer, 0, combined, i * TextureSize * TextureSize * 4,
-                    Math.Min(layer.Length, TextureSize * TextureSize * 4));
+                byte[] layer = layers[i] ?? throw new ArgumentException($"Texture layer {i} is null.", nameof(layers));
+                if (layer.Length != bytesPerLayer)
+                    throw new ArgumentException(
+                        $"Texture layer {i} must contain exactly {TextureSize}x{TextureSize} BGRA pixels ({bytesPerLayer} bytes); received {layer.Length}.",
+                        nameof(layers));
+                System.Buffer.BlockCopy(layer, 0, combined, i * bytesPerLayer, bytesPerLayer);
             }
         }
         lock (_commandSync)
@@ -637,9 +641,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     {
         if (_atlasTexture == 0 || _atlasNearestFilter == nearest) return;
         GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
-        // Keep nearest texel sampling within each mip, but blend between mip levels.
-        // NearestMipmapNearest switches levels abruptly and can shimmer on distant surfaces.
-        int minFilter = (int)(nearest ? TextureMinFilter.NearestMipmapLinear : TextureMinFilter.LinearMipmapLinear);
+        // Do not sample generated mip levels: they average the original 16x16
+        // pixel art into smaller images. Filtering applies only to the base tile.
+        int minFilter = (int)(nearest ? TextureMinFilter.Nearest : TextureMinFilter.Linear);
         int magFilter = (int)(nearest ? TextureMagFilter.Nearest : TextureMagFilter.Linear);
         GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, minFilter);
         GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMagFilter, magFilter);
@@ -1277,10 +1281,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             UploadPinned(TextureTarget.Texture2DArray, atlasPixels, (ptr) =>
                 GL.TexSubImage3D(TextureTarget.Texture2DArray, 0, 0, 0, 0,
                     TextureSize, TextureSize, atlasLayerCount, PixelFormat.Bgra, PixelType.UnsignedByte, ptr));
-            GL.GenerateMipmap(GenerateMipmapTarget.Texture2DArray);
-            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.NearestMipmapLinear);
+            // These are pixel-art tiles, not photographic textures. Keep only the
+            // original 16x16 level: mipmaps average pixels into smaller images and
+            // visibly change the source artwork at ordinary viewing distances.
+            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
-            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMaxLevel, 4);
+            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMaxLevel, 0);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
             _atlasNearestFilter = true;
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);
