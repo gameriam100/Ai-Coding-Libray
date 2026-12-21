@@ -1464,6 +1464,11 @@ public partial class MainWindow
     private bool ApplyCustomShapeAt(Cell parent, bool[] shape)
     {
         if (!CanPlaceCell(parent)) return false;
+        if (_smallVoxels.Keys.Any(micro => ToBlockCell(micro) == parent))
+        {
+            ShowStatus("That block space already contains small blocks.");
+            return false;
+        }
         var targets = new List<MicroCell>();
         int ox = parent.X * 16, oy = parent.Y * 16, oz = parent.Z * 16;
         for (int y = 0; y < 16; y++)
