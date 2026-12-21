@@ -89,7 +89,7 @@ public partial class MainWindow
         RebuildWorldVisuals();
         UpdateSelectionInfo();
         UpdateStats();
-        SetCustomBlockMakerButtonText("Leave and create 3D block");
+        SetCustomBlockMakerButtonText("Leave and Create 3D Block");
         ShowStatus("3D Block Maker: build inside the 16 × 16 × 16 chunk. Its floor becomes the block's bottom face.");
         if (_isInteractive && !_interactiveMenuOpen) StartMovementFrames();
     }
@@ -160,7 +160,7 @@ public partial class MainWindow
             ShowStatus("The custom block was empty, so no block was created.");
         }
 
-        SetCustomBlockMakerButtonText("Enter 3D Block Maker");
+        SetCustomBlockMakerButtonText("Enter 3D Block Menu");
         RebuildWorldVisuals();
         UpdateSelectionInfo();
         UpdateStats();
