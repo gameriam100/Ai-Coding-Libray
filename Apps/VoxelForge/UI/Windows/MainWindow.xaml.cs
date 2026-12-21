@@ -77,6 +77,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<MicroCell, BlockDefinition> _smallVoxels = new();
     private readonly Dictionary<Cell, BlockAttributeState> _blockAttributes = new();
     private readonly HashSet<Cell> _attributeSelectedBlocks = new();
+    private readonly HashSet<Cell> _lightSourceCellsPendingRefresh = new();
     private bool _attributePickMode;
     private readonly Dictionary<string, int> _blockLayerBases = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<UIElement>> _paletteElementCache = new(StringComparer.OrdinalIgnoreCase);

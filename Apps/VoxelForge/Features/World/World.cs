@@ -256,7 +256,7 @@ public partial class MainWindow
         // restoring a large block therefore removes any microvoxels in that cell.
         RemoveSmallVoxelsInBlock(cell);
         if (_voxels.TryGetValue(cell, out var existing) && existing.Id == block.Id) return;
-        _blockAttributes.Remove(cell);
+        if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
         _attributeSelectedBlocks.Remove(cell);
         _voxels[cell] = block;
         _collisionOccupancy.SetOccupied(cell);
@@ -299,7 +299,7 @@ public partial class MainWindow
         foreach (Cell cell in pending.Keys)
         {
             RemoveSmallVoxelsInBlock(cell);
-            _blockAttributes.Remove(cell);
+            if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
         }
 
@@ -331,7 +331,7 @@ public partial class MainWindow
         _voxels.RemoveMany(changed);
         foreach (Cell cell in changed)
         {
-            _blockAttributes.Remove(cell);
+            if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
             _collisionOccupancy.ClearOccupied(cell);
             RenderChunkKey key = GetRenderChunkKey(cell);
@@ -371,7 +371,7 @@ public partial class MainWindow
         _voxels.SetVerticalSpan(x, z, startY, actualLength, block);
         foreach (Cell cell in changed)
         {
-            _blockAttributes.Remove(cell);
+            if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
             _collisionOccupancy.SetOccupied(cell);
         }
@@ -417,7 +417,7 @@ public partial class MainWindow
         _voxels.SetVerticalSpan(x, z, startY, actualLength, null);
         foreach (Cell cell in changed)
         {
-            _blockAttributes.Remove(cell);
+            if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
             _collisionOccupancy.ClearOccupied(cell);
         }
@@ -448,7 +448,7 @@ public partial class MainWindow
     private bool RemoveVoxel(Cell cell)
     {
         if (!_voxels.Remove(cell)) return false;
-        _blockAttributes.Remove(cell);
+        if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
         _attributeSelectedBlocks.Remove(cell);
         _collisionOccupancy.ClearOccupied(cell);
         var key = GetRenderChunkKey(cell);
@@ -552,6 +552,8 @@ public partial class MainWindow
     {
         var changed = changedCells.Distinct().ToArray();
         if (changed.Length == 0) return;
+        if (changed.Any(cell => _lightSourceCellsPendingRefresh.Remove(cell)))
+            chunkPadding = Math.Max(chunkPadding, 1);
 
         var primaryChunks = changed.Select(GetRenderChunkKey).Distinct().ToArray();
         var dirty = new HashSet<RenderChunkKey>();

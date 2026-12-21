@@ -510,6 +510,7 @@ public partial class MainWindow
             _voxels.ReplaceAll(loadedBlocks);
             _blockAttributes.Clear();
             _attributeSelectedBlocks.Clear();
+            _lightSourceCellsPendingRefresh.Clear();
             foreach (BlockAttributeDto item in dto.BlockAttributes.Take(2_000_000))
             {
                 if (item is null || !item.LightEnabled) continue;
