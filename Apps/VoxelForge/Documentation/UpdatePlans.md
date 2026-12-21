@@ -2,6 +2,8 @@
 
 ## Completed
 
+- FPS limiting preserves fractional target rates while discarding multi-frame backlog after a slow callback, preventing brief above-cap catch-up bursts.
+
 - GPU mesh uploads are spread across frames using adaptive count and byte budgets; oversized meshes no longer block smaller queued uploads, and chunk GPU ranges grow in place when adjacent space is free.
 
 - Replaced the `IDictionary` compatibility wrapper with a typed `RleVoxelWorld` backed directly by `RleVoxelStorage`; editor, project, undo/redo, and export paths now use the RLE world API. The separate microvoxel layer remains isolated because it uses a different coordinate scale.
