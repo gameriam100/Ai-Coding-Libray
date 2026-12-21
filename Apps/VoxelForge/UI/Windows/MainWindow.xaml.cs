@@ -688,7 +688,7 @@ public partial class MainWindow : Window
     private sealed class BlockDefinition(string id, string name, string category, Color color)
     {
         public string Id { get; } = id;
-        public string Name { get; } = name;
+        public string Name { get; set; } = name;
         public string Category { get; } = category;
         public Color Color { get; set; } = color;
         public string ColorSourceId { get; set; } = id;
