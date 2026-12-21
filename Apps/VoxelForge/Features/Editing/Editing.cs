@@ -1278,6 +1278,22 @@ public partial class MainWindow
         cell.Y >= 0 && cell.Y < WorldHeight &&
         Math.Abs((long)cell.Z) <= MaxHorizontalBlockCoordinate;
 
+    private bool IsPlayerIntersectingMicroCell(MicroCell cell)
+    {
+        if (!_isInteractive || _noClip) return false;
+        const double microSize = 1.0 / 16.0;
+        double radius = PlayerWidth / 2;
+        double feet = _cameraEye.Y - PlayerEyeHeight;
+        double head = feet + PlayerHeight;
+        double left = cell.X * microSize, bottom = cell.Y * microSize, back = cell.Z * microSize;
+        return left + microSize > _cameraEye.X - radius + 0.0001 &&
+               left < _cameraEye.X + radius - 0.0001 &&
+               bottom + microSize > feet + 0.0001 &&
+               bottom < head - 0.0001 &&
+               back + microSize > _cameraEye.Z - radius + 0.0001 &&
+               back < _cameraEye.Z + radius - 0.0001;
+    }
+
     private bool IsPlayerIntersecting(Cell cell)
     {
         if (!_isInteractive || _noClip) return false;
