@@ -460,6 +460,145 @@ internal sealed class TextureMakerWindow : Window
             if (i != source) _faces[i] = (byte[])_faces[source].Clone();
     }
 
+    private void SetColor(Color color)
+    {
+        _color = color;
+        _hexBox.Text = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+        _colorPreview.Background = new SolidColorBrush(color);
+    }
+
+    private void ColorWheel_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _colorWheel.CaptureMouse();
+        PickWheelColor(e.GetPosition(_colorWheel));
+        e.Handled = true;
+    }
+
+    private void ColorWheel_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton == MouseButtonState.Pressed) PickWheelColor(e.GetPosition(_colorWheel));
+    }
+
+    private void PickWheelColor(Point point)
+    {
+        double dx = point.X - _colorWheel.ActualWidth / 2;
+        double dy = point.Y - _colorWheel.ActualHeight / 2;
+        double radius = Math.Min(_colorWheel.ActualWidth, _colorWheel.ActualHeight) / 2;
+        double distance = Math.Sqrt(dx * dx + dy * dy);
+        if (distance > radius) return;
+        double hue = (Math.Atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+        SetColor(ColorFromHsv(hue, Math.Min(1, distance / radius), 1));
+    }
+
+    private static BitmapSource CreateColorWheel(int size)
+    {
+        byte[] pixels = new byte[size * size * 4];
+        double center = (size - 1) / 2.0, radius = center;
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            double dx = x - center, dy = y - center;
+            double distance = Math.Sqrt(dx * dx + dy * dy);
+            int i = (y * size + x) * 4;
+            if (distance > radius) continue;
+            double hue = (Math.Atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+            Color c = ColorFromHsv(hue, distance / radius, 1);
+            pixels[i] = c.B; pixels[i + 1] = c.G; pixels[i + 2] = c.R; pixels[i + 3] = 255;
+        }
+        var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, pixels, size * 4);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    private static Color ColorFromHsv(double hue, double saturation, double value)
+    {
+        double chroma = value * saturation;
+        double x = chroma * (1 - Math.Abs((hue / 60) % 2 - 1));
+        double m = value - chroma;
+        (double r, double g, double b) = hue switch
+        {
+            < 60 => (chroma, x, 0), < 120 => (x, chroma, 0), < 180 => (0, chroma, x),
+            < 240 => (0, x, chroma), < 300 => (x, 0, chroma), _ => (chroma, 0, x)
+        };
+        return Color.FromRgb((byte)((r + m) * 255), (byte)((g + m) * 255), (byte)((b + m) * 255));
+    }
+
+    private void PushUndo()
+    {
+        _undo.Push(_faces.Select(face => (byte[])face.Clone()).ToArray());
+        if (_undo.Count > 40)
+        {
+            var keep = _undo.Reverse().Take(40).Reverse().ToArray();
+            _undo.Clear();
+            foreach (var item in keep) _undo.Push(item);
+        }
+        _redo.Clear();
+    }
+
+    private void RunAction(string action)
+    {
+        switch (action)
+        {
+            case "Undo":
+                if (_undo.Count == 0) return;
+                _redo.Push(_faces.Select(face => (byte[])face.Clone()).ToArray());
+                RestoreFaces(_undo.Pop());
+                break;
+            case "Redo":
+                if (_redo.Count == 0) return;
+                _undo.Push(_faces.Select(face => (byte[])face.Clone()).ToArray());
+                RestoreFaces(_redo.Pop());
+                break;
+            case "Clear":
+                PushUndo();
+                _faces[_faceIndex] = CreateBlank();
+                SynchronizeSharedTextures();
+                RefreshCanvas();
+                break;
+            case "Save": SaveResult(); break;
+        }
+    }
+
+    private void RestoreFaces(byte[][] snapshot)
+    {
+        for (int i = 0; i < 3; i++) _faces[i] = (byte[])snapshot[i].Clone();
+        RefreshCanvas();
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        bool control = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        if (control && e.Key == Key.Z) RunAction("Undo");
+        else if (control && (e.Key == Key.Y || (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && e.Key == Key.Z))) RunAction("Redo");
+        else if (control && e.Key == Key.S) RunAction("Save");
+        else if (e.Key == Key.Delete) RunAction("Clear");
+        else if (e.Key == Key.P) _tool = "Pencil";
+        else if (e.Key == Key.E) _tool = "Eraser";
+        else if (e.Key == Key.G) _tool = "Fill";
+        else if (e.Key == Key.I) _tool = "Picker";
+        else if (e.Key is Key.D1 or Key.NumPad1) _brushSize = 1;
+        else if (e.Key is Key.D2 or Key.NumPad2) _brushSize = 2;
+        else if (e.Key is Key.D3 or Key.NumPad3) _brushSize = 3;
+        else if (e.Key is Key.D4 or Key.NumPad4) _brushSize = 4;
+        else if (e.Key is Key.D5 or Key.NumPad5) _brushSize = 6;
+        else if (e.Key is Key.D6 or Key.NumPad6) _brushSize = 8;
+        else return;
+        e.Handled = true;
+        var toolPanel = FindVisualChildren<Panel>(this).FirstOrDefault(p => p.Children.OfType<Button>().Any(b => b.Tag?.ToString() == "Pencil"));
+        var sizePanel = FindVisualChildren<Panel>(this).FirstOrDefault(p => p.Children.OfType<Button>().Any(b => b.Tag is int));
+        if (toolPanel != null) UpdateToolButtons(toolPanel);
+        if (sizePanel != null) UpdateBrushButtons(sizePanel);
+    }
+
+    private static IEnumerable<T> FindVisualChildren<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) yield return match;
+            foreach (T descendant in FindVisualChildren<T>(child)) yield return descendant;
+        }
+    }
     private void RefreshCanvas()
     {
         _canvas.Source = BitmapSource.Create(CanvasSize, CanvasSize, 96, 96, PixelFormats.Bgra32, null, _faces[_faceIndex], CanvasSize * 4);
