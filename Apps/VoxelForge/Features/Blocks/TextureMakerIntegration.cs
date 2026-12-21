@@ -35,6 +35,43 @@ public partial class MainWindow
         ShowStatus($"Created custom block '{block.Name}'. Built-in blocks and textures were not changed.");
     }
 
+    private void OpenCustomBlockMaker_Click(object sender, RoutedEventArgs e)
+    {
+        var editor = new CustomBlockMakerWindow() { Owner = this };
+        if (editor.ShowDialog() != true || editor.Result is not CustomBlockMakerResult result) return;
+        if (!result.Voxels.Any(occupied => occupied))
+        {
+            ShowStatus("Build at least one voxel before creating a custom block.");
+            return;
+        }
+
+        BlockDefinition template = FindBlock("grass_block");
+        BlockDefinition block = AddCustomTextureBlock(
+            "custom_shape_" + Guid.NewGuid().ToString("N"),
+            result.Name,
+            template.TopTexture ?? template.Texture!,
+            template.SideTexture ?? template.Texture!,
+            template.BottomTexture ?? template.Texture!);
+        block.CustomShapeVoxels = (bool[])result.Voxels.Clone();
+        RefreshCustomBlock(block, $"Created 3D custom block '{block.Name}'.");
+    }
+
+    private void EditCustomBlockGeometry(string id)
+    {
+        BlockDefinition? block = _blocks.FirstOrDefault(item => item.Id == id && item.IsCustom && !item.IsDeleted);
+        if (block is null) return;
+        var editor = new CustomBlockMakerWindow(block.Name, block.CustomShapeVoxels) { Owner = this };
+        if (editor.ShowDialog() != true || editor.Result is not CustomBlockMakerResult result) return;
+        if (!result.Voxels.Any(occupied => occupied))
+        {
+            ShowStatus("A custom block must contain at least one voxel.");
+            return;
+        }
+        block.Name = result.Name.Length > 32 ? result.Name[..32] : result.Name;
+        block.CustomShapeVoxels = (bool[])result.Voxels.Clone();
+        RefreshCustomBlock(block, $"Updated 3D geometry for '{block.Name}'.");
+    }
+
     private BlockDefinition AddCustomTextureBlock(
         string id, string name, BitmapSource top, BitmapSource middle, BitmapSource bottom)
     {
