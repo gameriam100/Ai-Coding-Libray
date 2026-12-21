@@ -385,20 +385,21 @@ public partial class MainWindow
             cells.Add(new BlockCellSnapshot(new Cell(x, y, z), blockId));
             localOccupancy[(x + 1) + 18 * ((y + 1) + 18 * (z + 1))] = 1;
         }
-        var sunlightData = new byte[64 * 64 * 64];
-        var sunlightSnapshot = new SunlightOccupancySnapshot(sunlightData, -20, 0, -20, 64, 64, 64);
+        var surfaceHeights = new int[64 * 64];
+        Array.Fill(surfaceHeights, 13);
+        var skylightSnapshot = new SkylightHeightSnapshot(surfaceHeights, -20, -20, 64, 64);
         var key = new RenderChunkKey(0, 0, 0);
 
         cancellationToken.ThrowIfCancellationRequested();
-        results.Add(MeasureMeshVariant("Mesh: current settings", key, cells, localOccupancy, sunlightSnapshot,
+        results.Add(MeasureMeshVariant("Mesh: current settings", key, cells, localOccupancy, skylightSnapshot,
             layerBases, greedy, faceCull, ao, sunlight, cancellationToken));
-        results.Add(MeasureMeshVariant("Mesh: greedy meshing off", key, cells, localOccupancy, sunlightSnapshot,
+        results.Add(MeasureMeshVariant("Mesh: greedy meshing off", key, cells, localOccupancy, skylightSnapshot,
             layerBases, false, faceCull, ao, sunlight, cancellationToken));
-        results.Add(MeasureMeshVariant("Mesh: hidden-face culling off", key, cells, localOccupancy, sunlightSnapshot,
+        results.Add(MeasureMeshVariant("Mesh: hidden-face culling off", key, cells, localOccupancy, skylightSnapshot,
             layerBases, greedy, false, ao, sunlight, cancellationToken));
-        results.Add(MeasureMeshVariant("Mesh: ambient occlusion off", key, cells, localOccupancy, sunlightSnapshot,
+        results.Add(MeasureMeshVariant("Mesh: ambient occlusion off", key, cells, localOccupancy, skylightSnapshot,
             layerBases, greedy, faceCull, false, sunlight, cancellationToken));
-        results.Add(MeasureMeshVariant("Mesh: sunlight shading off", key, cells, localOccupancy, sunlightSnapshot,
+        results.Add(MeasureMeshVariant("Mesh: sunlight shading off", key, cells, localOccupancy, skylightSnapshot,
             layerBases, greedy, faceCull, ao, false, cancellationToken));
 
         foreach (string profile in new[] { "solid", "hollow-shell", "sparse", "dense" })
@@ -417,7 +418,7 @@ public partial class MainWindow
                 profileCells.Add(new BlockCellSnapshot(new Cell(x, y, z), blockId));
                 profileOccupancy[(x + 1) + 18 * ((y + 1) + 18 * (z + 1))] = 1;
             }
-            results.Add(MeasureMeshVariant("Mesh profile: " + profile, key, profileCells, profileOccupancy, sunlightSnapshot, layerBases, greedy, faceCull, ao, sunlight, cancellationToken));
+            results.Add(MeasureMeshVariant("Mesh profile: " + profile, key, profileCells, profileOccupancy, skylightSnapshot, layerBases, greedy, faceCull, ao, sunlight, cancellationToken));
         }
         results.Add(MeasureSyntheticBlockEditBenchmark(cancellationToken));
         foreach (RleStorageDiagnosticResult diagnostic in RleVoxelStorageDiagnostics.RunAll(cancellationToken))
@@ -696,7 +697,7 @@ public partial class MainWindow
         return new CpuBenchmarkResult("Blocks: synthetic place/break/replace (4,096)", elapsedTicks * 1000.0 / Stopwatch.Frequency / iterations, allocatedBytes / iterations, finalCount, iterations);
     }
     private static CpuBenchmarkResult MeasureMeshVariant(string name, RenderChunkKey key,
-        List<BlockCellSnapshot> sourceCells, byte[] occupancy, SunlightOccupancySnapshot sunlightSnapshot,
+        List<BlockCellSnapshot> sourceCells, byte[] occupancy, SkylightHeightSnapshot skylightSnapshot,
         IReadOnlyDictionary<string, int> layerBases, bool greedy, bool faceCull, bool ao, bool sunlight,
         CancellationToken cancellationToken)
     {
@@ -711,7 +712,7 @@ public partial class MainWindow
             long allocStart = GC.GetAllocatedBytesForCurrentThread();
             long start = Stopwatch.GetTimestamp();
             var output = new List<PackedVoxelVertex>(Math.Max(64, cells.Length));
-            BuildGreedyChunkVertices(key, cells, occupancy, sunlightSnapshot,
+            BuildGreedyChunkVertices(key, cells, occupancy, skylightSnapshot,
                 layerBases, greedy, faceCull, ao, sunlight,
                 PackedVoxelVertexBuilder.GetRegionLocalOffset(key.X),
                 PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Y),
