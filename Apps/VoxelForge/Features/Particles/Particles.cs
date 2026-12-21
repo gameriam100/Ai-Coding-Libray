@@ -141,12 +141,17 @@ public partial class MainWindow
                 byte[] pixels = new byte[stride * bitmap.PixelHeight];
                 bitmap.CopyPixels(pixels, stride, 0);
                 colors = new Color[bitmap.PixelWidth * bitmap.PixelHeight];
-                for (int y = 0, i = 0; y < bitmap.PixelHeight; y++)
-                    for (int x = 0; x < bitmap.PixelWidth; x++, i++)
+                int colorCount = 0;
+                // Transparent texels often contain white RGB padding. Sampling them
+                // as opaque particles creates isolated white sparks around edited blocks.
+                for (int y = 0; y < bitmap.PixelHeight; y++)
+                    for (int x = 0; x < bitmap.PixelWidth; x++)
                     {
                         int p = y * stride + x * 4;
-                        colors[i] = Color.FromRgb(pixels[p + 2], pixels[p + 1], pixels[p]);
+                        if (pixels[p + 3] < 224) continue;
+                        colors[colorCount++] = Color.FromRgb(pixels[p + 2], pixels[p + 1], pixels[p]);
                     }
+                Array.Resize(ref colors, colorCount);
                 _particleTextureColorCache[source] = colors;
             }
             catch { return block.Color; }
