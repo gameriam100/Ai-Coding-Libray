@@ -587,16 +587,7 @@ public partial class MainWindow : Window
     {
         var list = new List<BlockDefinition>();
         list.Add(CreateTexturedBlock("grass_block", "Grass Block", "terrain", "classic", Color.FromRgb(94, 157, 52)));
-        AddTexturedBlock(list, "meadow_grass_block", "Meadow Grass", "terrain", "meadow", Color.FromRgb(122, 190, 65));
-        AddTexturedBlock(list, "frost_grass_block", "Frost Grass", "terrain", "frost", Color.FromRgb(181, 218, 211));
-        AddTexturedBlock(list, "autumn_grass_block", "Autumn Grass", "terrain", "autumn", Color.FromRgb(205, 139, 43));
-        AddTexturedBlock(list, "mycelium_block", "Mycelium", "terrain", "mycelium", Color.FromRgb(133, 112, 145));
-
-        AddTexturedBlock(list, "stone", "Stone", "terrain", "stone", Color.FromRgb(146, 151, 158));
-        AddTexturedBlock(list, "slate", "Slate", "terrain", "slate", Color.FromRgb(83, 101, 119));
-        AddTexturedBlock(list, "marble", "Marble", "terrain", "marble", Color.FromRgb(229, 226, 218));
-        AddTexturedBlock(list, "limestone", "Limestone", "terrain", "limestone", Color.FromRgb(210, 198, 161));
-        AddTexturedBlock(list, "moonstone", "Moonstone", "terrain", "moonstone", Color.FromRgb(83, 84, 143));
+        list.Add(CreateTexturedBlock("stone", "Stone", "terrain", "stone", Color.FromRgb(146, 151, 158)));
 
         var dirt = new BlockDefinition("dirt", "Dirt", "terrain", Color.FromRgb(134, 96, 67));
         dirt.Texture = dirt.TopTexture = dirt.SideTexture = dirt.BottomTexture = BlockTextureLibrary.Get("classic", "bottom");
@@ -625,6 +616,17 @@ public partial class MainWindow : Window
             AddBlock(list, $"{item.Id}_wool", $"{item.Name} Wool", "wool", item.Hex, "wool");
         foreach (var item in colors)
             AddBlock(list, $"{item.Id}_concrete", $"{item.Name} Concrete", "concrete", item.Hex, "concrete");
+
+        // Append new IDs after every legacy block so saved voxel type indices
+        // remain stable for worlds created by earlier VoxelForge versions.
+        AddTexturedBlock(list, "meadow_grass_block", "Meadow Grass", "terrain", "meadow", Color.FromRgb(122, 190, 65));
+        AddTexturedBlock(list, "frost_grass_block", "Frost Grass", "terrain", "frost", Color.FromRgb(181, 218, 211));
+        AddTexturedBlock(list, "autumn_grass_block", "Autumn Grass", "terrain", "autumn", Color.FromRgb(205, 139, 43));
+        AddTexturedBlock(list, "mycelium_block", "Mycelium", "terrain", "mycelium", Color.FromRgb(133, 112, 145));
+        AddTexturedBlock(list, "slate", "Slate", "terrain", "slate", Color.FromRgb(83, 101, 119));
+        AddTexturedBlock(list, "marble", "Marble", "terrain", "marble", Color.FromRgb(229, 226, 218));
+        AddTexturedBlock(list, "limestone", "Limestone", "terrain", "limestone", Color.FromRgb(210, 198, 161));
+        AddTexturedBlock(list, "moonstone", "Moonstone", "terrain", "moonstone", Color.FromRgb(83, 84, 143));
         return list;
     }
 
@@ -786,6 +788,7 @@ public partial class MainWindow : Window
         public double RenderResolutionScale { get; set; } = 1.0;
         public int RenderScaleMigrationVersion { get; set; }
         public int VisualQualityMigrationVersion { get; set; }
+        public int SkylightLightingVersion { get; set; }
         public bool ShowEditorGrid { get; set; } = true;
         public int GridDetail { get; set; } = 2;
         public bool RenderSkyEnabled { get; set; } = true;
