@@ -167,8 +167,7 @@ internal sealed class SkyboxMesh : IDisposable
         double skyTime = _clock.getTime();
         (Vector3 zenith, Vector3 horizon, Vector3 upperHorizon) = SampleColors(skyTime);
         Vector3 sunDirection = GetSunDirection(skyTime);
-        float moonAngle = (float)(((skyTime - 0.25) * Math.PI * 2.0) +
-                          Math.PI + _moonPhaseOffset * Math.PI * 2.0);
+        float moonAngle = GetSunAngle(skyTime) + MathF.PI + _moonPhaseOffset * MathF.PI * 2f;
         Vector3 moonDirection = Vector3.Normalize(new Vector3(
             MathF.Cos(moonAngle), MathF.Sin(moonAngle), 0f));
 
@@ -230,9 +229,20 @@ internal sealed class SkyboxMesh : IDisposable
         return t * t * (3f - 2f * t);
     }
 
+    // Daylight occupies 70% of the clock (sunrise 0.15, sunset 0.85).
+    // The remaining 30% is a shorter night; noon remains at 0.50.
+    private static float GetSunAngle(double time)
+    {
+        double phase = (time - 0.15 + 1.0) % 1.0;
+        double angle = phase < 0.70
+            ? phase / 0.70 * Math.PI
+            : Math.PI + (phase - 0.70) / 0.30 * Math.PI;
+        return (float)angle;
+    }
+
     private static Vector3 GetSunDirection(double time)
     {
-        float angle = (float)((time - 0.25) * Math.PI * 2.0);
+        float angle = GetSunAngle(time);
         return Vector3.Normalize(new Vector3(MathF.Cos(angle), MathF.Sin(angle), 0f));
     }
 

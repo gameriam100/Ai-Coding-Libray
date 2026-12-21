@@ -1,9 +1,0 @@
-{
-  "profiles": {
-    "VoxelForge.Native": {
-      "commandName": "Project",
-      "launchBrowser": false,
-      "nativeDebugging": false
-    }
-  }
-}
