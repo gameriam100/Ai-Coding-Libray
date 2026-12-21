@@ -141,7 +141,6 @@ public partial class MainWindow
                 _gridRegionCacheEnabled,
                 _pixelCrispUpscalingEnabled,
                 _blockAmbientOcclusionEnabled,
-                _blockSunlightShadingEnabled,
                 _blockAtmosphericFadeEnabled,
                 _nearestBlockTexturesEnabled,
                 _microvoxelLodEnabled);
