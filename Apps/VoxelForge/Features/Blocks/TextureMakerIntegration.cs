@@ -11,8 +11,8 @@ public partial class MainWindow
 {
     private void OpenTextureMaker_Click(object sender, RoutedEventArgs e)
     {
-        var editor = new TextureMakerWindow();
-        if (editor.ShowDialog(this) != true || editor.Result is not TextureMakerResult result)
+        var editor = new TextureMakerWindow { Owner = this };
+        if (editor.ShowDialog() != true || editor.Result is not TextureMakerResult result)
             return;
 
         BlockDefinition block = AddCustomTextureBlock(
