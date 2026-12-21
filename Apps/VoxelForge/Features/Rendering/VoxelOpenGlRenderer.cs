@@ -1284,10 +1284,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             // These are pixel-art tiles, not photographic textures. Keep only the
             // original 16x16 level: mipmaps average pixels into smaller images and
             // visibly change the source artwork at ordinary viewing distances.
-            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter,
-                (int)(_atlasNearestFilter ? TextureMinFilter.Nearest : TextureMinFilter.Linear));
-            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMagFilter,
-                (int)(_atlasNearestFilter ? TextureMagFilter.Nearest : TextureMagFilter.Linear));
+            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
+            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMaxLevel, 0);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
             _atlasNearestFilter = true;
