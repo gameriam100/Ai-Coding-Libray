@@ -215,8 +215,6 @@ public partial class MainWindow
         SetPreviewGeometry(vertices);
         string modifier = _axisLockEnabled ? " · AXIS LOCK" : "";
         string cap = _strokePreviewTruncated ? " · PREVIEW LIMIT REACHED" : "";
-        UpdatePlacementHint(invalidCells.Count == 0, false,
-            $"STROKE PREVIEW · {_strokeCenterCells.Count} path cells · {_strokePreviewCells.Count} brush cells{modifier}{cap} · release to commit");
     }
 
     private void CommitActiveVoxelStroke()
@@ -1048,7 +1046,6 @@ public partial class MainWindow
                         : assisted
                             ? $"TOP-FACE ASSIST · LMB BREAK {hitMicro.X},{hitMicro.Y},{hitMicro.Z} · RMB PLACE {microTarget.X},{microTarget.Y},{microTarget.Z} · Alt = exact face"
                             : $"LMB BREAK · micro {hitMicro.X},{hitMicro.Y},{hitMicro.Z}   ·   RMB PLACE · micro {microTarget.X},{microTarget.Y},{microTarget.Z}   ·   Alt = exact face";
-                UpdatePlacementHint(valid, assisted, stateText);
             }
             CoordinatesLabel.Text = $"X {hit.Cell.X}  Y {hit.Cell.Y}  Z {hit.Cell.Z}  ·  1/16";
             return;
@@ -1066,7 +1063,6 @@ public partial class MainWindow
         {
             _lastPreviewSignature = null;
             SetPreviewGeometry(Array.Empty<float>());
-            UpdatePlacementHint(false, false, $"BLOCKED · {GetPlacementBlockerMessage(target.Value)}");
             return;
         }
 
