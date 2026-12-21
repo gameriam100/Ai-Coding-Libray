@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.127</Version>
-    <AssemblyVersion>1.5.127.0</AssemblyVersion>
-    <FileVersion>1.5.127.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.127 - remove obsolete viewport hint references</InformationalVersion>
+    <Version>1.5.128</Version>
+    <AssemblyVersion>1.5.128.0</AssemblyVersion>
+    <FileVersion>1.5.128.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.128 - color blocks and tint picker</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
@@ -42,6 +42,7 @@
   <ItemGroup>
     <Content Include="Assets/Textures/block_texture_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets/Textures/block_nature_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets/Textures/block_color_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ApplicationDefinition Include="App/App.xaml" />

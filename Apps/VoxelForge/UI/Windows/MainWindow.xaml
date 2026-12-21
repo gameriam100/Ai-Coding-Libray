@@ -151,11 +151,28 @@
                                     <Button Tag="terrain" Content="Nature" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
                                     <Button Tag="wool" Content="Wool" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
                                     <Button Tag="concrete" Content="Concrete" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
+                                    <Button Tag="color" Content="Color Blocks" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
                                 </StackPanel>
                                 <StackPanel x:Name="BlockPaletteScreen" Visibility="Collapsed">
                                     <Button Content="← Back" HorizontalAlignment="Left" Padding="8,5" Click="BackToCategories_Click" />
                                     <TextBlock x:Name="BlockPaletteTitle" Text="Nature" FontSize="14" FontWeight="Bold" Foreground="#172033" Margin="0,5,0,7" />
                                     <WrapPanel x:Name="BlockPaletteGrid" Width="288" HorizontalAlignment="Left" />
+                                    <Border x:Name="ColorCustomizerPanel" Visibility="Collapsed" Margin="0,10,0,0" Padding="10"
+                                            CornerRadius="8" BorderBrush="#DBE3EC" BorderThickness="1" Background="#FFFFFF">
+                                        <StackPanel HorizontalAlignment="Center">
+                                            <TextBlock Text="CHOOSE BLOCK COLOR" FontSize="10" FontWeight="Bold" Foreground="#475569" Margin="0,0,0,8" />
+                                            <Image x:Name="ColorWheelImage" Width="184" Height="184" Stretch="Fill"
+                                                   MouseLeftButtonDown="ColorWheelImage_MouseLeftButtonDown" Cursor="Hand" />
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,9,0,8">
+                                                <Border x:Name="ColorSelectionPreview" Width="24" Height="24" CornerRadius="5"
+                                                        BorderBrush="#94A3B8" BorderThickness="1" Background="White" />
+                                                <TextBlock x:Name="ColorSelectionHex" Text="#FFFFFF" VerticalAlignment="Center"
+                                                           Margin="8,0,0,0" FontFamily="Consolas" FontSize="11" Foreground="#334155" />
+                                            </StackPanel>
+                                            <Button Content="Submit Color" MinWidth="120" Background="#2563EB" Foreground="White"
+                                                    BorderBrush="#2563EB" Click="SubmitBlockColor_Click" />
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
                             </StackPanel>
 

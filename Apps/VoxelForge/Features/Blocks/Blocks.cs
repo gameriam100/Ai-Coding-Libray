@@ -109,7 +109,7 @@ public partial class MainWindow
     {
         if (sender is not Button button || button.Tag is not string category) return;
         _activeCategory = category;
-        BlockPaletteTitle.Text = category switch { "terrain" => "Nature", "wool" => "Wool", _ => "Concrete" };
+        BlockPaletteTitle.Text = category switch { "terrain" => "Nature", "wool" => "Wool", "color" => "Color Blocks", _ => "Concrete" };
         BlockHomeScreen.Visibility = Visibility.Collapsed;
         BlockPaletteScreen.Visibility = Visibility.Visible;
         PopulateBlockPalette();
@@ -172,6 +172,99 @@ public partial class MainWindow
         else _activePaletteIndex = Math.Clamp(_activePaletteIndex, 0, Math.Max(0, paletteBlocks.Count - 1));
     }
 
+    private BitmapSource CreateColorWheelBitmap()
+    {
+        const int size = 184;
+        const double center = (size - 1) / 2.0;
+        double radius = center - 1;
+        byte[] pixels = new byte[size * size * 4];
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            double dx = x - center, dy = y - center;
+            double distance = Math.Sqrt(dx * dx + dy * dy);
+            int p = (y * size + x) * 4;
+            if (distance > radius) { pixels[p + 3] = 0; continue; }
+            double hue = (Math.Atan2(dy, dx) * 180.0 / Math.PI + 360.0) % 360.0;
+            Color c = HsvToColor(hue, Math.Clamp(distance / radius, 0, 1));
+            pixels[p] = c.B; pixels[p + 1] = c.G; pixels[p + 2] = c.R; pixels[p + 3] = 255;
+        }
+        var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, pixels, size * 4);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    private static Color HsvToColor(double hue, double saturation)
+    {
+        double chroma = saturation, h = hue / 60.0, x = chroma * (1 - Math.Abs(h % 2 - 1));
+        (double r, double g, double b) = h switch
+        {
+            < 1 => (chroma, x, 0), < 2 => (x, chroma, 0), < 3 => (0, chroma, x),
+            < 4 => (0, x, chroma), < 5 => (x, 0, chroma), _ => (chroma, 0, x)
+        };
+        double m = 1 - chroma;
+        return Color.FromRgb((byte)Math.Round((r + m) * 255), (byte)Math.Round((g + m) * 255), (byte)Math.Round((b + m) * 255));
+    }
+
+    private void ColorWheelImage_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_pendingColorBlock is null) return;
+        Point point = e.GetPosition(ColorWheelImage);
+        double dx = point.X * 184 / Math.Max(1, ColorWheelImage.ActualWidth) - 91.5;
+        double dy = point.Y * 184 / Math.Max(1, ColorWheelImage.ActualHeight) - 91.5;
+        double distance = Math.Min(90, Math.Sqrt(dx * dx + dy * dy));
+        double hue = (Math.Atan2(dy, dx) * 180.0 / Math.PI + 360.0) % 360.0;
+        _pendingBlockColor = HsvToColor(hue, distance / 90.0);
+        UpdateColorSelectionPreview();
+        e.Handled = true;
+    }
+
+    private void UpdateColorSelectionPreview()
+    {
+        ColorSelectionPreview.Background = new SolidColorBrush(_pendingBlockColor);
+        ColorSelectionHex.Text = $"#{_pendingBlockColor.R:X2}{_pendingBlockColor.G:X2}{_pendingBlockColor.B:X2}";
+    }
+
+    private static BitmapSource TintColorBlockTexture(BitmapSource source, Color tint)
+    {
+        BitmapSource converted = source.Format == PixelFormats.Bgra32 ? source : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        byte[] pixels = new byte[16 * 16 * 4];
+        converted.CopyPixels(pixels, 16 * 4, 0);
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            double luminance = (pixels[i + 2] * 0.2126 + pixels[i + 1] * 0.7152 + pixels[i] * 0.0722) / 255.0;
+            pixels[i] = (byte)Math.Clamp((int)Math.Round(tint.B * luminance), 0, 255);
+            pixels[i + 1] = (byte)Math.Clamp((int)Math.Round(tint.G * luminance), 0, 255);
+            pixels[i + 2] = (byte)Math.Clamp((int)Math.Round(tint.R * luminance), 0, 255);
+        }
+        var result = BitmapSource.Create(16, 16, 96, 96, PixelFormats.Bgra32, null, pixels, 16 * 4);
+        result.Freeze();
+        return result;
+    }
+
+    private void ApplyColorBlockTint(BlockDefinition block, Color tint)
+    {
+        if (block.Category != "color" || block.OriginalTopTexture is null ||
+            block.OriginalSideTexture is null || block.OriginalBottomTexture is null) return;
+        block.Color = tint;
+        block.TopTexture = TintColorBlockTexture(block.OriginalTopTexture, tint);
+        block.SideTexture = TintColorBlockTexture(block.OriginalSideTexture, tint);
+        block.BottomTexture = TintColorBlockTexture(block.OriginalBottomTexture, tint);
+        block.Texture = block.SideTexture;
+    }
+
+    private void SubmitBlockColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingColorBlock is null) return;
+        ApplyColorBlockTint(_pendingColorBlock, _pendingBlockColor);
+        _glAtlasRevision++;
+        SelectedBlockPreview.Background = PixelPreviewBrush(_pendingColorBlock.Texture!);
+        _paletteElementCache.Remove("color");
+        PopulateBlockPalette(forceRebuild: true);
+        RequestViewportRender();
+        ShowStatus($"Applied color to {_pendingColorBlock.Name}.");
+    }
+
     private void BlockPalette_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (BlockPaletteScreen.Visibility != Visibility.Visible) return;
@@ -204,6 +297,14 @@ public partial class MainWindow
         }
         SelectedBlockLabel.Text = block.Name;
         SelectedBlockPreview.Background = PixelPreviewBrush(block.Texture!);
+        ColorCustomizerPanel.Visibility = block.Category == "color" ? Visibility.Visible : Visibility.Collapsed;
+        if (block.Category == "color")
+        {
+            _pendingColorBlock = block;
+            _pendingBlockColor = block.Color;
+            ColorWheelImage.Source ??= CreateColorWheelBitmap();
+            UpdateColorSelectionPreview();
+        }
         _recentIds.Remove(block.Id);
         _recentIds.AddFirst(block.Id);
         while (_recentIds.Count > 9) _recentIds.RemoveLast();
