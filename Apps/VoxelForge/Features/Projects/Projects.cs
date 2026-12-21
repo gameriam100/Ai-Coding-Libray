@@ -472,7 +472,14 @@ public partial class MainWindow
             SmallBlocks = _smallVoxels.Select(p => new SmallBlockDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, Id = p.Value.Id }).ToList(),
             BlockAttributes = _blockAttributes.Select(p => new BlockAttributeDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, LightEnabled = p.Value.LightEnabled, LightRange = p.Value.LightRange }).ToList(),
             ColorBlockTints = _blocks.Where(b => b.Category == "color" && !b.Id.StartsWith("custom_color_", StringComparison.OrdinalIgnoreCase)).Select(b => new ColorBlockTintDto { Id = b.Id, R = b.Color.R, G = b.Color.G, B = b.Color.B }).ToList(),
-            CustomColorBlocks = _blocks.Where(b => b.Id.StartsWith("custom_color_", StringComparison.OrdinalIgnoreCase)).Select(b => new CustomColorBlockDto { Id = b.Id, SourceId = b.ColorSourceId, R = b.Color.R, G = b.Color.G, B = b.Color.B }).ToList(),
+            CustomColorBlocks = _blocks.Where(b => b.Id.StartsWith("custom_color_", StringComparison.OrdinalIgnoreCase) && !b.IsDeleted).Select(b => new CustomColorBlockDto { Id = b.Id, SourceId = b.ColorSourceId, R = b.Color.R, G = b.Color.G, B = b.Color.B }).ToList(),
+            CustomTextureBlocks = _blocks.Where(b => b.Category == "custom" && !b.IsDeleted).Select(b => new CustomTextureBlockDto
+            {
+                Id = b.Id, Name = b.Name,
+                TopPixels = EncodeTexturePixels(b.TopTexture!),
+                MiddlePixels = EncodeTexturePixels(b.SideTexture!),
+                BottomPixels = EncodeTexturePixels(b.BottomTexture!)
+            }).ToList(),
             SelectedBlockId = SelectedBlock.Id,
             BrushMode = _brushMode, DrawingPlane = _drawingPlane, BrushShape = _brushShape, BrushSize = _brushSize,
             BuildSpeed = _buildSpeed, PlaceSpeed = _placeSpeed, MirrorX = _mirrorX, MirrorY = _mirrorY,
@@ -493,6 +500,7 @@ public partial class MainWindow
         dto.BlockAttributes ??= [];
         dto.ColorBlockTints ??= [];
         dto.CustomColorBlocks ??= [];
+        dto.CustomTextureBlocks ??= [];
         dto.CameraEye ??= [8, 5, 28];
         dto.Favorites ??= [];
         dto.Recent ??= [];
@@ -502,6 +510,8 @@ public partial class MainWindow
         {
             _collisionOccupancy.Clear();
             _smallVoxels.Clear();
+            foreach (BlockDefinition customBlock in _blocks.Where(block => block.IsCustom))
+                customBlock.IsDeleted = true;
             foreach (CustomColorBlockDto custom in dto.CustomColorBlocks.Take(4096))
             {
                 if (string.IsNullOrWhiteSpace(custom.Id) || string.IsNullOrWhiteSpace(custom.SourceId)) continue;
@@ -512,6 +522,8 @@ public partial class MainWindow
                 if (!string.Equals(restored.Id, custom.Id, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("A custom color block has an inconsistent identifier.");
             }
+            foreach (CustomTextureBlockDto custom in dto.CustomTextureBlocks.Take(1024))
+                RestoreCustomTextureBlock(custom);
             var blocksById = _blocks.ToDictionary(block => block.Id, StringComparer.OrdinalIgnoreCase);
             var loadedBlocks = new List<KeyValuePair<Cell, BlockDefinition>>(dto.Blocks.Count);
             foreach (var item in dto.Blocks)
@@ -540,13 +552,19 @@ public partial class MainWindow
                 if (InBounds(baseCell))
                     _smallVoxels[new MicroCell(item.X, item.Y, item.Z)] = smallBlock;
             }
-            foreach (BlockDefinition colorBlock in _blocks.Where(b => b.Category == "color"))
+            foreach (BlockDefinition colorBlock in _blocks.Where(b => b.Category == "color" && !b.IsDeleted))
                 ApplyColorBlockTint(colorBlock, Colors.White);
             foreach (ColorBlockTintDto tint in dto.ColorBlockTints.Take(32))
             {
-                BlockDefinition? colorBlock = _blocks.FirstOrDefault(b => b.Id == tint.Id && b.Category == "color");
+                BlockDefinition? colorBlock = _blocks.FirstOrDefault(b => b.Id == tint.Id && b.Category == "color" && !b.IsDeleted);
                 if (colorBlock is not null)
                     ApplyColorBlockTint(colorBlock, Color.FromRgb((byte)Math.Clamp(tint.R, 0, 255), (byte)Math.Clamp(tint.G, 0, 255), (byte)Math.Clamp(tint.B, 0, 255)));
+            }
+            foreach (CustomColorBlockDto custom in dto.CustomColorBlocks.Take(4096))
+            {
+                BlockDefinition? colorBlock = _blocks.FirstOrDefault(b => b.Id == custom.Id && b.Category == "color" && !b.IsDeleted);
+                if (colorBlock is not null)
+                    ApplyColorBlockTint(colorBlock, Color.FromRgb((byte)Math.Clamp(custom.R, 0, 255), (byte)Math.Clamp(custom.G, 0, 255), (byte)Math.Clamp(custom.B, 0, 255)));
             }
             _glAtlasRevision++;
             SelectedBlock = _blocks.FirstOrDefault(b => b.Id == dto.SelectedBlockId) ?? FindBlock("grass_block");

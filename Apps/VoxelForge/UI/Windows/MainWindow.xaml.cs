@@ -699,6 +699,8 @@ public partial class MainWindow : Window
         public BitmapSource? TopTexture { get; set; }
         public BitmapSource? SideTexture { get; set; }
         public BitmapSource? BottomTexture { get; set; }
+        public bool IsCustom { get; set; }
+        public bool IsDeleted { get; set; }
         public override string ToString() => Name;
     }
 
@@ -754,6 +756,14 @@ public partial class MainWindow : Window
     private sealed class BlockAttributeDto { public int X { get; set; } public int Y { get; set; } public int Z { get; set; } public bool LightEnabled { get; set; } public int LightRange { get; set; } = 6; }
     private sealed class ColorBlockTintDto { public string Id { get; set; } = ""; public int R { get; set; } = 255; public int G { get; set; } = 255; public int B { get; set; } = 255; }
     private sealed class CustomColorBlockDto { public string Id { get; set; } = ""; public string SourceId { get; set; } = ""; public int R { get; set; } = 255; public int G { get; set; } = 255; public int B { get; set; } = 255; }
+    private sealed class CustomTextureBlockDto
+    {
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "Custom Block";
+        public string TopPixels { get; set; } = "";
+        public string MiddlePixels { get; set; } = "";
+        public string BottomPixels { get; set; } = "";
+    }
     private sealed class ProjectDto
     {
         public int ChunkCount { get; set; } = 1;
@@ -762,6 +772,7 @@ public partial class MainWindow : Window
         public List<BlockAttributeDto> BlockAttributes { get; set; } = [];
         public List<ColorBlockTintDto> ColorBlockTints { get; set; } = [];
         public List<CustomColorBlockDto> CustomColorBlocks { get; set; } = [];
+        public List<CustomTextureBlockDto> CustomTextureBlocks { get; set; } = [];
         public string SelectedBlockId { get; set; } = "grass_block";
         public string BrushMode { get; set; } = "Vanilla";
         public string DrawingPlane { get; set; } = "Floor";
