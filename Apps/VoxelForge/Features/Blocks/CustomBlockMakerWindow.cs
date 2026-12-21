@@ -15,6 +15,7 @@ public sealed class CustomBlockMakerWindow : Window
 {
     private const int Size = 16;
     private readonly bool[] _voxels = new bool[Size * Size * Size];
+    private readonly bool[] _selected = new bool[Size * Size * Size];
     private readonly Button[,] _cells = new Button[Size, Size];
     private readonly Viewport3D _viewport = new();
     private readonly TextBox _nameBox = new();
@@ -23,6 +24,7 @@ public sealed class CustomBlockMakerWindow : Window
     private readonly TextBlock _countLabel = new();
     private int _layer;
     private bool _erase;
+    private bool _selectMode;
     private double _yaw = -0.7;
     private double _pitch = 0.55;
     private double _distance = 30;
@@ -99,9 +101,9 @@ public sealed class CustomBlockMakerWindow : Window
         var draw = MakeButton("✎  Draw", 0, 38, true);
         var erase = MakeButton("⌫  Erase", 0, 38, false);
         var select = MakeButton("⌗  Select", 0, 38, false);
-        draw.Click += (_, _) => { _erase = false; SetToolState(draw, erase, select); };
-        erase.Click += (_, _) => { _erase = true; SetToolState(erase, draw, select); };
-        select.Click += (_, _) => { _erase = false; SetToolState(select, draw, erase); };
+        draw.Click += (_, _) => { _erase = false; _selectMode = false; SetToolState(draw, erase, select); };
+        erase.Click += (_, _) => { _erase = true; _selectMode = false; SetToolState(erase, draw, select); };
+        select.Click += (_, _) => { _erase = false; _selectMode = true; SetToolState(select, draw, erase); };
         toolRow.Children.Add(draw);
         toolRow.Children.Add(erase);
         toolRow.Children.Add(select);
@@ -129,10 +131,16 @@ public sealed class CustomBlockMakerWindow : Window
         {
             int cx = x, cz = z;
             var cell = new Button { Margin = new Thickness(1), Padding = new Thickness(0), MinWidth = 22, MinHeight = 22, Background = Brush("#F7F9FC"), BorderBrush = Brush("#CBD5E1"), BorderThickness = new Thickness(1), ToolTip = $"X {x}, Z {z}" };
-            cell.Click += (_, _) => ToggleCell(cx, cz);
+            cell.Click += (_, _) =>
+            {
+                if (_selectMode) SetSelected(cx, cz, !_selected[Index(cx, _layer, cz)]);
+                else ToggleCell(cx, cz);
+            };
             cell.MouseEnter += (_, _) =>
             {
-                if (Mouse.LeftButton == MouseButtonState.Pressed) SetCell(cx, cz, !_erase);
+                if (Mouse.LeftButton != MouseButtonState.Pressed) return;
+                if (_selectMode) SetSelected(cx, cz, true);
+                else SetCell(cx, cz, !_erase);
             };
             _cells[x, z] = cell;
             grid.Children.Add(cell);
@@ -182,6 +190,12 @@ public sealed class CustomBlockMakerWindow : Window
 
     private void ToggleCell(int x, int z) => SetCell(x, z, !_voxels[Index(x, _layer, z)]);
 
+    private void SetSelected(int x, int z, bool selected)
+    {
+        _selected[Index(x, _layer, z)] = selected;
+        RefreshGrid();
+    }
+
     private void SetCell(int x, int z, bool filled)
     {
         int index = Index(x, _layer, z);
@@ -204,8 +218,9 @@ public sealed class CustomBlockMakerWindow : Window
         for (int x = 0; x < 16; x++)
         {
             bool filled = _voxels[Index(x, _layer, z)];
-            _cells[x, z].Background = filled ? Brush("#DBEAFE") : Brush("#F7F9FC");
-            _cells[x, z].BorderBrush = filled ? Brush("#2563EB") : Brush("#CBD5E1");
+            bool selected = _selected[Index(x, _layer, z)];
+            _cells[x, z].Background = selected ? Brush("#FEF3C7") : filled ? Brush("#DBEAFE") : Brush("#F7F9FC");
+            _cells[x, z].BorderBrush = selected ? Brush("#D97706") : filled ? Brush("#2563EB") : Brush("#CBD5E1");
         }
     }
 
