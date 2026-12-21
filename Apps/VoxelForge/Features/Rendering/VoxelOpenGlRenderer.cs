@@ -2873,19 +2873,15 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             float verticalFade = 1.0 - smoothstep(
                 uEdgeFadeVerticalStart, uEdgeFadeVerticalEnd, verticalDistance);
             float edgeFade = min(horizontalFade, verticalFade);
-            // Fade the render-distance boundary into the horizon color instead of
-            // discarding random fragments; this keeps distant block silhouettes solid.
-            litColor = mix(litColor, horizonHaze, 1.0 - edgeFade);
-            if (uLodFadeEnabled != 0)
-            {
-                float lodFade = 1.0 - smoothstep(
-                    uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared);
-                // Restore the original screen-locked ordered-dither dissolve.
-                // The microvoxel fragments disappear progressively while the
-                // opaque base-block pass keeps terrain silhouettes solid.
-                float dither = Bayer4Threshold(ivec2(gl_FragCoord.xy));
-                if (dither >= lodFade) discard;
-            }
+            float lodFade = uLodFadeEnabled != 0
+                ? 1.0 - smoothstep(uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared)
+                : 1.0;
+            // Restore the original chunk fade-in/fade-out: ordered screen-space
+            // dithering removes fragments at the render-distance boundary. Do not
+            // tint disappearing terrain toward the pale horizon color.
+            float combinedFade = min(edgeFade, lodFade);
+            float dither = Bayer4Threshold(ivec2(gl_FragCoord.xy));
+            if (dither >= combinedFade) discard;
             FragColor = vec4(litColor, texel.a);
         }
         """;
