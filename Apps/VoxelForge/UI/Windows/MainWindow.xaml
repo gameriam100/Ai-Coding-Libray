@@ -132,6 +132,9 @@
                                     <Button Tag="worlds" Content="▣  Worlds" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
                                     <Button Tag="keybinds" Content="⌨  Keybinds" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
                                 </UniformGrid>
+                                <Button Content="⬡  3D Block Maker" MinHeight="58" Margin="4,8,4,2" FontSize="14" FontWeight="SemiBold" Click="OpenCustomBlockMaker_Click" />
+                                <UniformGrid Columns="2">
+                                </UniformGrid>
                             </StackPanel>
                             <!-- BLOCKS -->
                             <StackPanel x:Name="SectionBlocks">
