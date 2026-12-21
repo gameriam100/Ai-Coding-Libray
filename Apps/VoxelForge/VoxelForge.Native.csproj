@@ -40,6 +40,9 @@
     <None Update="Sky\Shaders\skybox.frag" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="Assets/Textures/block_texture_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ApplicationDefinition Include="App/App.xaml" />
     <Page Include="UI/Windows/MainWindow.xaml" />
     <Compile Remove="Tests/**/*.cs" />

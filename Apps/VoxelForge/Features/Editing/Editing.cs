@@ -1161,6 +1161,12 @@ public partial class MainWindow
 
     private void SetPreviewGeometry(float[] vertices)
     {
+        // Preview meshes are rebuilt only when the actual vertex geometry changes.
+        // This avoids re-uploading identical overlay buffers after unrelated edits.
+        if (vertices.AsSpan().SequenceEqual(_lastPreviewGeometryVertices))
+            return;
+
+        _lastPreviewGeometryVertices = vertices;
         bool hasGeometry = vertices.Length > 0;
         if (!hasGeometry && !_previewGeometryActive)
             return;

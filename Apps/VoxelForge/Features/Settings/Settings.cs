@@ -139,7 +139,7 @@ public partial class MainWindow
                 renderScale = 0.5;
                 antiAliasing = 0;
                 ambientOcclusion = false;
-                sunlightShading = false;
+                sunlightShading = true;
                 atmosphericFade = false;
                 particles = false;
                 break;
@@ -167,7 +167,7 @@ public partial class MainWindow
                 renderScale = 1.0;
                 antiAliasing = 2;
                 ambientOcclusion = false;
-                sunlightShading = false;
+                sunlightShading = true;
                 atmosphericFade = false;
                 particles = true;
                 break;

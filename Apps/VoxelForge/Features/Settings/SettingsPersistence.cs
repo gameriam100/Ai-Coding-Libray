@@ -50,6 +50,7 @@ public partial class MainWindow
                 RenderResolutionScale = _renderResolutionScale,
                 RenderScaleMigrationVersion = 1,
                 VisualQualityMigrationVersion = 1,
+                SkylightLightingVersion = 1,
                 ShowEditorGrid = _showEditorGrid,
                 GridDetail = _gridDetail,
                 RenderSkyEnabled = _renderSkyEnabled,
@@ -126,7 +127,7 @@ public partial class MainWindow
             _greedyMeshingEnabled = data.GreedyMeshingEnabled;
             _blockFaceCullingEnabled = data.BlockFaceCullingEnabled;
             _blockAmbientOcclusionEnabled = data.BlockAmbientOcclusionEnabled;
-            _blockSunlightShadingEnabled = applyVisualDefaults ? false : data.BlockSunlightShadingEnabled;
+            _blockSunlightShadingEnabled = applyVisualDefaults || data.SkylightLightingVersion < 1 || data.BlockSunlightShadingEnabled;
             _blockAtmosphericFadeEnabled = applyVisualDefaults ? false : data.BlockAtmosphericFadeEnabled;
             _nearestBlockTexturesEnabled = data.NearestBlockTexturesEnabled;
             _microvoxelLodEnabled = data.MicrovoxelLodEnabled;
