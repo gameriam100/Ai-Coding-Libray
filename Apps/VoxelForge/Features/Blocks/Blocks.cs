@@ -109,7 +109,7 @@ public partial class MainWindow
     {
         if (sender is not Button button || button.Tag is not string category) return;
         _activeCategory = category;
-        BlockPaletteTitle.Text = category switch { "terrain" => "Nature", "wool" => "Wool", "color" => "Color Blocks", _ => "Concrete" };
+        BlockPaletteTitle.Text = category switch { "terrain" => "Nature", "wool" => "Wool", "color" => "Color Blocks", "custom" => "Custom Blocks", _ => "Concrete" };
         BlockHomeScreen.Visibility = Visibility.Collapsed;
         BlockPaletteScreen.Visibility = Visibility.Visible;
         PopulateBlockPalette();
@@ -124,7 +124,7 @@ public partial class MainWindow
     private List<BlockDefinition> GetActivePaletteBlocks()
     {
         if (_paletteBlocksCache.TryGetValue(_activeCategory, out var cached)) return cached;
-        var blocks = _blocks.Where(block => block.Category == _activeCategory).ToList();
+        var blocks = _blocks.Where(block => block.Category == _activeCategory && !block.IsDeleted).ToList();
         _paletteBlocksCache[_activeCategory] = blocks;
         return blocks;
     }
@@ -153,6 +153,12 @@ public partial class MainWindow
                 var favoriteItem = new MenuItem { Header = _favoriteIds.Contains(block.Id) ? "Remove favorite" : "Add to favorites" };
                 favoriteItem.Click += (_, _) => ToggleFavorite(block.Id);
                 context.Items.Add(favoriteItem);
+                if (block.IsCustom)
+                {
+                    var deleteItem = new MenuItem { Header = "Delete custom block" };
+                    deleteItem.Click += (_, _) => DeleteCustomBlock(block.Id);
+                    context.Items.Add(deleteItem);
+                }
                 context.Opened += (_, _) => favoriteItem.Header = _favoriteIds.Contains(block.Id) ? "Remove favorite" : "Add to favorites";
                 select.ContextMenu = context;
                 var label = new TextBlock { Text = ShortBlockName(block.Name), FontSize = 8, Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105)), TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Stretch, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -232,10 +238,10 @@ public partial class MainWindow
         converted.CopyPixels(pixels, 16 * 4, 0);
         for (int i = 0; i < pixels.Length; i += 4)
         {
-            double luminance = (pixels[i + 2] * 0.2126 + pixels[i + 1] * 0.7152 + pixels[i] * 0.0722) / 255.0;
-            pixels[i] = (byte)Math.Clamp((int)Math.Round(tint.B * luminance), 0, 255);
-            pixels[i + 1] = (byte)Math.Clamp((int)Math.Round(tint.G * luminance), 0, 255);
-            pixels[i + 2] = (byte)Math.Clamp((int)Math.Round(tint.R * luminance), 0, 255);
+            // Modulate the existing texture channels directly; preserve its pixel detail and hue.
+            pixels[i] = (byte)((pixels[i] * tint.B + 127) / 255);
+            pixels[i + 1] = (byte)((pixels[i + 1] * tint.G + 127) / 255);
+            pixels[i + 2] = (byte)((pixels[i + 2] * tint.R + 127) / 255);
         }
         var result = BitmapSource.Create(16, 16, 96, 96, PixelFormats.Bgra32, null, pixels, 16 * 4);
         result.Freeze();
@@ -261,11 +267,17 @@ public partial class MainWindow
         string id = $"custom_color_{template.Id}_{hex}";
         BlockDefinition? existing = _blocks.FirstOrDefault(block =>
             string.Equals(block.Id, id, StringComparison.OrdinalIgnoreCase));
-        if (existing is not null) return existing;
+        if (existing is not null)
+        {
+            existing.IsDeleted = false;
+            ApplyColorBlockTint(existing, tint);
+            return existing;
+        }
 
         var custom = new BlockDefinition(id, $"{template.Name} #{hex}", "color", tint)
         {
             ColorSourceId = template.Id,
+            IsCustom = true,
             OriginalTopTexture = template.OriginalTopTexture,
             OriginalSideTexture = template.OriginalSideTexture,
             OriginalBottomTexture = template.OriginalBottomTexture

@@ -119,7 +119,7 @@
                         <Grid>
                             <!-- MAIN MENU -->
                             <StackPanel x:Name="SectionMenu">
-                                <TextBlock Text="VoxelForge 1.5.125" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="2,0,0,3" />
+                                <TextBlock Text="VoxelForge 1.5.129" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="2,0,0,3" />
                                 <TextBlock Text="EDITOR MENU" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="2,2,0,8" />
                                 <UniformGrid Columns="2">
                                     <Button Tag="blocks" Content="Blocks" MinHeight="44" Margin="3" Click="MenuItem_Click" />
@@ -152,6 +152,8 @@
                                     <Button Tag="wool" Content="Wool" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
                                     <Button Tag="concrete" Content="Concrete" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
                                     <Button Tag="color" Content="Color Blocks" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
+                                    <Button Content="Texture Maker" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="OpenTextureMaker_Click" />
+                                    <Button Tag="custom" Content="Custom Blocks" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
                                 </StackPanel>
                                 <StackPanel x:Name="BlockPaletteScreen" Visibility="Collapsed">
                                     <Button Content="← Back" HorizontalAlignment="Left" Padding="8,5" Click="BackToCategories_Click" />

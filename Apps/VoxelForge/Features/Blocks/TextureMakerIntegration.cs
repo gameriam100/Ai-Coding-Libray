@@ -1,0 +1,157 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace VoxelForge.Native;
+
+public partial class MainWindow
+{
+    private void OpenTextureMaker_Click(object sender, RoutedEventArgs e)
+    {
+        var editor = new TextureMakerWindow();
+        if (editor.ShowDialog(this) != true || editor.Result is not TextureMakerResult result)
+            return;
+
+        BlockDefinition block = AddCustomTextureBlock(
+            "custom_texture_" + Guid.NewGuid().ToString("N"),
+            result.Name,
+            result.Top,
+            result.Middle,
+            result.Bottom);
+        _glAtlasRevision++;
+        _paletteBlocksCache.Remove("custom");
+        _paletteElementCache.Remove("custom");
+        _activeCategory = "custom";
+        BlockHomeScreen.Visibility = Visibility.Collapsed;
+        BlockPaletteScreen.Visibility = Visibility.Visible;
+        BlockPaletteTitle.Text = "Custom Blocks";
+        PopulateBlockPalette(forceRebuild: true);
+        SelectBlock(block.Id);
+        RequestViewportRender();
+        ScheduleAutosave();
+        ShowStatus($"Created custom block '{block.Name}'. Built-in blocks and textures were not changed.");
+    }
+
+    private BlockDefinition AddCustomTextureBlock(
+        string id, string name, BitmapSource top, BitmapSource middle, BitmapSource bottom)
+    {
+        BlockDefinition? existing = _blocks.FirstOrDefault(block => block.Id == id);
+        if (existing is not null)
+        {
+            existing.IsDeleted = false;
+            existing.TopTexture = top;
+            existing.SideTexture = middle;
+            existing.BottomTexture = bottom;
+            existing.Texture = middle;
+            existing.OriginalTopTexture = top;
+            existing.OriginalSideTexture = middle;
+            existing.OriginalBottomTexture = bottom;
+            return existing;
+        }
+
+        string safeName = string.IsNullOrWhiteSpace(name) ? "Custom Block" : name.Trim();
+        if (safeName.Length > 32) safeName = safeName[..32];
+        var custom = new BlockDefinition(id, safeName, "custom", Colors.White)
+        {
+            IsCustom = true,
+            Texture = middle,
+            TopTexture = top,
+            SideTexture = middle,
+            BottomTexture = bottom,
+            OriginalTopTexture = top,
+            OriginalSideTexture = middle,
+            OriginalBottomTexture = bottom
+        };
+        _blocks.Add(custom);
+        _voxels.RegisterBlock(custom);
+        _blockLayerBases[custom.Id] = (_blocks.Count - 1) * 3;
+        return custom;
+    }
+
+    private void RestoreCustomTextureBlock(CustomTextureBlockDto dto)
+    {
+        if (dto is null || string.IsNullOrWhiteSpace(dto.Id) ||
+            !dto.Id.StartsWith("custom_texture_", StringComparison.OrdinalIgnoreCase))
+            return;
+        try
+        {
+            BitmapSource top = DecodeTexturePixels(dto.TopPixels);
+            BitmapSource middle = DecodeTexturePixels(dto.MiddlePixels);
+            BitmapSource bottom = DecodeTexturePixels(dto.BottomPixels);
+            AddCustomTextureBlock(dto.Id, dto.Name, top, middle, bottom);
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidDataException or ArgumentException)
+        {
+            // Ignore a malformed custom texture record without losing the rest of the project.
+        }
+    }
+
+    private static string EncodeTexturePixels(BitmapSource source)
+    {
+        BitmapSource converted = source.Format == PixelFormats.Bgra32
+            ? source
+            : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        if (converted.PixelWidth != 16 || converted.PixelHeight != 16)
+            throw new InvalidDataException("Custom block textures must be 16x16 pixels.");
+        byte[] pixels = new byte[16 * 16 * 4];
+        converted.CopyPixels(pixels, 16 * 4, 0);
+        return Convert.ToBase64String(pixels);
+    }
+
+    private static BitmapSource DecodeTexturePixels(string encoded)
+    {
+        if (string.IsNullOrWhiteSpace(encoded) || encoded.Length > 2048)
+            throw new InvalidDataException("A saved custom block texture has an invalid encoded length.");
+        byte[] pixels = Convert.FromBase64String(encoded);
+        if (pixels.Length != 16 * 16 * 4)
+            throw new InvalidDataException("A saved custom block texture has an invalid pixel length.");
+        var bitmap = BitmapSource.Create(16, 16, 96, 96, PixelFormats.Bgra32, null, pixels, 16 * 4);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    private void DeleteCustomBlock(string id)
+    {
+        BlockDefinition? block = _blocks.FirstOrDefault(item => item.Id == id && item.IsCustom && !item.IsDeleted);
+        if (block is null) return;
+
+        List<Cell> occupiedCells = _voxels
+            .Where(pair => string.Equals(pair.Value.Id, id, StringComparison.OrdinalIgnoreCase))
+            .Select(pair => pair.Key)
+            .ToList();
+        if (occupiedCells.Count > 0)
+            _voxels.RemoveMany(occupiedCells);
+
+        List<MicroCell> smallCells = _smallVoxels
+            .Where(pair => string.Equals(pair.Value.Id, id, StringComparison.OrdinalIgnoreCase))
+            .Select(pair => pair.Key)
+            .ToList();
+        foreach (MicroCell cell in smallCells)
+            _smallVoxels.Remove(cell);
+
+        block.IsDeleted = true;
+        _favoriteIds.Remove(id);
+        _recentIds.Remove(id);
+        if (SelectedBlock.Id == id)
+            SelectedBlock = FindBlock("grass_block");
+
+        // Keep the runtime type slot reserved: voxel snapshots and RLE storage use
+        // stable numeric IDs. Deleted custom slots are hidden and never reused.
+        _undo.Clear();
+        _redo.Clear();
+        _smallUndo.Clear();
+        _smallRedo.Clear();
+        _paletteBlocksCache.Clear();
+        _paletteElementCache.Clear();
+        _glAtlasRevision++;
+        RenderQuickAccess();
+        PopulateBlockPalette(forceRebuild: true);
+        SelectBlock(SelectedBlock.Id);
+        RequestViewportRender();
+        ScheduleAutosave();
+        ShowStatus($"Deleted custom block '{block.Name}' and removed {occupiedCells.Count + smallCells.Count:N0} placed instances. Built-in blocks were left unchanged.");
+    }
+}
