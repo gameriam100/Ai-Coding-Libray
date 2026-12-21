@@ -1413,6 +1413,9 @@ public partial class MainWindow
 
     private bool ApplyPlaceAt(Cell center, bool rebuild = true, bool immediateBuild = true)
     {
+        if (SelectedBlock.CustomShapeVoxels is { Length: 4096 } shape)
+            return ApplyCustomShapeAt(center, shape);
+
         bool paint = _brushMode == "Paint";
         var cells = GetBrushCells(center).Where(InBounds).Distinct().ToList();
         var changes = cells.Where(cell => paint
@@ -1433,7 +1436,20 @@ public partial class MainWindow
     private bool ApplyBreakAt(Cell center, bool rebuild = true, bool immediateBuild = true)
     {
         var cells = GetBrushCells(center).Where(InBounds).Distinct().Where(_voxels.ContainsKey).ToList();
-        if (cells.Count == 0) return false;
+        if (cells.Count == 0)
+        {
+            var microCells = _smallVoxels.Keys
+                .Where(micro => ToBlockCell(micro) == center)
+                .ToList();
+            if (microCells.Count == 0) return false;
+            CaptureStrokeUndo();
+            var brokenSmall = microCells.ToDictionary(micro => micro, micro => _smallVoxels[micro]);
+            foreach (MicroCell micro in microCells) RemoveSmallVoxel(micro);
+            RefreshChunksForMicroCells(microCells, immediateBuild);
+            EmitEditFeedback([center], false);
+            ScheduleAutosave();
+            return true;
+        }
         CaptureStrokeUndo();
         var brokenBlocks = cells.ToDictionary(cell => cell, cell => _voxels[cell]);
         var changed = RemoveVoxelsBatch(cells);
@@ -1441,6 +1457,33 @@ public partial class MainWindow
         if (rebuild) RefreshChunksForCells(changed, immediateBuild);
         else foreach (var cell in changed) _pendingRenderCells.Add(cell);
         EmitEditFeedback(changed, false, brokenBlocks: brokenBlocks);
+        ScheduleAutosave();
+        return true;
+    }
+
+    private bool ApplyCustomShapeAt(Cell parent, bool[] shape)
+    {
+        if (!CanPlaceCell(parent)) return false;
+        var targets = new List<MicroCell>();
+        int ox = parent.X * 16, oy = parent.Y * 16, oz = parent.Z * 16;
+        for (int y = 0; y < 16; y++)
+        for (int z = 0; z < 16; z++)
+        for (int x = 0; x < 16; x++)
+        {
+            if (!shape[x + 16 * (z + 16 * y)]) continue;
+            var micro = new MicroCell(ox + x, oy + y, oz + z);
+            if (!InMicroBounds(micro) || _smallVoxels.ContainsKey(micro) || IsPlayerIntersectingMicroCell(micro))
+            {
+                ShowStatus("Custom block placement is blocked by an occupied cell or the player.");
+                return false;
+            }
+            targets.Add(micro);
+        }
+        if (targets.Count == 0) return false;
+        CaptureStrokeUndo();
+        foreach (MicroCell micro in targets) SetSmallVoxel(micro, SelectedBlock);
+        RefreshChunksForMicroCells(targets);
+        EmitEditFeedback([parent], true);
         ScheduleAutosave();
         return true;
     }
