@@ -81,12 +81,34 @@ public partial class MainWindow
             BitmapSource top = DecodeTexturePixels(dto.TopPixels);
             BitmapSource middle = DecodeTexturePixels(dto.MiddlePixels);
             BitmapSource bottom = DecodeTexturePixels(dto.BottomPixels);
-            AddCustomTextureBlock(dto.Id, dto.Name, top, middle, bottom);
+            BlockDefinition restored = AddCustomTextureBlock(dto.Id, dto.Name, top, middle, bottom);
+            restored.CustomShapeVoxels = DecodeCustomShapeBits(dto.ShapeBits);
         }
         catch (Exception ex) when (ex is FormatException or InvalidDataException or ArgumentException)
         {
             // Ignore a malformed custom texture record without losing the rest of the project.
         }
+    }
+
+    private static string EncodeCustomShapeBits(bool[]? shape)
+    {
+        if (shape is not { Length: 4096 }) return string.Empty;
+        byte[] packed = new byte[512];
+        for (int i = 0; i < shape.Length; i++)
+            if (shape[i]) packed[i >> 3] |= (byte)(1 << (i & 7));
+        return Convert.ToBase64String(packed);
+    }
+
+    private static bool[]? DecodeCustomShapeBits(string encoded)
+    {
+        if (string.IsNullOrWhiteSpace(encoded)) return null;
+        if (encoded.Length > 1024) throw new InvalidDataException("A custom block shape is too large.");
+        byte[] packed = Convert.FromBase64String(encoded);
+        if (packed.Length != 512) throw new InvalidDataException("A custom block shape has an invalid size.");
+        var shape = new bool[4096];
+        for (int i = 0; i < shape.Length; i++)
+            shape[i] = (packed[i >> 3] & (1 << (i & 7))) != 0;
+        return shape;
     }
 
     private static string EncodeTexturePixels(BitmapSource source)
