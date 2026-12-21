@@ -47,7 +47,7 @@ public partial class MainWindow
 
         BlockDefinition template = FindBlock("grass_block");
         BlockDefinition block = AddCustomTextureBlock(
-            "custom_shape_" + Guid.NewGuid().ToString("N"),
+            "custom_texture_" + Guid.NewGuid().ToString("N"),
             result.Name,
             template.TopTexture ?? template.Texture!,
             template.SideTexture ?? template.Texture!,
