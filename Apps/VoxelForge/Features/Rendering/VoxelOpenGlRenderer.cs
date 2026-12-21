@@ -1986,8 +1986,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             _lastTotalDrawCalls++;
         }
 
-        // Microvoxel detail fades smoothly into the horizon in the fragment shader.
-        // No fragment discard or blending is needed, so depth and early-Z stay stable.
+        // Microvoxel detail uses the original ordered-dither dissolve in the
+        // fragment shader; opaque base blocks remain on their separate solid pass.
         GL.Uniform1(_blockLodFadeEnabledLoc, microvoxelLodEnabled ? 1 : 0);
         for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
         {
