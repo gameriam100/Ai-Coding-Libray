@@ -2837,6 +2837,17 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         uniform float uAtmosphereStartSquared;
         uniform float uAtmosphereEndSquared;
         out vec4 FragColor;
+        float Bayer4Threshold(ivec2 cell)
+        {
+            int x = (cell.x % 4 + 4) % 4;
+            int y = (cell.y % 4 + 4) % 4;
+            const float matrix[16] = float[16](
+                0.0, 8.0, 2.0, 10.0,
+                12.0, 4.0, 14.0, 6.0,
+                3.0, 11.0, 1.0, 9.0,
+                15.0, 7.0, 13.0, 5.0);
+            return (matrix[y * 4 + x] + 0.5) / 16.0;
+        }
         void main()
         {
             vec4 texel = texture(uAtlas, vec3(vUv, vLayer));
@@ -2869,10 +2880,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             {
                 float lodFade = 1.0 - smoothstep(
                     uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared);
-                // Fade the microvoxel geometry fully into the horizon color.
-                // This restores the original smooth dissolve instead of leaving
-                // distant microvoxels almost fully opaque as pale blocks.
-                litColor = mix(horizonHaze, litColor, lodFade);
+                // Restore the original screen-locked ordered-dither dissolve.
+                // The microvoxel fragments disappear progressively while the
+                // opaque base-block pass keeps terrain silhouettes solid.
+                float dither = Bayer4Threshold(ivec2(gl_FragCoord.xy));
+                if (dither >= lodFade) discard;
             }
             FragColor = vec4(litColor, texel.a);
         }
