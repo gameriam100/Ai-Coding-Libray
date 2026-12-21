@@ -182,7 +182,6 @@ public partial class MainWindow
         GuiPanel.Visibility = Visibility.Collapsed;
         UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Visible;
-        InteractiveHint.Visibility = Visibility.Visible;
         OpenGlViewport.Cursor = Cursors.None;
         Mouse.OverrideCursor = Cursors.None;
         OpenGlViewport.Focus();
@@ -248,7 +247,6 @@ public partial class MainWindow
         GuiPanel.Visibility = Visibility.Visible;
         UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Collapsed;
-        InteractiveHint.Visibility = Visibility.Collapsed;
         OpenGlViewport.Cursor = Cursors.Arrow;
         Mouse.OverrideCursor = null;
         ReleaseCursorClip();
@@ -267,7 +265,6 @@ public partial class MainWindow
         GuiPanel.Visibility = Visibility.Collapsed;
         UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Visible;
-        InteractiveHint.Visibility = Visibility.Visible;
         OpenGlViewport.Cursor = Cursors.None;
         Mouse.OverrideCursor = Cursors.None;
         OpenGlViewport.Focus();
@@ -291,7 +288,6 @@ public partial class MainWindow
         GuiPanel.Visibility = Visibility.Visible;
         UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Collapsed;
-        InteractiveHint.Visibility = Visibility.Collapsed;
         OpenGlViewport.Cursor = Cursors.Arrow;
         Mouse.OverrideCursor = null;
         ReleaseCursorClip();
