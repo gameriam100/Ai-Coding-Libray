@@ -126,7 +126,7 @@ public partial class MainWindow
             _greedyMeshingEnabled = data.GreedyMeshingEnabled;
             _blockFaceCullingEnabled = data.BlockFaceCullingEnabled;
             _blockAmbientOcclusionEnabled = data.BlockAmbientOcclusionEnabled;
-            _blockSunlightShadingEnabled = applyVisualDefaults ? false : data.BlockSunlightShadingEnabled;
+            _blockSunlightShadingEnabled = applyVisualDefaults || data.BlockSunlightShadingEnabled;
             _blockAtmosphericFadeEnabled = applyVisualDefaults ? false : data.BlockAtmosphericFadeEnabled;
             _nearestBlockTexturesEnabled = data.NearestBlockTexturesEnabled;
             _microvoxelLodEnabled = data.MicrovoxelLodEnabled;
