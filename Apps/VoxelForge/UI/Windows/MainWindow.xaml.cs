@@ -584,6 +584,9 @@ public partial class MainWindow : Window
         PopulateBlockPalette();
         OpenMenuSection(_activeTab);
         _editorStateInitialized = true;
+        // The initial camera was positioned before autosave/world data finished
+        // loading. Re-center on the restored build once its voxel bounds are known.
+        ResetCamera();
         UpdateViewportHudVisibility();
         UpdateSelectionInfo();
         if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
