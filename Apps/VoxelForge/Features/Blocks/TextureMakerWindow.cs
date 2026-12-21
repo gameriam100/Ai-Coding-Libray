@@ -570,8 +570,9 @@ internal sealed class TextureMakerWindow : Window
     {
         bool control = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         if (!control && (Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBox)) return;
-        if (control && e.Key == Key.Z) RunAction("Undo");
-        else if (control && (e.Key == Key.Y || (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && e.Key == Key.Z))) RunAction("Redo");
+        if (control && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && e.Key == Key.Z) RunAction("Redo");
+        else if (control && e.Key == Key.Z) RunAction("Undo");
+        else if (control && e.Key == Key.Y) RunAction("Redo");
         else if (control && e.Key == Key.S) RunAction("Save");
         else if (e.Key == Key.Delete) RunAction("Clear");
         else if (e.Key == Key.P) _tool = "Pencil";
