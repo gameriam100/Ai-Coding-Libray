@@ -2261,8 +2261,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             int microIndexCount = chunkEntry.Mesh.IndexCount - baseIndexCount;
             if (drawMicroGeometry)
             {
-                // Cull only when a 1/16-block feature is smaller than a stable
-                // sub-pixel threshold. Base block geometry and its silhouette remain intact.
+                // Keep detail submitted until the shader's smooth fade has completed.
+                // Base block geometry and its silhouette remain intact.
                 Vector3 cameraDelta = chunkCenter - cameraPosition;
                 float conservativeEnd = MathF.Sqrt(lodFadeEndSquared) + 13.8565f;
                 if ((microvoxelLodEnabled && cameraDelta.LengthSquared > conservativeEnd * conservativeEnd) ||
@@ -2866,9 +2866,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             {
                 float lodFade = 1.0 - smoothstep(
                     uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared);
-                // Blend detail into the same horizon color smoothly. Unlike the old
-                // screen-space discard pattern, this cannot create stippled white specks.
-                litColor = mix(horizonHaze, litColor, lodFade);
+                // Preserve the original 15% maximum detail reduction, but blend it
+                // continuously instead of using screen-space fragment discard.
+                float lodCoverage = 1.0 - (1.0 - lodFade) * 0.15;
+                litColor = mix(horizonHaze, litColor, lodCoverage);
             }
             FragColor = vec4(litColor, texel.a);
         }
