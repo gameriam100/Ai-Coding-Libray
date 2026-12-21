@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:glWpfControl="clr-namespace:OpenTK.Wpf;assembly=GLWpfControl"
         Title="VoxelForge 1.5.125"
-        Width="1280" Height="780" MinWidth="900" MinHeight="620"
+        Width="1280" Height="780" MinWidth="520" MinHeight="520"
         WindowStartupLocation="CenterScreen" Background="#EEF2F7"
         Loaded="Window_Loaded" Closing="Window_Closing" LocationChanged="Window_LocationChanged"
         PreviewKeyDown="Window_PreviewKeyDown" PreviewKeyUp="Window_PreviewKeyUp">
@@ -78,7 +78,7 @@
         </Grid>
 
         <Border x:Name="GuiPanel" HorizontalAlignment="Left" VerticalAlignment="Stretch"
-                Margin="12" Width="320" CornerRadius="12" BorderBrush="#D7E0EA"
+                Margin="12" Width="380" CornerRadius="12" BorderBrush="#D7E0EA"
                 BorderThickness="1" Background="#F7FFFFFF" SnapsToDevicePixels="True">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -87,7 +87,7 @@
                 
 
                 <Grid Grid.Column="0" Margin="0">
-                    <Grid.RowDefinitions><RowDefinition Height="50"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="58"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#DBE3EC" BorderThickness="0,0,0,1" Padding="12,8" CornerRadius="0,12,0,0">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -122,17 +122,16 @@
                                 <TextBlock Text="VoxelForge 1.5.129" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="2,0,0,3" />
                                 <TextBlock Text="EDITOR MENU" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="2,2,0,8" />
                                 <UniformGrid Columns="2">
-                                    <Button Tag="blocks" Content="Blocks" MinHeight="44" Margin="3" Click="MenuItem_Click" />
-                                    <Button Tag="brush" Content="Brush" MinHeight="44" Margin="3" Click="MenuItem_Click" />
-                                    <Button Tag="selection" Content="Selection" MinHeight="44" Margin="3" Click="MenuItem_Click" />
-                                    <Button Tag="structures" Content="Structures" MinHeight="44" Margin="3" Click="MenuItem_Click" />
-                                    <Button Tag="waypoints" Content="Waypoints" MinHeight="44" Margin="3" Click="MenuItem_Click" />
-                                    <Button Tag="attributes" Content="Attributes" MinHeight="44" Margin="3" Click="MenuItem_Click" />
-                                    <Button Tag="settings" Content="Settings" MinHeight="44" Margin="3" Click="MenuItem_Click" />
-                                    <Button Tag="worlds" Content="Worlds" MinHeight="44" Margin="3" Click="MenuItem_Click" />
-                                    <Button Tag="keybinds" Content="Keybinds" MinHeight="44" Margin="3" Click="MenuItem_Click" />
+                                    <Button Tag="blocks" Content="▦  Blocks" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="brush" Content="✎  Brush" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="selection" Content="⌗  Selection" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="structures" Content="▤  Structures" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="waypoints" Content="⌖  Waypoints" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="attributes" Content="⚙  Attributes" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="settings" Content="⚙  Settings" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="worlds" Content="▣  Worlds" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="keybinds" Content="⌨  Keybinds" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
                                 </UniformGrid>
-                                <TextBlock Text="Choose a section. Use Back to return to this menu." FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="3,8,3,0" />
                             </StackPanel>
                             <!-- BLOCKS -->
                             <StackPanel x:Name="SectionBlocks">
@@ -141,19 +140,19 @@
                                         <TextBlock Text="FAVORITES" Style="{StaticResource FieldLabel}" Margin="0" />
                                         <TextBlock DockPanel.Dock="Right" Text="Up to 9" FontSize="9" Foreground="#94A3B8" />
                                     </DockPanel>
-                                    <WrapPanel x:Name="FavoriteBlocksPanel" Width="288" HorizontalAlignment="Left" Margin="0,3,0,8" />
+                                    <WrapPanel x:Name="FavoriteBlocksPanel" Width="348" HorizontalAlignment="Left" Margin="0,3,0,8" />
                                     <DockPanel Margin="0,0,0,3">
                                         <TextBlock Text="LAST USED" Style="{StaticResource FieldLabel}" Margin="0" />
                                         <TextBlock DockPanel.Dock="Right" Text="Recent" FontSize="9" Foreground="#94A3B8" />
                                     </DockPanel>
                                     <WrapPanel x:Name="RecentBlocksPanel" Width="288" HorizontalAlignment="Left" Margin="0,3,0,8" />
                                     <TextBlock Text="BLOCK CATEGORIES" Style="{StaticResource FieldLabel}" />
-                                    <Button Tag="terrain" Content="Nature" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
-                                    <Button Tag="wool" Content="Wool" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
-                                    <Button Tag="concrete" Content="Concrete" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
-                                    <Button Tag="color" Content="Color Blocks" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
-                                    <Button Content="Texture Maker" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="OpenTextureMaker_Click" />
-                                    <Button Tag="custom" Content="Custom Blocks" HorizontalContentAlignment="Left" Padding="12,10" FontWeight="SemiBold" Click="Category_Click" />
+                                    <Button Tag="terrain" Content="🌿  Nature" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="Category_Click" />
+                                    <Button Tag="wool" Content="▧  Wool" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="Category_Click" />
+                                    <Button Tag="concrete" Content="▦  Concrete" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="Category_Click" />
+                                    <Button Tag="color" Content="◉  Color Blocks" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="Category_Click" />
+                                    <Button Content="✎  Texture Maker" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="OpenTextureMaker_Click" />
+                                    <Button Tag="custom" Content="⬡  Custom Blocks" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="Category_Click" />
                                 </StackPanel>
                                 <StackPanel x:Name="BlockPaletteScreen" Visibility="Collapsed">
                                     <Button Content="← Back" HorizontalAlignment="Left" Padding="8,5" Click="BackToCategories_Click" />
