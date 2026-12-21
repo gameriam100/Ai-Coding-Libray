@@ -64,10 +64,7 @@ public partial class MainWindow
 
         _attributeSelectedBlocks.RemoveWhere(cell => !_voxels.ContainsKey(cell));
         Cell[] selected = _attributeSelectedBlocks.ToArray();
-        _updatingAttributesUi = true;
-        try
-        {
-            AttributePickBlocksButton.Content = _attributePickMode ? "Stop selecting blocks" : "Select blocks in viewport";
+        AttributePickBlocksButton.Content = _attributePickMode ? "Stop selecting blocks" : "Select blocks in viewport";
             AttributeSelectionSummary.Text = selected.Length switch
             {
                 0 => "No blocks selected",
@@ -86,12 +83,7 @@ public partial class MainWindow
                 int averageRange = (int)Math.Round(selected.Average(cell => _blockAttributes[cell].LightRange));
                 AttributeLightRangeSlider.Value = Math.Clamp(averageRange, 1, 16);
             }
-            AttributeLightRangeValue.Text = $"{(int)Math.Round(AttributeLightRangeSlider.Value)} blocks";
-        }
-        finally
-        {
-            _updatingAttributesUi = false;
-        }
+        AttributeLightRangeValue.Text = $"{(int)Math.Round(AttributeLightRangeSlider.Value)} blocks";
     }
 
     private BlockLightSource[] CaptureBlockLightSourcesForChunk(RenderChunkKey key)

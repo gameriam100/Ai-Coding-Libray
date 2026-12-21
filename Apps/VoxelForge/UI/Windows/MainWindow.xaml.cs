@@ -78,7 +78,6 @@ public partial class MainWindow : Window
     private readonly Dictionary<Cell, BlockAttributeState> _blockAttributes = new();
     private readonly HashSet<Cell> _attributeSelectedBlocks = new();
     private bool _attributePickMode;
-    private bool _updatingAttributesUi;
     private readonly Dictionary<string, int> _blockLayerBases = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<UIElement>> _paletteElementCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<BlockDefinition>> _paletteBlocksCache = new(StringComparer.OrdinalIgnoreCase);
