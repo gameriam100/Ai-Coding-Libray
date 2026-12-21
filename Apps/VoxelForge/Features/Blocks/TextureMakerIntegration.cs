@@ -123,7 +123,15 @@ public partial class MainWindow
             .Select(pair => pair.Key)
             .ToList();
         if (occupiedCells.Count > 0)
+        {
             _voxels.RemoveMany(occupiedCells);
+            foreach (Cell cell in occupiedCells)
+            {
+                _blockAttributes.Remove(cell);
+                _attributeSelectedBlocks.Remove(cell);
+                _lightSourceCellsPendingRefresh.Remove(cell);
+            }
+        }
 
         List<MicroCell> smallCells = _smallVoxels
             .Where(pair => string.Equals(pair.Value.Id, id, StringComparison.OrdinalIgnoreCase))

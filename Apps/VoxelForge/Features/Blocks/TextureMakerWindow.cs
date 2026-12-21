@@ -42,7 +42,6 @@ internal sealed class TextureMakerWindow : Window
 
         var root = new Grid { Margin = new Thickness(18) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Content = root;
@@ -124,7 +123,7 @@ internal sealed class TextureMakerWindow : Window
         canvasHost.Child = _canvas;
 
         var footer = new DockPanel { LastChildFill = false };
-        Grid.SetRow(footer, 3);
+        Grid.SetRow(footer, 2);
         root.Children.Add(footer);
         var note = new TextBlock
         {
@@ -182,9 +181,9 @@ internal sealed class TextureMakerWindow : Window
 
     private void UpdateToolButtons(Panel panel)
     {
-        foreach (Button button in panel.Children.OfType<Button>().Where(button => button.Tag is string))
+        foreach (Button button in panel.Children.OfType<Button>().Where(button => button.Content?.ToString() is "Pencil" or "Eraser" or "Fill" or "Picker"))
         {
-            bool active = string.Equals(button.Tag as string, _tool, StringComparison.OrdinalIgnoreCase);
+            bool active = string.Equals(button.Content?.ToString(), _tool, StringComparison.OrdinalIgnoreCase);
             button.Background = active ? Brush("#DBEAFE") : Brushes.White;
             button.BorderBrush = active ? Brush("#2563EB") : Brush("#CBD5E1");
         }

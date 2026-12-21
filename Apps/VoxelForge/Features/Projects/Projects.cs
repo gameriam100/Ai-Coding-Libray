@@ -556,9 +556,15 @@ public partial class MainWindow
                 ApplyColorBlockTint(colorBlock, Colors.White);
             foreach (ColorBlockTintDto tint in dto.ColorBlockTints.Take(32))
             {
-                BlockDefinition? colorBlock = _blocks.FirstOrDefault(b => b.Id == tint.Id && b.Category == "color");
+                BlockDefinition? colorBlock = _blocks.FirstOrDefault(b => b.Id == tint.Id && b.Category == "color" && !b.IsDeleted);
                 if (colorBlock is not null)
                     ApplyColorBlockTint(colorBlock, Color.FromRgb((byte)Math.Clamp(tint.R, 0, 255), (byte)Math.Clamp(tint.G, 0, 255), (byte)Math.Clamp(tint.B, 0, 255)));
+            }
+            foreach (CustomColorBlockDto custom in dto.CustomColorBlocks.Take(4096))
+            {
+                BlockDefinition? colorBlock = _blocks.FirstOrDefault(b => b.Id == custom.Id && b.Category == "color" && !b.IsDeleted);
+                if (colorBlock is not null)
+                    ApplyColorBlockTint(colorBlock, Color.FromRgb((byte)Math.Clamp(custom.R, 0, 255), (byte)Math.Clamp(custom.G, 0, 255), (byte)Math.Clamp(custom.B, 0, 255)));
             }
             _glAtlasRevision++;
             SelectedBlock = _blocks.FirstOrDefault(b => b.Id == dto.SelectedBlockId) ?? FindBlock("grass_block");
