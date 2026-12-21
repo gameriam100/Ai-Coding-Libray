@@ -15,6 +15,7 @@ public sealed class CustomBlockMakerWindow : Window
 {
     private const int Size = 16;
     private readonly bool[] _voxels = new bool[Size * Size * Size];
+    private readonly bool[] _selected = new bool[Size * Size * Size];
     private readonly Button[,] _cells = new Button[Size, Size];
     private readonly Viewport3D _viewport = new();
     private readonly TextBox _nameBox = new();
@@ -23,6 +24,7 @@ public sealed class CustomBlockMakerWindow : Window
     private readonly TextBlock _countLabel = new();
     private int _layer;
     private bool _erase;
+    private bool _selectMode;
     private double _yaw = -0.7;
     private double _pitch = 0.55;
     private double _distance = 30;
@@ -31,28 +33,28 @@ public sealed class CustomBlockMakerWindow : Window
 
     public CustomBlockMakerWindow(string name = "Custom Block", bool[]? voxels = null)
     {
-        Title = "VoxelForge · 3D Custom Block Maker";
+        Title = "VoxelForge · 3D Block Maker";
         Width = 1120;
         Height = 860;
         MinWidth = 860;
         MinHeight = 680;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = Brush("#10151E");
-        Foreground = Brushes.White;
+        Background = Brush("#EEF2F7");
+        Foreground = Brush("#172033");
         if (voxels is { Length: 4096 }) Array.Copy(voxels, _voxels, _voxels.Length);
 
-        var root = new Grid { Margin = new Thickness(16) };
+        var root = new Grid { Margin = new Thickness(12) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Content = root;
 
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 14), LastChildFill = true };
-        var leave = MakeButton("←  Leave block maker", 150, 42, false);
+        var leave = MakeButton("‹  Return to world", 150, 42, false);
         leave.Click += (_, _) => { DialogResult = false; };
         DockPanel.SetDock(leave, Dock.Right);
         header.Children.Add(leave);
-        var title = new TextBlock { Text = "CUSTOM BLOCK", FontSize = 19, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.White };
+        var title = new TextBlock { Text = "3D BLOCK MAKER", FontSize = 19, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("#172033") };
         header.Children.Add(title);
         Grid.SetRow(header, 0);
         root.Children.Add(header);
@@ -70,7 +72,7 @@ public sealed class CustomBlockMakerWindow : Window
         previewContent.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         previewContent.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         previewContent.Children.Add(_viewport);
-        var previewHint = new TextBlock { Text = "DRAG TO ROTATE  ·  SCROLL TO ZOOM", FontSize = 10, Foreground = Brush("#8997AA"), Margin = new Thickness(10, 8, 10, 0) };
+        var previewHint = new TextBlock { Text = "DRAG TO ROTATE  ·  SCROLL TO ZOOM", FontSize = 10, Foreground = Brush("#64748B"), Margin = new Thickness(10, 8, 10, 0) };
         Grid.SetRow(previewHint, 1);
         previewContent.Children.Add(previewHint);
         ((StackPanel)previewPanel.Child).Children.Add(previewContent);
@@ -93,21 +95,24 @@ public sealed class CustomBlockMakerWindow : Window
         Grid.SetColumn(previewPanel, 0);
         body.Children.Add(previewPanel);
 
-        var editorPanel = Panel("16 × 16 BUILD GRID");
+        var editorPanel = Panel("16 × 16 × 16 VOXEL CHUNK");
         var editor = new StackPanel { Margin = new Thickness(12) };
-        var toolRow = new UniformGrid { Columns = 2, Margin = new Thickness(0, 0, 0, 10) };
+        var toolRow = new UniformGrid { Columns = 3, Margin = new Thickness(0, 0, 0, 10) };
         var draw = MakeButton("✎  Draw", 0, 38, true);
         var erase = MakeButton("⌫  Erase", 0, 38, false);
-        draw.Click += (_, _) => { _erase = false; SetToolState(draw, erase); };
-        erase.Click += (_, _) => { _erase = true; SetToolState(erase, draw); };
+        var select = MakeButton("⌗  Select", 0, 38, false);
+        draw.Click += (_, _) => { _erase = false; _selectMode = false; SetToolState(draw, erase, select); };
+        erase.Click += (_, _) => { _erase = true; _selectMode = false; SetToolState(erase, draw, select); };
+        select.Click += (_, _) => { _erase = false; _selectMode = true; SetToolState(select, draw, erase); };
         toolRow.Children.Add(draw);
         toolRow.Children.Add(erase);
+        toolRow.Children.Add(select);
         editor.Children.Add(toolRow);
 
         var layerRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         _layerLabel.Text = "LAYER 00 / 15";
         _layerLabel.FontWeight = FontWeights.SemiBold;
-        _layerLabel.Foreground = Brush("#C8D5E5");
+        _layerLabel.Foreground = Brush("#334155");
         DockPanel.SetDock(_layerLabel, Dock.Left);
         layerRow.Children.Add(_layerLabel);
         _layerSlider.Minimum = 0;
@@ -119,17 +124,23 @@ public sealed class CustomBlockMakerWindow : Window
         layerRow.Children.Add(_layerSlider);
         editor.Children.Add(layerRow);
 
-        var gridBorder = new Border { Background = Brush("#0B1017"), BorderBrush = Brush("#344154"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Center };
+        var gridBorder = new Border { Background = Brush("#FFFFFF"), BorderBrush = Brush("#DBE3EC"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Center };
         var grid = new UniformGrid { Rows = 16, Columns = 16 };
         for (int z = 15; z >= 0; z--)
         for (int x = 0; x < 16; x++)
         {
             int cx = x, cz = z;
-            var cell = new Button { Margin = new Thickness(1), Padding = new Thickness(0), MinWidth = 22, MinHeight = 22, Background = Brush("#202A38"), BorderBrush = Brush("#354256"), BorderThickness = new Thickness(1), ToolTip = $"X {x}, Z {z}" };
-            cell.Click += (_, _) => ToggleCell(cx, cz);
+            var cell = new Button { Margin = new Thickness(1), Padding = new Thickness(0), MinWidth = 22, MinHeight = 22, Background = Brush("#F7F9FC"), BorderBrush = Brush("#CBD5E1"), BorderThickness = new Thickness(1), ToolTip = $"X {x}, Z {z}" };
+            cell.Click += (_, _) =>
+            {
+                if (_selectMode) SetSelected(cx, cz, !_selected[Index(cx, _layer, cz)]);
+                else ToggleCell(cx, cz);
+            };
             cell.MouseEnter += (_, _) =>
             {
-                if (Mouse.LeftButton == MouseButtonState.Pressed) SetCell(cx, cz, !_erase);
+                if (Mouse.LeftButton != MouseButtonState.Pressed) return;
+                if (_selectMode) SetSelected(cx, cz, true);
+                else SetCell(cx, cz, !_erase);
             };
             _cells[x, z] = cell;
             grid.Children.Add(cell);
@@ -137,7 +148,7 @@ public sealed class CustomBlockMakerWindow : Window
         gridBorder.Child = grid;
         editor.Children.Add(gridBorder);
         _countLabel.Text = "0 / 4096 voxels";
-        _countLabel.Foreground = Brush("#9AA9BC");
+        _countLabel.Foreground = Brush("#64748B");
         _countLabel.Margin = new Thickness(0, 9, 0, 0);
         editor.Children.Add(_countLabel);
         ((StackPanel)editorPanel.Child).Children.Add(editor);
@@ -164,7 +175,7 @@ public sealed class CustomBlockMakerWindow : Window
         _nameBox.Foreground = Brushes.White;
         _nameBox.BorderBrush = Brush("#42516A");
         var nameStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        nameStack.Children.Add(new TextBlock { Text = "NAME", Foreground = Brush("#9AA9BC"), FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+        nameStack.Children.Add(new TextBlock { Text = "NAME", Foreground = Brush("#64748B"), FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
         nameStack.Children.Add(_nameBox);
         footer.Children.Add(nameStack);
         Grid.SetRow(footer, 2);
@@ -178,6 +189,12 @@ public sealed class CustomBlockMakerWindow : Window
     private Point? _lastDrag;
 
     private void ToggleCell(int x, int z) => SetCell(x, z, !_voxels[Index(x, _layer, z)]);
+
+    private void SetSelected(int x, int z, bool selected)
+    {
+        _selected[Index(x, _layer, z)] = selected;
+        RefreshGrid();
+    }
 
     private void SetCell(int x, int z, bool filled)
     {
@@ -201,8 +218,9 @@ public sealed class CustomBlockMakerWindow : Window
         for (int x = 0; x < 16; x++)
         {
             bool filled = _voxels[Index(x, _layer, z)];
-            _cells[x, z].Background = filled ? Brush("#4D9BE8") : Brush("#202A38");
-            _cells[x, z].BorderBrush = filled ? Brush("#A7D6FF") : Brush("#354256");
+            bool selected = _selected[Index(x, _layer, z)];
+            _cells[x, z].Background = selected ? Brush("#FEF3C7") : filled ? Brush("#DBEAFE") : Brush("#F7F9FC");
+            _cells[x, z].BorderBrush = selected ? Brush("#D97706") : filled ? Brush("#2563EB") : Brush("#CBD5E1");
         }
     }
 
@@ -258,7 +276,7 @@ public sealed class CustomBlockMakerWindow : Window
     {
         var stack = new StackPanel();
         stack.Children.Add(new TextBlock { Text = title, FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Brush("#9AA9BC"), Margin = new Thickness(12, 10, 12, 8) });
-        var border = new Border { Background = Brush("#171F2B"), BorderBrush = Brush("#344154"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Child = stack };
+        var border = new Border { Background = Brush("#F7F9FC"), BorderBrush = Brush("#DBE3EC"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Child = stack };
         border.Tag = stack;
         return border;
     }
@@ -271,19 +289,26 @@ public sealed class CustomBlockMakerWindow : Window
         Padding = new Thickness(12, 6, 12, 6),
         Margin = new Thickness(3),
         FontWeight = FontWeights.SemiBold,
-        Foreground = Brushes.White,
-        Background = primary ? Brush("#2369B5") : Brush("#273447"),
-        BorderBrush = primary ? Brush("#4C9BEA") : Brush("#40516A"),
+        Foreground = primary ? Brushes.White : Brush("#334155"),
+        Background = primary ? Brush("#2563EB") : Brushes.White,
+        BorderBrush = primary ? Brush("#2563EB") : Brush("#DBE3EC"),
         BorderThickness = new Thickness(1),
         HorizontalContentAlignment = HorizontalAlignment.Center
     };
 
-    private static void SetToolState(Button active, Button inactive)
+    private static void SetToolState(Button active, params Button[] inactive)
     {
-        active.BorderBrush = Brush("#8CC8FF");
+        active.Background = Brush("#EFF6FF");
+        active.Foreground = Brush("#1D4ED8");
+        active.BorderBrush = Brush("#93C5FD");
         active.BorderThickness = new Thickness(2);
-        inactive.BorderBrush = Brush("#40516A");
-        inactive.BorderThickness = new Thickness(1);
+        foreach (Button button in inactive)
+        {
+            button.Background = Brushes.White;
+            button.Foreground = Brush("#334155");
+            button.BorderBrush = Brush("#DBE3EC");
+            button.BorderThickness = new Thickness(1);
+        }
     }
 
     private static SolidColorBrush Brush(string hex) => new((Color)ColorConverter.ConvertFromString(hex)!);
