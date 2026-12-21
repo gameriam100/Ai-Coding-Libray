@@ -41,10 +41,12 @@ public partial class MainWindow
     private void TryAxisMoveSimulation(ref Point3D eye, double x, double y, double z)
     {
         var candidate = eye + new Vector3D(x, y, z);
-        candidate = new Point3D(
-            Math.Clamp(candidate.X, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate),
-            Math.Clamp(candidate.Y, PlayerEyeHeight, WorldHeight + CameraBoundaryPadding - CameraBoundaryInset),
-            Math.Clamp(candidate.Z, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate));
+        candidate = _isBuildingCustomBlock
+            ? new Point3D(Math.Clamp(candidate.X, PlayerWidth / 2, 16 - PlayerWidth / 2), Math.Clamp(candidate.Y, PlayerEyeHeight, 16 + PlayerEyeHeight), Math.Clamp(candidate.Z, PlayerWidth / 2, 16 - PlayerWidth / 2))
+            : new Point3D(
+                Math.Clamp(candidate.X, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate),
+                Math.Clamp(candidate.Y, PlayerEyeHeight, WorldHeight + CameraBoundaryPadding - CameraBoundaryInset),
+                Math.Clamp(candidate.Z, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate));
         if (CanCameraOccupySimulation(candidate)) eye = candidate;
     }
 
@@ -82,10 +84,12 @@ public partial class MainWindow
 
     private void ClampCameraToWorld()
     {
-        _cameraEye = new Point3D(
-            Math.Clamp(_cameraEye.X, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate),
-            Math.Clamp(_cameraEye.Y, PlayerEyeHeight, WorldHeight + CameraBoundaryPadding - CameraBoundaryInset),
-            Math.Clamp(_cameraEye.Z, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate));
+        _cameraEye = _isBuildingCustomBlock
+            ? new Point3D(Math.Clamp(_cameraEye.X, PlayerWidth / 2, 16 - PlayerWidth / 2), Math.Clamp(_cameraEye.Y, PlayerEyeHeight, 16 + PlayerEyeHeight), Math.Clamp(_cameraEye.Z, PlayerWidth / 2, 16 - PlayerWidth / 2))
+            : new Point3D(
+                Math.Clamp(_cameraEye.X, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate),
+                Math.Clamp(_cameraEye.Y, PlayerEyeHeight, WorldHeight + CameraBoundaryPadding - CameraBoundaryInset),
+                Math.Clamp(_cameraEye.Z, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate));
     }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)

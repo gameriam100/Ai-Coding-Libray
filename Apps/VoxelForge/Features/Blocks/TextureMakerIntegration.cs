@@ -37,23 +37,143 @@ public partial class MainWindow
 
     private void OpenCustomBlockMaker_Click(object sender, RoutedEventArgs e)
     {
-        var editor = new CustomBlockMakerWindow() { Owner = this };
-        if (editor.ShowDialog() != true || editor.Result is not CustomBlockMakerResult result) return;
-        if (!result.Voxels.Any(occupied => occupied))
+        if (!_isBuildingCustomBlock)
         {
-            ShowStatus("Build at least one voxel before creating a custom block.");
+            EnterCustomBlockBuildChunk();
             return;
         }
 
-        BlockDefinition template = FindBlock("grass_block");
-        BlockDefinition block = AddCustomTextureBlock(
-            "custom_texture_" + Guid.NewGuid().ToString("N"),
-            result.Name,
-            template.TopTexture ?? template.Texture!,
-            template.SideTexture ?? template.Texture!,
-            template.BottomTexture ?? template.Texture!);
-        block.CustomShapeVoxels = (bool[])result.Voxels.Clone();
-        RefreshCustomBlock(block, $"Created 3D custom block '{block.Name}'.");
+        FinishCustomBlockBuildChunk();
+    }
+
+    private void EnterCustomBlockBuildChunk()
+    {
+        if (_isBuildingCustomBlock) return;
+        CancelActiveEditStroke();
+        if (_isInteractive)
+        {
+            var finalMotion = StopMovementFrames(retainLatestCamera: true);
+            if (finalMotion is PlayerMotionSnapshot latest)
+            {
+                _cameraEye = latest.Eye;
+                _yaw = latest.Yaw;
+                _pitch = latest.Pitch;
+            }
+        }
+
+        _worldBeforeBlockMaker = CreateProjectDto();
+        _isBuildingCustomBlock = true;
+        _autosaveTimer.Stop();
+        _currentProjectPath = null;
+        _voxels.Clear();
+        _smallVoxels.Clear();
+        _blockAttributes.Clear();
+        _collisionOccupancy.Clear();
+        _undo.Clear(); _redo.Clear(); _smallUndo.Clear(); _smallRedo.Clear();
+
+        // The floor is the bottom face of the finished custom block. The
+        // 16 buildable layers above it become the block's 16 voxel height.
+        BlockDefinition floor = FindBlock("grass_block");
+        var floorCells = new List<KeyValuePair<Cell, BlockDefinition>>(256);
+        for (int x = 0; x < 16; x++)
+        for (int z = 0; z < 16; z++)
+            floorCells.Add(new KeyValuePair<Cell, BlockDefinition>(new Cell(x, 0, z), floor));
+        _voxels.ReplaceAll(floorCells);
+        _cameraEye = new Point3D(8, PlayerEyeHeight + 1.5, 8);
+        _focus = new Point3D(8, 5, 8);
+        _distance = 22;
+        _yaw = 0.78;
+        _pitch = 0.48;
+        ClampCameraToWorld();
+        UpdateCamera();
+        RebuildWorldVisuals();
+        UpdateSelectionInfo();
+        UpdateStats();
+        SetCustomBlockMakerButtonText("Leave and Create 3D Block");
+        ShowStatus("3D Block Maker: build inside the 16 × 16 × 16 chunk. Its floor becomes the block's bottom face.");
+        if (_isInteractive && !_interactiveMenuOpen) StartMovementFrames();
+    }
+
+    private void FinishCustomBlockBuildChunk()
+    {
+        if (!_isBuildingCustomBlock || _worldBeforeBlockMaker is null) return;
+        CancelActiveEditStroke();
+        if (_isInteractive)
+        {
+            var finalMotion = StopMovementFrames(retainLatestCamera: true);
+            if (finalMotion is PlayerMotionSnapshot latest)
+            {
+                _cameraEye = latest.Eye;
+                _yaw = latest.Yaw;
+                _pitch = latest.Pitch;
+            }
+        }
+
+        var shape = new bool[4096];
+        // The chunk floor is the bottom face of the resulting block.
+        // Every full-size block expands to its complete 16x16x16 microvoxel volume.
+        foreach (var pair in _voxels)
+        {
+            Cell cell = pair.Key;
+            if (cell.X < 0 || cell.X >= 16 || cell.Z < 0 || cell.Z >= 16 || cell.Y < 0 || cell.Y >= 16) continue;
+            for (int my = 0; my < 16; my++)
+            for (int mz = 0; mz < 16; mz++)
+            for (int mx = 0; mx < 16; mx++)
+                shape[(((cell.Y * 16 + my) * 16 + (cell.Z * 16 + mz)) * 16) + cell.X * 16 + mx] = true;
+        }
+        foreach (var pair in _smallVoxels)
+        {
+            MicroCell cell = pair.Key;
+            int x = cell.X, y = cell.Y, z = cell.Z;
+            if (x < 0 || x >= 256 || z < 0 || z >= 256 || y < 0 || y >= 256) continue;
+            shape[(y * 16 + z) * 16 + x] = true;
+        }
+
+        ProjectDto savedWorld = _worldBeforeBlockMaker;
+        _worldBeforeBlockMaker = null;
+        _isBuildingCustomBlock = false;
+        _autosaveTimer.Stop();
+        ApplyProjectDto(savedWorld);
+
+        if (shape.Any(occupied => occupied))
+        {
+            BlockDefinition template = FindBlock("grass_block");
+            BlockDefinition block = AddCustomTextureBlock(
+                "custom_texture_" + Guid.NewGuid().ToString("N"),
+                "Custom 3D Block",
+                template.TopTexture ?? template.Texture!,
+                template.SideTexture ?? template.Texture!,
+                template.BottomTexture ?? template.Texture!);
+            block.CustomShapeVoxels = shape;
+            _glAtlasRevision++;
+            _paletteBlocksCache.Clear();
+            _paletteElementCache.Clear();
+            _activeCategory = "custom";
+            BlockHomeScreen.Visibility = Visibility.Visible;
+            BlockPaletteScreen.Visibility = Visibility.Collapsed;
+            PopulateBlockPalette(forceRebuild: true);
+            SelectBlock(block.Id);
+            ShowStatus($"Created '{block.Name}' from the 16 × 16 × 16 build chunk.");
+        }
+        else
+        {
+            ShowStatus("The custom block was empty, so no block was created.");
+        }
+
+        SetCustomBlockMakerButtonText("Enter 3D Block Menu");
+        RebuildWorldVisuals();
+        UpdateSelectionInfo();
+        UpdateStats();
+        RequestViewportRender();
+        _autosaveTimer.Start();
+        ScheduleAutosave();
+        if (_isInteractive && !_interactiveMenuOpen) StartMovementFrames();
+    }
+
+    private void SetCustomBlockMakerButtonText(string text)
+    {
+        if (FindName("MainMenuBlockMakerButton") is Button mainButton) mainButton.Content = text;
+        if (FindName("BlocksMenuBlockMakerButton") is Button blocksButton) blocksButton.Content = text;
     }
 
     private void EditCustomBlockGeometry(string id)

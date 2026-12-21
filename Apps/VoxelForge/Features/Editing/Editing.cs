@@ -1273,10 +1273,11 @@ public partial class MainWindow
         // The validity state is shown through the preview color; keep the coordinate pill minimal.
     }
 
-    private bool InBounds(Cell cell) =>
-        Math.Abs((long)cell.X) <= MaxHorizontalBlockCoordinate &&
-        cell.Y >= 0 && cell.Y < WorldHeight &&
-        Math.Abs((long)cell.Z) <= MaxHorizontalBlockCoordinate;
+    private bool InBounds(Cell cell) => _isBuildingCustomBlock
+        ? cell.X >= 0 && cell.X < 16 && cell.Y >= 0 && cell.Y < 16 && cell.Z >= 0 && cell.Z < 16
+        : Math.Abs((long)cell.X) <= MaxHorizontalBlockCoordinate &&
+          cell.Y >= 0 && cell.Y < WorldHeight &&
+          Math.Abs((long)cell.Z) <= MaxHorizontalBlockCoordinate;
 
     private bool IsPlayerIntersectingMicroCell(MicroCell cell)
     {
