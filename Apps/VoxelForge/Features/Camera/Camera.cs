@@ -141,7 +141,15 @@ public partial class MainWindow
         _focus = GetBuildFocusPoint();
         _yaw = 0.78;
         _pitch = 0.48;
-        _distance = 25;
+        double extent = 16;
+        foreach (Cell cell in _voxels.EnumerateCells())
+            extent = Math.Max(extent, Math.Max(Math.Abs(cell.X - _focus.X), Math.Max(Math.Abs(cell.Y - _focus.Y), Math.Abs(cell.Z - _focus.Z))));
+        foreach (MicroCell micro in _smallVoxels.Keys)
+        {
+            double x = micro.X / 16.0, y = micro.Y / 16.0, z = micro.Z / 16.0;
+            extent = Math.Max(extent, Math.Max(Math.Abs(x - _focus.X), Math.Max(Math.Abs(y - _focus.Y), Math.Abs(z - _focus.Z))));
+        }
+        _distance = Math.Clamp(extent * 2.0, 25, 2048);
         _cameraEye = new Point3D(_focus.X, Math.Max(7, _focus.Y + 5), _focus.Z + 18);
         // In editor/orbit mode the next E-key transition must capture the actual
         // current editor camera. Marking this default player pose as valid caused
