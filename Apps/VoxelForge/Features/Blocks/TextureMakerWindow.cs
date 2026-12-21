@@ -174,7 +174,7 @@ internal sealed class TextureMakerWindow : Window
         root.Children.Add(footer);
         var note = new TextBlock
         {
-            Text = "32×32 pixel editor · Middle is used on all four vertical block faces.",
+            Text = "32×32 pixel editor · Sides texture is used on all four vertical block faces.",
             Foreground = Brush("#64748B"),
             VerticalAlignment = VerticalAlignment.Center
         };
