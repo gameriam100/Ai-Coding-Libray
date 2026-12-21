@@ -132,7 +132,7 @@
                                     <Button Tag="worlds" Content="▣  Worlds" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
                                     <Button Tag="keybinds" Content="⌨  Keybinds" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
                                 </UniformGrid>
-                                <Button Content="⬡  3D Block Maker" MinHeight="58" Margin="4,8,4,2" FontSize="14" FontWeight="SemiBold" Click="OpenCustomBlockMaker_Click" />
+                                <Button x:Name="MainMenuBlockMakerButton" Content="Enter 3D Block Maker" MinHeight="58" Margin="4,8,4,2" FontSize="14" FontWeight="SemiBold" Click="OpenCustomBlockMaker_Click" />
                             </StackPanel>
                             <!-- BLOCKS -->
                             <StackPanel x:Name="SectionBlocks">
@@ -153,7 +153,7 @@
                                     <Button Tag="concrete" Content="▦  Concrete" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="Category_Click" />
                                     <Button Tag="color" Content="◉  Color Blocks" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="Category_Click" />
                                     <Button Content="✎  Texture Maker" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="OpenTextureMaker_Click" />
-                                    <Button Content="⬡  3D Block Maker" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="OpenCustomBlockMaker_Click" />
+                                    <Button x:Name="BlocksMenuBlockMakerButton" Content="Enter 3D Block Maker" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="OpenCustomBlockMaker_Click" />
                                     <Button Tag="custom" Content="⬡  Custom Blocks" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="Category_Click" />
                                 </StackPanel>
                                 <StackPanel x:Name="BlockPaletteScreen" Visibility="Collapsed">
