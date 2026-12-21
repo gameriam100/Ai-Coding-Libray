@@ -794,41 +794,20 @@ public partial class MainWindow
         SunlightOccupancySnapshot worldOccupancy = default;
         if (useSunlightShading)
         {
-            // Build the bounded sunlight volume only when ray-based shading is
-            // enabled. The default mesh path does not allocate or scan this volume.
-            int shadowMinX = originX - 14;
-            int shadowMaxX = originX + RenderChunkSize;
-            int shadowMinY = Math.Max(0, originY - 1);
-            int shadowMaxY = Math.Min(WorldHeight - 1, originY + RenderChunkSize + 26);
-            int shadowMinZ = originZ - 10;
-            int shadowMaxZ = originZ + RenderChunkSize;
-            int sunlightSizeX = shadowMaxX - shadowMinX + 1;
-            int sunlightSizeY = shadowMaxY - shadowMinY + 1;
-            int sunlightSizeZ = shadowMaxZ - shadowMinZ + 1;
-            var sunlightData = new byte[sunlightSizeX * sunlightSizeY * sunlightSizeZ];
-            worldOccupancy = new SunlightOccupancySnapshot(
-                sunlightData, shadowMinX, shadowMinY, shadowMinZ,
-                sunlightSizeX, sunlightSizeY, sunlightSizeZ);
-            for (int chunkX = FloorDiv16(shadowMinX); chunkX <= FloorDiv16(shadowMaxX); chunkX++)
-            for (int chunkY = FloorDiv16(shadowMinY); chunkY <= FloorDiv16(shadowMaxY); chunkY++)
-            for (int chunkZ = FloorDiv16(shadowMinZ); chunkZ <= FloorDiv16(shadowMaxZ); chunkZ++)
+            // Minecraft-style skylight: sample one cached surface height per
+            // X/Z column. This replaces per-voxel angled ray marching and the
+            // large 3D shadow volume with a compact 16x16 height map per chunk.
+            int sunlightSizeX = RenderChunkSize;
+            int sunlightSizeZ = RenderChunkSize;
+            var surfaceHeights = new int[sunlightSizeX * sunlightSizeZ];
+            for (int localZ = 0; localZ < sunlightSizeZ; localZ++)
+            for (int localX = 0; localX < sunlightSizeX; localX++)
             {
-                if (!_cellsByChunk.TryGetValue(new RenderChunkKey(chunkX, chunkY, chunkZ), out var shadowSpans)) continue;
-                foreach (RleVoxelSpan shadowSpan in shadowSpans)
-                {
-                    if (shadowSpan.X < shadowMinX || shadowSpan.X > shadowMaxX ||
-                        shadowSpan.Z < shadowMinZ || shadowSpan.Z > shadowMaxZ) continue;
-                    int startY = Math.Max(shadowSpan.StartY, shadowMinY);
-                    int endY = Math.Min(shadowSpan.StartY + shadowSpan.Length - 1, shadowMaxY);
-                    for (int y = startY; y <= endY; y++)
-                    {
-                        int sx = shadowSpan.X - shadowMinX;
-                        int sy = y - shadowMinY;
-                        int sz = shadowSpan.Z - shadowMinZ;
-                        sunlightData[sx + sunlightSizeX * (sy + sunlightSizeY * sz)] = 1;
-                    }
-                }
+                surfaceHeights[localX + sunlightSizeX * localZ] =
+                    _voxels.GetSurfaceHeight(originX + localX, originZ + localZ, WorldHeight);
             }
+            worldOccupancy = new SunlightOccupancySnapshot(
+                surfaceHeights, originX, originZ, sunlightSizeX, sunlightSizeZ);
         }
 
         var occupancy = new byte[18 * 18 * 18];
@@ -1225,27 +1204,16 @@ public partial class MainWindow
         }
     }
 
-    private static float ComputeVoxelSunExposure(Cell cell, SunlightOccupancySnapshot occupancy)
+    private static float ComputeVoxelSunExposure(Cell cell, SunlightOccupancySnapshot skylight)
     {
-        // Pre-normalized direction avoids a square-root calculation per block.
-        // The same bounded ray and sample distances preserve existing lighting.
-        const double dx = -0.41874564179803814;
-        const double dy = 0.8574315522531257;
-        const double dz = -0.2991040298557415;
-        double ox = cell.X + 0.5 + dx * 0.8;
-        double oy = cell.Y + 0.5 + dy * 0.8;
-        double oz = cell.Z + 0.5 + dz * 0.8;
-        for (double distance = 0.9; distance <= 28; distance += 0.75)
-        {
-            double py = oy + dy * distance;
-            if (py < 0 || py >= WorldHeight) return 1f;
-            int sx = (int)Math.Floor(ox + dx * distance);
-            int sy = (int)Math.Floor(py);
-            int sz = (int)Math.Floor(oz + dz * distance);
-            if (sx == cell.X && sy == cell.Y && sz == cell.Z) continue;
-            if (occupancy.Contains(sx, sy, sz)) return 0.42f;
-        }
-        return 1f;
+        // A Minecraft-like 15-level skylight column: exposed surface blocks
+        // receive full sky light; light attenuates one level per block below
+        // the highest solid voxel, with a small ambient floor for readability.
+        int surfaceHeight = skylight.GetSurfaceHeight(cell.X, cell.Z);
+        if (surfaceHeight < 0 || cell.Y >= surfaceHeight) return 1f;
+        int shadowDepth = surfaceHeight - cell.Y;
+        int skyLightLevel = Math.Max(6, 15 - shadowDepth);
+        return skyLightLevel / 15f;
     }
 
     private static GreedyQuad CreateGreedyQuad(int face, int plane, int u, int v, int width, int height)
