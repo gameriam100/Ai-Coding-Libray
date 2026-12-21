@@ -1206,13 +1206,13 @@ public partial class MainWindow
 
     private static float ComputeVoxelSkylight(Cell cell, SkylightHeightSnapshot skylight)
     {
-        // A Minecraft-like 15-level skylight column. Open surfaces retain full
-        // light, while roofs and solid overhangs attenuate light faster so enclosed
-        // rooms read darker than the outdoors without adding per-voxel ray casts.
+        // A Minecraft-like 15-level skylight column: exposed surface blocks
+        // receive full sky light; light attenuates one level per block below
+        // the highest solid voxel, with a small ambient floor for readability.
         int surfaceHeight = skylight.GetSurfaceHeight(cell.X, cell.Z);
         if (surfaceHeight < 0 || cell.Y >= surfaceHeight) return 1f;
         int shadowDepth = surfaceHeight - cell.Y;
-        int skyLightLevel = Math.Max(2, 15 - shadowDepth * 2);
+        int skyLightLevel = Math.Max(6, 15 - shadowDepth);
         return skyLightLevel / 15f;
     }
 

@@ -9,26 +9,26 @@
       {
         "time": 0,
         "name": "night",
-        "zenith": "#08112A",
-        "upperHorizon": "#101B3D",
-        "horizon": "#1A2C59"
+        "zenith": "#050A1F",
+        "upperHorizon": "#0A1235",
+        "horizon": "#12204A"
       },
       {
-        "time": 0.1,
+        "time": 0.2,
         "name": "dawn",
         "zenith": "#273E78",
         "upperHorizon": "#B06AB3",
         "horizon": "#D98779"
       },
       {
-        "time": 0.15,
+        "time": 0.25,
         "name": "sunrise",
         "zenith": "#496EAF",
         "upperHorizon": "#B06AB3",
         "horizon": "#FF9A5C"
       },
       {
-        "time": 0.2,
+        "time": 0.3,
         "name": "morning",
         "zenith": "#2F7FEA",
         "upperHorizon": "#78B9F5",
@@ -42,21 +42,21 @@
         "horizon": "#C9E8FF"
       },
       {
-        "time": 0.8,
+        "time": 0.7,
         "name": "afternoon",
         "zenith": "#2F7FEA",
         "upperHorizon": "#78B9F5",
         "horizon": "#C9E8FF"
       },
       {
-        "time": 0.85,
+        "time": 0.75,
         "name": "sunset",
         "zenith": "#496EAF",
         "upperHorizon": "#B06AB3",
         "horizon": "#FF9A5C"
       },
       {
-        "time": 0.9,
+        "time": 0.8,
         "name": "dusk",
         "zenith": "#273E78",
         "upperHorizon": "#B06AB3",
@@ -65,9 +65,9 @@
       {
         "time": 1,
         "name": "night",
-        "zenith": "#08112A",
-        "upperHorizon": "#101B3D",
-        "horizon": "#1A2C59"
+        "zenith": "#050A1F",
+        "upperHorizon": "#0A1235",
+        "horizon": "#12204A"
       }
     ],
     "celestial": {
@@ -86,7 +86,7 @@
     "lighting": {
       "enabled": true,
       "ambientDay": 0.72,
-      "ambientNight": 0.32,
+      "ambientNight": 0.26,
       "directIntensity": 0.28,
       "sunColor": "#FFF0D0"
     },
