@@ -485,7 +485,7 @@
                                         <Slider x:Name="AttributeLightRangeSlider" Minimum="1" Maximum="16" Value="6" TickFrequency="1" IsSnapToTickEnabled="True" IsEnabled="False" ValueChanged="AttributeLightRange_ValueChanged" />
                                         <TextBlock x:Name="AttributeLightRangeValue" Text="6 blocks" FontSize="10" Foreground="#475569" HorizontalAlignment="Right" />
                                         <Button x:Name="ApplyBlockAttributesButton" Content="Apply to selected blocks" IsEnabled="False" Background="#2563EB" Foreground="White" Margin="0,9,0,0" Click="ApplyBlockAttributes_Click" />
-                                        <TextBlock Text="Hold Shift while clicking to add or remove blocks from the selection. Press Shift to toggle stroke axis lock." FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                        <TextBlock Text="Hold Shift while clicking to add or remove blocks from the selection." FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="0,8,0,0" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
