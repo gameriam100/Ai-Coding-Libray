@@ -1,3 +1,4 @@
+1.5.111 — Prevented FPS limiter catch-up bursts after slow frames.
 1.5.110 — Smoothed GPU mesh uploads and reused adjacent buffer space.
 1.5.109 — Fixed benchmark build and upload pacing.
 1.5.108 — Prioritized nearby chunks, skipped rebuilds.

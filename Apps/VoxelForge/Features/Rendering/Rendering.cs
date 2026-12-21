@@ -43,7 +43,13 @@ public partial class MainWindow
                     if (accumulated < targetTicks)
                         return;
 
-                    Interlocked.Add(ref _framePacingElapsedTicks, -targetTicks);
+                    // Preserve fractional cadence for rates such as 50 FPS on a 60 Hz callback,
+                    // but discard multi-frame backlog after a hitch. Carrying the full backlog
+                    // forward causes several callbacks to render back-to-back above the cap.
+                    if (accumulated >= targetTicks * 2)
+                        Interlocked.Exchange(ref _framePacingElapsedTicks, 0);
+                    else
+                        Interlocked.Add(ref _framePacingElapsedTicks, -targetTicks);
                 }
             }
             else
