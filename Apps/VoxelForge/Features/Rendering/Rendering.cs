@@ -435,14 +435,16 @@ public partial class MainWindow
             for (int y = 0; y < size; y++)
                 for (int x = 0; x < size; x++) pixels[x, y] = color;
         }
-        void PaintMacroTexture(string c0, string c1, string c2, double darkChance = 0.16, double lightChance = 0.14)
+        void PaintPixelTexture(string c0, string c1, string c2, double darkChance = 0.16, double lightChance = 0.14)
         {
             Color p0 = Read(c0), p1 = Read(c1), p2 = Read(c2);
-            for (int y = 0; y < size; y += 2)
-                for (int x = 0; x < size; x += 2)
+            // Keep the full 16x16 texel grid available to the artwork. Painting
+            // 2x2 cells made these materials read like an 8x8 texture when viewed close-up.
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
                 {
                     double n = Rand();
-                    Pixel(x, y, n < darkChance ? p2 : n > 1 - lightChance ? p1 : p0, 2, 2);
+                    Pixel(x, y, n < darkChance ? p2 : n > 1 - lightChance ? p1 : p0);
                 }
         }
 
@@ -460,15 +462,15 @@ public partial class MainWindow
 
             case "concrete":
                 Fill(baseColor);
-                for (int i = 0; i < 22; i++)
+                for (int i = 0; i < 56; i++)
                 {
-                    double shade = Rand() > 0.5 ? 4 : -4;
+                    double shade = Rand() > 0.5 ? 6 : -6;
                     Pixel((int)(Rand() * 16), (int)(Rand() * 16), Rgb(baseColor.R + shade, baseColor.G + shade, baseColor.B + shade));
                 }
                 break;
 
             case "stone":
-                PaintMacroTexture("#7d8182", "#898d8e", "#707576", 0.19, 0.16);
+                PaintPixelTexture("#7d8182", "#898d8e", "#707576", 0.19, 0.16);
                 for (int i = 0; i < 18; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Rand() > 0.48 ? Read("#898d8e") : Read("#707576"));
                 for (int i = 0; i < 5; i++) Pixel((int)(Rand() * 14), (int)(Rand() * 14), Rand() > 0.5 ? Read("#969a9a") : Read("#666b6d"), 2, 1);
                 break;
@@ -480,7 +482,7 @@ public partial class MainWindow
                 Color lightSand = Rgb(baseColor.R + 8, baseColor.G + 7, baseColor.B + (warmSand ? 5 : 3));
                 Color darkSand = Rgb(baseColor.R - 12, baseColor.G - 10, baseColor.B - (warmSand ? 7 : 9));
                 Fill(baseColor);
-                for (int i = 0; i < 34; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Rand() > 0.46 ? lightSand : darkSand);
+                for (int i = 0; i < 48; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Rand() > 0.46 ? lightSand : darkSand);
                 for (int i = 0; i < 5; i++) Pixel((int)(Rand() * 15), (int)(Rand() * 15), lightSand, 2, 1);
                 break;
             }
@@ -523,18 +525,18 @@ public partial class MainWindow
             }
 
             case "andesite":
-                PaintMacroTexture("#858b8c", "#929899", "#747a7b", 0.18, 0.13);
+                PaintPixelTexture("#858b8c", "#929899", "#747a7b", 0.18, 0.13);
                 for (int i = 0; i < 20; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(Rand() > 0.5 ? "#6e7475" : "#a0a5a5"));
                 break;
 
             case "diorite":
-                PaintMacroTexture("#c8c8c1", "#deded6", "#b6b7b1", 0.13, 0.2);
+                PaintPixelTexture("#c8c8c1", "#deded6", "#b6b7b1", 0.13, 0.2);
                 for (int i = 0; i < 48; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(Rand() > 0.52 ? "#a7aaa5" : "#ecebe4"));
                 break;
 
             case "granite":
             {
-                PaintMacroTexture("#ad8177", "#bd9285", "#956b63", 0.17, 0.14);
+                PaintPixelTexture("#ad8177", "#bd9285", "#956b63", 0.17, 0.14);
                 string[] graniteFlecks = ["#805950", "#d0a092", "#76534d", "#c18b7d"];
                 for (int i = 0; i < 38; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(graniteFlecks[(int)(Rand() * graniteFlecks.Length)]));
                 break;
@@ -554,13 +556,13 @@ public partial class MainWindow
             }
 
             case "grass_top":
-                PaintMacroTexture("#5f963b", "#6da546", "#548332", 0.14, 0.19);
-                for (int i = 0; i < 24; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(Rand() > 0.5 ? "#78ad4a" : "#4d7d2e"));
+                PaintPixelTexture("#5f963b", "#6da546", "#548332", 0.14, 0.19);
+                for (int i = 0; i < 36; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(Rand() > 0.5 ? "#78ad4a" : "#4d7d2e"));
                 break;
 
             case "dirt":
-                PaintMacroTexture("#805638", "#916342", "#70492f", 0.18, 0.13);
-                for (int i = 0; i < 24; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(Rand() > 0.5 ? "#a0714a" : "#674329"));
+                PaintPixelTexture("#805638", "#916342", "#70492f", 0.18, 0.13);
+                for (int i = 0; i < 36; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(Rand() > 0.5 ? "#a0714a" : "#674329"));
                 for (int i = 0; i < 4; i++) Pixel((int)(Rand() * 14), (int)(Rand() * 14), Read("#9a6a43"), 2, 1);
                 break;
 
