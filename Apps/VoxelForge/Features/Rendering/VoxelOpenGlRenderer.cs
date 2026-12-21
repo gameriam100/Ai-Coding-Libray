@@ -131,7 +131,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _blockEdgeFadeVerticalEndLoc;
     private int _blockAtmosphereStartSquaredLoc, _blockAtmosphereEndSquaredLoc;
     private bool _atlasNearestFilter = true;
-    private float _atlasMaxAnisotropy = 1f;
     private int _lineModelLoc, _lineViewLoc, _lineProjectionLoc, _lineColorLoc;
     private int _overlayProgram, _overlayViewLoc, _overlayProjectionLoc;
     private int _overlayDistanceFadeEnabledLoc, _overlayFadeOriginLoc, _overlayFadeStartSquaredLoc, _overlayFadeEndSquaredLoc;
@@ -775,26 +774,6 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         try { GL.GetInteger((GetPName)0x821C, out int minor); OpenGlMinorVersion = minor; } catch { OpenGlMinorVersion = 0; }
         try { GL.GetInteger((GetPName)0x84E8, out int maxRenderbuffer); MaximumRenderbufferSize = maxRenderbuffer; } catch { MaximumRenderbufferSize = 0; }
         try { GL.GetInteger((GetPName)0x8869, out int maxAttributes); MaximumVertexAttributes = maxAttributes; } catch { MaximumVertexAttributes = 0; }
-        // Anisotropic filtering improves texture stability on surfaces viewed at shallow angles.
-        // Keep the setting conservative for integrated GPUs and skip it when the driver lacks support.
-        try
-        {
-            GL.GetInteger((GetPName)0x821D, out int extensionCount);
-            for (int extensionIndex = 0; extensionIndex < extensionCount; extensionIndex++)
-            {
-                string? extension = GL.GetStringi((StringName)0x1F03, extensionIndex);
-                if (extension is not ("GL_EXT_texture_filter_anisotropic" or "GL_ARB_texture_filter_anisotropic"))
-                    continue;
-                GL.GetFloat((GetPName)0x84FF, out float maximumAnisotropy);
-                if (float.IsFinite(maximumAnisotropy))
-                    _atlasMaxAnisotropy = Math.Clamp(maximumAnisotropy, 1f, 4f);
-                break;
-            }
-        }
-        catch
-        {
-            _atlasMaxAnisotropy = 1f;
-        }
         try { GL.GetInteger((GetPName)0x9126, out int profileMask); IsCoreProfile = (profileMask & 1) != 0; } catch { IsCoreProfile = false; }
         try { GL.GetInteger((GetPName)0x80A9, out int samples); ActiveSamples = Math.Max(0, samples); } catch { ActiveSamples = 0; }
         string rendererText = $"{GpuVendor} {GpuRenderer}".ToLowerInvariant();
@@ -1271,36 +1250,21 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (atlasPixels is not null)
         {
             GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
-            // Build each layer's mip chain independently and average colors in linear light.
-            // This avoids dark, high-contrast mip levels that can look like noise at distance.
-            byte[][] mipLevels = AtlasMipMapBuilder.Build(atlasPixels, TextureSize, TextureSize, atlasLayerCount);
-            int mipWidth = TextureSize;
-            int mipHeight = TextureSize;
-            long uploadedMipBytes = 0;
-            for (int mipLevel = 0; mipLevel < mipLevels.Length; mipLevel++)
-            {
-                byte[] mipPixels = mipLevels[mipLevel];
-                GL.TexImage3D(TextureTarget.Texture2DArray, mipLevel, PixelInternalFormat.Rgba8,
-                    mipWidth, mipHeight, atlasLayerCount, 0,
-                    PixelFormat.Bgra, PixelType.UnsignedByte, IntPtr.Zero);
-                UploadPinned(TextureTarget.Texture2DArray, mipPixels, (ptr) =>
-                    GL.TexSubImage3D(TextureTarget.Texture2DArray, mipLevel, 0, 0, 0,
-                        mipWidth, mipHeight, atlasLayerCount, PixelFormat.Bgra, PixelType.UnsignedByte, ptr));
-                uploadedMipBytes += mipPixels.Length;
-                mipWidth = Math.Max(1, mipWidth / 2);
-                mipHeight = Math.Max(1, mipHeight / 2);
-            }
-
+            GL.TexImage3D(TextureTarget.Texture2DArray, 0, PixelInternalFormat.Rgba8,
+                TextureSize, TextureSize, atlasLayerCount, 0,
+                PixelFormat.Bgra, PixelType.UnsignedByte, IntPtr.Zero);
+            UploadPinned(TextureTarget.Texture2DArray, atlasPixels, (ptr) =>
+                GL.TexSubImage3D(TextureTarget.Texture2DArray, 0, 0, 0, 0,
+                    TextureSize, TextureSize, atlasLayerCount, PixelFormat.Bgra, PixelType.UnsignedByte, ptr));
+            GL.GenerateMipmap(GenerateMipmapTarget.Texture2DArray);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.NearestMipmapLinear);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
-            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMaxLevel, mipLevels.Length - 1);
+            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMaxLevel, 4);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
-            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);
-            if (_atlasMaxAnisotropy > 1f)
-                GL.TexParameter(TextureTarget.Texture2DArray, (TextureParameterName)0x84FE, _atlasMaxAnisotropy);
             _atlasNearestFilter = true;
+            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);
             _atlasLayers = atlasLayerCount;
-            _lastUploadedBytes += uploadedMipBytes;
+            _lastUploadedBytes += atlasPixels.Length;
         }
 
         if (clearChunks)
