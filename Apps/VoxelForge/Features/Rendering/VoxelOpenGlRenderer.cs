@@ -158,6 +158,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private float[] _pendingOverlayLines = Array.Empty<float>();
     private float[] _pendingPreviewSurfaces = Array.Empty<float>();
     private float[] _pendingSelectionFill = Array.Empty<float>();
+    // Retain the last submitted CPU geometry so unchanged editor overlays do not
+    // trigger redundant GPU buffer uploads on camera-only or UI-only frames.
+    private float[] _lastOverlayLinesGeometry = Array.Empty<float>();
+    private float[] _lastPreviewSurfaceGeometry = Array.Empty<float>();
+    private float[] _lastSelectionFillGeometry = Array.Empty<float>();
     private bool _overlayLinesPending, _previewSurfacesPending, _selectionFillPending;
     private bool _initialized;
     private int _initializationStage;
@@ -265,7 +270,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (_disposed) return;
         lock (_commandSync)
         {
-            _pendingOverlayLines = vertices ?? Array.Empty<float>();
+            float[] snapshot = vertices is { Length: > 0 } ? (float[])vertices.Clone() : Array.Empty<float>();
+            if (snapshot.AsSpan().SequenceEqual(_lastOverlayLinesGeometry)) return;
+            _lastOverlayLinesGeometry = snapshot;
+            _pendingOverlayLines = snapshot;
             _overlayLinesPending = true;
             Volatile.Write(ref _pendingGpuWork, 1);
         }
@@ -276,7 +284,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (_disposed) return;
         lock (_commandSync)
         {
-            _pendingPreviewSurfaces = vertices ?? Array.Empty<float>();
+            float[] snapshot = vertices is { Length: > 0 } ? (float[])vertices.Clone() : Array.Empty<float>();
+            if (snapshot.AsSpan().SequenceEqual(_lastPreviewSurfaceGeometry)) return;
+            _lastPreviewSurfaceGeometry = snapshot;
+            _pendingPreviewSurfaces = snapshot;
             _previewSurfacesPending = true;
             Volatile.Write(ref _pendingGpuWork, 1);
         }
@@ -287,7 +298,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (_disposed) return;
         lock (_commandSync)
         {
-            _pendingSelectionFill = vertices ?? Array.Empty<float>();
+            float[] snapshot = vertices is { Length: > 0 } ? (float[])vertices.Clone() : Array.Empty<float>();
+            if (snapshot.AsSpan().SequenceEqual(_lastSelectionFillGeometry)) return;
+            _lastSelectionFillGeometry = snapshot;
+            _pendingSelectionFill = snapshot;
             _selectionFillPending = true;
             Volatile.Write(ref _pendingGpuWork, 1);
         }
