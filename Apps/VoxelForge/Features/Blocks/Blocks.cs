@@ -109,6 +109,7 @@ public partial class MainWindow
     {
         if (sender is not Button button || button.Tag is not string category) return;
         _activeCategory = category;
+        BlockPaletteSearchBox.Clear();
         BlockPaletteTitle.Text = category switch { "terrain" => "Nature", "wool" => "Wool", "color" => "Color Blocks", "custom" => "Custom Blocks", _ => "Concrete" };
         BlockHomeScreen.Visibility = Visibility.Collapsed;
         BlockPaletteScreen.Visibility = Visibility.Visible;
@@ -329,6 +330,7 @@ public partial class MainWindow
         _paletteElementCache.Remove("custom");
         _glAtlasRevision++;
         _activeCategory = "custom";
+        BlockPaletteSearchBox.Clear();
         BlockHomeScreen.Visibility = Visibility.Collapsed;
         BlockPaletteScreen.Visibility = Visibility.Visible;
         BlockPaletteTitle.Text = "Custom Blocks";
