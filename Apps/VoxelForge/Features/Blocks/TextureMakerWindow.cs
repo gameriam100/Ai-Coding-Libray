@@ -198,7 +198,17 @@ internal sealed class TextureMakerWindow : Window
         _canvas.MouseLeftButtonDown += Canvas_MouseDown;
         _canvas.MouseMove += Canvas_MouseMove;
         _canvas.MouseLeftButtonUp += Canvas_MouseUp;
-        canvasHost.Child = _canvas;
+        var drawingSurface = new Grid { Width = 512, Height = 512, ClipToBounds = true };
+        drawingSurface.Children.Add(_canvas);
+        var gridOverlay = new Canvas { Width = 512, Height = 512, IsHitTestVisible = false };
+        for (int i = 0; i <= CanvasSize; i++)
+        {
+            double p = i * 16;
+            gridOverlay.Children.Add(new Line { X1 = p, Y1 = 0, X2 = p, Y2 = 512, Stroke = Brush("#55000000"), StrokeThickness = 1 });
+            gridOverlay.Children.Add(new Line { X1 = 0, Y1 = p, X2 = 512, Y2 = p, Stroke = Brush("#55000000"), StrokeThickness = 1 });
+        }
+        drawingSurface.Children.Add(gridOverlay);
+        canvasHost.Child = drawingSurface;
 
         var footer = new DockPanel { LastChildFill = false };
         Grid.SetRow(footer, 2);
@@ -297,9 +307,10 @@ internal sealed class TextureMakerWindow : Window
     {
         foreach (Button button in panel.Children.OfType<Button>().Where(button => button.Content?.ToString() is "Pencil" or "Eraser" or "Fill" or "Picker"))
         {
-            bool active = string.Equals(button.Content?.ToString(), _tool, StringComparison.OrdinalIgnoreCase);
-            button.Background = active ? Brush("#DBEAFE") : Brushes.White;
-            button.BorderBrush = active ? Brush("#2563EB") : Brush("#CBD5E1");
+            bool active = string.Equals(button.Tag?.ToString(), _tool, StringComparison.OrdinalIgnoreCase);
+            button.Background = active ? Brush("#25445C") : Brush("#292929");
+            button.Foreground = Brush("#E6E6E6");
+            button.BorderBrush = active ? Brush("#4AA3DF") : Brush("#404040");
         }
     }
 
@@ -308,8 +319,9 @@ internal sealed class TextureMakerWindow : Window
         foreach (Button button in panel.Children.OfType<Button>())
         {
             bool active = button.Tag is int size && size == _brushSize;
-            button.Background = active ? Brush("#DBEAFE") : Brushes.White;
-            button.BorderBrush = active ? Brush("#2563EB") : Brush("#CBD5E1");
+            button.Background = active ? Brush("#25445C") : Brush("#292929");
+            button.Foreground = Brush("#E6E6E6");
+            button.BorderBrush = active ? Brush("#4AA3DF") : Brush("#404040");
         }
     }
 
@@ -317,8 +329,7 @@ internal sealed class TextureMakerWindow : Window
     {
         try
         {
-            _color = (Color)ColorConverter.ConvertFromString(_hexBox.Text.Trim())!;
-            _hexBox.Text = $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}";
+            SetColor((Color)ColorConverter.ConvertFromString(_hexBox.Text.Trim())!);
         }
         catch
         {
@@ -332,10 +343,11 @@ internal sealed class TextureMakerWindow : Window
         _canvas.CaptureMouse();
         (int X, int Y)? point = GetPixel(e.GetPosition(_canvas));
         if (point is null) return;
-        if (_tool == "Fill") Fill(point.Value.X, point.Value.Y);
+        if (_tool == "Fill") { PushUndo(); Fill(point.Value.X, point.Value.Y); }
         else if (_tool == "Picker") Pick(point.Value.X, point.Value.Y);
         else
         {
+            PushUndo();
             _drawing = true;
             _lastPoint = point;
             Paint(point.Value.X, point.Value.Y, _tool == "Eraser" ? null : _color);
@@ -431,8 +443,7 @@ internal sealed class TextureMakerWindow : Window
     {
         byte[] pixels = _faces[_faceIndex];
         int offset = (y * CanvasSize + x) * 4;
-        _color = Color.FromArgb(pixels[offset + 3], pixels[offset + 2], pixels[offset + 1], pixels[offset]);
-        _hexBox.Text = $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}";
+        SetColor(Color.FromArgb(pixels[offset + 3], pixels[offset + 2], pixels[offset + 1], pixels[offset]));
     }
 
     private void SynchronizeSharedTextures()
