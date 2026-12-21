@@ -76,7 +76,7 @@ internal sealed class TextureMakerWindow : Window
         _modeBox.Items.Add("One texture for all faces");
         _modeBox.Items.Add("Separate top, sides & bottom");
         _modeBox.Items.Add("Top + shared sides");
-        _modeBox.SelectedIndex = 0;
+        _modeBox.SelectedIndex = topTexture is not null || sideTexture is not null || bottomTexture is not null ? 1 : 0;
         _modeBox.SelectionChanged += (_, _) => HandleModeChanged();
         modePanel.Children.Add(_modeBox);
         DockPanel.SetDock(modePanel, Dock.Right);
@@ -247,8 +247,6 @@ internal sealed class TextureMakerWindow : Window
         DockPanel.SetDock(save, Dock.Right);
         footer.Children.Add(save);
 
-        if (topTexture is not null || sideTexture is not null || bottomTexture is not null)
-            _modeBox.SelectedIndex = 1;
         if (!string.IsNullOrWhiteSpace(blockName)) _nameBox.Text = blockName;
         if (topTexture is not null) _faces[0] = ExpandTextureTo32(topTexture);
         if (sideTexture is not null) _faces[1] = ExpandTextureTo32(sideTexture);
