@@ -198,7 +198,9 @@ public partial class MainWindow
             .Select(pair => pair.Key)
             .ToList();
         foreach (MicroCell cell in smallCells)
-            _smallVoxels.Remove(cell);
+            RemoveSmallVoxel(cell);
+        if (smallCells.Count > 0)
+            RefreshChunksForMicroCells(smallCells);
 
         block.IsDeleted = true;
         _favoriteIds.Remove(id);
