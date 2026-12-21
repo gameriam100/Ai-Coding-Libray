@@ -110,22 +110,23 @@ public partial class MainWindow
         }
 
         var shape = new bool[4096];
-        // The floor itself (Y=0) is the bottom face. Layers Y=1..16 map
-        // to the finished block's voxel layers Y=0..15.
+        // The chunk floor is the bottom face of the resulting block.
+        // Every full-size block expands to its complete 16x16x16 microvoxel volume.
         foreach (var pair in _voxels)
         {
             Cell cell = pair.Key;
-            if (cell.X < 0 || cell.X >= 16 || cell.Z < 0 || cell.Z >= 16 || cell.Y < 1 || cell.Y > 16) continue;
-            int index = ((cell.Y - 1) * 16 + cell.Z) * 16 + cell.X;
-            shape[index] = true;
+            if (cell.X < 0 || cell.X >= 16 || cell.Z < 0 || cell.Z >= 16 || cell.Y < 0 || cell.Y >= 16) continue;
+            for (int my = 0; my < 16; my++)
+            for (int mz = 0; mz < 16; mz++)
+            for (int mx = 0; mx < 16; mx++)
+                shape[(((cell.Y * 16 + my) * 16 + (cell.Z * 16 + mz)) * 16) + cell.X * 16 + mx] = true;
         }
         foreach (var pair in _smallVoxels)
         {
             MicroCell cell = pair.Key;
-            int x = cell.X, y = cell.Y - 16, z = cell.Z;
+            int x = cell.X, y = cell.Y, z = cell.Z;
             if (x < 0 || x >= 256 || z < 0 || z >= 256 || y < 0 || y >= 256) continue;
-            int index = ((y / 16) * 16 + (z / 16)) * 16 + (x / 16);
-            shape[index] = true;
+            shape[(y * 16 + z) * 16 + x] = true;
         }
 
         ProjectDto savedWorld = _worldBeforeBlockMaker;
