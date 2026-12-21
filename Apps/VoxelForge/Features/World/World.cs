@@ -1081,14 +1081,18 @@ public partial class MainWindow
             // to upward-facing surfaces. Side faces use full skylight and retain
             // their normal directional shading; otherwise exposed exterior walls
             // are incorrectly darkened by blocks higher in the same column.
+            // Eight discrete skylight levels: open sky is level 7; nearby
+            // overhead cover progressively reduces the level toward 0.
             int topSunlightBucket = sunlightShadingEnabled
-                ? (int)Math.Round(ComputeVoxelSkylight(c, skylight) * 16f)
-                : 16;
-            topSunlightBucket = Math.Clamp(topSunlightBucket, 0, 16);
+                ? (int)Math.Round(ComputeVoxelSkylight(c, skylight) * 7f)
+                : 7;
+            topSunlightBucket = Math.Clamp(topSunlightBucket, 0, 7);
             for (int face = 0; face < 6; face++)
             {
                 if ((exposedFaces & (1 << face)) == 0) continue;
-                int sunlightBucket = face == 0 ? topSunlightBucket : 16;
+                // Height-based shelter applies only to upward faces. Side faces
+                // are lit dynamically from the sun direction in the block shader.
+                int sunlightBucket = face == 0 ? topSunlightBucket : 7;
                 int plane, u, v;
                 switch (face)
                 {
@@ -1150,7 +1154,7 @@ public partial class MainWindow
                             (float)point.X, (float)point.Y, (float)point.Z,
                             (float)quad.Normal.X, (float)quad.Normal.Y, (float)quad.Normal.Z,
                             (float)uv.X, (float)uv.Y, textureLayer, ao,
-                            surface.Key.SunlightBucket / 16f,
+                            surface.Key.SunlightBucket / 7f,
                             regionOffsetX, regionOffsetY, regionOffsetZ));
                     }
                 }
@@ -1216,8 +1220,10 @@ public partial class MainWindow
         int surfaceHeight = skylight.GetSurfaceHeight(cell.X, cell.Z);
         if (surfaceHeight < 0 || cell.Y >= surfaceHeight) return 1f;
         int shadowDepth = surfaceHeight - cell.Y;
-        int skyLightLevel = Math.Max(2, 15 - shadowDepth * 2);
-        return skyLightLevel / 15f;
+        // Quantize shelter depth into eight stable light levels. A nearby roof
+        // darkens enclosed surfaces while open columns retain full skylight.
+        int skyLightLevel = Math.Clamp(7 - shadowDepth, 0, 7);
+        return skyLightLevel / 7f;
     }
 
     private static GreedyQuad CreateGreedyQuad(int face, int plane, int u, int v, int width, int height)

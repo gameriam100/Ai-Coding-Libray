@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.119</Version>
-    <AssemblyVersion>1.5.119.0</AssemblyVersion>
-    <FileVersion>1.5.119.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.119 - balanced directional block lighting</InformationalVersion>
+    <Version>1.5.120</Version>
+    <AssemblyVersion>1.5.120.0</AssemblyVersion>
+    <FileVersion>1.5.120.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.120 - eight-level directional sunlight</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
