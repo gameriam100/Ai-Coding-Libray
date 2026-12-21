@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.125</Version>
-    <AssemblyVersion>1.5.125.0</AssemblyVersion>
-    <FileVersion>1.5.125.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.125 - world rename and compact block picker</InformationalVersion>
+    <Version>1.5.126</Version>
+    <AssemblyVersion>1.5.126.0</AssemblyVersion>
+    <FileVersion>1.5.126.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.126 - refreshed nature textures</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
@@ -41,6 +41,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Assets/Textures/block_texture_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets/Textures/block_nature_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ApplicationDefinition Include="App/App.xaml" />

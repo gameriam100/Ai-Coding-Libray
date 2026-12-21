@@ -57,6 +57,37 @@ internal static class BlockTextureLibrary
             textures.Add(TextureNames[i], tile);
         }
 
+        
+        string naturePath = Path.Combine(AppContext.BaseDirectory, "Assets", "Textures", "block_nature_atlas_16x16.png");
+        if (!File.Exists(naturePath))
+            throw new FileNotFoundException("The updated nature block texture atlas was not packaged with VoxelForge.", naturePath);
+
+        var natureAtlas = new BitmapImage();
+        natureAtlas.BeginInit();
+        natureAtlas.CacheOption = BitmapCacheOption.OnLoad;
+        natureAtlas.UriSource = new Uri(naturePath, UriKind.Absolute);
+        natureAtlas.EndInit();
+        natureAtlas.Freeze();
+
+        string[] natureTextureNames =
+        [
+            "classic_bottom", "classic_side", "classic_top",
+            "meadow_bottom", "meadow_side", "meadow_top",
+            "frost_bottom", "frost_side", "frost_top",
+            "autumn_bottom", "autumn_side", "autumn_top",
+            "mycelium_bottom", "mycelium_side", "mycelium_top"
+        ];
+
+        if (natureAtlas.PixelWidth != TileSize * natureTextureNames.Length || natureAtlas.PixelHeight != TileSize)
+            throw new InvalidDataException($"Expected a {TileSize * natureTextureNames.Length}x{TileSize} nature texture strip, got {natureAtlas.PixelWidth}x{natureAtlas.PixelHeight}.");
+
+        for (int i = 0; i < natureTextureNames.Length; i++)
+        {
+            var tile = new CroppedBitmap(natureAtlas, new Int32Rect(i * TileSize, 0, TileSize, TileSize));
+            tile.Freeze();
+            textures[natureTextureNames[i]] = tile;
+        }
+
         return textures;
     }
 }
