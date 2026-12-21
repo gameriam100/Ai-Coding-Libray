@@ -66,9 +66,16 @@ public sealed class CustomBlockMakerWindow : Window
         _viewport.ClipToBounds = true;
         _viewport.Background = Brush("#0B1017");
         _viewport.Camera = new PerspectiveCamera(new Point3D(24, 22, 26), new Vector3D(-24, -18, -26), new Vector3D(0, 1, 0), 48);
-        previewPanel.Child = _viewport;
+        var previewContent = new Grid { MinHeight = 280 };
+        previewContent.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        previewContent.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        previewContent.Children.Add(_viewport);
+        var previewHint = new TextBlock { Text = "DRAG TO ROTATE  ·  SCROLL TO ZOOM", FontSize = 10, Foreground = Brush("#8997AA"), Margin = new Thickness(10, 8, 10, 0) };
+        Grid.SetRow(previewHint, 1);
+        previewContent.Children.Add(previewHint);
+        ((StackPanel)previewPanel.Child).Children.Add(previewContent);
         previewPanel.MouseWheel += (_, e) => { _distance = Math.Clamp(_distance - e.Delta / 120.0 * 2, 14, 64); UpdateCamera(); };
-        previewPanel.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Left) previewPanel.CaptureMouse(); };
+        previewPanel.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Left) { _lastDrag = e.GetPosition(previewPanel); previewPanel.CaptureMouse(); } };
         previewPanel.MouseUp += (_, _) => previewPanel.ReleaseMouseCapture();
         previewPanel.MouseMove += (_, e) =>
         {
@@ -83,14 +90,6 @@ public sealed class CustomBlockMakerWindow : Window
             _lastDrag = p;
         };
         previewPanel.LostMouseCapture += (_, _) => _lastDrag = null;
-        var previewHint = new TextBlock { Text = "DRAG TO ROTATE  ·  SCROLL TO ZOOM", FontSize = 10, Foreground = Brush("#8997AA"), Margin = new Thickness(10, 8, 10, 0) };
-        var previewStack = new Grid();
-        previewStack.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        previewStack.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Grid.SetRow(previewHint, 1);
-        previewStack.Children.Add(_viewport);
-        previewStack.Children.Add(previewHint);
-        previewPanel.Child = previewStack;
         Grid.SetColumn(previewPanel, 0);
         body.Children.Add(previewPanel);
 
@@ -137,7 +136,7 @@ public sealed class CustomBlockMakerWindow : Window
         _countLabel.Foreground = Brush("#9AA9BC");
         _countLabel.Margin = new Thickness(0, 9, 0, 0);
         editor.Children.Add(_countLabel);
-        editorPanel.Child = editor;
+        ((StackPanel)editorPanel.Child).Children.Add(editor);
         Grid.SetColumn(editorPanel, 1);
         body.Children.Add(editorPanel);
 
