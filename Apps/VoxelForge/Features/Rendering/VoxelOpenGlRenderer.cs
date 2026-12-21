@@ -2869,10 +2869,10 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             {
                 float lodFade = 1.0 - smoothstep(
                     uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared);
-                // Preserve the original 15% maximum detail reduction, but blend it
-                // continuously instead of using screen-space fragment discard.
-                float lodCoverage = 1.0 - (1.0 - lodFade) * 0.15;
-                litColor = mix(horizonHaze, litColor, lodCoverage);
+                // Fade the microvoxel geometry fully into the horizon color.
+                // This restores the original smooth dissolve instead of leaving
+                // distant microvoxels almost fully opaque as pale blocks.
+                litColor = mix(horizonHaze, litColor, lodFade);
             }
             FragColor = vec4(litColor, texel.a);
         }
