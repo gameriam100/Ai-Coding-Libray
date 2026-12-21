@@ -127,6 +127,7 @@ public partial class MainWindow
             _voxels.RemoveMany(occupiedCells);
             foreach (Cell cell in occupiedCells)
             {
+                _collisionOccupancy.ClearOccupied(cell);
                 _blockAttributes.Remove(cell);
                 _attributeSelectedBlocks.Remove(cell);
                 _lightSourceCellsPendingRefresh.Remove(cell);
