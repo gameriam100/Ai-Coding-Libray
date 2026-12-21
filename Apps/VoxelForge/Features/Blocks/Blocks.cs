@@ -221,63 +221,38 @@ public partial class MainWindow
 
     private void RenderQuickRow(Panel panel, List<BlockDefinition> blocks, bool favorites)
     {
-        if (panel.Children.Count != 9)
+        panel.Children.Clear();
+        foreach (BlockDefinition block in blocks)
         {
-            panel.Children.Clear();
-            for (int i = 0; i < 9; i++)
+            var button = new Button
             {
-                var button = new Button
+                Tag = block.Id,
+                ToolTip = block.Name,
+                Width = 34,
+                Height = 34,
+                MinWidth = 34,
+                MaxWidth = 34,
+                Padding = new Thickness(1),
+                Margin = new Thickness(2),
+                BorderThickness = new Thickness(1),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(219, 227, 236)),
+                Background = PixelPreviewBrush(block.Texture!)
+            };
+            button.Click += PaletteBlock_Click;
+            if (favorites)
+            {
+                var menu = new ContextMenu();
+                var remove = new MenuItem { Header = "Remove favorite" };
+                remove.Click += (_, _) =>
                 {
-                    Padding = new Thickness(1),
-                    Margin = new Thickness(1),
-                    Height = 27,
-                    MinWidth = 0,
-                    BorderThickness = new Thickness(1),
-                    BorderBrush = new SolidColorBrush(Color.FromRgb(219, 227, 236)),
-                    Background = new SolidColorBrush(Color.FromRgb(248, 250, 252)),
-                    IsEnabled = false
+                    _favoriteIds.Remove(block.Id);
+                    RenderQuickAccess();
+                    SaveQuickAccess();
                 };
-                button.Click += PaletteBlock_Click;
-                if (favorites)
-                {
-                    var menu = new ContextMenu();
-                    var remove = new MenuItem { Header = "Remove favorite" };
-                    remove.Click += (_, _) =>
-                    {
-                        if (button.Tag is string id)
-                        {
-                            _favoriteIds.Remove(id);
-                            RenderQuickAccess();
-                            SaveQuickAccess();
-                        }
-                    };
-                    menu.Items.Add(remove);
-                    menu.Opened += (_, _) => remove.Header = button.Tag is string id && _favoriteIds.Contains(id) ? "Remove favorite" : "Favorite slot";
-                    button.ContextMenu = menu;
-                }
-                panel.Children.Add(button);
+                menu.Items.Add(remove);
+                button.ContextMenu = menu;
             }
-        }
-
-        for (int i = 0; i < 9; i++)
-        {
-            if (panel.Children[i] is not Button button) continue;
-            bool hasBlock = i < blocks.Count;
-            if (hasBlock)
-            {
-                var block = blocks[i];
-                button.Tag = block.Id;
-                button.ToolTip = block.Name;
-                button.Background = PixelPreviewBrush(block.Texture!);
-                button.IsEnabled = true;
-            }
-            else
-            {
-                button.Tag = null;
-                button.ToolTip = null;
-                button.Background = new SolidColorBrush(Color.FromRgb(248, 250, 252));
-                button.IsEnabled = false;
-            }
+            panel.Children.Add(button);
         }
     }
 
