@@ -462,18 +462,22 @@ public partial class MainWindow
     private void SkyTimeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_updatingSkyTimeUi || _suppressUiEvents || !IsLoaded) return;
-        _renderBackend.SetSkyTime(Math.Clamp(SkyTimeSlider.Value / 24.0, 0.0, 0.999999));
+        _savedSkyTime = Math.Clamp(SkyTimeSlider.Value / 24.0, 0.0, 0.999999);
+        _renderBackend.SetSkyTime(_savedSkyTime.Value);
         SkyTimeUiTimer_Tick(this, EventArgs.Empty);
         RequestViewportRender();
+        SaveUserSettings();
     }
 
     private void SkyTimePreset_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button button || !double.TryParse(button.Tag?.ToString(),
             System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double phase)) return;
-        _renderBackend.SetSkyTime(phase);
+        _savedSkyTime = Math.Clamp(phase, 0.0, 0.999999);
+        _renderBackend.SetSkyTime(_savedSkyTime.Value);
         SkyTimeUiTimer_Tick(this, EventArgs.Empty);
         RequestViewportRender();
+        SaveUserSettings();
     }
 
     private void SkyTimeSpeed_Changed(object sender, SelectionChangedEventArgs e)
@@ -481,8 +485,10 @@ public partial class MainWindow
         if (_suppressUiEvents || SkyTimeSpeedBox.SelectedItem is not ComboBoxItem item ||
             !double.TryParse(item.Tag?.ToString(), System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out double speed)) return;
+        _savedSkyTimeSpeed = speed;
         _renderBackend.SetSkyTimeSpeed(speed);
         UpdateSkyAnimationTimer();
         RequestViewportRender();
+        SaveUserSettings();
     }
 }

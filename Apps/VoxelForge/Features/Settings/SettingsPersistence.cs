@@ -73,6 +73,8 @@ public partial class MainWindow
                 EmergencyFallbackEnabled = _emergencyFallbackEnabled,
                 GraphicsPreset = _graphicsPreset,
                 MemoryBudgetGb = _memoryBudgetGb,
+                SkyTime = _renderBackend.GetSkyTime() ?? _savedSkyTime,
+                SkyTimeSpeed = _renderBackend.GetSkyTimeSpeed() ?? _savedSkyTimeSpeed,
                 MouseSensitivityScaleVersion = 1
             };
             File.WriteAllText(temporaryPath, JsonSerializer.Serialize(data, JsonOptions));
@@ -141,6 +143,17 @@ public partial class MainWindow
                 : "Custom";
             _graphicsPresetInitialized = true;
             _gridDetail = Math.Clamp(data.GridDetail, 0, 2);
+            if (data.SkyTime is double savedSkyTime && double.IsFinite(savedSkyTime) && savedSkyTime >= 0 && savedSkyTime < 1)
+            {
+                _savedSkyTime = savedSkyTime;
+                _renderBackend.SetSkyTime(savedSkyTime);
+            }
+            if (data.SkyTimeSpeed is double savedSkySpeed &&
+                (savedSkySpeed == 0 || savedSkySpeed == 1 || savedSkySpeed == 5 || savedSkySpeed == 20))
+            {
+                _savedSkyTimeSpeed = savedSkySpeed;
+                _renderBackend.SetSkyTimeSpeed(savedSkySpeed);
+            }
             if (_blocks.Any(b => b.Id == data.SelectedBlockId)) SelectedBlock = FindBlock(data.SelectedBlockId);
             if (applyVisualDefaults) SaveUserSettings();
         }
@@ -183,6 +196,8 @@ public partial class MainWindow
         EmergencyFallbackBox.IsChecked = _emergencyFallbackEnabled;
         MemoryBudgetSlider.Value = _memoryBudgetGb;
         MemoryBudgetValue.Text = $"{_memoryBudgetGb} GB";
+        SkyTimeSpeedBox.SelectedItem = SkyTimeSpeedBox.Items.Cast<ComboBoxItem>()
+            .FirstOrDefault(x => x.Tag?.ToString() == _savedSkyTimeSpeed.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
         GraphicsPresetBox.SelectedItem = GraphicsPresetBox.Items.Cast<ComboBoxItem>()
             .FirstOrDefault(x => x.Tag?.ToString() == _graphicsPreset);
         DiagnosticsHudBorder.Visibility = Visibility.Visible;

@@ -240,6 +240,8 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _skyTimeUiTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly DispatcherTimer _skyAnimationTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
     private bool _updatingSkyTimeUi;
+    private double? _savedSkyTime;
+    private double _savedSkyTimeSpeed = 1.0;
     private SystemResourceMonitor? _systemResourceMonitor;
     private PerformancePhaseSnapshot _lastPerformancePhaseWindow;
     private DateTime _lastPerformancePhaseWindowUtc;
@@ -811,6 +813,8 @@ public partial class MainWindow : Window
         public bool EmergencyFallbackEnabled { get; set; }
         public string GraphicsPreset { get; set; } = "";
         public int MemoryBudgetGb { get; set; } = 2;
+        public double? SkyTime { get; set; }
+        public double? SkyTimeSpeed { get; set; }
     }
     private sealed class QuickAccessDto { public List<string> Favorites { get; set; } = []; public List<string> Recent { get; set; } = []; }
     private sealed record SelectionHandleDescriptor(string Kind, string Axis, Point3D Origin, Point3D Start, Point3D End, double Scale);

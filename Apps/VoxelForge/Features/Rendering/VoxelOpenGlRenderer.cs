@@ -89,6 +89,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc, _opaqueSunLoc;
     private int _opaqueAmbientLoc, _opaqueDirectLoc, _opaqueSunColorLoc, _opaqueCameraLoc, _opaqueAtlasLoc, _opaqueAtmosphereLoc;
     private SkyboxMesh? _skyboxMesh;
+    private readonly object _skyTimeSync = new();
+    private double? _pendingSkyTime;
+    private double? _pendingSkyTimeSpeed;
     private int _lineProgram;
     private int _particleProgram;
     private int _particleVao;
@@ -756,7 +759,13 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 _presentProgram = CreateProgram(PresentVertexShader, PresentFragmentShader);
                 break;
             case 6:
-                _skyboxMesh = new SkyboxMesh();
+                var skybox = new SkyboxMesh();
+                lock (_skyTimeSync)
+                {
+                    _skyboxMesh = skybox;
+                    if (_pendingSkyTime is double savedTime) skybox.SetTime(savedTime);
+                    if (_pendingSkyTimeSpeed is double savedSpeed) skybox.SetTimeSpeed(savedSpeed);
+                }
                 break;
             case 7:
                 InitializeRendererResources();
@@ -1701,13 +1710,35 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         _renderPreparation.WorkCompleted += _renderPreparationReadyHandler;
     }
 
-    public double? GetSkyTime() => _skyboxMesh?.GetTime();
+    public double? GetSkyTime()
+    {
+        lock (_skyTimeSync) return _skyboxMesh?.GetTime() ?? _pendingSkyTime;
+    }
 
-    public double? GetSkyTimeSpeed() => _skyboxMesh?.GetTimeSpeed();
+    public double? GetSkyTimeSpeed()
+    {
+        lock (_skyTimeSync) return _skyboxMesh?.GetTimeSpeed() ?? _pendingSkyTimeSpeed;
+    }
 
-    public void SetSkyTime(double normalizedTime) => _skyboxMesh?.SetTime(normalizedTime);
+    public void SetSkyTime(double normalizedTime)
+    {
+        if (!double.IsFinite(normalizedTime)) return;
+        lock (_skyTimeSync)
+        {
+            _pendingSkyTime = normalizedTime;
+            _skyboxMesh?.SetTime(normalizedTime);
+        }
+    }
 
-    public void SetSkyTimeSpeed(double multiplier) => _skyboxMesh?.SetTimeSpeed(multiplier);
+    public void SetSkyTimeSpeed(double multiplier)
+    {
+        if (!double.IsFinite(multiplier)) return;
+        lock (_skyTimeSync)
+        {
+            _pendingSkyTimeSpeed = multiplier;
+            _skyboxMesh?.SetTimeSpeed(multiplier);
+        }
+    }
 
     public bool HasPendingUploads
     {
