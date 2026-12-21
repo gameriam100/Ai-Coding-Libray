@@ -111,6 +111,7 @@ public partial class MainWindow : Window
     private int _activeChunkBuildJobs;
     private string? _lastPreviewSignature;
     private bool _previewGeometryActive;
+    private float[] _lastPreviewGeometryVertices = Array.Empty<float>();
     private DateTime _lastPreviewBuild = DateTime.MinValue;
     private DateTime _lastEditTick = DateTime.UtcNow;
     private readonly ObservableCollection<StructureRecord> _structures = new();
@@ -585,15 +586,21 @@ public partial class MainWindow : Window
     private static List<BlockDefinition> CreateBlockRegistry()
     {
         var list = new List<BlockDefinition>();
-        var grass = new BlockDefinition("grass_block", "Grass Block", "terrain", Color.FromRgb(94, 157, 52));
-        grass.TopTexture = MakeTexture("grass_top", "#5e9d34");
-        grass.SideTexture = MakeTexture("grass_side", "#5e9d34");
-        grass.BottomTexture = MakeTexture("dirt", "#866043");
-        grass.Texture = grass.SideTexture;
-        list.Add(grass);
+        list.Add(CreateTexturedBlock("grass_block", "Grass Block", "terrain", "classic", Color.FromRgb(94, 157, 52)));
+        AddTexturedBlock(list, "meadow_grass_block", "Meadow Grass", "terrain", "meadow", Color.FromRgb(122, 190, 65));
+        AddTexturedBlock(list, "frost_grass_block", "Frost Grass", "terrain", "frost", Color.FromRgb(181, 218, 211));
+        AddTexturedBlock(list, "autumn_grass_block", "Autumn Grass", "terrain", "autumn", Color.FromRgb(205, 139, 43));
+        AddTexturedBlock(list, "mycelium_block", "Mycelium", "terrain", "mycelium", Color.FromRgb(133, 112, 145));
 
-        AddBlock(list, "stone", "Stone", "terrain", "#7e7e7e", "stone");
-        AddBlock(list, "dirt", "Dirt", "terrain", "#866043", "dirt");
+        AddTexturedBlock(list, "stone", "Stone", "terrain", "stone", Color.FromRgb(146, 151, 158));
+        AddTexturedBlock(list, "slate", "Slate", "terrain", "slate", Color.FromRgb(83, 101, 119));
+        AddTexturedBlock(list, "marble", "Marble", "terrain", "marble", Color.FromRgb(229, 226, 218));
+        AddTexturedBlock(list, "limestone", "Limestone", "terrain", "limestone", Color.FromRgb(210, 198, 161));
+        AddTexturedBlock(list, "moonstone", "Moonstone", "terrain", "moonstone", Color.FromRgb(83, 84, 143));
+
+        var dirt = new BlockDefinition("dirt", "Dirt", "terrain", Color.FromRgb(134, 96, 67));
+        dirt.Texture = dirt.TopTexture = dirt.SideTexture = dirt.BottomTexture = BlockTextureLibrary.Get("classic", "bottom");
+        list.Add(dirt);
         AddBlock(list, "sand", "Sand", "terrain", "#d8c47a", "sand");
         AddBlock(list, "sandstone", "Sandstone", "terrain", "#d6c18b", "sandstone");
         AddBlock(list, "cobblestone", "Cobblestone", "terrain", "#777b7d", "cobblestone");
@@ -619,6 +626,19 @@ public partial class MainWindow : Window
         foreach (var item in colors)
             AddBlock(list, $"{item.Id}_concrete", $"{item.Name} Concrete", "concrete", item.Hex, "concrete");
         return list;
+    }
+
+    private static void AddTexturedBlock(List<BlockDefinition> list, string id, string name, string category, string family, Color color) =>
+        list.Add(CreateTexturedBlock(id, name, category, family, color));
+
+    private static BlockDefinition CreateTexturedBlock(string id, string name, string category, string family, Color color)
+    {
+        var block = new BlockDefinition(id, name, category, color);
+        block.TopTexture = BlockTextureLibrary.Get(family, "top");
+        block.SideTexture = BlockTextureLibrary.Get(family, "side");
+        block.BottomTexture = BlockTextureLibrary.Get(family, "bottom");
+        block.Texture = block.SideTexture;
+        return block;
     }
 
     private static void AddBlock(List<BlockDefinition> list, string id, string name, string category, string baseHex, string textureType)
@@ -649,14 +669,14 @@ public partial class MainWindow : Window
     private readonly record struct RenderChunkKey(int X, int Y, int Z);
 
     private readonly record struct SunlightOccupancySnapshot(
-        byte[] Data, int MinX, int MinY, int MinZ, int SizeX, int SizeY, int SizeZ)
+        int[] SurfaceHeights, int MinX, int MinZ, int SizeX, int SizeZ)
     {
-        public bool Contains(int x, int y, int z)
+        public int GetSurfaceHeight(int x, int z)
         {
-            int sx = x - MinX, sy = y - MinY, sz = z - MinZ;
-            if ((uint)sx >= (uint)SizeX || (uint)sy >= (uint)SizeY || (uint)sz >= (uint)SizeZ)
-                return false;
-            return Data[sx + SizeX * (sy + SizeY * sz)] != 0;
+            int sx = x - MinX, sz = z - MinZ;
+            if ((uint)sx >= (uint)SizeX || (uint)sz >= (uint)SizeZ)
+                return -1;
+            return SurfaceHeights[sx + SizeX * sz];
         }
     }
 
