@@ -588,7 +588,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (quality.DrawParticlePass && _particleFrameCount > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                DrawParticles(view, projection);
+                DrawParticles(camera, view, projection, renderDistance, verticalRenderDistance);
                 if (collectDiagnostics)
                     particlePassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
@@ -2379,20 +2379,39 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.Enable(EnableCap.DepthTest);
     }
 
-    private void DrawParticles(Matrix4 view, Matrix4 projection)
+    private void DrawParticles(RenderCameraState camera, Matrix4 view, Matrix4 projection,
+        double renderDistance, double verticalRenderDistance)
     {
-        int visible = Math.Min(_particleFrameCount, MaxParticleInstances);
-        if (visible == 0 || _particleVao == 0) return;
+        int sourceCount = Math.Min(_particleFrameCount, MaxParticleInstances);
+        if (sourceCount == 0 || _particleVao == 0) return;
 
-        for (int i = 0; i < visible; i++)
+        // Keep particles inside the same horizontal and vertical fade envelope as
+        // chunk geometry, so edit debris cannot remain visible beyond fading terrain.
+        float horizontalFadeEnd = Math.Max(1f, (float)renderDistance);
+        float verticalFadeEnd = Math.Max(1f, (float)verticalRenderDistance);
+        float horizontalFadeStart = Math.Max(0f, horizontalFadeEnd - ChunkEdgeFadeWidth);
+        float verticalFadeStart = Math.Max(0f, verticalFadeEnd - ChunkEdgeFadeWidth);
+        int visible = 0;
+        for (int i = 0; i < sourceCount; i++)
         {
             var p = _particleFrameSnapshot[i];
-            int o = i * ParticleFloatsPerInstance;
+            float dx = p.X - camera.Position.X;
+            float dy = MathF.Abs(p.Y - camera.Position.Y);
+            float dz = p.Z - camera.Position.Z;
+            float horizontalDistance = MathF.Sqrt(dx * dx + dz * dz);
+            float horizontalFade = CalculateDistanceFade(horizontalDistance, horizontalFadeStart, horizontalFadeEnd);
+            float verticalFade = CalculateDistanceFade(dy, verticalFadeStart, verticalFadeEnd);
+            float alpha = p.Alpha * Math.Min(horizontalFade, verticalFade);
+            if (alpha <= 0.001f) continue;
+
+            int o = visible * ParticleFloatsPerInstance;
             _particleUploadScratch[o] = p.X; _particleUploadScratch[o + 1] = p.Y; _particleUploadScratch[o + 2] = p.Z;
             _particleUploadScratch[o + 3] = p.Size;
-            _particleUploadScratch[o + 4] = p.R; _particleUploadScratch[o + 5] = p.G; _particleUploadScratch[o + 6] = p.B; _particleUploadScratch[o + 7] = p.Alpha;
+            _particleUploadScratch[o + 4] = p.R; _particleUploadScratch[o + 5] = p.G; _particleUploadScratch[o + 6] = p.B; _particleUploadScratch[o + 7] = alpha;
             _particleUploadScratch[o + 8] = p.RotationX; _particleUploadScratch[o + 9] = p.RotationY; _particleUploadScratch[o + 10] = p.RotationZ;
+            visible++;
         }
+        if (visible == 0) return;
 
         GL.BindVertexArray(_particleVao);
         GL.BindBuffer(BufferTarget.ArrayBuffer, _particleInstanceVbo);
@@ -2420,6 +2439,14 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.DepthMask(true);
         GL.Disable(EnableCap.Blend);
         GL.BindVertexArray(0);
+    }
+
+    private static float CalculateDistanceFade(float distance, float fadeStart, float fadeEnd)
+    {
+        if (distance <= fadeStart) return 1f;
+        if (distance >= fadeEnd) return 0f;
+        float t = Math.Clamp((distance - fadeStart) / Math.Max(0.001f, fadeEnd - fadeStart), 0f, 1f);
+        return 1f - t * t * (3f - 2f * t);
     }
 
     private void RequestGridPreparation(float gridAnchorX, float gridAnchorZ,
