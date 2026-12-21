@@ -164,7 +164,7 @@ public partial class MainWindow
             default:
                 _graphicsPreset = "Medium";
                 renderDistanceChunks = 6;
-                renderScale = 0.75;
+                renderScale = 0.5;
                 antiAliasing = 0;
                 ambientOcclusion = false;
                 sunlightShading = true;
