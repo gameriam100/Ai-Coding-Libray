@@ -311,7 +311,6 @@ public partial class MainWindow : Window
     private bool _greedyMeshingEnabled = true;
     private bool _blockFaceCullingEnabled = true;
     private bool _blockAmbientOcclusionEnabled = true;
-    private bool _blockSunlightShadingEnabled;
     private bool _blockAtmosphericFadeEnabled;
     private bool _nearestBlockTexturesEnabled = true;
     private bool _microvoxelLodEnabled = true;
@@ -582,17 +581,51 @@ public partial class MainWindow : Window
         InitializePositionalAudio();
     }
 
+    private static readonly Lazy<BitmapSource> BlockTextureSheet = new(() =>
+    {
+        var bitmap = new BitmapImage();
+        bitmap.BeginInit();
+        bitmap.UriSource = new Uri("pack://application:,,,/Assets/Textures/block_texture_sheet.png", UriKind.Absolute);
+        bitmap.CacheOption = BitmapCacheOption.OnLoad;
+        bitmap.EndInit();
+        bitmap.Freeze();
+        return bitmap;
+    });
+
+    private static BitmapSource LoadBlockTextureTile(int row, int column)
+    {
+        var tile = new CroppedBitmap(BlockTextureSheet.Value, new Int32Rect(column * 16, row * 16, 16, 16));
+        tile.Freeze();
+        return tile;
+    }
+
+    private static BlockDefinition CreateTexturedBlock(string id, string name, string category,
+        string baseHex, int textureRow)
+    {
+        var block = new BlockDefinition(id, name, category, ParseHexColor(baseHex));
+        block.TopTexture = LoadBlockTextureTile(textureRow, 0);
+        block.SideTexture = LoadBlockTextureTile(textureRow, 1);
+        block.BottomTexture = LoadBlockTextureTile(textureRow, 2);
+        block.Texture = block.SideTexture;
+        return block;
+    }
+
     private static List<BlockDefinition> CreateBlockRegistry()
     {
-        var list = new List<BlockDefinition>();
-        var grass = new BlockDefinition("grass_block", "Grass Block", "terrain", Color.FromRgb(94, 157, 52));
-        grass.TopTexture = MakeTexture("grass_top", "#5e9d34");
-        grass.SideTexture = MakeTexture("grass_side", "#5e9d34");
-        grass.BottomTexture = MakeTexture("dirt", "#866043");
-        grass.Texture = grass.SideTexture;
-        list.Add(grass);
+        var list = new List<BlockDefinition>
+        {
+            CreateTexturedBlock("grass_block", "Grass Block", "terrain", "#5e9d34", 0),
+            CreateTexturedBlock("meadow_grass_block", "Meadow Grass Block", "terrain", "#8dcf4d", 1),
+            CreateTexturedBlock("frost_grass_block", "Frost Grass Block", "terrain", "#b9e5dc", 2),
+            CreateTexturedBlock("autumn_grass_block", "Autumn Grass Block", "terrain", "#d99b2d", 3),
+            CreateTexturedBlock("mycelium_grass_block", "Mycelium Grass Block", "terrain", "#8f7898", 4),
+            CreateTexturedBlock("stone", "Stone", "terrain", "#858b91", 5),
+            CreateTexturedBlock("slate", "Slate", "terrain", "#526879", 6),
+            CreateTexturedBlock("marble", "Marble", "terrain", "#e9e7e2", 7),
+            CreateTexturedBlock("limestone", "Limestone", "terrain", "#d1c7a4", 8),
+            CreateTexturedBlock("moonstone", "Moonstone", "terrain", "#514d8b", 9)
+        };
 
-        AddBlock(list, "stone", "Stone", "terrain", "#7e7e7e", "stone");
         AddBlock(list, "dirt", "Dirt", "terrain", "#866043", "dirt");
         AddBlock(list, "sand", "Sand", "terrain", "#d8c47a", "sand");
         AddBlock(list, "sandstone", "Sandstone", "terrain", "#d6c18b", "sandstone");
@@ -648,18 +681,6 @@ public partial class MainWindow : Window
 
     private readonly record struct RenderChunkKey(int X, int Y, int Z);
 
-    private readonly record struct SunlightOccupancySnapshot(
-        byte[] Data, int MinX, int MinY, int MinZ, int SizeX, int SizeY, int SizeZ)
-    {
-        public bool Contains(int x, int y, int z)
-        {
-            int sx = x - MinX, sy = y - MinY, sz = z - MinZ;
-            if ((uint)sx >= (uint)SizeX || (uint)sy >= (uint)SizeY || (uint)sz >= (uint)SizeZ)
-                return false;
-            return Data[sx + SizeX * (sy + SizeY * sz)] != 0;
-        }
-    }
-
     private readonly struct GreedyQuad
     {
         private readonly Point3D _p0, _p1, _p2, _p3;
@@ -687,7 +708,7 @@ public partial class MainWindow : Window
     private readonly record struct BlockCellSnapshot(Cell Cell, string BlockId);
     private readonly record struct SmallBlockSnapshot(MicroCell Cell, string BlockId);
     private readonly record struct MicroCell(int X, int Y, int Z);
-    private readonly record struct SurfaceKey(int TextureLayer, int Face, int Plane, int SunlightBucket);
+    private readonly record struct SurfaceKey(int TextureLayer, int Face, int Plane);
     private readonly record struct FaceCell(int U, int V);
     private readonly record struct Ray3D(Point3D Origin, Vector3D Direction);
     private sealed record HitInfo(Cell Cell, Vector3D Normal, Point3D Point, bool IsFloor, double Distance, MicroCell? SmallCell = null);
@@ -778,7 +799,6 @@ public partial class MainWindow : Window
         public bool GreedyMeshingEnabled { get; set; } = true;
         public bool BlockFaceCullingEnabled { get; set; } = true;
         public bool BlockAmbientOcclusionEnabled { get; set; } = true;
-        public bool BlockSunlightShadingEnabled { get; set; } = true;
         public bool BlockAtmosphericFadeEnabled { get; set; }
         public bool NearestBlockTexturesEnabled { get; set; } = true;
         public bool MicrovoxelLodEnabled { get; set; } = true;
