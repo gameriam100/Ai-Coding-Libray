@@ -471,6 +471,7 @@ public partial class MainWindow
             Blocks = blockSnapshot ?? (includeBlocks ? _voxels.Select(p => new BlockDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, Id = p.Value.Id }).ToList() : []),
             SmallBlocks = _smallVoxels.Select(p => new SmallBlockDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, Id = p.Value.Id }).ToList(),
             BlockAttributes = _blockAttributes.Select(p => new BlockAttributeDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, LightEnabled = p.Value.LightEnabled, LightRange = p.Value.LightRange }).ToList(),
+            ColorBlockTints = _blocks.Where(b => b.Category == "color").Select(b => new ColorBlockTintDto { Id = b.Id, R = b.Color.R, G = b.Color.G, B = b.Color.B }).ToList(),
             SelectedBlockId = SelectedBlock.Id,
             BrushMode = _brushMode, DrawingPlane = _drawingPlane, BrushShape = _brushShape, BrushSize = _brushSize,
             BuildSpeed = _buildSpeed, PlaceSpeed = _placeSpeed, MirrorX = _mirrorX, MirrorY = _mirrorY,
@@ -489,6 +490,7 @@ public partial class MainWindow
         dto.Blocks ??= [];
         dto.SmallBlocks ??= [];
         dto.BlockAttributes ??= [];
+        dto.ColorBlockTints ??= [];
         dto.CameraEye ??= [8, 5, 28];
         dto.Favorites ??= [];
         dto.Recent ??= [];
@@ -526,6 +528,15 @@ public partial class MainWindow
                 if (InBounds(baseCell))
                     _smallVoxels[new MicroCell(item.X, item.Y, item.Z)] = smallBlock;
             }
+            foreach (BlockDefinition colorBlock in _blocks.Where(b => b.Category == "color"))
+                ApplyColorBlockTint(colorBlock, Colors.White);
+            foreach (ColorBlockTintDto tint in dto.ColorBlockTints.Take(32))
+            {
+                BlockDefinition? colorBlock = _blocks.FirstOrDefault(b => b.Id == tint.Id && b.Category == "color");
+                if (colorBlock is not null)
+                    ApplyColorBlockTint(colorBlock, Color.FromRgb((byte)Math.Clamp(tint.R, 0, 255), (byte)Math.Clamp(tint.G, 0, 255), (byte)Math.Clamp(tint.B, 0, 255)));
+            }
+            _glAtlasRevision++;
             SelectedBlock = _blocks.FirstOrDefault(b => b.Id == dto.SelectedBlockId) ?? FindBlock("grass_block");
             _brushMode = new[] { "Vanilla", "Drawing", "Paint" }.Contains(dto.BrushMode) ? dto.BrushMode : "Vanilla";
             _drawingPlane = dto.DrawingPlane == "Wall" ? "Wall" : "Floor";

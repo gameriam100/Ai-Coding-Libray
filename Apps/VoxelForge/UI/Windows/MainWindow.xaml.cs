@@ -332,6 +332,8 @@ public partial class MainWindow : Window
     private bool _graphicsPresetInitialized;
     private double _measuredFps;
     private int _glAtlasRevision = 1;
+    private BlockDefinition? _pendingColorBlock;
+    private Color _pendingBlockColor = Colors.White;
     private int _glUploadedAtlasRevision = -1;
 
     private string AppDataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoxelForge");
@@ -634,7 +636,25 @@ public partial class MainWindow : Window
         AddTexturedBlock(list, "marble", "Marble", "terrain", "marble", Color.FromRgb(229, 226, 218));
         AddTexturedBlock(list, "limestone", "Limestone", "terrain", "limestone", Color.FromRgb(210, 198, 161));
         AddTexturedBlock(list, "moonstone", "Moonstone", "terrain", "moonstone", Color.FromRgb(83, 84, 143));
+        AddColorBlock(list, "plain_color", "Plain", "plain");
+        AddColorBlock(list, "speckle_color", "Speckle", "speckle");
+        AddColorBlock(list, "bricks_color", "Bricks", "bricks");
+        AddColorBlock(list, "tiles_color", "Tiles", "tiles");
+        AddColorBlock(list, "weave_color", "Weave", "weave");
         return list;
+    }
+
+    private static void AddColorBlock(List<BlockDefinition> list, string id, string name, string family)
+    {
+        var block = new BlockDefinition(id, name, "color", Colors.White);
+        block.OriginalTopTexture = BlockTextureLibrary.Get(family, "top");
+        block.OriginalSideTexture = BlockTextureLibrary.Get(family, "side");
+        block.OriginalBottomTexture = BlockTextureLibrary.Get(family, "bottom");
+        block.TopTexture = block.OriginalTopTexture;
+        block.SideTexture = block.OriginalSideTexture;
+        block.BottomTexture = block.OriginalBottomTexture;
+        block.Texture = block.SideTexture;
+        list.Add(block);
     }
 
     private static void AddTexturedBlock(List<BlockDefinition> list, string id, string name, string category, string family, Color color) =>
@@ -647,6 +667,9 @@ public partial class MainWindow : Window
         block.SideTexture = BlockTextureLibrary.Get(family, "side");
         block.BottomTexture = BlockTextureLibrary.Get(family, "bottom");
         block.Texture = block.SideTexture;
+        block.OriginalTopTexture = block.TopTexture;
+        block.OriginalSideTexture = block.SideTexture;
+        block.OriginalBottomTexture = block.BottomTexture;
         return block;
     }
 
@@ -667,8 +690,11 @@ public partial class MainWindow : Window
         public string Id { get; } = id;
         public string Name { get; } = name;
         public string Category { get; } = category;
-        public Color Color { get; } = color;
+        public Color Color { get; set; } = color;
         public BitmapSource? Texture { get; set; }
+        public BitmapSource? OriginalTopTexture { get; set; }
+        public BitmapSource? OriginalSideTexture { get; set; }
+        public BitmapSource? OriginalBottomTexture { get; set; }
         public BitmapSource? TopTexture { get; set; }
         public BitmapSource? SideTexture { get; set; }
         public BitmapSource? BottomTexture { get; set; }
@@ -725,12 +751,14 @@ public partial class MainWindow : Window
     private sealed class BlockDto { public int X { get; set; } public int Y { get; set; } public int Z { get; set; } public string Id { get; set; } = ""; }
     private sealed class SmallBlockDto { public int X { get; set; } public int Y { get; set; } public int Z { get; set; } public string Id { get; set; } = ""; }
     private sealed class BlockAttributeDto { public int X { get; set; } public int Y { get; set; } public int Z { get; set; } public bool LightEnabled { get; set; } public int LightRange { get; set; } = 6; }
+    private sealed class ColorBlockTintDto { public string Id { get; set; } = ""; public int R { get; set; } = 255; public int G { get; set; } = 255; public int B { get; set; } = 255; }
     private sealed class ProjectDto
     {
         public int ChunkCount { get; set; } = 1;
         public List<BlockDto> Blocks { get; set; } = [];
         public List<SmallBlockDto> SmallBlocks { get; set; } = [];
         public List<BlockAttributeDto> BlockAttributes { get; set; } = [];
+        public List<ColorBlockTintDto> ColorBlockTints { get; set; } = [];
         public string SelectedBlockId { get; set; } = "grass_block";
         public string BrushMode { get; set; } = "Vanilla";
         public string DrawingPlane { get; set; } = "Floor";

@@ -88,6 +88,31 @@ internal static class BlockTextureLibrary
             textures[natureTextureNames[i]] = tile;
         }
 
+        string colorPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Textures", "block_color_atlas_16x16.png");
+        if (!File.Exists(colorPath))
+            throw new FileNotFoundException("The color block texture atlas was not packaged with VoxelForge.", colorPath);
+        var colorAtlas = new BitmapImage();
+        colorAtlas.BeginInit();
+        colorAtlas.CacheOption = BitmapCacheOption.OnLoad;
+        colorAtlas.UriSource = new Uri(colorPath, UriKind.Absolute);
+        colorAtlas.EndInit();
+        colorAtlas.Freeze();
+        string[] colorTextureNames =
+        [
+            "plain_top", "plain_side", "plain_bottom",
+            "speckle_top", "speckle_side", "speckle_bottom",
+            "bricks_top", "bricks_side", "bricks_bottom",
+            "tiles_top", "tiles_side", "tiles_bottom",
+            "weave_top", "weave_side", "weave_bottom"
+        ];
+        if (colorAtlas.PixelWidth != TileSize * colorTextureNames.Length || colorAtlas.PixelHeight != TileSize)
+            throw new InvalidDataException($"Expected a {TileSize * colorTextureNames.Length}x{TileSize} color block texture strip, got {colorAtlas.PixelWidth}x{colorAtlas.PixelHeight}.");
+        for (int i = 0; i < colorTextureNames.Length; i++)
+        {
+            var tile = new CroppedBitmap(colorAtlas, new Int32Rect(i * TileSize, 0, TileSize, TileSize));
+            tile.Freeze();
+            textures[colorTextureNames[i]] = tile;
+        }
         return textures;
     }
 }
