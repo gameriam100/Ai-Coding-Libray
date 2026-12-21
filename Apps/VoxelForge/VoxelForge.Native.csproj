@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.113</Version>
-    <AssemblyVersion>1.5.113.0</AssemblyVersion>
-    <FileVersion>1.5.113.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.113 - smooth shader microvoxel LOD fade</InformationalVersion>
+    <Version>1.5.114</Version>
+    <AssemblyVersion>1.5.114.0</AssemblyVersion>
+    <FileVersion>1.5.114.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.114 - Minecraft-style lighting and texture refresh</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
@@ -40,6 +40,7 @@
     <None Update="Sky\Shaders\skybox.frag" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup>
+    <Resource Include="Assets/Textures/block_texture_sheet.png" />
     <ApplicationDefinition Include="App/App.xaml" />
     <Page Include="UI/Windows/MainWindow.xaml" />
     <Compile Remove="Tests/**/*.cs" />
