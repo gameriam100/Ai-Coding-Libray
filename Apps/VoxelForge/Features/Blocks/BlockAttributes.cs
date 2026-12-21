@@ -65,24 +65,25 @@ public partial class MainWindow
         _attributeSelectedBlocks.RemoveWhere(cell => !_voxels.ContainsKey(cell));
         Cell[] selected = _attributeSelectedBlocks.ToArray();
         AttributePickBlocksButton.Content = _attributePickMode ? "Stop selecting blocks" : "Select blocks in viewport";
-            AttributeSelectionSummary.Text = selected.Length switch
-            {
-                0 => "No blocks selected",
-                1 => $"Selected block: {selected[0].X}, {selected[0].Y}, {selected[0].Z}",
-                _ => $"{selected.Length:N0} blocks selected"
-            };
-            bool hasSelection = selected.Length > 0;
-            AttributeLightCheckBox.IsEnabled = hasSelection;
-            AttributeLightRangeSlider.IsEnabled = hasSelection;
-            ApplyBlockAttributesButton.IsEnabled = hasSelection;
-            bool allHaveLight = hasSelection &&
-                selected.All(cell => _blockAttributes.TryGetValue(cell, out BlockAttributeState state) && state.LightEnabled);
-            AttributeLightCheckBox.IsChecked = allHaveLight;
-            if (allHaveLight)
-            {
-                int averageRange = (int)Math.Round(selected.Average(cell => _blockAttributes[cell].LightRange));
-                AttributeLightRangeSlider.Value = Math.Clamp(averageRange, 1, 16);
-            }
+        AttributeSelectionSummary.Text = selected.Length switch
+        {
+            0 => "No blocks selected",
+            1 => $"Selected block: {selected[0].X}, {selected[0].Y}, {selected[0].Z}",
+            _ => $"{selected.Length:N0} blocks selected"
+        };
+
+        bool hasSelection = selected.Length > 0;
+        AttributeLightCheckBox.IsEnabled = hasSelection;
+        AttributeLightRangeSlider.IsEnabled = hasSelection;
+        ApplyBlockAttributesButton.IsEnabled = hasSelection;
+        bool allHaveLight = hasSelection &&
+            selected.All(cell => _blockAttributes.TryGetValue(cell, out BlockAttributeState state) && state.LightEnabled);
+        AttributeLightCheckBox.IsChecked = allHaveLight;
+        if (allHaveLight)
+        {
+            int averageRange = (int)Math.Round(selected.Average(cell => _blockAttributes[cell].LightRange));
+            AttributeLightRangeSlider.Value = Math.Clamp(averageRange, 1, 16);
+        }
         AttributeLightRangeValue.Text = $"{(int)Math.Round(AttributeLightRangeSlider.Value)} blocks";
     }
 
@@ -136,8 +137,8 @@ public partial class MainWindow
         var queue = new int[volume];
         int head = 0, tail = 0;
 
-        // Seed only boundary air that is actually above the terrain surface.
-        // Underground tunnels remain dark unless they connect to a real opening.
+        // Seed every open-air cell above its column's highest block. Air below a roof
+        // receives light only by connecting to one of these exposed cells.
         for (int z = 0; z < depth; z++)
         for (int y = 0; y < height; y++)
         for (int x = 0; x < width; x++)

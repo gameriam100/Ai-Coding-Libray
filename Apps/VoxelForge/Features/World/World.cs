@@ -820,9 +820,8 @@ public partial class MainWindow
         SkylightHeightSnapshot skylight = default;
         if (useSunlightShading)
         {
-            // Minecraft-style skylight: sample one cached surface height per
-            // X/Z column. This replaces per-voxel angled ray marching and the
-            // large 3D shadow volume with a compact 16x16 height map per chunk.
+            // Cache an 18x18 surface-height halo. The worker uses it to seed open-air
+            // light, then propagates that light through connected cave openings.
             int sunlightSizeX = RenderChunkSize + 2;
             int sunlightSizeZ = RenderChunkSize + 2;
             var surfaceHeights = new int[sunlightSizeX * sunlightSizeZ];
