@@ -49,7 +49,7 @@ public partial class MainWindow
                 VerticalRenderDistanceChunks = _verticalRenderDistanceChunks,
                 RenderResolutionScale = _renderResolutionScale,
                 RenderScaleMigrationVersion = 1,
-                VisualQualityMigrationVersion = 1,
+                VisualQualityMigrationVersion = 2,
                 SkylightLightingVersion = 1,
                 ShowEditorGrid = _showEditorGrid,
                 GridDetail = _gridDetail,
@@ -94,6 +94,7 @@ public partial class MainWindow
             var data = JsonSerializer.Deserialize<UserSettingsDto>(File.ReadAllText(SettingsPath), JsonOptions);
             if (data is null) return;
             bool applyVisualDefaults = data.VisualQualityMigrationVersion < 1;
+        bool applyBalancedDefaults = data.VisualQualityMigrationVersion < 2 && data.GraphicsPreset == "Medium";
             _activeWorldId = data.ActiveWorldId ?? "";
             _brushMode = data.BrushMode; _drawingPlane = data.DrawingPlane; _brushShape = data.BrushShape;
             _brushSize = Math.Clamp(data.BrushSize, 1, 16); _buildSpeed = data.BuildSpeed; _placeSpeed = data.PlaceSpeed;
@@ -142,6 +143,14 @@ public partial class MainWindow
                 ? data.GraphicsPreset
                 : "Custom";
             _graphicsPresetInitialized = true;
+            if (applyBalancedDefaults)
+            {
+                _renderDistanceBlocks = 6 * RenderChunkSize;
+                _verticalRenderDistanceChunks = 6;
+                _renderResolutionScale = 0.5;
+                _antiAliasingSamples = 0;
+                _renderParticlesEnabled = false;
+            }
             _gridDetail = Math.Clamp(data.GridDetail, 0, 2);
             if (data.SkyTime is double savedSkyTime && double.IsFinite(savedSkyTime) && savedSkyTime >= 0 && savedSkyTime < 1)
             {

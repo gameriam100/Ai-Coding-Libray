@@ -60,7 +60,23 @@ public partial class MainWindow
         for (int bx = minX; bx <= maxX; bx++)
         for (int by = minY; by <= maxY; by++)
         for (int bz = minZ; bz <= maxZ; bz++)
+        {
             if (_collisionOccupancy.IsOccupied(new Cell(bx, by, bz))) return false;
+
+            // Small/custom voxels occupy 1/16 of a block and are not represented
+            // in the full-block occupancy bitset. Test only the intersected
+            // microcells so the player cannot walk through small block geometry.
+            int microMinX = Math.Max(bx * 16, (int)Math.Floor((eye.X - radius + 0.0001) * 16));
+            int microMaxX = Math.Min(bx * 16 + 15, (int)Math.Floor((eye.X + radius - 0.0001) * 16));
+            int microMinY = Math.Max(by * 16, (int)Math.Floor((feet + 0.0001) * 16));
+            int microMaxY = Math.Min(by * 16 + 15, (int)Math.Floor((head - 0.0001) * 16));
+            int microMinZ = Math.Max(bz * 16, (int)Math.Floor((eye.Z - radius + 0.0001) * 16));
+            int microMaxZ = Math.Min(bz * 16 + 15, (int)Math.Floor((eye.Z + radius - 0.0001) * 16));
+            for (int mx = microMinX; mx <= microMaxX; mx++)
+            for (int my = microMinY; my <= microMaxY; my++)
+            for (int mz = microMinZ; mz <= microMaxZ; mz++)
+                if (_smallVoxels.ContainsKey(new MicroCell(mx, my, mz))) return false;
+        }
         return true;
     }
 

@@ -163,13 +163,13 @@ public partial class MainWindow
                 break;
             default:
                 _graphicsPreset = "Medium";
-                renderDistanceChunks = 8;
-                renderScale = 1.0;
-                antiAliasing = 2;
+                renderDistanceChunks = 6;
+                renderScale = 0.5;
+                antiAliasing = 0;
                 ambientOcclusion = false;
                 sunlightShading = true;
                 atmosphericFade = false;
-                particles = true;
+                particles = false;
                 break;
         }
 

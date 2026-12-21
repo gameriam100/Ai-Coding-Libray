@@ -259,7 +259,7 @@ public partial class MainWindow : Window
     private PlayerSimulationService _playerSimulation = null!;
     private bool _cursorClipped;
     private long _lastInteractiveInputTimestamp;
-    private int _maxFrameRate = 0;
+    private int _maxFrameRate = 60;
     private int _antiAliasingSamples;
     private int _activeAntiAliasingSamples;
     private bool _softwareGpuWarningShown;
@@ -328,7 +328,7 @@ public partial class MainWindow : Window
     private bool _adaptiveMeshWorkersEnabled = true;
     private bool _emergencyFallbackEnabled;
     private int _memoryBudgetGb = 2;
-    private string _graphicsPreset = "Medium";
+    private string _graphicsPreset = "Low";
     private bool _graphicsPresetInitialized;
     private double _measuredFps;
     private int _glAtlasRevision = 1;
@@ -470,6 +470,8 @@ public partial class MainWindow : Window
         WaypointsListBox.ItemsSource = _waypoints;
         OpenGlViewport.SizeChanged += (_, _) =>
         {
+            if (GuiPanel is not null)
+                GuiPanel.Width = Math.Clamp(ActualWidth <= 700 ? ActualWidth - 24 : 380, 280, 420);
             _renderBackend.NotifyViewportResized();
             UpdateCamera();
             if (_editorStateInitialized) UpdateChunkVisibility(true);
@@ -584,6 +586,9 @@ public partial class MainWindow : Window
         PopulateBlockPalette();
         OpenMenuSection(_activeTab);
         _editorStateInitialized = true;
+        // The initial camera was positioned before autosave/world data finished
+        // loading. Re-center on the restored build once its voxel bounds are known.
+        ResetCamera();
         UpdateViewportHudVisibility();
         UpdateSelectionInfo();
         if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
