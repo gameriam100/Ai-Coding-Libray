@@ -15,7 +15,7 @@ internal sealed class TextureMakerWindow : Window
 {
     private const int CanvasSize = 32;
     private readonly byte[][] _faces = [CreateBlank(), CreateBlank(), CreateBlank()];
-    private readonly string[] _faceNames = ["Top", "Middle / sides", "Bottom"];
+    private readonly string[] _faceNames = ["Top", "Sides", "Bottom"];
     private readonly Button[] _faceButtons = new Button[3];
     private readonly Image _canvas = new();
     private readonly TextBox _nameBox = new() { Text = "New Block", MinWidth = 180 };
@@ -25,6 +25,7 @@ internal sealed class TextureMakerWindow : Window
     private string _tool = "Pencil";
     private Color _color = Color.FromRgb(32, 32, 32);
     private bool _drawing;
+    private int _brushSize = 1;
     private (int X, int Y)? _lastPoint;
 
     public TextureMakerResult? Result { get; private set; }
@@ -40,79 +41,125 @@ internal sealed class TextureMakerWindow : Window
         Background = new SolidColorBrush(Color.FromRgb(241, 245, 249));
         ResizeMode = ResizeMode.CanResize;
 
-        var root = new Grid { Margin = new Thickness(18) };
+        var root = new Grid { Margin = new Thickness(16) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Content = root;
 
-        var heading = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        heading.Children.Add(new TextBlock { Text = "TEXTURE MAKER", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Brush("#172033"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) });
-        heading.Children.Add(new TextBlock { Text = "Block name", VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("#475569"), Margin = new Thickness(0, 0, 6, 0) });
-        heading.Children.Add(_nameBox);
-        heading.Children.Add(new TextBlock { Text = "Texture mode", VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("#475569"), Margin = new Thickness(16, 0, 6, 0) });
-        _modeBox.Items.Add("Shared texture");
-        _modeBox.Items.Add("Separate sides");
-        _modeBox.Items.Add("Share sides");
-        _modeBox.SelectedIndex = 0;
-        _modeBox.SelectionChanged += (_, _) =>
+        var heading = new DockPanel { LastChildFill = true, VerticalAlignment = VerticalAlignment.Center };
+        var headingTitle = new TextBlock
         {
-            if (_modeBox.SelectedIndex == 0)
-                CopyFaceToAll(_faceIndex);
+            Text = "TEXTURE MAKER",
+            FontSize = 18,
+            FontWeight = FontWeights.Bold,
+            Foreground = Brush("#172033"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 18, 0)
         };
-        heading.Children.Add(_modeBox);
+        DockPanel.SetDock(headingTitle, Dock.Left);
+        heading.Children.Add(headingTitle);
+        var modePanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        modePanel.Children.Add(new TextBlock { Text = "Texture layout", VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("#475569"), Margin = new Thickness(0, 0, 6, 0) });
+        _modeBox.MinWidth = 210;
+        _modeBox.Items.Add("One texture for all faces");
+        _modeBox.Items.Add("Separate top, sides & bottom");
+        _modeBox.Items.Add("Top + shared sides");
+        _modeBox.SelectedIndex = 0;
+        _modeBox.SelectionChanged += (_, _) => HandleModeChanged();
+        modePanel.Children.Add(_modeBox);
+        DockPanel.SetDock(modePanel, Dock.Right);
+        heading.Children.Add(modePanel);
+        var namePanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        namePanel.Children.Add(new TextBlock { Text = "Block name", VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("#475569"), Margin = new Thickness(0, 0, 6, 0) });
+        namePanel.Children.Add(_nameBox);
+        heading.Children.Add(namePanel);
         root.Children.Add(heading);
 
         var editor = new Grid { Margin = new Thickness(0, 14, 0, 14) };
-        editor.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        editor.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        editor.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        editor.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
+        editor.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetRow(editor, 1);
         root.Children.Add(editor);
 
-        var faces = new StackPanel { Orientation = Orientation.Horizontal };
+        var sidebar = new Border
+        {
+            Background = Brush("#222222"),
+            BorderBrush = Brush("#333333"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(10),
+            Margin = new Thickness(0, 0, 14, 0)
+        };
+        Grid.SetColumn(sidebar, 0);
+        editor.Children.Add(sidebar);
+        var sideScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        sidebar.Child = sideScroll;
+        var sideContent = new StackPanel { Orientation = Orientation.Vertical };
+        sideScroll.Content = sideContent;
+
+        sideContent.Children.Add(SidebarHeading("TEXTURES"));
+        var faces = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         for (int i = 0; i < 3; i++)
         {
             int index = i;
-            var button = new Button { Content = _faceNames[i], Padding = new Thickness(12, 7, 12, 7), Margin = new Thickness(0, 0, 6, 8), MinWidth = 112 };
+            var button = new Button { Content = _faceNames[i], Padding = new Thickness(8, 7, 8, 7), Margin = new Thickness(0, 0, 5, 5), MinWidth = 76 };
             button.Click += (_, _) => SelectFace(index);
             _faceButtons[i] = button;
             faces.Children.Add(button);
         }
-        editor.Children.Add(faces);
+        sideContent.Children.Add(faces);
 
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
-        Grid.SetRow(tools, 1);
-        editor.Children.Add(tools);
+        sideContent.Children.Add(SidebarHeading("TOOLS"));
+        var tools = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         foreach (string tool in new[] { "Pencil", "Eraser", "Fill", "Picker" })
         {
-            var button = new Button { Content = tool, Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 6, 0), Tag = tool };
+            var button = new Button { Content = tool, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 5, 5), Tag = tool, MinWidth = 72 };
             button.Click += (_, _) => { _tool = tool; UpdateToolButtons(tools); };
             tools.Children.Add(button);
         }
-        tools.Children.Add(new TextBlock { Text = "Color", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0) });
-        tools.Children.Add(_hexBox);
+        sideContent.Children.Add(tools);
+
+        sideContent.Children.Add(SidebarHeading("COLOR"));
+        var colorRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        _hexBox.Width = 92;
+        colorRow.Children.Add(_hexBox);
         var applyColor = new Button { Content = "Apply", Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(5, 0, 0, 0) };
         applyColor.Click += (_, _) => ApplyHexColor();
-        tools.Children.Add(applyColor);
+        colorRow.Children.Add(applyColor);
+        sideContent.Children.Add(colorRow);
+        var swatches = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         foreach (string hex in new[] { "#202020", "#FFFFFF", "#A3A3A3", "#9B7653", "#3F7D3A", "#4B78B8", "#B74D42", "#D7B84C" })
         {
-            var swatch = new Button { Width = 22, Height = 22, MinWidth = 22, Padding = new Thickness(0), Margin = new Thickness(3, 0, 0, 0), Background = Brush(hex), Tag = hex, ToolTip = hex };
+            var swatch = new Button { Width = 25, Height = 25, MinWidth = 25, Padding = new Thickness(0), Margin = new Thickness(2), Background = Brush(hex), Tag = hex, ToolTip = hex };
             swatch.Click += (_, _) => { _hexBox.Text = hex; ApplyHexColor(); };
-            tools.Children.Add(swatch);
+            swatches.Children.Add(swatch);
         }
+        sideContent.Children.Add(swatches);
 
+        sideContent.Children.Add(SidebarHeading("BRUSH SIZE"));
+        var sizes = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+        foreach (int size in new[] { 1, 2, 3, 4 })
+        {
+            var button = new Button { Content = size.ToString(), Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(0, 0, 5, 0), MinWidth = 32, Tag = size };
+            button.Click += (_, _) => { _brushSize = size; UpdateBrushButtons(sizes); };
+            sizes.Children.Add(button);
+        }
+        sideContent.Children.Add(sizes);
+
+        var canvasArea = new Grid { Background = Brush("#1C1C1C") };
+        Grid.SetColumn(canvasArea, 1);
+        editor.Children.Add(canvasArea);
         var canvasHost = new Border
         {
-            Background = new SolidColorBrush(Color.FromRgb(225, 231, 238)),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+            Background = Brush("#E1E7EE"),
+            BorderBrush = Brush("#94A3B8"),
             BorderThickness = new Thickness(1),
             Padding = new Thickness(10),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
-        Grid.SetRow(canvasHost, 2);
-        editor.Children.Add(canvasHost);
+        canvasArea.Children.Add(canvasHost);
         _canvas.Width = 512;
         _canvas.Height = 512;
         _canvas.Stretch = Stretch.Fill;
@@ -127,7 +174,7 @@ internal sealed class TextureMakerWindow : Window
         root.Children.Add(footer);
         var note = new TextBlock
         {
-            Text = "32×32 pixel editor · Middle is used on all four vertical block faces.",
+            Text = "32×32 pixel editor · Sides texture is used on all four vertical block faces.",
             Foreground = Brush("#64748B"),
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -145,7 +192,17 @@ internal sealed class TextureMakerWindow : Window
         RefreshCanvas();
         UpdateFaceButtons();
         UpdateToolButtons(tools);
+        UpdateBrushButtons(sizes);
     }
+
+    private static TextBlock SidebarHeading(string text) => new()
+    {
+        Text = text,
+        FontSize = 10,
+        FontWeight = FontWeights.Bold,
+        Foreground = Brush("#A3A3A3"),
+        Margin = new Thickness(0, 5, 0, 5)
+    };
 
     private static SolidColorBrush Brush(string hex) => new((Color)ColorConverter.ConvertFromString(hex)!);
 
@@ -164,7 +221,31 @@ internal sealed class TextureMakerWindow : Window
 
     private void SelectFace(int index)
     {
+        if (!IsFaceVisible(index)) return;
         _faceIndex = index;
+        UpdateFaceButtons();
+        RefreshCanvas();
+    }
+
+    private bool IsFaceVisible(int index) => _modeBox.SelectedIndex switch
+    {
+        0 => index == 0,
+        2 => index is 0 or 1,
+        _ => index is >= 0 and < 3
+    };
+
+    private void HandleModeChanged()
+    {
+        if (_modeBox.SelectedIndex == 0)
+        {
+            _faceIndex = 0;
+            CopyFaceToAll(0);
+        }
+        else if (_modeBox.SelectedIndex == 2)
+        {
+            if (_faceIndex == 2) _faceIndex = 1;
+            _faces[2] = (byte[])_faces[1].Clone();
+        }
         UpdateFaceButtons();
         RefreshCanvas();
     }
@@ -173,6 +254,8 @@ internal sealed class TextureMakerWindow : Window
     {
         for (int i = 0; i < _faceButtons.Length; i++)
         {
+            _faceButtons[i].Visibility = IsFaceVisible(i) ? Visibility.Visible : Visibility.Collapsed;
+            _faceButtons[i].Content = _modeBox.SelectedIndex == 0 ? "All faces" : _faceNames[i];
             bool active = i == _faceIndex;
             _faceButtons[i].Background = active ? Brush("#DBEAFE") : Brushes.White;
             _faceButtons[i].BorderBrush = active ? Brush("#2563EB") : Brush("#CBD5E1");
@@ -184,6 +267,16 @@ internal sealed class TextureMakerWindow : Window
         foreach (Button button in panel.Children.OfType<Button>().Where(button => button.Content?.ToString() is "Pencil" or "Eraser" or "Fill" or "Picker"))
         {
             bool active = string.Equals(button.Content?.ToString(), _tool, StringComparison.OrdinalIgnoreCase);
+            button.Background = active ? Brush("#DBEAFE") : Brushes.White;
+            button.BorderBrush = active ? Brush("#2563EB") : Brush("#CBD5E1");
+        }
+    }
+
+    private void UpdateBrushButtons(Panel panel)
+    {
+        foreach (Button button in panel.Children.OfType<Button>())
+        {
+            bool active = button.Tag is int size && size == _brushSize;
             button.Background = active ? Brush("#DBEAFE") : Brushes.White;
             button.BorderBrush = active ? Brush("#2563EB") : Brush("#CBD5E1");
         }
@@ -266,13 +359,19 @@ internal sealed class TextureMakerWindow : Window
     private void Paint(int x, int y, Color? color)
     {
         byte[] pixels = _faces[_faceIndex];
-        int offset = (y * CanvasSize + x) * 4;
-        pixels[offset] = color?.B ?? 0;
-        pixels[offset + 1] = color?.G ?? 0;
-        pixels[offset + 2] = color?.R ?? 0;
-        pixels[offset + 3] = color?.A ?? 0;
-        if (_modeBox.SelectedIndex == 0)
-            CopyFaceToAll(_faceIndex);
+        int origin = _brushSize / 2;
+        for (int py = 0; py < _brushSize; py++)
+        for (int px = 0; px < _brushSize; px++)
+        {
+            int tx = x - origin + px, ty = y - origin + py;
+            if ((uint)tx >= CanvasSize || (uint)ty >= CanvasSize) continue;
+            int offset = (ty * CanvasSize + tx) * 4;
+            pixels[offset] = color?.B ?? 0;
+            pixels[offset + 1] = color?.G ?? 0;
+            pixels[offset + 2] = color?.R ?? 0;
+            pixels[offset + 3] = color?.A ?? 0;
+        }
+        SynchronizeSharedTextures();
     }
 
     private void Fill(int startX, int startY)
@@ -294,7 +393,7 @@ internal sealed class TextureMakerWindow : Window
             queue.Enqueue((item.X + 1, item.Y)); queue.Enqueue((item.X - 1, item.Y));
             queue.Enqueue((item.X, item.Y + 1)); queue.Enqueue((item.X, item.Y - 1));
         }
-        if (_modeBox.SelectedIndex == 0) CopyFaceToAll(_faceIndex);
+        SynchronizeSharedTextures();
     }
 
     private void Pick(int x, int y)
@@ -303,6 +402,14 @@ internal sealed class TextureMakerWindow : Window
         int offset = (y * CanvasSize + x) * 4;
         _color = Color.FromArgb(pixels[offset + 3], pixels[offset + 2], pixels[offset + 1], pixels[offset]);
         _hexBox.Text = $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}";
+    }
+
+    private void SynchronizeSharedTextures()
+    {
+        if (_modeBox.SelectedIndex == 0)
+            CopyFaceToAll(0);
+        else if (_modeBox.SelectedIndex == 2)
+            _faces[2] = (byte[])_faces[1].Clone();
     }
 
     private void CopyFaceToAll(int source)
@@ -334,6 +441,7 @@ internal sealed class TextureMakerWindow : Window
     private void SaveResult()
     {
         string name = string.IsNullOrWhiteSpace(_nameBox.Text) ? "Custom Block" : _nameBox.Text.Trim();
+        SynchronizeSharedTextures();
         Result = new TextureMakerResult(name, Downsample(_faces[0]), Downsample(_faces[1]), Downsample(_faces[2]));
         DialogResult = true;
     }
