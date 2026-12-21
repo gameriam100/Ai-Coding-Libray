@@ -370,7 +370,11 @@ public partial class MainWindow
 
         _voxels.SetVerticalSpan(x, z, startY, actualLength, block);
         foreach (Cell cell in changed)
+        {
+            _blockAttributes.Remove(cell);
+            _attributeSelectedBlocks.Remove(cell);
             _collisionOccupancy.SetOccupied(cell);
+        }
 
         int firstChunkY = FloorDiv16(startY);
         int lastChunkY = FloorDiv16(startY + actualLength - 1);
@@ -412,7 +416,11 @@ public partial class MainWindow
 
         _voxels.SetVerticalSpan(x, z, startY, actualLength, null);
         foreach (Cell cell in changed)
+        {
+            _blockAttributes.Remove(cell);
+            _attributeSelectedBlocks.Remove(cell);
             _collisionOccupancy.ClearOccupied(cell);
+        }
 
         int firstChunkY = FloorDiv16(startY);
         int lastChunkY = FloorDiv16(startY + actualLength - 1);
