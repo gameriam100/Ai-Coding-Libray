@@ -216,7 +216,6 @@ internal sealed class TextureMakerWindow : Window
         _cursorPreview.StrokeThickness = 2;
         _cursorPreview.Fill = new SolidColorBrush(Color.FromArgb(45, 0, 166, 255));
         _cursorPreview.Visibility = Visibility.Collapsed;
-        gridOverlay.Children.Add(_cursorPreview);
         _canvas.MouseLeave += (_, _) => _cursorPreview.Visibility = Visibility.Collapsed;
         for (int i = 0; i <= CanvasSize; i++)
         {
@@ -224,6 +223,7 @@ internal sealed class TextureMakerWindow : Window
             gridOverlay.Children.Add(new Line { X1 = p, Y1 = 0, X2 = p, Y2 = 512, Stroke = Brush("#55000000"), StrokeThickness = 1 });
             gridOverlay.Children.Add(new Line { X1 = 0, Y1 = p, X2 = 512, Y2 = p, Stroke = Brush("#55000000"), StrokeThickness = 1 });
         }
+        gridOverlay.Children.Add(_cursorPreview);
         drawingSurface.Children.Add(gridOverlay);
         canvasHost.Child = drawingSurface;
 
@@ -247,6 +247,8 @@ internal sealed class TextureMakerWindow : Window
         DockPanel.SetDock(save, Dock.Right);
         footer.Children.Add(save);
 
+        if (topTexture is not null || sideTexture is not null || bottomTexture is not null)
+            _modeBox.SelectedIndex = 1;
         if (!string.IsNullOrWhiteSpace(blockName)) _nameBox.Text = blockName;
         if (topTexture is not null) _faces[0] = ExpandTextureTo32(topTexture);
         if (sideTexture is not null) _faces[1] = ExpandTextureTo32(sideTexture);
