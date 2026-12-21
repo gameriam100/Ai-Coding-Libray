@@ -946,7 +946,7 @@ public partial class MainWindow
                         ? BuildAmbientLightMap(occupancy, skylight, originY, token)
                         : Enumerable.Repeat((byte)7, 18 * 18 * 18).ToArray();
                     if (cells.Length > 0)
-                        BuildGreedyChunkVertices(key, cells, occupancy, skylight, ambientLightLevels, lightSources, _blockLayerBases,
+                        BuildGreedyChunkVertices(key, cells, occupancy, ambientLightLevels, lightSources, _blockLayerBases,
                             useGreedyMeshing, cullHiddenBlockFaces, useAmbientOcclusion, useSunlightShading,
                             regionOffsetX, regionOffsetY, regionOffsetZ, packedVertices, token);
                     int baseBlockQuadCount = packedVertices.Count / 4;
@@ -1057,7 +1057,7 @@ public partial class MainWindow
     }
 
     private static void BuildGreedyChunkVertices(
-        RenderChunkKey key, BlockCellSnapshot[] cells, byte[] occupancy, SkylightHeightSnapshot skylight,
+        RenderChunkKey key, BlockCellSnapshot[] cells, byte[] occupancy,
         byte[] ambientLightLevels, BlockLightSource[] lightSources,
         IReadOnlyDictionary<string, int> layerBases, bool greedyMeshing, bool cullHiddenFaces,
         bool ambientOcclusionEnabled, bool sunlightShadingEnabled,

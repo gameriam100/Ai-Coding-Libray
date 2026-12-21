@@ -150,13 +150,14 @@ public partial class MainWindow
         for (int y = 0; y < height; y++)
         for (int x = 0; x < width; x++)
         {
-            if (x != 0 && x != width - 1 && y != 0 && y != height - 1 &&
-                z != 0 && z != depth - 1)
-                continue;
             int index = x + width * (y + height * z);
             if (occupancy[index] != 0) continue;
             int worldY = originY + y - 1;
+            if (worldY < 0) continue;
             int surfaceHeight = skylight.GetSurfaceHeight(skylight.MinX + x, skylight.MinZ + z);
+            // Every air cell above its own column's highest block is directly
+            // skylit. This keeps exposed side walls and top faces bright even
+            // when their chunk boundary is many blocks away.
             if (surfaceHeight >= 0 && worldY <= surfaceHeight) continue;
             levels[index] = 7;
             queue[tail++] = index;
