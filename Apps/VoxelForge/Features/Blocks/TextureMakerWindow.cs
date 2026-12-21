@@ -149,6 +149,7 @@ internal sealed class TextureMakerWindow : Window
         _colorWheel.Cursor = Cursors.Cross;
         _colorWheel.MouseLeftButtonDown += ColorWheel_MouseDown;
         _colorWheel.MouseMove += ColorWheel_MouseMove;
+        _colorWheel.MouseLeftButtonUp += (_, _) => _colorWheel.ReleaseMouseCapture();
         sideContent.Children.Add(_colorWheel);
         var swatches = new WrapPanel { Margin = new Thickness(0, 5, 0, 10) };
         foreach (string hex in new[] { "#000000", "#FFFFFF", "#FF0000", "#00C832", "#0000FF", "#FFFF00", "#FF00CC", "#00DDEB", "#FF8800", "#8B20E8" })
@@ -568,6 +569,7 @@ internal sealed class TextureMakerWindow : Window
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         bool control = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        if (!control && (Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBox)) return;
         if (control && e.Key == Key.Z) RunAction("Undo");
         else if (control && (e.Key == Key.Y || (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && e.Key == Key.Z))) RunAction("Redo");
         else if (control && e.Key == Key.S) RunAction("Save");
