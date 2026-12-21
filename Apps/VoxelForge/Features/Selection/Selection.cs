@@ -180,6 +180,12 @@ public partial class MainWindow
                 else AddWireCube(vertices, descriptor.Origin, 0.44 * scale, Color.FromRgb(248, 250, 252));
             }
         }
+        if (_activeTab == "attributes")
+        {
+            foreach (Cell cell in _attributeSelectedBlocks.Take(512))
+                AddWireCube(vertices, new Point3D(cell.X + 0.5, cell.Y + 0.5, cell.Z + 0.5),
+                    1.04, Color.FromArgb(240, 250, 204, 21));
+        }
         float[] lineVertices = vertices.ToArray();
         _renderBackend.SetOverlayLines(lineVertices);
         _renderBackend.SetSelectionFill(BuildSelectionFillVertices());

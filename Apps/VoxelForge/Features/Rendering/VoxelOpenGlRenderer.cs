@@ -1133,6 +1133,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.VertexAttribPointer(4, 1, VertexAttribPointerType.UnsignedByte, true, BytesPerVertex, (IntPtr)14);
         GL.EnableVertexAttribArray(5);
         GL.VertexAttribPointer(5, 1, VertexAttribPointerType.UnsignedByte, true, BytesPerVertex, (IntPtr)15);
+        GL.EnableVertexAttribArray(6);
+        GL.VertexAttribPointer(6, 1, VertexAttribPointerType.UnsignedByte, true, BytesPerVertex, (IntPtr)7);
     }
 
     private unsafe void UploadPackedChunkVertices(int byteOffset, PackedVoxelVertex[] vertices)
@@ -2815,6 +2817,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         layout(location=3) in float aLayer;
         layout(location=4) in float aAo;
         layout(location=5) in float aSunlight;
+        layout(location=6) in float aBlockLight;
         uniform mat4 uModelViewProjection;
         uniform vec3 uRegionTranslation;
         uniform vec3 uSunDirection;
@@ -2825,6 +2828,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         out float vAo;
         out float vSun;
         out float vSunlight;
+        out float vBlockLight;
         vec3 DecodeNormal(float packedNormal)
         {
             int normalIndex = int(packedNormal + 0.5);
@@ -2846,6 +2850,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             vAo = aAo;
             vSun = max(dot(vNormal, normalize(uSunDirection)), 0.0);
             vSunlight = aSunlight;
+            vBlockLight = aBlockLight;
         }
         """;
 
@@ -2858,6 +2863,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         in float vAo;
         in float vSun;
         in float vSunlight;
+        in float vBlockLight;
         uniform sampler2DArray uAtlas;
         uniform vec3 uCameraPosition;
         uniform int uAtmosphereEnabled;
@@ -2892,20 +2898,18 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             // multiplying the texture into near-black values in corners or shadows.
             float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * vSun);
             float ambientOcclusion = mix(0.82, 1.0, clamp(vAo, 0.0, 1.0));
-            float voxelSunShadow = mix(0.28, 1.0, clamp(vSunlight, 0.0, 1.0));
-            // Sun-facing surfaces receive some direct light even beneath an
-            // overhang, allowing daylight to reach a cave mouth. The opposite
-            // faces receive no direct contribution and remain darker.
-            float sunlightPenetration = clamp(vSun * uDirectIntensity * 0.85, 0.0, 0.75);
-            voxelSunShadow = mix(voxelSunShadow, 1.0, sunlightPenetration);
+            // Connected-air exposure darkens sealed interiors and fades light inward.
+            float ambientExposure = mix(0.04, 1.0, clamp(vSunlight, 0.0, 1.0));
             float faceOrientationLight = mix(0.62, 1.0, clamp(vNormal.y * 0.5 + 0.5, 0.0, 1.0));
-            float rawBlockLight = faceLight * ambientOcclusion * voxelSunShadow * faceOrientationLight;
-            // Quantize the combined sun direction, face orientation, and shelter
-            // into eight visible block-light levels (including the night floor).
-            float lightStep = floor(clamp((rawBlockLight - 0.18) / 0.82, 0.0, 1.0) * 7.0 + 0.5) / 7.0;
-            float blockLight = 0.18 + lightStep * 0.82;
+            float rawBlockLight = faceLight * ambientOcclusion * ambientExposure * faceOrientationLight;
+            // Placed Light attributes illuminate nearby blocks, including at night.
+            rawBlockLight = max(rawBlockLight, vBlockLight * 0.96);
+            // Eight discrete levels retain a dark floor for fully enclosed rooms.
+            float lightStep = floor(clamp((rawBlockLight - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0;
+            float blockLight = 0.04 + lightStep * 0.96;
             float warmSun = clamp(uDirectIntensity * vSun * 0.40, 0.0, 0.40);
-            vec3 litColor = texel.rgb * blockLight * mix(vec3(1.0), uSunColor, warmSun);
+            vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(vBlockLight * 0.55, 0.0, 0.55));
+            vec3 litColor = texel.rgb * blockLight * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
             vec3 cameraDelta = vWorldPosition - uCameraPosition;
             float distanceSquared = dot(cameraDelta, cameraDelta);
             vec3 horizonHaze = vec3(0.70, 0.81, 0.89);
@@ -2943,6 +2947,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         in float vAo;
         in float vSun;
         in float vSunlight;
+        in float vBlockLight;
         uniform sampler2DArray uAtlas;
         uniform vec3 uCameraPosition;
         uniform int uAtmosphereEnabled;
@@ -2957,20 +2962,18 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             vec4 texel = texture(uAtlas, vec3(vUv, vLayer));
             float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * vSun);
             float ambientOcclusion = mix(0.82, 1.0, clamp(vAo, 0.0, 1.0));
-            float voxelSunShadow = mix(0.28, 1.0, clamp(vSunlight, 0.0, 1.0));
-            // Sun-facing surfaces receive some direct light even beneath an
-            // overhang, allowing daylight to reach a cave mouth. The opposite
-            // faces receive no direct contribution and remain darker.
-            float sunlightPenetration = clamp(vSun * uDirectIntensity * 0.85, 0.0, 0.75);
-            voxelSunShadow = mix(voxelSunShadow, 1.0, sunlightPenetration);
+            // Connected-air exposure darkens sealed interiors and fades light inward.
+            float ambientExposure = mix(0.04, 1.0, clamp(vSunlight, 0.0, 1.0));
             float faceOrientationLight = mix(0.62, 1.0, clamp(vNormal.y * 0.5 + 0.5, 0.0, 1.0));
-            float rawBlockLight = faceLight * ambientOcclusion * voxelSunShadow * faceOrientationLight;
-            // Quantize the combined sun direction, face orientation, and shelter
-            // into eight visible block-light levels (including the night floor).
-            float lightStep = floor(clamp((rawBlockLight - 0.18) / 0.82, 0.0, 1.0) * 7.0 + 0.5) / 7.0;
-            float blockLight = 0.18 + lightStep * 0.82;
+            float rawBlockLight = faceLight * ambientOcclusion * ambientExposure * faceOrientationLight;
+            // Placed Light attributes illuminate nearby blocks, including at night.
+            rawBlockLight = max(rawBlockLight, vBlockLight * 0.96);
+            // Eight discrete levels retain a dark floor for fully enclosed rooms.
+            float lightStep = floor(clamp((rawBlockLight - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0;
+            float blockLight = 0.04 + lightStep * 0.96;
             float warmSun = clamp(uDirectIntensity * vSun * 0.40, 0.0, 0.40);
-            vec3 litColor = texel.rgb * blockLight * mix(vec3(1.0), uSunColor, warmSun);
+            vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(vBlockLight * 0.55, 0.0, 0.55));
+            vec3 litColor = texel.rgb * blockLight * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
             vec3 cameraDelta = vWorldPosition - uCameraPosition;
             float distanceSquared = dot(cameraDelta, cameraDelta);
             if (uAtmosphereEnabled != 0)

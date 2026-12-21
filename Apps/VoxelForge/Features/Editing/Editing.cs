@@ -1000,6 +1000,14 @@ public partial class MainWindow
             CoordinatesLabel.Text = selectionHit is null ? "—" : $"X {selectionHit.Cell.X}  Y {selectionHit.Cell.Y}  Z {selectionHit.Cell.Z}";
             return;
         }
+        if (_activeTab == "attributes")
+        {
+            _lastPreviewSignature = null;
+            ClearPreviewGeometry();
+            var attributeHit = GetHit(point);
+            CoordinatesLabel.Text = attributeHit is null ? "—" : $"X {attributeHit.Cell.X}  Y {attributeHit.Cell.Y}  Z {attributeHit.Cell.Z}";
+            return;
+        }
 
         var hit = GetHit(point);
         if (hit is null)

@@ -31,6 +31,7 @@ public partial class MainWindow
     private void OpenMenuSection(string section)
     {
         bool selectionToolWasActive = IsSelectionToolActive();
+        bool attributesWereActive = _activeTab == "attributes";
         _activeTab = section;
         SectionMenu.Visibility = section == "menu" ? Visibility.Visible : Visibility.Collapsed;
         SectionBlocks.Visibility = section == "blocks" ? Visibility.Visible : Visibility.Collapsed;
@@ -65,6 +66,11 @@ public partial class MainWindow
         {
             UpdateSelectionVisual();
             UpdatePreview(_lastPreviewPoint);
+        }
+        if (attributesWereActive || section == "attributes")
+        {
+            UpdateAttributesPanel();
+            UpdateSelectionVisual();
         }
     }
 

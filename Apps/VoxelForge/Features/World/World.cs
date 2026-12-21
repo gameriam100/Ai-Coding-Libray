@@ -256,6 +256,8 @@ public partial class MainWindow
         // restoring a large block therefore removes any microvoxels in that cell.
         RemoveSmallVoxelsInBlock(cell);
         if (_voxels.TryGetValue(cell, out var existing) && existing.Id == block.Id) return;
+        if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
+        _attributeSelectedBlocks.Remove(cell);
         _voxels[cell] = block;
         _collisionOccupancy.SetOccupied(cell);
         var key = GetRenderChunkKey(cell);
@@ -295,7 +297,11 @@ public partial class MainWindow
         if (pending.Count == 0) return new List<Cell>();
 
         foreach (Cell cell in pending.Keys)
+        {
             RemoveSmallVoxelsInBlock(cell);
+            if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
+            _attributeSelectedBlocks.Remove(cell);
+        }
 
         _voxels.SetMany(pending);
         foreach (KeyValuePair<Cell, BlockDefinition> update in pending)
@@ -325,6 +331,8 @@ public partial class MainWindow
         _voxels.RemoveMany(changed);
         foreach (Cell cell in changed)
         {
+            if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
+            _attributeSelectedBlocks.Remove(cell);
             _collisionOccupancy.ClearOccupied(cell);
             RenderChunkKey key = GetRenderChunkKey(cell);
             RemoveCellFromChunkIndex(key, cell);
@@ -362,7 +370,11 @@ public partial class MainWindow
 
         _voxels.SetVerticalSpan(x, z, startY, actualLength, block);
         foreach (Cell cell in changed)
+        {
+            if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
+            _attributeSelectedBlocks.Remove(cell);
             _collisionOccupancy.SetOccupied(cell);
+        }
 
         int firstChunkY = FloorDiv16(startY);
         int lastChunkY = FloorDiv16(startY + actualLength - 1);
@@ -404,7 +416,11 @@ public partial class MainWindow
 
         _voxels.SetVerticalSpan(x, z, startY, actualLength, null);
         foreach (Cell cell in changed)
+        {
+            if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
+            _attributeSelectedBlocks.Remove(cell);
             _collisionOccupancy.ClearOccupied(cell);
+        }
 
         int firstChunkY = FloorDiv16(startY);
         int lastChunkY = FloorDiv16(startY + actualLength - 1);
@@ -432,6 +448,8 @@ public partial class MainWindow
     private bool RemoveVoxel(Cell cell)
     {
         if (!_voxels.Remove(cell)) return false;
+        if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
+        _attributeSelectedBlocks.Remove(cell);
         _collisionOccupancy.ClearOccupied(cell);
         var key = GetRenderChunkKey(cell);
         RemoveCellFromChunkIndex(key, cell);
@@ -530,10 +548,12 @@ public partial class MainWindow
         OpenGlViewport?.InvalidateVisual();
     }
 
-    private void RefreshChunksForCells(IEnumerable<Cell> changedCells, bool immediateBuild = true)
+    private void RefreshChunksForCells(IEnumerable<Cell> changedCells, bool immediateBuild = true, int chunkPadding = 0)
     {
         var changed = changedCells.Distinct().ToArray();
         if (changed.Length == 0) return;
+        if (changed.Any(cell => _lightSourceCellsPendingRefresh.Remove(cell)))
+            chunkPadding = Math.Max(chunkPadding, 1);
 
         var primaryChunks = changed.Select(GetRenderChunkKey).Distinct().ToArray();
         var dirty = new HashSet<RenderChunkKey>();
@@ -541,6 +561,12 @@ public partial class MainWindow
         {
             var key = GetRenderChunkKey(cell);
             dirty.Add(key);
+            int padding = Math.Clamp(chunkPadding, 0, 2);
+            for (int ox = -padding; ox <= padding; ox++)
+            for (int oy = -padding; oy <= padding; oy++)
+            for (int oz = -padding; oz <= padding; oz++)
+                if (ox != 0 || oy != 0 || oz != 0)
+                    dirty.Add(key with { X = key.X + ox, Y = key.Y + oy, Z = key.Z + oz });
             int lx = FloorMod(cell.X, RenderChunkSize);
             int ly = FloorMod(cell.Y, RenderChunkSize);
             int lz = FloorMod(cell.Z, RenderChunkSize);
@@ -794,20 +820,19 @@ public partial class MainWindow
         SkylightHeightSnapshot skylight = default;
         if (useSunlightShading)
         {
-            // Minecraft-style skylight: sample one cached surface height per
-            // X/Z column. This replaces per-voxel angled ray marching and the
-            // large 3D shadow volume with a compact 16x16 height map per chunk.
-            int sunlightSizeX = RenderChunkSize;
-            int sunlightSizeZ = RenderChunkSize;
+            // Cache an 18x18 surface-height halo. The worker uses it to seed open-air
+            // light, then propagates that light through connected cave openings.
+            int sunlightSizeX = RenderChunkSize + 2;
+            int sunlightSizeZ = RenderChunkSize + 2;
             var surfaceHeights = new int[sunlightSizeX * sunlightSizeZ];
             for (int localZ = 0; localZ < sunlightSizeZ; localZ++)
             for (int localX = 0; localX < sunlightSizeX; localX++)
             {
                 surfaceHeights[localX + sunlightSizeX * localZ] =
-                    _voxels.GetSurfaceHeight(originX + localX, originZ + localZ, WorldHeight);
+                    _voxels.GetSurfaceHeight(originX + localX - 1, originZ + localZ - 1, WorldHeight);
             }
             skylight = new SkylightHeightSnapshot(
-                surfaceHeights, originX, originZ, sunlightSizeX, sunlightSizeZ);
+                surfaceHeights, originX - 1, originZ - 1, sunlightSizeX, sunlightSizeZ);
         }
 
         var occupancy = new byte[18 * 18 * 18];
@@ -905,6 +930,7 @@ public partial class MainWindow
         bool useGreedyMeshing = _greedyMeshingEnabled;
         bool cullHiddenBlockFaces = _blockFaceCullingEnabled;
         bool useAmbientOcclusion = _blockAmbientOcclusionEnabled;
+        BlockLightSource[] lightSources = CaptureBlockLightSourcesForChunk(key);
         _ = Task.Run(async () =>
         {
             long queueStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -925,8 +951,11 @@ public partial class MainWindow
                     int regionOffsetY = PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Y);
                     int regionOffsetZ = PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Z);
                     var packedVertices = new List<PackedVoxelVertex>(Math.Max(64, cells.Length + smallCells.Length));
+                    byte[] ambientLightLevels = useSunlightShading
+                        ? BuildAmbientLightMap(occupancy, skylight, originY, token)
+                        : Enumerable.Repeat((byte)7, 18 * 18 * 18).ToArray();
                     if (cells.Length > 0)
-                        BuildGreedyChunkVertices(key, cells, occupancy, skylight, _blockLayerBases,
+                        BuildGreedyChunkVertices(key, cells, occupancy, ambientLightLevels, lightSources, _blockLayerBases,
                             useGreedyMeshing, cullHiddenBlockFaces, useAmbientOcclusion, useSunlightShading,
                             regionOffsetX, regionOffsetY, regionOffsetZ, packedVertices, token);
                     int baseBlockQuadCount = packedVertices.Count / 4;
@@ -1037,7 +1066,8 @@ public partial class MainWindow
     }
 
     private static void BuildGreedyChunkVertices(
-        RenderChunkKey key, BlockCellSnapshot[] cells, byte[] occupancy, SkylightHeightSnapshot skylight,
+        RenderChunkKey key, BlockCellSnapshot[] cells, byte[] occupancy,
+        byte[] ambientLightLevels, BlockLightSource[] lightSources,
         IReadOnlyDictionary<string, int> layerBases, bool greedyMeshing, bool cullHiddenFaces,
         bool ambientOcclusionEnabled, bool sunlightShadingEnabled,
         int regionOffsetX, int regionOffsetY, int regionOffsetZ,
@@ -1077,22 +1107,15 @@ public partial class MainWindow
             }
             if (exposedFaces == 0) continue;
 
-            // Column-height shadows describe overhead cover, so apply them only
-            // to upward-facing surfaces. Side faces use full skylight and retain
-            // their normal directional shading; otherwise exposed exterior walls
-            // are incorrectly darkened by blocks higher in the same column.
-            // Eight discrete skylight levels: open sky is level 7; nearby
-            // overhead cover progressively reduces the level toward 0.
-            int topSunlightBucket = sunlightShadingEnabled
-                ? (int)Math.Round(ComputeVoxelSkylight(c, skylight) * 7f)
-                : 7;
-            topSunlightBucket = Math.Clamp(topSunlightBucket, 0, 7);
+            byte blockLightBucket = ComputeBlockLightBucket(c, lightSources);
             for (int face = 0; face < 6; face++)
             {
                 if ((exposedFaces & (1 << face)) == 0) continue;
-                // Height-based shelter applies only to upward faces. Side faces
-                // are lit dynamically from the sun direction in the block shader.
-                int sunlightBucket = face == 0 ? topSunlightBucket : 7;
+                // Sample connected-air light directly outside each face.
+                // Exterior surfaces stay bright; cave interiors fade from openings.
+                int sunlightBucket = sunlightShadingEnabled
+                    ? GetFaceAmbientLightLevel(ambientLightLevels, x, y, z, face)
+                    : 7;
                 int plane, u, v;
                 switch (face)
                 {
@@ -1107,7 +1130,7 @@ public partial class MainWindow
                 // Different block IDs can therefore share a greedy mask when their
                 // face texture, orientation, plane, and lighting are identical.
                 int textureLayer = layerBase + (face switch { 0 => 0, 1 => 1, _ => 2 });
-                var surfaceKey = new SurfaceKey(textureLayer, face, plane, sunlightBucket);
+                var surfaceKey = new SurfaceKey(textureLayer, face, plane, sunlightBucket, blockLightBucket);
                 ref SurfaceRows rows = ref CollectionsMarshal.GetValueRefOrAddDefault(surfaces, surfaceKey, out _);
                 rows[v] |= (ushort)(1 << u);
             }
@@ -1155,7 +1178,8 @@ public partial class MainWindow
                             (float)quad.Normal.X, (float)quad.Normal.Y, (float)quad.Normal.Z,
                             (float)uv.X, (float)uv.Y, textureLayer, ao,
                             surface.Key.SunlightBucket / 7f,
-                            regionOffsetX, regionOffsetY, regionOffsetZ));
+                            regionOffsetX, regionOffsetY, regionOffsetZ,
+                            surface.Key.BlockLightBucket / 255f));
                     }
                 }
             }
@@ -1210,20 +1234,6 @@ public partial class MainWindow
                 }
             }
         }
-    }
-
-    private static float ComputeVoxelSkylight(Cell cell, SkylightHeightSnapshot skylight)
-    {
-        // A Minecraft-like 15-level skylight column. Open surfaces retain full
-        // light, while roofs and solid overhangs attenuate light faster so enclosed
-        // rooms read darker than the outdoors without adding per-voxel ray casts.
-        int surfaceHeight = skylight.GetSurfaceHeight(cell.X, cell.Z);
-        if (surfaceHeight < 0 || cell.Y >= surfaceHeight) return 1f;
-        int shadowDepth = surfaceHeight - cell.Y;
-        // Quantize shelter depth into eight stable light levels. A nearby roof
-        // darkens enclosed surfaces while open columns retain full skylight.
-        int skyLightLevel = Math.Clamp(7 - shadowDepth, 0, 7);
-        return skyLightLevel / 7f;
     }
 
     private static GreedyQuad CreateGreedyQuad(int face, int plane, int u, int v, int width, int height)
