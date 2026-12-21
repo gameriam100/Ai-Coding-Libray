@@ -791,7 +791,7 @@ public partial class MainWindow
         int originZ = key.Z * RenderChunkSize;
 
         bool useSunlightShading = _blockSunlightShadingEnabled && cellCount > 0;
-        SunlightOccupancySnapshot worldOccupancy = default;
+        SkylightHeightSnapshot skylight = default;
         if (useSunlightShading)
         {
             // Minecraft-style skylight: sample one cached surface height per
@@ -806,7 +806,7 @@ public partial class MainWindow
                 surfaceHeights[localX + sunlightSizeX * localZ] =
                     _voxels.GetSurfaceHeight(originX + localX, originZ + localZ, WorldHeight);
             }
-            worldOccupancy = new SunlightOccupancySnapshot(
+            skylight = new SkylightHeightSnapshot(
                 surfaceHeights, originX, originZ, sunlightSizeX, sunlightSizeZ);
         }
 
@@ -926,7 +926,7 @@ public partial class MainWindow
                     int regionOffsetZ = PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Z);
                     var packedVertices = new List<PackedVoxelVertex>(Math.Max(64, cells.Length + smallCells.Length));
                     if (cells.Length > 0)
-                        BuildGreedyChunkVertices(key, cells, occupancy, worldOccupancy, _blockLayerBases,
+                        BuildGreedyChunkVertices(key, cells, occupancy, skylight, _blockLayerBases,
                             useGreedyMeshing, cullHiddenBlockFaces, useAmbientOcclusion, useSunlightShading,
                             regionOffsetX, regionOffsetY, regionOffsetZ, packedVertices, token);
                     int baseBlockQuadCount = packedVertices.Count / 4;
@@ -1037,7 +1037,7 @@ public partial class MainWindow
     }
 
     private static void BuildGreedyChunkVertices(
-        RenderChunkKey key, BlockCellSnapshot[] cells, byte[] occupancy, SunlightOccupancySnapshot worldOccupancy,
+        RenderChunkKey key, BlockCellSnapshot[] cells, byte[] occupancy, SkylightHeightSnapshot skylight,
         IReadOnlyDictionary<string, int> layerBases, bool greedyMeshing, bool cullHiddenFaces,
         bool ambientOcclusionEnabled, bool sunlightShadingEnabled,
         int regionOffsetX, int regionOffsetY, int regionOffsetZ,
@@ -1055,8 +1055,8 @@ public partial class MainWindow
             int x = c.X - key.X * RenderChunkSize;
             int y = c.Y - key.Y * RenderChunkSize;
             int z = c.Z - key.Z * RenderChunkSize;
-            // Cull faces before tracing sunlight. Fully enclosed blocks contribute
-            // no geometry and therefore need no ray samples or sunlight bucket.
+            // Cull faces before computing skylight. Fully enclosed blocks contribute
+            // no geometry and therefore need no skylight lookup or light bucket.
             byte exposedFaces = 0;
             for (int face = 0; face < 6; face++)
             {
@@ -1077,9 +1077,9 @@ public partial class MainWindow
             }
             if (exposedFaces == 0) continue;
 
-            // One block-level sunlight trace is shared by all exposed faces.
+            // One cached column skylight level is shared by all exposed faces.
             int sunlightBucket = sunlightShadingEnabled
-                ? (int)Math.Round(ComputeVoxelSunExposure(c, worldOccupancy) * 16f)
+                ? (int)Math.Round(ComputeVoxelSkylight(c, skylight) * 16f)
                 : 16;
             sunlightBucket = Math.Clamp(sunlightBucket, 0, 16);
             for (int face = 0; face < 6; face++)
@@ -1204,7 +1204,7 @@ public partial class MainWindow
         }
     }
 
-    private static float ComputeVoxelSunExposure(Cell cell, SunlightOccupancySnapshot skylight)
+    private static float ComputeVoxelSkylight(Cell cell, SkylightHeightSnapshot skylight)
     {
         // A Minecraft-like 15-level skylight column: exposed surface blocks
         // receive full sky light; light attenuates one level per block below
