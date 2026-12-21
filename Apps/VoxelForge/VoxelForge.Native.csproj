@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.117</Version>
-    <AssemblyVersion>1.5.117.0</AssemblyVersion>
-    <FileVersion>1.5.117.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.117 - longer daylight, seamless textures, and interior lighting</InformationalVersion>
+    <Version>1.5.118</Version>
+    <AssemblyVersion>1.5.118.0</AssemblyVersion>
+    <FileVersion>1.5.118.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.118 - restore original block texture pixels</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>

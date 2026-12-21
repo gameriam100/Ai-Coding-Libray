@@ -384,44 +384,11 @@ public partial class MainWindow
         byte[] sourcePixels = new byte[stride * 16];
         converted.CopyPixels(sourcePixels, stride, 0);
         var output = new byte[stride * 16];
-        // Match opposite tile edges before upload. Linear filtering then samples
-        // matching border colors instead of producing bright/dark hairlines between
-        // repeated 16x16 block faces. The artwork remains 16x16 with no resampling.
-        MatchTextureTileEdges(sourcePixels);
-        // OpenGL's texture origin is bottom-left; flip rows only.
+        // OpenGL's texture origin is bottom-left; flip rows only. Never resize,
+        // interpolate, crop, or otherwise alter the source texels.
         for (int y = 0; y < 16; y++)
             System.Buffer.BlockCopy(sourcePixels, y * stride, output, (15 - y) * stride, stride);
         return output;
-    }
-
-    private static void MatchTextureTileEdges(byte[] pixels)
-    {
-        const int stride = 16 * 4;
-        static void AveragePair(byte[] data, int first, int second)
-        {
-            for (int channel = 0; channel < 3; channel++)
-            {
-                byte average = (byte)((data[first + channel] + data[second + channel] + 1) / 2);
-                data[first + channel] = average;
-                data[second + channel] = average;
-            }
-        }
-
-        // Keep the corners consistent in both axes.
-        int topLeft = 0, topRight = 15 * 4;
-        int bottomLeft = 15 * stride, bottomRight = bottomLeft + 15 * 4;
-        for (int channel = 0; channel < 3; channel++)
-        {
-            byte average = (byte)((pixels[topLeft + channel] + pixels[topRight + channel] +
-                pixels[bottomLeft + channel] + pixels[bottomRight + channel] + 2) / 4);
-            pixels[topLeft + channel] = pixels[topRight + channel] =
-                pixels[bottomLeft + channel] = pixels[bottomRight + channel] = average;
-        }
-
-        for (int y = 1; y < 15; y++)
-            AveragePair(pixels, y * stride, y * stride + 15 * 4);
-        for (int x = 1; x < 15; x++)
-            AveragePair(pixels, x * 4, 15 * stride + x * 4);
     }
 
     private static Color ParseHexColor(string hex)
