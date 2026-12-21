@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.122</Version>
-    <AssemblyVersion>1.5.122.0</AssemblyVersion>
-    <FileVersion>1.5.122.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.122 - refreshed block texture atlas</InformationalVersion>
+    <Version>1.5.123</Version>
+    <AssemblyVersion>1.5.123.0</AssemblyVersion>
+    <FileVersion>1.5.123.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.123 - compact block menu</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
