@@ -164,7 +164,7 @@ public partial class MainWindow : Window
     private int _strokePlacementAxisCell;
     private int _strokeBreakAxisCell;
     private int? _strokeLineAxis;
-    private bool _strokeShiftLockActive;
+    private bool _strokeShiftLockActive;\n    private bool _axisLockEnabled;
     private Cell? _strokeLineAnchorCell;
     private readonly List<Cell> _strokeCenterCells = new();
     private readonly HashSet<Cell> _strokeCenterSet = new();

@@ -62,7 +62,7 @@ public partial class MainWindow
             return;
         }
         IEnumerable<Cell> path;
-        bool fullPath = _brushMode == "Drawing" || Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift) || !placing;
+        bool fullPath = _brushMode == "Drawing" || _axisLockEnabled || !placing;
         if (fullPath)
         {
             path = TraceVoxelLine(previous, target);
@@ -107,7 +107,7 @@ public partial class MainWindow
 
     private Cell ConstrainStrokeTarget(Cell target)
     {
-        bool shift = Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift);
+        bool shift = _axisLockEnabled;
         if (!shift || _strokeStartCell is not Cell start)
         {
             _strokeShiftLockActive = false;
@@ -213,7 +213,7 @@ public partial class MainWindow
             null, PreviewWarningColor,
             breakTargets, PreviewBreakTargetColor);
         SetPreviewGeometry(vertices);
-        string modifier = Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift) ? " · SHIFT LINE LOCK" : "";
+        string modifier = _axisLockEnabled ? " · AXIS LOCK" : "";
         string cap = _strokePreviewTruncated ? " · PREVIEW LIMIT REACHED" : "";
         UpdatePlacementHint(invalidCells.Count == 0, false,
             $"STROKE PREVIEW · {_strokeCenterCells.Count} path cells · {_strokePreviewCells.Count} brush cells{modifier}{cap} · release to commit");
