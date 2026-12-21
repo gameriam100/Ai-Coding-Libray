@@ -71,12 +71,10 @@ public partial class MainWindow
         _pixelCrispUpscalingEnabled = PixelCrispUpscalingBox.IsChecked == true;
         bool meshingChanged = _greedyMeshingEnabled != (GreedyMeshingBox.IsChecked == true) ||
             _blockFaceCullingEnabled != (BlockFaceCullingBox.IsChecked == true) ||
-            _blockAmbientOcclusionEnabled != (BlockAmbientOcclusionBox.IsChecked == true) ||
-            _blockSunlightShadingEnabled != (BlockSunlightShadingBox.IsChecked == true);
+            _blockAmbientOcclusionEnabled != (BlockAmbientOcclusionBox.IsChecked == true);
         _greedyMeshingEnabled = GreedyMeshingBox.IsChecked == true;
         _blockFaceCullingEnabled = BlockFaceCullingBox.IsChecked == true;
         _blockAmbientOcclusionEnabled = BlockAmbientOcclusionBox.IsChecked == true;
-        _blockSunlightShadingEnabled = BlockSunlightShadingBox.IsChecked == true;
         _blockAtmosphericFadeEnabled = BlockAtmosphericFadeBox.IsChecked == true;
         _nearestBlockTexturesEnabled = NearestBlockTexturesBox.IsChecked == true;
         _microvoxelLodEnabled = MicrovoxelLodBox.IsChecked == true;
@@ -128,7 +126,6 @@ public partial class MainWindow
         double renderScale;
         int antiAliasing;
         bool ambientOcclusion;
-        bool sunlightShading;
         bool atmosphericFade;
         bool particles;
 
@@ -139,7 +136,6 @@ public partial class MainWindow
                 renderScale = 0.5;
                 antiAliasing = 0;
                 ambientOcclusion = false;
-                sunlightShading = false;
                 atmosphericFade = false;
                 particles = false;
                 break;
@@ -148,7 +144,6 @@ public partial class MainWindow
                 renderScale = 1.0;
                 antiAliasing = 4;
                 ambientOcclusion = true;
-                sunlightShading = true;
                 atmosphericFade = false;
                 particles = true;
                 break;
@@ -189,7 +184,6 @@ public partial class MainWindow
         _greedyMeshingEnabled = true;
         _blockFaceCullingEnabled = true;
         _blockAmbientOcclusionEnabled = ambientOcclusion;
-        _blockSunlightShadingEnabled = sunlightShading;
         _blockAtmosphericFadeEnabled = atmosphericFade;
         _nearestBlockTexturesEnabled = true;
         _renderParticlesEnabled = particles;
@@ -213,7 +207,6 @@ public partial class MainWindow
         GreedyMeshingBox.IsChecked = _greedyMeshingEnabled;
         BlockFaceCullingBox.IsChecked = _blockFaceCullingEnabled;
         BlockAmbientOcclusionBox.IsChecked = _blockAmbientOcclusionEnabled;
-        BlockSunlightShadingBox.IsChecked = _blockSunlightShadingEnabled;
         BlockAtmosphericFadeBox.IsChecked = _blockAtmosphericFadeEnabled;
         NearestBlockTexturesBox.IsChecked = _nearestBlockTexturesEnabled;
         RenderParticlesBox.IsChecked = _renderParticlesEnabled;
