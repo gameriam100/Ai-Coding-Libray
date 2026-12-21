@@ -4,7 +4,6 @@ internal readonly record struct RenderOptimizationSettings(
     bool CacheGridRegions = true,
     bool PixelCrispUpscaling = true,
     bool AmbientOcclusion = true,
-    bool SunlightShading = true,
     bool AtmosphericFade = false,
     bool NearestBlockTextures = true,
     bool MicrovoxelLod = true);
