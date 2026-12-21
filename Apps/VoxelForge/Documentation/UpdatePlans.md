@@ -2,6 +2,8 @@
 
 ## Completed
 
+- GPU mesh uploads are spread across frames using adaptive count and byte budgets; oversized meshes no longer block smaller queued uploads, and chunk GPU ranges grow in place when adjacent space is free.
+
 - Replaced the `IDictionary` compatibility wrapper with a typed `RleVoxelWorld` backed directly by `RleVoxelStorage`; editor, project, undo/redo, and export paths now use the RLE world API. The separate microvoxel layer remains isolated because it uses a different coordinate scale.
 - Autosave now writes versioned per-chunk RLE span files and atomically swaps a manifest; unchanged chunks are reused, removed chunks are dropped, and legacy `autosave.json` remains readable.
 - Added a Worlds library with fixed search, create/load/delete controls, per-world incremental autosaves, and ZIP import/export containing a complete binary world snapshot.

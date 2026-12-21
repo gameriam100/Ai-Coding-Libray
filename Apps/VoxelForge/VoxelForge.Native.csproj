@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.109</Version>
-    <AssemblyVersion>1.5.109.0</AssemblyVersion>
-    <FileVersion>1.5.109.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.109 - smaller integrated GPU upload batches</InformationalVersion>
+    <Version>1.5.110</Version>
+    <AssemblyVersion>1.5.110.0</AssemblyVersion>
+    <FileVersion>1.5.110.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.110 - frame-budgeted GPU mesh uploads and in-place buffer reuse</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>

@@ -1216,15 +1216,30 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (processChunkUploads)
             {
                 long selectedUploadBytes = 0;
+                KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh> oversizedUpload = default;
+                bool hasOversizedUpload = false;
+                int uploadLimit = Math.Clamp(chunkUploadBudget, 1, MaxChunkUploadsPerFrame);
                 foreach (var upload in _pendingChunkUploads)
                 {
+                    if (uploadCount >= uploadLimit) break;
                     long uploadBytes = upload.Value.UploadBytes;
-                    if (uploadCount > 0 && selectedUploadBytes + uploadBytes > chunkUploadByteBudget)
-                        break;
+                    if (uploadBytes > chunkUploadByteBudget - selectedUploadBytes)
+                    {
+                        // Do not let one large mesh block smaller uploads behind it.
+                        // If it is the only work available, the fallback below still
+                        // allows it to progress instead of remaining queued forever.
+                        if (!hasOversizedUpload)
+                        {
+                            oversizedUpload = upload;
+                            hasOversizedUpload = true;
+                        }
+                        continue;
+                    }
                     _pendingUploadScratch[uploadCount++] = upload;
                     selectedUploadBytes += uploadBytes;
-                    if (uploadCount >= Math.Clamp(chunkUploadBudget, 1, MaxChunkUploadsPerFrame)) break;
                 }
+                if (uploadCount == 0 && hasOversizedUpload)
+                    _pendingUploadScratch[uploadCount++] = oversizedUpload;
                 for (int i = 0; i < uploadCount; i++)
                     _pendingChunkUploads.Remove(_pendingUploadScratch[i].Key);
             }
@@ -1310,25 +1325,30 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             // fits. Rebuilding an edited chunk should not allocate a second copy of
             // buffers that are already large enough, then free the old ranges.
             bool reusePreviousRanges = hasPrevious && previous!.VertexCapacityBytes >= vertexCapacityBytes;
+            bool resizedPreviousRange = false;
             if (!EnsureSharedQuadIndexBuffer())
             {
                 RequeueChunkUpload(pair.Key, indexedMesh);
                 MemoryBudget.NoteGpuRefusal();
                 continue;
             }
-            long bufferGrowthBytes = reusePreviousRanges ? 0 : GetRequiredSharedBufferGrowthBytes(vertexCapacityBytes);
+            if (hasPrevious && !reusePreviousRanges)
+                resizedPreviousRange = _chunkVertexRanges.TryResizeInPlace(
+                    previous!.VertexOffsetBytes, previous.VertexCapacityBytes, vertexCapacityBytes);
+            bool retainPreviousRange = reusePreviousRanges || resizedPreviousRange;
+            long bufferGrowthBytes = retainPreviousRange ? 0 : GetRequiredSharedBufferGrowthBytes(vertexCapacityBytes);
             if (bufferGrowthBytes > 0 && MemoryBudget.GpuBytes + bufferGrowthBytes > MemoryBudget.GpuLimitBytes)
             {
                 RequeueChunkUpload(pair.Key, indexedMesh);
                 MemoryBudget.NoteGpuRefusal();
                 continue;
             }
-            int vertexOffsetBytes = reusePreviousRanges ? previous!.VertexOffsetBytes : -1;
-            int committedVertexCapacityBytes = reusePreviousRanges ? previous!.VertexCapacityBytes : vertexCapacityBytes;
+            int vertexOffsetBytes = retainPreviousRange ? previous!.VertexOffsetBytes : -1;
+            int committedVertexCapacityBytes = retainPreviousRange ? vertexCapacityBytes : vertexCapacityBytes;
             bool allocatedVertexRange = false;
             bool meshCommitted = false;
 
-            if (!reusePreviousRanges)
+            if (!retainPreviousRange)
             {
                 if (!TryAllocateChunkRange(vertexCapacityBytes, out vertexOffsetBytes))
                 {
@@ -1363,7 +1383,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 Interlocked.Add(ref _residentChunkVertexBufferBytes,
                     committedVertexCapacityBytes - (hasPrevious ? previous!.VertexCapacityBytes : 0));
 
-                if (hasPrevious && !reusePreviousRanges)
+                if (hasPrevious && !retainPreviousRange)
                 {
                     _chunkVertexRanges.Free(previous!.VertexOffsetBytes, previous.VertexCapacityBytes);
                 }
@@ -1377,6 +1397,8 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 if (!meshCommitted)
                 {
                     if (allocatedVertexRange) _chunkVertexRanges.Free(vertexOffsetBytes, vertexCapacityBytes);
+                    if (resizedPreviousRange)
+                        _chunkVertexRanges.TryResizeInPlace(vertexOffsetBytes, vertexCapacityBytes, previous!.VertexCapacityBytes);
                 }
                 throw;
             }

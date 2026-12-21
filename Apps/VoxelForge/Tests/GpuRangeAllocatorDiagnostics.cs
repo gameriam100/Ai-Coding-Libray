@@ -6,6 +6,8 @@ internal static class GpuRangeAllocatorDiagnostics
     {
         VerifyAllocationAndCoalescing();
         VerifyGrowthPreservesExistingAllocations();
+        VerifyInPlaceResizePreservesOffset();
+        VerifyInPlaceGrowthRequiresAdjacentSpace();
         VerifyInvalidReleaseIsRejected();
     }
 
@@ -34,6 +36,37 @@ internal static class GpuRangeAllocatorDiagnostics
         allocator.Free(second, 64);
         if (!allocator.TryAllocate(128, out int full) || full != 0)
             throw new InvalidOperationException("GPU range growth and coalescing lost free capacity.");
+    }
+
+    private static void VerifyInPlaceResizePreservesOffset()
+    {
+        var allocator = new GpuRangeAllocator(128);
+        if (!allocator.TryAllocate(32, out int first) || first != 0 ||
+            !allocator.TryAllocate(32, out int second) || second != 32)
+            throw new InvalidOperationException("Initial GPU ranges could not be allocated for resize.");
+
+        if (!allocator.TryResizeInPlace(first, 32, 48) ||
+            !allocator.AllocatedRanges.Any(range => range.Key == first && range.Value == 48))
+            throw new InvalidOperationException("GPU range did not grow in place while adjacent space was free.");
+        if (!allocator.TryResizeInPlace(first, 48, 24) ||
+            !allocator.AllocatedRanges.Any(range => range.Key == first && range.Value == 24))
+            throw new InvalidOperationException("GPU range did not shrink in place.");
+        allocator.Free(first, 24);
+        allocator.Free(second, 32);
+        if (!allocator.TryAllocate(128, out int full) || full != 0)
+            throw new InvalidOperationException("In-place resize lost or fragmented free GPU capacity.");
+    }
+
+    private static void VerifyInPlaceGrowthRequiresAdjacentSpace()
+    {
+        var allocator = new GpuRangeAllocator(128);
+        if (!allocator.TryAllocate(32, out int first) ||
+            !allocator.TryAllocate(32, out _))
+            throw new InvalidOperationException("Initial GPU ranges could not be allocated for adjacency check.");
+        if (allocator.TryResizeInPlace(first, 32, 64))
+            throw new InvalidOperationException("GPU range grew in place across an occupied range.");
+        if (!allocator.AllocatedRanges.Any(range => range.Key == first && range.Value == 32))
+            throw new InvalidOperationException("Failed in-place growth modified the original allocation.");
     }
 
     private static void VerifyInvalidReleaseIsRejected()
