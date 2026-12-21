@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
@@ -126,6 +127,10 @@ public sealed class CustomBlockMakerWindow : Window
             int cx = x, cz = z;
             var cell = new Button { Margin = new Thickness(1), Padding = new Thickness(0), MinWidth = 22, MinHeight = 22, Background = Brush("#202A38"), BorderBrush = Brush("#354256"), BorderThickness = new Thickness(1), ToolTip = $"X {x}, Z {z}" };
             cell.Click += (_, _) => ToggleCell(cx, cz);
+            cell.MouseEnter += (_, _) =>
+            {
+                if (Mouse.LeftButton == MouseButtonState.Pressed) SetCell(cx, cz, !_erase);
+            };
             _cells[x, z] = cell;
             grid.Children.Add(cell);
         }
@@ -172,10 +177,13 @@ public sealed class CustomBlockMakerWindow : Window
 
     private Point? _lastDrag;
 
-    private void ToggleCell(int x, int z)
+    private void ToggleCell(int x, int z) => SetCell(x, z, !_voxels[Index(x, _layer, z)]);
+
+    private void SetCell(int x, int z, bool filled)
     {
         int index = Index(x, _layer, z);
-        _voxels[index] = !_erase;
+        if (_voxels[index] == filled) return;
+        _voxels[index] = filled;
         RefreshGrid();
         RebuildPreview();
     }
