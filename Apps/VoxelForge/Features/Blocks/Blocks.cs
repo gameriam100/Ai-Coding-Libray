@@ -199,8 +199,8 @@ public partial class MainWindow
         double chroma = saturation, h = hue / 60.0, x = chroma * (1 - Math.Abs(h % 2 - 1));
         (double r, double g, double b) = h switch
         {
-            < 1 => (chroma, x, 0), < 2 => (x, chroma, 0), < 3 => (0, chroma, x),
-            < 4 => (0, x, chroma), < 5 => (x, 0, chroma), _ => (chroma, 0, x)
+            < 1 => (chroma, x, 0d), < 2 => (x, chroma, 0d), < 3 => (0d, chroma, x),
+            < 4 => (0d, x, chroma), < 5 => (x, 0d, chroma), _ => (chroma, 0d, x)
         };
         double m = 1 - chroma;
         return Color.FromRgb((byte)Math.Round((r + m) * 255), (byte)Math.Round((g + m) * 255), (byte)Math.Round((b + m) * 255));
