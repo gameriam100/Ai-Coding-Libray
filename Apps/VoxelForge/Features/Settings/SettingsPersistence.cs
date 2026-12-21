@@ -196,6 +196,8 @@ public partial class MainWindow
         EmergencyFallbackBox.IsChecked = _emergencyFallbackEnabled;
         MemoryBudgetSlider.Value = _memoryBudgetGb;
         MemoryBudgetValue.Text = $"{_memoryBudgetGb} GB";
+        SkyTimeSpeedBox.SelectedItem = SkyTimeSpeedBox.Items.Cast<ComboBoxItem>()
+            .FirstOrDefault(x => x.Tag?.ToString() == _savedSkyTimeSpeed.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
         GraphicsPresetBox.SelectedItem = GraphicsPresetBox.Items.Cast<ComboBoxItem>()
             .FirstOrDefault(x => x.Tag?.ToString() == _graphicsPreset);
         DiagnosticsHudBorder.Visibility = Visibility.Visible;
