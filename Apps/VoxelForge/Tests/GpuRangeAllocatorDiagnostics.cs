@@ -42,8 +42,9 @@ internal static class GpuRangeAllocatorDiagnostics
     {
         var allocator = new GpuRangeAllocator(128);
         if (!allocator.TryAllocate(32, out int first) || first != 0 ||
-            !allocator.TryAllocate(32, out int second) || second != 32)
+            !allocator.TryAllocate(32, out int adjacent) || adjacent != 32)
             throw new InvalidOperationException("Initial GPU ranges could not be allocated for resize.");
+        allocator.Free(adjacent, 32);
 
         if (!allocator.TryResizeInPlace(first, 32, 48) ||
             !allocator.AllocatedRanges.Any(range => range.Key == first && range.Value == 48))
@@ -52,7 +53,6 @@ internal static class GpuRangeAllocatorDiagnostics
             !allocator.AllocatedRanges.Any(range => range.Key == first && range.Value == 24))
             throw new InvalidOperationException("GPU range did not shrink in place.");
         allocator.Free(first, 24);
-        allocator.Free(second, 32);
         if (!allocator.TryAllocate(128, out int full) || full != 0)
             throw new InvalidOperationException("In-place resize lost or fragmented free GPU capacity.");
     }
