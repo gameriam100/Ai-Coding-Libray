@@ -1,0 +1,34 @@
+namespace VoxelForge.Native;
+
+internal static class Program
+{
+    private static int Main()
+    {
+        try
+        {
+            foreach (RleStorageDiagnosticResult result in RleVoxelStorageDiagnostics.RunAll(CancellationToken.None))
+            {
+                Console.WriteLine($"{result.Name}");
+                Console.WriteLine($"  Average: {result.AverageMilliseconds:0.00} ms");
+                Console.WriteLine($"  Allocated: {result.AverageAllocatedBytes:N0} bytes");
+                Console.WriteLine($"  Output: {result.OutputCount:N0} {result.OutputLabel}");
+                Console.WriteLine($"  Iterations: {result.Iterations:N0}");
+            }
+
+            CollisionOccupancyMapDiagnostics.RunAll();
+            IndexedChunkMeshDiagnostics.RunAll();
+            VoxelFaceWindingDiagnostics.RunAll();
+            PackedVoxelVertexDiagnostics.RunAll();
+            GpuRangeAllocatorDiagnostics.RunAll();
+            ChunkVisibilityCandidateDiagnostics.RunAll();
+            Console.WriteLine("PASS: signed collision occupancy, six-face winding, packed mesh, GPU range, and chunk visibility checks completed.");
+            Console.WriteLine("PASS: all storage and mesh regression checks completed.");
+            return 0;
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine("FAIL: " + exception);
+            return 1;
+        }
+    }
+}

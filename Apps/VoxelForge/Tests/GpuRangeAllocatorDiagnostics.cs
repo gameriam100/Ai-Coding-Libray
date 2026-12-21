@@ -1,0 +1,85 @@
+namespace VoxelForge.Native;
+
+internal static class GpuRangeAllocatorDiagnostics
+{
+    public static void RunAll()
+    {
+        VerifyAllocationAndCoalescing();
+        VerifyGrowthPreservesExistingAllocations();
+        VerifyInPlaceResizePreservesOffset();
+        VerifyInPlaceGrowthRequiresAdjacentSpace();
+        VerifyInvalidReleaseIsRejected();
+    }
+
+    private static void VerifyAllocationAndCoalescing()
+    {
+        var allocator = new GpuRangeAllocator(128);
+        if (!allocator.TryAllocate(64, out int first) || first != 0 ||
+            !allocator.TryAllocate(32, out int second) || second != 64)
+            throw new InvalidOperationException("GPU range allocator did not return the first free range.");
+
+        allocator.Free(first, 64);
+        allocator.Free(second, 32);
+        if (!allocator.TryAllocate(96, out int combined) || combined != 0)
+            throw new InvalidOperationException("Adjacent GPU ranges were not coalesced.");
+    }
+
+    private static void VerifyGrowthPreservesExistingAllocations()
+    {
+        var allocator = new GpuRangeAllocator(64);
+        if (!allocator.TryAllocate(32, out int first) || first != 0)
+            throw new InvalidOperationException("Initial GPU range allocation failed.");
+        allocator.Grow(128);
+        if (!allocator.TryAllocate(64, out int second) || second != 32)
+            throw new InvalidOperationException("GPU range growth did not coalesce and expose its new capacity.");
+        allocator.Free(first, 32);
+        allocator.Free(second, 64);
+        if (!allocator.TryAllocate(128, out int full) || full != 0)
+            throw new InvalidOperationException("GPU range growth and coalescing lost free capacity.");
+    }
+
+    private static void VerifyInPlaceResizePreservesOffset()
+    {
+        var allocator = new GpuRangeAllocator(128);
+        if (!allocator.TryAllocate(32, out int first) || first != 0 ||
+            !allocator.TryAllocate(32, out int adjacent) || adjacent != 32)
+            throw new InvalidOperationException("Initial GPU ranges could not be allocated for resize.");
+        allocator.Free(adjacent, 32);
+
+        if (!allocator.TryResizeInPlace(first, 32, 48) ||
+            !allocator.AllocatedRanges.Any(range => range.Key == first && range.Value == 48))
+            throw new InvalidOperationException("GPU range did not grow in place while adjacent space was free.");
+        if (!allocator.TryResizeInPlace(first, 48, 24) ||
+            !allocator.AllocatedRanges.Any(range => range.Key == first && range.Value == 24))
+            throw new InvalidOperationException("GPU range did not shrink in place.");
+        allocator.Free(first, 24);
+        if (!allocator.TryAllocate(128, out int full) || full != 0)
+            throw new InvalidOperationException("In-place resize lost or fragmented free GPU capacity.");
+    }
+
+    private static void VerifyInPlaceGrowthRequiresAdjacentSpace()
+    {
+        var allocator = new GpuRangeAllocator(128);
+        if (!allocator.TryAllocate(32, out int first) ||
+            !allocator.TryAllocate(32, out _))
+            throw new InvalidOperationException("Initial GPU ranges could not be allocated for adjacency check.");
+        if (allocator.TryResizeInPlace(first, 32, 64))
+            throw new InvalidOperationException("GPU range grew in place across an occupied range.");
+        if (!allocator.AllocatedRanges.Any(range => range.Key == first && range.Value == 32))
+            throw new InvalidOperationException("Failed in-place growth modified the original allocation.");
+    }
+
+    private static void VerifyInvalidReleaseIsRejected()
+    {
+        var allocator = new GpuRangeAllocator(64);
+        if (!allocator.TryAllocate(32, out int offset))
+            throw new InvalidOperationException("GPU range allocation failed.");
+        allocator.Free(offset, 32);
+
+        bool rejected = false;
+        try { allocator.Free(offset, 32); }
+        catch (InvalidOperationException) { rejected = true; }
+        if (!rejected)
+            throw new InvalidOperationException("GPU range allocator accepted a duplicate release.");
+    }
+}
