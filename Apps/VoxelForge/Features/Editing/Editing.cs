@@ -1443,7 +1443,6 @@ public partial class MainWindow
                 .ToList();
             if (microCells.Count == 0) return false;
             CaptureStrokeUndo();
-            var brokenSmall = microCells.ToDictionary(micro => micro, micro => _smallVoxels[micro]);
             foreach (MicroCell micro in microCells) RemoveSmallVoxel(micro);
             RefreshChunksForMicroCells(microCells, immediateBuild);
             EmitEditFeedback([center], false);
