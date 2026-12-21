@@ -705,6 +705,7 @@ public partial class MainWindow : Window
         public BitmapSource? SideTexture { get; set; }
         public BitmapSource? BottomTexture { get; set; }
         public bool IsCustom { get; set; }
+        public bool[]? CustomShapeVoxels { get; set; }
         public bool IsDeleted { get; set; }
         public override string ToString() => Name;
     }
@@ -768,6 +769,7 @@ public partial class MainWindow : Window
         public string TopPixels { get; set; } = "";
         public string MiddlePixels { get; set; } = "";
         public string BottomPixels { get; set; } = "";
+        public string ShapeBits { get; set; } = "";
     }
     private sealed class ProjectDto
     {
