@@ -27,7 +27,10 @@ public partial class MainWindow : Window
     private const int MaxRenderDistanceChunks = 31;
     private const int DefaultRenderDistanceChunks = 12;
     private const int DefaultVerticalRenderDistanceChunks = 8;
-    private const int ChunkStreamDelayMilliseconds = 120;
+    // Dispatch chunk builds at frame cadence. The former 120 ms throttle
+    // exposed the world as a slow trickle of individual chunks even when worker
+    // and memory budgets had capacity for a complete nearby chunk ring.
+    private const int ChunkStreamDelayMilliseconds = 16;
     private const double DefaultRenderDistance = DefaultRenderDistanceChunks * RenderChunkSize;
     private const double PlayerWidth = 0.6;
     private const double PlayerHeight = 1.8;
