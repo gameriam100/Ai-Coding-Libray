@@ -253,16 +253,41 @@ public partial class MainWindow
         block.Texture = block.SideTexture;
     }
 
+    private BlockDefinition CreateCustomColorBlock(BlockDefinition source, Color tint)
+    {
+        BlockDefinition template = _blocks.FirstOrDefault(block =>
+            block.Id == source.ColorSourceId && block.Category == "color") ?? source;
+        string hex = $"{tint.R:X2}{tint.G:X2}{tint.B:X2}";
+        string id = $"custom_color_{template.Id}_{hex}";
+        BlockDefinition? existing = _blocks.FirstOrDefault(block =>
+            string.Equals(block.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null) return existing;
+
+        var custom = new BlockDefinition(id, $"{template.Name} #{hex}", "color", tint)
+        {
+            ColorSourceId = template.Id,
+            OriginalTopTexture = template.OriginalTopTexture,
+            OriginalSideTexture = template.OriginalSideTexture,
+            OriginalBottomTexture = template.OriginalBottomTexture
+        };
+        ApplyColorBlockTint(custom, tint);
+        _blocks.Add(custom);
+        _voxels.RegisterBlock(custom);
+        _blockLayerBases[custom.Id] = (_blocks.Count - 1) * 3;
+        return custom;
+    }
+
     private void SubmitBlockColor_Click(object sender, RoutedEventArgs e)
     {
         if (_pendingColorBlock is null) return;
-        ApplyColorBlockTint(_pendingColorBlock, _pendingBlockColor);
+        BlockDefinition customBlock = CreateCustomColorBlock(_pendingColorBlock, _pendingBlockColor);
         _glAtlasRevision++;
-        SelectedBlockPreview.Background = PixelPreviewBrush(_pendingColorBlock.Texture!);
+        _paletteBlocksCache.Remove("color");
         _paletteElementCache.Remove("color");
         PopulateBlockPalette(forceRebuild: true);
+        SelectBlock(customBlock.Id);
         RequestViewportRender();
-        ShowStatus($"Applied color to {_pendingColorBlock.Name}.");
+        ShowStatus($"Created {customBlock.Name}. New placements will use this color.");
     }
 
     private void BlockPalette_PreviewMouseWheel(object sender, MouseWheelEventArgs e)

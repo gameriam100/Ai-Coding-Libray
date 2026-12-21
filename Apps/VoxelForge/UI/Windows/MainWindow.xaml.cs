@@ -691,6 +691,7 @@ public partial class MainWindow : Window
         public string Name { get; } = name;
         public string Category { get; } = category;
         public Color Color { get; set; } = color;
+        public string ColorSourceId { get; set; } = id;
         public BitmapSource? Texture { get; set; }
         public BitmapSource? OriginalTopTexture { get; set; }
         public BitmapSource? OriginalSideTexture { get; set; }
@@ -752,6 +753,7 @@ public partial class MainWindow : Window
     private sealed class SmallBlockDto { public int X { get; set; } public int Y { get; set; } public int Z { get; set; } public string Id { get; set; } = ""; }
     private sealed class BlockAttributeDto { public int X { get; set; } public int Y { get; set; } public int Z { get; set; } public bool LightEnabled { get; set; } public int LightRange { get; set; } = 6; }
     private sealed class ColorBlockTintDto { public string Id { get; set; } = ""; public int R { get; set; } = 255; public int G { get; set; } = 255; public int B { get; set; } = 255; }
+    private sealed class CustomColorBlockDto { public string Id { get; set; } = ""; public string SourceId { get; set; } = ""; public int R { get; set; } = 255; public int G { get; set; } = 255; public int B { get; set; } = 255; }
     private sealed class ProjectDto
     {
         public int ChunkCount { get; set; } = 1;
@@ -759,6 +761,7 @@ public partial class MainWindow : Window
         public List<SmallBlockDto> SmallBlocks { get; set; } = [];
         public List<BlockAttributeDto> BlockAttributes { get; set; } = [];
         public List<ColorBlockTintDto> ColorBlockTints { get; set; } = [];
+        public List<CustomColorBlockDto> CustomColorBlocks { get; set; } = [];
         public string SelectedBlockId { get; set; } = "grass_block";
         public string BrushMode { get; set; } = "Vanilla";
         public string DrawingPlane { get; set; } = "Floor";
