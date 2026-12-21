@@ -790,47 +790,6 @@ public partial class MainWindow
         int originY = key.Y * RenderChunkSize;
         int originZ = key.Z * RenderChunkSize;
 
-        bool useSunlightShading = _blockSunlightShadingEnabled && cellCount > 0;
-        SunlightOccupancySnapshot worldOccupancy = default;
-        if (useSunlightShading)
-        {
-            // Build the bounded sunlight volume only when ray-based shading is
-            // enabled. The default mesh path does not allocate or scan this volume.
-            int shadowMinX = originX - 14;
-            int shadowMaxX = originX + RenderChunkSize;
-            int shadowMinY = Math.Max(0, originY - 1);
-            int shadowMaxY = Math.Min(WorldHeight - 1, originY + RenderChunkSize + 26);
-            int shadowMinZ = originZ - 10;
-            int shadowMaxZ = originZ + RenderChunkSize;
-            int sunlightSizeX = shadowMaxX - shadowMinX + 1;
-            int sunlightSizeY = shadowMaxY - shadowMinY + 1;
-            int sunlightSizeZ = shadowMaxZ - shadowMinZ + 1;
-            var sunlightData = new byte[sunlightSizeX * sunlightSizeY * sunlightSizeZ];
-            worldOccupancy = new SunlightOccupancySnapshot(
-                sunlightData, shadowMinX, shadowMinY, shadowMinZ,
-                sunlightSizeX, sunlightSizeY, sunlightSizeZ);
-            for (int chunkX = FloorDiv16(shadowMinX); chunkX <= FloorDiv16(shadowMaxX); chunkX++)
-            for (int chunkY = FloorDiv16(shadowMinY); chunkY <= FloorDiv16(shadowMaxY); chunkY++)
-            for (int chunkZ = FloorDiv16(shadowMinZ); chunkZ <= FloorDiv16(shadowMaxZ); chunkZ++)
-            {
-                if (!_cellsByChunk.TryGetValue(new RenderChunkKey(chunkX, chunkY, chunkZ), out var shadowSpans)) continue;
-                foreach (RleVoxelSpan shadowSpan in shadowSpans)
-                {
-                    if (shadowSpan.X < shadowMinX || shadowSpan.X > shadowMaxX ||
-                        shadowSpan.Z < shadowMinZ || shadowSpan.Z > shadowMaxZ) continue;
-                    int startY = Math.Max(shadowSpan.StartY, shadowMinY);
-                    int endY = Math.Min(shadowSpan.StartY + shadowSpan.Length - 1, shadowMaxY);
-                    for (int y = startY; y <= endY; y++)
-                    {
-                        int sx = shadowSpan.X - shadowMinX;
-                        int sy = y - shadowMinY;
-                        int sz = shadowSpan.Z - shadowMinZ;
-                        sunlightData[sx + sunlightSizeX * (sy + sunlightSizeY * sz)] = 1;
-                    }
-                }
-            }
-        }
-
         var occupancy = new byte[18 * 18 * 18];
         int minX = originX - 1, minY = Math.Max(0, originY - 1), minZ = originZ - 1;
         int maxX = originX + RenderChunkSize;
@@ -947,8 +906,8 @@ public partial class MainWindow
                     int regionOffsetZ = PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Z);
                     var packedVertices = new List<PackedVoxelVertex>(Math.Max(64, cells.Length + smallCells.Length));
                     if (cells.Length > 0)
-                        BuildGreedyChunkVertices(key, cells, occupancy, worldOccupancy, _blockLayerBases,
-                            useGreedyMeshing, cullHiddenBlockFaces, useAmbientOcclusion, useSunlightShading,
+                        BuildGreedyChunkVertices(key, cells, occupancy, _blockLayerBases,
+                            useGreedyMeshing, cullHiddenBlockFaces, useAmbientOcclusion,
                             regionOffsetX, regionOffsetY, regionOffsetZ, packedVertices, token);
                     int baseBlockQuadCount = packedVertices.Count / 4;
                     if (smallCells.Length > 0)
@@ -1058,9 +1017,9 @@ public partial class MainWindow
     }
 
     private static void BuildGreedyChunkVertices(
-        RenderChunkKey key, BlockCellSnapshot[] cells, byte[] occupancy, SunlightOccupancySnapshot worldOccupancy,
+        RenderChunkKey key, BlockCellSnapshot[] cells, byte[] occupancy,
         IReadOnlyDictionary<string, int> layerBases, bool greedyMeshing, bool cullHiddenFaces,
-        bool ambientOcclusionEnabled, bool sunlightShadingEnabled,
+        bool ambientOcclusionEnabled,
         int regionOffsetX, int regionOffsetY, int regionOffsetZ,
         List<PackedVoxelVertex> output, CancellationToken token)
     {
@@ -1076,8 +1035,7 @@ public partial class MainWindow
             int x = c.X - key.X * RenderChunkSize;
             int y = c.Y - key.Y * RenderChunkSize;
             int z = c.Z - key.Z * RenderChunkSize;
-            // Cull faces before tracing sunlight. Fully enclosed blocks contribute
-            // no geometry and therefore need no ray samples or sunlight bucket.
+            // Cull hidden faces before constructing the lightweight directional-light mesh.
             byte exposedFaces = 0;
             for (int face = 0; face < 6; face++)
             {
@@ -1098,11 +1056,6 @@ public partial class MainWindow
             }
             if (exposedFaces == 0) continue;
 
-            // One block-level sunlight trace is shared by all exposed faces.
-            int sunlightBucket = sunlightShadingEnabled
-                ? (int)Math.Round(ComputeVoxelSunExposure(c, worldOccupancy) * 16f)
-                : 16;
-            sunlightBucket = Math.Clamp(sunlightBucket, 0, 16);
             for (int face = 0; face < 6; face++)
             {
                 if ((exposedFaces & (1 << face)) == 0) continue;
@@ -1120,7 +1073,7 @@ public partial class MainWindow
                 // Different block IDs can therefore share a greedy mask when their
                 // face texture, orientation, plane, and lighting are identical.
                 int textureLayer = layerBase + (face switch { 0 => 0, 1 => 1, _ => 2 });
-                var surfaceKey = new SurfaceKey(textureLayer, face, plane, sunlightBucket);
+                var surfaceKey = new SurfaceKey(textureLayer, face, plane);
                 ref SurfaceRows rows = ref CollectionsMarshal.GetValueRefOrAddDefault(surfaces, surfaceKey, out _);
                 rows[v] |= (ushort)(1 << u);
             }
@@ -1167,7 +1120,7 @@ public partial class MainWindow
                             (float)point.X, (float)point.Y, (float)point.Z,
                             (float)quad.Normal.X, (float)quad.Normal.Y, (float)quad.Normal.Z,
                             (float)uv.X, (float)uv.Y, textureLayer, ao,
-                            surface.Key.SunlightBucket / 16f,
+                            1f, // Direct sky light is evaluated per face in the shader; no per-block ray tracing.
                             regionOffsetX, regionOffsetY, regionOffsetZ));
                     }
                 }
@@ -1223,29 +1176,6 @@ public partial class MainWindow
                 }
             }
         }
-    }
-
-    private static float ComputeVoxelSunExposure(Cell cell, SunlightOccupancySnapshot occupancy)
-    {
-        // Pre-normalized direction avoids a square-root calculation per block.
-        // The same bounded ray and sample distances preserve existing lighting.
-        const double dx = -0.41874564179803814;
-        const double dy = 0.8574315522531257;
-        const double dz = -0.2991040298557415;
-        double ox = cell.X + 0.5 + dx * 0.8;
-        double oy = cell.Y + 0.5 + dy * 0.8;
-        double oz = cell.Z + 0.5 + dz * 0.8;
-        for (double distance = 0.9; distance <= 28; distance += 0.75)
-        {
-            double py = oy + dy * distance;
-            if (py < 0 || py >= WorldHeight) return 1f;
-            int sx = (int)Math.Floor(ox + dx * distance);
-            int sy = (int)Math.Floor(py);
-            int sz = (int)Math.Floor(oz + dz * distance);
-            if (sx == cell.X && sy == cell.Y && sz == cell.Z) continue;
-            if (occupancy.Contains(sx, sy, sz)) return 0.42f;
-        }
-        return 1f;
     }
 
     private static GreedyQuad CreateGreedyQuad(int face, int plane, int u, int v, int width, int height)
