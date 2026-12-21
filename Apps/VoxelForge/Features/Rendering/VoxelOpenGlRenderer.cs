@@ -1344,7 +1344,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 continue;
             }
             int vertexOffsetBytes = retainPreviousRange ? previous!.VertexOffsetBytes : -1;
-            int committedVertexCapacityBytes = retainPreviousRange ? vertexCapacityBytes : vertexCapacityBytes;
+            int committedVertexCapacityBytes = reusePreviousRanges ? previous!.VertexCapacityBytes : vertexCapacityBytes;
             bool allocatedVertexRange = false;
             bool meshCommitted = false;
 
