@@ -1452,6 +1452,11 @@ public partial class MainWindow
         bool expandingLargeBlock = _voxels.ContainsKey(parent);
         bool alreadySelected = _smallVoxels.TryGetValue(target, out var existing) && existing.Id == SelectedBlock.Id;
         if (!expandingLargeBlock && alreadySelected) return false;
+        if (IsPlayerIntersectingMicroCell(target))
+        {
+            ShowStatus("Cannot place a small block inside the player.");
+            return false;
+        }
 
         // Snapshot before converting a full-size voxel into 4,096 microvoxels so
         // a single undo restores the exact original large block.
