@@ -40,6 +40,17 @@ public partial class MainWindow
 
         public int Count => checked((int)_storage.StoredVoxelCount);
 
+        public void RegisterBlock(BlockDefinition block)
+        {
+            ArgumentNullException.ThrowIfNull(block);
+            if (_typeByBlockId.ContainsKey(block.Id)) return;
+            if (_blockByType.Count >= ushort.MaxValue)
+                throw new InvalidOperationException("The block registry has reached its maximum supported size.");
+            ushort type = checked((ushort)(_blockByType.Count + 1));
+            _typeByBlockId.Add(block.Id, type);
+            _blockByType.Add(type, block);
+        }
+
         public IEnumerable<Cell> EnumerateCells()
         {
             foreach (KeyValuePair<Cell, BlockDefinition> pair in this)
