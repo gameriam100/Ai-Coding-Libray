@@ -35,6 +35,43 @@ public partial class MainWindow
         ShowStatus($"Created custom block '{block.Name}'. Built-in blocks and textures were not changed.");
     }
 
+    private void OpenCustomBlockMaker_Click(object sender, RoutedEventArgs e)
+    {
+        var editor = new CustomBlockMakerWindow() { Owner = this };
+        if (editor.ShowDialog() != true || editor.Result is not CustomBlockMakerResult result) return;
+        if (!result.Voxels.Any(occupied => occupied))
+        {
+            ShowStatus("Build at least one voxel before creating a custom block.");
+            return;
+        }
+
+        BlockDefinition template = FindBlock("grass_block");
+        BlockDefinition block = AddCustomTextureBlock(
+            "custom_texture_" + Guid.NewGuid().ToString("N"),
+            result.Name,
+            template.TopTexture ?? template.Texture!,
+            template.SideTexture ?? template.Texture!,
+            template.BottomTexture ?? template.Texture!);
+        block.CustomShapeVoxels = (bool[])result.Voxels.Clone();
+        RefreshCustomBlock(block, $"Created 3D custom block '{block.Name}'.");
+    }
+
+    private void EditCustomBlockGeometry(string id)
+    {
+        BlockDefinition? block = _blocks.FirstOrDefault(item => item.Id == id && item.IsCustom && !item.IsDeleted);
+        if (block is null) return;
+        var editor = new CustomBlockMakerWindow(block.Name, block.CustomShapeVoxels) { Owner = this };
+        if (editor.ShowDialog() != true || editor.Result is not CustomBlockMakerResult result) return;
+        if (!result.Voxels.Any(occupied => occupied))
+        {
+            ShowStatus("A custom block must contain at least one voxel.");
+            return;
+        }
+        block.Name = result.Name.Length > 32 ? result.Name[..32] : result.Name;
+        block.CustomShapeVoxels = (bool[])result.Voxels.Clone();
+        RefreshCustomBlock(block, $"Updated 3D geometry for '{block.Name}'.");
+    }
+
     private BlockDefinition AddCustomTextureBlock(
         string id, string name, BitmapSource top, BitmapSource middle, BitmapSource bottom)
     {
@@ -81,12 +118,34 @@ public partial class MainWindow
             BitmapSource top = DecodeTexturePixels(dto.TopPixels);
             BitmapSource middle = DecodeTexturePixels(dto.MiddlePixels);
             BitmapSource bottom = DecodeTexturePixels(dto.BottomPixels);
-            AddCustomTextureBlock(dto.Id, dto.Name, top, middle, bottom);
+            BlockDefinition restored = AddCustomTextureBlock(dto.Id, dto.Name, top, middle, bottom);
+            restored.CustomShapeVoxels = DecodeCustomShapeBits(dto.ShapeBits);
         }
         catch (Exception ex) when (ex is FormatException or InvalidDataException or ArgumentException)
         {
             // Ignore a malformed custom texture record without losing the rest of the project.
         }
+    }
+
+    private static string EncodeCustomShapeBits(bool[]? shape)
+    {
+        if (shape is not { Length: 4096 }) return string.Empty;
+        byte[] packed = new byte[512];
+        for (int i = 0; i < shape.Length; i++)
+            if (shape[i]) packed[i >> 3] |= (byte)(1 << (i & 7));
+        return Convert.ToBase64String(packed);
+    }
+
+    private static bool[]? DecodeCustomShapeBits(string encoded)
+    {
+        if (string.IsNullOrWhiteSpace(encoded)) return null;
+        if (encoded.Length > 1024) throw new InvalidDataException("A custom block shape is too large.");
+        byte[] packed = Convert.FromBase64String(encoded);
+        if (packed.Length != 512) throw new InvalidDataException("A custom block shape has an invalid size.");
+        var shape = new bool[4096];
+        for (int i = 0; i < shape.Length; i++)
+            shape[i] = (packed[i >> 3] & (1 << (i & 7))) != 0;
+        return shape;
     }
 
     private static string EncodeTexturePixels(BitmapSource source)
@@ -139,7 +198,9 @@ public partial class MainWindow
             .Select(pair => pair.Key)
             .ToList();
         foreach (MicroCell cell in smallCells)
-            _smallVoxels.Remove(cell);
+            RemoveSmallVoxel(cell);
+        if (smallCells.Count > 0)
+            RefreshChunksForMicroCells(smallCells);
 
         block.IsDeleted = true;
         _favoriteIds.Remove(id);

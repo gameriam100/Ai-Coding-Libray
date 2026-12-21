@@ -478,7 +478,8 @@ public partial class MainWindow
                 Id = b.Id, Name = b.Name,
                 TopPixels = EncodeTexturePixels(b.TopTexture!),
                 MiddlePixels = EncodeTexturePixels(b.SideTexture!),
-                BottomPixels = EncodeTexturePixels(b.BottomTexture!)
+                BottomPixels = EncodeTexturePixels(b.BottomTexture!),
+                ShapeBits = EncodeCustomShapeBits(b.CustomShapeVoxels)
             }).ToList(),
             SelectedBlockId = SelectedBlock.Id,
             BrushMode = _brushMode, DrawingPlane = _drawingPlane, BrushShape = _brushShape, BrushSize = _brushSize,
