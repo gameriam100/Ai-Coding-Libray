@@ -45,6 +45,40 @@ internal sealed class GpuRangeAllocator
         return false;
     }
 
+    // Expand or shrink an existing allocation without moving its start offset.
+    // Growth succeeds only when the immediately adjacent free range can cover it.
+    public bool TryResizeInPlace(int offset, int currentLength, int newLength)
+    {
+        if (currentLength <= 0) throw new ArgumentOutOfRangeException(nameof(currentLength));
+        if (newLength <= 0) throw new ArgumentOutOfRangeException(nameof(newLength));
+        if (!_allocatedRanges.TryGetValue(offset, out int allocatedLength) || allocatedLength != currentLength)
+            throw new InvalidOperationException("GPU range resize does not match an active allocation.");
+        if (newLength == currentLength) return true;
+
+        if (newLength < currentLength)
+        {
+            _allocatedRanges[offset] = newLength;
+            InsertFreeRange(checked(offset + newLength), currentLength - newLength);
+            return true;
+        }
+
+        int additionalLength = newLength - currentLength;
+        int adjacentOffset = checked(offset + currentLength);
+        for (int i = 0; i < _freeRanges.Count; i++)
+        {
+            FreeRange range = _freeRanges[i];
+            if (range.Offset != adjacentOffset || range.Length < additionalLength) continue;
+            if (range.Length == additionalLength)
+                _freeRanges.RemoveAt(i);
+            else
+                _freeRanges[i] = new FreeRange(range.Offset + additionalLength, range.Length - additionalLength);
+            _allocatedRanges[offset] = newLength;
+            return true;
+        }
+
+        return false;
+    }
+
     public void Free(int offset, int length)
     {
         if (length <= 0) return;
