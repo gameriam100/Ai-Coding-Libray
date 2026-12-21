@@ -518,8 +518,8 @@ internal sealed class TextureMakerWindow : Window
         double m = value - chroma;
         (double r, double g, double b) = hue switch
         {
-            < 60 => (chroma, x, 0), < 120 => (x, chroma, 0), < 180 => (0, chroma, x),
-            < 240 => (0, x, chroma), < 300 => (x, 0, chroma), _ => (chroma, 0, x)
+            < 60 => (chroma, x, 0d), < 120 => (x, chroma, 0d), < 180 => (0d, chroma, x),
+            < 240 => (0d, x, chroma), < 300 => (x, 0d, chroma), _ => (chroma, 0d, x)
         };
         return Color.FromRgb((byte)((r + m) * 255), (byte)((g + m) * 255), (byte)((b + m) * 255));
     }
