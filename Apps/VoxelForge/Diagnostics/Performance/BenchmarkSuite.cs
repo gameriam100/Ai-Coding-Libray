@@ -247,7 +247,8 @@ public partial class MainWindow
             _benchmarkFrameSamples.Add(metrics.FrameCallbackIntervalMilliseconds);
         _benchmarkAllocationSamples.Add(metrics.AllocatedBytes);
         _benchmarkDrawCallSamples.Add(metrics.TotalDrawCalls);
-        _benchmarkUploadSamples.Add(metrics.UploadedBytes);        double passCpu = _benchmarkRenderStage switch
+        _benchmarkUploadSamples.Add(metrics.UploadedBytes);
+        double passCpu = _benchmarkRenderStage switch
         {
             BenchmarkRenderStage.SkyOnly => metrics.SkyPassCpuMilliseconds,
             BenchmarkRenderStage.VoidOnly => metrics.VoidPassCpuMilliseconds,
@@ -497,7 +498,8 @@ public partial class MainWindow
         long allocatedStart = GC.GetAllocatedBytesForCurrentThread();
         long start = Stopwatch.GetTimestamp();
         var world = new RleVoxelWorld(blocks);
-        BlockDefinition first = blocks[0];        BlockDefinition second = blocks.Count > 1 ? blocks[1] : first;
+        BlockDefinition first = blocks[0];
+        BlockDefinition second = blocks.Count > 1 ? blocks[1] : first;
         var updates = new List<KeyValuePair<Cell, BlockDefinition>>(512);
         for (int y = 0; y < 4; y++)
         for (int z = -4; z < 4; z++)
