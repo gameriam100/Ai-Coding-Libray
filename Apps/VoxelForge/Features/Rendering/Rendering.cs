@@ -376,20 +376,18 @@ public partial class MainWindow
         BitmapSource converted = source.Format == PixelFormats.Bgra32
             ? source
             : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
-        int sourceStride = converted.PixelWidth * 4;
-        byte[] sourcePixels = new byte[sourceStride * converted.PixelHeight];
-        converted.CopyPixels(sourcePixels, sourceStride, 0);
-        var output = new byte[16 * 16 * 4];
+        if (converted.PixelWidth != 16 || converted.PixelHeight != 16)
+            throw new InvalidDataException(
+                $"Block textures must be exactly 16x16 pixels; received {converted.PixelWidth}x{converted.PixelHeight}.");
+
+        const int stride = 16 * 4;
+        byte[] sourcePixels = new byte[stride * 16];
+        converted.CopyPixels(sourcePixels, stride, 0);
+        var output = new byte[stride * 16];
+        // OpenGL's texture origin is bottom-left; flip rows only. Never resize,
+        // interpolate, crop, or otherwise alter the source texels.
         for (int y = 0; y < 16; y++)
-        {
-            int sy = Math.Clamp((int)((y + 0.5) * converted.PixelHeight / 16.0), 0, converted.PixelHeight - 1);
-            for (int x = 0; x < 16; x++)
-            {
-                int sx = Math.Clamp((int)((x + 0.5) * converted.PixelWidth / 16.0), 0, converted.PixelWidth - 1);
-                int glY = 15 - y;
-                System.Buffer.BlockCopy(sourcePixels, sy * sourceStride + sx * 4, output, (glY * 16 + x) * 4, 4);
-            }
-        }
+            System.Buffer.BlockCopy(sourcePixels, y * stride, output, (15 - y) * stride, stride);
         return output;
     }
 
