@@ -1129,36 +1129,11 @@ public partial class MainWindow
         {
             hintText = $"LMB BREAK {hit.Cell.X},{hit.Cell.Y},{hit.Cell.Z}   ·   RMB PLACE {target.Value.X},{target.Value.Y},{target.Value.Z}   ·   Alt = exact face";
         }
-        UpdatePlacementHint(previewValid, assistedPlacement, hintText);
 
         CoordinatesLabel.Text = $"X {hit.Cell.X}  Y {hit.Cell.Y}  Z {hit.Cell.Z}";
         ModeLabelText(previewValid);
     }
 
-    private void UpdatePlacementHint(bool valid, bool assisted, string text)
-    {
-        if (PlacementHintBorder is null || PlacementHintText is null) return;
-        PlacementHintText.Text = text;
-        if (!valid)
-        {
-            PlacementHintBorder.Background = PlacementHintBlockedBackground;
-            PlacementHintBorder.BorderBrush = PlacementHintBlockedBorder;
-            PlacementHintText.Foreground = PlacementHintBlockedText;
-        }
-        else if (assisted)
-        {
-            PlacementHintBorder.Background = PlacementHintWarningBackground;
-            PlacementHintBorder.BorderBrush = PlacementHintWarningBorder;
-            PlacementHintText.Foreground = PlacementHintWarningText;
-        }
-        else
-        {
-            PlacementHintBorder.Background = PlacementHintValidBackground;
-            PlacementHintBorder.BorderBrush = PlacementHintValidBorder;
-            PlacementHintText.Foreground = PlacementHintValidText;
-        }
-        PlacementHintBorder.Visibility = Visibility.Visible;
-    }
 
     private static SolidColorBrush CreateFrozenBrush(Color color)
     {
@@ -1187,7 +1162,6 @@ public partial class MainWindow
     private void ClearPreviewGeometry()
     {
         SetPreviewGeometry(Array.Empty<float>());
-        if (PlacementHintBorder is not null) PlacementHintBorder.Visibility = Visibility.Collapsed;
     }
 
     private static float[] BuildSmallPreviewSurfaceVertices(MicroCell cell)
