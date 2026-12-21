@@ -20,12 +20,12 @@ internal sealed class TextureMakerWindow : Window
     private readonly Button[] _faceButtons = new Button[3];
     private readonly Image _canvas = new();
     private readonly TextBox _nameBox = new() { Text = "New Block", MinWidth = 180 };
-    private readonly TextBox _hexBox = new() { Text = "#202020", Width = 88 };
     private readonly ComboBox _modeBox = new() { MinWidth = 190 };
     private readonly Stack<byte[][]> _undo = new();
     private readonly Stack<byte[][]> _redo = new();
     private readonly Image _colorWheel = new();
     private readonly Border _colorPreview = new();
+    private readonly Rectangle _cursorPreview = new();
     private int _faceIndex;
     private string _tool = "Pencil";
     private Color _color = Color.FromRgb(32, 32, 32);
@@ -35,12 +35,12 @@ internal sealed class TextureMakerWindow : Window
 
     public TextureMakerResult? Result { get; private set; }
 
-    public TextureMakerWindow()
+    public TextureMakerWindow(string? blockName = null, BitmapSource? topTexture = null, BitmapSource? sideTexture = null, BitmapSource? bottomTexture = null)
     {
         Title = "VoxelForge · Texture Maker";
-        Width = 760;
+        Width = 900;
         Height = 790;
-        MinWidth = 620;
+        MinWidth = 820;
         MinHeight = 650;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = new SolidColorBrush(Color.FromRgb(241, 245, 249));
@@ -48,6 +48,9 @@ internal sealed class TextureMakerWindow : Window
         Focusable = true;
         PreviewKeyDown += Window_PreviewKeyDown;
         Loaded += (_, _) => Focus();
+        ToolTipService.SetInitialShowDelay(this, 100);
+        ToolTipService.SetBetweenShowDelay(this, 50);
+        ToolTipService.SetShowDuration(this, 12000);
 
         var root = new Grid { Margin = new Thickness(16) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -73,7 +76,7 @@ internal sealed class TextureMakerWindow : Window
         _modeBox.Items.Add("One texture for all faces");
         _modeBox.Items.Add("Separate top, sides & bottom");
         _modeBox.Items.Add("Top + shared sides");
-        _modeBox.SelectedIndex = 0;
+        _modeBox.SelectedIndex = topTexture is not null || sideTexture is not null || bottomTexture is not null ? 1 : 0;
         _modeBox.SelectionChanged += (_, _) => HandleModeChanged();
         modePanel.Children.Add(_modeBox);
         DockPanel.SetDock(modePanel, Dock.Right);
@@ -85,7 +88,7 @@ internal sealed class TextureMakerWindow : Window
         root.Children.Add(heading);
 
         var editor = new Grid { Margin = new Thickness(0, 14, 0, 14) };
-        editor.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(176) });
+        editor.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(232) });
         editor.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetRow(editor, 1);
         root.Children.Add(editor);
@@ -122,31 +125,35 @@ internal sealed class TextureMakerWindow : Window
         var tools = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         foreach (var tool in new[] { ("Pencil", "✎", "P"), ("Eraser", "▰", "E"), ("Fill", "▱", "G"), ("Picker", "◉", "I") })
         {
-            var button = new Button { Content = tool.Item2, FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 19, Width = 39, Height = 37, Padding = new Thickness(0), Margin = new Thickness(0, 0, 5, 5), Tag = tool.Item1, ToolTip = tool.Item1 + " (" + tool.Item3 + ")", Background = Brush("#292929"), Foreground = Brush("#E6E6E6"), BorderBrush = Brush("#404040") };
+            var button = new Button { Content = tool.Item2, FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 20, Width = 48, Height = 43, Padding = new Thickness(0), Margin = new Thickness(0, 0, 7, 7), Tag = tool.Item1, ToolTip = tool.Item1 + "  ·  " + tool.Item3, Background = Brush("#292929"), Foreground = Brush("#E6E6E6"), BorderBrush = Brush("#505050"), BorderThickness = new Thickness(1.5) };
+            ToolTipService.SetInitialShowDelay(button, 100);
+            ToolTipService.SetBetweenShowDelay(button, 50);
+            ToolTipService.SetShowDuration(button, 12000);
             button.Click += (_, _) => { _tool = tool.Item1; UpdateToolButtons(tools); };
             tools.Children.Add(button);
         }
         sideContent.Children.Add(tools);
 
         sideContent.Children.Add(SidebarHeading("COLOR"));
-        var colorRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
-        _hexBox.Width = 92;
-        colorRow.Children.Add(_hexBox);
-        var applyColor = new Button { Content = "Apply", Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(5, 0, 0, 0) };
-        applyColor.Click += (_, _) => ApplyHexColor();
-        colorRow.Children.Add(applyColor);
-        sideContent.Children.Add(colorRow);
-        _colorPreview.Width = 146;
-        _colorPreview.Height = 12;
+        _colorPreview.Width = 190;
+        _colorPreview.Height = 36;
         _colorPreview.Background = new SolidColorBrush(_color);
-        _colorPreview.BorderBrush = Brush("#666666");
-        _colorPreview.BorderThickness = new Thickness(1);
-        _colorPreview.Margin = new Thickness(0, 0, 0, 5);
+        _colorPreview.BorderBrush = Brush("#707070");
+        _colorPreview.BorderThickness = new Thickness(2);
+        _colorPreview.CornerRadius = new CornerRadius(3);
+        _colorPreview.Cursor = Cursors.Hand;
+        _colorPreview.ToolTip = "Click to open color wheel";
+        _colorPreview.MouseLeftButtonDown += (_, e) =>
+        {
+            _colorWheel.Visibility = _colorWheel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+            e.Handled = true;
+        };
         sideContent.Children.Add(_colorPreview);
-        _colorWheel.Width = 132;
-        _colorWheel.Height = 132;
-        _colorWheel.Source = CreateColorWheel(132);
+        _colorWheel.Width = 168;
+        _colorWheel.Height = 168;
+        _colorWheel.Source = CreateColorWheel(168);
         _colorWheel.Cursor = Cursors.Cross;
+        _colorWheel.Visibility = Visibility.Collapsed;
         _colorWheel.MouseLeftButtonDown += ColorWheel_MouseDown;
         _colorWheel.MouseMove += ColorWheel_MouseMove;
         _colorWheel.MouseLeftButtonUp += (_, _) => _colorWheel.ReleaseMouseCapture();
@@ -171,7 +178,7 @@ internal sealed class TextureMakerWindow : Window
         sideContent.Children.Add(sizes);
         sideContent.Children.Add(SidebarHeading("ACTIONS"));
         var actions = new WrapPanel { Margin = new Thickness(0, 0, 0, 5) };
-        foreach (var action in new[] { ("Undo", "↶", "Ctrl+Z"), ("Redo", "↷", "Ctrl+Y"), ("Clear", "▤", "Delete"), ("Save", "▣", "Ctrl+S") })
+        foreach (var action in new[] { ("Undo", "↶", "Ctrl+Z"), ("Redo", "↷", "Ctrl+Y"), ("Clear", "▤", "Delete") })
         {
             var button = new Button { Content = action.Item2, FontSize = 18, FontFamily = new FontFamily("Segoe UI Symbol"), Width = 39, Height = 37, Padding = new Thickness(0), Margin = new Thickness(0, 0, 5, 5), Background = Brush("#292929"), Foreground = Brush("#E6E6E6"), BorderBrush = Brush("#404040"), ToolTip = action.Item1 + " (" + action.Item3 + ")" };
             button.Click += (_, _) => RunAction(action.Item1);
@@ -198,16 +205,25 @@ internal sealed class TextureMakerWindow : Window
         RenderOptions.SetBitmapScalingMode(_canvas, BitmapScalingMode.NearestNeighbor);
         _canvas.MouseLeftButtonDown += Canvas_MouseDown;
         _canvas.MouseMove += Canvas_MouseMove;
+        _canvas.MouseMove += UpdateCursorPreview;
         _canvas.MouseLeftButtonUp += Canvas_MouseUp;
         var drawingSurface = new Grid { Width = 512, Height = 512, ClipToBounds = true };
         drawingSurface.Children.Add(_canvas);
         var gridOverlay = new Canvas { Width = 512, Height = 512, IsHitTestVisible = false };
+        _cursorPreview.Width = 16;
+        _cursorPreview.Height = 16;
+        _cursorPreview.Stroke = Brush("#00A6FF");
+        _cursorPreview.StrokeThickness = 2;
+        _cursorPreview.Fill = new SolidColorBrush(Color.FromArgb(45, 0, 166, 255));
+        _cursorPreview.Visibility = Visibility.Collapsed;
+        _canvas.MouseLeave += (_, _) => _cursorPreview.Visibility = Visibility.Collapsed;
         for (int i = 0; i <= CanvasSize; i++)
         {
             double p = i * 16;
             gridOverlay.Children.Add(new Line { X1 = p, Y1 = 0, X2 = p, Y2 = 512, Stroke = Brush("#55000000"), StrokeThickness = 1 });
             gridOverlay.Children.Add(new Line { X1 = 0, Y1 = p, X2 = 512, Y2 = p, Stroke = Brush("#55000000"), StrokeThickness = 1 });
         }
+        gridOverlay.Children.Add(_cursorPreview);
         drawingSurface.Children.Add(gridOverlay);
         canvasHost.Child = drawingSurface;
 
@@ -231,6 +247,11 @@ internal sealed class TextureMakerWindow : Window
         DockPanel.SetDock(save, Dock.Right);
         footer.Children.Add(save);
 
+        if (!string.IsNullOrWhiteSpace(blockName)) _nameBox.Text = blockName;
+        if (topTexture is not null) _faces[0] = ExpandTextureTo32(topTexture);
+        if (sideTexture is not null) _faces[1] = ExpandTextureTo32(sideTexture);
+        if (bottomTexture is not null) _faces[2] = ExpandTextureTo32(bottomTexture);
+        SynchronizeSharedTextures();
         RefreshCanvas();
         UpdateFaceButtons();
         UpdateToolButtons(tools);
@@ -306,12 +327,14 @@ internal sealed class TextureMakerWindow : Window
 
     private void UpdateToolButtons(Panel panel)
     {
-        foreach (Button button in panel.Children.OfType<Button>().Where(button => button.Content?.ToString() is "Pencil" or "Eraser" or "Fill" or "Picker"))
+        foreach (Button button in panel.Children.OfType<Button>().Where(button => button.Tag is string))
         {
             bool active = string.Equals(button.Tag?.ToString(), _tool, StringComparison.OrdinalIgnoreCase);
-            button.Background = active ? Brush("#25445C") : Brush("#292929");
-            button.Foreground = Brush("#E6E6E6");
-            button.BorderBrush = active ? Brush("#4AA3DF") : Brush("#404040");
+            button.Background = active ? Brush("#155E75") : Brush("#292929");
+            button.Foreground = Brushes.White;
+            button.BorderBrush = active ? Brush("#38BDF8") : Brush("#505050");
+            button.BorderThickness = active ? new Thickness(3) : new Thickness(1.5);
+            button.Effect = active ? new System.Windows.Media.Effects.DropShadowEffect { Color = Color.FromRgb(56, 189, 248), BlurRadius = 9, ShadowDepth = 0, Opacity = 0.85 } : null;
         }
     }
 
@@ -323,18 +346,6 @@ internal sealed class TextureMakerWindow : Window
             button.Background = active ? Brush("#25445C") : Brush("#292929");
             button.Foreground = Brush("#E6E6E6");
             button.BorderBrush = active ? Brush("#4AA3DF") : Brush("#404040");
-        }
-    }
-
-    private void ApplyHexColor()
-    {
-        try
-        {
-            SetColor((Color)ColorConverter.ConvertFromString(_hexBox.Text.Trim())!);
-        }
-        catch
-        {
-            MessageBox.Show(this, "Enter a valid color such as #4B78B8.", "Invalid color", MessageBoxButton.OK, MessageBoxImage.Information);
         }
     }
 
@@ -366,6 +377,23 @@ internal sealed class TextureMakerWindow : Window
             DrawLine(last.X, last.Y, point.Value.X, point.Value.Y, _tool == "Eraser" ? null : _color);
         _lastPoint = point;
         RefreshCanvas();
+    }
+
+    private void UpdateCursorPreview(object sender, MouseEventArgs e)
+    {
+        var point = GetPixel(e.GetPosition(_canvas));
+        if (point is null) { _cursorPreview.Visibility = Visibility.Collapsed; return; }
+        double cell = _canvas.ActualWidth / CanvasSize;
+        int origin = _brushSize / 2;
+        int left = Math.Clamp(point.Value.X - origin, 0, CanvasSize - 1);
+        int top = Math.Clamp(point.Value.Y - origin, 0, CanvasSize - 1);
+        int width = Math.Min(_brushSize, CanvasSize - left);
+        int height = Math.Min(_brushSize, CanvasSize - top);
+        _cursorPreview.Width = width * cell;
+        _cursorPreview.Height = height * cell;
+        Canvas.SetLeft(_cursorPreview, left * cell);
+        Canvas.SetTop(_cursorPreview, top * cell);
+        _cursorPreview.Visibility = Visibility.Visible;
     }
 
     private void Canvas_MouseUp(object sender, MouseButtonEventArgs e)
@@ -464,7 +492,6 @@ internal sealed class TextureMakerWindow : Window
     private void SetColor(Color color)
     {
         _color = color;
-        _hexBox.Text = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
         _colorPreview.Background = new SolidColorBrush(color);
     }
 
@@ -556,7 +583,6 @@ internal sealed class TextureMakerWindow : Window
                 SynchronizeSharedTextures();
                 RefreshCanvas();
                 break;
-            case "Save": SaveResult(); break;
         }
     }
 
@@ -573,7 +599,6 @@ internal sealed class TextureMakerWindow : Window
         if (control && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && e.Key == Key.Z) RunAction("Redo");
         else if (control && e.Key == Key.Z) RunAction("Undo");
         else if (control && e.Key == Key.Y) RunAction("Redo");
-        else if (control && e.Key == Key.S) RunAction("Save");
         else if (e.Key == Key.Delete) RunAction("Clear");
         else if (e.Key == Key.P) _tool = "Pencil";
         else if (e.Key == Key.E) _tool = "Eraser";
@@ -605,6 +630,20 @@ internal sealed class TextureMakerWindow : Window
     private void RefreshCanvas()
     {
         _canvas.Source = BitmapSource.Create(CanvasSize, CanvasSize, 96, 96, PixelFormats.Bgra32, null, _faces[_faceIndex], CanvasSize * 4);
+    }
+
+    private static byte[] ExpandTextureTo32(BitmapSource source)
+    {
+        BitmapSource converted = source.Format == PixelFormats.Bgra32 ? source : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        if (converted.PixelWidth != 16 || converted.PixelHeight != 16)
+            throw new ArgumentException("Texture editor input must be 16×16 pixels.", nameof(source));
+        byte[] input = new byte[16 * 16 * 4];
+        converted.CopyPixels(input, 16 * 4, 0);
+        byte[] output = new byte[CanvasSize * CanvasSize * 4];
+        for (int y = 0; y < CanvasSize; y++)
+        for (int x = 0; x < CanvasSize; x++)
+            Buffer.BlockCopy(input, ((y / 2) * 16 + x / 2) * 4, output, (y * CanvasSize + x) * 4, 4);
+        return output;
     }
 
     private static BitmapSource Downsample(byte[] source)
