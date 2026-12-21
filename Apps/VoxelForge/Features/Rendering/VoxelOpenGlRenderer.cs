@@ -2893,8 +2893,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * vSun);
             float ambientOcclusion = mix(0.82, 1.0, clamp(vAo, 0.0, 1.0));
             float voxelSunShadow = mix(0.28, 1.0, clamp(vSunlight, 0.0, 1.0));
+            // Give upward, vertical, and downward faces distinct light levels.
+            // Keep a small ambient floor so covered blocks remain visible at night.
+            float faceOrientationLight = mix(0.62, 1.0, clamp(vNormal.y * 0.5 + 0.5, 0.0, 1.0));
+            float blockLight = max(0.18, faceLight * ambientOcclusion * voxelSunShadow * faceOrientationLight);
             float warmSun = clamp(uDirectIntensity * vSun * 0.40, 0.0, 0.40);
-            vec3 litColor = texel.rgb * faceLight * mix(vec3(1.0), uSunColor, warmSun) * ambientOcclusion * voxelSunShadow;
+            vec3 litColor = texel.rgb * blockLight * mix(vec3(1.0), uSunColor, warmSun);
             vec3 cameraDelta = vWorldPosition - uCameraPosition;
             float distanceSquared = dot(cameraDelta, cameraDelta);
             vec3 horizonHaze = vec3(0.70, 0.81, 0.89);
@@ -2947,8 +2951,12 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * vSun);
             float ambientOcclusion = mix(0.82, 1.0, clamp(vAo, 0.0, 1.0));
             float voxelSunShadow = mix(0.28, 1.0, clamp(vSunlight, 0.0, 1.0));
+            // Give upward, vertical, and downward faces distinct light levels.
+            // Keep a small ambient floor so covered blocks remain visible at night.
+            float faceOrientationLight = mix(0.62, 1.0, clamp(vNormal.y * 0.5 + 0.5, 0.0, 1.0));
+            float blockLight = max(0.18, faceLight * ambientOcclusion * voxelSunShadow * faceOrientationLight);
             float warmSun = clamp(uDirectIntensity * vSun * 0.40, 0.0, 0.40);
-            vec3 litColor = texel.rgb * faceLight * mix(vec3(1.0), uSunColor, warmSun) * ambientOcclusion * voxelSunShadow;
+            vec3 litColor = texel.rgb * blockLight * mix(vec3(1.0), uSunColor, warmSun);
             vec3 cameraDelta = vWorldPosition - uCameraPosition;
             float distanceSquared = dot(cameraDelta, cameraDelta);
             if (uAtmosphereEnabled != 0)

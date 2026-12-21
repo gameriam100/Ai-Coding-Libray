@@ -86,7 +86,7 @@
     "lighting": {
       "enabled": true,
       "ambientDay": 0.72,
-      "ambientNight": 0.32,
+      "ambientNight": 0.36,
       "directIntensity": 0.28,
       "sunColor": "#FFF0D0"
     },
