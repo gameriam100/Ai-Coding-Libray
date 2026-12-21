@@ -72,6 +72,31 @@ public partial class MainWindow
             ? new Point(OpenGlViewport.ActualWidth / 2, OpenGlViewport.ActualHeight / 2)
             : e.GetPosition(OpenGlViewport);
         if (menuMouseEdit && IsPointerOverInteractiveMenu(point)) return;
+        if (_activeTab == "attributes")
+        {
+            if (_attributePickMode && e.ChangedButton == MouseButton.Left)
+            {
+                HitInfo? attributeHit = GetHit(point);
+                if (attributeHit is not null && _voxels.ContainsKey(attributeHit.Cell))
+                {
+                    if (Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift))
+                    {
+                        if (!_attributeSelectedBlocks.Add(attributeHit.Cell))
+                            _attributeSelectedBlocks.Remove(attributeHit.Cell);
+                    }
+                    else
+                    {
+                        _attributeSelectedBlocks.Clear();
+                        _attributeSelectedBlocks.Add(attributeHit.Cell);
+                    }
+                    UpdateAttributesPanel();
+                    UpdateSelectionVisual();
+                    ShowStatus($"{_attributeSelectedBlocks.Count:N0} block(s) selected for attributes.");
+                }
+            }
+            e.Handled = true;
+            return;
+        }
         if (menuMouseEdit && !_isPinned && !IsSelectionToolActive())
         {
             CloseInteractiveMenu();

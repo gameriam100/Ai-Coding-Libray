@@ -470,6 +470,7 @@ public partial class MainWindow
             ChunkCount = 1,
             Blocks = blockSnapshot ?? (includeBlocks ? _voxels.Select(p => new BlockDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, Id = p.Value.Id }).ToList() : []),
             SmallBlocks = _smallVoxels.Select(p => new SmallBlockDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, Id = p.Value.Id }).ToList(),
+            BlockAttributes = _blockAttributes.Select(p => new BlockAttributeDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, LightEnabled = p.Value.LightEnabled, LightRange = p.Value.LightRange }).ToList(),
             SelectedBlockId = SelectedBlock.Id,
             BrushMode = _brushMode, DrawingPlane = _drawingPlane, BrushShape = _brushShape, BrushSize = _brushSize,
             BuildSpeed = _buildSpeed, PlaceSpeed = _placeSpeed, MirrorX = _mirrorX, MirrorY = _mirrorY,
@@ -487,6 +488,7 @@ public partial class MainWindow
     {
         dto.Blocks ??= [];
         dto.SmallBlocks ??= [];
+        dto.BlockAttributes ??= [];
         dto.CameraEye ??= [8, 5, 28];
         dto.Favorites ??= [];
         dto.Recent ??= [];
@@ -506,6 +508,15 @@ public partial class MainWindow
                     loadedBlocks.Add(new KeyValuePair<Cell, BlockDefinition>(cell, block));
             }
             _voxels.ReplaceAll(loadedBlocks);
+            _blockAttributes.Clear();
+            _attributeSelectedBlocks.Clear();
+            foreach (BlockAttributeDto item in dto.BlockAttributes.Take(2_000_000))
+            {
+                if (item is null || !item.LightEnabled) continue;
+                var cell = new Cell(item.X, item.Y, item.Z);
+                if (InBounds(cell) && _voxels.ContainsKey(cell))
+                    _blockAttributes[cell] = new BlockAttributeState(true, Math.Clamp(item.LightRange, 1, 16));
+            }
             foreach (SmallBlockDto item in dto.SmallBlocks)
             {
                 if (item is null || !blocksById.TryGetValue(item.Id, out BlockDefinition? smallBlock)) continue;
@@ -535,7 +546,7 @@ public partial class MainWindow
             _yaw = dto.Yaw; _pitch = Math.Clamp(dto.Pitch, -1.52, 1.52);
             _favoriteIds.Clear(); foreach (var id in dto.Favorites.Where(id => _blocks.Any(b => b.Id == id)).Take(9)) _favoriteIds.Add(id);
             _recentIds.Clear(); foreach (var id in dto.Recent.Where(id => _blocks.Any(b => b.Id == id)).Take(9)) _recentIds.AddLast(id);
-            _activeTab = dto.ActiveTab == "export" ? "worlds" : new[] { "blocks", "brush", "selection", "structures", "waypoints", "settings", "worlds", "keybinds" }.Contains(dto.ActiveTab) ? dto.ActiveTab : "blocks";
+            _activeTab = dto.ActiveTab == "export" ? "worlds" : new[] { "blocks", "brush", "selection", "structures", "waypoints", "attributes", "settings", "worlds", "keybinds" }.Contains(dto.ActiveTab) ? dto.ActiveTab : "blocks";
             ExportNameBox.Text = string.IsNullOrWhiteSpace(dto.ExportName) ? "my_chunk_build" : dto.ExportName;
             _undo.Clear(); _redo.Clear(); _smallUndo.Clear(); _smallRedo.Clear(); _strokeUndoCaptured = false;
             RebuildWorldGuides();

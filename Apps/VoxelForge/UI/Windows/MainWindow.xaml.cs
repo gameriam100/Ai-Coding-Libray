@@ -75,6 +75,10 @@ public partial class MainWindow : Window
     // Microvoxels use integer coordinates at 1/16 of a normal block per axis.
     // Saved structures currently include full blocks; microvoxels remain a separate layer.
     private readonly Dictionary<MicroCell, BlockDefinition> _smallVoxels = new();
+    private readonly Dictionary<Cell, BlockAttributeState> _blockAttributes = new();
+    private readonly HashSet<Cell> _attributeSelectedBlocks = new();
+    private bool _attributePickMode;
+    private bool _updatingAttributesUi;
     private readonly Dictionary<string, int> _blockLayerBases = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<UIElement>> _paletteElementCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<BlockDefinition>> _paletteBlocksCache = new(StringComparer.OrdinalIgnoreCase);
@@ -709,19 +713,23 @@ public partial class MainWindow : Window
     }
 
     private readonly record struct BlockCellSnapshot(Cell Cell, string BlockId);
+    private readonly record struct BlockAttributeState(bool LightEnabled, int LightRange);
+    private readonly record struct BlockLightSource(Cell Cell, int Range);
     private readonly record struct SmallBlockSnapshot(MicroCell Cell, string BlockId);
     private readonly record struct MicroCell(int X, int Y, int Z);
-    private readonly record struct SurfaceKey(int TextureLayer, int Face, int Plane, int SunlightBucket);
+    private readonly record struct SurfaceKey(int TextureLayer, int Face, int Plane, int SunlightBucket, byte BlockLightBucket);
     private readonly record struct FaceCell(int U, int V);
     private readonly record struct Ray3D(Point3D Origin, Vector3D Direction);
     private sealed record HitInfo(Cell Cell, Vector3D Normal, Point3D Point, bool IsFloor, double Distance, MicroCell? SmallCell = null);
     private sealed class BlockDto { public int X { get; set; } public int Y { get; set; } public int Z { get; set; } public string Id { get; set; } = ""; }
     private sealed class SmallBlockDto { public int X { get; set; } public int Y { get; set; } public int Z { get; set; } public string Id { get; set; } = ""; }
+    private sealed class BlockAttributeDto { public int X { get; set; } public int Y { get; set; } public int Z { get; set; } public bool LightEnabled { get; set; } public int LightRange { get; set; } = 6; }
     private sealed class ProjectDto
     {
         public int ChunkCount { get; set; } = 1;
         public List<BlockDto> Blocks { get; set; } = [];
         public List<SmallBlockDto> SmallBlocks { get; set; } = [];
+        public List<BlockAttributeDto> BlockAttributes { get; set; } = [];
         public string SelectedBlockId { get; set; } = "grass_block";
         public string BrushMode { get; set; } = "Vanilla";
         public string DrawingPlane { get; set; } = "Floor";

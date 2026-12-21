@@ -50,7 +50,7 @@ internal static class PackedVoxelVertexBuilder
     public static PackedVoxelVertex PackVertex(float x, float y, float z,
         float normalX, float normalY, float normalZ, float u, float v,
         float layer, float ambientOcclusion, float sunlight,
-        int regionOffsetX, int regionOffsetY, int regionOffsetZ)
+        int regionOffsetX, int regionOffsetY, int regionOffsetZ, float blockLight = 0f)
     {
         return new PackedVoxelVertex
         {
@@ -58,6 +58,7 @@ internal static class PackedVoxelVertexBuilder
             Y = PackNormalized16((y + regionOffsetY) / RegionSize),
             Z = PackNormalized16((z + regionOffsetZ) / RegionSize),
             Normal = PackNormal(normalX, normalY, normalZ),
+            Reserved = PackNormalized8(blockLight),
             U = PackNormalized16(u / UvRange),
             V = PackNormalized16(v / UvRange),
             Layer = PackLayer(layer),
