@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
 
 namespace VoxelForge.Native;
 
@@ -21,6 +22,10 @@ internal sealed class TextureMakerWindow : Window
     private readonly TextBox _nameBox = new() { Text = "New Block", MinWidth = 180 };
     private readonly TextBox _hexBox = new() { Text = "#202020", Width = 88 };
     private readonly ComboBox _modeBox = new() { MinWidth = 190 };
+    private readonly Stack<byte[][]> _undo = new();
+    private readonly Stack<byte[][]> _redo = new();
+    private readonly Image _colorWheel = new();
+    private readonly Border _colorPreview = new();
     private int _faceIndex;
     private string _tool = "Pencil";
     private Color _color = Color.FromRgb(32, 32, 32);
@@ -40,6 +45,9 @@ internal sealed class TextureMakerWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = new SolidColorBrush(Color.FromRgb(241, 245, 249));
         ResizeMode = ResizeMode.CanResize;
+        Focusable = true;
+        PreviewKeyDown += Window_PreviewKeyDown;
+        Loaded += (_, _) => Focus();
 
         var root = new Grid { Margin = new Thickness(16) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -77,18 +85,18 @@ internal sealed class TextureMakerWindow : Window
         root.Children.Add(heading);
 
         var editor = new Grid { Margin = new Thickness(0, 14, 0, 14) };
-        editor.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
+        editor.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(176) });
         editor.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetRow(editor, 1);
         root.Children.Add(editor);
 
         var sidebar = new Border
         {
-            Background = Brush("#222222"),
-            BorderBrush = Brush("#333333"),
+            Background = Brush("#202020"),
+            BorderBrush = Brush("#303030"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(5),
-            Padding = new Thickness(10),
+            Padding = new Thickness(7),
             Margin = new Thickness(0, 0, 14, 0)
         };
         Grid.SetColumn(sidebar, 0);
@@ -112,10 +120,10 @@ internal sealed class TextureMakerWindow : Window
 
         sideContent.Children.Add(SidebarHeading("TOOLS"));
         var tools = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
-        foreach (string tool in new[] { "Pencil", "Eraser", "Fill", "Picker" })
+        foreach (var tool in new[] { ("Pencil", "✎", "P"), ("Eraser", "▰", "E"), ("Fill", "▱", "G"), ("Picker", "◉", "I") })
         {
-            var button = new Button { Content = tool, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 5, 5), Tag = tool, MinWidth = 72 };
-            button.Click += (_, _) => { _tool = tool; UpdateToolButtons(tools); };
+            var button = new Button { Content = tool.Item2, FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 19, Width = 39, Height = 37, Padding = new Thickness(0), Margin = new Thickness(0, 0, 5, 5), Tag = tool.Item1, ToolTip = tool.Item1 + " (" + tool.Item3 + ")", Background = Brush("#292929"), Foreground = Brush("#E6E6E6"), BorderBrush = Brush("#404040") };
+            button.Click += (_, _) => { _tool = tool.Item1; UpdateToolButtons(tools); };
             tools.Children.Add(button);
         }
         sideContent.Children.Add(tools);
@@ -128,24 +136,47 @@ internal sealed class TextureMakerWindow : Window
         applyColor.Click += (_, _) => ApplyHexColor();
         colorRow.Children.Add(applyColor);
         sideContent.Children.Add(colorRow);
-        var swatches = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
-        foreach (string hex in new[] { "#202020", "#FFFFFF", "#A3A3A3", "#9B7653", "#3F7D3A", "#4B78B8", "#B74D42", "#D7B84C" })
+        _colorPreview.Width = 146;
+        _colorPreview.Height = 12;
+        _colorPreview.Background = new SolidColorBrush(_color);
+        _colorPreview.BorderBrush = Brush("#666666");
+        _colorPreview.BorderThickness = new Thickness(1);
+        _colorPreview.Margin = new Thickness(0, 0, 0, 5);
+        sideContent.Children.Add(_colorPreview);
+        _colorWheel.Width = 132;
+        _colorWheel.Height = 132;
+        _colorWheel.Source = CreateColorWheel(132);
+        _colorWheel.Cursor = Cursors.Cross;
+        _colorWheel.MouseLeftButtonDown += ColorWheel_MouseDown;
+        _colorWheel.MouseMove += ColorWheel_MouseMove;
+        sideContent.Children.Add(_colorWheel);
+        var swatches = new WrapPanel { Margin = new Thickness(0, 5, 0, 10) };
+        foreach (string hex in new[] { "#000000", "#FFFFFF", "#FF0000", "#00C832", "#0000FF", "#FFFF00", "#FF00CC", "#00DDEB", "#FF8800", "#8B20E8" })
         {
-            var swatch = new Button { Width = 25, Height = 25, MinWidth = 25, Padding = new Thickness(0), Margin = new Thickness(2), Background = Brush(hex), Tag = hex, ToolTip = hex };
-            swatch.Click += (_, _) => { _hexBox.Text = hex; ApplyHexColor(); };
+            var swatch = new Button { Width = 27, Height = 27, MinWidth = 27, Padding = new Thickness(0), Margin = new Thickness(2), Background = Brush(hex), Tag = hex, ToolTip = hex };
+            swatch.Click += (_, _) => SetColor((Color)ColorConverter.ConvertFromString(hex)!);
             swatches.Children.Add(swatch);
         }
         sideContent.Children.Add(swatches);
 
         sideContent.Children.Add(SidebarHeading("BRUSH SIZE"));
         var sizes = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
-        foreach (int size in new[] { 1, 2, 3, 4 })
+        foreach (int size in new[] { 1, 2, 3, 4, 6, 8 })
         {
-            var button = new Button { Content = size.ToString(), Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(0, 0, 5, 0), MinWidth = 32, Tag = size };
+            var button = new Button { Content = size.ToString(), Padding = new Thickness(6, 5, 6, 5), Margin = new Thickness(0, 0, 5, 5), MinWidth = 32, Tag = size, Background = Brush("#292929"), Foreground = Brush("#E6E6E6"), BorderBrush = Brush("#404040"), ToolTip = "Brush size " + size };
             button.Click += (_, _) => { _brushSize = size; UpdateBrushButtons(sizes); };
             sizes.Children.Add(button);
         }
         sideContent.Children.Add(sizes);
+        sideContent.Children.Add(SidebarHeading("ACTIONS"));
+        var actions = new WrapPanel { Margin = new Thickness(0, 0, 0, 5) };
+        foreach (var action in new[] { ("Undo", "↶", "Ctrl+Z"), ("Redo", "↷", "Ctrl+Y"), ("Clear", "▤", "Delete"), ("Save", "▣", "Ctrl+S") })
+        {
+            var button = new Button { Content = action.Item2, FontSize = 18, FontFamily = new FontFamily("Segoe UI Symbol"), Width = 39, Height = 37, Padding = new Thickness(0), Margin = new Thickness(0, 0, 5, 5), Background = Brush("#292929"), Foreground = Brush("#E6E6E6"), BorderBrush = Brush("#404040"), ToolTip = action.Item1 + " (" + action.Item3 + ")" };
+            button.Click += (_, _) => RunAction(action.Item1);
+            actions.Children.Add(button);
+        }
+        sideContent.Children.Add(actions);
 
         var canvasArea = new Grid { Background = Brush("#1C1C1C") };
         Grid.SetColumn(canvasArea, 1);
