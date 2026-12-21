@@ -162,6 +162,12 @@ public partial class MainWindow
                     var editItem = new MenuItem { Header = "Edit texture" };
                     editItem.Click += (_, _) => EditCustomTextureBlock(block.Id);
                     context.Items.Add(editItem);
+                    if (block.CustomShapeVoxels is not null)
+                    {
+                        var geometryItem = new MenuItem { Header = "Edit 3D geometry" };
+                        geometryItem.Click += (_, _) => EditCustomBlockGeometry(block.Id);
+                        context.Items.Add(geometryItem);
+                    }
                     var duplicateItem = new MenuItem { Header = "Duplicate" };
                     duplicateItem.Click += (_, _) => DuplicateCustomTextureBlock(block.Id);
                     context.Items.Add(duplicateItem);
@@ -374,6 +380,7 @@ public partial class MainWindow
         BlockDefinition duplicate = AddCustomTextureBlock(
             "custom_texture_" + Guid.NewGuid().ToString("N"),
             name, source.TopTexture, source.SideTexture, source.BottomTexture);
+        duplicate.CustomShapeVoxels = source.CustomShapeVoxels is null ? null : (bool[])source.CustomShapeVoxels.Clone();
         RefreshCustomBlock(duplicate, $"Duplicated '{source.Name}' as '{duplicate.Name}'.");
     }
 
