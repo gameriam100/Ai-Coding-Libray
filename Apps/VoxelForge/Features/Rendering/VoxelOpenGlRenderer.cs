@@ -1874,8 +1874,11 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
         // Fade microvoxel detail smoothly in the shader instead of switching it off
         // at a projected-pixel threshold. Base block geometry remains fully intact.
-        float lodFadeStart = 16.0f * 16.0f;
-        float lodFadeEnd = (float)Math.Max(lodFadeStart + 16.0 * 16.0, renderDistance * 0.98);
+        // Preserve the full chunk detail through nearby and mid-range views.
+        // Begin fading only beyond 30 blocks, with a gradual transition out to 90
+        // blocks (or the configured render-distance edge for larger worlds).
+        const float lodFadeStart = 30.0f;
+        float lodFadeEnd = (float)Math.Max(90.0, renderDistance * 0.98);
         float lodFadeStartSquared = lodFadeStart * lodFadeStart;
         float lodFadeEndSquared = lodFadeEnd * lodFadeEnd;
         if (_multiDrawCounts.Length < residentChunkCount)
