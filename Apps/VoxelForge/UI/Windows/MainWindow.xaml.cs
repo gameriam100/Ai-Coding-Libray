@@ -332,6 +332,8 @@ public partial class MainWindow : Window
     private bool _graphicsPresetInitialized;
     private double _measuredFps;
     private int _glAtlasRevision = 1;
+    private BlockDefinition? _pendingColorBlock;
+    private Color _pendingBlockColor = Colors.White;
     private int _glUploadedAtlasRevision = -1;
 
     private string AppDataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoxelForge");
@@ -749,12 +751,14 @@ public partial class MainWindow : Window
     private sealed class BlockDto { public int X { get; set; } public int Y { get; set; } public int Z { get; set; } public string Id { get; set; } = ""; }
     private sealed class SmallBlockDto { public int X { get; set; } public int Y { get; set; } public int Z { get; set; } public string Id { get; set; } = ""; }
     private sealed class BlockAttributeDto { public int X { get; set; } public int Y { get; set; } public int Z { get; set; } public bool LightEnabled { get; set; } public int LightRange { get; set; } = 6; }
+    private sealed class ColorBlockTintDto { public string Id { get; set; } = ""; public int R { get; set; } = 255; public int G { get; set; } = 255; public int B { get; set; } = 255; }
     private sealed class ProjectDto
     {
         public int ChunkCount { get; set; } = 1;
         public List<BlockDto> Blocks { get; set; } = [];
         public List<SmallBlockDto> SmallBlocks { get; set; } = [];
         public List<BlockAttributeDto> BlockAttributes { get; set; } = [];
+        public List<ColorBlockTintDto> ColorBlockTints { get; set; } = [];
         public string SelectedBlockId { get; set; } = "grass_block";
         public string BrushMode { get; set; } = "Vanilla";
         public string DrawingPlane { get; set; } = "Floor";
