@@ -1274,7 +1274,7 @@ public partial class MainWindow
     }
 
     private bool InBounds(Cell cell) => _isBuildingCustomBlock
-        ? cell.X >= 0 && cell.X < 16 && cell.Y >= 0 && cell.Y < 17 && cell.Z >= 0 && cell.Z < 16
+        ? cell.X >= 0 && cell.X < 16 && cell.Y >= 0 && cell.Y < 16 && cell.Z >= 0 && cell.Z < 16
         : Math.Abs((long)cell.X) <= MaxHorizontalBlockCoordinate &&
           cell.Y >= 0 && cell.Y < WorldHeight &&
           Math.Abs((long)cell.Z) <= MaxHorizontalBlockCoordinate;
