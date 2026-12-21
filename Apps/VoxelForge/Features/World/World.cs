@@ -1077,14 +1077,18 @@ public partial class MainWindow
             }
             if (exposedFaces == 0) continue;
 
-            // One cached column skylight level is shared by all exposed faces.
-            int sunlightBucket = sunlightShadingEnabled
+            // Column-height shadows describe overhead cover, so apply them only
+            // to upward-facing surfaces. Side faces use full skylight and retain
+            // their normal directional shading; otherwise exposed exterior walls
+            // are incorrectly darkened by blocks higher in the same column.
+            int topSunlightBucket = sunlightShadingEnabled
                 ? (int)Math.Round(ComputeVoxelSkylight(c, skylight) * 16f)
                 : 16;
-            sunlightBucket = Math.Clamp(sunlightBucket, 0, 16);
+            topSunlightBucket = Math.Clamp(topSunlightBucket, 0, 16);
             for (int face = 0; face < 6; face++)
             {
                 if ((exposedFaces & (1 << face)) == 0) continue;
+                int sunlightBucket = face == 0 ? topSunlightBucket : 16;
                 int plane, u, v;
                 switch (face)
                 {
