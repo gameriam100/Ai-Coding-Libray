@@ -137,7 +137,7 @@ public partial class MainWindow
             elements = new List<UIElement>();
             foreach (var block in GetActivePaletteBlocks())
             {
-                var wrapper = new Grid { Width = 56, Height = 58, Margin = new Thickness(2) };
+                var wrapper = new Grid { Width = 56, Height = 58, Margin = new Thickness(2), Tag = block.Name };
                 var select = new Button
                 {
                     Tag = block.Id,
@@ -155,6 +155,16 @@ public partial class MainWindow
                 context.Items.Add(favoriteItem);
                 if (block.IsCustom)
                 {
+                    var renameItem = new MenuItem { Header = "Rename" };
+                    renameItem.Click += (_, _) => RenameCustomBlock(block.Id);
+                    context.Items.Add(renameItem);
+                    var editItem = new MenuItem { Header = "Edit texture" };
+                    editItem.Click += (_, _) => EditCustomTextureBlock(block.Id);
+                    context.Items.Add(editItem);
+                    var duplicateItem = new MenuItem { Header = "Duplicate" };
+                    duplicateItem.Click += (_, _) => DuplicateCustomTextureBlock(block.Id);
+                    context.Items.Add(duplicateItem);
+                    context.Items.Add(new Separator());
                     var deleteItem = new MenuItem { Header = "Delete custom block" };
                     deleteItem.Click += (_, _) => DeleteCustomBlock(block.Id);
                     context.Items.Add(deleteItem);
@@ -170,7 +180,13 @@ public partial class MainWindow
         }
 
         BlockPaletteGrid.Children.Clear();
-        foreach (var element in elements) BlockPaletteGrid.Children.Add(element);
+        string search = BlockPaletteSearchBox.Text?.Trim() ?? string.Empty;
+        foreach (var element in elements)
+        {
+            if (element is Grid wrapper && wrapper.Tag is string blockName &&
+                (search.Length == 0 || blockName.Contains(search, StringComparison.OrdinalIgnoreCase)))
+                BlockPaletteGrid.Children.Add(element);
+        }
 
         var paletteBlocks = GetActivePaletteBlocks();
         int selectedIndex = paletteBlocks.FindIndex(b => b.Id == SelectedBlock.Id);
@@ -300,6 +316,91 @@ public partial class MainWindow
         SelectBlock(customBlock.Id);
         RequestViewportRender();
         ShowStatus($"Created {customBlock.Name}. New placements will use this color.");
+    }
+
+    private void BlockPaletteSearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (BlockPaletteGrid is not null) PopulateBlockPalette();
+    }
+
+    private void RefreshCustomBlock(BlockDefinition block, string status)
+    {
+        _paletteBlocksCache.Remove("custom");
+        _paletteElementCache.Remove("custom");
+        _glAtlasRevision++;
+        _activeCategory = "custom";
+        BlockHomeScreen.Visibility = Visibility.Collapsed;
+        BlockPaletteScreen.Visibility = Visibility.Visible;
+        BlockPaletteTitle.Text = "Custom Blocks";
+        PopulateBlockPalette(forceRebuild: true);
+        SelectBlock(block.Id);
+        RequestViewportRender();
+        ScheduleAutosave();
+        ShowStatus(status);
+    }
+
+    private void RenameCustomBlock(string id)
+    {
+        BlockDefinition? block = _blocks.FirstOrDefault(item => item.Id == id && item.IsCustom && !item.IsDeleted);
+        if (block is null) return;
+        string? name = PromptForBlockName("Rename custom block", block.Name);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        block.Name = name.Trim()[..Math.Min(32, name.Trim().Length)];
+        RefreshCustomBlock(block, $"Renamed custom block to '{block.Name}'.");
+    }
+
+    private void EditCustomTextureBlock(string id)
+    {
+        BlockDefinition? block = _blocks.FirstOrDefault(item => item.Id == id && item.IsCustom && !item.IsDeleted);
+        if (block is null || block.TopTexture is null || block.SideTexture is null || block.BottomTexture is null) return;
+        var editor = new TextureMakerWindow(block.Name, block.TopTexture, block.SideTexture, block.BottomTexture) { Owner = this };
+        if (editor.ShowDialog() != true || editor.Result is not TextureMakerResult result) return;
+        block.Name = result.Name.Length > 32 ? result.Name[..32] : result.Name;
+        block.TopTexture = block.OriginalTopTexture = result.Top;
+        block.SideTexture = block.OriginalSideTexture = result.Middle;
+        block.BottomTexture = block.OriginalBottomTexture = result.Bottom;
+        block.Texture = result.Middle;
+        RefreshCustomBlock(block, $"Updated custom block '{block.Name}'.");
+    }
+
+    private void DuplicateCustomTextureBlock(string id)
+    {
+        BlockDefinition? source = _blocks.FirstOrDefault(item => item.Id == id && item.IsCustom && !item.IsDeleted);
+        if (source is null || source.TopTexture is null || source.SideTexture is null || source.BottomTexture is null) return;
+        string name = source.Name + " Copy";
+        if (name.Length > 32) name = name[..32];
+        BlockDefinition duplicate = AddCustomTextureBlock(
+            "custom_texture_" + Guid.NewGuid().ToString("N"),
+            name, source.TopTexture, source.SideTexture, source.BottomTexture);
+        RefreshCustomBlock(duplicate, $"Duplicated '{source.Name}' as '{duplicate.Name}'.");
+    }
+
+    private string? PromptForBlockName(string title, string initialValue)
+    {
+        var dialog = new Window
+        {
+            Title = title,
+            Owner = this,
+            Width = 360,
+            Height = 155,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Brushes.White
+        };
+        var layout = new StackPanel { Margin = new Thickness(14) };
+        var input = new TextBox { Text = initialValue, Padding = new Thickness(7), MaxLength = 32 };
+        layout.Children.Add(input);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+        var cancel = new Button { Content = "Cancel", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 7, 0), IsCancel = true };
+        var accept = new Button { Content = "Rename", Padding = new Thickness(12, 5, 12, 5), IsDefault = true };
+        accept.Click += (_, _) => dialog.DialogResult = true;
+        buttons.Children.Add(cancel);
+        buttons.Children.Add(accept);
+        layout.Children.Add(buttons);
+        dialog.Content = layout;
+        input.Focus();
+        input.SelectAll();
+        return dialog.ShowDialog() == true ? input.Text : null;
     }
 
     private void BlockPalette_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
