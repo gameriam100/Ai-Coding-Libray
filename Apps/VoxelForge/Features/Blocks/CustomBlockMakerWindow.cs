@@ -56,7 +56,7 @@ public sealed class CustomBlockMakerWindow : Window
         Grid.SetRow(header, 0);
         root.Children.Add(header);
 
-        var body = new Grid { ColumnSpacing = 14 };
+        var body = new Grid();
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.05, GridUnitType.Star) });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetRow(body, 1);
@@ -64,7 +64,6 @@ public sealed class CustomBlockMakerWindow : Window
 
         var previewPanel = Panel("3D PREVIEW");
         _viewport.ClipToBounds = true;
-        _viewport.Background = Brush("#0B1017");
         _viewport.Camera = new PerspectiveCamera(new Point3D(24, 22, 26), new Vector3D(-24, -18, -26), new Vector3D(0, 1, 0), 48);
         var previewContent = new Grid { MinHeight = 280 };
         previewContent.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
