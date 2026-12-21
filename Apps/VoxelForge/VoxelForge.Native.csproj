@@ -18,7 +18,7 @@
     <Version>1.5.116</Version>
     <AssemblyVersion>1.5.116.0</AssemblyVersion>
     <FileVersion>1.5.116.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.116 - higher-detail pixel textures and full-resolution rendering</InformationalVersion>
+    <InformationalVersion>VoxelForge 1.5.116 - persistent world time and clock settings</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
