@@ -100,7 +100,8 @@ internal sealed partial class VoxelOpenGlRenderer
             return (matrix[y * 4 + x] + 0.5) / 16.0;
         }
 
-        bool intersectUnitBox(vec3 origin, vec3 direction, out float nearT, out float farT)
+        bool intersectUnitBox(vec3 origin, vec3 direction, out float nearT, out float farT,
+            out vec3 entryNormal)
         {
             vec3 safeDirection = direction;
             for (int axis = 0; axis < 3; axis++)
@@ -112,6 +113,20 @@ internal sealed partial class VoxelOpenGlRenderer
             vec3 hi = max(a, b);
             nearT = max(max(lo.x, lo.y), lo.z);
             farT = min(min(hi.x, hi.y), hi.z);
+
+            // Preserve the actual box-entry face. Choosing the dominant ray
+            // axis later is incorrect near cube edges and creates face/lighting
+            // bands when the ray first hits an occupied voxel.
+            entryNormal = vec3(0.0);
+            if (nearT >= 0.0)
+            {
+                if (lo.x >= lo.y && lo.x >= lo.z)
+                    entryNormal.x = direction.x > 0.0 ? -1.0 : 1.0;
+                else if (lo.y >= lo.z)
+                    entryNormal.y = direction.y > 0.0 ? -1.0 : 1.0;
+                else
+                    entryNormal.z = direction.z > 0.0 ? -1.0 : 1.0;
+            }
             return farT >= max(nearT, 0.0);
         }
 
@@ -131,7 +146,8 @@ internal sealed partial class VoxelOpenGlRenderer
                 rayDirection = (vBlockOrigin + vLocalSurface * scale - uCameraPosition) / scale;
             }
             float nearT, farT;
-            if (!intersectUnitBox(rayOrigin, rayDirection, nearT, farT))
+            vec3 boxEntryNormal;
+            if (!intersectUnitBox(rayOrigin, rayDirection, nearT, farT, boxEntryNormal))
                 discard;
 
             float startT = max(nearT, 0.0) + 1e-5;
@@ -150,7 +166,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
             uint material = 0u;
             vec3 hitLocal = vec3(0.0);
-            vec3 hitNormal = vec3(0.0);
+            vec3 hitNormal = boxEntryNormal;
             float hitT = startT;
             bool hit = false;
             for (int i = 0; i < 48; i++)
