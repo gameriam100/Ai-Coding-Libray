@@ -39,13 +39,22 @@ public partial class MainWindow
 
     private void OpenCustomBlockMaker_Click(object sender, RoutedEventArgs e)
     {
-        if (!_isBuildingCustomBlock)
+        try
         {
-            EnterCustomBlockBuildChunk();
-            return;
-        }
+            if (!_isBuildingCustomBlock)
+            {
+                EnterCustomBlockBuildChunk();
+                return;
+            }
 
-        FinishCustomBlockBuildChunk();
+            FinishCustomBlockBuildChunk();
+        }
+        catch (Exception ex)
+        {
+            // Never allow a UI event exception to terminate the editor. Keep the
+            // original world snapshot available so the user can retry recovery.
+            ShowStatus($"3D Block Maker failed: {ex.Message}");
+        }
     }
 
     private void EnterCustomBlockBuildChunk()
@@ -132,44 +141,54 @@ public partial class MainWindow
         }
 
         ProjectDto savedWorld = _worldBeforeBlockMaker;
-        _worldBeforeBlockMaker = null;
-        _isBuildingCustomBlock = false;
         _autosaveTimer.Stop();
+
+        // Restore the user's world before registering/rendering the new shape.
+        // Retain the snapshot until restoration succeeds, so a failure can be
+        // reported without silently discarding the only copy of the original.
+        _isBuildingCustomBlock = false;
         ApplyProjectDto(savedWorld);
+        _worldBeforeBlockMaker = null;
 
-        if (shape.Any(occupied => occupied))
+        try
         {
-            BlockDefinition template = FindBlock("grass_block");
-            BlockDefinition block = AddCustomTextureBlock(
-                "custom_texture_" + Guid.NewGuid().ToString("N"),
-                "Custom 3D Block",
-                template.TopTexture ?? template.Texture!,
-                template.SideTexture ?? template.Texture!,
-                template.BottomTexture ?? template.Texture!);
-            block.CustomShapeVoxels = shape;
-            _glAtlasRevision++;
-            _paletteBlocksCache.Clear();
-            _paletteElementCache.Clear();
-            _activeCategory = "custom";
-            BlockHomeScreen.Visibility = Visibility.Visible;
-            BlockPaletteScreen.Visibility = Visibility.Collapsed;
-            PopulateBlockPalette(forceRebuild: true);
-            SelectBlock(block.Id);
-            ShowStatus($"Created '{block.Name}' from the 16 × 16 × 16 build chunk.");
-        }
-        else
-        {
-            ShowStatus("The custom block was empty, so no block was created.");
-        }
+            if (shape.Any(occupied => occupied))
+            {
+                BlockDefinition template = FindBlock("grass_block");
+                BlockDefinition block = AddCustomTextureBlock(
+                    "custom_texture_" + Guid.NewGuid().ToString("N"),
+                    "Custom 3D Block",
+                    template.TopTexture ?? template.Texture!,
+                    template.SideTexture ?? template.Texture!,
+                    template.BottomTexture ?? template.Texture!);
+                block.CustomShapeVoxels = shape;
+                _glAtlasRevision++;
+                _paletteBlocksCache.Clear();
+                _paletteElementCache.Clear();
+                _activeCategory = "custom";
+                BlockHomeScreen.Visibility = Visibility.Visible;
+                BlockPaletteScreen.Visibility = Visibility.Collapsed;
+                PopulateBlockPalette(forceRebuild: true);
+                SelectBlock(block.Id);
+                ShowStatus($"Created '{block.Name}' from the 16 × 16 × 16 build chunk.");
+            }
+            else
+            {
+                ShowStatus("The custom block was empty, so no block was created.");
+            }
 
-        SetCustomBlockMakerButtonText("Enter 3D Block Menu");
-        RebuildWorldVisuals();
-        UpdateSelectionInfo();
-        UpdateStats();
-        RequestViewportRender();
-        _autosaveTimer.Start();
-        ScheduleAutosave();
-        if (_isInteractive && !_interactiveMenuOpen) StartMovementFrames();
+            SetCustomBlockMakerButtonText("Enter 3D Block Menu");
+            RebuildWorldVisuals();
+            UpdateSelectionInfo();
+            UpdateStats();
+            RequestViewportRender();
+            ScheduleAutosave();
+        }
+        finally
+        {
+            _autosaveTimer.Start();
+            if (_isInteractive && !_interactiveMenuOpen) StartMovementFrames();
+        }
     }
 
     private void SetCustomBlockMakerButtonText(string text)

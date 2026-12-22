@@ -150,11 +150,37 @@ public partial class MainWindow
             extent = Math.Max(extent, Math.Max(Math.Abs(x - _focus.X), Math.Max(Math.Abs(y - _focus.Y), Math.Abs(z - _focus.Z))));
         }
         _distance = Math.Clamp(extent * 2.0, 25, 2048);
-        _cameraEye = new Point3D(_focus.X, Math.Max(7, _focus.Y + 5), _focus.Z + 18);
-        // In editor/orbit mode the next E-key transition must capture the actual
-        // current editor camera. Marking this default player pose as valid caused
-        // the first inventory/play transition to jump to this unrelated position.
-        _hasInteractiveCameraPose = _isInteractive;
+
+        // Keep the first-person spawn independent from the orbit camera. The
+        // orbit camera is intentionally outside the build, but using that same
+        // position for the player placed them in empty space on first entry.
+        int spawnX = 0, spawnZ = 0, spawnTopY = -1;
+        double nearestSpawnDistance = double.PositiveInfinity;
+        var columnTops = new Dictionary<(int X, int Z), int>();
+        foreach (Cell cell in _voxels.EnumerateCells())
+        {
+            var key = (cell.X, cell.Z);
+            if (!columnTops.TryGetValue(key, out int top) || cell.Y > top)
+                columnTops[key] = cell.Y;
+        }
+        foreach (var pair in columnTops)
+        {
+            double dx = pair.Key.X + 0.5 - _focus.X;
+            double dz = pair.Key.Z + 0.5 - _focus.Z;
+            double distance = dx * dx + dz * dz;
+            if (distance < nearestSpawnDistance)
+            {
+                nearestSpawnDistance = distance;
+                spawnX = pair.Key.X;
+                spawnZ = pair.Key.Z;
+                spawnTopY = pair.Value;
+            }
+        }
+        _cameraEye = new Point3D(
+            spawnX + 0.5,
+            Math.Max(PlayerEyeHeight + 1.0, spawnTopY + PlayerEyeHeight + 1.05),
+            spawnZ + 0.5);
+        _hasInteractiveCameraPose = true;
         UpdateCamera();
     }
 
