@@ -95,7 +95,7 @@ public partial class MainWindow
             return;
         }
         IEnumerable<Cell> path;
-        bool fullPath = _brushMode == "Drawing" || _axisLockEnabled || !placing;
+        bool fullPath = _brushMode == "Drawing" || _axisLockEnabled || !placing || _strokeHasVerticalPlayerMotion;
         if (fullPath)
         {
             path = TraceVoxelLine(previous, target);
