@@ -525,27 +525,34 @@ public partial class MainWindow
             _smallVoxels.Clear();
             foreach (BlockDefinition customBlock in _blocks.Where(block => block.IsCustom))
                 customBlock.IsDeleted = true;
+            // Keep one case-insensitive lookup across custom-block restoration and
+            // the rest of project application, including custom color source IDs.
+            var blocksById = _blocks.ToDictionary(block => block.Id, StringComparer.OrdinalIgnoreCase);
             foreach (CustomColorBlockDto custom in dto.CustomColorBlocks.Take(4096))
             {
                 if (string.IsNullOrWhiteSpace(custom.Id) || string.IsNullOrWhiteSpace(custom.SourceId)) continue;
                 if (custom.SourceId == SolidColorSource)
                 {
+                    int previousBlockCount = _blocks.Count;
                     CreateSolidColorBlock(Color.FromRgb((byte)Math.Clamp(custom.R, 0, 255), (byte)Math.Clamp(custom.G, 0, 255), (byte)Math.Clamp(custom.B, 0, 255)));
+                    for (int i = previousBlockCount; i < _blocks.Count; i++)
+                        blocksById[_blocks[i].Id] = _blocks[i];
                     continue;
                 }
-                BlockDefinition? source = _blocks.FirstOrDefault(block => block.Id == custom.SourceId && block.Category == "color");
-                if (source is null) continue;
+                if (!blocksById.TryGetValue(custom.SourceId, out BlockDefinition? source) ||
+                    source.Category != "color") continue;
                 Color tint = Color.FromRgb((byte)Math.Clamp(custom.R, 0, 255), (byte)Math.Clamp(custom.G, 0, 255), (byte)Math.Clamp(custom.B, 0, 255));
                 BlockDefinition restored = CreateCustomColorBlock(source, tint);
                 if (!string.Equals(restored.Id, custom.Id, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("A custom color block has an inconsistent identifier.");
+                blocksById[restored.Id] = restored;
             }
             foreach (CustomTextureBlockDto custom in dto.CustomTextureBlocks.Take(1024))
                 RestoreCustomTextureBlock(custom);
 
-            // Build one lookup after custom blocks are restored; reuse it for every
-            // subsequent ID resolution instead of repeatedly scanning the block list.
-            var blocksById = _blocks.ToDictionary(block => block.Id, StringComparer.OrdinalIgnoreCase);
+            // Add custom texture definitions restored above to the existing lookup.
+            foreach (BlockDefinition block in _blocks)
+                blocksById[block.Id] = block;
             var loadedBlocks = new List<KeyValuePair<Cell, BlockDefinition>>(dto.Blocks.Count);
             foreach (var item in dto.Blocks)
             {
