@@ -2,6 +2,8 @@
 
 ## Completed
 
+- Binary project persistence Step 5: extracted the Brotli archive codec from the WPF window layer and added standalone round-trip, malformed archive, bounds/palette validation, and legacy JSON DTO-shape checks.
+
 - Unified voxel data Step 4: normal RLE regions and tiny 16³ pages now share region identity, versioned dirty tracking, immutable snapshot metadata, and material/occupancy query contracts. Existing RLE autosave snapshots remain compatible.
 - Unified voxel data Step 3: tiny voxels now use chunk-local 16³ pages with occupancy bitsets and compact material arrays; project and undo APIs retain stable block IDs.
 
@@ -23,11 +25,10 @@
 
 ## Next
 
-1. Add binary project round-trip tests, including malformed files and legacy JSON compatibility.
-2. Add chunk-index tests for span splitting, merging, negative coordinates, and chunk-boundary edits.
-3. Build and run the standalone tests on Windows, including the six-face winding regression.
-4. Visually verify all generated greedy and microvoxel face windings before reconsidering back-face culling; measure idle redraw behavior and GPU frame times on the target integrated GPU.
-5. Recheck autosave recovery after interrupted writes and dispatcher responsiveness with copied in-game diagnostics.
+1. Add chunk-index tests for span splitting, merging, negative coordinates, and chunk-boundary edits.
+2. Build and run the standalone tests on Windows, including the six-face winding regression.
+3. Visually verify all generated greedy and microvoxel face windings before reconsidering back-face culling; measure idle redraw behavior and GPU frame times on the target integrated GPU.
+4. Recheck autosave recovery after interrupted writes and dispatcher responsiveness with copied in-game diagnostics.
 
 ## Later
 
