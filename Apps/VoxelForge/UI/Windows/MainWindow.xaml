@@ -136,6 +136,17 @@
                             </StackPanel>
                             <!-- BLOCKS -->
                             <StackPanel x:Name="SectionBlocks">
+                                <StackPanel x:Name="CustomBlockMakerPanel" Visibility="Collapsed" Margin="2,4,2,8">
+                                    <TextBlock Text="3D BLOCK MAKER" FontSize="12" FontWeight="Bold" Foreground="#172033" Margin="2,4,2,8" />
+                                    <TextBlock Text="Block name" Style="{StaticResource FieldLabel}" />
+                                    <TextBox x:Name="CustomBlockNameBox" Text="Custom 3D Block" MaxLength="32" ToolTip="Name for the new custom block" />
+                                    <TextBlock Text="LIVE 3D PREVIEW" Style="{StaticResource FieldLabel}" Margin="0,10,0,4" />
+                                    <Border Background="#101B28" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="4" Height="190">
+                                        <Image x:Name="CustomBlockPreviewImage" Stretch="Uniform" />
+                                    </Border>
+                                    <TextBlock Text="Preview updates while you build in the chunk." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="2,5,2,8" />
+                                    <Button x:Name="CustomBlockFinishButton" Content="Leave and Create Custom Block" MinHeight="48" FontSize="13" FontWeight="SemiBold" Click="OpenCustomBlockMaker_Click" />
+                                </StackPanel>
                                 <StackPanel x:Name="BlockHomeScreen">
                                     <DockPanel Margin="0,0,0,3">
                                         <TextBlock Text="FAVORITES" Style="{StaticResource FieldLabel}" Margin="0" />
