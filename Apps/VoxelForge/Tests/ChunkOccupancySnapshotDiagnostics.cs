@@ -17,7 +17,11 @@ internal static class ChunkOccupancySnapshotDiagnostics
                 new RleSurfaceTransition(26, 7, 0)
             ]),
             new ChunkOccupancyColumnSnapshot(3, 4, true, Array.Empty<RleSurfaceTransition>()),
-            new ChunkOccupancyColumnSnapshot(5, 6, false, Array.Empty<RleSurfaceTransition>())
+            new ChunkOccupancyColumnSnapshot(5, 6, false, Array.Empty<RleSurfaceTransition>()),
+            new ChunkOccupancyColumnSnapshot(7, 8, false,
+            [
+                new RleSurfaceTransition(17, 5, 0)
+            ])
         };
 
         byte[] occupancy = ChunkOccupancySnapshotBuilder.Build(originY, minY, maxY, columns);
@@ -29,8 +33,9 @@ internal static class ChunkOccupancySnapshotDiagnostics
             throw new InvalidOperationException("RLE transition ranges were not expanded correctly into the chunk halo.");
 
         if (!Occupied(3, 0, 4) || !Occupied(3, 16, 4) || Occupied(3, 17, 4) ||
-            Occupied(5, 0, 6) || Occupied(5, 16, 6))
-            throw new InvalidOperationException("Empty-transition fallback columns were not handled correctly.");
+            Occupied(5, 0, 6) || Occupied(5, 16, 6) ||
+            !Occupied(7, 0, 8) || !Occupied(7, 1, 8) || Occupied(7, 2, 8))
+            throw new InvalidOperationException("Empty-transition fallback or initially occupied columns were not handled correctly.");
 
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
