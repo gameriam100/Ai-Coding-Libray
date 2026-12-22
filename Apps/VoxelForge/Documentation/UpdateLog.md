@@ -1,3 +1,4 @@
+1.6.033 — Added conservative per-shape-batch frustum culling for custom 3D-block instances, skipping off-screen instanced draws without changing shape geometry or material data.
 1.6.032 — Added per-frame custom 3D-block instance, instanced batch, and indexed vertex-reference submission counters to performance diagnostics.
 1.6.031 — Reduced GPU work during orbit-camera movement with temporary 75% render resolution, and deferred occlusion queries until the view is stable; small scenes skip queries whose overhead outweighs their culling benefit.
 1.6.030 — Coalesced rapid mouse-wheel zoom events with orbit-camera updates to avoid redundant camera applications and viewport invalidations.
