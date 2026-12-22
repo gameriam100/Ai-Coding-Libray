@@ -82,7 +82,7 @@ internal sealed partial class VoxelOpenGlRenderer
         ClearChunkInstances();
         foreach (ShapeGpu shape in _shapeBuffers.Values)
         {
-            DeleteVertexArraySafe(ref shape.VertexArray);
+            if (shape.VertexArray != 0) GL.DeleteVertexArray(shape.VertexArray);
             GL.DeleteBuffer(shape.Buffer);
             MemoryBudget.AddGpu(-shape.Bytes);
         }
