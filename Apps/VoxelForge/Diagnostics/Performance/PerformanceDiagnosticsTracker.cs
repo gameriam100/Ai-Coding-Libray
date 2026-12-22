@@ -142,7 +142,10 @@ internal sealed class PerformanceDiagnosticsTracker
         if (phaseWindow.AutosaveSnapshotSamples > 0 || phaseWindow.AutosaveWriteSamples > 0)
             summary += $"Autosave: UI snapshot {phaseWindow.AutosaveSnapshotAverageMs:0.00} ms avg / {phaseWindow.AutosaveSnapshotMaximumMs:0.00} ms max ({phaseWindow.AutosaveSnapshotSamples}) · background write {phaseWindow.AutosaveWriteAverageMs:0.00} ms avg / {phaseWindow.AutosaveWriteMaximumMs:0.00} ms max ({phaseWindow.AutosaveWriteSamples})\n";
         if (showWpfDetails)
-            summary += $"Camera/UI: {phaseWindow.WpfCallbackAverageMs:0.0} ms avg · {phaseWindow.WpfCallbackMaximumMs:0.0} ms worst · dispatcher {phaseWindow.DispatcherLatenessAverageMs:0.0} ms · layout {phaseWindow.LayoutUpdatedCount}/s\n";
+        {
+            summary += $"Camera/UI: {phaseWindow.WpfCallbackAverageMs:0.0} ms avg · {phaseWindow.WpfCallbackMaximumMs:0.0} ms worst · dispatcher {phaseWindow.DispatcherLatenessAverageMs:0.0} ms · layout {phaseWindow.LayoutUpdatedCount}/s\\n";
+            summary += $"Block preview: raycast {phaseWindow.PreviewRaycastAverageMs:0.00} ms avg / {phaseWindow.PreviewRaycastMaximumMs:0.00} ms max ({phaseWindow.PreviewRaycastSamples}) · update {phaseWindow.PreviewUpdateAverageMs:0.00} ms avg / {phaseWindow.PreviewUpdateMaximumMs:0.00} ms max ({phaseWindow.PreviewUpdateSamples})\\n";
+        }
         if (showGpuDetails)
             summary += metrics.GpuTimingSupported
                 ? (_gpuSampleCount > 0 ? $"GPU: {averageGpu:0.00} ms average\n" : "GPU: collecting samples\n")

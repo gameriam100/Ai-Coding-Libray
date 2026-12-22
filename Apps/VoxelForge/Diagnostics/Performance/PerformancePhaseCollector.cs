@@ -20,7 +20,9 @@ internal readonly record struct PerformancePhaseSnapshot(
     double ParticleTickAverageMs, double ParticleTickMaximumMs, int ParticleTickSamples,
     double ChunkVisibilityAverageMs, double ChunkVisibilityMaximumMs, int ChunkVisibilitySamples,
     double AutosaveSnapshotAverageMs, double AutosaveSnapshotMaximumMs, int AutosaveSnapshotSamples,
-    double AutosaveWriteAverageMs, double AutosaveWriteMaximumMs, int AutosaveWriteSamples);
+    double AutosaveWriteAverageMs, double AutosaveWriteMaximumMs, int AutosaveWriteSamples,
+    double PreviewRaycastAverageMs, double PreviewRaycastMaximumMs, int PreviewRaycastSamples,
+    double PreviewUpdateAverageMs, double PreviewUpdateMaximumMs, int PreviewUpdateSamples);
 
 /// <summary>
 /// Collects inexpensive timing counters from simulation, mesh/grid workers, and WPF.
@@ -71,6 +73,10 @@ internal sealed class PerformancePhaseCollector
     private int _autosaveSnapshotSamples;
     private long _autosaveWriteTicks, _autosaveWriteMaximumTicks;
     private int _autosaveWriteSamples;
+    private long _previewRaycastTicks, _previewRaycastMaximumTicks;
+    private int _previewRaycastSamples;
+    private long _previewUpdateTicks, _previewUpdateMaximumTicks;
+    private int _previewUpdateSamples;
 
     public void RecordSimulation(double milliseconds, bool active)
     {
@@ -210,6 +216,16 @@ internal sealed class PerformancePhaseCollector
         if (IsEnabled) Record(milliseconds, ref _autosaveWriteTicks, ref _autosaveWriteMaximumTicks, ref _autosaveWriteSamples);
     }
 
+    public void RecordPreviewRaycast(double milliseconds)
+    {
+        if (IsEnabled) Record(milliseconds, ref _previewRaycastTicks, ref _previewRaycastMaximumTicks, ref _previewRaycastSamples);
+    }
+
+    public void RecordPreviewUpdate(double milliseconds)
+    {
+        if (IsEnabled) Record(milliseconds, ref _previewUpdateTicks, ref _previewUpdateMaximumTicks, ref _previewUpdateSamples);
+    }
+
     public PerformancePhaseSnapshot TakeWindowSnapshot()
     {
         long simulation = Interlocked.Exchange(ref _simulationTicks, 0);
@@ -262,6 +278,12 @@ internal sealed class PerformancePhaseCollector
         long autosaveWrite = Interlocked.Exchange(ref _autosaveWriteTicks, 0);
         long autosaveWriteMax = Interlocked.Exchange(ref _autosaveWriteMaximumTicks, 0);
         int autosaveWriteCount = Interlocked.Exchange(ref _autosaveWriteSamples, 0);
+        long previewRaycast = Interlocked.Exchange(ref _previewRaycastTicks, 0);
+        long previewRaycastMax = Interlocked.Exchange(ref _previewRaycastMaximumTicks, 0);
+        int previewRaycastCount = Interlocked.Exchange(ref _previewRaycastSamples, 0);
+        long previewUpdate = Interlocked.Exchange(ref _previewUpdateTicks, 0);
+        long previewUpdateMax = Interlocked.Exchange(ref _previewUpdateMaximumTicks, 0);
+        int previewUpdateCount = Interlocked.Exchange(ref _previewUpdateSamples, 0);
 
         return new PerformancePhaseSnapshot(
             AverageMs(simulation, simulationCount), ToMilliseconds(simulationMax), simulationCount, activeSimulationCount,
@@ -280,7 +302,9 @@ internal sealed class PerformancePhaseCollector
             AverageMs(particleTicks, particleCount), ToMilliseconds(particleMax), particleCount,
             AverageMs(visibilityTicks, visibilityCount), ToMilliseconds(visibilityMax), visibilityCount,
             AverageMs(autosaveSnapshot, autosaveSnapshotCount), ToMilliseconds(autosaveSnapshotMax), autosaveSnapshotCount,
-            AverageMs(autosaveWrite, autosaveWriteCount), ToMilliseconds(autosaveWriteMax), autosaveWriteCount);
+            AverageMs(autosaveWrite, autosaveWriteCount), ToMilliseconds(autosaveWriteMax), autosaveWriteCount,
+            AverageMs(previewRaycast, previewRaycastCount), ToMilliseconds(previewRaycastMax), previewRaycastCount,
+            AverageMs(previewUpdate, previewUpdateCount), ToMilliseconds(previewUpdateMax), previewUpdateCount);
     }
 
     private static void Record(double milliseconds, ref long total, ref long maximum, ref int count)

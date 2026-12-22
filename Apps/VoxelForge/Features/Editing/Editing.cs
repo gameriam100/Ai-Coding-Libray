@@ -842,6 +842,17 @@ public partial class MainWindow
 
     private HitInfo? GetHit(Point point)
     {
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { return GetHitCore(point); }
+        finally
+        {
+            _performancePhases.RecordPreviewRaycast(
+                (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+        }
+    }
+
+    private HitInfo? GetHitCore(Point point)
+    {
         if (_smallBlocksMode) return GetSmallBlockHit(point);
         var ray = GetRay(point);
         if (ray is null) return null;
@@ -1097,6 +1108,17 @@ public partial class MainWindow
     }
 
     private void UpdatePreview(Point point, double minimumIntervalMilliseconds = 8)
+    {
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { UpdatePreviewCore(point, minimumIntervalMilliseconds); }
+        finally
+        {
+            _performancePhases.RecordPreviewUpdate(
+                (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+        }
+    }
+
+    private void UpdatePreviewCore(Point point, double minimumIntervalMilliseconds)
     {
         _lastPreviewPoint = point;
         if (_strokeActive)
