@@ -201,10 +201,12 @@ public partial class MainWindow
 
         var materialCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in _voxels)
-            if (pair.Key.Y > 0) BlockDefinition material = _materials.GetBlock(pair.Value);
-            materialCounts[material.Id] = materialCounts.GetValueOrDefault(material.Id) + 1;
+            if (pair.Key.Y > 0) materialCounts[pair.Value.Id] = materialCounts.GetValueOrDefault(pair.Value.Id) + 1;
         foreach (var pair in _smallVoxels)
-            materialCounts[pair.Value.Id] = materialCounts.GetValueOrDefault(pair.Value.Id) + 1;
+        {
+            BlockDefinition material = _materials.GetBlock(pair.Value);
+            materialCounts[material.Id] = materialCounts.GetValueOrDefault(material.Id) + 1;
+        }
         string customMaterialId = materialCounts.Count == 0
             ? "grass_block"
             : materialCounts.OrderByDescending(item => item.Value).First().Key;
@@ -503,7 +505,7 @@ public partial class MainWindow
         }
 
         List<MicroCell> smallCells = _smallVoxels
-            .Where(pair => string.Equals(pair.Value.Id, id, StringComparison.OrdinalIgnoreCase))
+            .Where(pair => string.Equals(_materials.GetBlock(pair.Value).Id, id, StringComparison.OrdinalIgnoreCase))
             .Select(pair => pair.Key)
             .ToList();
         foreach (MicroCell cell in smallCells)
