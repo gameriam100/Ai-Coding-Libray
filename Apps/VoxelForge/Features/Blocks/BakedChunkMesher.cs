@@ -6,7 +6,7 @@ using System.Threading;
 
 namespace VoxelForge.Native;
 
-internal readonly record struct BakedPlacement(int X, int Y, int Z, int LayerBase, byte BlockLight, BakedBlockShape Shape, int[]? Layers);
+internal readonly record struct BakedPlacement(int X, int Y, int Z, int LayerBase, BakedBlockShape Shape, int[]? Layers);
 
 internal static class BakedChunkMesher
 {
@@ -20,7 +20,7 @@ internal static class BakedChunkMesher
         [(0, 0), (0, 1), (1, 1), (1, 0)], [(1, 0), (1, 1), (0, 1), (0, 0)],
         [(0, 0), (1, 0), (1, 1), (0, 1)], [(1, 0), (0, 0), (0, 1), (1, 1)]
     ];
-    private readonly record struct Surface(int Layer, int Face, int Slice, int Sunlight, byte BlockLight);
+    private readonly record struct Surface(int Layer, int Face, int Slice, int Sunlight);
 
     public static int Build(IReadOnlyList<BakedPlacement> placements,
         Func<int, int, int, bool> isSolid, Func<int, int, int, BakedBlockShape?> shapeAt,
@@ -69,9 +69,8 @@ internal static class BakedChunkMesher
                 int layer = (placement.Layers is not null && quad.Material < placement.Layers.Length
                     ? placement.Layers[quad.Material] : placement.LayerBase) +
                     (quad.Face switch { 0 => 0, 1 => 1, _ => 2 });
-                float sunlight = faceLight(placement.X, placement.Y, placement.Z, quad.Face) / 7f;
                 AddQuad(detailOutput, quad.Face, quad.Plane, quad.U, quad.V, quad.Width, quad.Height,
-                    layer, sunlight, placement.BlockLight / 255f,
+                    layer, 1f, 0f,
                     regionOffsetX + placement.X, regionOffsetY + placement.Y, regionOffsetZ + placement.Z);
             }
         }
@@ -129,7 +128,7 @@ internal static class BakedChunkMesher
             int layer = (block.Layers is not null && quad.Material < block.Layers.Length
                 ? block.Layers[quad.Material] : block.LayerBase) + (face switch { 0 => 0, 1 => 1, _ => 2 });
             var key = new Surface(layer, face, axis * Cell + quad.Plane,
-                faceLight(block.X, block.Y, block.Z, face), block.BlockLight);
+                faceLight(block.X, block.Y, block.Z, face));
             ulong[]? rows = null;
             int mask = ((1 << quad.Width) - 1) << quad.U;
             int offset = cellU * Cell;
@@ -172,7 +171,7 @@ internal static class BakedChunkMesher
                 for (int x = u; x < u + width; x++)
                     rows[y * Words + (x >> 6)] &= ~(1UL << (x & 63));
                 AddQuad(output, surface.Face, surface.Slice, u, v, width, height, surface.Layer,
-                    surface.Sunlight / 7f, surface.BlockLight / 255f, regionOffsetX, regionOffsetY, regionOffsetZ);
+                    surface.Sunlight / 7f, 0f, regionOffsetX, regionOffsetY, regionOffsetZ);
             }
         }
     }
