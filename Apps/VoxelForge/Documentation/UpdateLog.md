@@ -1,3 +1,4 @@
+1.6.011 — Chunk occupancy halo expansion and micro/block occupancy-set construction moved into mesh workers from immutable UI-captured inputs; added regression diagnostics.
 1.6.010 — Chunk build priority queues now use stable coordinate tie-breakers for equal-distance jobs.
 1.6.009 — Added regression diagnostics for voxel geometry cache LRU eviction, oversized-entry bypass, and concurrent publication.
 1.6.008 — Baked-shape cache now invalidates when occupancy or per-voxel material input arrays change in place.
