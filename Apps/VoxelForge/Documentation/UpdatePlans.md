@@ -1,5 +1,10 @@
 # Update Plans
 
+## In progress
+
+- Camera stutter follow-up: temporarily reduce render resolution to 75% while orbit input is active, then restore the configured resolution 180 ms after input stops. This targets GPU fragment workload from dense custom 3D block scenes without changing saved quality settings.
+
+
 ## Completed
 
 - Background processing Step 6 (geometry cache failure recovery): failed single-flight factories now remove their in-flight entry so later requests can retry; diagnostics verify failed builds leave no cached bytes or entries and a subsequent successful build is cached.
