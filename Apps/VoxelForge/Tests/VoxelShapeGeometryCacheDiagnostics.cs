@@ -7,6 +7,7 @@ internal static class VoxelShapeGeometryCacheDiagnostics
         VerifyBakedShapeCacheIdentity();
         VerifyCacheEvictionAndOversizedBypass();
         VerifyConcurrentCachePublication();
+        VerifyFailedBuildCanRetry();
 
         var cache = new VoxelShapeGeometryCache();
         var voxels = new bool[16 * 16 * 16];
@@ -170,6 +171,48 @@ internal static class VoxelShapeGeometryCacheDiagnostics
             throw new InvalidOperationException("Concurrent requests for one cache key generated duplicate geometry.");
         if (cache.Count != 1 || cache.CachedBytes != PackedVoxelVertexBuilder.Stride)
             throw new InvalidOperationException("Concurrent cache publication corrupted cache accounting.");
+    }
+
+
+    private static void VerifyFailedBuildCanRetry()
+    {
+        var cache = new VoxelShapeGeometryCache();
+        var shapeData = new bool[16 * 16 * 16];
+        shapeData[0] = true;
+        BakedBlockShape shape = BakedBlockShape.For(shapeData, null, null);
+        int attempts = 0;
+
+        bool failureObserved = false;
+        try
+        {
+            cache.GetOrAdd(shape, [91], () =>
+            {
+                attempts++;
+                throw new InvalidOperationException("Expected diagnostic factory failure.");
+            });
+        }
+        catch (InvalidOperationException exception) when (
+            exception.Message == "Expected diagnostic factory failure.")
+        {
+            failureObserved = true;
+        }
+
+        if (!failureObserved || attempts != 1 || cache.Count != 0 || cache.CachedBytes != 0)
+            throw new InvalidOperationException("A failed geometry build left invalid cache state.");
+
+        PackedVoxelVertex[] recovered = cache.GetOrAdd(shape, [91], () =>
+        {
+            attempts++;
+            return [new PackedVoxelVertex { Layer = 91 }];
+        });
+        PackedVoxelVertex[] cached = cache.GetOrAdd(shape, [91], () =>
+        {
+            attempts++;
+            return [];
+        });
+
+        if (!ReferenceEquals(recovered, cached) || attempts != 2 || cache.Count != 1)
+            throw new InvalidOperationException("A failed geometry build did not permit a clean cached retry.");
     }
 
 }
