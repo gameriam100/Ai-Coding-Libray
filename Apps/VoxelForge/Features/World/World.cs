@@ -562,7 +562,7 @@ public partial class MainWindow
         RebuildChunkIndex();
         _voxelRevision++;
         _lastPreviewSignature = null;
-        foreach (var key in _chunkBuildVersions.Keys.ToArray()) RemoveChunkVisual(key);
+        foreach (var key in _chunkBuildVersions.GetKeys()) RemoveChunkVisual(key);
         _renderBackend.ClearChunks();
         _chunkMeshesKnown.Clear();
         _chunkDirtySince.Clear();
@@ -622,7 +622,7 @@ public partial class MainWindow
             // Invalidate stale CPU results and cancel work that can no longer be
             // published. Debouncing/coalescing keeps rapid edit strokes to the newest
             // snapshot instead of allowing obsolete meshes to consume CPU.
-            _chunkBuildVersions[key] = _chunkBuildVersions.GetValueOrDefault(key) + 1;
+            _chunkBuildVersions.Advance(key);
             _chunkMeshesKnown.Remove(key);
             _renderBackend.CancelPendingChunkUpload(key.X, key.Y, key.Z);
             CancelObsoleteChunkBuild(key);
@@ -690,7 +690,7 @@ public partial class MainWindow
         {
             // Preserve the previous mesh until the updated microblock mesh is ready.
             // Only chunks that have become empty are removed immediately.
-            _chunkBuildVersions[key] = _chunkBuildVersions.GetValueOrDefault(key) + 1;
+            _chunkBuildVersions.Advance(key);
             _chunkMeshesKnown.Remove(key);
             // Coalesce rapid micro-block edits and cancel a superseded worker.
             CancelObsoleteChunkBuild(key);
@@ -758,7 +758,7 @@ public partial class MainWindow
     private void RemoveChunkVisual(RenderChunkKey key, bool invalidateViewport = true)
     {
         _chunkDirtySince.Remove(key);
-        _chunkBuildVersions[key] = _chunkBuildVersions.GetValueOrDefault(key) + 1;
+        _chunkBuildVersions.Advance(key);
         _chunkMeshesKnown.Remove(key);
         if (_chunkBuildCancellations.Remove(key, out var pending))
         {
@@ -816,8 +816,7 @@ public partial class MainWindow
 
         // Build generation is advanced when a job starts and invalidated immediately
         // by every subsequent edit. A stale worker can never publish over a new mesh.
-        long version = _chunkBuildVersions.GetValueOrDefault(key) + 1;
-        _chunkBuildVersions[key] = version;
+        long version = _chunkBuildVersions.Advance(key);
         int indexedCellCount = hasBlocks
             ? indexedCells!.Sum(span => span.Length)
             : 0;
@@ -1060,14 +1059,14 @@ public partial class MainWindow
 
                     if (task.IsCompletedSuccessfully)
                         ApplyChunkBuildResult(key, version, task.Result);
-                    else if (task.IsCanceled && _chunkBuildVersions.GetValueOrDefault(key) == version)
+                    else if (task.IsCanceled && _chunkBuildVersions.IsCurrent(key, version))
                     {
                         // A cancelled job that still owns the current generation did
                         // not publish a mesh. Release its known marker so streaming can retry.
                         _chunkMeshesKnown.Remove(key);
                         _urgentChunkBuilds.Add(key);
                     }
-                    else if (task.IsFaulted && _chunkBuildVersions.GetValueOrDefault(key) == version)
+                    else if (task.IsFaulted && _chunkBuildVersions.IsCurrent(key, version))
                     {
                         _chunkMeshesKnown.Remove(key);
                         ShowStatus($"Chunk render failed: {error ?? "Unknown mesh error."}");
@@ -1529,7 +1528,7 @@ public partial class MainWindow
 
     private void ApplyChunkBuildResult(RenderChunkKey key, long version, IndexedChunkMesh mesh)
     {
-        if (!_openGlAvailable || _renderShutdown.IsCancellationRequested || _chunkBuildVersions.GetValueOrDefault(key) != version) return;
+        if (!_openGlAvailable || _renderShutdown.IsCancellationRequested || !_chunkBuildVersions.IsCurrent(key, version)) return;
         _chunkDirtySince.Remove(key);
         _renderBackend.SetChunkMesh(key.X, key.Y, key.Z, mesh);
         OpenGlViewport.InvalidateVisual();
