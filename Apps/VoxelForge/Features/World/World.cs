@@ -1778,8 +1778,18 @@ public partial class MainWindow
         bool delayElapsed = nextDispatch == 0 || nowTimestamp >= nextDispatch;
         if (buildSlots > 0 && delayElapsed)
         {
+            // QueueChunkBuild captures its immutable mesh snapshot synchronously on
+            // the UI thread. Bound cumulative snapshot preparation per dispatcher
+            // pass so several expensive chunks cannot monopolize one frame.
+            const double snapshotPreparationBudgetMs = 4.0;
+            long snapshotBudgetStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            long snapshotBudgetTicks = (long)(snapshotPreparationBudgetMs *
+                System.Diagnostics.Stopwatch.Frequency / 1000.0);
             foreach (var key in _cachedRenderChunkKeys)
             {
+                if (queued > 0 &&
+                    System.Diagnostics.Stopwatch.GetTimestamp() - snapshotBudgetStarted >= snapshotBudgetTicks)
+                    break;
                 if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
                     streamHorizontalRadiusChunks, streamVerticalRadiusChunks)) continue;
                 if (_chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key)) continue;
