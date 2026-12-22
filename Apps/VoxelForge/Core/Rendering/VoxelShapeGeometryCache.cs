@@ -7,6 +7,10 @@ namespace VoxelForge.Native;
 /// Bounded, thread-safe cache for immutable CPU geometry derived from a baked voxel
 /// shape and its material-layer mapping. Cached arrays are read-only after publication.
 /// </summary>
+internal readonly record struct VoxelShapeGeometryCacheStatistics(
+    long CacheHits, long CacheMisses, long CoalescedRequests, long GeometryBuilds,
+    long FailedBuilds, long Evictions, long BypassedEntries, long CachedBytes, int EntryCount);
+
 internal sealed class VoxelShapeGeometryCache
 {
     private const long MaximumBytes = 8L * 1024 * 1024;
@@ -15,11 +19,30 @@ internal sealed class VoxelShapeGeometryCache
     private readonly Dictionary<CacheKey, Lazy<PackedVoxelVertex[]>> _inFlight = new();
     private readonly LinkedList<CacheEntry> _mostRecent = new();
     private long _cachedBytes;
+    private long _cacheHits, _cacheMisses, _coalescedRequests;
+    private long _geometryBuilds, _failedBuilds, _evictions, _bypassedEntries;
 
     public static VoxelShapeGeometryCache Shared { get; } = new();
 
     public long CachedBytes { get { lock (_sync) return _cachedBytes; } }
     public int Count { get { lock (_sync) return _entries.Count; } }
+
+    public VoxelShapeGeometryCacheStatistics GetStatistics()
+    {
+        lock (_sync)
+        {
+            return new VoxelShapeGeometryCacheStatistics(
+                Interlocked.Read(ref _cacheHits),
+                Interlocked.Read(ref _cacheMisses),
+                Interlocked.Read(ref _coalescedRequests),
+                Interlocked.Read(ref _geometryBuilds),
+                Interlocked.Read(ref _failedBuilds),
+                Interlocked.Read(ref _evictions),
+                Interlocked.Read(ref _bypassedEntries),
+                _cachedBytes,
+                _entries.Count);
+        }
+    }
 
     public PackedVoxelVertex[] GetOrAdd(
         BakedBlockShape shape, int[]? materialLayers, Func<PackedVoxelVertex[]> factory)
@@ -33,6 +56,7 @@ internal sealed class VoxelShapeGeometryCache
         {
             if (_entries.TryGetValue(key, out var found))
             {
+                Interlocked.Increment(ref _cacheHits);
                 _mostRecent.Remove(found);
                 _mostRecent.AddFirst(found);
                 return found.Value.Vertices;
@@ -43,15 +67,32 @@ internal sealed class VoxelShapeGeometryCache
             // parallel while duplicate requests share one worker-side build.
             if (!_inFlight.TryGetValue(key, out pending!))
             {
-                pending = new Lazy<PackedVoxelVertex[]>(factory, LazyThreadSafetyMode.ExecutionAndPublication);
+                Interlocked.Increment(ref _cacheMisses);
+                pending = new Lazy<PackedVoxelVertex[]>(() =>
+                {
+                    Interlocked.Increment(ref _geometryBuilds);
+                    try
+                    {
+                        return factory() ?? throw new InvalidOperationException("Geometry factory returned null.");
+                    }
+                    catch
+                    {
+                        Interlocked.Increment(ref _failedBuilds);
+                        throw;
+                    }
+                }, LazyThreadSafetyMode.ExecutionAndPublication);
                 _inFlight.Add(key, pending);
+            }
+            else
+            {
+                Interlocked.Increment(ref _coalescedRequests);
             }
         }
 
         PackedVoxelVertex[] created;
         try
         {
-            created = pending.Value ?? throw new InvalidOperationException("Geometry factory returned null.");
+            created = pending.Value;
         }
         catch
         {
@@ -80,13 +121,18 @@ internal sealed class VoxelShapeGeometryCache
                 return raced.Value.Vertices;
             }
 
-            if (bytes <= 0 || bytes > MaximumBytes) return created;
+            if (bytes <= 0 || bytes > MaximumBytes)
+            {
+                Interlocked.Increment(ref _bypassedEntries);
+                return created;
+            }
 
             while (_cachedBytes + bytes > MaximumBytes && _mostRecent.Last is { } oldest)
             {
                 _mostRecent.RemoveLast();
                 _entries.Remove(oldest.Value.Key);
                 _cachedBytes -= oldest.Value.Bytes;
+                Interlocked.Increment(ref _evictions);
             }
 
             var entry = new CacheEntry(key, created, bytes);
