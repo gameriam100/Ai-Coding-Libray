@@ -2,6 +2,8 @@
 
 ## In progress
 
+- Renderer stability: resident region ranges are reconstructed from the sorted chunk list after GPU upload/removal batches. Draw submission validates every region range before indexing the resident list, so stale metadata skips the affected region instead of terminating the render callback. Verify rapid chunk-boundary traversal and grid persistence on target hardware.
+
 - Camera/frame pacing follow-up: orbit, sky animation, and first-person simulation now use an 8 ms cadence. FPS-limited render callbacks that arrive before their deadline schedule one retry at the remaining interval, preserving the cap without dropping the next redraw.
 
 - Step 6 UI-thread snapshot preparation: custom baked shapes are now resolved once per block definition per chunk snapshot, rather than revalidating 4,096 occupancy bytes and material inputs for every placed instance. A regression diagnostic exercises 4,096 repeated lookups and verifies one retained entry per block type.
