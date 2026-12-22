@@ -1398,6 +1398,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
                 UpsertResidentChunkEntry(pair.Key, uploadedMesh);
                 _chunks[pair.Key] = uploadedMesh;
                 meshCommitted = true;
+                SetChunkInstances(pair.Key, indexedMesh.Instances);
 
                 if (!hasPrevious)
                     Interlocked.Increment(ref _residentChunkMeshCount);
@@ -2332,6 +2333,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles,
             _multiDrawCounts, DrawElementsType.UnsignedInt,
             _multiDrawOffsets, drawCount, _multiDrawBaseVertices);
+        DrawRegionInstances(regionEntry, residentChunks, frustum);
         return drawCount;
     }
 
@@ -2655,6 +2657,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         DeleteVertexArraySafe(ref _occlusionBoxVao);
         DeleteBufferSafe(ref _occlusionBoxVbo);
 
+        ReleaseInstancingResources();
         foreach (var mesh in _chunks.Values)
             AccountChunkMeshRemoval(mesh);
         _chunks.Clear();
@@ -2818,6 +2821,9 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         layout(location=4) in float aAo;
         layout(location=5) in float aSunlight;
         layout(location=6) in float aBlockLight;
+        layout(location=7) in vec3 iOffset;
+        layout(location=8) in float iLayer;
+        layout(location=9) in vec2 iLight;
         uniform mat4 uModelViewProjection;
         uniform vec3 uRegionTranslation;
         uniform vec3 uSunDirection;
@@ -2841,16 +2847,16 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         }
         void main()
         {
-            vec3 regionPosition = aPackedPosition * 32.0;
+            vec3 regionPosition = aPackedPosition * 32.0 + iOffset;
             vWorldPosition = regionPosition + uRegionTranslation;
             gl_Position = vec4(regionPosition, 1.0) * uModelViewProjection;
             vNormal = DecodeNormal(aNormalIndex);
             vUv = aPackedUv * 16.0;
-            vLayer = aLayer;
+            vLayer = aLayer + iLayer;
             vAo = aAo;
             vSun = max(dot(vNormal, normalize(uSunDirection)), 0.0);
-            vSunlight = aSunlight;
-            vBlockLight = aBlockLight;
+            vSunlight = aSunlight - iLight.x;
+            vBlockLight = max(aBlockLight, iLight.y);
         }
         """;
 
