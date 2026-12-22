@@ -18,7 +18,7 @@
             <Setter Property="Template"><Setter.Value>
                 <ControlTemplate TargetType="{x:Type Button}">
                     <controls:NineSlicePanel x:Name="ButtonSurface"
-                            ImageSource="/VoxelForge;component/Assets/UI/panel-border-004.png"
+                            ImageSource="/VoxelForge;component/Assets/UI/frame-button.png" BackgroundInset="2"
                             Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
                             SliceSize="8" SnapsToDevicePixels="True">
                         <ContentPresenter ContentSource="Content"
@@ -26,8 +26,8 @@
                             VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True" />
                     </controls:NineSlicePanel>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ButtonSurface" Property="Background" Value="#F0F5E9" /><Setter TargetName="ButtonSurface" Property="ImageSource" Value="/VoxelForge;component/Assets/UI/panel-transparent-border-009.png" /></Trigger>
-                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="ButtonSurface" Property="Background" Value="#DCE8D2" /><Setter TargetName="ButtonSurface" Property="ImageSource" Value="/VoxelForge;component/Assets/UI/panel-transparent-center-015.png" /></Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ButtonSurface" Property="Background" Value="#F0F5E9" /></Trigger>
+                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="ButtonSurface" Property="Background" Value="#DCE8D2" /></Trigger>
                         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="ButtonSurface" Property="Opacity" Value="0.48" /></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -52,10 +52,12 @@
             <Setter Property="ToolTipService.ShowDuration" Value="30000" />
         </Style>
         <Style x:Key="SectionCard" TargetType="{x:Type controls:NineSlicePanel}">
-            <Setter Property="ImageSource" Value="/Assets/UI/panel-transparent-border-009.png" />
+            <Setter Property="ImageSource" Value="/VoxelForge;component/Assets/UI/frame-section.png" />
+            <Setter Property="BackgroundInset" Value="4" />
+            <Setter Property="SliceSize" Value="8" />
             <Setter Property="Background" Value="#F7F9FC" />
             <Setter Property="Padding" Value="10" />
-            <Setter Property="Margin" Value="0,0,0,7" />
+            <Setter Property="Margin" Value="0,0,0,-6" />
         </Style>
         <Style TargetType="{x:Type Separator}">
             <Setter Property="Height" Value="22" />
@@ -90,21 +92,20 @@
         </Grid>
 
         <Border x:Name="GuiPanel" HorizontalAlignment="Left" VerticalAlignment="Stretch"
-                Margin="12" Width="380" CornerRadius="12" BorderBrush="#D7E0EA"
-                BorderThickness="1" Background="#F7FFFFFF" SnapsToDevicePixels="True">
+                Margin="12" Width="380" SnapsToDevicePixels="True">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <controls:NineSlicePanel IsHitTestVisible="False" Panel.ZIndex="0"
-                                          ImageSource="/VoxelForge;component/Assets/UI/panel-030.png"
-                                          Background="Transparent" Padding="0" SliceSize="8" />
+                <controls:NineSlicePanel IsHitTestVisible="False" Panel.ZIndex="0" BackgroundInset="4"
+                                          ImageSource="/VoxelForge;component/Assets/UI/frame-section.png"
+                                          Background="#F7FFFFFF" Padding="0" SliceSize="8" />
 
                 
 
-                <Grid Grid.Column="0" Margin="0" Panel.ZIndex="1">
+                <Grid Grid.Column="0" Margin="6" Panel.ZIndex="1">
                     <Grid.RowDefinitions><RowDefinition Height="58"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                    <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#DBE3EC" BorderThickness="0,0,0,1" Padding="12,8" CornerRadius="0,12,0,0">
+                    <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#334155" BorderThickness="0,0,0,2" Padding="12,8">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -210,7 +211,7 @@
 
                             <!-- BRUSH -->
                             <StackPanel x:Name="SectionBrush" Visibility="Collapsed">
-                                <controls:NineSlicePanel Style="{StaticResource SectionCard}" SliceSize="10">
+                                <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                     <StackPanel>
                                         <TextBlock Text="MODE" Style="{StaticResource FieldLabel}" Margin="0" />
                                         <ComboBox x:Name="BrushModeBox" SelectionChanged="BrushModeBox_SelectionChanged">
@@ -251,7 +252,7 @@
 
                             <!-- SELECTION -->
                             <StackPanel x:Name="SectionSelection" Visibility="Collapsed">
-                                <controls:NineSlicePanel Style="{StaticResource SectionCard}" SliceSize="10">
+                                <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                     <StackPanel>
                                         <DockPanel LastChildFill="False" Margin="0,0,0,5">
                                             <TextBlock Text="SELECTION" FontWeight="Bold" Foreground="#334155" VerticalAlignment="Center" />
@@ -299,7 +300,7 @@
 
                             <!-- WAYPOINTS -->
                             <StackPanel x:Name="SectionWaypoints" Visibility="Collapsed">
-                                <controls:NineSlicePanel Style="{StaticResource SectionCard}" SliceSize="10">
+                                <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                     <StackPanel>
                                         <DockPanel>
                                             <TextBlock Text="SAVED POSITIONS" Style="{StaticResource FieldLabel}" Margin="0" />
@@ -329,9 +330,9 @@
                                     <Button Tag="attribution" Content="Attribution" MinHeight="42" HorizontalContentAlignment="Left" Click="SettingsMenuItem_Click" />
                                 </StackPanel>
                                 <StackPanel x:Name="SettingsGraphicsSection" Visibility="Collapsed">
-                                    <TextBlock Text="Graphics and Performance" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
-                                    <controls:NineSlicePanel Style="{StaticResource SectionCard}" SliceSize="10">
+                                    <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                         <StackPanel>
+<TextBlock Text="Graphics and Performance" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
                                             <TextBlock Text="GRAPHICS PRESET" Style="{StaticResource FieldLabel}" />
                                             <ComboBox x:Name="GraphicsPresetBox" SelectedIndex="1" SelectionChanged="GraphicsPreset_SelectionChanged">
                                                 <ComboBoxItem Content="Low graphics" Tag="Low" />
@@ -420,9 +421,9 @@
                                 </StackPanel>
 
                                 <StackPanel x:Name="SettingsTimeSection" Visibility="Collapsed">
-                                    <TextBlock Text="World Time" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
-                                    <controls:NineSlicePanel Style="{StaticResource SectionCard}" SliceSize="10">
+                                    <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                         <StackPanel>
+<TextBlock Text="World Time" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
                                             <DockPanel>
                                                 <TextBlock Text="In-game time" Style="{StaticResource FieldLabel}" Margin="0" />
                                                 <TextBlock x:Name="SkyTimeValue" Text="00:00" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="11" FontWeight="Bold" />
@@ -449,9 +450,9 @@
                                 </StackPanel>
 
                                 <StackPanel x:Name="SettingsControlsSection" Visibility="Collapsed">
-                                    <TextBlock Text="Controls" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
-                                    <controls:NineSlicePanel Style="{StaticResource SectionCard}" SliceSize="10">
+                                    <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                         <StackPanel>
+<TextBlock Text="Controls" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
                                             <DockPanel><TextBlock Text="Move speed" Style="{StaticResource FieldLabel}" Margin="0"/><TextBlock x:Name="MoveSpeedValue" Text="1.0×" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" /></DockPanel>
                                             <Slider x:Name="MoveSpeedSlider" Minimum="1" Maximum="10" Value="1" TickFrequency="0.1" ValueChanged="MoveSpeedSlider_ValueChanged" />
                                             <DockPanel><TextBlock Text="Sensitivity" Style="{StaticResource FieldLabel}" Margin="0"/><TextBlock x:Name="SensitivityValue" Text="100%" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" /></DockPanel>
@@ -466,9 +467,9 @@
                                 </StackPanel>
 
                                 <StackPanel x:Name="SettingsWorldSection" Visibility="Collapsed">
-                                    <TextBlock Text="World" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
-                                    <controls:NineSlicePanel Style="{StaticResource SectionCard}" SliceSize="10">
+                                    <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                         <StackPanel>
+<TextBlock Text="World" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
                                             <TextBlock Text="Infinite horizontal build area" FontWeight="SemiBold" Foreground="#334155" Margin="0,4,0,2" />
                                             <TextBlock Text="X/Z extend as you build. Vertical range: 0–299 blocks. Grid and floor follow the player render distance." FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,6" />
                                             <CheckBox x:Name="NoClipBox" Content="No clip" Margin="0,4,0,2" Checked="NoClip_Changed" Unchecked="NoClip_Changed" />
@@ -478,9 +479,9 @@
                                 </StackPanel>
 
                                 <StackPanel x:Name="SettingsEffectsSection" Visibility="Collapsed">
-                                    <TextBlock Text="Effects" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
-                                    <controls:NineSlicePanel Style="{StaticResource SectionCard}" SliceSize="10">
+                                    <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                         <StackPanel>
+<TextBlock Text="Effects" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
                                             <CheckBox x:Name="PlaceSoundsBox" Content="Place sounds" IsChecked="True" Checked="Effects_Changed" Unchecked="Effects_Changed" />
                                             <CheckBox x:Name="BreakSoundsBox" Content="Break sounds" IsChecked="True" Checked="Effects_Changed" Unchecked="Effects_Changed" />
                                             <CheckBox x:Name="ParticlesBox" Content="Particles" IsChecked="True" Checked="Effects_Changed" Unchecked="Effects_Changed" />
@@ -490,9 +491,9 @@
                                     </controls:NineSlicePanel>
                                 </StackPanel>
                                 <StackPanel x:Name="SettingsAttributionSection" Visibility="Collapsed">
-                                    <TextBlock Text="Attribution" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
-                                    <controls:NineSlicePanel Style="{StaticResource SectionCard}" SliceSize="10">
+                                    <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                         <StackPanel>
+<TextBlock Text="Attribution" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
                                             <TextBlock Text="PROMPTING AND PROJECT DIRECTION" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="0,0,0,6" />
                                             <TextBlock Text="gameriam100" FontSize="15" FontWeight="Bold" Foreground="#1D4ED8" />
                                             <TextBlock Text="Project creator, prompter, and idea man." FontSize="10" Foreground="#475569" TextWrapping="Wrap" Margin="0,2,0,10" />
@@ -516,7 +517,7 @@
 
                             <!-- WORLDS -->
                             <StackPanel x:Name="SectionWorlds" Visibility="Collapsed">
-                                <controls:NineSlicePanel Style="{StaticResource SectionCard}" SliceSize="10">
+                                <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                     <StackPanel>
                                         <TextBlock Text="WORLD LIBRARY" FontWeight="Bold" Foreground="#334155" />
                                         <TextBlock Text="Create, switch, remove, import, and back up worlds." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="0,3,0,7" />
@@ -545,7 +546,7 @@
 
                             <!-- ATTRIBUTES -->
                             <StackPanel x:Name="SectionAttributes" Visibility="Collapsed">
-                                <controls:NineSlicePanel Style="{StaticResource SectionCard}" SliceSize="10">
+                                <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                     <StackPanel>
                                         <TextBlock Text="BLOCK ATTRIBUTES" FontWeight="Bold" Foreground="#334155" />
                                         <TextBlock Text="Select blocks in the viewport, then choose the attributes to apply." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="0,3,0,8" />
@@ -566,7 +567,7 @@
 
                             <!-- KEYBINDS -->
                             <StackPanel x:Name="SectionKeybinds" Visibility="Collapsed">
-                                <controls:NineSlicePanel Style="{StaticResource SectionCard}" SliceSize="10">
+                                <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                     <StackPanel>
                                         <TextBlock Text="EDITOR" FontWeight="Bold" Foreground="#334155" Margin="0,0,0,5" />
                                         <DockPanel Margin="0,3" LastChildFill="False"><TextBlock DockPanel.Dock="Right" Text="Toggle player view / editor menu" Foreground="#334155" VerticalAlignment="Center" TextWrapping="Wrap" /><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="9,3" Margin="0,0,10,0"><TextBlock Text="E" FontWeight="Bold" Foreground="#315D39" /></Border></DockPanel>

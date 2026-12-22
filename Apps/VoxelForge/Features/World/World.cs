@@ -900,18 +900,6 @@ public partial class MainWindow
             }
         }
 
-        // Remove custom parent cubes from the coarse occupancy halo. Their
-        // geometry is represented by the precise microcells below; retaining a
-        // full parent cube here would incorrectly hide neighboring block faces.
-        foreach (Cell parent in customShapeParents)
-        {
-            int lx = parent.X - originX + 1;
-            int ly = parent.Y - originY + 1;
-            int lz = parent.Z - originZ + 1;
-            if ((uint)lx < 18 && (uint)ly < 18 && (uint)lz < 18)
-                occupancy[lx + 18 * (ly + 18 * lz)] = 0;
-        }
-
         // Custom shapes are partial occupancy: retain their baked edge masks for neighbor culling.
         BakedBlockShape?[]? shapeAt = null;
         if (bakedBlocks.Count > 0)
@@ -1369,6 +1357,8 @@ public partial class MainWindow
                     }
 
                     GreedyQuad quad = CreateGreedyQuad(face, plane, u, v, width, height);
+                    int offsetU = face is 3 or 5 ? (16 - (u + width) % 16) % 16 : u % 16;
+                    int offsetV = v % 16;
                     for (int vertex = 0; vertex < 4; vertex++)
                     {
                         Point3D point = quad.GetPoint(vertex);
@@ -1376,7 +1366,7 @@ public partial class MainWindow
                         output.Add(PackedVoxelVertexBuilder.PackVertex(
                             (float)point.X * microSize, (float)point.Y * microSize, (float)point.Z * microSize,
                             (float)quad.Normal.X, (float)quad.Normal.Y, (float)quad.Normal.Z,
-                            (float)uv.X, (float)uv.Y, textureLayer, 1f, 1f,
+                            (float)(uv.X + offsetU) * microSize, (float)(uv.Y + offsetV) * microSize, textureLayer, 1f, 1f,
                             regionOffsetX, regionOffsetY, regionOffsetZ));
                     }
                 }

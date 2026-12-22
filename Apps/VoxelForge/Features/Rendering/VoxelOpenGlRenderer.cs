@@ -175,6 +175,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private double _lastGridBuildMilliseconds;
     private long _gridPreparationRequestCount;
     private long _lastRenderCallbackTimestamp;
+    private double _lastGpuSampleMilliseconds;
+    private long _lastGpuSampleTimestamp;
     private long _gridBufferUploadCount;
     private const int GpuQueryRingSize = 4;
     private readonly GpuQuerySlot[] _gpuQuerySlots =
@@ -411,6 +413,11 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             InitializeGpuTimerQueries();
         if (collectGpuDiagnostics && _gpuTimerQueriesSupported)
             PollGpuTimerQueries(out gpuMillisecondsCompleted, out gpuSamplesCompleted);
+        if (gpuSamplesCompleted > 0)
+        {
+            _lastGpuSampleMilliseconds = gpuMillisecondsCompleted / gpuSamplesCompleted;
+            _lastGpuSampleTimestamp = frameStart;
+        }
         bool processChunkUploads = quality.DrawChunkPass;
         Volatile.Write(ref _chunkUploadsPaused, processChunkUploads ? 0 : 1);
         if (Volatile.Read(ref _pendingGpuWork) != 0)
@@ -1161,10 +1168,9 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             previous.FrameCallbackIntervalMilliseconds > 20.5)
             return 1;
 
-        bool gpuMeasured = previous.GpuTimingSupported && previous.GpuSamplesCompleted > 0;
-        if (!gpuMeasured) return 1;
+        if (!HasRecentGpuSample()) return 1;
 
-        double gpuMs = previous.GpuMilliseconds;
+        double gpuMs = _lastGpuSampleMilliseconds;
         if (previous.CpuMilliseconds < 4.0 && gpuMs < 5.0) return 2;
         if (previous.CpuMilliseconds < 7.0 && gpuMs < 9.0) return 2;
         return 1;
@@ -1177,16 +1183,20 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             previous.FrameCallbackIntervalMilliseconds > 20.5)
             return 512L * 1024L;
 
-        if (!previous.GpuTimingSupported || previous.GpuSamplesCompleted <= 0)
+        if (!HasRecentGpuSample())
             return 512L * 1024L;
 
         // Keep uploads small while either side of the render pipeline is busy.
-        if (previous.CpuMilliseconds >= 7.0 || previous.GpuMilliseconds >= 9.0)
+        if (previous.CpuMilliseconds >= 7.0 || _lastGpuSampleMilliseconds >= 9.0)
             return 1L * 1024L * 1024L;
-        if (previous.CpuMilliseconds >= 4.0 || previous.GpuMilliseconds >= 5.0)
+        if (previous.CpuMilliseconds >= 4.0 || _lastGpuSampleMilliseconds >= 5.0)
             return 1L * 1024L * 1024L;
         return MaxChunkUploadBytesPerFrame;
     }
+
+    private bool HasRecentGpuSample() =>
+        _gpuTimerQueriesSupported && _lastGpuSampleTimestamp != 0 &&
+        System.Diagnostics.Stopwatch.GetTimestamp() - _lastGpuSampleTimestamp <= System.Diagnostics.Stopwatch.Frequency;
 
     private void OrphanAndUploadElementBuffer(int capacityBytes, int requiredBytes, uint[] data)
     {

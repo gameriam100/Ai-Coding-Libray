@@ -1515,34 +1515,17 @@ public partial class MainWindow
 
     private bool ApplyCustomShapeAt(Cell parent, bool[] shape)
     {
-        // Test the actual occupied microvoxels below instead of rejecting the
-        // whole 1x1x1 cell when only empty space intersects the player.
-        if (!InBounds(parent) || _collisionOccupancy.IsOccupied(parent)) return false;
+        if (!shape.Any(occupied => occupied) || !CanPlaceCell(parent)) return false;
         if (_smallVoxels.Keys.Any(micro => ToBlockCell(micro) == parent))
         {
             ShowStatus("That block space already contains small blocks.");
             return false;
         }
-        var targets = new List<MicroCell>();
-        int ox = parent.X * 16, oy = parent.Y * 16, oz = parent.Z * 16;
-        for (int y = 0; y < 16; y++)
-        for (int z = 0; z < 16; z++)
-        for (int x = 0; x < 16; x++)
-        {
-            if (!shape[x + 16 * (z + 16 * y)]) continue;
-            var micro = new MicroCell(ox + x, oy + y, oz + z);
-            if (!InMicroBounds(micro) || _smallVoxels.ContainsKey(micro) || IsPlayerIntersectingMicroCell(micro))
-            {
-                ShowStatus("Custom block placement is blocked by an occupied cell or the player.");
-                return false;
-            }
-            targets.Add(micro);
-        }
-        if (targets.Count == 0) return false;
         CaptureStrokeUndo();
-        foreach (MicroCell micro in targets) SetSmallVoxel(micro, SelectedBlock);
-        RefreshChunksForMicroCells(targets);
-        EmitEditFeedback([parent], true);
+        var applied = SetVoxelsBatch([new KeyValuePair<Cell, BlockDefinition>(parent, SelectedBlock)]);
+        if (applied.Count == 0) return false;
+        RefreshChunksForCells(applied, true);
+        EmitEditFeedback(applied, true);
         ScheduleAutosave();
         return true;
     }

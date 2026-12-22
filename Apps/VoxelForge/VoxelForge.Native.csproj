@@ -46,6 +46,8 @@
     <Resource Include="Assets/UI/panel-transparent-border-009.png" />
     <Resource Include="Assets/UI/panel-transparent-border-015.png" />
     <Resource Include="Assets/UI/panel-030.png" />
+    <Resource Include="Assets/UI/frame-section.png" />
+    <Resource Include="Assets/UI/frame-button.png" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Assets/Textures/block_texture_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

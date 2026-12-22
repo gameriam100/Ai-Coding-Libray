@@ -15,6 +15,10 @@ public sealed class NineSlicePanel : Decorator
         DependencyProperty.Register(nameof(Background), typeof(Brush), typeof(NineSlicePanel),
             new FrameworkPropertyMetadata(Brushes.Transparent, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty BackgroundInsetProperty =
+        DependencyProperty.Register(nameof(BackgroundInset), typeof(double), typeof(NineSlicePanel),
+            new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsRender));
+
     public static readonly DependencyProperty PaddingProperty =
         DependencyProperty.Register(nameof(Padding), typeof(Thickness), typeof(NineSlicePanel),
             new FrameworkPropertyMetadata(new Thickness(12), FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsArrange));
@@ -24,6 +28,14 @@ public sealed class NineSlicePanel : Decorator
             new FrameworkPropertyMetadata(12d, FrameworkPropertyMetadataOptions.AffectsRender));
 
     private BitmapSource[]? _slices;
+
+    public NineSlicePanel() => RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
+
+    public double BackgroundInset
+    {
+        get => (double)GetValue(BackgroundInsetProperty);
+        set => SetValue(BackgroundInsetProperty, value);
+    }
 
     public ImageSource? ImageSource
     {
@@ -72,7 +84,9 @@ public sealed class NineSlicePanel : Decorator
     protected override void OnRender(DrawingContext drawingContext)
     {
         base.OnRender(drawingContext);
-        drawingContext.DrawRectangle(Background, null, new Rect(RenderSize));
+        drawingContext.DrawRectangle(Background, null, new Rect(BackgroundInset, BackgroundInset,
+            Math.Max(0, RenderSize.Width - BackgroundInset * 2),
+            Math.Max(0, RenderSize.Height - BackgroundInset * 2)));
         EnsureSlices();
         if (_slices is not { Length: 9 } slices) return;
 
