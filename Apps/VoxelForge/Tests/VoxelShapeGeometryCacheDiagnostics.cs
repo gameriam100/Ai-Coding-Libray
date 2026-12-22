@@ -4,6 +4,8 @@ internal static class VoxelShapeGeometryCacheDiagnostics
 {
     public static void RunAll()
     {
+        VerifyBakedShapeCacheIdentity();
+
         var cache = new VoxelShapeGeometryCache();
         var voxels = new bool[16 * 16 * 16];
         voxels[0] = true;
@@ -40,4 +42,35 @@ internal static class VoxelShapeGeometryCacheDiagnostics
         if (cache.CachedBytes <= 0 || cache.Count != 4)
             throw new InvalidOperationException("Cached geometry accounting is inconsistent.");
     }
+    private static void VerifyBakedShapeCacheIdentity()
+    {
+        var sharedMaterials = new byte[16 * 16 * 16];
+        var firstShapeData = new bool[16 * 16 * 16];
+        var secondShapeData = new bool[16 * 16 * 16];
+        firstShapeData[0] = true;
+        secondShapeData[1] = true;
+
+        BakedBlockShape firstShape = BakedBlockShape.For(firstShapeData, sharedMaterials, ["stone"]);
+        BakedBlockShape secondShape = BakedBlockShape.For(secondShapeData, sharedMaterials, ["stone"]);
+        if (ReferenceEquals(firstShape, secondShape) || firstShape.Quads.Length == 0 || secondShape.Quads.Length == 0)
+            throw new InvalidOperationException("Different voxel shapes must not share a baked-shape cache entry.");
+
+        var sameShapeData = new bool[16 * 16 * 16];
+        sameShapeData[0] = true;
+        var voxelMaterials = new byte[16 * 16 * 16];
+        voxelMaterials[0] = 1;
+        BakedBlockShape red = BakedBlockShape.For(sameShapeData, voxelMaterials, ["red", "blue"]);
+        BakedBlockShape blue = BakedBlockShape.For(sameShapeData, voxelMaterials, ["green", "yellow"]);
+        if (ReferenceEquals(red, blue) || red.Quads.Any(q => q.Material == byte.MaxValue) ||
+            !red.Quads.Any(q => q.Material == 1) || !blue.Quads.Any(q => q.Material == 1))
+            throw new InvalidOperationException("Different material-name configurations must not share baked geometry.");
+
+        string[] mutableNames = ["first", "second"];
+        BakedBlockShape beforeMutation = BakedBlockShape.For(sameShapeData, voxelMaterials, mutableNames);
+        mutableNames[0] = "changed";
+        BakedBlockShape afterMutation = BakedBlockShape.For(sameShapeData, voxelMaterials, ["first", "second"]);
+        if (!ReferenceEquals(beforeMutation, afterMutation))
+            throw new InvalidOperationException("Baked-shape cache keys must snapshot material-name configuration.");
+    }
+
 }

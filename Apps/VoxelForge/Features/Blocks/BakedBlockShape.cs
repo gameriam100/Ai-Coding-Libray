@@ -10,7 +10,7 @@ internal readonly record struct BakedQuad(byte Face, byte Plane, byte U, byte V,
 internal sealed class BakedBlockShape
 {
     private const int Size = 16;
-    private static readonly ConditionalWeakTable<object, BakedBlockShape> Cache = new();
+    private static readonly ConditionalWeakTable<bool[], ShapeCacheBucket> Cache = new();
     public static BakedBlockShape Cube { get; } = Bake(Enumerable.Repeat(true, Size * Size * Size).ToArray(), null, null);
     public BakedQuad[] Quads { get; }
     public bool IsFullCube { get; }
@@ -26,9 +26,57 @@ internal sealed class BakedBlockShape
         DetailQuadCount = quads.Count(quad => !quad.OnEdge);
     }
 
-    public static BakedBlockShape For(bool[] shape, byte[]? voxelMaterials, string[]? materials) =>
-        Cache.GetValue((object?)voxelMaterials ?? shape, _ => Bake(shape, voxelMaterials, materials));
+    public static BakedBlockShape For(bool[] shape, byte[]? voxelMaterials, string[]? materials)
+    {
+        ArgumentNullException.ThrowIfNull(shape);
+        ShapeCacheBucket bucket = Cache.GetValue(shape, static _ => new ShapeCacheBucket());
+        var key = new MaterialKey(voxelMaterials, materials);
+        lock (bucket.Sync)
+        {
+            if (bucket.Entries.TryGetValue(key, out BakedBlockShape? cached))
+                return cached;
+            BakedBlockShape baked = Bake(shape, voxelMaterials, materials);
+            bucket.Entries.Add(key, baked);
+            return baked;
+        }
+    }
+
     public int EdgeRow(int face, int row) => _edges[face][row];
+
+    private sealed class ShapeCacheBucket
+    {
+        public object Sync { get; } = new();
+        public Dictionary<MaterialKey, BakedBlockShape> Entries { get; } = new();
+    }
+
+    private readonly struct MaterialKey : IEquatable<MaterialKey>
+    {
+        private readonly byte[]? _voxelMaterials;
+        private readonly string[] _materials;
+
+        public MaterialKey(byte[]? voxelMaterials, string[]? materials)
+        {
+            bool colored = voxelMaterials is { Length: Size * Size * Size } && materials is { Length: > 0 };
+            _voxelMaterials = colored ? voxelMaterials : null;
+            _materials = colored ? (string[])materials!.Clone() : Array.Empty<string>();
+        }
+
+        public bool Equals(MaterialKey other) =>
+            ReferenceEquals(_voxelMaterials, other._voxelMaterials) &&
+            _materials.SequenceEqual(other._materials, StringComparer.Ordinal);
+
+        public override bool Equals(object? obj) => obj is MaterialKey other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            var hash = new HashCode();
+            if (_voxelMaterials is not null)
+                hash.Add(RuntimeHelpers.GetHashCode(_voxelMaterials));
+            foreach (string material in _materials)
+                hash.Add(material, StringComparer.Ordinal);
+            return hash.ToHashCode();
+        }
+    }
 
     private static BakedBlockShape Bake(bool[] shape, byte[]? voxelMaterials, string[]? materials)
     {
@@ -88,7 +136,7 @@ internal sealed class BakedBlockShape
         bool oneColor = !colored || voxelMaterials!.Where((_, i) => shape[i]).Distinct().Count() <= 1;
         return new BakedBlockShape(quads.ToArray(), edges, oneColor && shape.All(filled => filled))
         {
-            Materials = colored ? materials : null
+            Materials = colored ? (string[])materials!.Clone() : null
         };
     }
 }
