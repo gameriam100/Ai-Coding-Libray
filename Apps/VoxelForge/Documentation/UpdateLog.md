@@ -1,3 +1,4 @@
+1.6.031 — Reduced GPU work during orbit-camera movement with temporary 75% render resolution, and deferred occlusion queries until the view is stable; small scenes skip queries whose overhead outweighs their culling benefit.
 1.6.030 — Coalesced rapid mouse-wheel zoom events with orbit-camera updates to avoid redundant camera applications and viewport invalidations.
 1.6.029 — Fixed orbit-camera visibility scheduling to use the stable build focus and moved the coalesced camera timer to Input priority to reduce input starvation.
 1.6.028 — Reduced camera stutter by limiting orbit-camera updates to a 16 ms cadence and requesting chunk visibility refreshes only when camera chunk coordinates change.

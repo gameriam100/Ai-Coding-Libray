@@ -119,9 +119,18 @@ public partial class MainWindow
             double verticalRenderDistance = fallbackActive
                 ? Math.Min(effectiveVerticalRenderDistance, 96.0)
                 : effectiveVerticalRenderDistance;
+            long lastOrbitInput = Volatile.Read(ref _lastOrbitCameraInputTimestamp);
+            bool orbitCameraInMotion = lastOrbitInput != 0 &&
+                System.Diagnostics.Stopwatch.GetTimestamp() - lastOrbitInput <=
+                System.Diagnostics.Stopwatch.Frequency * 0.18;
+            // Custom 3D blocks add substantial fragment work when many shapes fill
+            // the viewport. Render camera motion at 75% resolution (56% of pixels),
+            // then restore the configured scale 180 ms after the last orbit input.
+            // This is temporary and does not change saved render-quality settings.
+            float configuredRenderScale = (float)_renderResolutionScale;
             float renderScale = fallbackActive
-                ? Math.Min((float)_renderResolutionScale, 0.5f)
-                : (float)_renderResolutionScale;
+                ? Math.Min(configuredRenderScale, 0.5f)
+                : orbitCameraInMotion ? Math.Min(configuredRenderScale, 0.75f) : configuredRenderScale;
             bool customBlockBuildMode = _isBuildingCustomBlock;
             RenderQualitySettings renderQuality = new(
                 !customBlockBuildMode && _showEditorGrid && _renderGridEnabled && !fallbackActive,
