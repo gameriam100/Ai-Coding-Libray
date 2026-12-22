@@ -45,6 +45,7 @@
 ## Update 7 — project-loading efficiency
 
 - First slice: reuse the post-restoration block-ID dictionary for tint, custom-color, selected-block, favorite, and recent-block resolution. This removes repeated linear scans of the block registry during project application without changing project serialization or validation.
+- Second slice: build the lookup before custom-color restoration, resolve custom-color source IDs through it, and add restored definitions to that same dictionary. Custom-texture definitions are then folded into the lookup, avoiding a second full dictionary construction.
 - Further work: profile project loading and reduce remaining temporary DTO/list allocations only where measurements identify a meaningful cost.
 
 ## Next
