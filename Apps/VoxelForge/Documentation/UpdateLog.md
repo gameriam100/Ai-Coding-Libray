@@ -1,3 +1,4 @@
+1.6.034 — Resolve each custom 3D block definition's baked shape once per chunk snapshot and reuse it for all instances, including boundary neighbors; added a 4,096-lookup regression check.
 1.6.033 — Added conservative per-shape-batch frustum culling for custom 3D-block instances, skipping off-screen instanced draws without changing shape geometry or material data.
 1.6.032 — Added per-frame custom 3D-block instance, instanced batch, and indexed vertex-reference submission counters to performance diagnostics.
 1.6.031 — Reduced GPU work during orbit-camera movement with temporary 75% render resolution, and deferred occlusion queries until the view is stable; small scenes skip queries whose overhead outweighs their culling benefit.
