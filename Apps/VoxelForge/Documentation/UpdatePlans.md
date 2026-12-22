@@ -2,6 +2,8 @@
 
 ## In progress
 
+- Camera/frame pacing follow-up: orbit, sky animation, and first-person simulation now use an 8 ms cadence. FPS-limited render callbacks that arrive before their deadline schedule one retry at the remaining interval, preserving the cap without dropping the next redraw.
+
 - Step 6 UI-thread snapshot preparation: custom baked shapes are now resolved once per block definition per chunk snapshot, rather than revalidating 4,096 occupancy bytes and material inputs for every placed instance. A regression diagnostic exercises 4,096 repeated lookups and verifies one retained entry per block type.
 
 - Step 7 custom 3D-block visibility: conservative per-shape-batch bounds are now tested against the camera frustum before instanced draw submission. Next, validate culling behavior and measure batch/instance submission changes in representative scenes; do not infer frame-rate gains from submission counters alone.
