@@ -789,6 +789,7 @@ public partial class MainWindow
             : 0;
         var cells = new BlockCellSnapshot[indexedCellCount];
         var customShapeMicroCells = new List<SmallBlockSnapshot>();
+        var customShapeParents = new HashSet<Cell>();
         int cellCount = 0;
         if (hasBlocks)
         {
@@ -799,6 +800,7 @@ public partial class MainWindow
                 if (!_voxels.TryGetValue(cell, out BlockDefinition? block)) continue;
                 if (block.CustomShapeVoxels is { Length: 4096 } shape)
                 {
+                    customShapeParents.Add(cell);
                     // Expand custom shape occupancy into the same lightweight
                     // microvoxel mesh path used by small blocks. This preserves
                     // the 1/16-cell silhouette and face textures without emitting
@@ -917,9 +919,8 @@ public partial class MainWindow
         // Remove custom parent cubes from the coarse occupancy halo. Their
         // geometry is represented by the precise microcells below; retaining a
         // full parent cube here would incorrectly hide neighboring block faces.
-        foreach (SmallBlockSnapshot customCell in customShapeMicroCells)
+        foreach (Cell parent in customShapeParents)
         {
-            Cell parent = ToBlockCell(customCell.Cell);
             int lx = parent.X - originX + 1;
             int ly = parent.Y - originY + 1;
             int lz = parent.Z - originZ + 1;
@@ -963,8 +964,7 @@ public partial class MainWindow
                     // Custom parent cells are represented by their microvoxels;
                     // treating the parent as a solid cube would hide every
                     // internal micro-face and erase the custom silhouette.
-                    if (!_voxels.TryGetValue(occupiedCell, out BlockDefinition? occupiedBlock) ||
-                        occupiedBlock.CustomShapeVoxels is not { Length: 4096 })
+                    if (!customShapeParents.Contains(occupiedCell))
                         blockOccupancy.Add(occupiedCell);
                 }
         }
