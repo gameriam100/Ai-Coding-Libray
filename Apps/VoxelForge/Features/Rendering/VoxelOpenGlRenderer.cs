@@ -2035,9 +2035,11 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
             if (!IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
                 horizontalFadeStart, verticalFadeStart)) continue;
-            if (_occludedRegions.Contains(regionEntry.Region)) continue;
+            // Re-query previously occluded regions so newly exposed geometry can
+            // become visible without requiring camera movement or a chunk upload.
             TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount, allowOcclusionQueries,
                 view, projection, _blockOpaqueProgram, ref occlusionQueriesIssued);
+            if (_occludedRegions.Contains(regionEntry.Region)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
                 camera.Position, lodFadeEndSquared, false, false,
                 _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc);
@@ -2065,9 +2067,10 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
             if (IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
                 horizontalFadeStart, verticalFadeStart)) continue;
-            if (_occludedRegions.Contains(regionEntry.Region)) continue;
+            // Keep the edge pass's occlusion state refreshable as well.
             TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount, allowOcclusionQueries,
                 view, projection, _blockProgram, ref occlusionQueriesIssued);
+            if (_occludedRegions.Contains(regionEntry.Region)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
                 camera.Position, lodFadeEndSquared, false, false,
                 _blockModelViewProjectionLoc, _blockRegionTranslationLoc);
