@@ -2,6 +2,7 @@
 
 ## Completed
 
+- Unified voxel data Step 1 audit: documented current normal, microvoxel, custom-shape, collision, rendering, and persistence representations; defined the shared logical data contract, scale-specific storage strategy, and migration invariants in `Documentation/UnifiedVoxelData.md`.
 - FPS limiting preserves fractional target rates while discarding multi-frame backlog after a slow callback, preventing brief above-cap catch-up bursts.
 
 - GPU mesh uploads are spread across frames using adaptive count and byte budgets; oversized meshes no longer block smaller queued uploads, and chunk GPU ranges grow in place when adjacent space is free.
@@ -19,11 +20,12 @@
 
 ## Next
 
-1. Add binary project round-trip tests, including malformed files and legacy JSON compatibility.
-2. Add chunk-index tests for span splitting, merging, negative coordinates, and chunk-boundary edits.
-3. Build and run the standalone tests on Windows, including the six-face winding regression.
-4. Visually verify all generated greedy and microvoxel face windings before reconsidering back-face culling; measure idle redraw behavior and GPU frame times on the target integrated GPU.
-5. Recheck autosave recovery after interrupted writes and dispatcher responsiveness with copied in-game diagnostics.
+1. Unified voxel data Step 2: implement the shared material registry/compact material IDs for normal and microvoxel storage, then migrate tiny-voxel values away from per-cell `BlockDefinition` references. Preserve serialized block IDs and add round-trip/negative-coordinate tests before changing the storage container.
+2. Add binary project round-trip tests, including malformed files and legacy JSON compatibility.
+3. Add chunk-index tests for span splitting, merging, negative coordinates, and chunk-boundary edits.
+4. Build and run the standalone tests on Windows, including the six-face winding regression.
+5. Visually verify all generated greedy and microvoxel face windings before reconsidering back-face culling; measure idle redraw behavior and GPU frame times on the target integrated GPU.
+6. Recheck autosave recovery after interrupted writes and dispatcher responsiveness with copied in-game diagnostics.
 
 ## Later
 
