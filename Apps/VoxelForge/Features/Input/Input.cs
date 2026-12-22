@@ -213,7 +213,11 @@ public partial class MainWindow
             _lastEditTick = DateTime.UtcNow;
             if (_brushMode == "Drawing") StartDrawingPlane(hit);
             var target = ResolveBreakTarget(point, hit);
-            if (target is not null) BeginVoxelStroke(false, hit, target.Value, point);
+            if (target is not null)
+            {
+                BeginVoxelStroke(false, hit, target.Value, point);
+                _editTimer.Start();
+            }
             Mouse.Capture(OpenGlViewport, CaptureMode.Element);
             e.Handled = true;
         }
@@ -227,7 +231,11 @@ public partial class MainWindow
             _lastEditTick = DateTime.UtcNow;
             if (_brushMode == "Drawing") StartDrawingPlane(hit);
             var target = ResolvePlaceTarget(point, hit);
-            if (target is not null) BeginVoxelStroke(true, hit, target.Value, point);
+            if (target is not null)
+            {
+                BeginVoxelStroke(true, hit, target.Value, point);
+                _editTimer.Start();
+            }
             else ShowStatus("No block face is in reach. Move closer or check the camera and build area.");
             Mouse.Capture(OpenGlViewport, CaptureMode.Element);
             e.Handled = true;
