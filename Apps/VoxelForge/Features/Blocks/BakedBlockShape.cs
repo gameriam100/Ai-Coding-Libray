@@ -128,10 +128,10 @@ internal sealed class BakedBlockShape
                 if (!source[index]) continue;
                 filled++;
                 if (!colored) continue;
-                int material = sourceMaterials![index];
-                counts[material]++;
-                if (firstMaterial < 0) firstMaterial = material;
-                else if (firstMaterial != material) mixedMaterials = true;
+                int sourceMaterial = sourceMaterials![index];
+                counts[sourceMaterial]++;
+                if (firstMaterial < 0) firstMaterial = sourceMaterial;
+                else if (firstMaterial != sourceMaterial) mixedMaterials = true;
             }
 
             if (filled == 0) continue;
