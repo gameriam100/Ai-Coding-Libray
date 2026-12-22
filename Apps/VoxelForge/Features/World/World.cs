@@ -207,6 +207,8 @@ public partial class MainWindow
         _cellsByChunk.Clear();
         _smallCellsByChunk.Clear();
         _collisionOccupancy.Clear();
+        _microCollisionOccupancy.Clear();
+        _customShapeCollision.Clear();
         foreach (RleVoxelSpan span in _voxels.EnumerateSpans())
         {
             int firstChunkY = FloorDiv16(span.StartY);
@@ -227,6 +229,10 @@ public partial class MainWindow
                 _collisionOccupancy.SetOccupied(new Cell(span.X, y, span.Z));
         }
 
+        foreach (KeyValuePair<Cell, BlockDefinition> pair in _voxels)
+            if (pair.Value.CustomShapeVoxels is { Length: 4096 } shape)
+                _customShapeCollision.Set(pair.Key, shape);
+
         foreach (List<RleVoxelSpan> spans in _cellsByChunk.Values)
             spans.Sort(static (left, right) =>
             {
@@ -238,6 +244,7 @@ public partial class MainWindow
 
         foreach (var cell in _smallVoxels.Keys)
         {
+            _microCollisionOccupancy.SetOccupied(new Cell(cell.X, cell.Y, cell.Z));
             var key = GetRenderChunkKey(cell);
             if (!_smallCellsByChunk.TryGetValue(key, out var cells))
                 _smallCellsByChunk[key] = cells = new HashSet<MicroCell>();
@@ -263,6 +270,10 @@ public partial class MainWindow
         _attributeSelectedBlocks.Remove(cell);
         _voxels[cell] = block;
         _collisionOccupancy.SetOccupied(cell);
+        if (block.CustomShapeVoxels is { Length: 4096 } customShape)
+            _customShapeCollision.Set(cell, customShape);
+        else
+            _customShapeCollision.Remove(cell);
         var key = GetRenderChunkKey(cell);
         bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
         AddCellToChunkIndex(key, cell);
@@ -311,6 +322,10 @@ public partial class MainWindow
         {
             Cell cell = update.Key;
             _collisionOccupancy.SetOccupied(cell);
+            if (update.Value.CustomShapeVoxels is { Length: 4096 } customShape)
+                _customShapeCollision.Set(cell, customShape);
+            else
+                _customShapeCollision.Remove(cell);
             RenderChunkKey key = GetRenderChunkKey(cell);
             bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
             AddCellToChunkIndex(key, cell);
@@ -337,6 +352,7 @@ public partial class MainWindow
             if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
             _collisionOccupancy.ClearOccupied(cell);
+            _customShapeCollision.Remove(cell);
             RenderChunkKey key = GetRenderChunkKey(cell);
             RemoveCellFromChunkIndex(key, cell);
 
@@ -377,6 +393,10 @@ public partial class MainWindow
             if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
             _collisionOccupancy.SetOccupied(cell);
+            if (block.CustomShapeVoxels is { Length: 4096 } customShape)
+                _customShapeCollision.Set(cell, customShape);
+            else
+                _customShapeCollision.Remove(cell);
         }
 
         int firstChunkY = FloorDiv16(startY);
@@ -423,6 +443,7 @@ public partial class MainWindow
             if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
             _collisionOccupancy.ClearOccupied(cell);
+            _customShapeCollision.Remove(cell);
         }
 
         int firstChunkY = FloorDiv16(startY);
@@ -454,6 +475,7 @@ public partial class MainWindow
         if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
         _attributeSelectedBlocks.Remove(cell);
         _collisionOccupancy.ClearOccupied(cell);
+        _customShapeCollision.Remove(cell);
         var key = GetRenderChunkKey(cell);
         RemoveCellFromChunkIndex(key, cell);
         if (!_cellsByChunk.ContainsKey(key) && !_smallCellsByChunk.ContainsKey(key))
@@ -472,6 +494,7 @@ public partial class MainWindow
         ushort materialId = _materials.GetId(block);
         if (_smallVoxels.TryGetValue(cell, out ushort existing) && existing == materialId) return false;
         _smallVoxels[cell] = materialId;
+        _microCollisionOccupancy.SetOccupied(new Cell(cell.X, cell.Y, cell.Z));
         var key = GetRenderChunkKey(cell);
         bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
         if (!_smallCellsByChunk.TryGetValue(key, out var cells))
@@ -490,6 +513,7 @@ public partial class MainWindow
     private bool RemoveSmallVoxel(MicroCell cell)
     {
         if (!_smallVoxels.Remove(cell)) return false;
+        _microCollisionOccupancy.ClearOccupied(new Cell(cell.X, cell.Y, cell.Z));
         var key = GetRenderChunkKey(cell);
         if (_smallCellsByChunk.TryGetValue(key, out var cells))
         {
@@ -519,6 +543,8 @@ public partial class MainWindow
     {
         _voxels.Clear();
         _collisionOccupancy.Clear();
+        _microCollisionOccupancy.Clear();
+        _customShapeCollision.Clear();
         _smallVoxels.Clear();
         _cellsByChunk.Clear();
         _smallCellsByChunk.Clear();
