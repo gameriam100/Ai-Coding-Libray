@@ -2,7 +2,9 @@
 
 ## In progress
 
-- Custom 3D-block chunk meshing: replace per-shape instance batches with chunk-owned indexed geometry. Keep outer faces in the base LOD range and append interior microvoxel detail after other chunk detail; retain per-material atlas layers, face lighting, hidden-face culling, and collision/source data. Omit staged detail if adding it would exceed the shared 65,536-quad index limit.
+- Custom 3D-block lighting: use neutral baked sunlight and no per-block light propagation for custom-block mesh vertices. The detail pass uses a minimal ambient-plus-directional shader path while retaining normal direction, texture color, atmosphere, and distance LOD; regular terrain keeps its existing lighting path.
+
+- Custom 3D-block chunk meshing: replace per-shape instance batches with chunk-owned indexed geometry. Keep outer faces in the base LOD range and append interior microvoxel detail after other chunk detail; retain per-material atlas layers, simple directional face shading, hidden-face culling, and collision/source data. Omit staged detail if adding it would exceed the shared 65,536-quad index limit.
 
 - Renderer stability: resident region ranges are reconstructed from the sorted chunk list after GPU upload/removal batches. Draw submission validates every region range before indexing the resident list, so stale metadata skips the affected region instead of terminating the render callback. Verify rapid chunk-boundary traversal and grid persistence on target hardware.
 
