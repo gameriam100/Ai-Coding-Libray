@@ -22,11 +22,11 @@ internal static class BakedChunkMesher
     ];
     private readonly record struct Surface(int Layer, int Face, int Slice, int Sunlight, byte BlockLight);
 
-    public static BlockInstanceBatch[] Build(IReadOnlyList<BakedPlacement> placements,
+    public static int Build(IReadOnlyList<BakedPlacement> placements,
         Func<int, int, int, bool> isSolid, Func<int, int, int, BakedBlockShape?> shapeAt,
         Func<int, int, int, int, int> faceLight, bool cullHiddenFaces,
         int regionOffsetX, int regionOffsetY, int regionOffsetZ,
-        List<PackedVoxelVertex> output, CancellationToken token)
+        List<PackedVoxelVertex> output, List<PackedVoxelVertex> detailOutput, CancellationToken token)
     {
         long detail = 0;
         foreach (BakedPlacement placement in placements) detail += placement.Shape.DetailQuadCount;
@@ -50,33 +50,33 @@ internal static class BakedChunkMesher
             output.RemoveRange(start, output.Count - start);
             asCubes = true;
         }
-        if (asCubes) return [];
 
-        var groups = new Dictionary<BakedBlockShape, List<BlockInstanceData>>();
-        var groupLayers = new Dictionary<BakedBlockShape, int[]?>();
+        // Outer faces stay in the always-visible base range. Interior microvoxel
+        // faces are staged separately so the caller can append them after other
+        // chunk detail and enforce the shared index-buffer limit once.
+        int baseQuadCount = output.Count / 4;
+        if (asCubes || detail == 0) return baseQuadCount;
+
         foreach (BakedPlacement placement in placements)
         {
+            token.ThrowIfCancellationRequested();
             if (placement.Shape.DetailQuadCount == 0 ||
                 (cullHiddenFaces && IsBuried(placement, isSolid, shapeAt))) continue;
-            int brightest = 0;
-            for (int face = 0; face < 6; face++)
-                brightest = Math.Max(brightest, faceLight(placement.X, placement.Y, placement.Z, face));
-            if (!groups.TryGetValue(placement.Shape, out var list))
+
+            foreach (BakedQuad quad in placement.Shape.Quads)
             {
-                groups[placement.Shape] = list = new List<BlockInstanceData>();
-                groupLayers[placement.Shape] = placement.Layers;
+                if (quad.OnEdge) continue;
+                int layer = (placement.Layers is not null && quad.Material < placement.Layers.Length
+                    ? placement.Layers[quad.Material] : placement.LayerBase) +
+                    (quad.Face switch { 0 => 0, 1 => 1, _ => 2 });
+                float sunlight = faceLight(placement.X, placement.Y, placement.Z, quad.Face) / 7f;
+                AddQuad(detailOutput, quad.Face, quad.Plane, quad.U, quad.V, quad.Width, quad.Height,
+                    layer, sunlight, placement.BlockLight / 255f,
+                    regionOffsetX + placement.X, regionOffsetY + placement.Y, regionOffsetZ + placement.Z);
             }
-            list.Add(new BlockInstanceData
-            {
-                X = (byte)(regionOffsetX + placement.X), Y = (byte)(regionOffsetY + placement.Y),
-                Z = (byte)(regionOffsetZ + placement.Z), Layer = (ushort)(placement.Layers is null ? placement.LayerBase : 0),
-                Darkness = (byte)Math.Round((7 - brightest) * 255 / 7.0), BlockLight = placement.BlockLight
-            });
         }
-        var batches = new List<BlockInstanceBatch>(groups.Count);
-        foreach (var group in groups)
-            batches.Add(new BlockInstanceBatch(DetailVertices(group.Key, groupLayers[group.Key]), group.Value.ToArray()));
-        return batches.ToArray();
+
+        return baseQuadCount;
     }
 
     private static bool IsBuried(in BakedPlacement block,
