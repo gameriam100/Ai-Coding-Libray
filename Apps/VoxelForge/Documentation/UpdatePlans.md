@@ -2,6 +2,7 @@
 
 ## Completed
 
+- Unified voxel data Step 4: normal RLE regions and tiny 16³ pages now share region identity, versioned dirty tracking, immutable snapshot metadata, and material/occupancy query contracts. Existing RLE autosave snapshots remain compatible.
 - Unified voxel data Step 3: tiny voxels now use chunk-local 16³ pages with occupancy bitsets and compact material arrays; project and undo APIs retain stable block IDs.
 
 - Unified voxel data Step 1 audit: documented current normal, microvoxel, custom-shape, collision, rendering, and persistence representations; defined the shared logical data contract, scale-specific storage strategy, and migration invariants in `Documentation/UnifiedVoxelData.md`.
@@ -22,12 +23,11 @@
 
 ## Next
 
-1. Unified voxel data Step 4: unify region snapshots, dirty/version tracking, and occupancy queries across normal and tiny voxel storage. Preserve the separate scale-appropriate storage backends and existing save compatibility.
-2. Add binary project round-trip tests, including malformed files and legacy JSON compatibility.
-3. Add chunk-index tests for span splitting, merging, negative coordinates, and chunk-boundary edits.
-4. Build and run the standalone tests on Windows, including the six-face winding regression.
-5. Visually verify all generated greedy and microvoxel face windings before reconsidering back-face culling; measure idle redraw behavior and GPU frame times on the target integrated GPU.
-6. Recheck autosave recovery after interrupted writes and dispatcher responsiveness with copied in-game diagnostics.
+1. Add binary project round-trip tests, including malformed files and legacy JSON compatibility.
+2. Add chunk-index tests for span splitting, merging, negative coordinates, and chunk-boundary edits.
+3. Build and run the standalone tests on Windows, including the six-face winding regression.
+4. Visually verify all generated greedy and microvoxel face windings before reconsidering back-face culling; measure idle redraw behavior and GPU frame times on the target integrated GPU.
+5. Recheck autosave recovery after interrupted writes and dispatcher responsiveness with copied in-game diagnostics.
 
 ## Later
 
