@@ -817,6 +817,7 @@ public partial class MainWindow
         // Build generation is advanced when a job starts and invalidated immediately
         // by every subsequent edit. A stale worker can never publish over a new mesh.
         long version = _chunkBuildVersions.Advance(key);
+        long snapshotPreparationStart = System.Diagnostics.Stopwatch.GetTimestamp();
         int indexedCellCount = hasBlocks
             ? indexedCells!.Sum(span => span.Length)
             : 0;
@@ -947,6 +948,9 @@ public partial class MainWindow
         // Worker jobs must never read the live UI-owned material lookup while the
         // editor can rebuild it after a texture/resource change.
         var layerBasesSnapshot = new Dictionary<string, int>(_blockLayerBases, StringComparer.OrdinalIgnoreCase);
+        _performancePhases.RecordRenderSnapshotPreparation(
+            (System.Diagnostics.Stopwatch.GetTimestamp() - snapshotPreparationStart) *
+            1000.0 / System.Diagnostics.Stopwatch.Frequency);
         _ = Task.Run(async () =>
         {
             long queueStart = System.Diagnostics.Stopwatch.GetTimestamp();
