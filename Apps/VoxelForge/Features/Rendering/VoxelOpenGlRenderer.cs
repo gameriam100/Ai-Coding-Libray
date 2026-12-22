@@ -127,7 +127,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _atlasTexture;
     private int _atlasLayers;
     private int _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc, _blockAtmosphereLoc;
-    private int _blockAmbientLoc, _blockDirectLoc, _blockSunColorLoc;
+    private int _blockAmbientLoc, _blockDirectLoc, _blockSunColorLoc, _blockSimpleDetailLightingLoc;
+    private int _opaqueSimpleDetailLightingLoc;
     private int _blockEdgeFadeHorizontalStartLoc;
     private int _blockEdgeFadeHorizontalEndLoc;
     private int _blockEdgeFadeVerticalStartLoc;
@@ -834,6 +835,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         _opaqueCameraLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uCameraPosition");
         _opaqueAtlasLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uAtlas");
         _opaqueAtmosphereLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uAtmosphereEnabled");
+        _opaqueSimpleDetailLightingLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uSimpleDetailLighting");
         _blockRegionTranslationLoc = GL.GetUniformLocation(_blockProgram, "uRegionTranslation");
         _blockSunLoc = GL.GetUniformLocation(_blockProgram, "uSunDirection");
         _blockAmbientLoc = GL.GetUniformLocation(_blockProgram, "uAmbientIntensity");
@@ -842,6 +844,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         _blockCameraLoc = GL.GetUniformLocation(_blockProgram, "uCameraPosition");
         _blockAtlasLoc = GL.GetUniformLocation(_blockProgram, "uAtlas");
         _blockAtmosphereLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEnabled");
+        _blockSimpleDetailLightingLoc = GL.GetUniformLocation(_blockProgram, "uSimpleDetailLighting");
         _blockEdgeFadeHorizontalStartLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeHorizontalStart");
         _blockEdgeFadeHorizontalEndLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeHorizontalEnd");
         _blockEdgeFadeVerticalStartLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeVerticalStart");
@@ -2042,7 +2045,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (_occludedRegions.Contains(regionEntry.Region)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
                 camera.Position, lodFadeEndSquared, false, microvoxelLodEnabled,
-                _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc);
+                _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc, _opaqueSimpleDetailLightingLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
             drawSubmissionCount++;
@@ -2073,7 +2076,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (_occludedRegions.Contains(regionEntry.Region)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
                 camera.Position, lodFadeEndSquared, false, microvoxelLodEnabled,
-                _blockModelViewProjectionLoc, _blockRegionTranslationLoc);
+                _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSimpleDetailLightingLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
             drawSubmissionCount++;
@@ -2091,7 +2094,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (_occludedRegions.Contains(regionEntry.Region)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
                 camera.Position, lodFadeEndSquared, true, microvoxelLodEnabled,
-                _blockModelViewProjectionLoc, _blockRegionTranslationLoc);
+                _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSimpleDetailLightingLoc);
             if (drawn == 0) continue;
             drawSubmissionCount++;
             _lastChunkDrawCalls++;
@@ -2337,7 +2340,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int DrawChunkRegion(RenderRegionEntry regionEntry, List<RenderChunkEntry> residentChunks,
         RenderFrustum frustum, Matrix4 viewProjection, Vector3 cameraPosition, float lodFadeEndSquared,
         bool drawMicroGeometry, bool microvoxelLodEnabled,
-        int modelViewProjectionLoc, int regionTranslationLoc)
+        int modelViewProjectionLoc, int regionTranslationLoc, int simpleDetailLightingLoc)
     {
         const float regionBoundingRadius = 27.713f;
         Vector3 regionCenter = new(
@@ -2393,6 +2396,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             regionEntry.Region.X * (float)ChunkRegionSize,
             regionEntry.Region.Y * (float)ChunkRegionSize,
             regionEntry.Region.Z * (float)ChunkRegionSize);
+        GL.Uniform1(simpleDetailLightingLoc, drawMicroGeometry ? 1 : 0);
         GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles,
             _multiDrawCounts, DrawElementsType.UnsignedInt,
             _multiDrawOffsets, drawCount, _multiDrawBaseVertices);
@@ -2937,6 +2941,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         uniform sampler2DArray uAtlas;
         uniform vec3 uCameraPosition;
         uniform int uAtmosphereEnabled;
+        uniform int uSimpleDetailLighting;
         uniform float uEdgeFadeHorizontalStart;
         uniform float uEdgeFadeHorizontalEnd;
         uniform float uEdgeFadeVerticalStart;
@@ -2964,22 +2969,27 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         void main()
         {
             vec4 texel = texture(uAtlas, vec3(vUv, vLayer));
-            // Preserve the original 16x16 pixel colors. Lighting adds form without
-            // multiplying the texture into near-black values in corners or shadows.
-            float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * vSun);
-            float ambientOcclusion = mix(0.82, 1.0, clamp(vAo, 0.0, 1.0));
-            // Connected-air exposure darkens sealed interiors and fades light inward.
-            float ambientExposure = mix(0.04, 1.0, clamp(vSunlight, 0.0, 1.0));
-            float faceOrientationLight = mix(0.62, 1.0, clamp(vNormal.y * 0.5 + 0.5, 0.0, 1.0));
-            float rawBlockLight = faceLight * ambientOcclusion * ambientExposure * faceOrientationLight;
-            // Placed Light attributes illuminate nearby blocks, including at night.
-            rawBlockLight = max(rawBlockLight, vBlockLight * 0.96);
-            // Eight discrete levels retain a dark floor for fully enclosed rooms.
-            float lightStep = floor(clamp((rawBlockLight - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0;
-            float blockLight = 0.04 + lightStep * 0.96;
-            float warmSun = clamp(uDirectIntensity * vSun * 0.40, 0.0, 0.40);
-            vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(vBlockLight * 0.55, 0.0, 0.55));
-            vec3 litColor = texel.rgb * blockLight * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
+            vec3 litColor;
+            if (uSimpleDetailLighting != 0)
+            {
+                // Microvoxel detail keeps only a fixed ambient floor and one
+                // directional face term; it skips AO, skylight, and block-light work.
+                litColor = texel.rgb * (0.72 + 0.28 * vSun);
+            }
+            else
+            {
+                float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * vSun);
+                float ambientOcclusion = mix(0.82, 1.0, clamp(vAo, 0.0, 1.0));
+                float ambientExposure = mix(0.04, 1.0, clamp(vSunlight, 0.0, 1.0));
+                float faceOrientationLight = mix(0.62, 1.0, clamp(vNormal.y * 0.5 + 0.5, 0.0, 1.0));
+                float rawBlockLight = faceLight * ambientOcclusion * ambientExposure * faceOrientationLight;
+                rawBlockLight = max(rawBlockLight, vBlockLight * 0.96);
+                float lightStep = floor(clamp((rawBlockLight - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0;
+                float blockLight = 0.04 + lightStep * 0.96;
+                float warmSun = clamp(uDirectIntensity * vSun * 0.40, 0.0, 0.40);
+                vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(vBlockLight * 0.55, 0.0, 0.55));
+                litColor = texel.rgb * blockLight * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
+            }
             vec3 cameraDelta = vWorldPosition - uCameraPosition;
             float distanceSquared = dot(cameraDelta, cameraDelta);
             vec3 horizonHaze = vec3(0.70, 0.81, 0.89);
@@ -3027,6 +3037,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         uniform sampler2DArray uAtlas;
         uniform vec3 uCameraPosition;
         uniform int uAtmosphereEnabled;
+        uniform int uSimpleDetailLighting;
         uniform float uAmbientIntensity;
         uniform float uDirectIntensity;
         uniform vec3 uSunColor;
@@ -3036,20 +3047,25 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         void main()
         {
             vec4 texel = texture(uAtlas, vec3(vUv, vLayer));
-            float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * vSun);
-            float ambientOcclusion = mix(0.82, 1.0, clamp(vAo, 0.0, 1.0));
-            // Connected-air exposure darkens sealed interiors and fades light inward.
-            float ambientExposure = mix(0.04, 1.0, clamp(vSunlight, 0.0, 1.0));
-            float faceOrientationLight = mix(0.62, 1.0, clamp(vNormal.y * 0.5 + 0.5, 0.0, 1.0));
-            float rawBlockLight = faceLight * ambientOcclusion * ambientExposure * faceOrientationLight;
-            // Placed Light attributes illuminate nearby blocks, including at night.
-            rawBlockLight = max(rawBlockLight, vBlockLight * 0.96);
-            // Eight discrete levels retain a dark floor for fully enclosed rooms.
-            float lightStep = floor(clamp((rawBlockLight - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0;
-            float blockLight = 0.04 + lightStep * 0.96;
-            float warmSun = clamp(uDirectIntensity * vSun * 0.40, 0.0, 0.40);
-            vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(vBlockLight * 0.55, 0.0, 0.55));
-            vec3 litColor = texel.rgb * blockLight * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
+            vec3 litColor;
+            if (uSimpleDetailLighting != 0)
+            {
+                litColor = texel.rgb * (0.72 + 0.28 * vSun);
+            }
+            else
+            {
+                float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * vSun);
+                float ambientOcclusion = mix(0.82, 1.0, clamp(vAo, 0.0, 1.0));
+                float ambientExposure = mix(0.04, 1.0, clamp(vSunlight, 0.0, 1.0));
+                float faceOrientationLight = mix(0.62, 1.0, clamp(vNormal.y * 0.5 + 0.5, 0.0, 1.0));
+                float rawBlockLight = faceLight * ambientOcclusion * ambientExposure * faceOrientationLight;
+                rawBlockLight = max(rawBlockLight, vBlockLight * 0.96);
+                float lightStep = floor(clamp((rawBlockLight - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0;
+                float blockLight = 0.04 + lightStep * 0.96;
+                float warmSun = clamp(uDirectIntensity * vSun * 0.40, 0.0, 0.40);
+                vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(vBlockLight * 0.55, 0.0, 0.55));
+                litColor = texel.rgb * blockLight * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
+            }
             vec3 cameraDelta = vWorldPosition - uCameraPosition;
             float distanceSquared = dot(cameraDelta, cameraDelta);
             if (uAtmosphereEnabled != 0)
