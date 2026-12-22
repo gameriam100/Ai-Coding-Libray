@@ -7,11 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Features/Projects/BinaryProjectArchiveCodec.cs" Link="Source/BinaryProjectArchiveCodec.cs" />
-    <Compile Include="BinaryProjectArchiveDiagnostics.cs" />
     <Compile Include="../Core/World/VoxelRegionTracking.cs" Link="Source/VoxelRegionTracking.cs" />
-    <Compile Include="VoxelRegionTrackingDiagnostics.cs" />
     <Compile Include="../Core/World/RleVoxelStorage.cs" Link="Source/RleVoxelStorage.cs" />
-    <Compile Include="RleChunkIndexDiagnostics.cs" />
     <Compile Include="../Core/World/CollisionOccupancyMap.cs" Link="Source/CollisionOccupancyMap.cs" />
     <Compile Include="../Core/World/CustomShapeCollisionMap.cs" Link="Source/CustomShapeCollisionMap.cs" />
     <Compile Include="../Core/Rendering/ChunkOccupancySnapshotBuilder.cs" Link="Source/ChunkOccupancySnapshotBuilder.cs" />
@@ -22,7 +19,6 @@
     <Compile Include="../Core/Rendering/PackedVoxelVertex.cs" Link="Source/PackedVoxelVertex.cs" />
     <Compile Include="../Features/Blocks/BakedBlockShape.cs" Link="Source/BakedBlockShape.cs" />
     <Compile Include="../Core/Rendering/VoxelShapeGeometryCache.cs" Link="Source/VoxelShapeGeometryCache.cs" />
-    <Compile Include="VoxelShapeGeometryCacheDiagnostics.cs" />
     <Compile Include="../Core/Rendering/GpuRangeAllocator.cs" Link="Source/GpuRangeAllocator.cs" />
     <Compile Include="../Core/Rendering/ChunkVisibilityCandidateFilter.cs" Link="Source/ChunkVisibilityCandidateFilter.cs" />
     <Compile Include="../Diagnostics/Performance/RleVoxelStorageDiagnostics.cs" Link="Source/RleVoxelStorageDiagnostics.cs" />
