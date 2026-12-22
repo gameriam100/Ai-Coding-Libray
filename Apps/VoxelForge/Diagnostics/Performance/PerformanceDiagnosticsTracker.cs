@@ -34,6 +34,10 @@ internal sealed class PerformanceDiagnosticsTracker
     private int _gc0StartDelta;
     private int _gc1StartDelta;
     private int _gc2StartDelta;
+    private long _lastObservedGcInfoIndex = -1;
+    private double _gcPauseMillisecondsTotal;
+    private double _gcPauseMillisecondsMaximum;
+    private int _gcPauseSamples;
 
     public PerformanceDiagnosticsTracker(PerformancePhaseCollector phaseTimings)
     {
@@ -55,6 +59,8 @@ internal sealed class PerformanceDiagnosticsTracker
             _windowStartTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
             CaptureGcCounts();
         }
+
+        ObserveGcPauseDurations();
 
         if (collectDetailedSamples && metrics.FrameCallbackIntervalMilliseconds > 0 && metrics.FrameCallbackIntervalMilliseconds <= 10000)
         {
@@ -132,6 +138,8 @@ internal sealed class PerformanceDiagnosticsTracker
             $"Renderer CPU: {averageCpu:0.00} ms/frame\n";
         if (showWorkerDetails)
             summary += $"World building: {phaseWindow.ChunkMeshBuildSamples} mesh jobs · {phaseWindow.ChunkMeshBuildAverageMs:0.00} ms average · snapshot {phaseWindow.RenderSnapshotPreparationAverageMs:0.00} ms avg / {phaseWindow.RenderSnapshotPreparationMaximumMs:0.00} ms worst · {phaseWindow.ChunkMeshPeakWorkers} peak workers\n";
+        if (phaseWindow.AutosaveSnapshotSamples > 0 || phaseWindow.AutosaveWriteSamples > 0)
+            summary += $"Autosave: UI snapshot {phaseWindow.AutosaveSnapshotAverageMs:0.00} ms avg / {phaseWindow.AutosaveSnapshotMaximumMs:0.00} ms max ({phaseWindow.AutosaveSnapshotSamples}) · background write {phaseWindow.AutosaveWriteAverageMs:0.00} ms avg / {phaseWindow.AutosaveWriteMaximumMs:0.00} ms max ({phaseWindow.AutosaveWriteSamples})\n";
         if (showWpfDetails)
             summary += $"Camera/UI: {phaseWindow.WpfCallbackAverageMs:0.0} ms avg · {phaseWindow.WpfCallbackMaximumMs:0.0} ms worst · dispatcher {phaseWindow.DispatcherLatenessAverageMs:0.0} ms · layout {phaseWindow.LayoutUpdatedCount}/s\n";
         if (showGpuDetails)
@@ -141,7 +149,7 @@ internal sealed class PerformanceDiagnosticsTracker
         if (showMemoryDetails)
         {
             double allocatedKbPerFrame = _allocatedBytesTotal / (double)Math.Max(1, _frameCount) / 1024.0;
-            summary += $"Memory: {allocatedKbPerFrame:0.0} KB allocated/frame · GC {_gc0StartDelta} / {_gc1StartDelta} / {_gc2StartDelta} (Gen 0/1/2)\n";
+            summary += $"Memory: {allocatedKbPerFrame:0.0} KB allocated/frame · GC {_gc0StartDelta} / {_gc1StartDelta} / {_gc2StartDelta} (Gen 0/1/2) · pause {_gcPauseMillisecondsTotal:0.00} ms total / {_gcPauseMillisecondsMaximum:0.00} ms max ({_gcPauseSamples} pauses)\n";
         }
         summary = summary.TrimEnd();
 
@@ -175,6 +183,12 @@ internal sealed class PerformanceDiagnosticsTracker
                 Gen0 = GC.CollectionCount(0) - _gc0Start,
                 Gen1 = GC.CollectionCount(1) - _gc1Start,
                 Gen2 = GC.CollectionCount(2) - _gc2Start
+            },
+            GcPauseDurationsSinceWindowStart = new
+            {
+                TotalMilliseconds = _gcPauseMillisecondsTotal,
+                MaximumMilliseconds = _gcPauseMillisecondsMaximum,
+                PauseCount = _gcPauseSamples
             },
             PhaseWindows = phaseWindows,
             RollingCapacity = SampleCapacity,
@@ -339,6 +353,9 @@ internal sealed class PerformanceDiagnosticsTracker
 
     private void ResetWindow(long now)
     {
+        _gcPauseMillisecondsTotal = 0;
+        _gcPauseMillisecondsMaximum = 0;
+        _gcPauseSamples = 0;
         _windowStartTimestamp = now;
         ResetWindowCounters();
         CaptureGcCounts();
@@ -362,6 +379,21 @@ internal sealed class PerformanceDiagnosticsTracker
         _renderSubmissionCpuMsTotal = 0;
         _dynamicBufferOrphanCountTotal = 0;
         _dynamicBufferOrphanedBytesTotal = 0;
+    }
+
+    private void ObserveGcPauseDurations()
+    {
+        // Sample each frame so the latest completed GC's pause data is observed promptly.
+        GCMemoryInfo info = GC.GetGCMemoryInfo();
+        if (info.Index <= _lastObservedGcInfoIndex) return;
+        _lastObservedGcInfoIndex = info.Index;
+        foreach (TimeSpan pause in info.PauseDurations)
+        {
+            double milliseconds = Math.Max(0, pause.TotalMilliseconds);
+            _gcPauseMillisecondsTotal += milliseconds;
+            _gcPauseMillisecondsMaximum = Math.Max(_gcPauseMillisecondsMaximum, milliseconds);
+            _gcPauseSamples++;
+        }
     }
 
     private void CaptureGcCounts()
