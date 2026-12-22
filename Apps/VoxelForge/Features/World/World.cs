@@ -945,8 +945,6 @@ public partial class MainWindow
         if (smallCellCount > 0)
         {
             microOccupancy = new HashSet<MicroCell>(smallCellCount + 4096);
-            foreach (SmallBlockSnapshot customCell in customShapeMicroCells)
-                microOccupancy.Add(customCell.Cell);
             blockOccupancy = new HashSet<Cell>();
             int microOriginX = originX * 16;
             int microOriginY = originY * 16;
@@ -973,11 +971,7 @@ public partial class MainWindow
                 if (occupancy[x + 18 * (y + 18 * z)] != 0)
                 {
                     var occupiedCell = new Cell(originX + x - 1, originY + y - 1, originZ + z - 1);
-                    // Custom parent cells are represented by their microvoxels;
-                    // treating the parent as a solid cube would hide every
-                    // internal micro-face and erase the custom silhouette.
-                    if (!customShapeParents.Contains(occupiedCell))
-                        blockOccupancy.Add(occupiedCell);
+                    blockOccupancy.Add(occupiedCell);
                 }
         }
 
