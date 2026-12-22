@@ -20,6 +20,10 @@ internal sealed partial class VoxelOpenGlRenderer
     private int _rayVoxelLodStartSquaredLoc;
     private int _rayVoxelLodEndSquaredLoc;
     private int _rayVoxelLodEnabledLoc;
+    private int _rayVoxelSunDirectionLoc;
+    private int _rayVoxelAmbientLoc;
+    private int _rayVoxelDirectLoc;
+    private int _rayVoxelSunColorLoc;
 
     private const string RayVoxelVertexShader = """
         #version 330 core
@@ -68,6 +72,10 @@ internal sealed partial class VoxelOpenGlRenderer
         uniform float uLodFadeStartSquared;
         uniform float uLodFadeEndSquared;
         uniform int uLodFadeEnabled;
+        uniform vec3 uSunDirection;
+        uniform float uAmbientIntensity;
+        uniform float uDirectIntensity;
+        uniform vec3 uSunColor;
         uniform usampler3D uShape;
         uniform sampler2DArray uAtlas;
         out vec4 FragColor;
@@ -222,10 +230,18 @@ internal sealed partial class VoxelOpenGlRenderer
             vec4 texel = texture(uAtlas, vec3(clamp(atlasUv, vec2(0.0), vec2(1.0)), vPalette + faceLayer));
             if (texel.a < 0.01)
                 discard;
-            float faceLight = 0.62 + 0.38 * max(dot(hitNormal, normalize(vec3(-0.42, 0.86, -0.30))), 0.0);
-            float blockLight = max(vLight.y, 0.0);
-            float sunlight = max(vLight.x, 0.0);
-            vec3 color = texel.rgb * faceLight * max(0.22, sunlight * 0.78 + blockLight * 0.22);
+            // Keep ray-rendered cubes on the same lighting model as the legacy opaque mesh shader.
+            float sun = max(dot(hitNormal, normalize(uSunDirection)), 0.0);
+            float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * sun);
+            float ambientExposure = mix(0.04, 1.0, clamp(vLight.x, 0.0, 1.0));
+            float faceOrientationLight = mix(0.62, 1.0, clamp(hitNormal.y * 0.5 + 0.5, 0.0, 1.0));
+            float rawBlockLight = faceLight * ambientExposure * faceOrientationLight;
+            rawBlockLight = max(rawBlockLight, max(vLight.y, 0.0) * 0.96);
+            float lightStep = floor(clamp((rawBlockLight - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0;
+            float blockLight = 0.04 + lightStep * 0.96;
+            float warmSun = clamp(uDirectIntensity * sun * 0.40, 0.0, 0.40);
+            vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(vLight.y * 0.55, 0.0, 0.55));
+            vec3 color = texel.rgb * blockLight * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
 
             vec3 worldHit = vBlockOrigin + hitLocal * scale;
             vec3 cameraDelta = worldHit - uCameraPosition;
@@ -274,13 +290,18 @@ internal sealed partial class VoxelOpenGlRenderer
         _rayVoxelLodStartSquaredLoc = GL.GetUniformLocation(_rayVoxelProgram, "uLodFadeStartSquared");
         _rayVoxelLodEndSquaredLoc = GL.GetUniformLocation(_rayVoxelProgram, "uLodFadeEndSquared");
         _rayVoxelLodEnabledLoc = GL.GetUniformLocation(_rayVoxelProgram, "uLodFadeEnabled");
+        _rayVoxelSunDirectionLoc = GL.GetUniformLocation(_rayVoxelProgram, "uSunDirection");
+        _rayVoxelAmbientLoc = GL.GetUniformLocation(_rayVoxelProgram, "uAmbientIntensity");
+        _rayVoxelDirectLoc = GL.GetUniformLocation(_rayVoxelProgram, "uDirectIntensity");
+        _rayVoxelSunColorLoc = GL.GetUniformLocation(_rayVoxelProgram, "uSunColor");
     }
 
     private (int DrawCalls, int Chunks) DrawRayVoxelInstances(Matrix4 viewProjection, RenderCameraState camera,
         RenderFrustum frustum, IReadOnlyList<RenderChunkEntry> residentChunks,
         bool microvoxelLodEnabled, float lodFadeStartSquared, float lodFadeEndSquared,
         float horizontalFadeStart, float horizontalFadeEnd,
-        float verticalFadeStart, float verticalFadeEnd)
+        float verticalFadeStart, float verticalFadeEnd,
+        Vector3 sunDirection, float ambientIntensity, float directIntensity, Vector3 sunColor)
     {
         if (_rayVoxelProgram == 0 || _rayVoxelInstanceChunks.Count == 0)
             return (0, 0);
@@ -306,6 +327,10 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.Uniform1(_rayVoxelLodStartSquaredLoc, lodFadeStartSquared);
         GL.Uniform1(_rayVoxelLodEndSquaredLoc, lodFadeEndSquared);
         GL.Uniform1(_rayVoxelLodEnabledLoc, microvoxelLodEnabled ? 1 : 0);
+        GL.Uniform3(_rayVoxelSunDirectionLoc, sunDirection);
+        GL.Uniform1(_rayVoxelAmbientLoc, ambientIntensity);
+        GL.Uniform1(_rayVoxelDirectLoc, directIntensity);
+        GL.Uniform3(_rayVoxelSunColorLoc, sunColor);
         GL.ActiveTexture(TextureUnit.Texture1);
 
         bool bound = false;
