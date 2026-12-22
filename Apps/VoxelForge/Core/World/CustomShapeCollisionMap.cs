@@ -9,7 +9,7 @@ namespace VoxelForge.Native;
 internal sealed class CustomShapeCollisionMap
 {
     private const int ShapeCellCount = 16 * 16 * 16;
-    private readonly ConcurrentDictionary<Cell, bool[]> _shapes = new();
+    private readonly ConcurrentDictionary<Cell, ReadOnlyMemory<bool>> _shapes = new();
 
     public int Count => _shapes.Count;
 
@@ -18,12 +18,12 @@ internal sealed class CustomShapeCollisionMap
         ArgumentNullException.ThrowIfNull(shape);
         if (shape.Length != ShapeCellCount)
             throw new ArgumentException("Custom collision masks must contain exactly 16³ cells.", nameof(shape));
-        _shapes[cell] = (bool[])shape.Clone();
+        _shapes[cell] = new ReadOnlyMemory<bool>((bool[])shape.Clone());
     }
 
     public bool Remove(Cell cell) => _shapes.TryRemove(cell, out _);
 
-    public bool TryGetValue(Cell cell, out bool[]? shape) => _shapes.TryGetValue(cell, out shape);
+    public bool TryGetValue(Cell cell, out ReadOnlyMemory<bool> shape) => _shapes.TryGetValue(cell, out shape);
 
     public void Clear() => _shapes.Clear();
 }
