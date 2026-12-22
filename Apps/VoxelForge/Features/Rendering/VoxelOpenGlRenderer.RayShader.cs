@@ -12,6 +12,7 @@ internal sealed partial class VoxelOpenGlRenderer
     private int _rayVoxelOrthographicLoc;
     private int _rayVoxelBlockOriginLoc;
     private int _rayVoxelShapeTextureLoc;
+    private int _rayVoxelAtlasTextureLoc;
     private int _rayVoxelEdgeHorizontalStartLoc;
     private int _rayVoxelEdgeHorizontalEndLoc;
     private int _rayVoxelEdgeVerticalStartLoc;
@@ -68,6 +69,7 @@ internal sealed partial class VoxelOpenGlRenderer
         uniform float uLodFadeEndSquared;
         uniform int uLodFadeEnabled;
         uniform usampler3D uShape;
+        uniform sampler2DArray uAtlas;
         out vec4 FragColor;
 
         float Bayer4Threshold(ivec2 cell)
@@ -186,14 +188,21 @@ internal sealed partial class VoxelOpenGlRenderer
                     hitNormal.z = -sign(rayDirection.z);
             }
 
-            vec3 baseColor = vec3(
-                0.32 + 0.62 * fract(float(material) * 0.6180339 + vPalette * 0.17),
-                0.32 + 0.62 * fract(float(material) * 0.3819660 + vPalette * 0.31),
-                0.32 + 0.62 * fract(float(material) * 0.7548776 + vPalette * 0.11));
+            // Match the legacy atlas convention: top, bottom, and all side
+            // faces occupy consecutive layers beginning at the block's base.
+            float faceLayer = abs(hitNormal.y) > 0.5
+                ? (hitNormal.y > 0.0 ? 0.0 : 1.0)
+                : 2.0;
+            vec2 atlasUv = abs(hitNormal.y) > 0.5
+                ? hitLocal.xz
+                : (abs(hitNormal.x) > 0.5 ? hitLocal.zy : hitLocal.xy);
+            vec4 texel = texture(uAtlas, vec3(fract(atlasUv), vPalette + faceLayer));
+            if (texel.a < 0.01)
+                discard;
             float faceLight = 0.62 + 0.38 * max(dot(hitNormal, normalize(vec3(-0.42, 0.86, -0.30))), 0.0);
             float blockLight = max(vLight.y, 0.0);
             float sunlight = max(vLight.x, 0.0);
-            vec3 color = baseColor * faceLight * max(0.22, sunlight * 0.78 + blockLight * 0.22);
+            vec3 color = texel.rgb * faceLight * max(0.22, sunlight * 0.78 + blockLight * 0.22);
 
             vec3 worldHit = vBlockOrigin + hitLocal * scale;
             vec3 cameraDelta = worldHit - uCameraPosition;
@@ -234,6 +243,7 @@ internal sealed partial class VoxelOpenGlRenderer
         _rayVoxelOrthographicLoc = GL.GetUniformLocation(_rayVoxelProgram, "uOrthographic");
         _rayVoxelBlockOriginLoc = GL.GetUniformLocation(_rayVoxelProgram, "uBlockOrigin");
         _rayVoxelShapeTextureLoc = GL.GetUniformLocation(_rayVoxelProgram, "uShape");
+        _rayVoxelAtlasTextureLoc = GL.GetUniformLocation(_rayVoxelProgram, "uAtlas");
         _rayVoxelEdgeHorizontalStartLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeHorizontalStart");
         _rayVoxelEdgeHorizontalEndLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeHorizontalEnd");
         _rayVoxelEdgeVerticalStartLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeVerticalStart");
@@ -262,6 +272,10 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.Uniform3(_rayVoxelCameraForwardLoc, camera.Forward);
         GL.Uniform1(_rayVoxelOrthographicLoc, camera.Orthographic ? 1 : 0);
         GL.Uniform1(_rayVoxelShapeTextureLoc, 1);
+        GL.Uniform1(_rayVoxelAtlasTextureLoc, 0);
+        GL.ActiveTexture(TextureUnit.Texture0);
+        GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
+        GL.ActiveTexture(TextureUnit.Texture1);
         GL.Uniform1(_rayVoxelEdgeHorizontalStartLoc, horizontalFadeStart);
         GL.Uniform1(_rayVoxelEdgeHorizontalEndLoc, horizontalFadeEnd);
         GL.Uniform1(_rayVoxelEdgeVerticalStartLoc, verticalFadeStart);
@@ -355,6 +369,7 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.Disable(EnableCap.CullFace);
         GL.BindTexture(TextureTarget.Texture3D, 0);
         GL.ActiveTexture(TextureUnit.Texture0);
+        GL.BindTexture(TextureTarget.Texture2DArray, 0);
         GL.BindVertexArray(0);
         return (drawCalls, drawnChunks);
     }
