@@ -90,8 +90,10 @@ internal static class VoxelShapeGeometryCacheDiagnostics
 
         var sameShapeData = new bool[16 * 16 * 16];
         sameShapeData[0] = true;
+        sameShapeData[1] = true;
         var voxelMaterials = new byte[16 * 16 * 16];
         voxelMaterials[0] = 1;
+        voxelMaterials[1] = 1;
         BakedBlockShape red = BakedBlockShape.For(sameShapeData, voxelMaterials, ["red", "blue"]);
         BakedBlockShape blue = BakedBlockShape.For(sameShapeData, voxelMaterials, ["green", "yellow"]);
         if (ReferenceEquals(red, blue) || red.Quads.Any(q => q.Material == byte.MaxValue) ||
