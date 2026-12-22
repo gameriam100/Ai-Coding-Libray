@@ -165,6 +165,15 @@ public partial class MainWindow
             shape[(y * 16 + z) * 16 + x] = true;
         }
 
+        var materialCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in _voxels)
+            if (pair.Key.Y > 0) materialCounts[pair.Value.Id] = materialCounts.GetValueOrDefault(pair.Value.Id) + 1;
+        foreach (var pair in _smallVoxels)
+            materialCounts[pair.Value.Id] = materialCounts.GetValueOrDefault(pair.Value.Id) + 1;
+        string customMaterialId = materialCounts.Count == 0
+            ? "grass_block"
+            : materialCounts.OrderByDescending(item => item.Value).First().Key;
+
         ProjectDto savedWorld = _worldBeforeBlockMaker;
         _autosaveTimer.Stop();
 
@@ -186,15 +195,8 @@ public partial class MainWindow
         {
             if (shape.Any(occupied => occupied))
             {
-                var materialCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                foreach (var pair in _voxels)
-                    if (pair.Key.Y > 0) materialCounts[pair.Value.Id] = materialCounts.GetValueOrDefault(pair.Value.Id) + 1;
-                foreach (var pair in _smallVoxels)
-                    materialCounts[pair.Value.Id] = materialCounts.GetValueOrDefault(pair.Value.Id) + 1;
-                BlockDefinition template = materialCounts.Count == 0
-                    ? FindBlock("grass_block")
-                    : _blocks.FirstOrDefault(candidate => candidate.Id == materialCounts.OrderByDescending(item => item.Value).First().Key && !candidate.IsDeleted)
-                        ?? FindBlock("grass_block");
+                BlockDefinition template = _blocks.FirstOrDefault(candidate =>
+                    candidate.Id == customMaterialId && !candidate.IsDeleted) ?? FindBlock("grass_block");
                 string blockName = string.IsNullOrWhiteSpace(_customBlockName) ? "Custom 3D Block" : _customBlockName.Trim();
                 BlockDefinition block = AddCustomTextureBlock(
                     "custom_texture_" + Guid.NewGuid().ToString("N"),
