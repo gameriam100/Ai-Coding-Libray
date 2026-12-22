@@ -8,6 +8,8 @@ internal sealed partial class VoxelOpenGlRenderer
     private const int InstanceStride = 8;
     private int _instanceVao;
     private readonly Dictionary<PackedVoxelVertex[], int> _shapeBuffers = new();
+    private readonly Dictionary<PackedVoxelVertex[], int> _shapeReferences = new();
+    private readonly Dictionary<int, PackedVoxelVertex[]> _shapeKeysByBuffer = new();
     private readonly Dictionary<(int X, int Y, int Z), ChunkInstances> _chunkInstances = new();
     private readonly record struct InstanceDraw(int ShapeBuffer, int IndexCount, int Offset, int Count);
     private sealed record ChunkInstances(int Buffer, int Bytes, InstanceDraw[] Draws);
@@ -29,6 +31,8 @@ internal sealed partial class VoxelOpenGlRenderer
                 GL.BufferData(BufferTarget.ArrayBuffer, shapeBytes, batch.Detail, BufferUsageHint.StaticDraw);
                 MemoryBudget.AddGpu(shapeBytes);
                 _lastUploadedBytes += shapeBytes;
+                _shapeKeysByBuffer[shapeBuffer] = batch.Detail;
+                _shapeReferences[batch.Detail] = 0;
             }
             draws[i] = new InstanceDraw(shapeBuffer, batch.Detail.Length / 4 * 6,
                 data.Count * InstanceStride, batch.Instances.Length);
@@ -39,6 +43,8 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.BindBuffer(BufferTarget.ArrayBuffer, buffer);
         GL.BufferData(BufferTarget.ArrayBuffer, bytes, data.ToArray(), BufferUsageHint.StaticDraw);
         _chunkInstances[key] = new ChunkInstances(buffer, bytes, draws);
+        foreach (BlockInstanceBatch batch in batches)
+            _shapeReferences[batch.Detail] = _shapeReferences.GetValueOrDefault(batch.Detail) + 1;
         MemoryBudget.AddGpu(bytes);
         _lastUploadedBytes += bytes;
     }
@@ -48,16 +54,27 @@ internal sealed partial class VoxelOpenGlRenderer
         if (!_chunkInstances.Remove(key, out ChunkInstances? old)) return;
         GL.DeleteBuffer(old.Buffer);
         MemoryBudget.AddGpu(-old.Bytes);
+        foreach (InstanceDraw draw in old.Draws)
+        {
+            if (!_shapeKeysByBuffer.TryGetValue(draw.ShapeBuffer, out PackedVoxelVertex[]? detail)) continue;
+            int references = _shapeReferences.GetValueOrDefault(detail) - 1;
+            if (references > 0)
+            {
+                _shapeReferences[detail] = references;
+                continue;
+            }
+            GL.DeleteBuffer(draw.ShapeBuffer);
+            MemoryBudget.AddGpu(-(long)detail.Length * BytesPerVertex);
+            _shapeBuffers.Remove(detail);
+            _shapeReferences.Remove(detail);
+            _shapeKeysByBuffer.Remove(draw.ShapeBuffer);
+        }
     }
 
     private void ClearChunkInstances()
     {
-        foreach (ChunkInstances old in _chunkInstances.Values)
-        {
-            GL.DeleteBuffer(old.Buffer);
-            MemoryBudget.AddGpu(-old.Bytes);
-        }
-        _chunkInstances.Clear();
+        var keys = new List<(int X, int Y, int Z)>(_chunkInstances.Keys);
+        foreach (var key in keys) RemoveChunkInstances(key);
     }
 
     private void ReleaseInstancingResources()
