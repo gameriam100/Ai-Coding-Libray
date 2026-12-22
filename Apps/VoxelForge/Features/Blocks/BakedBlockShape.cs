@@ -30,7 +30,7 @@ internal sealed class BakedBlockShape
     {
         ArgumentNullException.ThrowIfNull(shape);
         ShapeCacheBucket bucket = Cache.GetValue(shape, static key => new ShapeCacheBucket(key));
-        var key = new MaterialKey(voxelMaterials, materials);
+        var key = new MaterialKey(voxelMaterials, materials, cloneInputs: false);
         lock (bucket.Sync)
         {
             if (!bucket.MatchesShape(shape))
@@ -38,7 +38,7 @@ internal sealed class BakedBlockShape
             if (bucket.Entries.TryGetValue(key, out BakedBlockShape? cached))
                 return cached;
             BakedBlockShape baked = Bake(shape, voxelMaterials, materials);
-            bucket.Entries.Add(key, baked);
+            bucket.Entries.Add(key.Snapshot(), baked);
             return baked;
         }
     }
@@ -66,12 +66,18 @@ internal sealed class BakedBlockShape
         private readonly byte[]? _voxelMaterials;
         private readonly string[] _materials;
 
-        public MaterialKey(byte[]? voxelMaterials, string[]? materials)
+        public MaterialKey(byte[]? voxelMaterials, string[]? materials, bool cloneInputs)
         {
             bool colored = voxelMaterials is { Length: Size * Size * Size } && materials is { Length: > 0 };
-            _voxelMaterials = colored ? (byte[])voxelMaterials!.Clone() : null;
-            _materials = colored ? (string[])materials!.Clone() : Array.Empty<string>();
+            _voxelMaterials = colored
+                ? cloneInputs ? (byte[])voxelMaterials!.Clone() : voxelMaterials
+                : null;
+            _materials = colored
+                ? cloneInputs ? (string[])materials!.Clone() : materials!
+                : Array.Empty<string>();
         }
+
+        public MaterialKey Snapshot() => new(_voxelMaterials, _materials, cloneInputs: true);
 
         public bool Equals(MaterialKey other) =>
             ((_voxelMaterials is null && other._voxelMaterials is null) ||
