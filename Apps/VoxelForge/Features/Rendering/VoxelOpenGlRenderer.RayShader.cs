@@ -207,6 +207,20 @@ internal sealed partial class VoxelOpenGlRenderer
                 chunk.ChunkX * 16f,
                 chunk.ChunkY * 16f,
                 chunk.ChunkZ * 16f);
+            // Most cameras are outside the chunk: cull proxy back faces to avoid
+            // running the DDA fragment loop on hidden cube surfaces. Preserve
+            // two-sided rendering only for the chunk containing the camera.
+            bool cameraInsideChunk =
+                cameraPosition.X >= chunkOrigin.X && cameraPosition.X < chunkOrigin.X + 16f &&
+                cameraPosition.Y >= chunkOrigin.Y && cameraPosition.Y < chunkOrigin.Y + 16f &&
+                cameraPosition.Z >= chunkOrigin.Z && cameraPosition.Z < chunkOrigin.Z + 16f;
+            if (cameraInsideChunk)
+                GL.Disable(EnableCap.CullFace);
+            else
+            {
+                GL.Enable(EnableCap.CullFace);
+                GL.CullFace(TriangleFace.Back);
+            }
             GL.Uniform3(_rayVoxelBlockOriginLoc, chunkOrigin);
             bool chunkDrawn = false;
 
@@ -246,6 +260,7 @@ internal sealed partial class VoxelOpenGlRenderer
             if (chunkDrawn) drawnChunks++;
         }
 
+        GL.Disable(EnableCap.CullFace);
         GL.BindTexture(TextureTarget.Texture3D, 0);
         GL.ActiveTexture(TextureUnit.Texture0);
         GL.BindVertexArray(0);
