@@ -95,6 +95,7 @@ internal sealed partial class VoxelOpenGlRenderer
     {
         ClearChunkRayVoxelData();
         ReleaseRayVoxelTextureResources();
+        ReleaseRayVoxelProxyResources();
         ClearChunkInstances();
         foreach (var shape in _shapeBuffers)
         {
@@ -123,13 +124,8 @@ internal sealed partial class VoxelOpenGlRenderer
                 continue;
             foreach (InstanceDraw draw in instances.Draws)
             {
-                // Shape batches can occupy only a small part of a chunk. Test their
-                // precomputed world-space bounds before binding attributes or issuing GL.
                 if (draw.Count <= 0 || !frustum.IntersectsSphere(draw.BoundsCenter, draw.BoundsRadius))
                     continue;
-                // Custom 3D detail uses the same distance budget as microvoxel
-                // geometry. The outer block surfaces remain in the base pass,
-                // preserving the silhouette while distant internal detail is skipped.
                 if (microvoxelLodEnabled)
                 {
                     Vector3 delta = draw.BoundsCenter - cameraPosition;
