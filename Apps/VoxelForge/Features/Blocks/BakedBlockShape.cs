@@ -15,7 +15,6 @@ internal sealed class BakedBlockShape
     public BakedQuad[] Quads { get; }
     public bool IsFullCube { get; }
     public int DetailQuadCount { get; }
-    public PackedVoxelVertex[]? Detail { get; set; }
     public string[]? Materials { get; private init; }
     private readonly ushort[][] _edges;
 
