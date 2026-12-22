@@ -73,6 +73,8 @@ public partial class MainWindow : Window
     private readonly VoxelMaterialRegistry _materials;
     private readonly RleVoxelWorld _voxels;
     private readonly CollisionOccupancyMap _collisionOccupancy = new();
+    private readonly CollisionOccupancyMap _microCollisionOccupancy = new();
+    private readonly CustomShapeCollisionMap _customShapeCollision = new();
     // Microvoxels use integer coordinates at 1/16 of a normal block per axis.
     // Saved structures currently include full blocks; microvoxels remain a separate layer.
     // Tiny voxels store compact shared material IDs, never per-cell BlockDefinition references.
