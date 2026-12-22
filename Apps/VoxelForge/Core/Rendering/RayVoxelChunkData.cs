@@ -69,7 +69,9 @@ internal static class RayVoxelInstanceFlags
 }
 
 internal readonly record struct RayVoxelInstance(byte X, byte Y, byte Z, ushort Palette,
-    ushort ShapeIndex, byte Sunlight, byte BlockLight, byte Flags);
+    ushort ShapeIndex, byte Sunlight, byte BlockLight, byte Flags,
+    byte SunlightTop, byte SunlightBottom, byte SunlightPositiveX,
+    byte SunlightNegativeX, byte SunlightPositiveZ, byte SunlightNegativeZ);
 
 /// <summary>
 /// Immutable worker-thread output for one chunk's ray-renderable blocks.
@@ -111,7 +113,10 @@ internal sealed class RayVoxelChunkDataBuilder
     public void Add(string blockId, int x, int y, int z, ReadOnlySpan<bool> occupancy,
         ReadOnlySpan<byte> materials = default, ushort palette = 0,
         byte sunlight = 255, byte blockLight = 0, byte flags = 0,
-        string? shapeKey = null, string[]? materialIds = null)
+        string? shapeKey = null, string[]? materialIds = null,
+        byte sunlightTop = 255, byte sunlightBottom = 255,
+        byte sunlightPositiveX = 255, byte sunlightNegativeX = 255,
+        byte sunlightPositiveZ = 255, byte sunlightNegativeZ = 255)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(blockId);
         string cacheKey = shapeKey ?? blockId;
@@ -128,7 +133,9 @@ internal sealed class RayVoxelChunkDataBuilder
         }
 
         _instances.Add(new RayVoxelInstance((byte)x, (byte)y, (byte)z,
-            palette, shapeIndex, sunlight, blockLight, flags));
+            palette, shapeIndex, sunlight, blockLight, flags,
+            sunlightTop, sunlightBottom, sunlightPositiveX, sunlightNegativeX,
+            sunlightPositiveZ, sunlightNegativeZ));
     }
 
     public RayVoxelChunkData Build()
