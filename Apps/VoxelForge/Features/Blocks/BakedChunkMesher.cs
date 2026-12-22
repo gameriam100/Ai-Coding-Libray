@@ -52,15 +52,20 @@ internal static class BakedChunkMesher
         }
         if (asCubes) return [];
 
-        var groups = new Dictionary<BakedBlockShape, List<BlockInstanceData>>();
+        var groups = new Dictionary<(BakedBlockShape Shape, int[]? Layers), List<BlockInstanceData>>();
         foreach (BakedPlacement placement in placements)
         {
             if (placement.Shape.DetailQuadCount == 0) continue;
+            if (cullHiddenFaces && IsBuried(placement, isSolid, shapeAt)) continue;
             int brightest = 0;
             for (int face = 0; face < 6; face++)
                 brightest = Math.Max(brightest, faceLight(placement.X, placement.Y, placement.Z, face));
-            if (!groups.TryGetValue(placement.Shape, out var list))
-                groups[placement.Shape] = list = new List<BlockInstanceData>();
+            // Layer mappings are part of the rendered geometry. Grouping only by
+            // shape caused blocks with different tiny-block colors to reuse the
+            // first block's material layers.
+            var key = (placement.Shape, placement.Layers);
+            if (!groups.TryGetValue(key, out var list))
+                groups[key] = list = new List<BlockInstanceData>();
             list.Add(new BlockInstanceData
             {
                 X = (byte)(regionOffsetX + placement.X), Y = (byte)(regionOffsetY + placement.Y),
@@ -70,9 +75,36 @@ internal static class BakedChunkMesher
         }
         var batches = new List<BlockInstanceBatch>(groups.Count);
         foreach (var group in groups)
-            batches.Add(new BlockInstanceBatch(DetailVertices(group.Key,
-                placements.First(p => p.Shape == group.Key).Layers), group.Value.ToArray()));
+            batches.Add(new BlockInstanceBatch(DetailVertices(group.Key.Shape, group.Key.Layers),
+                group.Value.ToArray()));
         return batches.ToArray();
+    }
+
+    private static bool IsBuried(in BakedPlacement block,
+        Func<int, int, int, bool> isSolid, Func<int, int, int, BakedBlockShape?> shapeAt)
+    {
+        for (int face = 0; face < 6; face++)
+        {
+            int step = face % 2 == 0 ? 1 : -1;
+            int x = block.X + (face is 2 or 3 ? step : 0);
+            int y = block.Y + (face is 0 or 1 ? step : 0);
+            int z = block.Z + (face is 4 or 5 ? step : 0);
+            if (isSolid(x, y, z)) continue;
+
+            BakedBlockShape? neighbor = shapeAt(x, y, z);
+            if (neighbor is null || !HasFullyFilledFace(neighbor, face ^ 1))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool HasFullyFilledFace(BakedBlockShape shape, int face)
+    {
+        if (shape.IsFullCube) return true;
+        for (int row = 0; row < Cell; row++)
+            if (shape.EdgeRow(face, row) != ushort.MaxValue)
+                return false;
+        return true;
     }
 
     private static void AddOuterFaces(in BakedPlacement block, BakedBlockShape shape,
