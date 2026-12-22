@@ -245,8 +245,8 @@ public partial class MainWindow
     private void ScheduleOrbitCameraUpdate()
     {
         // High-polling-rate mice can deliver hundreds of move events between
-        // display frames. Keep the newest yaw/pitch but apply WPF camera properties
-        // and invalidate the viewport at most once per 8 ms.
+        // display frames. Keep the newest yaw/pitch and apply WPF camera properties
+        // once per display interval, after queued input has had a chance to run.
         _orbitCameraUpdatePending = true;
         if (!_orbitCameraUpdateTimer.IsEnabled)
             _orbitCameraUpdateTimer.Start();
