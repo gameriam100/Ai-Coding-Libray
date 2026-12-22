@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:glWpfControl="clr-namespace:OpenTK.Wpf;assembly=GLWpfControl"
         xmlns:controls="clr-namespace:VoxelForge.Native"
-        Title="VoxelForge 1.5.125"
+        Title="VoxelForge 1.6.016"
         Width="1280" Height="780" MinWidth="520" MinHeight="520"
         WindowStartupLocation="CenterScreen" Background="#EEF2F7"
         Loaded="Window_Loaded" Closing="Window_Closing" LocationChanged="Window_LocationChanged"

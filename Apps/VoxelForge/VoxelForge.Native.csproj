@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.5.129</Version>
-    <AssemblyVersion>1.5.129.0</AssemblyVersion>
-    <FileVersion>1.5.129.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.5.129 - custom texture maker and block management</InformationalVersion>
+    <Version>1.6.016</Version>
+    <AssemblyVersion>1.6.016.0</AssemblyVersion>
+    <FileVersion>1.6.016.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.016 - GUI and build recovery</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
