@@ -32,8 +32,7 @@ internal sealed class RayVoxelShape
         for (int i = 0; i < VoxelCount; i++)
         {
             if (!occupancy[i]) continue;
-            // Reserve zero for empty space. A material index of 255 is clamped
-            // to 254 so every occupied voxel remains distinguishable.
+            // Reserve zero for empty space. Preserve the full non-zero byte range.
             byte material = materials.IsEmpty ? (byte)1 : materials[i];
             _voxels[i] = material == 0 ? (byte)1 : material;
             occupied++;
