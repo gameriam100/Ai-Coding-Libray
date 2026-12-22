@@ -2041,7 +2041,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
                 view, projection, _blockOpaqueProgram, ref occlusionQueriesIssued);
             if (_occludedRegions.Contains(regionEntry.Region)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, lodFadeEndSquared, false, false,
+                camera.Position, lodFadeEndSquared, false, microvoxelLodEnabled,
                 _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
@@ -2072,7 +2072,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
                 view, projection, _blockProgram, ref occlusionQueriesIssued);
             if (_occludedRegions.Contains(regionEntry.Region)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, lodFadeEndSquared, false, false,
+                camera.Position, lodFadeEndSquared, false, microvoxelLodEnabled,
                 _blockModelViewProjectionLoc, _blockRegionTranslationLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
@@ -2396,7 +2396,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles,
             _multiDrawCounts, DrawElementsType.UnsignedInt,
             _multiDrawOffsets, drawCount, _multiDrawBaseVertices);
-        if (!drawMicroGeometry) DrawRegionInstances(regionEntry, residentChunks, frustum);
+        if (!drawMicroGeometry)
+            DrawRegionInstances(regionEntry, residentChunks, frustum, cameraPosition, lodFadeEndSquared, microvoxelLodEnabled);
         return drawCount;
     }
 

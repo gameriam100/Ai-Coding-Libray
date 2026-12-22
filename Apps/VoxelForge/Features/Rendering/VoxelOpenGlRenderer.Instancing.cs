@@ -104,7 +104,7 @@ internal sealed partial class VoxelOpenGlRenderer
     }
 
     private void DrawRegionInstances(RenderRegionEntry regionEntry, List<RenderChunkEntry> residentChunks,
-        RenderFrustum frustum)
+        RenderFrustum frustum, Vector3 cameraPosition, float lodFadeEndSquared, bool microvoxelLodEnabled)
     {
         if (_chunkInstances.Count == 0) return;
         // Instanced block-detail quads are closed, opaque surfaces. Cull their
@@ -125,6 +125,16 @@ internal sealed partial class VoxelOpenGlRenderer
                 // precomputed world-space bounds before binding attributes or issuing GL.
                 if (draw.Count <= 0 || !frustum.IntersectsSphere(draw.BoundsCenter, draw.BoundsRadius))
                     continue;
+                // Custom 3D detail uses the same distance budget as microvoxel
+                // geometry. The outer block surfaces remain in the base pass,
+                // preserving the silhouette while distant internal detail is skipped.
+                if (microvoxelLodEnabled)
+                {
+                    Vector3 delta = draw.BoundsCenter - cameraPosition;
+                    float conservativeEnd = MathF.Sqrt(lodFadeEndSquared) + draw.BoundsRadius;
+                    if (delta.LengthSquared > conservativeEnd * conservativeEnd)
+                        continue;
+                }
                 if (!bound) { BindInstanceArray(); bound = true; }
                 GL.BindBuffer(BufferTarget.ArrayBuffer, draw.ShapeBuffer);
                 ConfigurePackedChunkVertexAttributes();

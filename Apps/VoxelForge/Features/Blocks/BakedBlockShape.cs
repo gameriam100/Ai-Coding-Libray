@@ -110,14 +110,13 @@ internal sealed class BakedBlockShape
         coarseShape = new bool[Size * Size * Size];
         bool colored = sourceMaterials is { Length: Size * Size * Size } && materials is { Length: > 0 };
         coarseMaterials = colored ? new byte[Size * Size * Size] : null;
-        Span<int> counts = stackalloc int[256];
-
         for (int y = 0; y < Size; y += 2)
         for (int z = 0; z < Size; z += 2)
         for (int x = 0; x < Size; x += 2)
         {
-            counts.Clear();
             int filled = 0;
+            bool mixedMaterials = false;
+            int firstMaterial = -1;
             for (int dy = 0; dy < 2; dy++)
             for (int dz = 0; dz < 2; dz++)
             for (int dx = 0; dx < 2; dx++)
@@ -125,27 +124,33 @@ internal sealed class BakedBlockShape
                 int index = (x + dx) + Size * ((z + dz) + Size * (y + dy));
                 if (!source[index]) continue;
                 filled++;
-                if (colored) counts[sourceMaterials![index]]++;
+                if (!colored) continue;
+                int sourceMaterial = sourceMaterials![index];
+                if (firstMaterial < 0) firstMaterial = sourceMaterial;
+                else if (firstMaterial != sourceMaterial) mixedMaterials = true;
             }
 
-            // Requiring two source voxels preserves thin rods and isolated
-            // details better than a simple majority threshold.
-            if (filled < 2) continue;
+            if (filled == 0) continue;
 
-            byte material = 0;
-            if (colored)
+            // Keep isolated voxels and mixed-color groups at source resolution.
+            // Majority-color replacement erased small details and color boundaries
+            // in the 3D block renderer. Uniform groups can still use the cheaper
+            // 8x8x8 representation.
+            if (filled == 1 || mixedMaterials)
             {
-                int bestCount = -1;
-                for (int candidate = 0; candidate < materials!.Length && candidate < counts.Length; candidate++)
+                for (int dy = 0; dy < 2; dy++)
+                for (int dz = 0; dz < 2; dz++)
+                for (int dx = 0; dx < 2; dx++)
                 {
-                    if (counts[candidate] <= bestCount) continue;
-                    bestCount = counts[candidate];
-                    material = (byte)candidate;
+                    int index = (x + dx) + Size * ((z + dz) + Size * (y + dy));
+                    if (!source[index]) continue;
+                    coarseShape[index] = true;
+                    if (colored) coarseMaterials![index] = sourceMaterials![index];
                 }
+                continue;
             }
 
-            // Fill the complete coarse cell and assign one majority material,
-            // preventing internal sub-cell faces from reappearing during bake.
+            byte material = colored ? (byte)firstMaterial : (byte)0;
             for (int dy = 0; dy < 2; dy++)
             for (int dz = 0; dz < 2; dz++)
             for (int dx = 0; dx < 2; dx++)

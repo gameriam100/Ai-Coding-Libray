@@ -53,6 +53,7 @@ internal static class BakedChunkMesher
         if (asCubes) return [];
 
         var groups = new Dictionary<BakedBlockShape, List<BlockInstanceData>>();
+        var groupLayers = new Dictionary<BakedBlockShape, int[]?>();
         foreach (BakedPlacement placement in placements)
         {
             if (placement.Shape.DetailQuadCount == 0 ||
@@ -61,7 +62,10 @@ internal static class BakedChunkMesher
             for (int face = 0; face < 6; face++)
                 brightest = Math.Max(brightest, faceLight(placement.X, placement.Y, placement.Z, face));
             if (!groups.TryGetValue(placement.Shape, out var list))
+            {
                 groups[placement.Shape] = list = new List<BlockInstanceData>();
+                groupLayers[placement.Shape] = placement.Layers;
+            }
             list.Add(new BlockInstanceData
             {
                 X = (byte)(regionOffsetX + placement.X), Y = (byte)(regionOffsetY + placement.Y),
@@ -71,8 +75,7 @@ internal static class BakedChunkMesher
         }
         var batches = new List<BlockInstanceBatch>(groups.Count);
         foreach (var group in groups)
-            batches.Add(new BlockInstanceBatch(DetailVertices(group.Key,
-                placements.First(p => p.Shape == group.Key).Layers), group.Value.ToArray()));
+            batches.Add(new BlockInstanceBatch(DetailVertices(group.Key, groupLayers[group.Key]), group.Value.ToArray()));
         return batches.ToArray();
     }
 

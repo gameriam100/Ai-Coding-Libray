@@ -133,14 +133,14 @@ internal static class VoxelShapeGeometryCacheDiagnostics
     {
         var isolatedVoxel = new bool[16 * 16 * 16];
         isolatedVoxel[0] = true;
-        BakedBlockShape discarded = BakedBlockShape.For(isolatedVoxel, null, null);
-        if (discarded.Quads.Length != 0)
-            throw new InvalidOperationException("A coarse cell with only one filled source voxel should be discarded.");
+        BakedBlockShape retained = BakedBlockShape.For(isolatedVoxel, null, null);
+        if (retained.Quads.Length != 6)
+            throw new InvalidOperationException("An isolated source microvoxel must remain visible in the 3D block.");
 
         var shape = new bool[16 * 16 * 16];
         var voxelMaterials = new byte[16 * 16 * 16];
-        // Four source voxels in one 2x2x2 cell: the 3-to-1 material majority
-        // must fill the complete coarse cell with material 1.
+        // A mixed-color 2x2x2 group must retain its source material boundaries
+        // instead of replacing the minority color with the majority color.
         int[] filled = [0, 1, 16, 17];
         foreach (int index in filled) shape[index] = true;
         voxelMaterials[0] = 0;
@@ -149,8 +149,9 @@ internal static class VoxelShapeGeometryCacheDiagnostics
         voxelMaterials[17] = 1;
 
         BakedBlockShape reduced = BakedBlockShape.For(shape, voxelMaterials, ["minority", "majority"]);
-        if (reduced.Quads.Length != 6 || reduced.Quads.Any(quad => quad.Material != 1))
-            throw new InvalidOperationException("A retained coarse cell must become one full cube using its most common material.");
+        if (!reduced.Quads.Any(quad => quad.Material == 0) ||
+            !reduced.Quads.Any(quad => quad.Material == 1))
+            throw new InvalidOperationException("Mixed-color microvoxels must retain both source materials in the rendered 3D block.");
     }
 
     private static void VerifyCacheEvictionAndOversizedBypass()
