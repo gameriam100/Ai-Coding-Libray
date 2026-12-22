@@ -2,6 +2,8 @@
 
 ## Completed
 
+- Background processing Step 6 (mutable cache-input safety): baked-shape cache buckets now detect in-place occupancy changes, and material keys snapshot per-voxel material IDs and material names. Added regressions for mutation invalidation.
+
 - Background processing Step 6 (baked-shape cache correctness): cache entries are now scoped to the voxel shape array and material configuration, preventing shared material buffers or changed material names from returning geometry baked for another shape/material set. Added regression checks.
 
 - Background processing Step 6 (worker-input isolation): each chunk mesh job now receives a defensive snapshot of the material-layer lookup, so worker threads do not read the live UI-owned dictionary while resource/material mappings can be rebuilt.
