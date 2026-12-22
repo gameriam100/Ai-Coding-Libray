@@ -1,3 +1,4 @@
+1.6.003 — Extracted a testable binary project archive codec and added round-trip, malformed-file, and legacy JSON compatibility regression checks.
 1.6.002 — Unified normal and tiny voxel region versioning, snapshots, and occupancy/material query contracts.
 1.6.001 — Replaced tiny-voxel dictionary storage with chunk-local 16³ pages, occupancy bitsets, and compact material arrays.
 1.5.113 — Added shared material registry; tiny voxels now store compact 16-bit material IDs while saves and undo retain stable block IDs.
