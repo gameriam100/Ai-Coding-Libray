@@ -1,3 +1,4 @@
+1.6.036 — Rebuild resident render-region ranges after each chunk upload/removal batch and validate range bounds before drawing, preventing stale indices from aborting the frame and hiding the grid/chunks.
 1.6.035 — Increased orbit-camera, sky-animation, and first-person simulation cadence to 8 ms; added a deadline-based render retry when the FPS limiter skips an early callback so the viewport cannot stall waiting for another invalidation.
 1.6.034 — Resolve each custom 3D block definition's baked shape once per chunk snapshot and reuse it for all instances, including boundary neighbors; added a 4,096-lookup regression check.
 1.6.033 — Added conservative per-shape-batch frustum culling for custom 3D-block instances, skipping off-screen instanced draws without changing shape geometry or material data.
