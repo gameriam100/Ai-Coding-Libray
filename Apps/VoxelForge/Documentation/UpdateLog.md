@@ -1,3 +1,4 @@
+1.6.012 — Player collision now uses thread-safe occupancy maps and immutable custom-shape snapshots instead of live editor storage; added snapshot diagnostics.
 1.6.011 — Chunk occupancy halo expansion and micro/block occupancy-set construction moved into mesh workers from immutable UI-captured inputs; added regression diagnostics.
 1.6.010 — Chunk build priority queues now use stable coordinate tie-breakers for equal-distance jobs.
 1.6.009 — Added regression diagnostics for voxel geometry cache LRU eviction, oversized-entry bypass, and concurrent publication.

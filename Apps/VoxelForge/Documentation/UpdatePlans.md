@@ -2,6 +2,8 @@
 
 ## Completed
 
+- Background processing Step 6 (thread-safe player collision snapshots): player simulation now reads atomic full-block/microvoxel occupancy maps and immutable custom-shape mask snapshots instead of querying editor-owned RLE and microvoxel dictionaries from its worker thread. World edit, removal, span, and rebuild paths maintain those snapshots; added concurrency and defensive-copy diagnostics.
+
 - Background processing Step 6 (worker-side chunk preparation): UI-thread capture now copies immutable RLE column transitions, neighboring microvoxel coordinates, and boundary custom-shape references; mesh workers expand the 18³ occupancy halo and build micro/block occupancy sets. Added diagnostics for transition expansion, fallback columns, and cancellation.
 
 - Background processing Step 6 (deterministic priority admission): urgent and edit-triggered chunk queues now break equal camera-distance ties by stable chunk coordinates, avoiding hash-set iteration order from deciding which equal-priority job starts first.
