@@ -62,6 +62,8 @@
 - Added thread-safe geometry-cache counters for direct cache hits, newly admitted misses, coalesced in-flight requests, actual geometry factory executions, failed builds, LRU evictions, and entries bypassed by the cache-size policy. A snapshot also reports current retained bytes and entry count.
 - Extended standalone regression diagnostics to verify cache counters against deterministic hit, miss, coalescing, failure, and bypass scenarios. These counters expose whether repeated custom-shape geometry is being reused without inferring performance from cache size alone.
 - Runtime profiling and visual verification remain measurement-gated: collect representative scene results and verify all six face orientations, idle redraw behavior, and integrated-GPU frame times before changing rendering policies.
+- Reduced redundant camera-driven visibility scheduling: orbit/interactive camera updates now enqueue chunk visibility work only when the camera crosses a 16-block chunk boundary. Explicit world/edit refresh paths remain unchanged.
+- Changed the orbit camera dispatcher timer from 8 ms to 16 ms so WPF camera updates are coalesced at a 60 Hz cadence instead of scheduling up to 125 updates per second.
 
 ## Next
 
