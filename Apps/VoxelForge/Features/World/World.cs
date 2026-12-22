@@ -929,13 +929,13 @@ public partial class MainWindow
         }
 
         HashSet<MicroCell>? microOccupancy = null;
-        List<Cell>? blockOccupancy = null;
+        HashSet<Cell>? blockOccupancy = null;
         if (smallCellCount > 0)
         {
             microOccupancy = new HashSet<MicroCell>(smallCellCount + 4096);
             foreach (SmallBlockSnapshot customCell in customShapeMicroCells)
                 microOccupancy.Add(customCell.Cell);
-            blockOccupancy = new List<Cell>();
+            blockOccupancy = new HashSet<Cell>();
             int microOriginX = originX * 16;
             int microOriginY = originY * 16;
             int microOriginZ = originZ * 16;
@@ -1232,7 +1232,7 @@ public partial class MainWindow
     }
 
     private static void BuildSmallBlockChunkVertices(RenderChunkKey key, SmallBlockSnapshot[] cells,
-        HashSet<MicroCell> microOccupancy, List<Cell> blockOccupancy,
+        HashSet<MicroCell> microOccupancy, HashSet<Cell> blockOccupancy,
         IReadOnlyDictionary<string, int> layerBases,
         int regionOffsetX, int regionOffsetY, int regionOffsetZ,
         List<PackedVoxelVertex> output, CancellationToken token)
