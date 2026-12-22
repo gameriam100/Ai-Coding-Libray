@@ -2,7 +2,7 @@
 
 ## Completed
 
-- Unified voxel data Step 2: added one shared `VoxelMaterialRegistry` for normal and tiny voxels; tiny world values now store `ushort` material IDs instead of `BlockDefinition` references. Project, autosave, and undo data continue to use stable block ID strings.
+- Unified voxel data Step 3: tiny voxels now use chunk-local 16³ pages with occupancy bitsets and compact material arrays; project and undo APIs retain stable block IDs.
 
 - Unified voxel data Step 1 audit: documented current normal, microvoxel, custom-shape, collision, rendering, and persistence representations; defined the shared logical data contract, scale-specific storage strategy, and migration invariants in `Documentation/UnifiedVoxelData.md`.
 - FPS limiting preserves fractional target rates while discarding multi-frame backlog after a slow callback, preventing brief above-cap catch-up bursts.
@@ -22,7 +22,7 @@
 
 ## Next
 
-1. Unified voxel data Step 3: replace the per-voxel tiny-block dictionary with chunk-local palette/occupancy storage. Preserve the shared material IDs, stable serialized block IDs, micro-coordinate precision, negative-coordinate behavior, and existing render/undo APIs.
+1. Unified voxel data Step 4: unify region snapshots, dirty/version tracking, and occupancy queries across normal and tiny voxel storage. Preserve the separate scale-appropriate storage backends and existing save compatibility.
 2. Add binary project round-trip tests, including malformed files and legacy JSON compatibility.
 3. Add chunk-index tests for span splitting, merging, negative coordinates, and chunk-boundary edits.
 4. Build and run the standalone tests on Windows, including the six-face winding regression.
