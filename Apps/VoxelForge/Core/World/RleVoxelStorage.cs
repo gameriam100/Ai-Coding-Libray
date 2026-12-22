@@ -18,8 +18,7 @@ internal sealed class RleVoxelStorage
 
     private readonly Dictionary<RleChunkKey, RleChunkColumn> _columns = new();
     private readonly Dictionary<RleWorldColumnKey, RleColumnMetadata> _columnMetadata = new();
-    private readonly HashSet<RleChunkKey> _dirtyChunks = new();
-    private readonly Dictionary<RleChunkKey, long> _chunkVersions = new();
+    private readonly VoxelRegionChangeTracker _regionChanges = new();
     private long _storedVoxelCount;
 
     public long StoredVoxelCount => _storedVoxelCount;
@@ -292,14 +291,16 @@ internal sealed class RleVoxelStorage
 
     public IReadOnlyList<RleChunkSnapshot> CaptureDirtyChunkSnapshots(bool includeAll)
     {
-        IEnumerable<RleChunkKey> keys = includeAll ? _columns.Keys.Concat(_dirtyChunks).Distinct() : _dirtyChunks;
+        IEnumerable<RleChunkKey> keys = includeAll
+            ? _columns.Keys.Concat(_regionChanges.GetDirtyRegions().Where(region => region.Resolution == VoxelResolution.WholeBlock).Select(region => new RleChunkKey(region.X, region.Y, region.Z))).Distinct()
+            : _regionChanges.GetDirtyRegions().Where(region => region.Resolution == VoxelResolution.WholeBlock).Select(region => new RleChunkKey(region.X, region.Y, region.Z));
         var snapshots = new List<RleChunkSnapshot>();
         foreach (RleChunkKey key in keys)
         {
             RleVoxelSpan[] spans = _columns.TryGetValue(key, out RleChunkColumn? column)
                 ? column.EnumerateSpans(key.X * ColumnWidth, key.Section * ColumnHeight, key.Z * ColumnDepth).ToArray()
                 : Array.Empty<RleVoxelSpan>();
-            _chunkVersions.TryGetValue(key, out long version);
+            long version = _regionChanges.GetVersion(ToRegionKey(key));
             snapshots.Add(new RleChunkSnapshot($"{key.X}_{key.Section}_{key.Z}", key.X, key.Section, key.Z, version, spans));
         }
         return snapshots;
@@ -310,25 +311,18 @@ internal sealed class RleVoxelStorage
         foreach (RleChunkSnapshot snapshot in snapshots)
         {
             var key = new RleChunkKey(snapshot.X, snapshot.Section, snapshot.Z);
-            if (_chunkVersions.TryGetValue(key, out long version) && version == snapshot.Version)
-            {
-                _dirtyChunks.Remove(key);
-                _chunkVersions.Remove(key);
-            }
+            _regionChanges.Acknowledge(ToRegionKey(key), snapshot.Version);
         }
     }
 
     public void AcknowledgeAllChanges()
     {
-        _dirtyChunks.Clear();
-        _chunkVersions.Clear();
+        _regionChanges.AcknowledgeAll();
     }
 
     private void MarkChunkDirty(RleChunkKey key)
     {
-        _dirtyChunks.Add(key);
-        _chunkVersions.TryGetValue(key, out long version);
-        _chunkVersions[key] = version + 1;
+        _regionChanges.MarkDirty(ToRegionKey(key));
     }
 
     public RleVoxelStorage Clone()
@@ -342,8 +336,7 @@ internal sealed class RleVoxelStorage
             clone._columns.Add(entry.Key, entry.Value.Clone());
         foreach (KeyValuePair<RleWorldColumnKey, RleColumnMetadata> entry in _columnMetadata)
             clone._columnMetadata.Add(entry.Key, entry.Value.Clone());
-        foreach (RleChunkKey key in _dirtyChunks) clone._dirtyChunks.Add(key);
-        foreach (KeyValuePair<RleChunkKey, long> entry in _chunkVersions) clone._chunkVersions.Add(entry.Key, entry.Value);
+        clone._regionChanges.CopyFrom(_regionChanges);
 
         return clone;
     }
@@ -421,6 +414,9 @@ internal sealed class RleVoxelStorage
         error = string.Empty;
         return true;
     }
+
+    private static VoxelRegionKey ToRegionKey(RleChunkKey key) =>
+        new(VoxelResolution.WholeBlock, key.X, key.Section, key.Z);
 
     private static RleChunkKey GetKey(int x, int y, int z) => new(
         FloorDiv(x, ColumnWidth),
