@@ -1,3 +1,4 @@
+1.6.022 — Split project-load diagnostics into background file read/decompression and UI-thread application time/allocation measurements.
 1.6.021 — Added project-application elapsed-time and UI-thread allocation diagnostics to successful project loads.
 1.6.020 — Reused one block-ID lookup across custom-color restoration and all later project ID resolution.
 1.6.019 — Began Update 7 project-loading optimization by reusing the block-ID lookup during project application.
