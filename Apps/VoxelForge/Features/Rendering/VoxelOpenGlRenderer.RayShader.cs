@@ -171,11 +171,11 @@ internal sealed partial class VoxelOpenGlRenderer
         _rayVoxelShapeTextureLoc = GL.GetUniformLocation(_rayVoxelProgram, "uShape");
     }
 
-    private void DrawRayVoxelInstances(Matrix4 viewProjection, Vector3 cameraPosition,
+    private (int DrawCalls, int Chunks) DrawRayVoxelInstances(Matrix4 viewProjection, Vector3 cameraPosition,
         RenderFrustum frustum, IReadOnlyList<RenderChunkEntry> residentChunks)
     {
         if (_rayVoxelProgram == 0 || _rayVoxelInstanceChunks.Count == 0)
-            return;
+            return (0, 0);
 
         GL.Disable(EnableCap.CullFace);
         GL.Enable(EnableCap.DepthTest);
@@ -188,6 +188,8 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.ActiveTexture(TextureUnit.Texture1);
 
         bool bound = false;
+        int drawCalls = 0;
+        int drawnChunks = 0;
         foreach (RenderChunkEntry chunk in residentChunks)
         {
             var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
@@ -206,6 +208,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 chunk.ChunkY * 16f,
                 chunk.ChunkZ * 16f);
             GL.Uniform3(_rayVoxelBlockOriginLoc, chunkOrigin);
+            bool chunkDrawn = false;
 
             foreach (RayVoxelInstanceDraw draw in instances.Draws)
             {
@@ -233,15 +236,19 @@ internal sealed partial class VoxelOpenGlRenderer
 
                 GL.BindTexture(TextureTarget.Texture3D, draw.Texture);
                 GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, RayVoxelProxyVertexCount, draw.Count);
+                chunkDrawn = true;
+                drawCalls++;
                 Interlocked.Add(ref _lastCustomInstanceCount, draw.Count);
                 Interlocked.Increment(ref _lastCustomInstanceBatchCount);
                 _lastChunkDrawCalls++;
                 _lastTotalDrawCalls++;
             }
+            if (chunkDrawn) drawnChunks++;
         }
 
         GL.BindTexture(TextureTarget.Texture3D, 0);
         GL.ActiveTexture(TextureUnit.Texture0);
         GL.BindVertexArray(0);
+        return (drawCalls, drawnChunks);
     }
 }
