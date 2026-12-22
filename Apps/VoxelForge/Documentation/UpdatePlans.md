@@ -2,6 +2,8 @@
 
 ## Completed
 
+- Background processing Step 6 (worker-input isolation): each chunk mesh job now receives a defensive snapshot of the material-layer lookup, so worker threads do not read the live UI-owned dictionary while resource/material mappings can be rebuilt.
+
 - Background processing Step 6 (initial cache slice): added a bounded, thread-safe CPU geometry cache keyed by baked voxel-shape identity and a snapshot of its material-layer mapping; custom-block detail geometry reuses immutable cached vertex arrays, with regression checks for cache hits and material-key isolation.
 
 - RLE chunk-index regression Step 6: added focused checks for vertical span splitting at section boundaries, RLE run splitting/merging, negative chunk coordinates, cross-chunk edits, and final-voxel removal/replacement.
