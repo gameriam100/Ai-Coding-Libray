@@ -403,7 +403,9 @@ public partial class MainWindow
         {
             // CaptureSnapshot performs the one UI-thread clone. Compression and disk I/O
             // then run on a worker without touching the live world.
+            long snapshotStarted = Stopwatch.GetTimestamp();
             var snapshot = _voxels.CaptureSnapshot();
+            _performancePhases.RecordAutosaveSnapshotPreparation(Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
             var metadata = CreateProjectDto(includeBlocks: false);
             string destinationPath = dialog.FileName;
             temporaryPath = destinationPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -411,9 +413,11 @@ public partial class MainWindow
 
             await Task.Run(() =>
             {
+                long writeStarted = Stopwatch.GetTimestamp();
                 using (var stream = new FileStream(writePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     WriteBinaryProject(stream, metadata, snapshot);
                 File.Move(writePath, destinationPath, true);
+                _performancePhases.RecordAutosaveBackgroundWrite(Stopwatch.GetElapsedTime(writeStarted).TotalMilliseconds);
             });
 
             temporaryPath = null;
