@@ -281,8 +281,10 @@ public partial class MainWindow
         if (_isBuildingCustomBlock || string.IsNullOrWhiteSpace(_activeWorldId)) return;
         long snapshotStarted = Stopwatch.GetTimestamp();
         RleVoxelWorld.Snapshot snapshot = _voxels.CaptureSnapshot();
-        _performancePhases.RecordAutosaveSnapshotPreparation(Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
         ProjectDto metadata = CreateProjectDto(includeBlocks: false);
+        // Include both the safe RLE copy and DTO metadata capture in the UI-thread
+        // preparation measurement; only serialization and file I/O run in background.
+        _performancePhases.RecordAutosaveSnapshotPreparation(Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
         string destination = WorldFilePath(_activeWorldId);
         string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
