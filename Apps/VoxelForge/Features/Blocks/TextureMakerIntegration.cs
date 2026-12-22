@@ -64,8 +64,6 @@ public partial class MainWindow
     {
         if (_isBuildingCustomBlock) return;
         CancelActiveEditStroke();
-        if (FindName("CustomBlockNameBox") is TextBox nameBox)
-            _customBlockName = string.IsNullOrWhiteSpace(nameBox.Text) ? "Custom 3D Block" : nameBox.Text.Trim();
         if (_isInteractive)
         {
             var finalMotion = StopMovementFrames(retainLatestCamera: true);
@@ -126,6 +124,8 @@ public partial class MainWindow
     {
         if (!_isBuildingCustomBlock || _worldBeforeBlockMaker is null) return;
         CancelActiveEditStroke();
+        if (FindName("CustomBlockNameBox") is TextBox nameBox)
+            _customBlockName = string.IsNullOrWhiteSpace(nameBox.Text) ? "Custom 3D Block" : nameBox.Text.Trim();
         if (_isInteractive)
         {
             var finalMotion = StopMovementFrames(retainLatestCamera: true);
