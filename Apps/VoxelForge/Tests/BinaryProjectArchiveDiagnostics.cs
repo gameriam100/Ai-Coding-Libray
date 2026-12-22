@@ -51,7 +51,7 @@ internal static class BinaryProjectArchiveDiagnostics
         BinaryProjectArchiveCodec.Write(valid, new BinaryProjectArchive(
             Encoding.UTF8.GetBytes("{}"), ["stone"], [new BinaryProjectRun(0, 0, 0, 1, 0)]));
         byte[] bytes = valid.ToArray();
-        Array.Resize(ref bytes, bytes.Length - 2);
+        Array.Resize(ref bytes, 7); // Keep the archive header and only one compressed byte.
         ExpectInvalid(() => Read(bytes, ["stone"]), "truncated compressed payload");
 
         using var invalidRun = new MemoryStream();
