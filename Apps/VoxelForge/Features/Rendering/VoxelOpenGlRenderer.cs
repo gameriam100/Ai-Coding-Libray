@@ -2111,7 +2111,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         // Chunks with ray data are rendered exclusively by the DDA proxy pass;
         // the conventional mesh pass above is retained for chunks without it.
         (int rayDrawCalls, int rayChunkCount) =
-            DrawRayVoxelInstances(viewProjection, camera, frustum, residentChunks, microvoxelLodEnabled, lodFadeStartSquared, lodFadeEndSquared, horizontalFadeStart, horizontalFadeEnd, verticalFadeStart, verticalFadeEnd);
+            DrawRayVoxelInstances(viewProjection, camera, frustum, residentChunks, microvoxelLodEnabled, lodFadeStartSquared, lodFadeEndSquared, horizontalFadeStart, horizontalFadeEnd, verticalFadeStart, verticalFadeEnd, skyLighting.Item1, skyLighting.Item2, skyLighting.Item3, skyLighting.Item4);
         PublishChunkSubmissionMetrics(residentChunkCount,
             visibleChunkCount + rayChunkCount, drawSubmissionCount + rayDrawCalls);
         GL.BindVertexArray(0);
