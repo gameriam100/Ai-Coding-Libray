@@ -16,9 +16,9 @@
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
     <Version>1.6.025</Version>
-    <AssemblyVersion>1.6.024.0</AssemblyVersion>
-    <FileVersion>1.6.024.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.024 - project microvoxel material lookup cache</InformationalVersion>
+    <AssemblyVersion>1.6.025.0</AssemblyVersion>
+    <FileVersion>1.6.025.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.025 - geometry cache retry safety</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
