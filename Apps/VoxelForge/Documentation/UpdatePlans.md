@@ -81,3 +81,5 @@
 - Keep documentation short and update this plan as priorities change.
 
 - Camera stutter follow-up: orbit/editor camera visibility throttling now uses the same stable focus anchor as chunk streaming. Camera rotation no longer causes repeated visibility scans just because the orbit eye crosses chunk boundaries. The orbit camera coalescing timer runs at Input priority so queued mouse input is processed before camera application; rendering remains independently scheduled at Render priority.
+
+- Camera input coalescing also covers mouse-wheel zoom. Rapid wheel deltas update the zoom target immediately but defer WPF camera application and viewport invalidation to the same 16 ms coalesced input-priority timer used for orbit rotation.
