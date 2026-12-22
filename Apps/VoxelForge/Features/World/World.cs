@@ -1206,10 +1206,23 @@ public partial class MainWindow
 
         byte GetRaySunlight(int x, int y, int z)
         {
-            int ix = Math.Clamp(x + 1, 0, 17);
-            int iy = Math.Clamp(y + 1, 0, 17);
-            int iz = Math.Clamp(z + 1, 0, 17);
-            byte level = ambientLightLevels[ix + lightWidth * (iy + lightWidth * iz)];
+            // Occupied block cells are not reliable skylight samples: the light
+            // propagation map describes connected air, so sampling the block's
+            // own cell can make every pre-existing solid block appear unlit.
+            // Match the legacy mesh path by sampling the six air cells immediately
+            // outside the block faces, then average those face samples for the
+            // ray renderer's per-instance light value.
+            int ix = Math.Clamp(x + 1, 1, 16);
+            int iy = Math.Clamp(y + 1, 1, 16);
+            int iz = Math.Clamp(z + 1, 1, 16);
+            int sum =
+                ambientLightLevels[ix + 1 + lightWidth * (iy + lightWidth * iz)] +
+                ambientLightLevels[ix - 1 + lightWidth * (iy + lightWidth * iz)] +
+                ambientLightLevels[ix + lightWidth * (iy + 1 + lightWidth * iz)] +
+                ambientLightLevels[ix + lightWidth * (iy - 1 + lightWidth * iz)] +
+                ambientLightLevels[ix + lightWidth * (iy + lightWidth * (iz + 1))] +
+                ambientLightLevels[ix + lightWidth * (iy + lightWidth * (iz - 1))];
+            int level = (sum + 3) / 6;
             return (byte)Math.Clamp((level * 255 + 3) / 7, 0, 255);
         }
     }
