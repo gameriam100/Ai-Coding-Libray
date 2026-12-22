@@ -35,26 +35,17 @@ echo Configuration: Release
 echo Output: %EXE_PATH%
 echo Build files: %~dp0VoxelForge_exe
 echo.
-echo Removing stale build folders...
-if exist "%~dp0VoxelForge_exe" rmdir /s /q "%~dp0VoxelForge_exe"
-if exist "%~dp0Voxel_forge_exe" rmdir /s /q "%~dp0Voxel_forge_exe"
+echo Keeping existing build and publish caches for incremental compilation...
+if not exist "%~dp0bin" mkdir "%~dp0bin"
 if errorlevel 1 goto :failed
+
 echo.
-echo Restoring packages...
+echo Restoring packages (NuGet restore is incremental)...
 dotnet restore "%~dp0VoxelForge.Native.csproj" -r %RID%
 if errorlevel 1 goto :failed
 
 echo.
-echo Removing previous executable output...
-if exist "%~dp0bin" (
-rmdir /s /q "%~dp0bin"
-if errorlevel 1 goto :failed
-)
-mkdir "%~dp0bin"
-if errorlevel 1 goto :failed
-
-echo.
-echo Publishing 64-bit single-file application...
+echo Publishing 64-bit single-file application incrementally...
 dotnet publish "%~dp0VoxelForge.Native.csproj" ^
 --configuration Release ^
 --runtime %RID% ^
@@ -80,11 +71,7 @@ if not exist "%EXE_PATH%" (
 echo ERROR: The publish completed but VoxelForge.exe was not found.
 goto :failed
 )
-echo Removing outdated executable copies and intermediates...
-for /r "%~dp0" %%F in (*.exe) do if /I not "%%~fF"=="%EXE_PATH%" del /q "%%~fF"
-if exist "%~dp0VoxelForge_exe" rmdir /s /q "%~dp0VoxelForge_exe"
-if exist "%~dp0Voxel_forge_exe" rmdir /s /q "%~dp0Voxel_forge_exe"
-if errorlevel 1 goto :failed
+echo Existing intermediate outputs are retained for the next incremental build.
 echo.
 echo Launching VoxelForge...
 start "" "%EXE_PATH%"
