@@ -1,3 +1,4 @@
+1.6.010 — Chunk build priority queues now use stable coordinate tie-breakers for equal-distance jobs.
 1.6.009 — Added regression diagnostics for voxel geometry cache LRU eviction, oversized-entry bypass, and concurrent publication.
 1.6.008 — Baked-shape cache now invalidates when occupancy or per-voxel material input arrays change in place.
 1.6.007 — Fixed baked voxel-shape cache identity across shape arrays and material configurations; added regression checks.

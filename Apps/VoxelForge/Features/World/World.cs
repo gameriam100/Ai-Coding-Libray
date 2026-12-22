@@ -718,7 +718,11 @@ public partial class MainWindow
         // chunks follow in camera-distance order so the changed block appears first.
         var primary = primaryChunks.Where(dirty.Contains).Distinct().ToArray();
         var ordered = primary
-            .Concat(dirty.Except(primary).OrderBy(DistanceSquared))
+            .Concat(dirty.Except(primary)
+                .OrderBy(DistanceSquared)
+                .ThenBy(key => key.Y)
+                .ThenBy(key => key.Z)
+                .ThenBy(key => key.X))
             .Distinct()
             .ToArray();
         foreach (var key in ordered) QueueChunkBuild(key, bypassDebounce: true);
@@ -1092,6 +1096,9 @@ public partial class MainWindow
                 double dz = key.Z * RenderChunkSize + RenderChunkSize * 0.5 - camera.Z;
                 return dx * dx + dy * dy + dz * dz;
             })
+            .ThenBy(key => key.Y)
+            .ThenBy(key => key.Z)
+            .ThenBy(key => key.X)
             .ToArray())
         {
             int active = Volatile.Read(ref _activeChunkBuildJobs);

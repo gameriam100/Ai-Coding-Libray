@@ -2,6 +2,8 @@
 
 ## Completed
 
+- Background processing Step 6 (deterministic priority admission): urgent and edit-triggered chunk queues now break equal camera-distance ties by stable chunk coordinates, avoiding hash-set iteration order from deciding which equal-priority job starts first.
+
 - Background processing Step 6 (geometry cache regression coverage): added checks for least-recently-used eviction at the 8 MiB budget, regeneration after eviction, oversized-entry bypass without disturbing retained entries, and concurrent same-key publication.
 
 - Background processing Step 6 (mutable cache-input safety): baked-shape cache buckets now detect in-place occupancy changes, and material keys snapshot per-voxel material IDs and material names. Added regressions for mutation invalidation.
