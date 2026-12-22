@@ -2108,10 +2108,12 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
 
         if (regionCount > 0)
             _occlusionQueryCursor = (_occlusionQueryCursor + Math.Min(MaxOcclusionQueriesPerFrame, regionCount)) % regionCount;
-        PublishChunkSubmissionMetrics(residentChunkCount, visibleChunkCount, drawSubmissionCount);
-        // Ray voxel instances run after the conventional surface pass so their
-        // exact voxel hit depth can replace the matching proxy-block surface.
-        DrawRayVoxelInstances(viewProjection, camera.Position, frustum, residentChunks);
+        // Chunks with ray data are rendered exclusively by the DDA proxy pass;
+        // the conventional mesh pass above is retained for chunks without it.
+        (int rayDrawCalls, int rayChunkCount) =
+            DrawRayVoxelInstances(viewProjection, camera.Position, frustum, residentChunks);
+        PublishChunkSubmissionMetrics(residentChunkCount,
+            visibleChunkCount + rayChunkCount, drawSubmissionCount + rayDrawCalls);
         GL.BindVertexArray(0);
     }
 
@@ -2369,6 +2371,10 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         for (int i = 0; i < regionEntry.ChunkCount; i++)
         {
             RenderChunkEntry chunkEntry = residentChunks[regionEntry.FirstChunkIndex + i];
+            // The DDA pass owns all voxel surfaces for this chunk. Drawing its
+            // coarse legacy mesh as well would occlude higher-resolution shape hits.
+            if (_rayVoxelInstanceChunks.ContainsKey((chunkEntry.ChunkX, chunkEntry.ChunkY, chunkEntry.ChunkZ)))
+                continue;
             Vector3 chunkCenter = new(
                 chunkEntry.ChunkX * 16f + 8f,
                 chunkEntry.ChunkY * 16f + 8f,
