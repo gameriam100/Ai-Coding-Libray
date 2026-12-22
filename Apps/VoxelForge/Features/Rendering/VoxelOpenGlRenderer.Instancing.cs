@@ -113,7 +113,7 @@ internal sealed partial class VoxelOpenGlRenderer
         // Instanced block-detail quads are closed, opaque surfaces. Cull their
         // back faces for this pass only; the main chunk mesh remains two-sided.
         GL.Enable(EnableCap.CullFace);
-        GL.CullFace(CullFaceMode.Back);
+        GL.CullFace(TriangleFace.Back);
         bool bound = false;
         for (int i = 0; i < regionEntry.ChunkCount; i++)
         {
