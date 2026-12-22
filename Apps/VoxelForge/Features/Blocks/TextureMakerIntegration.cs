@@ -15,6 +15,9 @@ public partial class MainWindow
     private readonly DispatcherTimer _customBlockPreviewTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private string _customBlockName = "Custom 3D Block";
     private long _customBlockPreviewLastVoxelRevision = -1;
+    private Point3D _focusBeforeBlockMaker;
+    private double _distanceBeforeBlockMaker;
+    private bool _hasBlockMakerCameraSnapshot;
     private void OpenTextureMaker_Click(object sender, RoutedEventArgs e)
     {
         var editor = new TextureMakerWindow { Owner = this };
@@ -77,6 +80,9 @@ public partial class MainWindow
         }
 
         _worldBeforeBlockMaker = CreateProjectDto();
+        _focusBeforeBlockMaker = _focus;
+        _distanceBeforeBlockMaker = _distance;
+        _hasBlockMakerCameraSnapshot = true;
         _customBlockPreviewLastVoxelRevision = -1;
         _customBlockName = "Custom 3D Block";
         if (FindName("CustomBlockNameBox") is TextBox nameBox) nameBox.Text = _customBlockName;
@@ -168,6 +174,13 @@ public partial class MainWindow
         _isBuildingCustomBlock = false;
         ApplyProjectDto(savedWorld);
         _worldBeforeBlockMaker = null;
+        if (_hasBlockMakerCameraSnapshot)
+        {
+            _focus = _focusBeforeBlockMaker;
+            _distance = _distanceBeforeBlockMaker;
+            _hasBlockMakerCameraSnapshot = false;
+            UpdateCamera();
+        }
 
         try
         {
