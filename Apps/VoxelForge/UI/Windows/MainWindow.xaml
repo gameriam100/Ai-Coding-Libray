@@ -12,7 +12,7 @@
         <Style TargetType="{x:Type Button}">
             <Setter Property="MinHeight" Value="28" /><Setter Property="Padding" Value="8,5" />
             <Setter Property="Margin" Value="0,2" /><Setter Property="Background" Value="#FFFFFF" />
-            
+            <Setter Property="BorderBrush" Value="#DBE3EC" /><Setter Property="BorderThickness" Value="1" />
             <Setter Property="Foreground" Value="#334155" /><Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Template"><Setter.Value>
@@ -53,10 +53,7 @@
         </Style>
         <Style x:Key="SectionCard" TargetType="{x:Type controls:NineSlicePanel}">
             <Setter Property="Background" Value="#F7F9FC" />
-            <Setter Property="BorderBrush" Value="#DBE3EC" />
-            <Setter Property="BorderThickness" Value="1" />
-            
-            <Setter Property="Padding" Value="8" />
+            <Setter Property="Padding" Value="10" />
             <Setter Property="Margin" Value="0,0,0,7" />
         </Style>
         <Style TargetType="{x:Type Separator}">
