@@ -17,15 +17,17 @@
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Template"><Setter.Value>
                 <ControlTemplate TargetType="{x:Type Button}">
-                    <Border x:Name="ButtonSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" SnapsToDevicePixels="True">
-                        <ContentPresenter ContentSource="Content" Margin="{TemplateBinding Padding}"
+                    <controls:NineSlicePanel x:Name="ButtonSurface"
+                            ImageSource="/VoxelForge;component/Assets/UI/panel-border-004.png"
+                            Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                            SliceSize="8" SnapsToDevicePixels="True">
+                        <ContentPresenter ContentSource="Content"
                             HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                             VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True" />
-                    </Border>
+                    </controls:NineSlicePanel>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ButtonSurface" Property="BorderBrush" Value="#93C5FD" /></Trigger>
-                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="ButtonSurface" Property="Background" Value="#E8F2FF" /></Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ButtonSurface" Property="Background" Value="#F0F5E9" /></Trigger>
+                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="ButtonSurface" Property="Background" Value="#DCE8D2" /></Trigger>
                         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="ButtonSurface" Property="Opacity" Value="0.48" /></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
