@@ -1159,12 +1159,18 @@ public partial class MainWindow
         BlockLightSource[] lightSources,
         CancellationToken token)
     {
-        // Keep the ray path limited to ordinary full cubes until its shader can
-        // reproduce the legacy material and UV rules for detailed shapes and
-        // microblocks. The legacy greedy/baked mesh path already handles those
-        // cases correctly, including per-voxel material IDs and microblock UVs.
-        if (cells.Length == 0)
+        // A chunk is rendered exclusively by either the DDA pass or the legacy
+        // mesh pass. Keep any chunk containing detailed/custom geometry or
+        // microblocks on the legacy path until DDA reproduces their material IDs
+        // and established UV mapping.
+        if (cells.Length == 0 || bakedBlocks.Count > 0 || smallCells.Length > 0)
             return RayVoxelChunkData.Empty;
+        foreach (BlockCellSnapshot entry in cells)
+        {
+            if (customShapes.TryGetValue(entry.BlockId, out RayVoxelCustomShapeSnapshot custom) &&
+                custom.Occupancy is not null)
+                return RayVoxelChunkData.Empty;
+        }
 
         const int lightWidth = 18;
         var builder = new RayVoxelChunkDataBuilder();
@@ -1177,14 +1183,6 @@ public partial class MainWindow
         foreach (BlockCellSnapshot entry in cells)
         {
             token.ThrowIfCancellationRequested();
-            // Custom occupancy/material data needs the legacy baked mesher. In
-            // particular, the ray shader currently has no material-ID-to-atlas
-            // lookup, so sampling the block's base palette produces wrong or
-            // missing textures for multi-material 3D shapes.
-            if (customShapes.TryGetValue(entry.BlockId, out RayVoxelCustomShapeSnapshot custom) &&
-                custom.Occupancy is not null)
-                continue;
-
             Cell cell = entry.Cell;
             int x = cell.X - originX;
             int y = cell.Y - originY;
