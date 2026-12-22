@@ -12,7 +12,7 @@ internal struct RayVoxelGpuInstance
     public byte X;
     public byte Y;
     public byte Z;
-    public byte Palette;
+    public ushort Palette;
     public byte Sunlight;
     public byte BlockLight;
     public byte Flags;
@@ -21,7 +21,7 @@ internal struct RayVoxelGpuInstance
 
 internal sealed partial class VoxelOpenGlRenderer
 {
-    private const int RayVoxelGpuInstanceStride = 8;
+    private const int RayVoxelGpuInstanceStride = 9;
     private const int RayVoxelProxyVertexCount = 36;
     private const int RayVoxelProxyVertexStride = 3 * sizeof(float);
 
@@ -218,12 +218,12 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.BindBuffer(BufferTarget.ArrayBuffer, instanceBuffer);
         GL.VertexAttribPointer(1, 3, VertexAttribPointerType.UnsignedByte, false,
             RayVoxelGpuInstanceStride, byteOffset);
-        GL.VertexAttribPointer(2, 1, VertexAttribPointerType.UnsignedByte, false,
+        GL.VertexAttribPointer(2, 1, VertexAttribPointerType.UnsignedShort, false,
             RayVoxelGpuInstanceStride, byteOffset + 3);
         GL.VertexAttribPointer(3, 2, VertexAttribPointerType.UnsignedByte, true,
-            RayVoxelGpuInstanceStride, byteOffset + 4);
+            RayVoxelGpuInstanceStride, byteOffset + 5);
         GL.VertexAttribPointer(4, 1, VertexAttribPointerType.UnsignedByte, false,
-            RayVoxelGpuInstanceStride, byteOffset + 6);
+            RayVoxelGpuInstanceStride, byteOffset + 7);
     }
 
     private void ReleaseRayVoxelProxyResources()
