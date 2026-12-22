@@ -64,12 +64,12 @@ public partial class MainWindow
         for (int bz = minZ; bz <= maxZ; bz++)
         {
             bool fullBlockOccupied = _collisionOccupancy.IsOccupied(new Cell(bx, by, bz));
-            BlockDefinition? block = _voxels.TryGetValue(new Cell(bx, by, bz), out BlockDefinition? foundBlock)
-                ? foundBlock : null;
+            bool hasCustomShape = _customShapeCollision.TryGetValue(new Cell(bx, by, bz), out bool[]? customShape);
 
-            // Custom blocks use their actual 16³ occupancy mask for collision;
-            // ordinary blocks retain the fast single-bit full-cube check.
-            if (fullBlockOccupied && block?.CustomShapeVoxels is not { Length: 4096 })
+            // Player simulation runs on a worker thread. Collision queries use
+            // immutable custom-shape snapshots and atomic occupancy maps rather
+            // than reading the editor-owned RLE/microvoxel dictionaries.
+            if (fullBlockOccupied && !hasCustomShape)
                 return false;
 
             // Small blocks and custom-shape cells occupy 1/16 of a block.
@@ -80,7 +80,6 @@ public partial class MainWindow
             int microMaxY = Math.Min(by * 16 + 15, (int)Math.Floor((head - 0.0001) * 16));
             int microMinZ = Math.Max(bz * 16, (int)Math.Floor((eye.Z - radius + 0.0001) * 16));
             int microMaxZ = Math.Min(bz * 16 + 15, (int)Math.Floor((eye.Z + radius - 0.0001) * 16));
-            bool[]? customShape = block?.CustomShapeVoxels;
             for (int mx = microMinX; mx <= microMaxX; mx++)
             for (int my = microMinY; my <= microMaxY; my++)
             for (int mz = microMinZ; mz <= microMaxZ; mz++)
@@ -90,7 +89,7 @@ public partial class MainWindow
                     int sx = mx - bx * 16, sy = my - by * 16, sz = mz - bz * 16;
                     if (customShape[(sy * 16 + sz) * 16 + sx]) return false;
                 }
-                if (_smallVoxels.ContainsKey(new MicroCell(mx, my, mz))) return false;
+                if (_microCollisionOccupancy.IsOccupied(new Cell(mx, my, mz))) return false;
             }
         }
         return true;
