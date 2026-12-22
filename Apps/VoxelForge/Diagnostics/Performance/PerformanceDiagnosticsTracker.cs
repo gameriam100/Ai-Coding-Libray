@@ -131,7 +131,7 @@ internal sealed class PerformanceDiagnosticsTracker
             $"Frame time: {averageFrameInterval:0.0} ms average · {phaseWindow.FrameIntervalMaximumMs:0.0} ms worst\n" +
             $"Renderer CPU: {averageCpu:0.00} ms/frame\n";
         if (showWorkerDetails)
-            summary += $"World building: {phaseWindow.ChunkMeshBuildSamples} mesh jobs · {phaseWindow.ChunkMeshBuildAverageMs:0.00} ms average · {phaseWindow.ChunkMeshPeakWorkers} peak workers\n";
+            summary += $"World building: {phaseWindow.ChunkMeshBuildSamples} mesh jobs · {phaseWindow.ChunkMeshBuildAverageMs:0.00} ms average · snapshot {phaseWindow.RenderSnapshotPreparationAverageMs:0.00} ms avg / {phaseWindow.RenderSnapshotPreparationMaximumMs:0.00} ms worst · {phaseWindow.ChunkMeshPeakWorkers} peak workers\n";
         if (showWpfDetails)
             summary += $"Camera/UI: {phaseWindow.WpfCallbackAverageMs:0.0} ms avg · {phaseWindow.WpfCallbackMaximumMs:0.0} ms worst · dispatcher {phaseWindow.DispatcherLatenessAverageMs:0.0} ms · layout {phaseWindow.LayoutUpdatedCount}/s\n";
         if (showGpuDetails)
