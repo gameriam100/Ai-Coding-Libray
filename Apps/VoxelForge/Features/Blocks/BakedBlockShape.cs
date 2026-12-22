@@ -160,3 +160,26 @@ internal sealed class BakedBlockShape
         };
     }
 }
+
+/// <summary>
+/// Snapshot-scoped lookup that avoids revalidating the same block definition's
+/// 4,096 occupancy and material values for every placed instance in a chunk.
+/// </summary>
+internal sealed class BakedBlockShapeLookup
+{
+    private readonly Dictionary<string, BakedBlockShape> _shapes = new(StringComparer.Ordinal);
+
+    public int Count => _shapes.Count;
+
+    public BakedBlockShape GetOrBake(
+        string blockId, bool[] shape, byte[]? voxelMaterials, string[]? materials)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(blockId);
+        if (_shapes.TryGetValue(blockId, out BakedBlockShape? baked))
+            return baked;
+
+        baked = BakedBlockShape.For(shape, voxelMaterials, materials);
+        _shapes.Add(blockId, baked);
+        return baked;
+    }
+}
