@@ -2,7 +2,9 @@
 
 ## In progress
 
-- Step 8 custom 3D-block render profiling: expose per-frame visible custom instance count, instanced shape-batch draw count, and indexed vertex references submitted. Use these values with CPU/GPU frame timings to distinguish excessive instance volume from excessive per-shape/per-chunk draw submission before changing the rendering architecture.
+- Step 7 custom 3D-block visibility: conservative per-shape-batch bounds are now tested against the camera frustum before instanced draw submission. Next, validate culling behavior and measure batch/instance submission changes in representative scenes; do not infer frame-rate gains from submission counters alone.
+
+- Step 8 custom 3D-block render profiling: initial per-frame custom instance, instanced batch, and indexed vertex-reference counters are implemented. Expand repeatable normal/custom/mixed workload benchmarks and capture GPU/CPU frame timings on target hardware.
 
 - Camera stutter follow-up: temporarily reduce render resolution to 75% while orbit input is active, then restore the configured resolution 180 ms after input stops. Defer occlusion queries until the camera view is stable, and skip them for fewer than eight render regions where query overhead is unlikely to pay back. These changes target GPU fragment and driver-query work in dense custom 3D block scenes without changing saved quality settings.
 
