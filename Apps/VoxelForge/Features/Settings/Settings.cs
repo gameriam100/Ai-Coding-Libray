@@ -33,6 +33,7 @@ public partial class MainWindow
         SettingsControlsSection.Visibility = Visibility.Collapsed;
         SettingsWorldSection.Visibility = Visibility.Collapsed;
         SettingsEffectsSection.Visibility = Visibility.Collapsed;
+        SettingsAttributionSection.Visibility = Visibility.Collapsed;
         BackMenuButton.Content = "‹ Menu";
         PaneTitle.Text = "Settings";
     }
@@ -46,6 +47,7 @@ public partial class MainWindow
         SettingsControlsSection.Visibility = page == "controls" ? Visibility.Visible : Visibility.Collapsed;
         SettingsWorldSection.Visibility = page == "world" ? Visibility.Visible : Visibility.Collapsed;
         SettingsEffectsSection.Visibility = page == "effects" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsAttributionSection.Visibility = page == "attribution" ? Visibility.Visible : Visibility.Collapsed;
         BackMenuButton.Content = "‹ Settings";
         PaneTitle.Text = page switch
         {
@@ -54,6 +56,7 @@ public partial class MainWindow
             "controls" => "Controls",
             "world" => "World",
             "effects" => "Effects",
+            "attribution" => "Attribution",
             _ => "Settings"
         };
     }

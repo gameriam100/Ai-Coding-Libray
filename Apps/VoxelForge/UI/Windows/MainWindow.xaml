@@ -298,6 +298,7 @@
                                     <Button Tag="controls" Content="Controls" MinHeight="42" HorizontalContentAlignment="Left" Click="SettingsMenuItem_Click" />
                                     <Button Tag="world" Content="World" MinHeight="42" HorizontalContentAlignment="Left" Click="SettingsMenuItem_Click" />
                                     <Button Tag="effects" Content="Effects" MinHeight="42" HorizontalContentAlignment="Left" Click="SettingsMenuItem_Click" />
+                                    <Button Tag="attribution" Content="Attribution" MinHeight="42" HorizontalContentAlignment="Left" Click="SettingsMenuItem_Click" />
                                 </StackPanel>
                                 <StackPanel x:Name="SettingsGraphicsSection" Visibility="Collapsed">
                                     <TextBlock Text="Graphics and Performance" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
@@ -457,6 +458,29 @@
                                             <CheckBox x:Name="ParticlesBox" Content="Particles" IsChecked="True" Checked="Effects_Changed" Unchecked="Effects_Changed" />
                                             <DockPanel><TextBlock Text="Volume" Style="{StaticResource FieldLabel}" Margin="0"/><TextBlock x:Name="EffectsVolumeValue" Text="60%" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" /></DockPanel>
                                             <Slider x:Name="EffectsVolumeSlider" Minimum="0" Maximum="100" Value="60" TickFrequency="5" ValueChanged="EffectsVolumeSlider_ValueChanged" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                                <StackPanel x:Name="SettingsAttributionSection" Visibility="Collapsed">
+                                    <TextBlock Text="Attribution" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
+                                    <Border Style="{StaticResource SectionCard}">
+                                        <StackPanel>
+                                            <TextBlock Text="PROMPTING AND PROJECT DIRECTION" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="0,0,0,6" />
+                                            <TextBlock Text="gameriam100" FontSize="15" FontWeight="Bold" Foreground="#1D4ED8" />
+                                            <TextBlock Text="Project creator, prompter, and idea man." FontSize="10" Foreground="#475569" TextWrapping="Wrap" Margin="0,2,0,10" />
+                                            <Separator Margin="0,2,0,8" />
+                                            <TextBlock Text="AI CODING ASSISTANCE" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="0,0,0,6" />
+                                            <TextBlock Text="ChatGPT — OpenAI" FontSize="13" FontWeight="SemiBold" Foreground="#334155" />
+                                            <TextBlock Text="AI coding and development assistance." FontSize="10" Foreground="#64748B" Margin="0,1,0,7" />
+                                            <TextBlock Text="Claude — Anthropic" FontSize="13" FontWeight="SemiBold" Foreground="#334155" />
+                                            <TextBlock Text="AI coding and development assistance." FontSize="10" Foreground="#64748B" Margin="0,1,0,10" />
+                                            <Separator Margin="0,2,0,8" />
+                                            <TextBlock Text="FRAMEWORKS AND LIBRARIES" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="0,0,0,6" />
+                                            <TextBlock Text="Microsoft — .NET and Windows Presentation Foundation (WPF)" FontWeight="SemiBold" Foreground="#334155" TextWrapping="Wrap" />
+                                            <TextBlock Text="OpenTK contributors — OpenTK.GLWpfControl (OpenGL integration)" FontWeight="SemiBold" Foreground="#334155" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                            <TextBlock Text="NAudio contributors — NAudio.Wasapi and NAudio.WinMM (audio)" FontWeight="SemiBold" Foreground="#334155" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                            <TextBlock Text="Khronos Group — OpenGL specifications and standards" FontWeight="SemiBold" Foreground="#334155" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                            <TextBlock Text="These credits identify the project direction, AI tools, and major third-party technologies used by VoxelForge. Individual contributors to third-party projects are credited by their respective upstream projects and licenses." FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="0,10,0,0" />
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
