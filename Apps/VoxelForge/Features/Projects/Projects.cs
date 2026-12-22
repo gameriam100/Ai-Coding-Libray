@@ -467,6 +467,7 @@ public partial class MainWindow
                     AllocatedBytes: Math.Max(0, GC.GetAllocatedBytesForCurrentThread() - allocatedBytesBefore));
             });
             ProjectDto dto = readMetrics.Dto;
+            long projectFileBytes = new FileInfo(dialog.FileName).Length;
             long applyAllocatedBytesBefore = GC.GetAllocatedBytesForCurrentThread();
             long applyStartedAt = Stopwatch.GetTimestamp();
             ApplyProjectDto(dto);
@@ -474,7 +475,7 @@ public partial class MainWindow
             long applyAllocatedBytes = Math.Max(0, GC.GetAllocatedBytesForCurrentThread() - applyAllocatedBytesBefore);
             _currentProjectPath = dialog.FileName;
             AutoSaveStatus.Text = "Project loaded";
-            ShowStatus($"Opened project ({_voxels.Count:N0} blocks) · read {readMetrics.Elapsed.TotalMilliseconds:N0} ms / {readMetrics.AllocatedBytes / (1024.0 * 1024.0):N1} MB · apply {applyElapsed.TotalMilliseconds:N0} ms / {applyAllocatedBytes / (1024.0 * 1024.0):N1} MB.");
+            ShowStatus($"Opened project · file {projectFileBytes / (1024.0 * 1024.0):N1} MB · {dto.Blocks.Count:N0} blocks · {dto.SmallBlocks.Count:N0} microvoxels · {dto.BlockAttributes.Count:N0} attributes · {dto.CustomColorBlocks.Count + dto.CustomTextureBlocks.Count:N0} custom definitions · read {readMetrics.Elapsed.TotalMilliseconds:N0} ms / {readMetrics.AllocatedBytes / (1024.0 * 1024.0):N1} MB · apply {applyElapsed.TotalMilliseconds:N0} ms / {applyAllocatedBytes / (1024.0 * 1024.0):N1} MB.");
         }
         catch (Exception ex)
         {
