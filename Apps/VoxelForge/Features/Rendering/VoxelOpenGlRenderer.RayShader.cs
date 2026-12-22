@@ -8,6 +8,8 @@ internal sealed partial class VoxelOpenGlRenderer
     private int _rayVoxelProgram;
     private int _rayVoxelMvpLoc;
     private int _rayVoxelCameraLoc;
+    private int _rayVoxelCameraForwardLoc;
+    private int _rayVoxelOrthographicLoc;
     private int _rayVoxelBlockOriginLoc;
     private int _rayVoxelShapeTextureLoc;
 
@@ -49,6 +51,8 @@ internal sealed partial class VoxelOpenGlRenderer
         flat in float vVoxelScale;
         uniform mat4 uModelViewProjection;
         uniform vec3 uCameraPosition;
+        uniform vec3 uCameraForward;
+        uniform int uOrthographic;
         uniform usampler3D uShape;
         out vec4 FragColor;
 
@@ -70,8 +74,18 @@ internal sealed partial class VoxelOpenGlRenderer
         void main()
         {
             float scale = max(vVoxelScale, 1e-6);
-            vec3 rayOrigin = (uCameraPosition - vBlockOrigin) / scale;
-            vec3 rayDirection = (vBlockOrigin + vLocalSurface * scale - uCameraPosition) / scale;
+            vec3 rayOrigin;
+            vec3 rayDirection;
+            if (uOrthographic != 0)
+            {
+                rayDirection = normalize(uCameraForward);
+                rayOrigin = vLocalSurface - rayDirection * 2.0;
+            }
+            else
+            {
+                rayOrigin = (uCameraPosition - vBlockOrigin) / scale;
+                rayDirection = (vBlockOrigin + vLocalSurface * scale - uCameraPosition) / scale;
+            }
             float nearT, farT;
             if (!intersectUnitBox(rayOrigin, rayDirection, nearT, farT))
                 discard;
@@ -167,11 +181,13 @@ internal sealed partial class VoxelOpenGlRenderer
         _rayVoxelProgram = CreateProgram(RayVoxelVertexShader, RayVoxelFragmentShader);
         _rayVoxelMvpLoc = GL.GetUniformLocation(_rayVoxelProgram, "uModelViewProjection");
         _rayVoxelCameraLoc = GL.GetUniformLocation(_rayVoxelProgram, "uCameraPosition");
+        _rayVoxelCameraForwardLoc = GL.GetUniformLocation(_rayVoxelProgram, "uCameraForward");
+        _rayVoxelOrthographicLoc = GL.GetUniformLocation(_rayVoxelProgram, "uOrthographic");
         _rayVoxelBlockOriginLoc = GL.GetUniformLocation(_rayVoxelProgram, "uBlockOrigin");
         _rayVoxelShapeTextureLoc = GL.GetUniformLocation(_rayVoxelProgram, "uShape");
     }
 
-    private (int DrawCalls, int Chunks) DrawRayVoxelInstances(Matrix4 viewProjection, Vector3 cameraPosition,
+    private (int DrawCalls, int Chunks) DrawRayVoxelInstances(Matrix4 viewProjection, RenderCameraState camera,
         RenderFrustum frustum, IReadOnlyList<RenderChunkEntry> residentChunks)
     {
         if (_rayVoxelProgram == 0 || _rayVoxelInstanceChunks.Count == 0)
@@ -183,7 +199,9 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.DepthMask(true);
         GL.UseProgram(_rayVoxelProgram);
         GL.UniformMatrix4(_rayVoxelMvpLoc, true, ref viewProjection);
-        GL.Uniform3(_rayVoxelCameraLoc, cameraPosition);
+        GL.Uniform3(_rayVoxelCameraLoc, camera.Position);
+        GL.Uniform3(_rayVoxelCameraForwardLoc, camera.Forward);
+        GL.Uniform1(_rayVoxelOrthographicLoc, camera.Orthographic ? 1 : 0);
         GL.Uniform1(_rayVoxelShapeTextureLoc, 1);
         GL.ActiveTexture(TextureUnit.Texture1);
 
@@ -193,7 +211,8 @@ internal sealed partial class VoxelOpenGlRenderer
         foreach (RenderChunkEntry chunk in residentChunks)
         {
             var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
-            if (!_rayVoxelInstanceChunks.TryGetValue(key, out RayVoxelGpuInstanceChunk? instances))
+            if (!_rayVoxelInstanceChunks.TryGetValue(key, out RayVoxelGpuInstanceChunk? instances) ||
+                _occludedRegions.Contains(chunk.Region))
                 continue;
 
             Vector3 chunkCenter = new(
@@ -211,9 +230,9 @@ internal sealed partial class VoxelOpenGlRenderer
             // running the DDA fragment loop on hidden cube surfaces. Preserve
             // two-sided rendering only for the chunk containing the camera.
             bool cameraInsideChunk =
-                cameraPosition.X >= chunkOrigin.X && cameraPosition.X < chunkOrigin.X + 16f &&
-                cameraPosition.Y >= chunkOrigin.Y && cameraPosition.Y < chunkOrigin.Y + 16f &&
-                cameraPosition.Z >= chunkOrigin.Z && cameraPosition.Z < chunkOrigin.Z + 16f;
+                camera.Position.X >= chunkOrigin.X && camera.Position.X < chunkOrigin.X + 16f &&
+                camera.Position.Y >= chunkOrigin.Y && camera.Position.Y < chunkOrigin.Y + 16f &&
+                camera.Position.Z >= chunkOrigin.Z && camera.Position.Z < chunkOrigin.Z + 16f;
             if (cameraInsideChunk)
                 GL.Disable(EnableCap.CullFace);
             else
