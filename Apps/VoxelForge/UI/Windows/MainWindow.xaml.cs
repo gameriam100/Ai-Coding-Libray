@@ -70,11 +70,13 @@ public partial class MainWindow : Window
     }
 
     private readonly List<BlockDefinition> _blocks = CreateBlockRegistry();
+    private readonly VoxelMaterialRegistry _materials;
     private readonly RleVoxelWorld _voxels;
     private readonly CollisionOccupancyMap _collisionOccupancy = new();
     // Microvoxels use integer coordinates at 1/16 of a normal block per axis.
     // Saved structures currently include full blocks; microvoxels remain a separate layer.
-    private readonly Dictionary<MicroCell, BlockDefinition> _smallVoxels = new();
+    // Tiny voxels store compact shared material IDs, never per-cell BlockDefinition references.
+    private readonly Dictionary<MicroCell, ushort> _smallVoxels = new();
     private readonly Dictionary<Cell, BlockAttributeState> _blockAttributes = new();
     private readonly HashSet<Cell> _attributeSelectedBlocks = new();
     private readonly HashSet<Cell> _lightSourceCellsPendingRefresh = new();
@@ -365,7 +367,8 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
-        _voxels = new(_blocks);
+        _materials = new(_blocks);
+        _voxels = new(_materials);
         _dispatcherLatencyProbe = new System.Threading.Timer(DispatcherLatencyProbe_TimerTick, null, Timeout.Infinite, Timeout.Infinite);
         // Give event handlers a valid selection before XAML initialization fires control events.
         SelectedBlock = _blocks.FirstOrDefault(b => b.Id == "grass_block")
