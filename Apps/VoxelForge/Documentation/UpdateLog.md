@@ -1,3 +1,4 @@
+1.6.019 — Began Update 7 project-loading optimization by reusing the block-ID lookup during project application.
 1.6.015 — Added UI-side chunk snapshot preparation timing to performance diagnostics and exposed average/worst values in worker details.
 1.6.014 — Packed custom-shape collision snapshots into 512-byte bitsets, reducing per-instance mask storage by 8× while retaining immutable concurrent reads.
 1.6.013 — Added regression coverage for chunk build generation invalidation and stale-result publication rejection using the production version tracker.
