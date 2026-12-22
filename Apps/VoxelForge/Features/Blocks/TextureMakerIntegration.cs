@@ -64,6 +64,8 @@ public partial class MainWindow
     {
         if (_isBuildingCustomBlock) return;
         CancelActiveEditStroke();
+        if (FindName("CustomBlockNameBox") is TextBox nameBox)
+            _customBlockName = string.IsNullOrWhiteSpace(nameBox.Text) ? "Custom 3D Block" : nameBox.Text.Trim();
         if (_isInteractive)
         {
             var finalMotion = StopMovementFrames(retainLatestCamera: true);
@@ -234,7 +236,7 @@ public partial class MainWindow
                 occupied[(y * 16 + z) * 16 + x] = true;
         }
         const double unit = 7.0;
-        Point Project(int x, int y, int z) => new(125 + (x - z) * unit, 152 + (x + z) * unit * 0.48 - y * unit);
+        Point Project(int x, int y, int z) => new(125 + (x - z) * unit, 95 + (x + z) * unit * 0.48 - y * unit);
         var drawing = new DrawingGroup();
         using (DrawingContext dc = drawing.Open())
         {
