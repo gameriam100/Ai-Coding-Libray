@@ -372,6 +372,7 @@ public partial class MainWindow
         Cell? target = ResolveBreakTarget(point, hit);
         if (target is null) return;
         target = ConstrainStrokeTarget(target.Value);
+        target = ApplyVerticalPlayerMovementToStrokeTarget(target.Value);
         AddStrokeSegment(target.Value, placing: false);
     }
 
@@ -394,6 +395,7 @@ public partial class MainWindow
         Cell? target = ResolvePlaceTarget(point, hit);
         if (target is null) return;
         target = ConstrainStrokeTarget(target.Value);
+        target = ApplyVerticalPlayerMovementToStrokeTarget(target.Value);
         AddStrokeSegment(target.Value, placing: true);
     }
 
