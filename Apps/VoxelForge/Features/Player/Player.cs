@@ -206,7 +206,7 @@ public partial class MainWindow
     {
         if (_undo.Count == 0) return;
         _redo.Push(_voxels.CaptureSnapshot());
-        _smallRedo.Push(_smallVoxels.ToDictionary(p => p.Key, p => p.Value.Id));
+        _smallRedo.Push(_smallVoxels.ToDictionary(p => p.Key, p => _materials.GetBlock(p.Value).Id));
         RestoreSnapshot(_undo.Pop(), _smallUndo.Pop());
         ShowStatus("Undo.");
         ScheduleAutosave();
@@ -216,7 +216,7 @@ public partial class MainWindow
     {
         if (_redo.Count == 0) return;
         _undo.Push(_voxels.CaptureSnapshot());
-        _smallUndo.Push(_smallVoxels.ToDictionary(p => p.Key, p => p.Value.Id));
+        _smallUndo.Push(_smallVoxels.ToDictionary(p => p.Key, p => _materials.GetBlock(p.Value).Id));
         RestoreSnapshot(_redo.Pop(), _smallRedo.Pop());
         ShowStatus("Redo.");
         ScheduleAutosave();
@@ -225,7 +225,7 @@ public partial class MainWindow
     private void PushUndo()
     {
         _undo.Push(_voxels.CaptureSnapshot());
-        _smallUndo.Push(_smallVoxels.ToDictionary(p => p.Key, p => p.Value.Id));
+        _smallUndo.Push(_smallVoxels.ToDictionary(p => p.Key, p => _materials.GetBlock(p.Value).Id));
         while (_undo.Count > 40)
         {
             var keep = _undo.Reverse().Take(40).Reverse().ToList();
@@ -265,7 +265,7 @@ public partial class MainWindow
             bool remove = snapshot.ContainsKey(ToBlockCell(cell)) ||
                 !targetSmall.TryGetValue(cell, out string? targetId) ||
                 !_smallVoxels.TryGetValue(cell, out var current) ||
-                !string.Equals(current.Id, targetId, StringComparison.OrdinalIgnoreCase);
+                !string.Equals(_materials.GetBlock(current).Id, targetId, StringComparison.OrdinalIgnoreCase);
             if (remove && RemoveSmallVoxel(cell)) changedMicroCells.Add(cell);
         }
 
@@ -279,8 +279,8 @@ public partial class MainWindow
         {
             if (!InMicroBounds(pair.Key) || !blocksById.TryGetValue(pair.Value, out var block) ||
                 _voxels.ContainsKey(ToBlockCell(pair.Key))) continue;
-            if (_smallVoxels.TryGetValue(pair.Key, out var current) &&
-                string.Equals(current.Id, block.Id, StringComparison.OrdinalIgnoreCase)) continue;
+            if (_smallVoxels.TryGetValue(pair.Key, out ushort current) &&
+                current == _materials.GetId(block)) continue;
             if (SetSmallVoxel(pair.Key, block)) changedMicroCells.Add(pair.Key);
         }
 
