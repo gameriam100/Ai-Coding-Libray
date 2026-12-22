@@ -900,6 +900,18 @@ public partial class MainWindow
             }
         }
 
+        // Remove custom parent cubes from the coarse occupancy halo. Their
+        // geometry is represented by the precise microcells below; retaining a
+        // full parent cube here would incorrectly hide neighboring block faces.
+        foreach (Cell parent in customShapeParents)
+        {
+            int lx = parent.X - originX + 1;
+            int ly = parent.Y - originY + 1;
+            int lz = parent.Z - originZ + 1;
+            if ((uint)lx < 18 && (uint)ly < 18 && (uint)lz < 18)
+                occupancy[lx + 18 * (ly + 18 * lz)] = 0;
+        }
+
         // Custom shapes are partial occupancy: retain their baked edge masks for neighbor culling.
         BakedBlockShape?[]? shapeAt = null;
         if (bakedBlocks.Count > 0)
