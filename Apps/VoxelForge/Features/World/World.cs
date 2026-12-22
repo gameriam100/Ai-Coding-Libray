@@ -1159,8 +1159,18 @@ public partial class MainWindow
         BlockLightSource[] lightSources,
         CancellationToken token)
     {
-        if (cells.Length == 0 && bakedBlocks.Count == 0 && smallCells.Length == 0)
+        // A chunk is rendered exclusively by either the DDA pass or the legacy
+        // mesh pass. Keep any chunk containing detailed/custom geometry or
+        // microblocks on the legacy path until DDA reproduces their material IDs
+        // and established UV mapping.
+        if (cells.Length == 0 || bakedBlocks.Count > 0 || smallCells.Length > 0)
             return RayVoxelChunkData.Empty;
+        foreach (BlockCellSnapshot entry in cells)
+        {
+            if (customShapes.TryGetValue(entry.BlockId, out RayVoxelCustomShapeSnapshot custom) &&
+                custom.Occupancy is not null)
+                return RayVoxelChunkData.Empty;
+        }
 
         const int lightWidth = 18;
         var builder = new RayVoxelChunkDataBuilder();
@@ -1177,51 +1187,16 @@ public partial class MainWindow
             int x = cell.X - originX;
             int y = cell.Y - originY;
             int z = cell.Z - originZ;
-            customShapes.TryGetValue(entry.BlockId, out RayVoxelCustomShapeSnapshot custom);
-            bool[] occupancy = custom.Occupancy ?? cube;
-            ReadOnlySpan<byte> materials = custom.Materials is null
-                ? ReadOnlySpan<byte>.Empty : custom.Materials;
-            builder.Add(entry.BlockId, x, y, z, occupancy, materials,
-                GetRayPalette(entry.BlockId), GetRaySunlight(x, y, z),
-                ComputeBlockLightBucket(cell, lightSources),
-                shapeKey: custom.Occupancy is null ? "shared-full-cube" : entry.BlockId,
-                materialIds: custom.MaterialIds);
-        }
-
-        foreach (BakedBlockInstance entry in bakedBlocks)
-        {
-            token.ThrowIfCancellationRequested();
-            Cell cell = entry.Cell;
-            int x = cell.X - originX;
-            int y = cell.Y - originY;
-            int z = cell.Z - originZ;
-            if (!customShapes.TryGetValue(entry.BlockId, out RayVoxelCustomShapeSnapshot custom))
-                continue;
-            builder.Add(entry.BlockId, x, y, z, custom.Occupancy,
-                custom.Materials is null ? ReadOnlySpan<byte>.Empty : custom.Materials,
-                GetRayPalette(entry.BlockId), GetRaySunlight(x, y, z),
-                ComputeBlockLightBucket(cell, lightSources), materialIds: custom.MaterialIds);
-        }
-
-        foreach (SmallBlockSnapshot entry in smallCells)
-        {
-            token.ThrowIfCancellationRequested();
-            MicroCell micro = entry.Cell;
-            int x = micro.X - originX * 16;
-            int y = micro.Y - originY * 16;
-            int z = micro.Z - originZ * 16;
-            Cell parent = ToBlockCell(micro);
-            int blockX = parent.X - originX;
-            int blockY = parent.Y - originY;
-            int blockZ = parent.Z - originZ;
             builder.Add(entry.BlockId, x, y, z, cube,
                 palette: GetRayPalette(entry.BlockId),
-                sunlight: GetRaySunlight(blockX, blockY, blockZ),
-                blockLight: ComputeBlockLightBucket(parent, lightSources),
-                flags: RayVoxelInstanceFlags.MicroVoxel,
-                shapeKey: "shared-micro-cube");
+                sunlight: GetRaySunlight(x, y, z),
+                blockLight: ComputeBlockLightBucket(cell, lightSources),
+                shapeKey: "shared-full-cube");
         }
 
+        // Baked custom shapes and microblocks remain in the legacy mesh path.
+        // This preserves the established face orientation, atlas selection and
+        // per-microcell texture coordinates until the ray shader matches them.
         return builder.Build();
 
         ushort GetRayPalette(string blockId) =>
