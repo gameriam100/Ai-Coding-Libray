@@ -92,6 +92,9 @@ internal interface IVoxelRenderBackend : IDisposable
     int LastChunkCandidateCount { get; }
     int LastChunkResidentTestCount { get; }
     int LastChunkDrawSubmissionCount { get; }
+    long LastCustomInstanceCount { get; }
+    int LastCustomInstanceBatchCount { get; }
+    long LastCustomInstanceIndexReferences { get; }
     event Action? RenderWorkReady;
     RenderFrameMetrics LastFrameMetrics { get; }
 
