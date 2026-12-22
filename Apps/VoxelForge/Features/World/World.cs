@@ -1187,11 +1187,26 @@ public partial class MainWindow
             int x = cell.X - originX;
             int y = cell.Y - originY;
             int z = cell.Z - originZ;
+            byte sunlightTop = GetFaceSunlight(x, y, z, 0);
+            byte sunlightBottom = GetFaceSunlight(x, y, z, 1);
+            byte sunlightPositiveX = GetFaceSunlight(x, y, z, 2);
+            byte sunlightNegativeX = GetFaceSunlight(x, y, z, 3);
+            byte sunlightPositiveZ = GetFaceSunlight(x, y, z, 4);
+            byte sunlightNegativeZ = GetFaceSunlight(x, y, z, 5);
+            byte averageSunlight = (byte)((sunlightTop + sunlightBottom +
+                sunlightPositiveX + sunlightNegativeX + sunlightPositiveZ +
+                sunlightNegativeZ + 3) / 6);
             builder.Add(entry.BlockId, x, y, z, cube,
                 palette: GetRayPalette(entry.BlockId),
-                sunlight: GetRaySunlight(x, y, z),
+                sunlight: averageSunlight,
                 blockLight: ComputeBlockLightBucket(cell, lightSources),
-                shapeKey: "shared-full-cube");
+                shapeKey: "shared-full-cube",
+                sunlightTop: sunlightTop,
+                sunlightBottom: sunlightBottom,
+                sunlightPositiveX: sunlightPositiveX,
+                sunlightNegativeX: sunlightNegativeX,
+                sunlightPositiveZ: sunlightPositiveZ,
+                sunlightNegativeZ: sunlightNegativeZ);
         }
 
         // Baked custom shapes and microblocks remain in the legacy mesh path.
@@ -1204,25 +1219,23 @@ public partial class MainWindow
                 ? (ushort)Math.Clamp(layer, 0, ushort.MaxValue)
                 : (ushort)0;
 
-        byte GetRaySunlight(int x, int y, int z)
+        byte GetFaceSunlight(int x, int y, int z, int face)
         {
-            // Occupied block cells are not reliable skylight samples: the light
-            // propagation map describes connected air, so sampling the block's
-            // own cell can make every pre-existing solid block appear unlit.
-            // Match the legacy mesh path by sampling the six air cells immediately
-            // outside the block faces, then average those face samples for the
-            // ray renderer's per-instance light value.
+            // Match BuildGreedyChunkVertices: sample the connected-air cell
+            // immediately outside the requested face, not a six-face average.
             int ix = Math.Clamp(x + 1, 1, 16);
             int iy = Math.Clamp(y + 1, 1, 16);
             int iz = Math.Clamp(z + 1, 1, 16);
-            int sum =
-                ambientLightLevels[ix + 1 + lightWidth * (iy + lightWidth * iz)] +
-                ambientLightLevels[ix - 1 + lightWidth * (iy + lightWidth * iz)] +
-                ambientLightLevels[ix + lightWidth * (iy + 1 + lightWidth * iz)] +
-                ambientLightLevels[ix + lightWidth * (iy - 1 + lightWidth * iz)] +
-                ambientLightLevels[ix + lightWidth * (iy + lightWidth * (iz + 1))] +
-                ambientLightLevels[ix + lightWidth * (iy + lightWidth * (iz - 1))];
-            int level = (sum + 3) / 6;
+            int sampleIndex = face switch
+            {
+                0 => ix + lightWidth * (iy + 1 + lightWidth * iz),
+                1 => ix + lightWidth * (iy - 1 + lightWidth * iz),
+                2 => ix + 1 + lightWidth * (iy + lightWidth * iz),
+                3 => ix - 1 + lightWidth * (iy + lightWidth * iz),
+                4 => ix + lightWidth * (iy + lightWidth * (iz + 1)),
+                _ => ix + lightWidth * (iy + lightWidth * (iz - 1))
+            };
+            byte level = ambientLightLevels[sampleIndex];
             return (byte)Math.Clamp((level * 255 + 3) / 7, 0, 255);
         }
     }

@@ -47,7 +47,9 @@ internal static class RayVoxelChunkDataDiagnostics
         var occupancy = new bool[RayVoxelShape.VoxelCount];
         occupancy[17] = true;
         var builder = new RayVoxelChunkDataBuilder();
-        builder.Add("stone", 1, 2, 3, occupancy, palette: 4, sunlight: 200, blockLight: 12);
+        builder.Add("stone", 1, 2, 3, occupancy, palette: 4, sunlight: 200, blockLight: 12,
+            sunlightTop: 10, sunlightBottom: 20, sunlightPositiveX: 30,
+            sunlightNegativeX: 40, sunlightPositiveZ: 50, sunlightNegativeZ: 60);
         builder.Add("stone", 5, 6, 7, occupancy, palette: 4);
 
         RayVoxelChunkData chunk = builder.Build();
@@ -59,6 +61,12 @@ internal static class RayVoxelChunkDataDiagnostics
             "Chunk-local instance coordinates were not preserved.");
         Require(chunk.Instances[0].Palette == 4 && chunk.Instances[0].Sunlight == 200 &&
             chunk.Instances[0].BlockLight == 12, "Instance attributes were not preserved.");
+        Require(chunk.Instances[0].SunlightTop == 10 && chunk.Instances[0].SunlightBottom == 20 &&
+            chunk.Instances[0].SunlightPositiveX == 30 && chunk.Instances[0].SunlightNegativeX == 40 &&
+            chunk.Instances[0].SunlightPositiveZ == 50 && chunk.Instances[0].SunlightNegativeZ == 60,
+            "Per-face sunlight attributes were not preserved.");
+        Require(chunk.Instances[1].SunlightTop == 255 && chunk.Instances[1].SunlightNegativeZ == 255,
+            "Unspecified per-face sunlight must default to full brightness.");
         Require(chunk.Instances[1].X == 5 && chunk.Instances[1].Y == 6 && chunk.Instances[1].Z == 7,
             "Second instance coordinates were not preserved.");
 

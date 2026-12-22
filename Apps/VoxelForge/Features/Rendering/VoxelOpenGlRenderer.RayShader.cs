@@ -32,12 +32,16 @@ internal sealed partial class VoxelOpenGlRenderer
         layout(location=2) in float iPalette;
         layout(location=3) in vec2 iLight;
         layout(location=4) in float iFlags;
+        layout(location=5) in vec4 iFaceLight0;
+        layout(location=6) in vec2 iFaceLight1;
         uniform mat4 uModelViewProjection;
         uniform vec3 uBlockOrigin;
         out vec3 vLocalSurface;
         flat out vec3 vBlockOrigin;
         flat out float vPalette;
         flat out vec2 vLight;
+        flat out vec4 vFaceLight0;
+        flat out vec2 vFaceLight1;
         flat out float vVoxelScale;
         void main()
         {
@@ -49,6 +53,8 @@ internal sealed partial class VoxelOpenGlRenderer
             vBlockOrigin = blockOrigin;
             vPalette = iPalette;
             vLight = iLight;
+            vFaceLight0 = iFaceLight0;
+            vFaceLight1 = iFaceLight1;
             vVoxelScale = voxelScale;
             gl_Position = vec4(worldPosition, 1.0) * uModelViewProjection;
         }
@@ -60,6 +66,8 @@ internal sealed partial class VoxelOpenGlRenderer
         flat in vec3 vBlockOrigin;
         flat in float vPalette;
         flat in vec2 vLight;
+        flat in vec4 vFaceLight0;
+        flat in vec2 vFaceLight1;
         flat in float vVoxelScale;
         uniform mat4 uModelViewProjection;
         uniform vec3 uCameraPosition;
@@ -233,7 +241,12 @@ internal sealed partial class VoxelOpenGlRenderer
             // Keep ray-rendered cubes on the same lighting model as the legacy opaque mesh shader.
             float sun = max(dot(hitNormal, normalize(uSunDirection)), 0.0);
             float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * sun);
-            float ambientExposure = mix(0.04, 1.0, clamp(vLight.x, 0.0, 1.0));
+            float faceSunlight = hitNormal.y > 0.5 ? vFaceLight0.x
+                : (hitNormal.y < -0.5 ? vFaceLight0.y
+                : (hitNormal.x > 0.5 ? vFaceLight0.z
+                : (hitNormal.x < -0.5 ? vFaceLight0.w
+                : (hitNormal.z > 0.5 ? vFaceLight1.x : vFaceLight1.y))));
+            float ambientExposure = mix(0.04, 1.0, clamp(faceSunlight, 0.0, 1.0));
             float faceOrientationLight = mix(0.62, 1.0, clamp(hitNormal.y * 0.5 + 0.5, 0.0, 1.0));
             float rawBlockLight = faceLight * ambientExposure * faceOrientationLight;
             rawBlockLight = max(rawBlockLight, max(vLight.y, 0.0) * 0.96);
@@ -400,6 +413,10 @@ internal sealed partial class VoxelOpenGlRenderer
                         RayVoxelGpuInstanceStride, draw.Offset + 5);
                     GL.VertexAttribPointer(4, 1, VertexAttribPointerType.UnsignedByte, false,
                         RayVoxelGpuInstanceStride, draw.Offset + 7);
+                    GL.VertexAttribPointer(5, 4, VertexAttribPointerType.UnsignedByte, true,
+                        RayVoxelGpuInstanceStride, draw.Offset + 9);
+                    GL.VertexAttribPointer(6, 2, VertexAttribPointerType.UnsignedByte, true,
+                        RayVoxelGpuInstanceStride, draw.Offset + 13);
                 }
 
                 GL.BindTexture(TextureTarget.Texture3D, draw.Texture);
