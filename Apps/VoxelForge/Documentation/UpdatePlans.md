@@ -2,6 +2,8 @@
 
 ## In progress
 
+- Custom 3D-block camera stutter: cache immutable per-shape OpenGL vertex/index state in shape-specific VAOs. Each frame now updates only the per-chunk instance attributes instead of reconfiguring the base vertex layout for every shape batch. This is a targeted driver-call reduction; actual frame-time improvement must be confirmed on the integrated-GPU workload.
+
 - Camera stutter follow-up: temporarily reduce render resolution to 75% while orbit input is active, then restore the configured resolution 180 ms after input stops. Defer occlusion queries until the camera view is stable, and skip them for fewer than eight render regions where query overhead is unlikely to pay back. These changes target GPU fragment and driver-query work in dense custom 3D block scenes without changing saved quality settings.
 
 
