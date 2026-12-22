@@ -37,7 +37,13 @@ internal sealed class BakedBlockShape
                 bucket.ResetShape(shape);
             if (bucket.Entries.TryGetValue(key, out BakedBlockShape? cached))
                 return cached;
-            BakedBlockShape baked = Bake(shape, voxelMaterials, materials);
+            // Render only a coarse 8x8x8 representation. Each coarse cell is
+            // expanded back to a 2x2x2 region so the existing 16-unit mesher,
+            // UVs, and chunk-boundary masks remain unchanged. Collision and the
+            // saved source shape continue to use the original 16x16x16 data.
+            CoarsenForRendering(shape, voxelMaterials, materials,
+                out bool[] renderShape, out byte[]? renderMaterials);
+            BakedBlockShape baked = Bake(renderShape, renderMaterials, materials);
             bucket.Entries.Add(key.Snapshot(), baked);
             return baked;
         }
@@ -95,6 +101,58 @@ internal sealed class BakedBlockShape
             foreach (string material in _materials)
                 hash.Add(material, StringComparer.Ordinal);
             return hash.ToHashCode();
+        }
+    }
+
+    private static void CoarsenForRendering(bool[] source, byte[]? sourceMaterials,
+        string[]? materials, out bool[] coarseShape, out byte[]? coarseMaterials)
+    {
+        coarseShape = new bool[Size * Size * Size];
+        bool colored = sourceMaterials is { Length: Size * Size * Size } && materials is { Length: > 0 };
+        coarseMaterials = colored ? new byte[Size * Size * Size] : null;
+
+        for (int y = 0; y < Size; y += 2)
+        for (int z = 0; z < Size; z += 2)
+        for (int x = 0; x < Size; x += 2)
+        {
+            Span<int> counts = stackalloc int[256];
+            int filled = 0;
+            for (int dy = 0; dy < 2; dy++)
+            for (int dz = 0; dz < 2; dz++)
+            for (int dx = 0; dx < 2; dx++)
+            {
+                int index = (x + dx) + Size * ((z + dz) + Size * (y + dy));
+                if (!source[index]) continue;
+                filled++;
+                if (colored) counts[sourceMaterials![index]]++;
+            }
+
+            // Requiring two source voxels preserves thin rods and isolated
+            // details better than a simple majority threshold.
+            if (filled < 2) continue;
+
+            byte material = 0;
+            if (colored)
+            {
+                int bestCount = -1;
+                for (int candidate = 0; candidate < materials!.Length && candidate < counts.Length; candidate++)
+                {
+                    if (counts[candidate] <= bestCount) continue;
+                    bestCount = counts[candidate];
+                    material = (byte)candidate;
+                }
+            }
+
+            // Fill the complete coarse cell and assign one majority material,
+            // preventing internal sub-cell faces from reappearing during bake.
+            for (int dy = 0; dy < 2; dy++)
+            for (int dz = 0; dz < 2; dz++)
+            for (int dx = 0; dx < 2; dx++)
+            {
+                int index = (x + dx) + Size * ((z + dz) + Size * (y + dy));
+                coarseShape[index] = true;
+                if (colored) coarseMaterials![index] = material;
+            }
         }
     }
 
