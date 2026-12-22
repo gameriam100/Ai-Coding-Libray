@@ -14,6 +14,7 @@ public partial class MainWindow
 {
     private readonly DispatcherTimer _customBlockPreviewTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private string _customBlockName = "Custom 3D Block";
+    private long _customBlockPreviewLastVoxelRevision = -1;
     private void OpenTextureMaker_Click(object sender, RoutedEventArgs e)
     {
         var editor = new TextureMakerWindow { Owner = this };
@@ -227,6 +228,7 @@ public partial class MainWindow
     private void RenderCustomBlockPreview()
     {
         if (!_isBuildingCustomBlock || FindName("CustomBlockPreviewImage") is not Image preview) return;
+        if (_customBlockPreviewLastVoxelRevision == _voxelRevision) return;
         if (FindName("CustomBlockNameBox") is TextBox nameBox)
             _customBlockName = string.IsNullOrWhiteSpace(nameBox.Text) ? "Custom 3D Block" : nameBox.Text.Trim();
         var occupied = new bool[4096];
@@ -279,6 +281,7 @@ public partial class MainWindow
             }
         }
         preview.Source = new DrawingImage(drawing);
+        _customBlockPreviewLastVoxelRevision = _voxelRevision;
     }
 
     private void SetCustomBlockMakerButtonText(string text)
