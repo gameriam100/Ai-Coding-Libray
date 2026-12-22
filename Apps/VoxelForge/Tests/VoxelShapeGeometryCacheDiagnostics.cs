@@ -68,8 +68,8 @@ internal static class VoxelShapeGeometryCacheDiagnostics
             throw new InvalidOperationException("Per-block lookup retained more than one entry for a repeated block definition.");
 
         BakedBlockShape second = lookup.GetOrBake("custom-glass", shapeData, voxelMaterials, ["stone", "glass"]);
-        if (ReferenceEquals(first, second) || lookup.Count != 2)
-            throw new InvalidOperationException("Distinct block definitions must have independent per-snapshot lookup entries.");
+        if (lookup.Count != 2 || !ReferenceEquals(first, second))
+            throw new InvalidOperationException("Distinct block definitions must have independent lookup entries while still reusing globally cached immutable geometry.");
     }
 
     private static void VerifyBakedShapeCacheIdentity()
