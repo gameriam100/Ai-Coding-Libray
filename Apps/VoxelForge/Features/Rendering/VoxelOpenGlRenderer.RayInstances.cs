@@ -47,7 +47,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private readonly record struct RayVoxelInstanceDraw(
         ushort ShapeIndex, int Texture, int Offset, int Count,
-        Vector3 BoundsCenter, float BoundsRadius);
+        Vector3 BoundsCenter, float BoundsRadius, bool MicroVoxel);
 
     private sealed record RayVoxelGpuInstanceChunk(int Buffer, int Bytes, RayVoxelInstanceDraw[] Draws);
 
@@ -86,6 +86,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
         var cursors = (int[])offsets.Clone();
         var packed = new RayVoxelGpuInstance[data.Instances.Length];
+        var microVoxelShapes = new bool[shapeCount];
         var minX = new float[shapeCount];
         var minY = new float[shapeCount];
         var minZ = new float[shapeCount];
@@ -99,6 +100,11 @@ internal sealed partial class VoxelOpenGlRenderer
         foreach (RayVoxelInstance instance in data.Instances)
         {
             int shape = instance.ShapeIndex;
+            bool microVoxel = (instance.Flags & RayVoxelInstanceFlags.MicroVoxel) != 0;
+            if (cursors[shape] == offsets[shape])
+                microVoxelShapes[shape] = microVoxel;
+            else if (microVoxelShapes[shape] != microVoxel)
+                throw new InvalidOperationException("A ray voxel shape batch cannot mix block and microvoxel instances.");
             packed[cursors[shape]++] = new RayVoxelGpuInstance
             {
                 X = instance.X,
@@ -137,7 +143,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 originZ + (minZ[i] + maxZ[i]) * 0.5f);
             float radius = 0.5f * MathF.Sqrt(sizeX * sizeX + sizeY * sizeY + sizeZ * sizeZ);
             draws.Add(new RayVoxelInstanceDraw((ushort)i, shapeTextures[i],
-                offsets[i] * RayVoxelGpuInstanceStride, counts[i], center, radius));
+                offsets[i] * RayVoxelGpuInstanceStride, counts[i], center, radius, microVoxelShapes[i]));
         }
 
         EnsureRayVoxelProxyMesh();
