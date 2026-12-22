@@ -17,11 +17,17 @@ internal struct RayVoxelGpuInstance
     public byte BlockLight;
     public byte Flags;
     public byte Padding;
+    public byte SunlightTop;
+    public byte SunlightBottom;
+    public byte SunlightPositiveX;
+    public byte SunlightNegativeX;
+    public byte SunlightPositiveZ;
+    public byte SunlightNegativeZ;
 }
 
 internal sealed partial class VoxelOpenGlRenderer
 {
-    private const int RayVoxelGpuInstanceStride = 9;
+    private const int RayVoxelGpuInstanceStride = 15;
     private const int RayVoxelProxyVertexCount = 36;
     private const int RayVoxelProxyVertexStride = 3 * sizeof(float);
 
@@ -113,7 +119,13 @@ internal sealed partial class VoxelOpenGlRenderer
                 Palette = instance.Palette,
                 Sunlight = instance.Sunlight,
                 BlockLight = instance.BlockLight,
-                Flags = instance.Flags
+                Flags = instance.Flags,
+                SunlightTop = instance.SunlightTop,
+                SunlightBottom = instance.SunlightBottom,
+                SunlightPositiveX = instance.SunlightPositiveX,
+                SunlightNegativeX = instance.SunlightNegativeX,
+                SunlightPositiveZ = instance.SunlightPositiveZ,
+                SunlightNegativeZ = instance.SunlightNegativeZ
             };
             float coordinateScale = (instance.Flags & RayVoxelInstanceFlags.MicroVoxel) != 0 ? 1f / 16f : 1f;
             float x = instance.X * coordinateScale;
@@ -201,7 +213,7 @@ internal sealed partial class VoxelOpenGlRenderer
             RayVoxelProxyVertices, BufferUsageHint.StaticDraw);
         GL.EnableVertexAttribArray(0);
         GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, RayVoxelProxyVertexStride, 0);
-        for (int attribute = 1; attribute <= 4; attribute++)
+        for (int attribute = 1; attribute <= 6; attribute++)
         {
             GL.EnableVertexAttribArray(attribute);
             GL.VertexAttribDivisor(attribute, 1);
@@ -224,6 +236,10 @@ internal sealed partial class VoxelOpenGlRenderer
             RayVoxelGpuInstanceStride, byteOffset + 5);
         GL.VertexAttribPointer(4, 1, VertexAttribPointerType.UnsignedByte, false,
             RayVoxelGpuInstanceStride, byteOffset + 7);
+        GL.VertexAttribPointer(5, 4, VertexAttribPointerType.UnsignedByte, true,
+            RayVoxelGpuInstanceStride, byteOffset + 9);
+        GL.VertexAttribPointer(6, 2, VertexAttribPointerType.UnsignedByte, true,
+            RayVoxelGpuInstanceStride, byteOffset + 13);
     }
 
     private void ReleaseRayVoxelProxyResources()
