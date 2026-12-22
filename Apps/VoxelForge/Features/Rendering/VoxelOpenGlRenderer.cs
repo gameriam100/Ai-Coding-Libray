@@ -35,7 +35,7 @@ internal readonly record struct RenderFrameSnapshot(
 /// Hardware accelerated OpenGL 3.3 renderer hosted by OpenTK.GLWpfControl.
 /// Chunk meshes are built on worker threads and uploaded only from the GL render callback.
 /// </summary>
-internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
+internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
 {
     private const int BytesPerVertex = PackedVoxelVertexBuilder.Stride;
     private const int ChunkRegionSize = 32;
