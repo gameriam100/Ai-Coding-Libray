@@ -50,6 +50,7 @@
 - Second slice: build the lookup before custom-color restoration, resolve custom-color source IDs through it, and add restored definitions to that same dictionary. Custom-texture definitions are then folded into the lookup, avoiding a second full dictionary construction.
 - Third slice: report synchronous project-application elapsed time and current-thread allocated bytes after each successful load. This gives a repeatable baseline for the UI-thread restoration phase without adding per-item instrumentation.
 - Fourth slice: measure file read/decompression time and worker-thread allocations separately from UI-thread project application. Successful-load status now exposes both phases, making large-file parsing costs distinguishable from restoration costs.
+- Fifth slice: cache runtime microvoxel material IDs by stable block ID during project restoration, so repeated microvoxels of the same material do not perform a second registry string lookup for every cell.
 - Further work: use representative project sizes and collected measurements before changing DTO/list construction.
 
 ## Next
