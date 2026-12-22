@@ -2,6 +2,8 @@
 
 ## Completed
 
+- Background processing Step 6 (initial cache slice): added a bounded, thread-safe CPU geometry cache keyed by baked voxel-shape identity and a snapshot of its material-layer mapping; custom-block detail geometry reuses immutable cached vertex arrays, with regression checks for cache hits and material-key isolation.
+
 - RLE chunk-index regression Step 6: added focused checks for vertical span splitting at section boundaries, RLE run splitting/merging, negative chunk coordinates, cross-chunk edits, and final-voxel removal/replacement.
 - Binary project persistence Step 5: extracted the Brotli archive codec from the WPF window layer and added standalone round-trip, malformed archive, bounds/palette validation, and legacy JSON DTO-shape checks.
 - Unified voxel data Step 4: normal RLE regions and tiny 16³ pages now share region identity, versioned dirty tracking, immutable snapshot metadata, and material/occupancy query contracts. Existing RLE autosave snapshots remain compatible.
