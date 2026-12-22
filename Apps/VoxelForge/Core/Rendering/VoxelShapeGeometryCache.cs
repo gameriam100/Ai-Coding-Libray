@@ -12,6 +12,7 @@ internal sealed class VoxelShapeGeometryCache
     private const long MaximumBytes = 8L * 1024 * 1024;
     private readonly object _sync = new();
     private readonly Dictionary<CacheKey, LinkedListNode<CacheEntry>> _entries = new();
+    private readonly Dictionary<CacheKey, Lazy<PackedVoxelVertex[]>> _inFlight = new();
     private readonly LinkedList<CacheEntry> _mostRecent = new();
     private long _cachedBytes;
 
@@ -26,6 +27,7 @@ internal sealed class VoxelShapeGeometryCache
         ArgumentNullException.ThrowIfNull(shape);
         ArgumentNullException.ThrowIfNull(factory);
         var key = new CacheKey(shape, materialLayers);
+        Lazy<PackedVoxelVertex[]> pending;
 
         lock (_sync)
         {
@@ -35,22 +37,50 @@ internal sealed class VoxelShapeGeometryCache
                 _mostRecent.AddFirst(found);
                 return found.Value.Vertices;
             }
+
+            // Coalesce concurrent misses for the same shape/material key. The Lazy
+            // executes outside the cache lock, so unrelated geometry can build in
+            // parallel while duplicate requests share one worker-side build.
+            if (!_inFlight.TryGetValue(key, out pending!))
+            {
+                pending = new Lazy<PackedVoxelVertex[]>(factory, LazyThreadSafetyMode.ExecutionAndPublication);
+                _inFlight.Add(key, pending);
+            }
         }
 
-        // Geometry generation can be expensive. Never hold the global cache lock
-        // while running the factory; concurrent misses may harmlessly race.
-        PackedVoxelVertex[] created = factory() ?? throw new InvalidOperationException("Geometry factory returned null.");
-        long bytes = (long)created.Length * PackedVoxelVertexBuilder.Stride;
-        if (bytes <= 0 || bytes > MaximumBytes) return created;
+        PackedVoxelVertex[] created;
+        try
+        {
+            created = pending.Value ?? throw new InvalidOperationException("Geometry factory returned null.");
+        }
+        catch
+        {
+            lock (_sync)
+            {
+                if (_inFlight.TryGetValue(key, out Lazy<PackedVoxelVertex[]>? current) &&
+                    ReferenceEquals(current, pending))
+                    _inFlight.Remove(key);
+            }
+            throw;
+        }
 
+        long bytes = (long)created.Length * PackedVoxelVertexBuilder.Stride;
         lock (_sync)
         {
+            if (_inFlight.TryGetValue(key, out Lazy<PackedVoxelVertex[]>? current) &&
+                ReferenceEquals(current, pending))
+                _inFlight.Remove(key);
+
+            // A completed entry may have been published by another waiter before
+            // this caller acquired the lock.
             if (_entries.TryGetValue(key, out var raced))
             {
                 _mostRecent.Remove(raced);
                 _mostRecent.AddFirst(raced);
                 return raced.Value.Vertices;
             }
+
+            if (bytes <= 0 || bytes > MaximumBytes) return created;
 
             while (_cachedBytes + bytes > MaximumBytes && _mostRecent.Last is { } oldest)
             {
