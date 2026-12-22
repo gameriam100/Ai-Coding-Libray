@@ -35,7 +35,7 @@ internal readonly record struct RenderFrameSnapshot(
 /// Hardware accelerated OpenGL 3.3 renderer hosted by OpenTK.GLWpfControl.
 /// Chunk meshes are built on worker threads and uploaded only from the GL render callback.
 /// </summary>
-internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
+internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
 {
     private const int BytesPerVertex = PackedVoxelVertexBuilder.Stride;
     private const int ChunkRegionSize = 32;
@@ -1307,6 +1307,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
 
         if (clearChunks)
         {
+            ClearChunkInstances();
             foreach (var old in _chunks.Values)
                 DeleteChunkGpuMesh(old);
             _chunks.Clear();
@@ -1318,6 +1319,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             for (int removalIndex = 0; removalIndex < removalCount; removalIndex++)
             {
                 var key = _pendingRemovalScratch[removalIndex];
+                RemoveChunkInstances(key);
                 if (_chunks.Remove(key, out var old))
                     DeleteChunkGpuMesh(old);
             }
@@ -1332,6 +1334,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
             _pendingUploadScratch[uploadIndex] = default;
             if (pair.Value.IsEmpty)
             {
+                RemoveChunkInstances(pair.Key);
                 if (_chunks.Remove(pair.Key, out var emptyOld))
                 {
                     RemoveResidentChunkEntry(pair.Key);
@@ -1398,6 +1401,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
                 UpsertResidentChunkEntry(pair.Key, uploadedMesh);
                 _chunks[pair.Key] = uploadedMesh;
                 meshCommitted = true;
+                SetChunkInstances(pair.Key, indexedMesh.Instances);
 
                 if (!hasPrevious)
                     Interlocked.Increment(ref _residentChunkMeshCount);
@@ -2332,6 +2336,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles,
             _multiDrawCounts, DrawElementsType.UnsignedInt,
             _multiDrawOffsets, drawCount, _multiDrawBaseVertices);
+        if (!drawMicroGeometry) DrawRegionInstances(regionEntry, residentChunks, frustum);
         return drawCount;
     }
 
@@ -2655,6 +2660,7 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         DeleteVertexArraySafe(ref _occlusionBoxVao);
         DeleteBufferSafe(ref _occlusionBoxVbo);
 
+        ReleaseInstancingResources();
         foreach (var mesh in _chunks.Values)
             AccountChunkMeshRemoval(mesh);
         _chunks.Clear();
@@ -2818,6 +2824,9 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         layout(location=4) in float aAo;
         layout(location=5) in float aSunlight;
         layout(location=6) in float aBlockLight;
+        layout(location=7) in vec3 iOffset;
+        layout(location=8) in float iLayer;
+        layout(location=9) in vec2 iLight;
         uniform mat4 uModelViewProjection;
         uniform vec3 uRegionTranslation;
         uniform vec3 uSunDirection;
@@ -2841,16 +2850,16 @@ internal sealed class VoxelOpenGlRenderer : IVoxelRenderBackend
         }
         void main()
         {
-            vec3 regionPosition = aPackedPosition * 32.0;
+            vec3 regionPosition = aPackedPosition * 32.0 + iOffset;
             vWorldPosition = regionPosition + uRegionTranslation;
             gl_Position = vec4(regionPosition, 1.0) * uModelViewProjection;
             vNormal = DecodeNormal(aNormalIndex);
             vUv = aPackedUv * 16.0;
-            vLayer = aLayer;
+            vLayer = aLayer + iLayer;
             vAo = aAo;
             vSun = max(dot(vNormal, normalize(uSunDirection)), 0.0);
-            vSunlight = aSunlight;
-            vBlockLight = aBlockLight;
+            vSunlight = aSunlight - iLight.x;
+            vBlockLight = max(aBlockLight, iLight.y);
         }
         """;
 
