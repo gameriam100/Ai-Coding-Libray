@@ -2,10 +2,14 @@
 
 ## In progress
 
+- Step 8 custom 3D-block render profiling: expose per-frame visible custom instance count, instanced shape-batch draw count, and indexed vertex references submitted. Use these values with CPU/GPU frame timings to distinguish excessive instance volume from excessive per-shape/per-chunk draw submission before changing the rendering architecture.
+
 - Camera stutter follow-up: temporarily reduce render resolution to 75% while orbit input is active, then restore the configured resolution 180 ms after input stops. Defer occlusion queries until the camera view is stable, and skip them for fewer than eight render regions where query overhead is unlikely to pay back. These changes target GPU fragment and driver-query work in dense custom 3D block scenes without changing saved quality settings.
 
 
 ## Completed
+
+- Step 8 (custom 3D-block instancing counters): the renderer now reports custom detail instances submitted, instanced draw batches, and indexed vertex references for the last frame in performance exports. These are submission counters, not inferred GPU execution counts.
 
 - Background processing Step 6 (geometry cache failure recovery): failed single-flight factories now remove their in-flight entry so later requests can retry; diagnostics verify failed builds leave no cached bytes or entries and a subsequent successful build is cached.
 
