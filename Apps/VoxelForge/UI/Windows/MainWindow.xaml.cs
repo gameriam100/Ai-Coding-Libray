@@ -255,6 +255,10 @@ public partial class MainWindow : Window
     private PerformancePhaseSnapshot _lastPerformancePhaseWindow;
     private DateTime _lastPerformancePhaseWindowUtc;
     private readonly DispatcherTimer _orbitCameraUpdateTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
+    // Restore full render resolution shortly after orbit input stops; the low-resolution
+    // motion pass reduces fragment work on integrated GPUs without permanently changing quality.
+    private readonly DispatcherTimer _cameraQualityRestoreTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(180) };
+    private long _lastOrbitCameraInputTimestamp;
     private bool _orbitCameraUpdatePending;
     private int _lastCameraVisibilityChunkX = int.MinValue;
     private int _lastCameraVisibilityChunkY = int.MinValue;
@@ -504,6 +508,11 @@ public partial class MainWindow : Window
             if (!_orbitCameraUpdatePending) return;
             _orbitCameraUpdatePending = false;
             UpdateCamera();
+        };
+        _cameraQualityRestoreTimer.Tick += (_, _) =>
+        {
+            _cameraQualityRestoreTimer.Stop();
+            RequestViewportRender();
         };
         _autosaveTimer.Tick += AutosaveTimer_Tick;
         _particleTimer.Tick += ParticleTimer_Tick;
