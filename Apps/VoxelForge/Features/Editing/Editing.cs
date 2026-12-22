@@ -339,7 +339,19 @@ public partial class MainWindow
             CancelActiveEditStroke();
             return;
         }
-        if (_placeQueue.Count == 0 && _breakQueue.Count == 0)
+        // Sample the current aim while a button is held. This is important in
+        // interactive/player mode: moving vertically changes the hit target even
+        // when the mouse itself does not move.
+        Point strokePoint = _isInteractive
+            ? new Point(OpenGlViewport.ActualWidth / 2, OpenGlViewport.ActualHeight / 2)
+            : _lastPreviewPoint;
+        if (_leftDragging && _strokeActive && !_strokeIsPlacement)
+            HandleBreakMovement(strokePoint);
+        else if (_rightDragging && _strokeActive && _strokeIsPlacement)
+            HandlePlaceMovement(strokePoint);
+
+        if (_placeQueue.Count == 0 && _breakQueue.Count == 0 &&
+            !(_strokeActive && (_leftDragging || _rightDragging)))
         {
             _editTimer.Stop();
             if (!_rightDragging && !_leftDragging)
