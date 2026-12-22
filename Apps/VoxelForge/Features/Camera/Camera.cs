@@ -102,12 +102,14 @@ public partial class MainWindow
         // Orbit input can arrive faster than the display refresh rate. Chunk
         // visibility is spatial, not angular: rotating within the same chunk
         // must not enqueue another dispatcher scan on every camera update.
-        Point3D cameraPosition = _isInteractive
-            ? _cameraEye
-            : _perspectiveCamera?.Position ?? _orthographicCamera?.Position ?? _focus;
-        int chunkX = (int)Math.Floor(cameraPosition.X / RenderChunkSize);
-        int chunkY = (int)Math.Floor(cameraPosition.Y / RenderChunkSize);
-        int chunkZ = (int)Math.Floor(cameraPosition.Z / RenderChunkSize);
+        // Use the same stable anchor as chunk streaming. In orbit/editor mode,
+        // the camera eye moves around the build while the viewed build focus stays
+        // fixed; using the eye here would repeatedly trigger world scans as the
+        // camera crossed chunk boundaries during an ordinary rotation.
+        Point3D visibilityAnchor = GetBuildPriorityCameraPosition();
+        int chunkX = (int)Math.Floor(visibilityAnchor.X / RenderChunkSize);
+        int chunkY = (int)Math.Floor(visibilityAnchor.Y / RenderChunkSize);
+        int chunkZ = (int)Math.Floor(visibilityAnchor.Z / RenderChunkSize);
         if (chunkX == _lastCameraVisibilityChunkX &&
             chunkY == _lastCameraVisibilityChunkY &&
             chunkZ == _lastCameraVisibilityChunkZ)
