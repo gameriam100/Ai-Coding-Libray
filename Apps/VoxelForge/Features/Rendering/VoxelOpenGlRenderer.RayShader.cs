@@ -196,6 +196,21 @@ internal sealed partial class VoxelOpenGlRenderer
             vec2 atlasUv = abs(hitNormal.y) > 0.5
                 ? hitLocal.xz
                 : (abs(hitNormal.x) > 0.5 ? hitLocal.zy : hitLocal.xy);
+            if (vVoxelScale < 0.999)
+            {
+                // Legacy microblocks share one 16x16 tile across each 16x16
+                // microcell patch. Sampling a full tile per tiny cube makes the
+                // texture appear 16x too large compared with the old renderer.
+                vec3 microOrigin = floor(vBlockOrigin * 16.0);
+                vec2 tileOffset = abs(hitNormal.y) > 0.5
+                    ? mod(microOrigin.xz, 16.0)
+                    : (abs(hitNormal.x) > 0.5
+                        ? vec2(hitNormal.x < 0.0 ? mod(15.0 - microOrigin.z, 16.0) : mod(microOrigin.z, 16.0),
+                               mod(microOrigin.y, 16.0))
+                        : vec2(hitNormal.z < 0.0 ? mod(15.0 - microOrigin.x, 16.0) : mod(microOrigin.x, 16.0),
+                               mod(microOrigin.y, 16.0)));
+                atlasUv = (tileOffset + atlasUv) / 16.0;
+            }
             vec4 texel = texture(uAtlas, vec3(fract(atlasUv), vPalette + faceLayer));
             if (texel.a < 0.01)
                 discard;
