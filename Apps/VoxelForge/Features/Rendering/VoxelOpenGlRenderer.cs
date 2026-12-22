@@ -1468,10 +1468,14 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         }
 
         if (clearChunks || removalCount > 0 || uploadCount > 0)
+        {
+            // Incremental insert/remove bookkeeping can temporarily shift the first
+            // chunk of a region when its former first entry is replaced. Rebuild the
+            // compact region ranges once after the whole upload batch from the sorted
+            // resident chunk list, so every range is valid before the next draw.
+            RebuildResidentRegionEntries();
             InvalidateOcclusionResults();
-
-        // Resident region ranges are maintained alongside chunk insertions/removals;
-        // do not rescan the complete resident chunk list after every upload batch.
+        }
     }
 
     private void RebuildResidentEntriesFromChunks()
@@ -1496,6 +1500,24 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             RenderChunkEntry chunk = _residentChunks[i];
             if (_residentRegions.Count > 0 &&
                 _residentRegions[^1].Region == chunk.Region)
+            {
+                RenderRegionEntry previous = _residentRegions[^1];
+                _residentRegions[^1] = previous with { ChunkCount = previous.ChunkCount + 1 };
+            }
+            else
+            {
+                _residentRegions.Add(new RenderRegionEntry(chunk.Region, chunk.RegionModel, i, 1));
+            }
+        }
+    }
+
+    private void RebuildResidentRegionEntries()
+    {
+        _residentRegions.Clear();
+        for (int i = 0; i < _residentChunks.Count; i++)
+        {
+            RenderChunkEntry chunk = _residentChunks[i];
+            if (_residentRegions.Count > 0 && _residentRegions[^1].Region == chunk.Region)
             {
                 RenderRegionEntry previous = _residentRegions[^1];
                 _residentRegions[^1] = previous with { ChunkCount = previous.ChunkCount + 1 };
@@ -2320,6 +2342,13 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             regionEntry.Region.Y * 32f + 16f,
             regionEntry.Region.Z * 32f + 16f);
         if (!frustum.IntersectsSphere(regionCenter, regionBoundingRadius))
+            return 0;
+
+        // Region ranges are derived from the sorted resident list. Treat a stale or
+        // malformed range as an empty region rather than allowing an index exception
+        // to abort the entire GL frame (including the grid and overlays).
+        if (regionEntry.FirstChunkIndex < 0 || regionEntry.FirstChunkIndex >= residentChunks.Count ||
+            regionEntry.ChunkCount <= 0 || regionEntry.ChunkCount > residentChunks.Count - regionEntry.FirstChunkIndex)
             return 0;
 
         int drawCount = 0;
