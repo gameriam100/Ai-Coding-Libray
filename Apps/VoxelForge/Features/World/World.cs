@@ -971,6 +971,9 @@ public partial class MainWindow
         bool cullHiddenBlockFaces = _blockFaceCullingEnabled;
         bool useAmbientOcclusion = _blockAmbientOcclusionEnabled;
         BlockLightSource[] lightSources = CaptureBlockLightSourcesForChunk(key);
+        // Worker jobs must never read the live UI-owned material lookup while the
+        // editor can rebuild it after a texture/resource change.
+        var layerBasesSnapshot = new Dictionary<string, int>(layerBasesSnapshot, StringComparer.OrdinalIgnoreCase);
         _ = Task.Run(async () =>
         {
             long queueStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -995,20 +998,20 @@ public partial class MainWindow
                         ? BuildAmbientLightMap(occupancy, skylight, originY, token)
                         : Enumerable.Repeat((byte)7, 18 * 18 * 18).ToArray();
                     if (cells.Length > 0)
-                        BuildGreedyChunkVertices(key, cells, occupancy, ambientLightLevels, lightSources, _blockLayerBases,
+                        BuildGreedyChunkVertices(key, cells, occupancy, ambientLightLevels, lightSources, layerBasesSnapshot,
                             useGreedyMeshing, cullHiddenBlockFaces, useAmbientOcclusion, useSunlightShading,
                             regionOffsetX, regionOffsetY, regionOffsetZ, packedVertices, token);
                     BlockInstanceBatch[] instanceBatches = Array.Empty<BlockInstanceBatch>();
                     if (bakedBlocks.Count > 0)
                         instanceBatches = BuildBakedBlockVertices(key, bakedBlocks, occupancy, shapeAt!,
-                            ambientLightLevels, lightSources, _blockLayerBases, cullHiddenBlockFaces,
+                            ambientLightLevels, lightSources, layerBasesSnapshot, cullHiddenBlockFaces,
                             useSunlightShading, regionOffsetX, regionOffsetY, regionOffsetZ, packedVertices, token);
                     if (packedVertices.Count == 0 && instanceBatches.Length > 0)
                         packedVertices.AddRange(new PackedVoxelVertex[4]);
                     int baseBlockQuadCount = packedVertices.Count / 4;
                     if (smallCells.Length > 0)
                         BuildSmallBlockChunkVertices(key, smallCells, microOccupancy!, blockOccupancy!,
-                            _blockLayerBases, regionOffsetX, regionOffsetY, regionOffsetZ, packedVertices, token);
+                            layerBasesSnapshot, regionOffsetX, regionOffsetY, regionOffsetZ, packedVertices, token);
                     IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.BuildPacked(
                         packedVertices, baseBlockQuadCount, token) with { Instances = instanceBatches };
                     buildCompleted = true;
