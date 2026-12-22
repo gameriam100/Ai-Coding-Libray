@@ -28,6 +28,7 @@ internal static class Program
             VoxelShapeGeometryCacheDiagnostics.RunAll();
             ChunkOccupancySnapshotDiagnostics.RunAll();
             ChunkBuildVersionTrackerDiagnostics.RunAll();
+            PerformancePhaseCollectorDiagnostics.RunAll();
             Console.WriteLine("PASS: signed collision occupancy, six-face winding, packed mesh, GPU range, and chunk visibility checks completed.");
             Console.WriteLine("PASS: all storage and mesh regression checks completed.");
             return 0;
