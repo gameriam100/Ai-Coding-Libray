@@ -77,6 +77,7 @@ public partial class MainWindow
         }
 
         _worldBeforeBlockMaker = CreateProjectDto();
+        _customBlockPreviewLastVoxelRevision = -1;
         _customBlockName = "Custom 3D Block";
         if (FindName("CustomBlockNameBox") is TextBox nameBox) nameBox.Text = _customBlockName;
         if (FindName("CustomBlockMakerPanel") is FrameworkElement makerPanel) makerPanel.Visibility = Visibility.Visible;
