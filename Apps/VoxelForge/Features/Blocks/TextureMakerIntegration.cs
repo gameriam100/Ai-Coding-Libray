@@ -137,23 +137,23 @@ public partial class MainWindow
             }
         }
 
-        var shape = new bool[4096];
-        // The chunk floor is the bottom face of the resulting block.
-        // Every full-size block expands to its complete 16x16x16 microvoxel volume.
+        // CustomShapeVoxels is a 16x16x16 occupancy grid (4096 entries).
+        // A normal chunk block occupies one shape cell; microvoxels are grouped
+        // into the corresponding 1/16-sized shape cell before indexing.
+        var shape = new bool[16 * 16 * 16];
         foreach (var pair in _voxels)
         {
             Cell cell = pair.Key;
-            if (cell.X < 0 || cell.X >= 16 || cell.Z < 0 || cell.Z >= 16 || cell.Y < 0 || cell.Y >= 16) continue;
-            for (int my = 0; my < 16; my++)
-            for (int mz = 0; mz < 16; mz++)
-            for (int mx = 0; mx < 16; mx++)
-                shape[(((cell.Y * 16 + my) * 16 + (cell.Z * 16 + mz)) * 16) + cell.X * 16 + mx] = true;
+            if ((uint)cell.X >= 16 || (uint)cell.Y >= 16 || (uint)cell.Z >= 16) continue;
+            shape[(cell.Y * 16 + cell.Z) * 16 + cell.X] = true;
         }
         foreach (var pair in _smallVoxels)
         {
             MicroCell cell = pair.Key;
-            int x = cell.X, y = cell.Y, z = cell.Z;
-            if (x < 0 || x >= 256 || z < 0 || z >= 256 || y < 0 || y >= 256) continue;
+            if ((uint)cell.X >= 256 || (uint)cell.Y >= 256 || (uint)cell.Z >= 256) continue;
+            int x = cell.X / 16;
+            int y = cell.Y / 16;
+            int z = cell.Z / 16;
             shape[(y * 16 + z) * 16 + x] = true;
         }
 
