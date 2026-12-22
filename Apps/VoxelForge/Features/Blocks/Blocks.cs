@@ -31,8 +31,10 @@ public partial class MainWindow
         OpenMenuSection("blocks");
         if (_isBuildingCustomBlock)
         {
-            BlockHomeScreen.Visibility = Visibility.Visible;
+            BlockHomeScreen.Visibility = Visibility.Collapsed;
             BlockPaletteScreen.Visibility = Visibility.Collapsed;
+            if (FindName("CustomBlockMakerPanel") is FrameworkElement makerPanel)
+                makerPanel.Visibility = Visibility.Visible;
             if (FindName("CustomBlocksCategoryButton") is Button customCategory)
                 customCategory.Visibility = Visibility.Collapsed;
         }
