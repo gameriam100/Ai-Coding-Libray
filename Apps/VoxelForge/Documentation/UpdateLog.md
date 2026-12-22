@@ -1,3 +1,4 @@
+1.6.038 — Full-block placement now probes only its own 4,096 microvoxel coordinates; microvoxel edits no longer force a global chunk-priority re-sort.
 1.6.037 — Anchored terrain render-distance dithering in world space and re-query previously occluded regions so newly exposed chunks can become visible.
 1.6.036 — Rebuild resident render-region ranges after each chunk upload/removal batch and validate range bounds before drawing, preventing stale indices from aborting the frame and hiding the grid/chunks.
 1.6.035 — Increased orbit-camera, sky-animation, and first-person simulation cadence to 8 ms; added a deadline-based render retry when the FPS limiter skips an early callback so the viewport cannot stall waiting for another invalidation.
