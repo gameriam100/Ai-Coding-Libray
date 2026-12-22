@@ -44,8 +44,7 @@ internal sealed class PlayerSimulationService
 
     public async Task RunAsync(int revision, Point3D eye, double yaw, double pitch, CancellationToken token)
     {
-        bool fastPolling = false;
-        PeriodicTimer timer = new(TimeSpan.FromMilliseconds(16));
+        PeriodicTimer timer = new(TimeSpan.FromMilliseconds(8));
         long previousTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
@@ -98,12 +97,6 @@ internal sealed class PlayerSimulationService
                     1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 _phaseTimings.RecordSimulation(simulationMilliseconds, inputActive);
 
-                if (inputActive != fastPolling)
-                {
-                    fastPolling = inputActive;
-                    timer.Dispose();
-                    timer = new PeriodicTimer(TimeSpan.FromMilliseconds(fastPolling ? 8 : 16));
-                }
             }
         }
         catch (OperationCanceledException) { }
