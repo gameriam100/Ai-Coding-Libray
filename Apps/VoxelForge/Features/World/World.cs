@@ -1026,19 +1026,22 @@ public partial class MainWindow
                         BuildGreedyChunkVertices(key, cells, occupancy, ambientLightLevels, lightSources, layerBasesSnapshot,
                             useGreedyMeshing, cullHiddenBlockFaces, useAmbientOcclusion, useSunlightShading,
                             regionOffsetX, regionOffsetY, regionOffsetZ, packedVertices, token);
-                    BlockInstanceBatch[] instanceBatches = Array.Empty<BlockInstanceBatch>();
-                    if (bakedBlocks.Count > 0)
-                        instanceBatches = BuildBakedBlockVertices(key, bakedBlocks, occupancy, shapeAt!,
-                            ambientLightLevels, lightSources, layerBasesSnapshot, cullHiddenBlockFaces,
-                            useSunlightShading, regionOffsetX, regionOffsetY, regionOffsetZ, packedVertices, token);
-                    if (packedVertices.Count == 0 && instanceBatches.Length > 0)
-                        packedVertices.AddRange(new PackedVoxelVertex[4]);
                     int baseBlockQuadCount = packedVertices.Count / 4;
+                    var bakedDetailVertices = new List<PackedVoxelVertex>();
+                    if (bakedBlocks.Count > 0)
+                        baseBlockQuadCount = BuildBakedBlockVertices(key, bakedBlocks, occupancy, shapeAt!,
+                            ambientLightLevels, lightSources, layerBasesSnapshot, cullHiddenBlockFaces,
+                            useSunlightShading, regionOffsetX, regionOffsetY, regionOffsetZ,
+                            packedVertices, bakedDetailVertices, token);
                     if (smallCells.Length > 0)
                         BuildSmallBlockChunkVertices(key, smallCells, microOccupancy!, blockOccupancy!,
                             layerBasesSnapshot, regionOffsetX, regionOffsetY, regionOffsetZ, packedVertices, token);
+                    if (bakedDetailVertices.Count > 0 &&
+                        (long)packedVertices.Count + bakedDetailVertices.Count <=
+                            (long)IndexedChunkMeshBuilder.MaxQuadsPerChunk * 4)
+                        packedVertices.AddRange(bakedDetailVertices);
                     IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.BuildPacked(
-                        packedVertices, baseBlockQuadCount, token) with { Instances = instanceBatches };
+                        packedVertices, baseBlockQuadCount, token);
                     buildCompleted = true;
                     return indexedMesh;
                 }
@@ -1264,12 +1267,12 @@ public partial class MainWindow
         }
     }
 
-    private static BlockInstanceBatch[] BuildBakedBlockVertices(
+    private static int BuildBakedBlockVertices(
         RenderChunkKey key, List<BakedBlockInstance> instances, byte[] occupancy, BakedBlockShape?[] shapeAt,
         byte[] ambientLightLevels, BlockLightSource[] lightSources,
         IReadOnlyDictionary<string, int> layerBases, bool cullHiddenFaces, bool sunlightShadingEnabled,
         int regionOffsetX, int regionOffsetY, int regionOffsetZ,
-        List<PackedVoxelVertex> output, CancellationToken token)
+        List<PackedVoxelVertex> output, List<PackedVoxelVertex> detailOutput, CancellationToken token)
     {
         var placements = new List<BakedPlacement>(instances.Count);
         foreach (BakedBlockInstance instance in instances)
@@ -1287,7 +1290,7 @@ public partial class MainWindow
             (x, y, z) => shapeAt[x + 1 + 18 * (y + 1 + 18 * (z + 1))],
             (x, y, z, face) => sunlightShadingEnabled
                 ? GetFaceAmbientLightLevel(ambientLightLevels, x, y, z, face) : 7,
-            cullHiddenFaces, regionOffsetX, regionOffsetY, regionOffsetZ, output, token);
+            cullHiddenFaces, regionOffsetX, regionOffsetY, regionOffsetZ, output, detailOutput, token);
     }
 
     private static void BuildSmallBlockChunkVertices(RenderChunkKey key, SmallBlockSnapshot[] cells,

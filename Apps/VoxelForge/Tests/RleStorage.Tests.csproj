@@ -18,6 +18,7 @@
     <Compile Include="../Core/Rendering/VoxelFaceWinding.cs" Link="Source/VoxelFaceWinding.cs" />
     <Compile Include="../Core/Rendering/PackedVoxelVertex.cs" Link="Source/PackedVoxelVertex.cs" />
     <Compile Include="../Features/Blocks/BakedBlockShape.cs" Link="Source/BakedBlockShape.cs" />
+    <Compile Include="../Features/Blocks/BakedChunkMesher.cs" Link="Source/BakedChunkMesher.cs" />
     <Compile Include="../Core/Rendering/VoxelShapeGeometryCache.cs" Link="Source/VoxelShapeGeometryCache.cs" />
     <Compile Include="../Core/Rendering/GpuRangeAllocator.cs" Link="Source/GpuRangeAllocator.cs" />
     <Compile Include="../Core/Rendering/ChunkVisibilityCandidateFilter.cs" Link="Source/ChunkVisibilityCandidateFilter.cs" />

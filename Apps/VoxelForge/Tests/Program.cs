@@ -18,6 +18,7 @@ internal static class Program
             CollisionOccupancyMapDiagnostics.RunAll();
             CustomShapeCollisionMapDiagnostics.RunAll();
             IndexedChunkMeshDiagnostics.RunAll();
+            BakedChunkMesherDiagnostics.RunAll();
             VoxelFaceWindingDiagnostics.RunAll();
             PackedVoxelVertexDiagnostics.RunAll();
             GpuRangeAllocatorDiagnostics.RunAll();
