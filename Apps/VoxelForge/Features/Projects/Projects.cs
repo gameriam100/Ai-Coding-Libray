@@ -540,7 +540,7 @@ public partial class MainWindow
                     continue;
                 }
                 if (!blocksById.TryGetValue(custom.SourceId, out BlockDefinition? source) ||
-                    source.Category != "color" || source.IsDeleted) continue;
+                    source.Category != "color") continue;
                 Color tint = Color.FromRgb((byte)Math.Clamp(custom.R, 0, 255), (byte)Math.Clamp(custom.G, 0, 255), (byte)Math.Clamp(custom.B, 0, 255));
                 BlockDefinition restored = CreateCustomColorBlock(source, tint);
                 if (!string.Equals(restored.Id, custom.Id, StringComparison.OrdinalIgnoreCase))
