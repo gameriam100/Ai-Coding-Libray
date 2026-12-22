@@ -1,4 +1,5 @@
 using Microsoft.Win32;
+using System.Diagnostics;
 using System.IO;
 using System.Collections.ObjectModel;
 using System.IO.Compression;
@@ -456,10 +457,14 @@ public partial class MainWindow
         {
             // Both binary decompression and legacy JSON parsing happen off the UI thread.
             ProjectDto dto = await Task.Run(() => ReadProjectFile(dialog.FileName));
+            long applyAllocatedBytesBefore = GC.GetAllocatedBytesForCurrentThread();
+            long applyStartedAt = Stopwatch.GetTimestamp();
             ApplyProjectDto(dto);
+            TimeSpan applyElapsed = Stopwatch.GetElapsedTime(applyStartedAt);
+            long applyAllocatedBytes = Math.Max(0, GC.GetAllocatedBytesForCurrentThread() - applyAllocatedBytesBefore);
             _currentProjectPath = dialog.FileName;
             AutoSaveStatus.Text = "Project loaded";
-            ShowStatus($"Opened project ({_voxels.Count:N0} blocks).");
+            ShowStatus($"Opened project ({_voxels.Count:N0} blocks) · apply {applyElapsed.TotalMilliseconds:N0} ms · {applyAllocatedBytes / (1024.0 * 1024.0):N1} MB allocated.");
         }
         catch (Exception ex)
         {
