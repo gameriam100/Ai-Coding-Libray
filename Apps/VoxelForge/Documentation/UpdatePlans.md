@@ -57,11 +57,18 @@
 - Validation: added a Windows GitHub Actions workflow to run the standalone diagnostics, build the WPF application, and verify the 64-bit self-contained single-file publish on pushes and pull requests.
 - Further work: collect small, medium, and large real-project measurements using these workload fields before changing DTO/list construction.
 
+## Update 8 — renderer profiling and verification
+
+- Added thread-safe geometry-cache counters for direct cache hits, newly admitted misses, coalesced in-flight requests, actual geometry factory executions, failed builds, LRU evictions, and entries bypassed by the cache-size policy. A snapshot also reports current retained bytes and entry count.
+- Extended standalone regression diagnostics to verify cache counters against deterministic hit, miss, coalescing, failure, and bypass scenarios. These counters expose whether repeated custom-shape geometry is being reused without inferring performance from cache size alone.
+- Runtime profiling and visual verification remain measurement-gated: collect representative scene results and verify all six face orientations, idle redraw behavior, and integrated-GPU frame times before changing rendering policies.
+
 ## Next
 
-1. Build and run the standalone tests on Windows, including the six-face winding regression.
-2. Visually verify all generated greedy and microvoxel face windings before reconsidering back-face culling; measure idle redraw behavior and GPU frame times on the target integrated GPU.
-3. Recheck autosave recovery after interrupted writes and dispatcher responsiveness with copied in-game diagnostics.
+1. Run the standalone tests and Windows single-file publish workflow; the local environment does not provide the Windows/.NET runtime needed to verify them here.
+2. Use the new cache statistics together with in-game frame/worker diagnostics on representative scenes; avoid claiming a speedup until before/after measurements are available.
+3. Visually verify generated greedy and microvoxel face windings, idle redraw behavior, and integrated-GPU frame times.
+4. Recheck autosave recovery after interrupted writes and dispatcher responsiveness with copied in-game diagnostics.
 
 ## Later
 
