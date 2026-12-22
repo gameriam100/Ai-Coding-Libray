@@ -86,15 +86,15 @@ internal sealed partial class VoxelOpenGlRenderer
 
         var cursors = (int[])offsets.Clone();
         var packed = new RayVoxelGpuInstance[data.Instances.Length];
-        var minX = new byte[shapeCount];
-        var minY = new byte[shapeCount];
-        var minZ = new byte[shapeCount];
-        var maxX = new byte[shapeCount];
-        var maxY = new byte[shapeCount];
-        var maxZ = new byte[shapeCount];
-        Array.Fill(minX, byte.MaxValue);
-        Array.Fill(minY, byte.MaxValue);
-        Array.Fill(minZ, byte.MaxValue);
+        var minX = new float[shapeCount];
+        var minY = new float[shapeCount];
+        var minZ = new float[shapeCount];
+        var maxX = new float[shapeCount];
+        var maxY = new float[shapeCount];
+        var maxZ = new float[shapeCount];
+        Array.Fill(minX, float.PositiveInfinity);
+        Array.Fill(minY, float.PositiveInfinity);
+        Array.Fill(minZ, float.PositiveInfinity);
 
         foreach (RayVoxelInstance instance in data.Instances)
         {
@@ -109,12 +109,16 @@ internal sealed partial class VoxelOpenGlRenderer
                 BlockLight = instance.BlockLight,
                 Flags = instance.Flags
             };
-            minX[shape] = Math.Min(minX[shape], instance.X);
-            minY[shape] = Math.Min(minY[shape], instance.Y);
-            minZ[shape] = Math.Min(minZ[shape], instance.Z);
-            maxX[shape] = Math.Max(maxX[shape], instance.X);
-            maxY[shape] = Math.Max(maxY[shape], instance.Y);
-            maxZ[shape] = Math.Max(maxZ[shape], instance.Z);
+            float coordinateScale = (instance.Flags & RayVoxelInstanceFlags.MicroVoxel) != 0 ? 1f / 16f : 1f;
+            float x = instance.X * coordinateScale;
+            float y = instance.Y * coordinateScale;
+            float z = instance.Z * coordinateScale;
+            minX[shape] = Math.Min(minX[shape], x);
+            minY[shape] = Math.Min(minY[shape], y);
+            minZ[shape] = Math.Min(minZ[shape], z);
+            maxX[shape] = Math.Max(maxX[shape], x + coordinateScale);
+            maxY[shape] = Math.Max(maxY[shape], y + coordinateScale);
+            maxZ[shape] = Math.Max(maxZ[shape], z + coordinateScale);
         }
 
         var draws = new List<RayVoxelInstanceDraw>(shapeCount);
@@ -124,13 +128,13 @@ internal sealed partial class VoxelOpenGlRenderer
         for (int i = 0; i < shapeCount; i++)
         {
             if (counts[i] == 0) continue;
-            float sizeX = maxX[i] - minX[i] + 1f;
-            float sizeY = maxY[i] - minY[i] + 1f;
-            float sizeZ = maxZ[i] - minZ[i] + 1f;
+            float sizeX = maxX[i] - minX[i];
+            float sizeY = maxY[i] - minY[i];
+            float sizeZ = maxZ[i] - minZ[i];
             Vector3 center = new(
-                originX + (minX[i] + maxX[i] + 1f) * 0.5f,
-                originY + (minY[i] + maxY[i] + 1f) * 0.5f,
-                originZ + (minZ[i] + maxZ[i] + 1f) * 0.5f);
+                originX + (minX[i] + maxX[i]) * 0.5f,
+                originY + (minY[i] + maxY[i]) * 0.5f,
+                originZ + (minZ[i] + maxZ[i]) * 0.5f);
             float radius = 0.5f * MathF.Sqrt(sizeX * sizeX + sizeY * sizeY + sizeZ * sizeZ);
             draws.Add(new RayVoxelInstanceDraw((ushort)i, shapeTextures[i],
                 offsets[i] * RayVoxelGpuInstanceStride, counts[i], center, radius));
