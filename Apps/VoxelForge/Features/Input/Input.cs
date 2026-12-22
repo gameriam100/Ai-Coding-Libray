@@ -391,6 +391,11 @@ public partial class MainWindow
         }
         if (!_strokeActive || !_strokeIsPlacement) return;
         _lastPreviewPoint = point;
+        if (_strokeFaceLockActive)
+        {
+            UpdateLineDrag(point);
+            return;
+        }
         var hit = GetHit(point);
         Cell? target = ResolvePlaceTarget(point, hit);
         if (target is null) return;

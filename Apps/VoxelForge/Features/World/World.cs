@@ -800,7 +800,7 @@ public partial class MainWindow
                 var cell = new Cell(span.X, y, span.Z);
                 if (!_voxels.TryGetValue(cell, out BlockDefinition? block)) continue;
                 if (block.CustomShapeVoxels is { Length: 4096 } shape &&
-                    BakedBlockShape.For(shape) is { IsFullCube: false } baked)
+                    BakedBlockShape.For(shape, block.CustomShapeMaterials, block.CustomShapeColorIds) is { IsFullCube: false } baked)
                     bakedBlocks.Add(new BakedBlockInstance(cell, block.Id, baked));
                 else
                     cells[cellCount++] = new BlockCellSnapshot(cell, block.Id);
@@ -921,7 +921,7 @@ public partial class MainWindow
                 if (occupancy[index] == 0 ||
                     !_voxels.TryGetValue(new Cell(originX + x - 1, originY + y - 1, originZ + z - 1), out var block) ||
                     block.CustomShapeVoxels is not { Length: 4096 } shape) continue;
-                BakedBlockShape baked = BakedBlockShape.For(shape);
+                BakedBlockShape baked = BakedBlockShape.For(shape, block.CustomShapeMaterials, block.CustomShapeColorIds);
                 if (baked.IsFullCube) continue;
                 shapeAt[index] = baked;
                 occupancy[index] = 0;
@@ -1247,7 +1247,8 @@ public partial class MainWindow
                 instance.Cell.X - key.X * RenderChunkSize,
                 instance.Cell.Y - key.Y * RenderChunkSize,
                 instance.Cell.Z - key.Z * RenderChunkSize,
-                layerBase, ComputeBlockLightBucket(instance.Cell, lightSources), instance.Shape));
+                layerBase, ComputeBlockLightBucket(instance.Cell, lightSources), instance.Shape,
+                instance.Shape.Materials?.Select(id => layerBases.TryGetValue(id, out int colorLayer) ? colorLayer : layerBase).ToArray()));
         }
         return BakedChunkMesher.Build(placements,
             (x, y, z) => IsChunkOccupied(occupancy, x, y, z),

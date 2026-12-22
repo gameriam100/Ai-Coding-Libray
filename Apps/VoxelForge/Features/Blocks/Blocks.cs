@@ -49,6 +49,8 @@ public partial class MainWindow
         _activeTab = section;
         SectionMenu.Visibility = section == "menu" ? Visibility.Visible : Visibility.Collapsed;
         SectionBlocks.Visibility = section == "blocks" ? Visibility.Visible : Visibility.Collapsed;
+        SectionMaker.Visibility = section == "maker" ? Visibility.Visible : Visibility.Collapsed;
+        if (section == "blocks" && _isBuildingCustomBlock) SetMakerColorScreen(true);
         SectionBrush.Visibility = section == "brush" ? Visibility.Visible : Visibility.Collapsed;
         SectionSelection.Visibility = section == "selection" ? Visibility.Visible : Visibility.Collapsed;
         SectionStructures.Visibility = section == "structures" ? Visibility.Visible : Visibility.Collapsed;
@@ -63,6 +65,7 @@ public partial class MainWindow
         {
             "menu" => "Menu",
             "blocks" => "Blocks",
+            "maker" => "3D Maker",
             "brush" => "Brush",
             "selection" => "Selection",
             "structures" => "Structures",
@@ -328,10 +331,52 @@ public partial class MainWindow
         return custom;
     }
 
+    private const string SolidColorSource = "solid";
+
+    private BlockDefinition CreateSolidColorBlock(Color tint)
+    {
+        string hex = $"{tint.R:X2}{tint.G:X2}{tint.B:X2}";
+        string id = $"custom_color_{SolidColorSource}_{hex}";
+        BlockDefinition? block = _blocks.FirstOrDefault(item => item.Id == id);
+        if (block is null)
+        {
+            var white = BitmapSource.Create(16, 16, 96, 96, PixelFormats.Bgra32, null,
+                Enumerable.Repeat((byte)255, 16 * 16 * 4).ToArray(), 16 * 4);
+            white.Freeze();
+            block = new BlockDefinition(id, $"Color #{hex}", "color", tint)
+            {
+                ColorSourceId = SolidColorSource,
+                IsCustom = true,
+                OriginalTopTexture = white,
+                OriginalSideTexture = white,
+                OriginalBottomTexture = white
+            };
+            _blocks.Add(block);
+            _voxels.RegisterBlock(block);
+            _blockLayerBases[block.Id] = (_blocks.Count - 1) * 3;
+        }
+        block.IsDeleted = false;
+        ApplyColorBlockTint(block, tint);
+        return block;
+    }
+
+    private void SetMakerColorScreen(bool active)
+    {
+        Visibility others = active ? Visibility.Collapsed : Visibility.Visible;
+        BlockPaletteBackButton.Visibility = others;
+        BlockPaletteSearchBox.Visibility = others;
+        BlockPaletteGrid.Visibility = others;
+        BlockHomeScreen.Visibility = others;
+        BlockPaletteScreen.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        if (active) BlockPaletteTitle.Text = "Solid Color Block";
+    }
+
     private void SubmitBlockColor_Click(object sender, RoutedEventArgs e)
     {
         if (_pendingColorBlock is null) return;
-        BlockDefinition customBlock = CreateCustomColorBlock(_pendingColorBlock, _pendingBlockColor);
+        BlockDefinition customBlock = _isBuildingCustomBlock || _pendingColorBlock.ColorSourceId == SolidColorSource
+            ? CreateSolidColorBlock(_pendingBlockColor)
+            : CreateCustomColorBlock(_pendingColorBlock, _pendingBlockColor);
         _glAtlasRevision++;
         _paletteBlocksCache.Remove("color");
         _paletteElementCache.Remove("color");
@@ -397,6 +442,8 @@ public partial class MainWindow
             "custom_texture_" + Guid.NewGuid().ToString("N"),
             name, source.TopTexture, source.SideTexture, source.BottomTexture);
         duplicate.CustomShapeVoxels = source.CustomShapeVoxels is null ? null : (bool[])source.CustomShapeVoxels.Clone();
+        duplicate.CustomShapeMaterials = (byte[]?)source.CustomShapeMaterials?.Clone();
+        duplicate.CustomShapeColorIds = source.CustomShapeColorIds;
         RefreshCustomBlock(duplicate, $"Duplicated '{source.Name}' as '{duplicate.Name}'.");
     }
 
@@ -451,6 +498,7 @@ public partial class MainWindow
     {
         var block = _blocks.FirstOrDefault(b => b.Id == id);
         if (block is null) return;
+        if (_isBuildingCustomBlock && block.ColorSourceId != SolidColorSource) return;
         SelectedBlock = block;
         if (block.Category == _activeCategory)
         {

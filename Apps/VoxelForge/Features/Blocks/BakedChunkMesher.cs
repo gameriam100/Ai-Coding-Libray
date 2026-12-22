@@ -1,11 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 
 namespace VoxelForge.Native;
 
-internal readonly record struct BakedPlacement(int X, int Y, int Z, int LayerBase, byte BlockLight, BakedBlockShape Shape);
+internal readonly record struct BakedPlacement(int X, int Y, int Z, int LayerBase, byte BlockLight, BakedBlockShape Shape, int[]? Layers);
 
 internal static class BakedChunkMesher
 {
@@ -63,13 +64,14 @@ internal static class BakedChunkMesher
             list.Add(new BlockInstanceData
             {
                 X = (byte)(regionOffsetX + placement.X), Y = (byte)(regionOffsetY + placement.Y),
-                Z = (byte)(regionOffsetZ + placement.Z), Layer = (ushort)placement.LayerBase,
+                Z = (byte)(regionOffsetZ + placement.Z), Layer = (ushort)(placement.Layers is null ? placement.LayerBase : 0),
                 Darkness = (byte)Math.Round((7 - brightest) * 255 / 7.0), BlockLight = placement.BlockLight
             });
         }
         var batches = new List<BlockInstanceBatch>(groups.Count);
         foreach (var group in groups)
-            batches.Add(new BlockInstanceBatch(DetailVertices(group.Key), group.Value.ToArray()));
+            batches.Add(new BlockInstanceBatch(DetailVertices(group.Key,
+                placements.First(p => p.Shape == group.Key).Layers), group.Value.ToArray()));
         return batches.ToArray();
     }
 
@@ -97,7 +99,8 @@ internal static class BakedChunkMesher
                 2 or 3 => (block.X, block.Z, block.Y),
                 _ => (block.Z, block.X, block.Y)
             };
-            int layer = block.LayerBase + (face switch { 0 => 0, 1 => 1, _ => 2 });
+            int layer = (block.Layers is not null && quad.Material < block.Layers.Length
+                ? block.Layers[quad.Material] : block.LayerBase) + (face switch { 0 => 0, 1 => 1, _ => 2 });
             var key = new Surface(layer, face, axis * Cell + quad.Plane,
                 faceLight(block.X, block.Y, block.Z, face), block.BlockLight);
             ulong[]? rows = null;
@@ -147,19 +150,19 @@ internal static class BakedChunkMesher
         }
     }
 
-    private static PackedVoxelVertex[] DetailVertices(BakedBlockShape shape)
+    private static PackedVoxelVertex[] DetailVertices(BakedBlockShape shape, int[]? layers)
     {
         lock (shape)
-            return shape.Detail ??= CreateDetail(shape);
+            return shape.Detail ??= CreateDetail(shape, layers);
     }
 
-    private static PackedVoxelVertex[] CreateDetail(BakedBlockShape shape)
+    private static PackedVoxelVertex[] CreateDetail(BakedBlockShape shape, int[]? layers)
     {
         var vertices = new List<PackedVoxelVertex>(shape.DetailQuadCount * 4);
         foreach (BakedQuad quad in shape.Quads)
             if (!quad.OnEdge)
                 AddQuad(vertices, quad.Face, quad.Plane, quad.U, quad.V, quad.Width, quad.Height,
-                    quad.Face switch { 0 => 0, 1 => 1, _ => 2 }, 1f, 0f, 0, 0, 0);
+                    (layers is null ? 0 : layers[quad.Material]) + (quad.Face switch { 0 => 0, 1 => 1, _ => 2 }), 1f, 0f, 0, 0, 0);
         return vertices.ToArray();
     }
 

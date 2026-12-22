@@ -711,6 +711,8 @@ public partial class MainWindow : Window
         public BitmapSource? BottomTexture { get; set; }
         public bool IsCustom { get; set; }
         public bool[]? CustomShapeVoxels { get; set; }
+        public byte[]? CustomShapeMaterials { get; set; }
+        public string[]? CustomShapeColorIds { get; set; }
         public bool IsDeleted { get; set; }
         public override string ToString() => Name;
     }
@@ -775,6 +777,8 @@ public partial class MainWindow : Window
         public string MiddlePixels { get; set; } = "";
         public string BottomPixels { get; set; } = "";
         public string ShapeBits { get; set; } = "";
+        public string ShapeMaterials { get; set; } = "";
+        public List<string> ShapeColors { get; set; } = [];
     }
     private sealed class ProjectDto
     {

@@ -152,9 +152,11 @@
                                 </UniformGrid>
                                 <Button x:Name="MainMenuBlockMakerButton" Content="Enter 3D Block Maker" MinHeight="58" Margin="4,8,4,2" FontSize="14" FontWeight="SemiBold" Click="OpenCustomBlockMaker_Click" />
                             </StackPanel>
-                            <!-- BLOCKS -->
-                            <StackPanel x:Name="SectionBlocks">
+                            <!-- 3D MAKER -->
+                            <StackPanel x:Name="SectionMaker" Visibility="Collapsed">
+                                <TextBlock x:Name="CustomBlockMakerEmptyText" Text="Enter the maker from the main menu." Style="{StaticResource FieldLabel}" />
                                 <StackPanel x:Name="CustomBlockMakerPanel" Visibility="Collapsed" Margin="2,4,2,8">
+                                    <Button Content="Choose Color" Tag="blocks" MinHeight="40" Click="MenuItem_Click" />
                                     <TextBlock Text="3D BLOCK MAKER" FontSize="12" FontWeight="Bold" Foreground="#172033" Margin="2,4,2,8" />
                                     <TextBlock Text="Block name" Style="{StaticResource FieldLabel}" />
                                     <TextBox x:Name="CustomBlockNameBox" Text="Custom 3D Block" MaxLength="32" ToolTip="Name for the new custom block" />
@@ -165,6 +167,10 @@
                                     <TextBlock Text="Preview updates while you build in the chunk." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="2,5,2,8" />
                                     <Button x:Name="CustomBlockFinishButton" Content="Leave and Create Custom Block" MinHeight="48" FontSize="13" FontWeight="SemiBold" Click="OpenCustomBlockMaker_Click" />
                                 </StackPanel>
+                            </StackPanel>
+
+                            <!-- BLOCKS -->
+                            <StackPanel x:Name="SectionBlocks">
                                 <StackPanel x:Name="BlockHomeScreen">
                                     <DockPanel Margin="0,0,0,3">
                                         <TextBlock Text="FAVORITES" Style="{StaticResource FieldLabel}" Margin="0" />
@@ -186,7 +192,7 @@
                                     <Button x:Name="CustomBlocksCategoryButton" Tag="custom" Content="⬡  Custom Blocks" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="Category_Click" />
                                 </StackPanel>
                                 <StackPanel x:Name="BlockPaletteScreen" Visibility="Collapsed">
-                                    <Button Content="← Back" HorizontalAlignment="Left" Padding="8,5" Click="BackToCategories_Click" />
+                                    <Button x:Name="BlockPaletteBackButton" Content="← Back" HorizontalAlignment="Left" Padding="8,5" Click="BackToCategories_Click" />
                                     <TextBlock x:Name="BlockPaletteTitle" Text="Nature" FontSize="14" FontWeight="Bold" Foreground="#172033" Margin="0,5,0,7" />
                                     <TextBox x:Name="BlockPaletteSearchBox" Margin="0,0,0,8" Padding="8,6" ToolTip="Search blocks" TextChanged="BlockPaletteSearch_TextChanged" />
                                     <WrapPanel x:Name="BlockPaletteGrid" Width="288" HorizontalAlignment="Left" />

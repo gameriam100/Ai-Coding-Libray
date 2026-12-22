@@ -48,6 +48,11 @@ public partial class MainWindow
     {
         try
         {
+            if (_isBuildingCustomBlock && !ReferenceEquals(sender, CustomBlockFinishButton))
+            {
+                OpenMenuSection("maker");
+                return;
+            }
             if (!_isBuildingCustomBlock)
             {
                 EnterCustomBlockBuildChunk();
@@ -95,15 +100,16 @@ public partial class MainWindow
         if (FindName("CustomBlockMakerPanel") is FrameworkElement makerPanel) makerPanel.Visibility = Visibility.Visible;
         if (FindName("BlockHomeScreen") is FrameworkElement homeScreen) homeScreen.Visibility = Visibility.Collapsed;
         if (FindName("BlockPaletteScreen") is FrameworkElement paletteScreen) paletteScreen.Visibility = Visibility.Collapsed;
-        if (FindName("MainMenuBlockMakerButton") is Button mainEntry) mainEntry.Visibility = Visibility.Collapsed;
+        CustomBlockMakerEmptyText.Visibility = Visibility.Collapsed;
         if (FindName("BlocksMenuBlockMakerButton") is Button blocksEntry) blocksEntry.Visibility = Visibility.Collapsed;
-        if (FindName("CustomBlocksCategoryButton") is Button customCategory) customCategory.Visibility = Visibility.Collapsed;
-        OpenMenuSection("blocks");
+        OpenMenuSection("maker");
         _customBlockPreviewTimer.Tick -= CustomBlockPreviewTimer_Tick;
         _customBlockPreviewTimer.Tick += CustomBlockPreviewTimer_Tick;
         _customBlockPreviewTimer.Start();
         _isBuildingCustomBlock = true;
-        SelectBlock("grass_block");
+        BlockDefinition floor = CreateSolidColorBlock(Colors.White);
+        _glAtlasRevision++;
+        SelectBlock(floor.Id);
         _autosaveTimer.Stop();
         // Keep the active project path: the temporary maker chunk is not a new project.
         _voxels.Clear();
@@ -114,7 +120,6 @@ public partial class MainWindow
 
         // The floor is the bottom face of the finished custom block. The
         // 16 buildable layers above it become the block's 16 voxel height.
-        BlockDefinition floor = FindBlock("grass_block");
         var floorCells = new List<KeyValuePair<Cell, BlockDefinition>>(256);
         for (int x = 0; x < 16; x++)
         for (int z = 0; z < 16; z++)
@@ -130,9 +135,9 @@ public partial class MainWindow
         RebuildWorldVisuals();
         UpdateSelectionInfo();
         UpdateStats();
-        SetCustomBlockMakerButtonText("Leave and Create Custom Block");
+        SetCustomBlockMakerButtonText("Open 3D Maker");
         RenderCustomBlockPreview();
-        ShowStatus("3D Block Maker: build inside the 16 × 16 × 16 chunk. Its floor becomes the block's bottom face.");
+        ShowStatus("3D Block Maker: pick colors under Blocks and build inside the 16 × 16 × 16 chunk. Its floor becomes the block's bottom face.");
         if (_isInteractive && !_interactiveMenuOpen) StartMovementFrames();
     }
 
@@ -173,6 +178,27 @@ public partial class MainWindow
             shape[(y * 16 + z) * 16 + x] = true;
         }
 
+        var colors = new List<Color>();
+        var voxelColors = new byte[16 * 16 * 16];
+        void Paint(int index, Color color)
+        {
+            int slot = colors.IndexOf(color);
+            if (slot < 0 && colors.Count < 255) { slot = colors.Count; colors.Add(color); }
+            voxelColors[index] = (byte)Math.Max(0, slot);
+        }
+        foreach (var pair in _voxels)
+        {
+            Cell cell = pair.Key;
+            if ((uint)cell.X < 16 && (uint)cell.Y < 16 && (uint)cell.Z < 16)
+                Paint((cell.Y * 16 + cell.Z) * 16 + cell.X, pair.Value.Color);
+        }
+        foreach (var pair in _smallVoxels)
+        {
+            MicroCell cell = pair.Key;
+            if ((uint)cell.X < 256 && (uint)cell.Y < 256 && (uint)cell.Z < 256)
+                Paint((cell.Y / 16 * 16 + cell.Z / 16) * 16 + cell.X / 16, pair.Value.Color);
+        }
+
         var materialCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in _voxels)
             if (pair.Key.Y > 0) materialCounts[pair.Value.Id] = materialCounts.GetValueOrDefault(pair.Value.Id) + 1;
@@ -203,8 +229,11 @@ public partial class MainWindow
         {
             if (shape.Any(occupied => occupied))
             {
-                BlockDefinition template = _blocks.FirstOrDefault(candidate =>
-                    candidate.Id == customMaterialId && !candidate.IsDeleted) ?? FindBlock("grass_block");
+                string[] colorIds = colors.Select(color => CreateSolidColorBlock(color).Id).ToArray();
+                var counts = new int[colorIds.Length];
+                for (int i = 0; i < shape.Length; i++)
+                    if (shape[i]) counts[voxelColors[i]]++;
+                BlockDefinition template = FindBlock(colorIds[Array.IndexOf(counts, counts.Max())]);
                 string blockName = string.IsNullOrWhiteSpace(_customBlockName) ? "Custom 3D Block" : _customBlockName.Trim();
                 BlockDefinition block = AddCustomTextureBlock(
                     "custom_texture_" + Guid.NewGuid().ToString("N"),
@@ -213,6 +242,8 @@ public partial class MainWindow
                     template.SideTexture ?? template.Texture!,
                     template.BottomTexture ?? template.Texture!);
                 block.CustomShapeVoxels = shape;
+                block.CustomShapeMaterials = voxelColors;
+                block.CustomShapeColorIds = colorIds;
                 _glAtlasRevision++;
                 _paletteBlocksCache.Clear();
                 _paletteElementCache.Clear();
@@ -231,10 +262,11 @@ public partial class MainWindow
             _customBlockPreviewTimer.Stop();
             if (FindName("CustomBlockMakerPanel") is FrameworkElement makerPanel) makerPanel.Visibility = Visibility.Collapsed;
             if (FindName("BlockHomeScreen") is FrameworkElement homeScreen) homeScreen.Visibility = Visibility.Visible;
-            if (FindName("MainMenuBlockMakerButton") is Button mainEntry) mainEntry.Visibility = Visibility.Visible;
             if (FindName("BlocksMenuBlockMakerButton") is Button blocksEntry) blocksEntry.Visibility = Visibility.Visible;
-            if (FindName("CustomBlocksCategoryButton") is Button customCategory) customCategory.Visibility = Visibility.Visible;
-            SetCustomBlockMakerButtonText("Enter 3D Block Menu");
+            CustomBlockMakerEmptyText.Visibility = Visibility.Visible;
+            SetMakerColorScreen(false);
+            SetCustomBlockMakerButtonText("Enter 3D Block Maker");
+            OpenMenuSection("blocks");
             RebuildWorldVisuals();
             UpdateSelectionInfo();
             UpdateStats();
@@ -257,18 +289,25 @@ public partial class MainWindow
         if (FindName("CustomBlockNameBox") is TextBox nameBox)
             _customBlockName = string.IsNullOrWhiteSpace(nameBox.Text) ? "Custom 3D Block" : nameBox.Text.Trim();
         var occupied = new bool[4096];
+        var colors = new Color[4096];
         foreach (var pair in _voxels)
         {
             Cell cell = pair.Key;
             if ((uint)cell.X < 16 && (uint)cell.Y < 16 && (uint)cell.Z < 16)
+                {
                 occupied[(cell.Y * 16 + cell.Z) * 16 + cell.X] = true;
+                colors[(cell.Y * 16 + cell.Z) * 16 + cell.X] = pair.Value.Color;
+            }
         }
         foreach (var pair in _smallVoxels)
         {
             MicroCell cell = pair.Key;
             int x = cell.X / 16, y = cell.Y / 16, z = cell.Z / 16;
             if ((uint)x < 16 && (uint)y < 16 && (uint)z < 16)
+            {
                 occupied[(y * 16 + z) * 16 + x] = true;
+                colors[(y * 16 + z) * 16 + x] = pair.Value.Color;
+            }
         }
         const double unit = 7.0;
         Point Project(int x, int y, int z) => new(125 + (x - z) * unit, 95 + (x + z) * unit * 0.48 - y * unit);
@@ -282,9 +321,6 @@ public partial class MainWindow
             for (int x = 0; x < 16; x++)
                 if (occupied[(y * 16 + z) * 16 + x]) cells.Add((x, y, z));
             cells.Sort((a, b) => (a.X + a.Y + a.Z).CompareTo(b.X + b.Y + b.Z));
-            var topBrush = new SolidColorBrush(Color.FromRgb(117, 178, 83));
-            var sideBrush = new SolidColorBrush(Color.FromRgb(73, 125, 57));
-            var frontBrush = new SolidColorBrush(Color.FromRgb(91, 145, 66));
             var edgePen = new Pen(new SolidColorBrush(Color.FromArgb(95, 10, 20, 30)), 0.45);
             void Face(Point a, Point b, Point c, Point d, Brush brush)
             {
@@ -299,10 +335,12 @@ public partial class MainWindow
             foreach (var cell in cells)
             {
                 int x = cell.X, y = cell.Y, z = cell.Z;
+                Color color = colors[(y * 16 + z) * 16 + x];
+                Brush Shade(double f) => new SolidColorBrush(Color.FromRgb((byte)(color.R * f), (byte)(color.G * f), (byte)(color.B * f)));
                 bool Has(int ax, int ay, int az) => (uint)ax < 16 && (uint)ay < 16 && (uint)az < 16 && occupied[(ay * 16 + az) * 16 + ax];
-                if (!Has(x, y + 1, z)) Face(Project(x,y+1,z), Project(x+1,y+1,z), Project(x+1,y+1,z+1), Project(x,y+1,z+1), topBrush);
-                if (!Has(x + 1, y, z)) Face(Project(x+1,y,z), Project(x+1,y+1,z), Project(x+1,y+1,z+1), Project(x+1,y,z+1), sideBrush);
-                if (!Has(x, y, z + 1)) Face(Project(x,y,z+1), Project(x+1,y,z+1), Project(x+1,y+1,z+1), Project(x,y+1,z+1), frontBrush);
+                if (!Has(x, y + 1, z)) Face(Project(x,y+1,z), Project(x+1,y+1,z), Project(x+1,y+1,z+1), Project(x,y+1,z+1), Shade(1));
+                if (!Has(x + 1, y, z)) Face(Project(x+1,y,z), Project(x+1,y+1,z), Project(x+1,y+1,z+1), Project(x+1,y,z+1), Shade(0.65));
+                if (!Has(x, y, z + 1)) Face(Project(x,y,z+1), Project(x+1,y,z+1), Project(x+1,y+1,z+1), Project(x,y+1,z+1), Shade(0.8));
             }
         }
         preview.Source = new DrawingImage(drawing);
@@ -328,6 +366,7 @@ public partial class MainWindow
         }
         block.Name = result.Name.Length > 32 ? result.Name[..32] : result.Name;
         block.CustomShapeVoxels = (bool[])result.Voxels.Clone();
+        block.CustomShapeMaterials = (byte[]?)block.CustomShapeMaterials?.Clone();
         RefreshCustomBlock(block, $"Updated 3D geometry for '{block.Name}'.");
     }
 
@@ -379,6 +418,16 @@ public partial class MainWindow
             BitmapSource bottom = DecodeTexturePixels(dto.BottomPixels);
             BlockDefinition restored = AddCustomTextureBlock(dto.Id, dto.Name, top, middle, bottom);
             restored.CustomShapeVoxels = DecodeCustomShapeBits(dto.ShapeBits);
+            restored.CustomShapeMaterials = null;
+            restored.CustomShapeColorIds = null;
+            if (!string.IsNullOrEmpty(dto.ShapeMaterials) && dto.ShapeColors is { Count: > 0 and <= 255 })
+            {
+                byte[] voxelColors = Convert.FromBase64String(dto.ShapeMaterials);
+                if (voxelColors.Length != 4096 || voxelColors.Any(slot => slot >= dto.ShapeColors.Count))
+                    throw new InvalidDataException("A custom block has invalid colors.");
+                restored.CustomShapeColorIds = dto.ShapeColors.Select(hex => CreateSolidColorBlock(ParseHexColor(hex)).Id).ToArray();
+                restored.CustomShapeMaterials = voxelColors;
+            }
         }
         catch (Exception ex) when (ex is FormatException or InvalidDataException or ArgumentException)
         {

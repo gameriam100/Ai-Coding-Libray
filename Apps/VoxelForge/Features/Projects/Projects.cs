@@ -489,7 +489,9 @@ public partial class MainWindow
                 TopPixels = EncodeTexturePixels(b.TopTexture!),
                 MiddlePixels = EncodeTexturePixels(b.SideTexture!),
                 BottomPixels = EncodeTexturePixels(b.BottomTexture!),
-                ShapeBits = EncodeCustomShapeBits(b.CustomShapeVoxels)
+                ShapeBits = EncodeCustomShapeBits(b.CustomShapeVoxels),
+                ShapeMaterials = b.CustomShapeMaterials is null ? "" : Convert.ToBase64String(b.CustomShapeMaterials),
+                ShapeColors = b.CustomShapeColorIds?.Select(id => id[^6..]).ToList() ?? []
             }).ToList(),
             SelectedBlockId = SelectedBlock.Id,
             BrushMode = _brushMode, DrawingPlane = _drawingPlane, BrushShape = _brushShape, BrushSize = _brushSize,
@@ -526,6 +528,11 @@ public partial class MainWindow
             foreach (CustomColorBlockDto custom in dto.CustomColorBlocks.Take(4096))
             {
                 if (string.IsNullOrWhiteSpace(custom.Id) || string.IsNullOrWhiteSpace(custom.SourceId)) continue;
+                if (custom.SourceId == SolidColorSource)
+                {
+                    CreateSolidColorBlock(Color.FromRgb((byte)Math.Clamp(custom.R, 0, 255), (byte)Math.Clamp(custom.G, 0, 255), (byte)Math.Clamp(custom.B, 0, 255)));
+                    continue;
+                }
                 BlockDefinition? source = _blocks.FirstOrDefault(block => block.Id == custom.SourceId && block.Category == "color");
                 if (source is null) continue;
                 Color tint = Color.FromRgb((byte)Math.Clamp(custom.R, 0, 255), (byte)Math.Clamp(custom.G, 0, 255), (byte)Math.Clamp(custom.B, 0, 255));

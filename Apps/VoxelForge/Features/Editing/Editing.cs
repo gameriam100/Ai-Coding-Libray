@@ -18,6 +18,75 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
+    private Point3D? _lineAimStart;
+    private double _lineAimDepth;
+    private int? _lineAxis;
+
+    private void BeginLineDrag(Cell startCell, Point pointer)
+    {
+        _lineAimStart = null;
+        _lineAxis = null;
+        var ray = GetRay(pointer);
+        if (ray is null) return;
+        Vector3D direction = ray.Value.Direction;
+        direction.Normalize();
+        var center = new Point3D(startCell.X + 0.5, startCell.Y + 0.5, startCell.Z + 0.5);
+        _lineAimDepth = Vector3D.DotProduct(center - ray.Value.Origin, direction);
+        _lineAimStart = ray.Value.Origin + direction * _lineAimDepth;
+    }
+
+    private void UpdateLineDrag(Point pointer)
+    {
+        if (_lineAimStart is not Point3D aimStart || _strokeStartCell is not Cell start) return;
+        var ray = GetRay(pointer);
+        if (ray is null) return;
+        Vector3D direction = ray.Value.Direction;
+        direction.Normalize();
+        Vector3D moved = ray.Value.Origin + direction * _lineAimDepth - aimStart;
+        moved -= direction * Vector3D.DotProduct(moved, direction);
+
+        if (_lineAxis is null)
+        {
+            if (moved.Length < 0.6) return;
+            double best = 0;
+            for (int axis = 0; axis < 3; axis++)
+            {
+                Vector3D onScreen = AxisOnScreen(axis, direction);
+                if (onScreen.Length < 0.35) continue;
+                double match = Math.Abs(Vector3D.DotProduct(moved, onScreen)) / (moved.Length * onScreen.Length);
+                if (match <= best) continue;
+                best = match;
+                _lineAxis = axis;
+            }
+        }
+        if (_lineAxis is not int lineAxis) return;
+
+        Vector3D line = AxisOnScreen(lineAxis, direction);
+        if (line.LengthSquared < 0.01) return;
+        int steps = (int)Math.Round(Math.Clamp(Vector3D.DotProduct(moved, line) / line.LengthSquared,
+            -MaximumStrokePreviewCells, MaximumStrokePreviewCells));
+        Cell target = SetAxisCell(start, lineAxis, AxisCell(start, lineAxis) + steps);
+        if (_strokeLastCenter == target) return;
+
+        _strokeCenterCells.Clear();
+        _strokeCenterSet.Clear();
+        _strokePreviewCells.Clear();
+        _strokePreviewTruncated = false;
+        foreach (Cell cell in TraceVoxelLine(start, target))
+        {
+            if (!InBounds(cell) || _strokePreviewTruncated) break;
+            AddStrokeCenter(cell);
+        }
+        _strokeLastCenter = target;
+        UpdateActiveStrokePreview();
+    }
+
+    private static Vector3D AxisOnScreen(int axis, Vector3D viewDirection)
+    {
+        var unit = new Vector3D(axis == 0 ? 1 : 0, axis == 1 ? 1 : 0, axis == 2 ? 1 : 0);
+        return unit - viewDirection * Vector3D.DotProduct(unit, viewDirection);
+    }
+
     private void BeginVoxelStroke(bool placing, HitInfo hit, Cell startCell, Point pointer)
     {
         ClearVoxelStrokeState(clearGeometry: false);
@@ -53,6 +122,7 @@ public partial class MainWindow
         _strokeCenterSet.Clear();
         _strokePreviewCells.Clear();
         AddStrokeCenter(startCell);
+        BeginLineDrag(startCell, pointer);
         UpdateActiveStrokePreview();
     }
 

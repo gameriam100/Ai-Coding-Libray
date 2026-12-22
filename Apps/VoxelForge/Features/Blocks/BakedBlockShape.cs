@@ -5,17 +5,18 @@ using System.Runtime.CompilerServices;
 
 namespace VoxelForge.Native;
 
-internal readonly record struct BakedQuad(byte Face, byte Plane, byte U, byte V, byte Width, byte Height, bool OnEdge);
+internal readonly record struct BakedQuad(byte Face, byte Plane, byte U, byte V, byte Width, byte Height, bool OnEdge, byte Material);
 
 internal sealed class BakedBlockShape
 {
     private const int Size = 16;
-    private static readonly ConditionalWeakTable<bool[], BakedBlockShape> Cache = new();
-    public static BakedBlockShape Cube { get; } = Bake(Enumerable.Repeat(true, Size * Size * Size).ToArray());
+    private static readonly ConditionalWeakTable<object, BakedBlockShape> Cache = new();
+    public static BakedBlockShape Cube { get; } = Bake(Enumerable.Repeat(true, Size * Size * Size).ToArray(), null, null);
     public BakedQuad[] Quads { get; }
     public bool IsFullCube { get; }
     public int DetailQuadCount { get; }
     public PackedVoxelVertex[]? Detail { get; set; }
+    public string[]? Materials { get; private init; }
     private readonly ushort[][] _edges;
 
     private BakedBlockShape(BakedQuad[] quads, ushort[][] edges, bool fullCube)
@@ -26,11 +27,14 @@ internal sealed class BakedBlockShape
         DetailQuadCount = quads.Count(quad => !quad.OnEdge);
     }
 
-    public static BakedBlockShape For(bool[] shape) => Cache.GetValue(shape, Bake);
+    public static BakedBlockShape For(bool[] shape, byte[]? voxelMaterials, string[]? materials) =>
+        Cache.GetValue((object?)voxelMaterials ?? shape, _ => Bake(shape, voxelMaterials, materials));
     public int EdgeRow(int face, int row) => _edges[face][row];
 
-    private static BakedBlockShape Bake(bool[] shape)
+    private static BakedBlockShape Bake(bool[] shape, byte[]? voxelMaterials, string[]? materials)
     {
+        bool colored = voxelMaterials is { Length: Size * Size * Size } && materials is { Length: > 0 };
+        int materialCount = colored ? materials!.Length : 1;
         bool Filled(int x, int y, int z) =>
             (uint)x < Size && (uint)y < Size && (uint)z < Size && shape[x + Size * (z + Size * y)];
 
@@ -43,6 +47,7 @@ internal sealed class BakedBlockShape
             bool positive = face is 0 or 2 or 4;
             int edgeSlice = positive ? Size - 1 : 0;
             for (int slice = 0; slice < Size; slice++)
+            for (int material = 0; material < materialCount; material++)
             {
                 Array.Clear(rows);
                 for (int v = 0; v < Size; v++)
@@ -55,6 +60,7 @@ internal sealed class BakedBlockShape
                         _ => (u, v, slice)
                     };
                     if (!Filled(x, y, z)) continue;
+                    if (colored && voxelMaterials![x + Size * (z + Size * y)] != material) continue;
                     if (slice == edgeSlice) edges[face][v] |= (ushort)(1 << u);
                     int step = positive ? 1 : -1;
                     bool hidden = face switch
@@ -76,10 +82,14 @@ internal sealed class BakedBlockShape
                     while (v + height < Size && (rows[v + height] & mask) == mask) height++;
                     for (int row = v; row < v + height; row++) rows[row] = (ushort)(rows[row] & ~mask);
                     quads.Add(new BakedQuad((byte)face, (byte)(positive ? slice + 1 : slice),
-                        (byte)u, (byte)v, (byte)width, (byte)height, slice == edgeSlice));
+                        (byte)u, (byte)v, (byte)width, (byte)height, slice == edgeSlice, colored ? (byte)material : byte.MaxValue));
                 }
             }
         }
-        return new BakedBlockShape(quads.ToArray(), edges, shape.All(filled => filled));
+        bool oneColor = !colored || voxelMaterials!.Where((_, i) => shape[i]).Distinct().Count() <= 1;
+        return new BakedBlockShape(quads.ToArray(), edges, oneColor && shape.All(filled => filled))
+        {
+            Materials = colored ? materials : null
+        };
     }
 }
