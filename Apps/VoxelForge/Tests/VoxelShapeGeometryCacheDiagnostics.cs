@@ -8,6 +8,7 @@ internal static class VoxelShapeGeometryCacheDiagnostics
         VerifyCacheEvictionAndOversizedBypass();
         VerifyConcurrentCachePublication();
         VerifyFailedBuildCanRetry();
+        VerifyStatisticsCounters();
 
         var cache = new VoxelShapeGeometryCache();
         var voxels = new bool[16 * 16 * 16];
@@ -171,6 +172,15 @@ internal static class VoxelShapeGeometryCacheDiagnostics
             throw new InvalidOperationException("Concurrent requests for one cache key generated duplicate geometry.");
         if (cache.Count != 1 || cache.CachedBytes != PackedVoxelVertexBuilder.Stride)
             throw new InvalidOperationException("Concurrent cache publication corrupted cache accounting.");
+
+        VoxelShapeGeometryCacheStatistics statistics = cache.GetStatistics();
+        if (statistics.CacheMisses != 1 || statistics.GeometryBuilds != 1 ||
+            statistics.CoalescedRequests == 0 || statistics.EntryCount != 1)
+            throw new InvalidOperationException("Concurrent cache statistics did not record the shared build.");
+        long cacheHitsBefore = cache.GetStatistics().CacheHits;
+        cache.GetOrAdd(shape, [77, 78], () => throw new InvalidOperationException("A cache hit unexpectedly rebuilt geometry."));
+        if (cache.GetStatistics().CacheHits != cacheHitsBefore + 1)
+            throw new InvalidOperationException("Cache-hit statistics were not incremented.");
     }
 
 
@@ -213,6 +223,31 @@ internal static class VoxelShapeGeometryCacheDiagnostics
 
         if (!ReferenceEquals(recovered, cached) || attempts != 2 || cache.Count != 1)
             throw new InvalidOperationException("A failed geometry build did not permit a clean cached retry.");
+    }
+
+    private static void VerifyStatisticsCounters()
+    {
+        var cache = new VoxelShapeGeometryCache();
+        var shapeData = new bool[16 * 16 * 16];
+        shapeData[0] = true;
+        BakedBlockShape shape = BakedBlockShape.For(shapeData, null, null);
+
+        cache.GetOrAdd(shape, [1], () => [new PackedVoxelVertex { Layer = 1 }]);
+        cache.GetOrAdd(shape, [1], () => throw new InvalidOperationException("A cache hit unexpectedly rebuilt geometry."));
+        cache.GetOrAdd(shape, [2], () => Array.Empty<PackedVoxelVertex>());
+
+        try
+        {
+            cache.GetOrAdd(shape, [3], () => throw new InvalidOperationException("Expected statistics failure."));
+        }
+        catch (InvalidOperationException exception) when (exception.Message == "Expected statistics failure.") { }
+
+        VoxelShapeGeometryCacheStatistics statistics = cache.GetStatistics();
+        if (statistics.CacheHits != 1 || statistics.CacheMisses != 3 ||
+            statistics.GeometryBuilds != 3 || statistics.FailedBuilds != 1 ||
+            statistics.BypassedEntries != 1 || statistics.Evictions != 0 ||
+            statistics.EntryCount != 1 || statistics.CachedBytes != PackedVoxelVertexBuilder.Stride)
+            throw new InvalidOperationException("Geometry-cache statistics did not match the measured cache operations.");
     }
 
 }

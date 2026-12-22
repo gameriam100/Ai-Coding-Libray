@@ -57,11 +57,20 @@
 - Validation: added a Windows GitHub Actions workflow to run the standalone diagnostics, build the WPF application, and verify the 64-bit self-contained single-file publish on pushes and pull requests.
 - Further work: collect small, medium, and large real-project measurements using these workload fields before changing DTO/list construction.
 
+## Update 8 — renderer profiling and verification
+
+- Added thread-safe geometry-cache counters for direct cache hits, newly admitted misses, coalesced in-flight requests, actual geometry factory executions, failed builds, LRU evictions, and entries bypassed by the cache-size policy. A snapshot also reports current retained bytes and entry count.
+- Extended standalone regression diagnostics to verify cache counters against deterministic hit, miss, coalescing, failure, and bypass scenarios. These counters expose whether repeated custom-shape geometry is being reused without inferring performance from cache size alone.
+- Runtime profiling and visual verification remain measurement-gated: collect representative scene results and verify all six face orientations, idle redraw behavior, and integrated-GPU frame times before changing rendering policies.
+- Reduced redundant camera-driven visibility scheduling: orbit/interactive camera updates now enqueue chunk visibility work only when the camera crosses a 16-block chunk boundary. Explicit world/edit refresh paths remain unchanged.
+- Changed the orbit camera dispatcher timer from 8 ms to 16 ms so WPF camera updates are coalesced at a 60 Hz cadence instead of scheduling up to 125 updates per second.
+
 ## Next
 
-1. Build and run the standalone tests on Windows, including the six-face winding regression.
-2. Visually verify all generated greedy and microvoxel face windings before reconsidering back-face culling; measure idle redraw behavior and GPU frame times on the target integrated GPU.
-3. Recheck autosave recovery after interrupted writes and dispatcher responsiveness with copied in-game diagnostics.
+1. Run the standalone tests and Windows single-file publish workflow; the local environment does not provide the Windows/.NET runtime needed to verify them here.
+2. Use the new cache statistics together with in-game frame/worker diagnostics on representative scenes; avoid claiming a speedup until before/after measurements are available.
+3. Visually verify generated greedy and microvoxel face windings, idle redraw behavior, and integrated-GPU frame times.
+4. Recheck autosave recovery after interrupted writes and dispatcher responsiveness with copied in-game diagnostics.
 
 ## Later
 
@@ -70,3 +79,7 @@
 - Measure chunk-streaming queue efficiency and stale-result rejection under rapid camera movement.
 - Validate single-file cleanup and integrated-GPU upload pacing on Windows.
 - Keep documentation short and update this plan as priorities change.
+
+- Camera stutter follow-up: orbit/editor camera visibility throttling now uses the same stable focus anchor as chunk streaming. Camera rotation no longer causes repeated visibility scans just because the orbit eye crosses chunk boundaries. The orbit camera coalescing timer runs at Input priority so queued mouse input is processed before camera application; rendering remains independently scheduled at Render priority.
+
+- Camera input coalescing also covers mouse-wheel zoom. Rapid wheel deltas update the zoom target immediately but defer WPF camera application and viewport invalidation to the same 16 ms coalesced input-priority timer used for orbit rotation.

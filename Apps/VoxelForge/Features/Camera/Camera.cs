@@ -57,7 +57,7 @@ public partial class MainWindow
             camera.NearPlaneDistance = 0.1;
             camera.FarPlaneDistance = 20000;
             if (refreshSelectionOverlay) RefreshSelectionOverlayAfterCameraChange();
-            if (updateVisibility) UpdateChunkVisibility();
+            if (updateVisibility) UpdateChunkVisibilityForCameraMovement();
             if (invalidateViewport) RequestViewportRender();
             return;
         }
@@ -77,7 +77,7 @@ public partial class MainWindow
             // Keep the floor horizon beyond the effective chunk render range.
             perspectiveCamera.FarPlaneDistance = Math.Max(512, EffectiveRenderDistanceBlocks * 2.5);
             if (refreshSelectionOverlay) RefreshSelectionOverlayAfterCameraChange();
-            if (updateVisibility) UpdateChunkVisibility();
+            if (updateVisibility) UpdateChunkVisibilityForCameraMovement();
             if (invalidateViewport) RequestViewportRender();
             return;
         }
@@ -93,8 +93,32 @@ public partial class MainWindow
         perspectiveCamera.LookDirection = orbitLook;
         perspectiveCamera.FarPlaneDistance = Math.Max(512, _distance + EffectiveRenderDistanceBlocks * 2.5);
         if (refreshSelectionOverlay) RefreshSelectionOverlayAfterCameraChange();
-        if (updateVisibility) UpdateChunkVisibility();
+        if (updateVisibility) UpdateChunkVisibilityForCameraMovement();
         if (invalidateViewport) RequestViewportRender();
+    }
+
+    private void UpdateChunkVisibilityForCameraMovement()
+    {
+        // Orbit input can arrive faster than the display refresh rate. Chunk
+        // visibility is spatial, not angular: rotating within the same chunk
+        // must not enqueue another dispatcher scan on every camera update.
+        // Use the same stable anchor as chunk streaming. In orbit/editor mode,
+        // the camera eye moves around the build while the viewed build focus stays
+        // fixed; using the eye here would repeatedly trigger world scans as the
+        // camera crossed chunk boundaries during an ordinary rotation.
+        Point3D visibilityAnchor = GetBuildPriorityCameraPosition();
+        int chunkX = (int)Math.Floor(visibilityAnchor.X / RenderChunkSize);
+        int chunkY = (int)Math.Floor(visibilityAnchor.Y / RenderChunkSize);
+        int chunkZ = (int)Math.Floor(visibilityAnchor.Z / RenderChunkSize);
+        if (chunkX == _lastCameraVisibilityChunkX &&
+            chunkY == _lastCameraVisibilityChunkY &&
+            chunkZ == _lastCameraVisibilityChunkZ)
+            return;
+
+        _lastCameraVisibilityChunkX = chunkX;
+        _lastCameraVisibilityChunkY = chunkY;
+        _lastCameraVisibilityChunkZ = chunkZ;
+        UpdateChunkVisibility();
     }
 
     private void RefreshSelectionOverlayAfterCameraChange()

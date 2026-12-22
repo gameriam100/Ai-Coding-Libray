@@ -245,8 +245,8 @@ public partial class MainWindow
     private void ScheduleOrbitCameraUpdate()
     {
         // High-polling-rate mice can deliver hundreds of move events between
-        // display frames. Keep the newest yaw/pitch but apply WPF camera properties
-        // and invalidate the viewport at most once per 8 ms.
+        // display frames. Keep the newest yaw/pitch and apply WPF camera properties
+        // once per display interval, after queued input has had a chance to run.
         _orbitCameraUpdatePending = true;
         if (!_orbitCameraUpdateTimer.IsEnabled)
             _orbitCameraUpdateTimer.Start();
@@ -464,7 +464,10 @@ public partial class MainWindow
         if (!_editorStateInitialized) { e.Handled = true; return; }
         if (_isInteractive || _interactiveMenuOpen) return;
         _distance = Math.Clamp(_distance * (e.Delta > 0 ? 0.88 : 1.14), 3.5, 500);
-        UpdateCamera();
+        // Wheel devices can emit several deltas in one display interval. Apply
+        // the newest zoom value through the same coalesced camera update path.
+        ScheduleOrbitCameraUpdate();
+        e.Handled = true;
     }
 
     private void WorldView_MouseLeave(object sender, MouseEventArgs e)
