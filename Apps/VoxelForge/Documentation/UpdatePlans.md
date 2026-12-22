@@ -100,3 +100,11 @@
 - Camera stutter follow-up: orbit/editor camera visibility throttling now uses the same stable focus anchor as chunk streaming. Camera rotation no longer causes repeated visibility scans just because the orbit eye crosses chunk boundaries. The orbit camera coalescing timer runs at Input priority so queued mouse input is processed before camera application; rendering remains independently scheduled at Render priority.
 
 - Camera input coalescing also covers mouse-wheel zoom. Rapid wheel deltas update the zoom target immediately but defer WPF camera application and viewport invalidation to the same 16 ms coalesced input-priority timer used for orbit rotation.
+
+
+## Update 15 — stable render-distance fade
+
+- Changed the terrain distance-fade dither from screen-space pixel coordinates to a world-space pattern projected along the dominant face plane. This keeps the dissolve threshold attached to terrain as the camera moves, reducing distant block shimmer and flicker.
+- Preserved existing render-distance boundaries, fade width, texture sampling, frustum culling, and chunk submission behavior.
+- Validate in-app by orbiting and translating across the render-distance boundary, including repeated chunk-boundary crossings. Check that distant blocks fade consistently and that no gaps appear between streamed chunks.
+- Runtime visual confirmation is still required; CI can verify compilation and standalone diagnostics but cannot measure visual stability.
