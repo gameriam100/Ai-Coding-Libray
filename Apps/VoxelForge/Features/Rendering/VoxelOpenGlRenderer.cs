@@ -890,6 +890,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.DepthFunc(DepthFunction.Lequal);
         GL.Disable(EnableCap.CullFace);
         GL.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
+        InitializeRayVoxelShader();
     }
 
     private void InitializeGpuTimerQueries()
@@ -2766,6 +2767,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
 
         _skyboxMesh?.Dispose();
         _skyboxMesh = null;
+        DeleteProgramSafe(ref _rayVoxelProgram);
         DeleteProgramSafe(ref _blockProgram);
         DeleteProgramSafe(ref _blockOpaqueProgram);
         DeleteProgramSafe(ref _lineProgram);
