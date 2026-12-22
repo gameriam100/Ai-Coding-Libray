@@ -2,7 +2,7 @@
 
 ## In progress
 
-- Camera stutter follow-up: temporarily reduce render resolution to 75% while orbit input is active, then restore the configured resolution 180 ms after input stops. This targets GPU fragment workload from dense custom 3D block scenes without changing saved quality settings.
+- Camera stutter follow-up: temporarily reduce render resolution to 75% while orbit input is active, then restore the configured resolution 180 ms after input stops. Defer occlusion queries until the camera view is stable, and skip them for fewer than eight render regions where query overhead is unlikely to pay back. These changes target GPU fragment and driver-query work in dense custom 3D block scenes without changing saved quality settings.
 
 
 ## Completed
