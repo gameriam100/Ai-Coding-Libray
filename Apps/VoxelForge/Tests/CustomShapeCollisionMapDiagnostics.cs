@@ -11,16 +11,16 @@ internal static class CustomShapeCollisionMapDiagnostics
         map.Set(cell, original);
         original[123] = false;
 
-        if (!map.TryGetValue(cell, out ReadOnlyMemory<bool> firstSnapshot) ||
-            firstSnapshot.Length != 4096 || !firstSnapshot.Span[123])
+        if (!map.TryGetValue(cell, out ReadOnlyMemory<ulong> firstSnapshot) ||
+            firstSnapshot.Length != 64 || (firstSnapshot.Span[123 >> 6] & (1UL << (123 & 63))) == 0)
             throw new InvalidOperationException("Custom collision map did not retain an immutable copy of the shape.");
 
         var replacement = new bool[16 * 16 * 16];
         replacement[456] = true;
         map.Set(cell, replacement);
         replacement[456] = false;
-        if (!map.TryGetValue(cell, out ReadOnlyMemory<bool> secondSnapshot) ||
-            secondSnapshot.Length != 4096 || !secondSnapshot.Span[456] || secondSnapshot.Span[123])
+        if (!map.TryGetValue(cell, out ReadOnlyMemory<ulong> secondSnapshot) ||
+            secondSnapshot.Length != 64 || (secondSnapshot.Span[456 >> 6] & (1UL << (456 & 63))) == 0 || (secondSnapshot.Span[123 >> 6] & (1UL << (123 & 63))) != 0)
             throw new InvalidOperationException("Custom collision map did not atomically replace a shape snapshot.");
 
         bool rejectedInvalidShape = false;
@@ -34,7 +34,7 @@ internal static class CustomShapeCollisionMapDiagnostics
             var concurrentShape = new bool[16 * 16 * 16];
             concurrentShape[index] = true;
             map.Set(cell, concurrentShape);
-            if (!map.TryGetValue(cell, out ReadOnlyMemory<bool> snapshot) || snapshot.Length != 4096)
+            if (!map.TryGetValue(cell, out ReadOnlyMemory<ulong> snapshot) || snapshot.Length != 64)
                 throw new InvalidOperationException("Concurrent custom collision snapshot read failed.");
         });
 

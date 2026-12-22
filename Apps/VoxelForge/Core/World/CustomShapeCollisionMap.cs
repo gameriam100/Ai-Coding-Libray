@@ -3,13 +3,14 @@ using System.Collections.Concurrent;
 namespace VoxelForge.Native;
 
 /// <summary>
-/// Thread-safe, immutable-per-publication custom-shape collision masks.
-/// Player simulation reads this map concurrently with editor-side world changes.
+/// Thread-safe custom-shape collision masks packed into 64 64-bit words
+/// (512 bytes per 16³ shape instead of 4 KiB of bool values).
 /// </summary>
 internal sealed class CustomShapeCollisionMap
 {
     private const int ShapeCellCount = 16 * 16 * 16;
-    private readonly ConcurrentDictionary<Cell, ReadOnlyMemory<bool>> _shapes = new();
+    private const int WordCount = ShapeCellCount / 64;
+    private readonly ConcurrentDictionary<Cell, ReadOnlyMemory<ulong>> _shapes = new();
 
     public int Count => _shapes.Count;
 
@@ -18,12 +19,17 @@ internal sealed class CustomShapeCollisionMap
         ArgumentNullException.ThrowIfNull(shape);
         if (shape.Length != ShapeCellCount)
             throw new ArgumentException("Custom collision masks must contain exactly 16³ cells.", nameof(shape));
-        _shapes[cell] = new ReadOnlyMemory<bool>((bool[])shape.Clone());
+
+        var packed = new ulong[WordCount];
+        for (int index = 0; index < shape.Length; index++)
+            if (shape[index])
+                packed[index >> 6] |= 1UL << (index & 63);
+        _shapes[cell] = packed;
     }
 
     public bool Remove(Cell cell) => _shapes.TryRemove(cell, out _);
 
-    public bool TryGetValue(Cell cell, out ReadOnlyMemory<bool> shape) => _shapes.TryGetValue(cell, out shape);
+    public bool TryGetValue(Cell cell, out ReadOnlyMemory<ulong> shape) => _shapes.TryGetValue(cell, out shape);
 
     public void Clear() => _shapes.Clear();
 }

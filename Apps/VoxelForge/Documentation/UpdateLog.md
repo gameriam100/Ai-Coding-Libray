@@ -1,3 +1,4 @@
+1.6.014 — Packed custom-shape collision snapshots into 512-byte bitsets, reducing per-instance mask storage by 8× while retaining immutable concurrent reads.
 1.6.013 — Added regression coverage for chunk build generation invalidation and stale-result publication rejection using the production version tracker.
 1.6.012 — Player collision now uses thread-safe occupancy maps and immutable custom-shape snapshots instead of live editor storage; added snapshot diagnostics.
 1.6.011 — Chunk occupancy halo expansion and micro/block occupancy-set construction moved into mesh workers from immutable UI-captured inputs; added regression diagnostics.
