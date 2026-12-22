@@ -823,6 +823,10 @@ public partial class MainWindow
             : 0;
         var cells = new BlockCellSnapshot[indexedCellCount];
         var bakedBlocks = new List<BakedBlockInstance>();
+        // Resolve each custom block definition once for this chunk snapshot. The
+        // global baked-shape cache validates 4,096 occupancy values and material
+        // inputs, so repeating that lookup for every placed instance stalls capture.
+        var bakedShapeLookup = new BakedBlockShapeLookup();
         int cellCount = 0;
         if (hasBlocks)
         {
@@ -832,7 +836,7 @@ public partial class MainWindow
                 var cell = new Cell(span.X, y, span.Z);
                 if (!_voxels.TryGetValue(cell, out BlockDefinition? block)) continue;
                 if (block.CustomShapeVoxels is { Length: 4096 } shape &&
-                    BakedBlockShape.For(shape, block.CustomShapeMaterials, block.CustomShapeColorIds) is { IsFullCube: false } baked)
+                    bakedShapeLookup.GetOrBake(block.Id, shape, block.CustomShapeMaterials, block.CustomShapeColorIds) is { IsFullCube: false } baked)
                     bakedBlocks.Add(new BakedBlockInstance(cell, block.Id, baked));
                 else
                     cells[cellCount++] = new BlockCellSnapshot(cell, block.Id);
@@ -905,7 +909,8 @@ public partial class MainWindow
                 if (x is > 0 and < 17 && y is > 0 and < 17 && z is > 0 and < 17) continue;
                 if (!_voxels.TryGetValue(new Cell(originX + x - 1, originY + y - 1, originZ + z - 1), out var block) ||
                     block.CustomShapeVoxels is not { Length: 4096 } shape) continue;
-                BakedBlockShape baked = BakedBlockShape.For(shape, block.CustomShapeMaterials, block.CustomShapeColorIds);
+                BakedBlockShape baked = bakedShapeLookup.GetOrBake(
+                    block.Id, shape, block.CustomShapeMaterials, block.CustomShapeColorIds);
                 if (!baked.IsFullCube)
                     boundaryShapes.Add(new BoundaryShapeSnapshot(x + 18 * (y + 18 * z), baked));
             }
