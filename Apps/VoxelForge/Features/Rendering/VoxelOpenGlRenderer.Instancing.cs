@@ -95,6 +95,9 @@ internal sealed partial class VoxelOpenGlRenderer
                 GL.VertexAttribPointer(9, 2, VertexAttribPointerType.UnsignedByte, true, InstanceStride, draw.Offset + 6);
                 GL.DrawElementsInstanced(PrimitiveType.Triangles, draw.IndexCount,
                     DrawElementsType.UnsignedInt, System.IntPtr.Zero, draw.Count);
+                Interlocked.Add(ref _lastCustomInstanceCount, draw.Count);
+                Interlocked.Increment(ref _lastCustomInstanceBatchCount);
+                Interlocked.Add(ref _lastCustomInstanceIndexReferences, (long)draw.IndexCount * draw.Count);
                 _lastChunkDrawCalls++;
                 _lastTotalDrawCalls++;
             }

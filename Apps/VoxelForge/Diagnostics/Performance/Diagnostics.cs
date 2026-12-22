@@ -222,6 +222,13 @@ public partial class MainWindow
                     ResidentMeshesFound = _renderBackend.LastChunkResidentTestCount,
                     DrawSubmissions = _renderBackend.LastChunkDrawSubmissionCount
                 },
+                Custom3DBlockInstancing = new
+                {
+                    VisibleInstancesSubmitted = _renderBackend.LastCustomInstanceCount,
+                    InstancedDrawBatches = _renderBackend.LastCustomInstanceBatchCount,
+                    IndexedVertexReferencesSubmitted = _renderBackend.LastCustomInstanceIndexReferences,
+                    Notes = "Counts cover custom 3D-block detail instances submitted by the last completed render callback. Indexed vertex references are index-count multiplied by instance-count, not unique triangles or post-cache GPU vertex shader invocations."
+                },
                 ChunkMeshBuffers = new
                 {
                     Indexed = true,
