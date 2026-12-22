@@ -21,21 +21,21 @@ internal sealed partial class VoxelOpenGlRenderer
         uniform mat4 uModelViewProjection;
         uniform vec3 uBlockOrigin;
         out vec3 vLocalSurface;
-        out vec3 vWorldSurface;
-        out vec3 vBlockOrigin;
+        flat out vec3 vBlockOrigin;
         flat out float vPalette;
         flat out vec2 vLight;
-        flat out float vFlags;
+        flat out float vVoxelScale;
         void main()
         {
-            vec3 localPosition = iBlockPosition + aProxyPosition;
-            vec3 worldPosition = uBlockOrigin + localPosition;
+            bool microVoxel = mod(floor(iFlags + 0.5), 2.0) > 0.5;
+            float voxelScale = microVoxel ? (1.0 / 16.0) : 1.0;
+            vec3 blockOrigin = uBlockOrigin + iBlockPosition * voxelScale;
+            vec3 worldPosition = blockOrigin + aProxyPosition * voxelScale;
             vLocalSurface = aProxyPosition;
-            vWorldSurface = worldPosition;
-            vBlockOrigin = uBlockOrigin + iBlockPosition;
+            vBlockOrigin = blockOrigin;
             vPalette = iPalette;
             vLight = iLight;
-            vFlags = iFlags;
+            vVoxelScale = voxelScale;
             gl_Position = vec4(worldPosition, 1.0) * uModelViewProjection;
         }
         """;
@@ -43,11 +43,10 @@ internal sealed partial class VoxelOpenGlRenderer
     private const string RayVoxelFragmentShader = """
         #version 330 core
         in vec3 vLocalSurface;
-        in vec3 vWorldSurface;
-        in vec3 vBlockOrigin;
+        flat in vec3 vBlockOrigin;
         flat in float vPalette;
         flat in vec2 vLight;
-        flat in float vFlags;
+        flat in float vVoxelScale;
         uniform mat4 uModelViewProjection;
         uniform vec3 uCameraPosition;
         uniform usampler3D uShape;
@@ -55,8 +54,11 @@ internal sealed partial class VoxelOpenGlRenderer
 
         bool intersectUnitBox(vec3 origin, vec3 direction, out float nearT, out float farT)
         {
-            vec3 safeDirection = mix(direction, vec3(1e-7), lessThan(abs(direction), vec3(1e-7)));
-            vec3 a = (vec3(0.0) - origin) / safeDirection;
+            vec3 safeDirection = direction;
+            for (int axis = 0; axis < 3; axis++)
+                if (abs(safeDirection[axis]) < 1e-7)
+                    safeDirection[axis] = safeDirection[axis] < 0.0 ? -1e-7 : 1e-7;
+            vec3 a = -origin / safeDirection;
             vec3 b = (vec3(1.0) - origin) / safeDirection;
             vec3 lo = min(a, b);
             vec3 hi = max(a, b);
@@ -67,69 +69,93 @@ internal sealed partial class VoxelOpenGlRenderer
 
         void main()
         {
-            vec3 rayVector = vLocalSurface + (vBlockOrigin - uCameraPosition);
+            float scale = max(vVoxelScale, 1e-6);
+            vec3 rayOrigin = (uCameraPosition - vBlockOrigin) / scale;
+            vec3 rayDirection = (vBlockOrigin + vLocalSurface * scale - uCameraPosition) / scale;
             float nearT, farT;
-            if (!intersectUnitBox(uCameraPosition - vBlockOrigin, rayVector, nearT, farT))
+            if (!intersectUnitBox(rayOrigin, rayDirection, nearT, farT))
                 discard;
 
-            float t = max(nearT, 0.0) + 1e-5;
-            vec3 start = uCameraPosition - vBlockOrigin + rayVector * t;
+            float startT = max(nearT, 0.0) + 1e-5;
+            vec3 start = rayOrigin + rayDirection * startT;
             vec3 gridPosition = clamp(start * 16.0, vec3(0.0), vec3(15.9999));
             ivec3 cell = ivec3(floor(gridPosition));
-            ivec3 stepDirection = ivec3(sign(rayVector));
-            vec3 delta = 1.0 / max(abs(rayVector * 16.0), vec3(1e-7));
-            vec3 boundary = vec3(cell) + step(vec3(0.0), rayVector);
-            vec3 maxT = (boundary - gridPosition) / (rayVector * 16.0);
-            maxT = max(maxT, vec3(0.0));
+            ivec3 stepDirection = ivec3(sign(rayDirection));
+            vec3 scaledDirection = rayDirection * 16.0;
+            vec3 safeScaledDirection = scaledDirection;
+            for (int axis = 0; axis < 3; axis++)
+                if (abs(safeScaledDirection[axis]) < 1e-7)
+                    safeScaledDirection[axis] = safeScaledDirection[axis] < 0.0 ? -1e-7 : 1e-7;
+            vec3 delta = 1.0 / abs(safeScaledDirection);
+            vec3 boundary = vec3(cell) + step(vec3(0.0), rayDirection);
+            vec3 maxT = max((boundary - gridPosition) / safeScaledDirection, vec3(0.0));
 
             uint material = 0u;
             vec3 hitLocal = vec3(0.0);
+            vec3 hitNormal = vec3(0.0);
+            float hitT = startT;
             bool hit = false;
             for (int i = 0; i < 48; i++)
             {
                 if (any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, ivec3(16))))
                     break;
-                material = texelFetch(uShape, ivec3(cell.x, cell.y, cell.z), 0).r;
+
+                // CPU voxel bytes are laid out X-fastest, then Z, then Y.
+                material = texelFetch(uShape, ivec3(cell.x, cell.z, cell.y), 0).r;
                 if (material != 0u)
                 {
                     hit = true;
-                    hitLocal = (vec3(cell) + vec3(0.5)) / 16.0;
+                    hitLocal = clamp(rayOrigin + rayDirection * hitT, vec3(0.0), vec3(1.0));
                     break;
                 }
-                if (maxT.x < maxT.y && maxT.x < maxT.z)
+
+                float nextT = min(maxT.x, min(maxT.y, maxT.z));
+                if (nextT > farT - startT)
+                    break;
+                if (maxT.x <= maxT.y && maxT.x <= maxT.z)
                 {
                     cell.x += stepDirection.x;
                     maxT.x += delta.x;
+                    hitNormal = vec3(-stepDirection.x, 0.0, 0.0);
                 }
-                else if (maxT.y < maxT.z)
+                else if (maxT.y <= maxT.z)
                 {
                     cell.y += stepDirection.y;
                     maxT.y += delta.y;
+                    hitNormal = vec3(0.0, -stepDirection.y, 0.0);
                 }
                 else
                 {
                     cell.z += stepDirection.z;
                     maxT.z += delta.z;
+                    hitNormal = vec3(0.0, 0.0, -stepDirection.z);
                 }
+                hitT = startT + nextT;
             }
-            if (!hit) discard;
+            if (!hit)
+                discard;
 
-            vec3 normal = vec3(0.0);
-            vec3 absRay = abs(rayVector);
-            if (absRay.x >= absRay.y && absRay.x >= absRay.z) normal.x = -sign(rayVector.x);
-            else if (absRay.y >= absRay.z) normal.y = -sign(rayVector.y);
-            else normal.z = -sign(rayVector.z);
+            if (dot(hitNormal, hitNormal) < 0.5)
+            {
+                vec3 rayMagnitude = abs(rayDirection);
+                if (rayMagnitude.x >= rayMagnitude.y && rayMagnitude.x >= rayMagnitude.z)
+                    hitNormal.x = -sign(rayDirection.x);
+                else if (rayMagnitude.y >= rayMagnitude.z)
+                    hitNormal.y = -sign(rayDirection.y);
+                else
+                    hitNormal.z = -sign(rayDirection.z);
+            }
 
             vec3 baseColor = vec3(
                 0.32 + 0.62 * fract(float(material) * 0.6180339 + vPalette * 0.17),
                 0.32 + 0.62 * fract(float(material) * 0.3819660 + vPalette * 0.31),
                 0.32 + 0.62 * fract(float(material) * 0.7548776 + vPalette * 0.11));
-            float faceLight = 0.62 + 0.38 * max(dot(normal, normalize(vec3(-0.42, 0.86, -0.30))), 0.0);
+            float faceLight = 0.62 + 0.38 * max(dot(hitNormal, normalize(vec3(-0.42, 0.86, -0.30))), 0.0);
             float blockLight = max(vLight.y, 0.0);
             float sunlight = max(vLight.x, 0.0);
             vec3 color = baseColor * faceLight * max(0.22, sunlight * 0.78 + blockLight * 0.22);
 
-            vec3 worldHit = vBlockOrigin + hitLocal;
+            vec3 worldHit = vBlockOrigin + hitLocal * scale;
             vec4 clip = vec4(worldHit, 1.0) * uModelViewProjection;
             gl_FragDepth = clamp((clip.z / clip.w) * 0.5 + 0.5, 0.0, 1.0);
             FragColor = vec4(color, 1.0);
@@ -148,7 +174,13 @@ internal sealed partial class VoxelOpenGlRenderer
     private void DrawRayVoxelInstances(Matrix4 viewProjection, Vector3 cameraPosition,
         RenderFrustum frustum, IReadOnlyList<RenderChunkEntry> residentChunks)
     {
-        if (_rayVoxelProgram == 0 || _rayVoxelInstanceChunks.Count == 0) return;
+        if (_rayVoxelProgram == 0 || _rayVoxelInstanceChunks.Count == 0)
+            return;
+
+        GL.Disable(EnableCap.CullFace);
+        GL.Enable(EnableCap.DepthTest);
+        GL.DepthFunc(DepthFunction.Lequal);
+        GL.DepthMask(true);
         GL.UseProgram(_rayVoxelProgram);
         GL.UniformMatrix4(_rayVoxelMvpLoc, true, ref viewProjection);
         GL.Uniform3(_rayVoxelCameraLoc, cameraPosition);
@@ -161,16 +193,25 @@ internal sealed partial class VoxelOpenGlRenderer
             var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
             if (!_rayVoxelInstanceChunks.TryGetValue(key, out RayVoxelGpuInstanceChunk? instances))
                 continue;
-            if (!frustum.IntersectsSphere(new Vector3(
-                chunk.ChunkX * 16f + 8f, chunk.ChunkY * 16f + 8f, chunk.ChunkZ * 16f + 8f), 13.8565f))
+
+            Vector3 chunkCenter = new(
+                chunk.ChunkX * 16f + 8f,
+                chunk.ChunkY * 16f + 8f,
+                chunk.ChunkZ * 16f + 8f);
+            if (!frustum.IntersectsSphere(chunkCenter, 13.8565f))
                 continue;
 
-            Vector3 chunkOrigin = new(chunk.ChunkX * 16f, chunk.ChunkY * 16f, chunk.ChunkZ * 16f);
+            Vector3 chunkOrigin = new(
+                chunk.ChunkX * 16f,
+                chunk.ChunkY * 16f,
+                chunk.ChunkZ * 16f);
             GL.Uniform3(_rayVoxelBlockOriginLoc, chunkOrigin);
+
             foreach (RayVoxelInstanceDraw draw in instances.Draws)
             {
                 if (draw.Count <= 0 || !frustum.IntersectsSphere(draw.BoundsCenter, draw.BoundsRadius))
                     continue;
+
                 if (!bound)
                 {
                     BindRayVoxelProxyInstances(instances.Buffer, draw.Offset);
@@ -189,6 +230,7 @@ internal sealed partial class VoxelOpenGlRenderer
                     GL.VertexAttribPointer(4, 1, VertexAttribPointerType.UnsignedByte, false,
                         RayVoxelGpuInstanceStride, draw.Offset + 6);
                 }
+
                 GL.BindTexture(TextureTarget.Texture3D, draw.Texture);
                 GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, RayVoxelProxyVertexCount, draw.Count);
                 Interlocked.Add(ref _lastCustomInstanceCount, draw.Count);
