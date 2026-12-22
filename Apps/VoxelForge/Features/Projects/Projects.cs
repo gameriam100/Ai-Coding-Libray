@@ -587,13 +587,22 @@ public partial class MainWindow
                 if (InBounds(cell) && _voxels.ContainsKey(cell))
                     _blockAttributes[cell] = new BlockAttributeState(true, Math.Clamp(item.LightRange, 1, 16));
             }
+            // Resolve the runtime material ID once per distinct block type rather
+            // than repeating the registry's string lookup for every microvoxel.
+            var smallMaterialIds = new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase);
             foreach (SmallBlockDto item in dto.SmallBlocks)
             {
                 if (item is null || !blocksById.TryGetValue(item.Id, out BlockDefinition? smallBlock)) continue;
                 if (item.Y < 0 || item.Y >= WorldHeight * 16) continue;
                 var baseCell = new Cell((int)Math.Floor(item.X / 16.0), (int)Math.Floor(item.Y / 16.0), (int)Math.Floor(item.Z / 16.0));
-                if (InBounds(baseCell))
-                    _smallVoxels[new MicroCell(item.X, item.Y, item.Z)] = _materials.GetId(smallBlock);
+                if (!InBounds(baseCell)) continue;
+
+                if (!smallMaterialIds.TryGetValue(item.Id, out ushort materialId))
+                {
+                    materialId = _materials.GetId(smallBlock);
+                    smallMaterialIds.Add(item.Id, materialId);
+                }
+                _smallVoxels[new MicroCell(item.X, item.Y, item.Z)] = materialId;
             }
             foreach (BlockDefinition colorBlock in _blocks.Where(b => b.Category == "color" && !b.IsDeleted))
                 ApplyColorBlockTint(colorBlock, Colors.White);
