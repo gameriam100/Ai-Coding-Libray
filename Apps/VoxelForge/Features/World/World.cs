@@ -966,7 +966,7 @@ public partial class MainWindow
                     HashSet<Cell>? blockOccupancy = null;
                     if (smallCells.Length > 0)
                     {
-                        microOccupancy = new HashSet<MicroCell>(microOccupancyCells);
+                        microOccupancy = new HashSet<MicroCell>(microOccupancyCells, microOccupancyCells.Length);
                         blockOccupancy = new HashSet<Cell>();
                         for (int z = 0; z < 18; z++)
                         for (int y = 0; y < 18; y++)
