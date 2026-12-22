@@ -2109,6 +2109,9 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (regionCount > 0)
             _occlusionQueryCursor = (_occlusionQueryCursor + Math.Min(MaxOcclusionQueriesPerFrame, regionCount)) % regionCount;
         PublishChunkSubmissionMetrics(residentChunkCount, visibleChunkCount, drawSubmissionCount);
+        // Ray voxel instances run after the conventional surface pass so their
+        // exact voxel hit depth can replace the matching proxy-block surface.
+        DrawRayVoxelInstances(viewProjection, camera.Position, frustum, residentChunks);
         GL.BindVertexArray(0);
     }
 
