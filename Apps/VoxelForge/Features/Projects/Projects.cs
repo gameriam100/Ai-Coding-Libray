@@ -533,7 +533,10 @@ public partial class MainWindow
                 if (string.IsNullOrWhiteSpace(custom.Id) || string.IsNullOrWhiteSpace(custom.SourceId)) continue;
                 if (custom.SourceId == SolidColorSource)
                 {
+                    int previousBlockCount = _blocks.Count;
                     CreateSolidColorBlock(Color.FromRgb((byte)Math.Clamp(custom.R, 0, 255), (byte)Math.Clamp(custom.G, 0, 255), (byte)Math.Clamp(custom.B, 0, 255)));
+                    for (int i = previousBlockCount; i < _blocks.Count; i++)
+                        blocksById[_blocks[i].Id] = _blocks[i];
                     continue;
                 }
                 if (!blocksById.TryGetValue(custom.SourceId, out BlockDefinition? source) ||
