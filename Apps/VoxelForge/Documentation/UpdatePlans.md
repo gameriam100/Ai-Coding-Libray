@@ -2,16 +2,13 @@
 
 ## Completed
 
+- RLE chunk-index regression Step 6: added focused checks for vertical span splitting at section boundaries, RLE run splitting/merging, negative chunk coordinates, cross-chunk edits, and final-voxel removal/replacement.
 - Binary project persistence Step 5: extracted the Brotli archive codec from the WPF window layer and added standalone round-trip, malformed archive, bounds/palette validation, and legacy JSON DTO-shape checks.
-
 - Unified voxel data Step 4: normal RLE regions and tiny 16³ pages now share region identity, versioned dirty tracking, immutable snapshot metadata, and material/occupancy query contracts. Existing RLE autosave snapshots remain compatible.
 - Unified voxel data Step 3: tiny voxels now use chunk-local 16³ pages with occupancy bitsets and compact material arrays; project and undo APIs retain stable block IDs.
-
 - Unified voxel data Step 1 audit: documented current normal, microvoxel, custom-shape, collision, rendering, and persistence representations; defined the shared logical data contract, scale-specific storage strategy, and migration invariants in `Documentation/UnifiedVoxelData.md`.
 - FPS limiting preserves fractional target rates while discarding multi-frame backlog after a slow callback, preventing brief above-cap catch-up bursts.
-
 - GPU mesh uploads are spread across frames using adaptive count and byte budgets; oversized meshes no longer block smaller queued uploads, and chunk GPU ranges grow in place when adjacent space is free.
-
 - Replaced the `IDictionary` compatibility wrapper with a typed `RleVoxelWorld` backed directly by `RleVoxelStorage`; editor, project, undo/redo, and export paths now use the RLE world API. The separate microvoxel layer remains isolated because it uses a different coordinate scale.
 - Autosave now writes versioned per-chunk RLE span files and atomically swaps a manifest; unchanged chunks are reused, removed chunks are dropped, and legacy `autosave.json` remains readable.
 - Added a Worlds library with fixed search, create/load/delete controls, per-world incremental autosaves, and ZIP import/export containing a complete binary world snapshot.
@@ -25,10 +22,9 @@
 
 ## Next
 
-1. Add chunk-index tests for span splitting, merging, negative coordinates, and chunk-boundary edits.
-2. Build and run the standalone tests on Windows, including the six-face winding regression.
-3. Visually verify all generated greedy and microvoxel face windings before reconsidering back-face culling; measure idle redraw behavior and GPU frame times on the target integrated GPU.
-4. Recheck autosave recovery after interrupted writes and dispatcher responsiveness with copied in-game diagnostics.
+1. Build and run the standalone tests on Windows, including the six-face winding regression.
+2. Visually verify all generated greedy and microvoxel face windings before reconsidering back-face culling; measure idle redraw behavior and GPU frame times on the target integrated GPU.
+3. Recheck autosave recovery after interrupted writes and dispatcher responsiveness with copied in-game diagnostics.
 
 ## Later
 
