@@ -177,8 +177,9 @@ internal static class VoxelShapeGeometryCacheDiagnostics
         if (statistics.CacheMisses != 1 || statistics.GeometryBuilds != 1 ||
             statistics.CoalescedRequests == 0 || statistics.EntryCount != 1)
             throw new InvalidOperationException("Concurrent cache statistics did not record the shared build.");
+        long cacheHitsBefore = cache.GetStatistics().CacheHits;
         cache.GetOrAdd(shape, [77, 78], () => throw new InvalidOperationException("A cache hit unexpectedly rebuilt geometry."));
-        if (cache.GetStatistics().CacheHits != 1)
+        if (cache.GetStatistics().CacheHits != cacheHitsBefore + 1)
             throw new InvalidOperationException("Cache-hit statistics were not incremented.");
     }
 
