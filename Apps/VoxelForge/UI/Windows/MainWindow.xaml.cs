@@ -247,14 +247,15 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _settingsSaveTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly DispatcherTimer _statusToastTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2.5) };
     private readonly DispatcherTimer _skyTimeUiTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
-    private readonly DispatcherTimer _skyAnimationTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly DispatcherTimer _skyAnimationTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(8) };
+    private readonly DispatcherTimer _framePacingRetryTimer = new(DispatcherPriority.Render);
     private bool _updatingSkyTimeUi;
     private double? _savedSkyTime;
     private double _savedSkyTimeSpeed = 1.0;
     private SystemResourceMonitor? _systemResourceMonitor;
     private PerformancePhaseSnapshot _lastPerformancePhaseWindow;
     private DateTime _lastPerformancePhaseWindowUtc;
-    private readonly DispatcherTimer _orbitCameraUpdateTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly DispatcherTimer _orbitCameraUpdateTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(8) };
     // Restore full render resolution shortly after orbit input stops; the low-resolution
     // motion pass reduces fragment work on integrated GPUs without permanently changing quality.
     private readonly DispatcherTimer _cameraQualityRestoreTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(180) };
@@ -404,6 +405,7 @@ public partial class MainWindow : Window
                 _performancePhases.RecordLayoutUpdated();
         };
         _workerSchedulerWindowTimer.Tick += WorkerSchedulerWindowTimer_Tick;
+        _framePacingRetryTimer.Tick += FramePacingRetryTimer_Tick;
         _resourceMetricsTimer.Tick += ResourceMetricsTimer_Tick;
         _settingsSaveTimer.Tick += (_, _) => SaveUserSettingsNow();
         _statusToastTimer.Tick += (_, _) =>
