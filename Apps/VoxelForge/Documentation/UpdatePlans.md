@@ -108,3 +108,10 @@
 - Preserved existing render-distance boundaries, fade width, texture sampling, frustum culling, and chunk submission behavior.
 - Validate in-app by orbiting and translating across the render-distance boundary, including repeated chunk-boundary crossings. Check that distant blocks fade consistently and that no gaps appear between streamed chunks.
 - Runtime visual confirmation is still required; CI can verify compilation and standalone diagnostics but cannot measure visual stability.
+
+
+### Occlusion visibility refresh correction
+
+- Previously occluded regions must continue receiving scheduled visibility queries. Query the region before consulting the cached occluded set, then skip its draw only while the latest completed query still reports zero visible samples.
+- This allows regions exposed by changes in depth coverage to reappear without requiring camera movement or a chunk upload to invalidate the cache.
+- Validate by moving an occluding wall/block out of the way while the camera remains stationary, then orbiting across region boundaries and checking that visible distant terrain returns without flicker.
