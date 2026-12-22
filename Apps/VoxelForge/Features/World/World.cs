@@ -868,7 +868,7 @@ public partial class MainWindow
         int originY = key.Y * RenderChunkSize;
         int originZ = key.Z * RenderChunkSize;
 
-        bool useSunlightShading = _blockSunlightShadingEnabled && (cellCount > 0 || bakedBlocks.Count > 0);
+        bool useSunlightShading = _blockSunlightShadingEnabled && cellCount > 0;
         SkylightHeightSnapshot skylight = default;
         if (useSunlightShading)
         {
@@ -1030,8 +1030,8 @@ public partial class MainWindow
                     var bakedDetailVertices = new List<PackedVoxelVertex>();
                     if (bakedBlocks.Count > 0)
                         baseBlockQuadCount = BuildBakedBlockVertices(key, bakedBlocks, occupancy, shapeAt!,
-                            ambientLightLevels, lightSources, layerBasesSnapshot, cullHiddenBlockFaces,
-                            useSunlightShading, regionOffsetX, regionOffsetY, regionOffsetZ,
+                            layerBasesSnapshot, cullHiddenBlockFaces,
+                            regionOffsetX, regionOffsetY, regionOffsetZ,
                             packedVertices, bakedDetailVertices, token);
                     if (smallCells.Length > 0)
                         BuildSmallBlockChunkVertices(key, smallCells, microOccupancy!, blockOccupancy!,
@@ -1269,8 +1269,7 @@ public partial class MainWindow
 
     private static int BuildBakedBlockVertices(
         RenderChunkKey key, List<BakedBlockInstance> instances, byte[] occupancy, BakedBlockShape?[] shapeAt,
-        byte[] ambientLightLevels, BlockLightSource[] lightSources,
-        IReadOnlyDictionary<string, int> layerBases, bool cullHiddenFaces, bool sunlightShadingEnabled,
+        IReadOnlyDictionary<string, int> layerBases, bool cullHiddenFaces,
         int regionOffsetX, int regionOffsetY, int regionOffsetZ,
         List<PackedVoxelVertex> output, List<PackedVoxelVertex> detailOutput, CancellationToken token)
     {
@@ -1282,14 +1281,13 @@ public partial class MainWindow
                 instance.Cell.X - key.X * RenderChunkSize,
                 instance.Cell.Y - key.Y * RenderChunkSize,
                 instance.Cell.Z - key.Z * RenderChunkSize,
-                layerBase, ComputeBlockLightBucket(instance.Cell, lightSources), instance.Shape,
+                layerBase, instance.Shape,
                 instance.Shape.Materials?.Select(id => layerBases.TryGetValue(id, out int colorLayer) ? colorLayer : layerBase).ToArray()));
         }
         return BakedChunkMesher.Build(placements,
             (x, y, z) => IsChunkOccupied(occupancy, x, y, z),
             (x, y, z) => shapeAt[x + 1 + 18 * (y + 1 + 18 * (z + 1))],
-            (x, y, z, face) => sunlightShadingEnabled
-                ? GetFaceAmbientLightLevel(ambientLightLevels, x, y, z, face) : 7,
+            static (_, _, _, _) => 7,
             cullHiddenFaces, regionOffsetX, regionOffsetY, regionOffsetZ, output, detailOutput, token);
     }
 
