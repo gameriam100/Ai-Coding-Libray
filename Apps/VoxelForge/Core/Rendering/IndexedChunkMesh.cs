@@ -8,7 +8,6 @@ internal struct BlockInstanceData
     public byte Darkness;
     public ushort Layer;
     public byte BlockLight;
-    public byte Padding;
 }
 
 internal sealed record BlockInstanceBatch(PackedVoxelVertex[] Detail, BlockInstanceData[] Instances);
