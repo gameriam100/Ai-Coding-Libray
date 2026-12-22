@@ -71,6 +71,24 @@ internal static class VoxelShapeGeometryCacheDiagnostics
         BakedBlockShape afterMutation = BakedBlockShape.For(sameShapeData, voxelMaterials, ["first", "second"]);
         if (!ReferenceEquals(beforeMutation, afterMutation))
             throw new InvalidOperationException("Baked-shape cache keys must snapshot material-name configuration.");
+
+        var mutableShape = new bool[16 * 16 * 16];
+        mutableShape[0] = true;
+        BakedBlockShape shapeBeforeMutation = BakedBlockShape.For(mutableShape, null, null);
+        mutableShape[0] = false;
+        mutableShape[1] = true;
+        BakedBlockShape shapeAfterMutation = BakedBlockShape.For(mutableShape, null, null);
+        if (ReferenceEquals(shapeBeforeMutation, shapeAfterMutation) ||
+            shapeBeforeMutation.Quads[0].U == shapeAfterMutation.Quads[0].U)
+            throw new InvalidOperationException("Mutating voxel occupancy must invalidate its baked-shape cache entry.");
+
+        var mutableVoxelMaterials = new byte[16 * 16 * 16];
+        mutableVoxelMaterials[0] = 1;
+        BakedBlockShape materialBeforeMutation = BakedBlockShape.For(sameShapeData, mutableVoxelMaterials, ["zero", "one"]);
+        mutableVoxelMaterials[0] = 0;
+        BakedBlockShape materialAfterMutation = BakedBlockShape.For(sameShapeData, mutableVoxelMaterials, ["zero", "one"]);
+        if (ReferenceEquals(materialBeforeMutation, materialAfterMutation))
+            throw new InvalidOperationException("Mutating per-voxel material IDs must invalidate baked material geometry.");
     }
 
 }
