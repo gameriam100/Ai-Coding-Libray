@@ -146,8 +146,8 @@ public partial class MainWindow
         // Restore the user's world before registering/rendering the new shape.
         // Retain the snapshot until restoration succeeds, so a failure can be
         // reported without silently discarding the only copy of the original.
-        ApplyProjectDto(savedWorld);
         _isBuildingCustomBlock = false;
+        ApplyProjectDto(savedWorld);
         _worldBeforeBlockMaker = null;
 
         try
