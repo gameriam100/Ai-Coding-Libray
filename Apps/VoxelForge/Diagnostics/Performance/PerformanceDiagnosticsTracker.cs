@@ -35,6 +35,7 @@ internal sealed class PerformanceDiagnosticsTracker
     private int _gc1StartDelta;
     private int _gc2StartDelta;
     private long _lastObservedGcInfoIndex = -1;
+    private int _lastObservedGcCollectionCount;
     private double _gcPauseMillisecondsTotal;
     private double _gcPauseMillisecondsMaximum;
     private int _gcPauseSamples;
@@ -383,7 +384,11 @@ internal sealed class PerformanceDiagnosticsTracker
 
     private void ObserveGcPauseDurations()
     {
-        // Sample each frame so the latest completed GC's pause data is observed promptly.
+        // Collection counters are cheap to sample each frame. Only request the
+        // richer GC memory snapshot when a collection has actually completed.
+        int collectionCount = GC.CollectionCount(0) + GC.CollectionCount(1) + GC.CollectionCount(2);
+        if (collectionCount == _lastObservedGcCollectionCount) return;
+        _lastObservedGcCollectionCount = collectionCount;
         GCMemoryInfo info = GC.GetGCMemoryInfo();
         if (info.Index <= _lastObservedGcInfoIndex) return;
         _lastObservedGcInfoIndex = info.Index;
