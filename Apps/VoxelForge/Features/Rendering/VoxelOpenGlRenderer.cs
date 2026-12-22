@@ -195,6 +195,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _occlusionBoxVao, _occlusionBoxVbo;
     private bool _occlusionQueriesSupported;
     private long _occlusionEpoch;
+    private long _occlusionViewStableSinceTimestamp;
     private int _occlusionQueryCursor;
     private int _occlusionRenderWidth, _occlusionRenderHeight;
     private bool _occlusionCameraInitialized;
@@ -1960,6 +1961,13 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             renderWidth, renderHeight);
         PollOcclusionQueries();
         int regionCount = _frontToBackRegions.Count;
+        // Occlusion queries are counterproductive during camera motion because every
+        // view change invalidates their result. Small scenes also have too few regions
+        // for query overhead to pay back. Wait for a stable view and a useful region count.
+        long occlusionStableSince = Interlocked.Read(ref _occlusionViewStableSinceTimestamp);
+        bool allowOcclusionQueries = regionCount >= 8 && occlusionStableSince != 0 &&
+            System.Diagnostics.Stopwatch.GetTimestamp() - occlusionStableSince >=
+            System.Diagnostics.Stopwatch.Frequency * 0.15;
         // Reserve the region-result set up front so completed queries do not trigger
         // repeated hash-table growth while the frame is being submitted.
         _occludedRegions.EnsureCapacity(regionCount);
@@ -1997,7 +2005,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (!IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
                 horizontalFadeStart, verticalFadeStart)) continue;
             if (_occludedRegions.Contains(regionEntry.Region)) continue;
-            TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount,
+            TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount, allowOcclusionQueries,
                 view, projection, _blockOpaqueProgram, ref occlusionQueriesIssued);
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
                 camera.Position, lodFadeEndSquared, false, false,
@@ -2027,7 +2035,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
                 horizontalFadeStart, verticalFadeStart)) continue;
             if (_occludedRegions.Contains(regionEntry.Region)) continue;
-            TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount,
+            TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount, allowOcclusionQueries,
                 view, projection, _blockProgram, ref occlusionQueriesIssued);
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
                 camera.Position, lodFadeEndSquared, false, false,
@@ -2153,6 +2161,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             Math.Abs(verticalRenderDistance - _occlusionVerticalDistance) > 0.5;
         if (!changed) return;
 
+        Interlocked.Exchange(ref _occlusionViewStableSinceTimestamp, System.Diagnostics.Stopwatch.GetTimestamp());
         InvalidateOcclusionResults();
         _occlusionCameraInitialized = true;
         _occlusionCameraPosition = camera.Position;
@@ -2208,9 +2217,9 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private void TryIssueOcclusionQuery(GraphicsRegionKey region, int regionIndex, int regionCount,
-        Matrix4 view, Matrix4 projection, int restoreProgram, ref int queriesIssued)
+        bool allowOcclusionQueries, Matrix4 view, Matrix4 projection, int restoreProgram, ref int queriesIssued)
     {
-        if (!_occlusionQueriesSupported || queriesIssued >= MaxOcclusionQueriesPerFrame ||
+        if (!allowOcclusionQueries || !_occlusionQueriesSupported || queriesIssued >= MaxOcclusionQueriesPerFrame ||
             regionCount <= 0 || _occlusionBoxVao == 0)
             return;
         int scheduledOffset = (regionIndex - _occlusionQueryCursor + regionCount) % regionCount;
