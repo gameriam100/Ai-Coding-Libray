@@ -110,7 +110,9 @@ internal static class VoxelShapeGeometryCacheDiagnostics
         mutableShape[1] = true;
         BakedBlockShape shapeBeforeMutation = BakedBlockShape.For(mutableShape, null, null);
         mutableShape[0] = false;
+        mutableShape[1] = false;
         mutableShape[2] = true;
+        mutableShape[3] = true;
         BakedBlockShape shapeAfterMutation = BakedBlockShape.For(mutableShape, null, null);
         if (ReferenceEquals(shapeBeforeMutation, shapeAfterMutation) ||
             shapeBeforeMutation.Quads[0].U == shapeAfterMutation.Quads[0].U)
