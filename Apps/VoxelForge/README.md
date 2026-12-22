@@ -1,5 +1,7 @@
 # VoxelForge
 
+> **For AI coding assistants:** Read [AI_START_HERE.md](AI_START_HERE.md) before inspecting or changing code. It contains the project map, architecture guardrails, and resource-efficient workflow.
+
 **Version:** 1.5.111  
 **Platform:** 64-bit Windows 10 or later  
 **Built with:** C#, .NET 10, WPF, and OpenGL 3.3
@@ -9,13 +11,13 @@
 1. Install the **.NET 10 SDK**.
 2. Open the `Apps/VoxelForge` folder.
 3. Run `Build-EXE.bat`.
-4. The script removes stale executable copies and intermediate build output, publishes one self-contained executable, and starts VoxelForge.
+4. The script incrementally restores and publishes one self-contained executable, retaining intermediate build caches for faster subsequent builds.
 
 The executable is created directly in:
 
 `bin/VoxelForge.exe`
 
-Only `bin/VoxelForge.exe` is retained as the application executable. Temporary build intermediates are removed after publishing.
+The executable is created at `bin/VoxelForge.exe`. Intermediate build caches are retained to support incremental builds.
 
 VoxelForge is x64-only. It does not support 32-bit Windows.
 
@@ -41,6 +43,7 @@ Use **Run Full Tests** in the in-game diagnostics panel for the performance benc
 
 ## Documentation
 
+- [AI start guide](AI_START_HERE.md)
 - [Complete update log](Documentation/UpdateLog.md)
 - [Update plans](Documentation/UpdatePlans.md)
 
