@@ -2,6 +2,8 @@
 
 ## Completed
 
+- Background processing Step 6 (worker-side chunk preparation): UI-thread capture now copies immutable RLE column transitions, neighboring microvoxel coordinates, and boundary custom-shape references; mesh workers expand the 18³ occupancy halo and build micro/block occupancy sets. Added diagnostics for transition expansion, fallback columns, and cancellation.
+
 - Background processing Step 6 (deterministic priority admission): urgent and edit-triggered chunk queues now break equal camera-distance ties by stable chunk coordinates, avoiding hash-set iteration order from deciding which equal-priority job starts first.
 
 - Background processing Step 6 (geometry cache regression coverage): added checks for least-recently-used eviction at the 8 MiB budget, regeneration after eviction, oversized-entry bypass without disturbing retained entries, and concurrent same-key publication.
