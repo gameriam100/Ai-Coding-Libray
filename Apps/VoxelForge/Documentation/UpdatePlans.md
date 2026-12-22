@@ -115,3 +115,5 @@
 - Previously occluded regions must continue receiving scheduled visibility queries. Query the region before consulting the cached occluded set, then skip its draw only while the latest completed query still reports zero visible samples.
 - This allows regions exposed by changes in depth coverage to reappear without requiring camera movement or a chunk upload to invalidate the cache.
 - Validate by moving an occluding wall/block out of the way while the camera remains stationary, then orbiting across region boundaries and checking that visible distant terrain returns without flicker.
+
+- Update 16 (targeted microvoxel edits): full-block placement probes only the block's own 16³ microvoxel coordinates rather than scanning all microvoxels in its render chunk. Ordinary microvoxel edits request normal chunk-visibility maintenance without forcing a world-wide chunk-priority re-sort; occupancy-manifest changes still trigger sorting when chunks are actually added or removed. Validate dense mixed-block chunks, negative horizontal coordinates, and boundary edits.
