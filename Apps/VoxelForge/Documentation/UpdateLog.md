@@ -1,3 +1,4 @@
+1.6.041 — Autosave and project-save UI timing now includes both the RLE world snapshot copy and project metadata DTO preparation; serialization and file writing remain measured separately on a worker.
 1.6.040 — Diagnostics now report observed GC pause totals/maxima and separate UI-thread autosave snapshot preparation from background serialization/write timing. GC configuration is unchanged.
 1.6.039 — Chunk streaming now limits cumulative synchronous chunk snapshot preparation to a 4 ms budget per dispatcher pass, while allowing one snapshot to finish and continuing remaining work on later passes.
 1.6.038 — Full-block placement now probes only its own 4,096 microvoxel coordinates; microvoxel edits no longer force a global chunk-priority re-sort.
