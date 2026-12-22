@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.020</Version>
-    <AssemblyVersion>1.6.020.0</AssemblyVersion>
-    <FileVersion>1.6.020.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.020 - project load lookup reuse</InformationalVersion>
+    <Version>1.6.021</Version>
+    <AssemblyVersion>1.6.021.0</AssemblyVersion>
+    <FileVersion>1.6.021.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.021 - project apply diagnostics</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
