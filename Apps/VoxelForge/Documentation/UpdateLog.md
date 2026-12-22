@@ -1,3 +1,4 @@
+1.6.027 — Added geometry-cache hit, miss, coalescing, build-failure, eviction, and bypass counters with deterministic regression checks.
 1.6.026 — Added project file size and workload counts to load diagnostics and a Windows CI workflow for standalone diagnostics plus the WPF build.
 1.6.025 — Added geometry-cache failure recovery regression coverage; failed builds leave no cache entry and subsequent retries succeed and cache normally.
 1.6.024 — Cached runtime material IDs by block ID during project microvoxel restoration.
