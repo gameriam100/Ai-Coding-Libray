@@ -72,7 +72,10 @@ public sealed class NineSlicePanel : Decorator
     protected override void OnRender(DrawingContext drawingContext)
     {
         base.OnRender(drawingContext);
-        drawingContext.DrawRectangle(Background, null, new Rect(RenderSize));
+        var bounds = new Rect(RenderSize);
+        drawingContext.DrawRectangle(Background, new Pen(new SolidColorBrush(Color.FromRgb(183, 154, 98)), 1.25), bounds);
+        drawingContext.DrawRectangle(null, new Pen(new SolidColorBrush(Color.FromRgb(222, 207, 170)), 1),
+            new Rect(3, 3, Math.Max(0, bounds.Width - 6), Math.Max(0, bounds.Height - 6)));
         EnsureSlices();
         if (_slices is not { Length: 9 } slices) return;
 
