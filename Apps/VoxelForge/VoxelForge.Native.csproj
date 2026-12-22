@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.037</Version>
-    <AssemblyVersion>1.6.037.0</AssemblyVersion>
-    <FileVersion>1.6.037.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.037 - stabilize world-space render-distance fade</InformationalVersion>
+    <Version>1.6.038</Version>
+    <AssemblyVersion>1.6.038.0</AssemblyVersion>
+    <FileVersion>1.6.038.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.038 - optimize targeted microvoxel edits</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>

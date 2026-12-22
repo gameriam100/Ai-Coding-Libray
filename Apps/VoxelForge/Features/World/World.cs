@@ -532,11 +532,17 @@ public partial class MainWindow
 
     private bool RemoveSmallVoxelsInBlock(Cell parent)
     {
-        var key = GetRenderChunkKey(parent);
-        if (!_smallCellsByChunk.TryGetValue(key, out var chunkCells)) return false;
-        var toRemove = chunkCells.Where(cell => ToBlockCell(cell) == parent).ToArray();
-        foreach (var cell in toRemove) RemoveSmallVoxel(cell);
-        return toRemove.Length > 0;
+        // A full block owns exactly one 16³ microvoxel volume. Probe only those
+        // coordinates instead of scanning every microvoxel in the render chunk.
+        int originX = checked(parent.X * 16);
+        int originY = checked(parent.Y * 16);
+        int originZ = checked(parent.Z * 16);
+        bool removed = false;
+        for (int y = 0; y < 16; y++)
+        for (int z = 0; z < 16; z++)
+        for (int x = 0; x < 16; x++)
+            removed |= RemoveSmallVoxel(new MicroCell(originX + x, originY + y, originZ + z));
+        return removed;
     }
 
     private void ClearVoxelData()
@@ -710,7 +716,9 @@ public partial class MainWindow
         if (immediateBuild)
         {
             QueueEditedChunkBuilds(dirty, primaryChunks);
-            UpdateChunkVisibility(true);
+            // The chunk manifest already records occupancy changes. A forced update
+            // would also trigger a full world-wide priority re-sort for ordinary edits.
+            UpdateChunkVisibility();
             if (!_chunkBuildDebounceTimer.IsEnabled) _chunkBuildDebounceTimer.Start();
         }
         else
