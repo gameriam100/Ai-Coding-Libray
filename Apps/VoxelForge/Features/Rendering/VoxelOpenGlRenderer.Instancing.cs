@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
 
 namespace VoxelForge.Native;
 
@@ -9,7 +10,8 @@ internal sealed partial class VoxelOpenGlRenderer
     private int _instanceVao;
     private readonly Dictionary<PackedVoxelVertex[], int> _shapeBuffers = new();
     private readonly Dictionary<(int X, int Y, int Z), ChunkInstances> _chunkInstances = new();
-    private readonly record struct InstanceDraw(int ShapeBuffer, int IndexCount, int Offset, int Count);
+    private readonly record struct InstanceDraw(
+        int ShapeBuffer, int IndexCount, int Offset, int Count, Vector3 BoundsCenter, float BoundsRadius);
     private sealed record ChunkInstances(int Buffer, int Bytes, InstanceDraw[] Draws);
 
     private void SetChunkInstances((int X, int Y, int Z) key, BlockInstanceBatch[] batches)
@@ -18,6 +20,12 @@ internal sealed partial class VoxelOpenGlRenderer
         if (batches.Length == 0) return;
         var data = new List<BlockInstanceData>();
         var draws = new InstanceDraw[batches.Length];
+        int regionX = key.X >= 0 ? key.X / 2 : (key.X - 1) / 2;
+        int regionY = key.Y >= 0 ? key.Y / 2 : (key.Y - 1) / 2;
+        int regionZ = key.Z >= 0 ? key.Z / 2 : (key.Z - 1) / 2;
+        float originX = regionX * 32f;
+        float originY = regionY * 32f;
+        float originZ = regionZ * 32f;
         for (int i = 0; i < batches.Length; i++)
         {
             BlockInstanceBatch batch = batches[i];
@@ -30,8 +38,31 @@ internal sealed partial class VoxelOpenGlRenderer
                 MemoryBudget.AddGpu(shapeBytes);
                 _lastUploadedBytes += shapeBytes;
             }
+
+            byte minX = byte.MaxValue, minY = byte.MaxValue, minZ = byte.MaxValue;
+            byte maxX = 0, maxY = 0, maxZ = 0;
+            foreach (BlockInstanceData instance in batch.Instances)
+            {
+                minX = Math.Min(minX, instance.X);
+                minY = Math.Min(minY, instance.Y);
+                minZ = Math.Min(minZ, instance.Z);
+                maxX = Math.Max(maxX, instance.X);
+                maxY = Math.Max(maxY, instance.Y);
+                maxZ = Math.Max(maxZ, instance.Z);
+            }
+
+            Vector3 boundsCenter = new(
+                originX + (minX + maxX + 1f) * 0.5f,
+                originY + (minY + maxY + 1f) * 0.5f,
+                originZ + (minZ + maxZ + 1f) * 0.5f);
+            float boundsX = maxX - minX + 1f;
+            float boundsY = maxY - minY + 1f;
+            float boundsZ = maxZ - minZ + 1f;
+            float boundsRadius = 0.5f * MathF.Sqrt(
+                boundsX * boundsX + boundsY * boundsY + boundsZ * boundsZ);
+
             draws[i] = new InstanceDraw(shapeBuffer, batch.Detail.Length / 4 * 6,
-                data.Count * InstanceStride, batch.Instances.Length);
+                data.Count * InstanceStride, batch.Instances.Length, boundsCenter, boundsRadius);
             data.AddRange(batch.Instances);
         }
         int bytes = data.Count * InstanceStride;
@@ -81,12 +112,16 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             RenderChunkEntry chunk = residentChunks[regionEntry.FirstChunkIndex + i];
             if (!_chunkInstances.TryGetValue((chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ), out ChunkInstances? instances) ||
-                !frustum.IntersectsSphere(new OpenTK.Mathematics.Vector3(
+                !frustum.IntersectsSphere(new Vector3(
                     chunk.ChunkX * 16f + 8f, chunk.ChunkY * 16f + 8f, chunk.ChunkZ * 16f + 8f), 13.8565f))
                 continue;
-            if (!bound) { BindInstanceArray(); bound = true; }
             foreach (InstanceDraw draw in instances.Draws)
             {
+                // Shape batches can occupy only a small part of a chunk. Test their
+                // precomputed world-space bounds before binding attributes or issuing GL.
+                if (draw.Count <= 0 || !frustum.IntersectsSphere(draw.BoundsCenter, draw.BoundsRadius))
+                    continue;
+                if (!bound) { BindInstanceArray(); bound = true; }
                 GL.BindBuffer(BufferTarget.ArrayBuffer, draw.ShapeBuffer);
                 ConfigurePackedChunkVertexAttributes();
                 GL.BindBuffer(BufferTarget.ArrayBuffer, instances.Buffer);
