@@ -63,21 +63,35 @@ public partial class MainWindow
         for (int by = minY; by <= maxY; by++)
         for (int bz = minZ; bz <= maxZ; bz++)
         {
-            if (_collisionOccupancy.IsOccupied(new Cell(bx, by, bz))) return false;
+            bool fullBlockOccupied = _collisionOccupancy.IsOccupied(new Cell(bx, by, bz));
+            BlockDefinition? block = _voxels.TryGetValue(new Cell(bx, by, bz), out BlockDefinition? foundBlock)
+                ? foundBlock : null;
 
-            // Small/custom voxels occupy 1/16 of a block and are not represented
-            // in the full-block occupancy bitset. Test only the intersected
-            // microcells so the player cannot walk through small block geometry.
+            // Custom blocks use their actual 16³ occupancy mask for collision;
+            // ordinary blocks retain the fast single-bit full-cube check.
+            if (fullBlockOccupied && block?.CustomShapeVoxels is not { Length: 4096 })
+                return false;
+
+            // Small blocks and custom-shape cells occupy 1/16 of a block.
+            // Test only microcells intersecting the player's bounding box.
             int microMinX = Math.Max(bx * 16, (int)Math.Floor((eye.X - radius + 0.0001) * 16));
             int microMaxX = Math.Min(bx * 16 + 15, (int)Math.Floor((eye.X + radius - 0.0001) * 16));
             int microMinY = Math.Max(by * 16, (int)Math.Floor((feet + 0.0001) * 16));
             int microMaxY = Math.Min(by * 16 + 15, (int)Math.Floor((head - 0.0001) * 16));
             int microMinZ = Math.Max(bz * 16, (int)Math.Floor((eye.Z - radius + 0.0001) * 16));
             int microMaxZ = Math.Min(bz * 16 + 15, (int)Math.Floor((eye.Z + radius - 0.0001) * 16));
+            bool[]? customShape = block?.CustomShapeVoxels;
             for (int mx = microMinX; mx <= microMaxX; mx++)
             for (int my = microMinY; my <= microMaxY; my++)
             for (int mz = microMinZ; mz <= microMaxZ; mz++)
+            {
+                if (customShape is { Length: 4096 })
+                {
+                    int sx = mx - bx * 16, sy = my - by * 16, sz = mz - bz * 16;
+                    if (customShape[(sy * 16 + sz) * 16 + sx]) return false;
+                }
                 if (_smallVoxels.ContainsKey(new MicroCell(mx, my, mz))) return false;
+            }
         }
         return true;
     }
