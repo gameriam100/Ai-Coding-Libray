@@ -79,3 +79,5 @@
 - Measure chunk-streaming queue efficiency and stale-result rejection under rapid camera movement.
 - Validate single-file cleanup and integrated-GPU upload pacing on Windows.
 - Keep documentation short and update this plan as priorities change.
+
+- Camera stutter follow-up: orbit/editor camera visibility throttling now uses the same stable focus anchor as chunk streaming. Camera rotation no longer causes repeated visibility scans just because the orbit eye crosses chunk boundaries. The orbit camera coalescing timer runs at Input priority so queued mouse input is processed before camera application; rendering remains independently scheduled at Render priority.
