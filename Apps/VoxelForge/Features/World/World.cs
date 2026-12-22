@@ -788,6 +788,7 @@ public partial class MainWindow
             ? indexedCells!.Sum(span => span.Length)
             : 0;
         var cells = new BlockCellSnapshot[indexedCellCount];
+        var customShapeMicroCells = new List<SmallBlockSnapshot>();
         int cellCount = 0;
         if (hasBlocks)
         {
@@ -795,13 +796,32 @@ public partial class MainWindow
             for (int y = span.StartY; y < span.StartY + span.Length; y++)
             {
                 var cell = new Cell(span.X, y, span.Z);
-                if (_voxels.TryGetValue(cell, out BlockDefinition? block))
+                if (!_voxels.TryGetValue(cell, out BlockDefinition? block)) continue;
+                if (block.CustomShapeVoxels is { Length: 4096 } shape)
+                {
+                    // Expand custom shape occupancy into the same lightweight
+                    // microvoxel mesh path used by small blocks. This preserves
+                    // the 1/16-cell silhouette and face textures without emitting
+                    // 4096 independent full-size cubes.
+                    for (int shapeIndex = 0; shapeIndex < shape.Length; shapeIndex++)
+                    {
+                        if (!shape[shapeIndex]) continue;
+                        int sx = shapeIndex & 15;
+                        int sz = (shapeIndex >> 4) & 15;
+                        int sy = shapeIndex >> 8;
+                        customShapeMicroCells.Add(new SmallBlockSnapshot(
+                            new MicroCell(cell.X * 16 + sx, cell.Y * 16 + sy, cell.Z * 16 + sz), block.Id));
+                    }
+                }
+                else
+                {
                     cells[cellCount++] = new BlockCellSnapshot(cell, block.Id);
+                }
             }
         }
         if (cellCount != cells.Length) Array.Resize(ref cells, cellCount);
 
-        var smallCells = new SmallBlockSnapshot[hasMicroBlocks ? indexedMicroCells!.Count : 0];
+        var smallCells = new SmallBlockSnapshot[(hasMicroBlocks ? indexedMicroCells!.Count : 0) + customShapeMicroCells.Count];
         int smallCellCount = 0;
         if (hasMicroBlocks)
         {
@@ -809,6 +829,8 @@ public partial class MainWindow
                 if (_smallVoxels.TryGetValue(cell, out var block))
                     smallCells[smallCellCount++] = new SmallBlockSnapshot(cell, block.Id);
         }
+        foreach (SmallBlockSnapshot customCell in customShapeMicroCells)
+            smallCells[smallCellCount++] = customCell;
         if (smallCellCount != smallCells.Length) Array.Resize(ref smallCells, smallCellCount);
         int inputCellCount = cells.Length + smallCells.Length;
 
@@ -896,7 +918,9 @@ public partial class MainWindow
         List<Cell>? blockOccupancy = null;
         if (smallCellCount > 0)
         {
-            microOccupancy = new HashSet<MicroCell>(smallCellCount);
+            microOccupancy = new HashSet<MicroCell>(smallCellCount + 4096);
+            foreach (SmallBlockSnapshot customCell in customShapeMicroCells)
+                microOccupancy.Add(customCell.Cell);
             blockOccupancy = new List<Cell>();
             int microOriginX = originX * 16;
             int microOriginY = originY * 16;
@@ -921,7 +945,15 @@ public partial class MainWindow
             for (int y = 0; y < 18; y++)
             for (int z = 0; z < 18; z++)
                 if (occupancy[x + 18 * (y + 18 * z)] != 0)
-                    blockOccupancy.Add(new Cell(originX + x - 1, originY + y - 1, originZ + z - 1));
+                {
+                    var occupiedCell = new Cell(originX + x - 1, originY + y - 1, originZ + z - 1);
+                    // Custom parent cells are represented by their microvoxels;
+                    // treating the parent as a solid cube would hide every
+                    // internal micro-face and erase the custom silhouette.
+                    if (!_voxels.TryGetValue(occupiedCell, out BlockDefinition? occupiedBlock) ||
+                        occupiedBlock.CustomShapeVoxels is not { Length: 4096 })
+                        blockOccupancy.Add(occupiedCell);
+                }
         }
 
         var buildCancellation = CancellationTokenSource.CreateLinkedTokenSource(_renderShutdown.Token);
