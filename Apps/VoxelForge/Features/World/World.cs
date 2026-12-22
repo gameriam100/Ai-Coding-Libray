@@ -1168,6 +1168,8 @@ public partial class MainWindow
 
         const int lightWidth = 18;
         var builder = new RayVoxelChunkDataBuilder();
+        var cube = new bool[RayVoxelShape.VoxelCount];
+        Array.Fill(cube, true);
         int originX = key.X * RenderChunkSize;
         int originY = key.Y * RenderChunkSize;
         int originZ = key.Z * RenderChunkSize;
@@ -1187,8 +1189,7 @@ public partial class MainWindow
             int x = cell.X - originX;
             int y = cell.Y - originY;
             int z = cell.Z - originZ;
-            builder.Add(entry.BlockId, x, y, z,
-                CreateFullCubeOccupancy(),
+            builder.Add(entry.BlockId, x, y, z, cube,
                 palette: GetRayPalette(entry.BlockId),
                 sunlight: GetRaySunlight(x, y, z),
                 blockLight: ComputeBlockLightBucket(cell, lightSources),
@@ -1199,13 +1200,6 @@ public partial class MainWindow
         // This preserves the established face orientation, atlas selection and
         // per-microcell texture coordinates until the ray shader matches them.
         return builder.Build();
-
-        static bool[] CreateFullCubeOccupancy()
-        {
-            var occupancy = new bool[RayVoxelShape.VoxelCount];
-            Array.Fill(occupancy, true);
-            return occupancy;
-        }
 
         ushort GetRayPalette(string blockId) =>
             layerBases.TryGetValue(blockId, out int layer)
