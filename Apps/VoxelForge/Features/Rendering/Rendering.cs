@@ -41,14 +41,27 @@ public partial class MainWindow
                     long targetTicks = Math.Max(1L,
                         (long)Math.Round(System.Diagnostics.Stopwatch.Frequency / (double)_maxFrameRate));
                     if (accumulated < targetTicks)
+                    {
+                        // WPF may consume the invalidation that led to this callback.
+                        // Schedule one retry at the remaining frame-cap deadline so
+                        // a skipped callback cannot leave the viewport idle.
+                        double remainingMilliseconds = (targetTicks - accumulated) * 1000.0 /
+                            System.Diagnostics.Stopwatch.Frequency;
+                        _framePacingRetryTimer.Interval = TimeSpan.FromMilliseconds(
+                            Math.Max(1.0, remainingMilliseconds));
+                        if (!_framePacingRetryTimer.IsEnabled)
+                            _framePacingRetryTimer.Start();
                         return;
+                    }
 
+                    _framePacingRetryTimer.Stop();
                     Interlocked.Exchange(ref _framePacingElapsedTicks,
                         Math.Min(accumulated - targetTicks, targetTicks));
                 }
             }
             else
             {
+                _framePacingRetryTimer.Stop();
                 Interlocked.Exchange(ref _lastFramePacingTimestamp, 0);
                 Interlocked.Exchange(ref _framePacingElapsedTicks, 0);
             }
@@ -298,6 +311,12 @@ public partial class MainWindow
     }
 
     private void RenderBackend_RenderWorkReady() => RequestViewportRender();
+
+    private void FramePacingRetryTimer_Tick(object? sender, EventArgs e)
+    {
+        _framePacingRetryTimer.Stop();
+        RequestViewportRender();
+    }
 
     // Worker requests are coalesced before invalidating the GL viewport.
     private void RequestViewportRender()
