@@ -118,6 +118,10 @@ internal sealed partial class VoxelOpenGlRenderer
         for (int i = 0; i < regionEntry.ChunkCount; i++)
         {
             RenderChunkEntry chunk = residentChunks[regionEntry.FirstChunkIndex + i];
+            // Ray voxel instances replace the legacy custom-detail geometry for
+            // this chunk; retain the old path only as a compatibility fallback.
+            if (_rayVoxelInstanceChunks.ContainsKey((chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ)))
+                continue;
             if (!_chunkInstances.TryGetValue((chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ), out ChunkInstances? instances) ||
                 !frustum.IntersectsSphere(new Vector3(
                     chunk.ChunkX * 16f + 8f, chunk.ChunkY * 16f + 8f, chunk.ChunkZ * 16f + 8f), 13.8565f))
