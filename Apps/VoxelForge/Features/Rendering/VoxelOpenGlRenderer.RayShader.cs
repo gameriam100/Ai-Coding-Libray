@@ -12,6 +12,13 @@ internal sealed partial class VoxelOpenGlRenderer
     private int _rayVoxelOrthographicLoc;
     private int _rayVoxelBlockOriginLoc;
     private int _rayVoxelShapeTextureLoc;
+    private int _rayVoxelEdgeHorizontalStartLoc;
+    private int _rayVoxelEdgeHorizontalEndLoc;
+    private int _rayVoxelEdgeVerticalStartLoc;
+    private int _rayVoxelEdgeVerticalEndLoc;
+    private int _rayVoxelLodStartSquaredLoc;
+    private int _rayVoxelLodEndSquaredLoc;
+    private int _rayVoxelLodEnabledLoc;
 
     private const string RayVoxelVertexShader = """
         #version 330 core
@@ -53,8 +60,27 @@ internal sealed partial class VoxelOpenGlRenderer
         uniform vec3 uCameraPosition;
         uniform vec3 uCameraForward;
         uniform int uOrthographic;
+        uniform float uEdgeFadeHorizontalStart;
+        uniform float uEdgeFadeHorizontalEnd;
+        uniform float uEdgeFadeVerticalStart;
+        uniform float uEdgeFadeVerticalEnd;
+        uniform float uLodFadeStartSquared;
+        uniform float uLodFadeEndSquared;
+        uniform int uLodFadeEnabled;
         uniform usampler3D uShape;
         out vec4 FragColor;
+
+        float Bayer4Threshold(ivec2 cell)
+        {
+            int x = (cell.x % 4 + 4) % 4;
+            int y = (cell.y % 4 + 4) % 4;
+            const float matrix[16] = float[16](
+                0.0, 8.0, 2.0, 10.0,
+                12.0, 4.0, 14.0, 6.0,
+                3.0, 11.0, 1.0, 9.0,
+                15.0, 7.0, 13.0, 5.0);
+            return (matrix[y * 4 + x] + 0.5) / 16.0;
+        }
 
         bool intersectUnitBox(vec3 origin, vec3 direction, out float nearT, out float farT)
         {
@@ -170,6 +196,29 @@ internal sealed partial class VoxelOpenGlRenderer
             vec3 color = baseColor * faceLight * max(0.22, sunlight * 0.78 + blockLight * 0.22);
 
             vec3 worldHit = vBlockOrigin + hitLocal * scale;
+            vec3 cameraDelta = worldHit - uCameraPosition;
+            float horizontalDistance = length(cameraDelta.xz);
+            float verticalDistance = abs(cameraDelta.y);
+            float horizontalFade = 1.0 - smoothstep(
+                uEdgeFadeHorizontalStart, uEdgeFadeHorizontalEnd, horizontalDistance);
+            float verticalFade = 1.0 - smoothstep(
+                uEdgeFadeVerticalStart, uEdgeFadeVerticalEnd, verticalDistance);
+            float lodFade = 1.0;
+            if (uLodFadeEnabled != 0 && vVoxelScale < 0.999)
+            {
+                float distanceSquared = dot(cameraDelta, cameraDelta);
+                lodFade = 1.0 - smoothstep(
+                    uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared);
+            }
+            float combinedFade = min(min(horizontalFade, verticalFade), lodFade);
+            vec3 absNormal = abs(hitNormal);
+            vec2 fadeCell = absNormal.y >= absNormal.x && absNormal.y >= absNormal.z
+                ? worldHit.xz
+                : (absNormal.x >= absNormal.z ? worldHit.zy : worldHit.xy);
+            float dither = Bayer4Threshold(ivec2(floor(fadeCell * 4.0)));
+            if (dither >= combinedFade)
+                discard;
+
             vec4 clip = vec4(worldHit, 1.0) * uModelViewProjection;
             gl_FragDepth = clamp((clip.z / clip.w) * 0.5 + 0.5, 0.0, 1.0);
             FragColor = vec4(color, 1.0);
@@ -185,11 +234,20 @@ internal sealed partial class VoxelOpenGlRenderer
         _rayVoxelOrthographicLoc = GL.GetUniformLocation(_rayVoxelProgram, "uOrthographic");
         _rayVoxelBlockOriginLoc = GL.GetUniformLocation(_rayVoxelProgram, "uBlockOrigin");
         _rayVoxelShapeTextureLoc = GL.GetUniformLocation(_rayVoxelProgram, "uShape");
+        _rayVoxelEdgeHorizontalStartLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeHorizontalStart");
+        _rayVoxelEdgeHorizontalEndLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeHorizontalEnd");
+        _rayVoxelEdgeVerticalStartLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeVerticalStart");
+        _rayVoxelEdgeVerticalEndLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeVerticalEnd");
+        _rayVoxelLodStartSquaredLoc = GL.GetUniformLocation(_rayVoxelProgram, "uLodFadeStartSquared");
+        _rayVoxelLodEndSquaredLoc = GL.GetUniformLocation(_rayVoxelProgram, "uLodFadeEndSquared");
+        _rayVoxelLodEnabledLoc = GL.GetUniformLocation(_rayVoxelProgram, "uLodFadeEnabled");
     }
 
     private (int DrawCalls, int Chunks) DrawRayVoxelInstances(Matrix4 viewProjection, RenderCameraState camera,
         RenderFrustum frustum, IReadOnlyList<RenderChunkEntry> residentChunks,
-        bool microvoxelLodEnabled, float lodFadeEndSquared)
+        bool microvoxelLodEnabled, float lodFadeStartSquared, float lodFadeEndSquared,
+        float horizontalFadeStart, float horizontalFadeEnd,
+        float verticalFadeStart, float verticalFadeEnd)
     {
         if (_rayVoxelProgram == 0 || _rayVoxelInstanceChunks.Count == 0)
             return (0, 0);
@@ -204,6 +262,13 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.Uniform3(_rayVoxelCameraForwardLoc, camera.Forward);
         GL.Uniform1(_rayVoxelOrthographicLoc, camera.Orthographic ? 1 : 0);
         GL.Uniform1(_rayVoxelShapeTextureLoc, 1);
+        GL.Uniform1(_rayVoxelEdgeHorizontalStartLoc, horizontalFadeStart);
+        GL.Uniform1(_rayVoxelEdgeHorizontalEndLoc, horizontalFadeEnd);
+        GL.Uniform1(_rayVoxelEdgeVerticalStartLoc, verticalFadeStart);
+        GL.Uniform1(_rayVoxelEdgeVerticalEndLoc, verticalFadeEnd);
+        GL.Uniform1(_rayVoxelLodStartSquaredLoc, lodFadeStartSquared);
+        GL.Uniform1(_rayVoxelLodEndSquaredLoc, lodFadeEndSquared);
+        GL.Uniform1(_rayVoxelLodEnabledLoc, microvoxelLodEnabled ? 1 : 0);
         GL.ActiveTexture(TextureUnit.Texture1);
 
         bool bound = false;
