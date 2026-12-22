@@ -1,3 +1,4 @@
+1.6.039 — Chunk streaming now limits cumulative synchronous chunk snapshot preparation to a 4 ms budget per dispatcher pass, while allowing one snapshot to finish and continuing remaining work on later passes.
 1.6.038 — Full-block placement now probes only its own 4,096 microvoxel coordinates; microvoxel edits no longer force a global chunk-priority re-sort.
 1.6.037 — Anchored terrain render-distance dithering in world space and re-query previously occluded regions so newly exposed chunks can become visible.
 1.6.036 — Rebuild resident render-region ranges after each chunk upload/removal batch and validate range bounds before drawing, preventing stale indices from aborting the frame and hiding the grid/chunks.
