@@ -76,7 +76,7 @@ public partial class MainWindow : Window
     // Microvoxels use integer coordinates at 1/16 of a normal block per axis.
     // Saved structures currently include full blocks; microvoxels remain a separate layer.
     // Tiny voxels store compact shared material IDs, never per-cell BlockDefinition references.
-    private readonly Dictionary<MicroCell, ushort> _smallVoxels = new();
+    private readonly MicroVoxelStorage _smallVoxels = new();
     private readonly Dictionary<Cell, BlockAttributeState> _blockAttributes = new();
     private readonly HashSet<Cell> _attributeSelectedBlocks = new();
     private readonly HashSet<Cell> _lightSourceCellsPendingRefresh = new();
