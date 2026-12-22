@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Features/Projects/BinaryProjectArchiveCodec.cs" Link="Source/BinaryProjectArchiveCodec.cs" />
+    <Compile Include="BinaryProjectArchiveDiagnostics.cs" />
     <Compile Include="../Core/World/VoxelRegionTracking.cs" Link="Source/VoxelRegionTracking.cs" />
     <Compile Include="VoxelRegionTrackingDiagnostics.cs" />
     <Compile Include="../Core/World/RleVoxelStorage.cs" Link="Source/RleVoxelStorage.cs" />
