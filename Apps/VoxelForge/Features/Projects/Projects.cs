@@ -577,15 +577,15 @@ public partial class MainWindow
                 ApplyColorBlockTint(colorBlock, Colors.White);
             foreach (ColorBlockTintDto tint in dto.ColorBlockTints.Take(32))
             {
-                BlockDefinition? colorBlock = blocksById.TryGetValue(tint.Id, out BlockDefinition? candidate) &&
-                    candidate.Category == "color" && !candidate.IsDeleted ? candidate : null;
+                BlockDefinition? colorBlock = blocksById.TryGetValue(tint.Id, out BlockDefinition? tintCandidate) &&
+                    tintCandidate.Category == "color" && !tintCandidate.IsDeleted ? tintCandidate : null;
                 if (colorBlock is not null)
                     ApplyColorBlockTint(colorBlock, Color.FromRgb((byte)Math.Clamp(tint.R, 0, 255), (byte)Math.Clamp(tint.G, 0, 255), (byte)Math.Clamp(tint.B, 0, 255)));
             }
             foreach (CustomColorBlockDto custom in dto.CustomColorBlocks.Take(4096))
             {
-                BlockDefinition? colorBlock = blocksById.TryGetValue(custom.Id, out BlockDefinition? candidate) &&
-                    candidate.Category == "color" && !candidate.IsDeleted ? candidate : null;
+                BlockDefinition? colorBlock = blocksById.TryGetValue(custom.Id, out BlockDefinition? customCandidate) &&
+                    customCandidate.Category == "color" && !customCandidate.IsDeleted ? customCandidate : null;
                 if (colorBlock is not null)
                     ApplyColorBlockTint(colorBlock, Color.FromRgb((byte)Math.Clamp(custom.R, 0, 255), (byte)Math.Clamp(custom.G, 0, 255), (byte)Math.Clamp(custom.B, 0, 255)));
             }
