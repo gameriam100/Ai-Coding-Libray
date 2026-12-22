@@ -1426,6 +1426,11 @@ public partial class MainWindow
 
     private bool ApplyPlaceAt(Cell center, bool rebuild = true, bool immediateBuild = true)
     {
+        if (_isBuildingCustomBlock && SelectedBlock.CustomShapeVoxels is { Length: 4096 })
+        {
+            ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
+            return false;
+        }
         if (SelectedBlock.CustomShapeVoxels is { Length: 4096 } shape)
             return ApplyCustomShapeAt(center, shape);
 
