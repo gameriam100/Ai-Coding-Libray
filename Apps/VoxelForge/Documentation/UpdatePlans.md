@@ -2,6 +2,8 @@
 
 ## Completed
 
+- Background processing Step 6 (single-flight geometry caching): concurrent chunk workers requesting the same baked shape/material configuration now share one in-flight geometry build instead of racing duplicate CPU generation; unrelated cache keys remain parallel. Added a concurrent regression check that verifies exactly one factory execution and shared immutable result publication.
+
 - Background processing Step 6 (snapshot-preparation profiling): records the UI-thread cost of preparing immutable chunk mesh inputs and displays average/worst snapshot time alongside worker mesh timings; added phase collector diagnostics.
 
 - Background processing Step 6 (packed custom collision masks): custom-shape collision snapshots now store 16³ occupancy in 64 `ulong` words (512 bytes per placed shape rather than 4 KiB of booleans); player simulation tests the packed bit directly.
