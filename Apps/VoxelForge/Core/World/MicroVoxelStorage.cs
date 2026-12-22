@@ -11,12 +11,13 @@ public partial class MainWindow
     /// Coordinates are global microvoxel coordinates; floor division is required
     /// so negative X/Z coordinates map to the correct page.
     /// </summary>
-    private sealed class MicroVoxelStorage : IEnumerable<KeyValuePair<MicroCell, ushort>>
+    private sealed class MicroVoxelStorage : IEnumerable<KeyValuePair<MicroCell, ushort>>, IVoxelMaterialLookup<MicroCell>
     {
         private const int PageEdge = 16;
         private const int PageCellCount = PageEdge * PageEdge * PageEdge;
         private const int OccupancyWordCount = PageCellCount / 64;
         private readonly Dictionary<MicroPageKey, MicroPage> _pages = new();
+        private readonly VoxelRegionChangeTracker _regionChanges = new();
         private int _count;
 
         public int Count => _count;
@@ -34,6 +35,38 @@ public partial class MainWindow
             TryGetValue(cell, out ushort value) ? value : (ushort)0;
 
         public bool ContainsKey(MicroCell cell) => TryGetValue(cell, out _);
+
+        public bool TryGetMaterial(MicroCell cell, out ushort materialId) => TryGetValue(cell, out materialId);
+
+        public bool IsOccupied(MicroCell cell) => ContainsKey(cell);
+
+        public IReadOnlyList<VoxelRegionSnapshot<KeyValuePair<MicroCell, ushort>>> CaptureDirtyRegionSnapshots(bool includeAll)
+        {
+            IEnumerable<MicroPageKey> keys = includeAll
+                ? _pages.Keys.Concat(_regionChanges.GetDirtyRegions()
+                    .Where(region => region.Resolution == VoxelResolution.MicroVoxel)
+                    .Select(region => new MicroPageKey(region.X, region.Y, region.Z))).Distinct()
+                : _regionChanges.GetDirtyRegions()
+                    .Where(region => region.Resolution == VoxelResolution.MicroVoxel)
+                    .Select(region => new MicroPageKey(region.X, region.Y, region.Z));
+            var snapshots = new List<VoxelRegionSnapshot<KeyValuePair<MicroCell, ushort>>>();
+            foreach (MicroPageKey key in keys)
+            {
+                var region = ToRegionKey(key);
+                var items = _pages.TryGetValue(key, out MicroPage? page)
+                    ? EnumeratePageCells(key, page).ToArray()
+                    : Array.Empty<KeyValuePair<MicroCell, ushort>>();
+                snapshots.Add(new VoxelRegionSnapshot<KeyValuePair<MicroCell, ushort>>(region, _regionChanges.GetVersion(region), items));
+            }
+            return snapshots;
+        }
+
+        public void AcknowledgeDirtyRegionSnapshots(IEnumerable<VoxelRegionSnapshot<KeyValuePair<MicroCell, ushort>>> snapshots)
+        {
+            foreach (var snapshot in snapshots) _regionChanges.Acknowledge(snapshot.Region, snapshot.Version);
+        }
+
+        public void AcknowledgeAllChanges() => _regionChanges.AcknowledgeAll();
 
         public bool TryGetValue(MicroCell cell, out ushort value)
         {
@@ -59,12 +92,14 @@ public partial class MainWindow
             GetAddress(cell, out MicroPageKey key, out int index);
             if (!_pages.TryGetValue(key, out MicroPage? page) || !page.Clear(index)) return false;
             _count--;
+            _regionChanges.MarkDirty(ToRegionKey(key));
             if (page.Count == 0) _pages.Remove(key);
             return true;
         }
 
         public void Clear()
         {
+            foreach (MicroPageKey key in _pages.Keys) _regionChanges.MarkDirty(ToRegionKey(key));
             _pages.Clear();
             _count = 0;
         }
@@ -86,9 +121,12 @@ public partial class MainWindow
         private IEnumerable<KeyValuePair<MicroCell, ushort>> EnumerateCells()
         {
             foreach (var pair in _pages)
-            {
-                MicroPageKey key = pair.Key;
-                MicroPage page = pair.Value;
+                foreach (var cell in EnumeratePageCells(pair.Key, pair.Value))
+                    yield return cell;
+        }
+
+        private static IEnumerable<KeyValuePair<MicroCell, ushort>> EnumeratePageCells(MicroPageKey key, MicroPage page)
+        {
                 for (int wordIndex = 0; wordIndex < OccupancyWordCount; wordIndex++)
                 {
                     ulong bits = page.Occupancy[wordIndex];
@@ -105,7 +143,6 @@ public partial class MainWindow
                         bits &= bits - 1;
                     }
                 }
-            }
         }
 
         private void Set(MicroCell cell, ushort materialId)
@@ -114,7 +151,10 @@ public partial class MainWindow
             GetAddress(cell, out MicroPageKey key, out int index);
             if (!_pages.TryGetValue(key, out MicroPage? page))
                 _pages.Add(key, page = new MicroPage());
+            ushort previous = page.IsOccupied(index) ? page.Materials[index] : (ushort)0;
+            if (previous == materialId) return;
             if (page.Set(index, materialId)) _count++;
+            _regionChanges.MarkDirty(ToRegionKey(key));
         }
 
         private static void GetAddress(MicroCell cell, out MicroPageKey key, out int index)
@@ -141,6 +181,9 @@ public partial class MainWindow
             int remainder = value % divisor;
             return remainder < 0 ? remainder + divisor : remainder;
         }
+
+        private static VoxelRegionKey ToRegionKey(MicroPageKey key) =>
+            new(VoxelResolution.MicroVoxel, key.X, key.Y, key.Z);
 
         private readonly record struct MicroPageKey(int X, int Y, int Z);
 
