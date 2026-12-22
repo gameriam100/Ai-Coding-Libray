@@ -83,8 +83,6 @@ public sealed class NineSlicePanel : Decorator
         double bottom = top;
         double centerWidth = Math.Max(0, RenderSize.Width - left - right);
         double centerHeight = Math.Max(0, RenderSize.Height - top - bottom);
-        double sourceCenter = Math.Max(1, ImageSource!.Width - sourceSlice * 2);
-        double sourceCenterHeight = Math.Max(1, ImageSource.Height - sourceSlice * 2);
 
         Rect[] destinations =
         [
