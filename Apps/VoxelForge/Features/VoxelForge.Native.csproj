@@ -1,0 +1,73 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Prefer32Bit>false</Prefer32Bit>
+    <UseAppHost>true</UseAppHost>
+    <UseWPF>true</UseWPF>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>VoxelForge.Native</RootNamespace>
+    <AssemblyName>VoxelForge</AssemblyName>
+    <Product>VoxelForge</Product>
+    <Version>1.5.129</Version>
+    <AssemblyVersion>1.5.129.0</AssemblyVersion>
+    <FileVersion>1.5.129.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.5.129 - custom texture maker and block management</InformationalVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Authors>VoxelForge</Authors>
+    <Description>Native Windows voxel structure editor</Description>
+    <DebugType>embedded</DebugType>
+    <PublishTrimmed>false</PublishTrimmed>
+    <BaseOutputPath>VoxelForge_exe/</BaseOutputPath>
+  </PropertyGroup>
+  <PropertyGroup>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="2" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="Sky\sky.config.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Update="Sky\Shaders\skybox.vert" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Update="Sky\Shaders\skybox.frag" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets/UI/divider-001.png" />
+    <Resource Include="Assets/UI/panel-border-004.png" />
+    <Resource Include="Assets/UI/panel-transparent-center-015.png" />
+    <Resource Include="Assets/UI/panel-transparent-border-009.png" />
+    <Resource Include="Assets/UI/panel-transparent-border-015.png" />
+    <Resource Include="Assets/UI/panel-030.png" />
+    <Resource Include="Assets/UI/frame-section.png" />
+    <Resource Include="Assets/UI/frame-button.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="Assets/Textures/block_texture_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets/Textures/block_nature_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets/Textures/block_color_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ApplicationDefinition Include="App/App.xaml" />
+    <Page Include="UI/Windows/MainWindow.xaml" />
+    <Compile Remove="Tests/**/*.cs" />
+    <Compile Update="App/App.xaml.cs">
+      <DependentUpon>App.xaml</DependentUpon>
+    </Compile>
+    <Compile Update="UI/Windows/MainWindow.xaml.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="OpenTK.GLWpfControl" Version="4.3.6" />
+    <PackageReference Include="NAudio.Wasapi" Version="3.4.0" />
+    <PackageReference Include="NAudio.WinMM" Version="3.4.0" />
+  </ItemGroup>
+</Project>

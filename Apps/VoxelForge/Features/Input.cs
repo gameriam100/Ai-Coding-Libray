@@ -1,0 +1,480 @@
+using Microsoft.Win32;
+using System.IO;
+using System.Collections.ObjectModel;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+using System.Windows.Interop;
+using System.Windows.Threading;
+
+namespace VoxelForge.Native;
+
+public partial class MainWindow
+{
+    private void Effects_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents) return;
+        _placeSounds = PlaceSoundsBox.IsChecked == true;
+        _breakSounds = BreakSoundsBox.IsChecked == true;
+        _particlesEnabled = ParticlesBox.IsChecked == true;
+        if (!_particlesEnabled)
+        {
+            _particles.Clear();
+            _particlePool.Clear();
+            _particleTimer.Stop();
+            _renderBackend.SetParticles(Array.Empty<ParticleInstance>());
+            RequestViewportRender();
+        }
+        SaveUserSettings();
+    }
+    private void EffectsVolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressUiEvents) return;
+        _effectsVolume = EffectsVolumeSlider.Value / 100.0;
+        EffectsVolumeValue.Text = $"{Math.Round(_effectsVolume * 100):0}%";
+        _positionalAudio?.SetMasterVolume((float)_effectsVolume);
+        SaveUserSettings();
+    }
+
+    private void UpdateStats()
+    {
+        if (StatsLabel is not null) StatsLabel.Text = $"{_voxels.Count:N0} blocks";
+        if (WorldSizeLabel is not null) WorldSizeLabel.Text = string.Empty;
+    }
+
+    private bool IsPointerOverInteractiveMenu(Point viewportPoint)
+    {
+        if (!_isInteractive || !_interactiveMenuOpen || GuiPanel.Visibility != Visibility.Visible ||
+            !GuiPanel.IsVisible || GuiPanel.ActualWidth <= 0 || GuiPanel.ActualHeight <= 0) return false;
+        Point panelPoint = OpenGlViewport.TranslatePoint(viewportPoint, GuiPanel);
+        return panelPoint.X >= 0 && panelPoint.Y >= 0 &&
+               panelPoint.X < GuiPanel.ActualWidth && panelPoint.Y < GuiPanel.ActualHeight;
+    }
+
+    private void WorldView_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!_editorStateInitialized) { e.Handled = true; return; }
+        bool menuMouseEdit = _isInteractive && _interactiveMenuOpen;
+        if (_interactiveMenuOpen && !menuMouseEdit) return;
+        // While the interactive menu is open, the cursor is free and the world
+        // area beside the panel remains editable. Use the actual pointer position;
+        // do not consume raw-look deltas or steal focus from the menu controls.
+        if (!menuMouseEdit) ApplyPendingLookBeforePointerAction();
+        if (!menuMouseEdit) OpenGlViewport.Focus();
+        Point point = _isInteractive && !menuMouseEdit
+            ? new Point(OpenGlViewport.ActualWidth / 2, OpenGlViewport.ActualHeight / 2)
+            : e.GetPosition(OpenGlViewport);
+        if (menuMouseEdit && IsPointerOverInteractiveMenu(point)) return;
+        if (_activeTab == "attributes")
+        {
+            if (_attributePickMode && e.ChangedButton == MouseButton.Left)
+            {
+                HitInfo? attributeHit = GetHit(point);
+                if (attributeHit is not null && _voxels.ContainsKey(attributeHit.Cell))
+                {
+                    if (Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift))
+                    {
+                        if (!_attributeSelectedBlocks.Add(attributeHit.Cell))
+                            _attributeSelectedBlocks.Remove(attributeHit.Cell);
+                    }
+                    else
+                    {
+                        _attributeSelectedBlocks.Clear();
+                        _attributeSelectedBlocks.Add(attributeHit.Cell);
+                    }
+                    UpdateAttributesPanel();
+                    UpdateSelectionVisual();
+                    ShowStatus($"{_attributeSelectedBlocks.Count:N0} block(s) selected for attributes.");
+                }
+            }
+            e.Handled = true;
+            return;
+        }
+        if (menuMouseEdit && !_isPinned && !IsSelectionToolActive())
+        {
+            CloseInteractiveMenu();
+            e.Handled = true;
+            return;
+        }
+        _lastMouse = point;
+        _lastPreviewPoint = point;
+
+        if (e.ChangedButton == MouseButton.Left && IsSelectionToolActive() && _selectionA is not null && _selectionB is not null)
+        {
+            var handle = HitSelectionHandle(point);
+            if (handle is not null)
+            {
+                BeginSelectionHandleDrag(handle, point);
+                Mouse.Capture(OpenGlViewport, CaptureMode.Element);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        if (!_isInteractive && _selectionPickMode != 0 && e.ChangedButton == MouseButton.Right)
+        {
+            var pickHit = GetHit(point);
+            if (pickHit is not null) SetSelectionCorner(pickHit.Cell);
+            e.Handled = true;
+            return;
+        }
+
+        if (!_isInteractive && !_isPinned && GuiPanel.Visibility == Visibility.Visible)
+        {
+            if (IsSelectionToolActive() && e.ChangedButton == MouseButton.Right)
+            {
+                var selectionHit = GetHit(point);
+                if (selectionHit is not null) SetSelectionCorner(selectionHit.Cell);
+                e.Handled = true;
+                return;
+            }
+            EnterInteractiveMode();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.ChangedButton == MouseButton.Middle)
+        {
+            var pickHit = GetHit(point);
+            BlockDefinition? picked = null;
+            if (pickHit?.SmallCell is { } pickedMicro && _smallVoxels.TryGetValue(pickedMicro, out var smallPicked)) picked = smallPicked;
+            else if (pickHit is not null && _voxels.TryGetValue(pickHit.Cell, out var largePicked)) picked = largePicked;
+            if (picked is not null)
+            {
+                SelectBlock(picked.Id);
+                ShowStatus($"Picked {picked.Name}.");
+            }
+            if (!_isInteractive)
+            {
+                _isOrbiting = true;
+                Mouse.Capture(OpenGlViewport, CaptureMode.Element);
+            }
+            e.Handled = true;
+            return;
+        }
+
+        var hit = GetHit(point);
+        if (_smallBlocksMode && !IsSelectionToolActive())
+        {
+            if (hit?.SmallCell is not { } microHit) return;
+            if (e.ChangedButton == MouseButton.Left)
+            {
+                _leftDragging = true; _rightDragging = false;
+                _lastSmallBreakCell = null; _strokeUndoCaptured = false;
+                CaptureStrokeUndo();
+                ApplySmallBreakAt(microHit);
+                _lastSmallBreakCell = microHit;
+                Mouse.Capture(OpenGlViewport, CaptureMode.Element);
+                e.Handled = true;
+                return;
+            }
+            if (e.ChangedButton == MouseButton.Right)
+            {
+                _rightDragging = true; _leftDragging = false;
+                _lastSmallPlaceCell = null; _strokeUndoCaptured = false;
+                MicroCell target = _brushMode == "Paint" ? microHit : ResolveAdjacentMicroCell(hit, point, out _);
+                CaptureStrokeUndo();
+                ApplySmallPlaceAt(target);
+                _lastSmallPlaceCell = target;
+                Mouse.Capture(OpenGlViewport, CaptureMode.Element);
+                e.Handled = true;
+                return;
+            }
+        }
+        if (IsSelectionToolActive())
+        {
+            if (e.ChangedButton == MouseButton.Right && hit is not null) SetSelectionCorner(hit.Cell);
+            e.Handled = true;
+            return;
+        }
+
+        if (hit is null) return;
+        if (_connectedBlocks && (e.ChangedButton == MouseButton.Left || e.ChangedButton == MouseButton.Right))
+        {
+            ApplyConnectedGroup(hit.Cell, e.ChangedButton == MouseButton.Left);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.ChangedButton == MouseButton.Left)
+        {
+            bool pendingEdits = _placeQueue.Count > 0 || _breakQueue.Count > 0;
+            _leftDragging = true;
+            _rightDragging = false;
+            if (_breakQueue.Count == 0) _breakAccumulator = 0;
+            if (!pendingEdits) _strokeUndoCaptured = false;
+            _lastEditTick = DateTime.UtcNow;
+            if (_brushMode == "Drawing") StartDrawingPlane(hit);
+            var target = ResolveBreakTarget(point, hit);
+            if (target is not null)
+            {
+                BeginVoxelStroke(false, hit, target.Value, point);
+                _editTimer.Start();
+            }
+            Mouse.Capture(OpenGlViewport, CaptureMode.Element);
+            e.Handled = true;
+        }
+        else if (e.ChangedButton == MouseButton.Right)
+        {
+            bool pendingEdits = _placeQueue.Count > 0 || _breakQueue.Count > 0;
+            _rightDragging = true;
+            _leftDragging = false;
+            if (_placeQueue.Count == 0) _placeAccumulator = 0;
+            if (!pendingEdits) _strokeUndoCaptured = false;
+            _lastEditTick = DateTime.UtcNow;
+            if (_brushMode == "Drawing") StartDrawingPlane(hit);
+            var target = ResolvePlaceTarget(point, hit);
+            if (target is not null)
+            {
+                BeginVoxelStroke(true, hit, target.Value, point);
+                _editTimer.Start();
+            }
+            else ShowStatus("No block face is in reach. Move closer or check the camera and build area.");
+            Mouse.Capture(OpenGlViewport, CaptureMode.Element);
+            e.Handled = true;
+        }
+    }
+
+    private void ScheduleOrbitCameraUpdate()
+    {
+        // High-polling-rate mice can deliver hundreds of move events between
+        // display frames. Keep the newest yaw/pitch but apply WPF camera properties
+        // and invalidate the viewport at most once per 8 ms.
+        _orbitCameraUpdatePending = true;
+        if (!_orbitCameraUpdateTimer.IsEnabled)
+            _orbitCameraUpdateTimer.Start();
+    }
+
+    private void FlushOrbitCameraUpdate()
+    {
+        if (!_orbitCameraUpdatePending) return;
+        _orbitCameraUpdateTimer.Stop();
+        _orbitCameraUpdatePending = false;
+        UpdateCamera();
+    }
+
+    private void WorldView_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_editorStateInitialized) return;
+        if (_interactiveMenuOpen && !_isInteractive) return;
+        if (_isInteractive && _interactiveMenuOpen)
+        {
+            Point menuPoint = e.GetPosition(OpenGlViewport);
+            if (menuPoint.X < 0 || menuPoint.Y < 0 ||
+                menuPoint.X >= OpenGlViewport.ActualWidth || menuPoint.Y >= OpenGlViewport.ActualHeight ||
+                IsPointerOverInteractiveMenu(menuPoint))
+                return;
+            _lastPointerDeltaX = Math.Clamp(menuPoint.X - _lastMouse.X, -120.0, 120.0);
+            _lastPointerDeltaY = Math.Clamp(menuPoint.Y - _lastMouse.Y, -120.0, 120.0);
+            if (Math.Abs(_lastPointerDeltaX) + Math.Abs(_lastPointerDeltaY) > 0.25)
+                _lastPointerMotionTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            _lastMouse = menuPoint;
+            _lastPreviewPoint = menuPoint;
+            if (_leftDragging) HandleBreakMovement(menuPoint);
+            else if (_rightDragging) HandlePlaceMovement(menuPoint);
+            else UpdatePreview(menuPoint);
+            return;
+        }
+        if (_selectionDrag is not null)
+        {
+            if (_isInteractive)
+            {
+                Point now = e.GetPosition(OpenGlViewport);
+                Vector delta = now - _lastMouse;
+                _lastMouse = now;
+                _selectionDragTotal += delta;
+                UpdateSelectionHandleDrag(_selectionDragTotal);
+            }
+            else UpdateSelectionHandleDrag(e.GetPosition(OpenGlViewport) - _selectionDrag.StartPoint);
+            return;
+        }
+
+        if (_isInteractive)
+        {
+            // Raw Input is preferred. When unavailable, standard mouse deltas are
+            // forwarded to the same background simulation instead of changing the
+            // camera directly inside this WPF event handler.
+            if (_rawMouseInput.IsRegistered) return;
+            Point now = e.GetPosition(OpenGlViewport);
+            double dx = Math.Clamp(now.X - _lastMouse.X, -120.0, 120.0);
+            double dy = Math.Clamp(now.Y - _lastMouse.Y, -120.0, 120.0);
+            _lastMouse = now;
+            if (Math.Abs(dx) + Math.Abs(dy) > 0.01)
+            {
+                // Standard WPF mouse fallback feeds the same background simulation
+                // as Raw Input. No camera or WPF state is changed in this handler.
+                _pendingRawMouse.Add(dx, dy);
+                Interlocked.Exchange(ref _lastInteractiveInputTimestamp,
+                    System.Diagnostics.Stopwatch.GetTimestamp());
+            }
+            Point aim = new(OpenGlViewport.ActualWidth / 2, OpenGlViewport.ActualHeight / 2);
+            if (_leftDragging) HandleBreakMovement(aim);
+            else if (_rightDragging) HandlePlaceMovement(aim);
+            else UpdatePreview(aim, minimumIntervalMilliseconds: 80);
+            return;
+        }
+
+        Point point = e.GetPosition(OpenGlViewport);
+        double pointerDeltaX = Math.Clamp(point.X - _lastMouse.X, -160.0, 160.0);
+        double pointerDeltaY = Math.Clamp(point.Y - _lastMouse.Y, -160.0, 160.0);
+        if (!_isOrbiting)
+        {
+            _lastPointerDeltaX = pointerDeltaX;
+            _lastPointerDeltaY = pointerDeltaY;
+            if (Math.Abs(pointerDeltaX) + Math.Abs(pointerDeltaY) > 0.25)
+                _lastPointerMotionTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+        if (_isOrbiting && e.MiddleButton == MouseButtonState.Pressed)
+        {
+            double dx = Math.Clamp(point.X - _lastMouse.X, -160.0, 160.0);
+            double dy = Math.Clamp(point.Y - _lastMouse.Y, -160.0, 160.0);
+            _yaw -= dx * 0.006 * _mouseSensitivity;
+            _pitch = Math.Clamp(_pitch + dy * 0.0055 * _mouseSensitivity, -1.48, 1.48);
+            ScheduleOrbitCameraUpdate();
+        }
+        else if (_leftDragging && e.LeftButton == MouseButtonState.Pressed)
+        {
+            HandleBreakMovement(point);
+        }
+        else if (_rightDragging && e.RightButton == MouseButtonState.Pressed)
+        {
+            HandlePlaceMovement(point);
+        }
+        else
+        {
+            _lastPreviewPoint = point;
+            UpdatePreview(point);
+        }
+        _lastMouse = point;
+    }
+
+    private void HandleBreakMovement(Point point)
+    {
+        if (_smallBlocksMode)
+        {
+            var smallHit = GetHit(point);
+            if (smallHit?.SmallCell is not { } micro || _lastSmallBreakCell == micro) return;
+            CaptureStrokeUndo();
+            ApplySmallBreakAt(micro);
+            _lastSmallBreakCell = micro;
+            return;
+        }
+        if (!_strokeActive || _strokeIsPlacement) return;
+        _lastPreviewPoint = point;
+        var hit = GetHit(point);
+        Cell? target = ResolveBreakTarget(point, hit);
+        if (target is null) return;
+        target = ConstrainStrokeTarget(target.Value);
+        target = ApplyVerticalPlayerMovementToStrokeTarget(target.Value);
+        AddStrokeSegment(target.Value, placing: false);
+    }
+
+    private void HandlePlaceMovement(Point point)
+    {
+        if (_smallBlocksMode)
+        {
+            var smallHit = GetHit(point);
+            if (smallHit?.SmallCell is not { } hitMicro) return;
+            MicroCell targetMicro = _brushMode == "Paint" ? hitMicro : ResolveAdjacentMicroCell(smallHit, point, out _);
+            if (_lastSmallPlaceCell == targetMicro) return;
+            CaptureStrokeUndo();
+            ApplySmallPlaceAt(targetMicro);
+            _lastSmallPlaceCell = targetMicro;
+            return;
+        }
+        if (!_strokeActive || !_strokeIsPlacement) return;
+        _lastPreviewPoint = point;
+        if (_strokeFaceLockActive)
+        {
+            UpdateLineDrag(point);
+            return;
+        }
+        var hit = GetHit(point);
+        Cell? target = ResolvePlaceTarget(point, hit);
+        if (target is null) return;
+        target = ConstrainStrokeTarget(target.Value);
+        target = ApplyVerticalPlayerMovementToStrokeTarget(target.Value);
+        AddStrokeSegment(target.Value, placing: true);
+    }
+
+    private void WorldView_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_editorStateInitialized) { e.Handled = true; return; }
+        if (e.ChangedButton == MouseButton.Left && _selectionDrag is not null)
+        {
+            _selectionDrag = null;
+            _selectionDragTotal = new Vector();
+            if ((!_isInteractive || _interactiveMenuOpen) && Mouse.Captured == OpenGlViewport) Mouse.Capture(null);
+            UpdateSelectionVisual();
+            ScheduleAutosave();
+            e.Handled = true;
+            return;
+        }
+        if (e.ChangedButton == MouseButton.Middle)
+        {
+            _isOrbiting = false;
+            FlushOrbitCameraUpdate();
+        }
+        if (e.ChangedButton == MouseButton.Left)
+        {
+            _leftDragging = false;
+            _lastSmallBreakCell = null;
+            CommitActiveVoxelStroke();
+            FlushEditQueue(_breakQueue, false);
+        }
+        if (e.ChangedButton == MouseButton.Right)
+        {
+            _rightDragging = false;
+            _lastSmallPlaceCell = null;
+            CommitActiveVoxelStroke();
+            if (_placeSpeed is "normal" or "fast")
+                FlushEditQueue(_placeQueue, true);
+        }
+        if ((!_isInteractive || _interactiveMenuOpen) && Mouse.Captured == OpenGlViewport)
+            Mouse.Capture(null);
+        else if (!_isOrbiting && !_rightDragging && !_leftDragging && !_isInteractive)
+            Mouse.Capture(null);
+        if (!_rightDragging && !_leftDragging)
+        {
+            if (_placeQueue.Count == 0 && _breakQueue.Count == 0)
+            {
+                _strokeUndoCaptured = false;
+                _drawingAxis = null;
+                _editTimer.Stop();
+            }
+            else
+            {
+                _lastEditTick = DateTime.UtcNow;
+                _editTimer.Start();
+            }
+            ScheduleAutosave();
+        }
+        e.Handled = true;
+    }
+
+    private void WorldView_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!_editorStateInitialized) { e.Handled = true; return; }
+        if (_isInteractive || _interactiveMenuOpen) return;
+        _distance = Math.Clamp(_distance * (e.Delta > 0 ? 0.88 : 1.14), 3.5, 500);
+        UpdateCamera();
+    }
+
+    private void WorldView_MouseLeave(object sender, MouseEventArgs e)
+    {
+        if (!_rightDragging && !_leftDragging)
+        {
+            _lastPreviewSignature = null;
+            ClearPreviewGeometry();
+        }
+    }
+
+
+}
