@@ -824,7 +824,7 @@ public partial class MainWindow
         int originY = key.Y * RenderChunkSize;
         int originZ = key.Z * RenderChunkSize;
 
-        bool useSunlightShading = _blockSunlightShadingEnabled && cellCount > 0;
+        bool useSunlightShading = _blockSunlightShadingEnabled && (cellCount > 0 || bakedBlocks.Count > 0);
         SkylightHeightSnapshot skylight = default;
         if (useSunlightShading)
         {
