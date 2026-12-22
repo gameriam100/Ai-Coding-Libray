@@ -1621,7 +1621,8 @@ public partial class MainWindow
         if (!InMicroBounds(target)) return false;
         var parent = ToBlockCell(target);
         bool expandingLargeBlock = _voxels.ContainsKey(parent);
-        bool alreadySelected = _smallVoxels.TryGetValue(target, out var existing) && existing.Id == SelectedBlock.Id;
+        bool alreadySelected = _smallVoxels.TryGetValue(target, out ushort existing) &&
+            existing == _materials.GetId(SelectedBlock);
         if (!expandingLargeBlock && alreadySelected) return false;
         if (IsPlayerIntersectingMicroCell(target))
         {
@@ -1654,11 +1655,12 @@ public partial class MainWindow
         // microgrid instead of restoring the single large block.
         CaptureStrokeUndo();
         var expanded = expandingLargeBlock ? ExpandBlockToMicroCells(parent) : new List<MicroCell>();
-        if (!_smallVoxels.TryGetValue(target, out var brokenBlock))
+        if (!_smallVoxels.TryGetValue(target, out ushort brokenMaterialId))
         {
             if (expanded.Count > 0) RefreshChunksForMicroCells(expanded);
             return expanded.Count > 0;
         }
+        BlockDefinition brokenBlock = _materials.GetBlock(brokenMaterialId);
         RemoveSmallVoxel(target);
         expanded.Add(target);
         RefreshChunksForMicroCells(expanded);
@@ -1719,9 +1721,9 @@ public partial class MainWindow
     private void PickBlockAt(Point point)
     {
         var hit = GetHit(point);
-        if (hit?.SmallCell is { } micro && _smallVoxels.TryGetValue(micro, out var smallBlock))
+        if (hit?.SmallCell is { } micro && _smallVoxels.TryGetValue(micro, out ushort smallMaterialId))
         {
-            SelectBlock(smallBlock.Id);
+            SelectBlock(_materials.GetBlock(smallMaterialId).Id);
             return;
         }
         if (hit is not null && _voxels.TryGetValue(hit.Cell, out var block)) SelectBlock(block.Id);

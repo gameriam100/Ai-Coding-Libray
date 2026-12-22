@@ -468,8 +468,9 @@ public partial class MainWindow
     private bool SetSmallVoxel(MicroCell cell, BlockDefinition block)
     {
         if (!InMicroBounds(cell)) return false;
-        if (_smallVoxels.TryGetValue(cell, out var existing) && existing.Id == block.Id) return false;
-        _smallVoxels[cell] = block;
+        ushort materialId = _materials.GetId(block);
+        if (_smallVoxels.TryGetValue(cell, out ushort existing) && existing == materialId) return false;
+        _smallVoxels[cell] = materialId;
         var key = GetRenderChunkKey(cell);
         bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
         if (!_smallCellsByChunk.TryGetValue(key, out var cells))
@@ -813,8 +814,8 @@ public partial class MainWindow
         if (hasMicroBlocks)
         {
             foreach (var cell in indexedMicroCells!)
-                if (_smallVoxels.TryGetValue(cell, out var block))
-                    smallCells[smallCellCount++] = new SmallBlockSnapshot(cell, block.Id);
+                if (_smallVoxels.TryGetValue(cell, out ushort materialId))
+                    smallCells[smallCellCount++] = new SmallBlockSnapshot(cell, _materials.GetBlock(materialId).Id);
         }
         if (smallCellCount != smallCells.Length) Array.Resize(ref smallCells, smallCellCount);
         int inputCellCount = cells.Length + smallCells.Length + bakedBlocks.Count;

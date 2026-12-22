@@ -7,20 +7,11 @@ public partial class MainWindow
     private sealed class RleVoxelWorld : IEnumerable<KeyValuePair<Cell, BlockDefinition>>
     {
         private readonly RleVoxelStorage _storage = new();
-        private readonly Dictionary<string, ushort> _typeByBlockId = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<ushort, BlockDefinition> _blockByType = new();
+        private readonly VoxelMaterialRegistry _materials;
 
-        public RleVoxelWorld(IReadOnlyList<BlockDefinition> blocks)
+        public RleVoxelWorld(VoxelMaterialRegistry materials)
         {
-            for (int index = 0; index < blocks.Count; index++)
-            {
-                ushort type = checked((ushort)(index + 1));
-                BlockDefinition block = blocks[index];
-                if (!_typeByBlockId.TryAdd(block.Id, type))
-                    throw new InvalidOperationException($"Duplicate block ID in registry: {block.Id}");
-                _blockByType.Add(type, block);
-            }
-
+            _materials = materials ?? throw new ArgumentNullException(nameof(materials));
         }
 
         public BlockDefinition this[Cell key]
@@ -43,12 +34,7 @@ public partial class MainWindow
         public void RegisterBlock(BlockDefinition block)
         {
             ArgumentNullException.ThrowIfNull(block);
-            if (_typeByBlockId.ContainsKey(block.Id)) return;
-            if (_blockByType.Count >= ushort.MaxValue)
-                throw new InvalidOperationException("The block registry has reached its maximum supported size.");
-            ushort type = checked((ushort)(_blockByType.Count + 1));
-            _typeByBlockId.Add(block.Id, type);
-            _blockByType.Add(type, block);
+            _materials.Register(block);
         }
 
         public IEnumerable<Cell> EnumerateCells()
@@ -74,7 +60,7 @@ public partial class MainWindow
         public bool TryGetValue(Cell key, out BlockDefinition value)
         {
             ushort type = _storage.GetVoxelType(key.X, key.Y, key.Z);
-            if (type != 0 && _blockByType.TryGetValue(type, out BlockDefinition? block) && block is not null)
+            if (type != 0 && _materials.TryGetBlock(type, out BlockDefinition? block) && block is not null)
             {
                 value = block;
                 return true;
@@ -129,7 +115,7 @@ public partial class MainWindow
                     chunk.Key, chunk.X, chunk.Section, chunk.Z, chunk.Version,
                     chunk.Spans.Select(span => new AutosaveVoxelSpan(
                         span.X, span.Z, span.StartY, span.Length,
-                        _blockByType.TryGetValue(span.VoxelType, out BlockDefinition? block) ? block.Id : throw new InvalidDataException($"Unknown runtime voxel type: {span.VoxelType}")))
+                        _materials.TryGetBlock(span.VoxelType, out BlockDefinition? block) ? block.Id : throw new InvalidDataException($"Unknown runtime voxel type: {span.VoxelType}")))
                     .ToArray()))
                 .ToArray();
         }
@@ -145,7 +131,7 @@ public partial class MainWindow
         public sealed record AutosaveVoxelSpan(int X, int Z, int StartY, int Length, string BlockId);
         public sealed record AutosaveChunkSnapshot(string Key, int X, int Section, int Z, long Version, AutosaveVoxelSpan[] Spans);
 
-        public Snapshot CaptureSnapshot() => new(_storage.Clone(), _blockByType);
+        public Snapshot CaptureSnapshot() => new(_storage.Clone(), _materials);
 
         public void RestoreSnapshot(Snapshot snapshot)
         {
@@ -173,7 +159,7 @@ public partial class MainWindow
         {
             foreach (RleStoredVoxel voxel in _storage.EnumerateVoxels())
             {
-                if (!_blockByType.TryGetValue(voxel.VoxelType, out BlockDefinition? block) || block is null)
+                if (!_materials.TryGetBlock(voxel.VoxelType, out BlockDefinition? block) || block is null)
                     throw new InvalidDataException($"Unknown runtime voxel type: {voxel.VoxelType}");
 
                 yield return new KeyValuePair<Cell, BlockDefinition>(
@@ -184,22 +170,16 @@ public partial class MainWindow
 
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 
-        private ushort GetTypeId(BlockDefinition block)
-        {
-            if (_typeByBlockId.TryGetValue(block.Id, out ushort type))
-                return type;
-
-            throw new ArgumentException($"Block '{block.Id}' is not registered in this world.", nameof(block));
-        }
+        private ushort GetTypeId(BlockDefinition block) => _materials.GetId(block);
 
         public sealed class Snapshot : IEnumerable<KeyValuePair<Cell, BlockDefinition>>
         {
-            private readonly IReadOnlyDictionary<ushort, BlockDefinition> _blockByType;
+            private readonly VoxelMaterialRegistry _materials;
 
-            internal Snapshot(RleVoxelStorage storage, IReadOnlyDictionary<ushort, BlockDefinition> blockByType)
+            internal Snapshot(RleVoxelStorage storage, VoxelMaterialRegistry materials)
             {
                 Storage = storage;
-                _blockByType = blockByType;
+                _materials = materials;
             }
 
             internal RleVoxelStorage Storage { get; }
@@ -212,7 +192,7 @@ public partial class MainWindow
             {
                 foreach (RleVoxelSpan span in Storage.EnumerateSpans())
                 {
-                    if (!_blockByType.TryGetValue(span.VoxelType, out BlockDefinition? block) || block is null)
+                    if (!_materials.TryGetBlock(span.VoxelType, out BlockDefinition? block) || block is null)
                         throw new InvalidDataException($"Unknown runtime voxel type: {span.VoxelType}");
                     yield return new BlockSpan(span.X, span.Z, span.StartY, span.Length, block.Id);
                 }
@@ -223,7 +203,7 @@ public partial class MainWindow
             public bool TryGetValue(Cell key, out BlockDefinition value)
             {
                 ushort type = Storage.GetVoxelType(key.X, key.Y, key.Z);
-                if (type != 0 && _blockByType.TryGetValue(type, out BlockDefinition? block) && block is not null)
+                if (type != 0 && _materials.TryGetBlock(type, out BlockDefinition? block) && block is not null)
                 {
                     value = block;
                     return true;
@@ -237,7 +217,7 @@ public partial class MainWindow
             {
                 foreach (RleStoredVoxel voxel in Storage.EnumerateVoxels())
                 {
-                    if (!_blockByType.TryGetValue(voxel.VoxelType, out BlockDefinition? block) || block is null)
+                    if (!_materials.TryGetBlock(voxel.VoxelType, out BlockDefinition? block) || block is null)
                         throw new InvalidDataException($"Unknown runtime voxel type: {voxel.VoxelType}");
 
                     yield return new KeyValuePair<Cell, BlockDefinition>(
