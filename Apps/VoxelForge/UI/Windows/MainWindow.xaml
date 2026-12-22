@@ -52,7 +52,7 @@
             <Setter Property="ToolTipService.ShowDuration" Value="30000" />
         </Style>
         <Style x:Key="SectionCard" TargetType="{x:Type controls:NineSlicePanel}">
-            <Setter Property="ImageSource" Value="/VoxelForge;component/Assets/UI/panel-transparent-border-009.png" />
+            <Setter Property="ImageSource" Value="/Assets/UI/panel-transparent-border-009.png" />
             <Setter Property="Background" Value="#F7F9FC" />
             <Setter Property="Padding" Value="10" />
             <Setter Property="Margin" Value="0,0,0,7" />
@@ -63,7 +63,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type Separator}">
-                        <Image Source="/VoxelForge;component/Assets/UI/divider-001.png" Height="22" Stretch="Fill" Margin="0" SnapsToDevicePixels="True" />
+                        <Image Source="/Assets/UI/divider-001.png" Height="22" Stretch="Fill" Margin="0" SnapsToDevicePixels="True" />
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
