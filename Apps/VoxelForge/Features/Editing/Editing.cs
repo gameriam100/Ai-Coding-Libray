@@ -25,6 +25,9 @@ public partial class MainWindow
         _strokeIsPlacement = placing;
         _strokeStartCell = startCell;
         _strokeLastCenter = startCell;
+        _strokeLastCameraEye = _cameraEye;
+        _strokeVerticalMotionRemainder = 0;
+        _strokeHasVerticalPlayerMotion = false;
         _lastPreviewPoint = pointer;
         _strokeFaceLockActive = _brushMode != "Drawing";
         _strokeFaceNormal = placing && _lastPlacementResolution is SmartPlacementResolver.Result initialResolution
@@ -51,6 +54,36 @@ public partial class MainWindow
         _strokePreviewCells.Clear();
         AddStrokeCenter(startCell);
         UpdateActiveStrokePreview();
+    }
+
+    private Cell ApplyVerticalPlayerMovementToStrokeTarget(Cell target)
+    {
+        if (!_isInteractive || !_strokeActive) return target;
+
+        double verticalDelta = _cameraEye.Y - _strokeLastCameraEye.Y;
+        _strokeLastCameraEye = _cameraEye;
+        if (double.IsFinite(verticalDelta) && Math.Abs(verticalDelta) > 0.002)
+        {
+            _strokeHasVerticalPlayerMotion = true;
+            _strokeVerticalMotionRemainder += verticalDelta;
+        }
+
+        if (!_strokeHasVerticalPlayerMotion || _strokeLastCenter is not Cell previous)
+            return target;
+
+        // Keep the stroke on its current height while the player is between
+        // block boundaries. Once accumulated player movement crosses a whole
+        // block, advance exactly that many cells vertically. This prevents the
+        // camera ray's changing side-face intersection from turning a vertical
+        // flight stroke into a sideways staircase.
+        int verticalSteps = (int)Math.Truncate(_strokeVerticalMotionRemainder);
+        if (verticalSteps != 0)
+        {
+            _strokeVerticalMotionRemainder -= verticalSteps;
+            return target with { Y = previous.Y + verticalSteps };
+        }
+
+        return target with { Y = previous.Y };
     }
 
     private void AddStrokeSegment(Cell target, bool placing)
@@ -285,6 +318,8 @@ public partial class MainWindow
     {
         _strokeActive = false;
         _strokeIsPlacement = false;
+        _strokeVerticalMotionRemainder = 0;
+        _strokeHasVerticalPlayerMotion = false;
         _strokeFaceLockActive = false;
         _strokeStartCell = null;
         _strokeLastCenter = null;
