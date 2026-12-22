@@ -5,6 +5,7 @@ internal static class VoxelShapeGeometryCacheDiagnostics
     public static void RunAll()
     {
         VerifyBakedShapeCacheIdentity();
+        VerifyCoarseRenderReduction();
         VerifyPerBlockDefinitionLookup();
         VerifyCacheEvictionAndOversizedBypass();
         VerifyConcurrentCachePublication();
@@ -78,7 +79,9 @@ internal static class VoxelShapeGeometryCacheDiagnostics
         var firstShapeData = new bool[16 * 16 * 16];
         var secondShapeData = new bool[16 * 16 * 16];
         firstShapeData[0] = true;
-        secondShapeData[1] = true;
+        firstShapeData[1] = true;
+        secondShapeData[2] = true;
+        secondShapeData[3] = true;
 
         BakedBlockShape firstShape = BakedBlockShape.For(firstShapeData, sharedMaterials, ["stone"]);
         BakedBlockShape secondShape = BakedBlockShape.For(secondShapeData, sharedMaterials, ["stone"]);
@@ -87,8 +90,10 @@ internal static class VoxelShapeGeometryCacheDiagnostics
 
         var sameShapeData = new bool[16 * 16 * 16];
         sameShapeData[0] = true;
+        sameShapeData[1] = true;
         var voxelMaterials = new byte[16 * 16 * 16];
         voxelMaterials[0] = 1;
+        voxelMaterials[1] = 1;
         BakedBlockShape red = BakedBlockShape.For(sameShapeData, voxelMaterials, ["red", "blue"]);
         BakedBlockShape blue = BakedBlockShape.For(sameShapeData, voxelMaterials, ["green", "yellow"]);
         if (ReferenceEquals(red, blue) || red.Quads.Any(q => q.Material == byte.MaxValue) ||
@@ -104,9 +109,12 @@ internal static class VoxelShapeGeometryCacheDiagnostics
 
         var mutableShape = new bool[16 * 16 * 16];
         mutableShape[0] = true;
+        mutableShape[1] = true;
         BakedBlockShape shapeBeforeMutation = BakedBlockShape.For(mutableShape, null, null);
         mutableShape[0] = false;
-        mutableShape[1] = true;
+        mutableShape[1] = false;
+        mutableShape[2] = true;
+        mutableShape[3] = true;
         BakedBlockShape shapeAfterMutation = BakedBlockShape.For(mutableShape, null, null);
         if (ReferenceEquals(shapeBeforeMutation, shapeAfterMutation) ||
             shapeBeforeMutation.Quads[0].U == shapeAfterMutation.Quads[0].U)
@@ -119,6 +127,30 @@ internal static class VoxelShapeGeometryCacheDiagnostics
         BakedBlockShape materialAfterMutation = BakedBlockShape.For(sameShapeData, mutableVoxelMaterials, ["zero", "one"]);
         if (ReferenceEquals(materialBeforeMutation, materialAfterMutation))
             throw new InvalidOperationException("Mutating per-voxel material IDs must invalidate baked material geometry.");
+    }
+
+    private static void VerifyCoarseRenderReduction()
+    {
+        var isolatedVoxel = new bool[16 * 16 * 16];
+        isolatedVoxel[0] = true;
+        BakedBlockShape discarded = BakedBlockShape.For(isolatedVoxel, null, null);
+        if (discarded.Quads.Length != 0)
+            throw new InvalidOperationException("A coarse cell with only one filled source voxel should be discarded.");
+
+        var shape = new bool[16 * 16 * 16];
+        var voxelMaterials = new byte[16 * 16 * 16];
+        // Four source voxels in one 2x2x2 cell: the 3-to-1 material majority
+        // must fill the complete coarse cell with material 1.
+        int[] filled = [0, 1, 16, 17];
+        foreach (int index in filled) shape[index] = true;
+        voxelMaterials[0] = 0;
+        voxelMaterials[1] = 1;
+        voxelMaterials[16] = 1;
+        voxelMaterials[17] = 1;
+
+        BakedBlockShape reduced = BakedBlockShape.For(shape, voxelMaterials, ["minority", "majority"]);
+        if (reduced.Quads.Length != 6 || reduced.Quads.Any(quad => quad.Material != 1))
+            throw new InvalidOperationException("A retained coarse cell must become one full cube using its most common material.");
     }
 
     private static void VerifyCacheEvictionAndOversizedBypass()

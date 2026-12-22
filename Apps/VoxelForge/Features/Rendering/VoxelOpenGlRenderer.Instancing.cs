@@ -107,6 +107,10 @@ internal sealed partial class VoxelOpenGlRenderer
         RenderFrustum frustum)
     {
         if (_chunkInstances.Count == 0) return;
+        // Instanced block-detail quads are closed, opaque surfaces. Cull their
+        // back faces for this pass only; the main chunk mesh remains two-sided.
+        GL.Enable(EnableCap.CullFace);
+        GL.CullFace(CullFaceMode.Back);
         bool bound = false;
         for (int i = 0; i < regionEntry.ChunkCount; i++)
         {
@@ -137,6 +141,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 _lastTotalDrawCalls++;
             }
         }
+        GL.Disable(EnableCap.CullFace);
         if (!bound) return;
         GL.BindVertexArray(_chunkVao);
         GL.VertexAttrib3(7, 0f, 0f, 0f);
