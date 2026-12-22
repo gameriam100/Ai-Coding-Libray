@@ -59,14 +59,13 @@ internal static class RleChunkIndexDiagnostics
             throw new InvalidDataException("Negative-coordinate batch edits returned an incorrect change count.");
 
         IReadOnlyList<RleChunkSnapshot> snapshots = storage.CaptureDirtyChunkSnapshots(includeAll: true);
-        if (snapshots.Count != 4)
+        if (snapshots.Count != 3)
             throw new InvalidDataException("Negative coordinates were assigned to incorrect or overlapping chunks.");
 
         RequireVoxel(storage, -1, 0, -1, 1);
         RequireVoxel(storage, -32, 0, -32, 2);
         RequireVoxel(storage, -33, 0, -33, 3);
         RequireVoxel(storage, 0, 0, 0, 4);
-        FindSnapshot(snapshots, -1, 0, -1);
         FindSnapshot(snapshots, -1, 0, -1);
         FindSnapshot(snapshots, -2, 0, -2);
         FindSnapshot(snapshots, 0, 0, 0);
