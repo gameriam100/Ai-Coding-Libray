@@ -542,6 +542,9 @@ public partial class MainWindow
             }
             foreach (CustomTextureBlockDto custom in dto.CustomTextureBlocks.Take(1024))
                 RestoreCustomTextureBlock(custom);
+
+            // Build one lookup after custom blocks are restored; reuse it for every
+            // subsequent ID resolution instead of repeatedly scanning the block list.
             var blocksById = _blocks.ToDictionary(block => block.Id, StringComparer.OrdinalIgnoreCase);
             var loadedBlocks = new List<KeyValuePair<Cell, BlockDefinition>>(dto.Blocks.Count);
             foreach (var item in dto.Blocks)
@@ -574,18 +577,22 @@ public partial class MainWindow
                 ApplyColorBlockTint(colorBlock, Colors.White);
             foreach (ColorBlockTintDto tint in dto.ColorBlockTints.Take(32))
             {
-                BlockDefinition? colorBlock = _blocks.FirstOrDefault(b => b.Id == tint.Id && b.Category == "color" && !b.IsDeleted);
+                BlockDefinition? colorBlock = blocksById.TryGetValue(tint.Id, out BlockDefinition? candidate) &&
+                    candidate.Category == "color" && !candidate.IsDeleted ? candidate : null;
                 if (colorBlock is not null)
                     ApplyColorBlockTint(colorBlock, Color.FromRgb((byte)Math.Clamp(tint.R, 0, 255), (byte)Math.Clamp(tint.G, 0, 255), (byte)Math.Clamp(tint.B, 0, 255)));
             }
             foreach (CustomColorBlockDto custom in dto.CustomColorBlocks.Take(4096))
             {
-                BlockDefinition? colorBlock = _blocks.FirstOrDefault(b => b.Id == custom.Id && b.Category == "color" && !b.IsDeleted);
+                BlockDefinition? colorBlock = blocksById.TryGetValue(custom.Id, out BlockDefinition? candidate) &&
+                    candidate.Category == "color" && !candidate.IsDeleted ? candidate : null;
                 if (colorBlock is not null)
                     ApplyColorBlockTint(colorBlock, Color.FromRgb((byte)Math.Clamp(custom.R, 0, 255), (byte)Math.Clamp(custom.G, 0, 255), (byte)Math.Clamp(custom.B, 0, 255)));
             }
             _glAtlasRevision++;
-            SelectedBlock = _blocks.FirstOrDefault(b => b.Id == dto.SelectedBlockId) ?? FindBlock("grass_block");
+            SelectedBlock = blocksById.TryGetValue(dto.SelectedBlockId, out BlockDefinition? selectedBlock)
+                ? selectedBlock
+                : FindBlock("grass_block");
             _brushMode = new[] { "Vanilla", "Drawing", "Paint" }.Contains(dto.BrushMode) ? dto.BrushMode : "Vanilla";
             _drawingPlane = dto.DrawingPlane == "Wall" ? "Wall" : "Floor";
             _brushShape = dto.BrushShape;
@@ -604,8 +611,18 @@ public partial class MainWindow
             if (dto.CameraEye.Length == 3) _cameraEye = new Point3D(dto.CameraEye[0], dto.CameraEye[1], dto.CameraEye[2]);
             _hasInteractiveCameraPose = true;
             _yaw = dto.Yaw; _pitch = Math.Clamp(dto.Pitch, -1.52, 1.52);
-            _favoriteIds.Clear(); foreach (var id in dto.Favorites.Where(id => _blocks.Any(b => b.Id == id)).Take(9)) _favoriteIds.Add(id);
-            _recentIds.Clear(); foreach (var id in dto.Recent.Where(id => _blocks.Any(b => b.Id == id)).Take(9)) _recentIds.AddLast(id);
+            _favoriteIds.Clear();
+            foreach (string id in dto.Favorites)
+            {
+                if (_favoriteIds.Count >= 9) break;
+                if (blocksById.ContainsKey(id)) _favoriteIds.Add(id);
+            }
+            _recentIds.Clear();
+            foreach (string id in dto.Recent)
+            {
+                if (_recentIds.Count >= 9) break;
+                if (blocksById.ContainsKey(id)) _recentIds.AddLast(id);
+            }
             _activeTab = dto.ActiveTab == "export" ? "worlds" : new[] { "blocks", "brush", "selection", "structures", "waypoints", "attributes", "settings", "worlds", "keybinds" }.Contains(dto.ActiveTab) ? dto.ActiveTab : "blocks";
             ExportNameBox.Text = string.IsNullOrWhiteSpace(dto.ExportName) ? "my_chunk_build" : dto.ExportName;
             _undo.Clear(); _redo.Clear(); _smallUndo.Clear(); _smallRedo.Clear(); _strokeUndoCaptured = false;
