@@ -40,6 +40,14 @@
     <None Update="Sky\Shaders\skybox.frag" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup>
+    <Resource Include="Assets/UI/divider-001.png" />
+    <Resource Include="Assets/UI/panel-border-004.png" />
+    <Resource Include="Assets/UI/panel-transparent-center-015.png" />
+    <Resource Include="Assets/UI/panel-transparent-border-009.png" />
+    <Resource Include="Assets/UI/panel-transparent-border-015.png" />
+    <Resource Include="Assets/UI/panel-030.png" />
+  </ItemGroup>
+  <ItemGroup>
     <Content Include="Assets/Textures/block_texture_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets/Textures/block_nature_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets/Textures/block_color_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
