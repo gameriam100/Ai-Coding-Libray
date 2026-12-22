@@ -47,6 +47,47 @@ internal sealed class CollisionOccupancyMap
         return (Volatile.Read(ref words[wordIndex]) & mask) != 0;
     }
 
+    /// <summary>Tests an inclusive microcell AABB using row-wise packed masks.</summary>
+    public bool IntersectsOccupiedBox(Cell min, Cell max)
+    {
+        if (min.X > max.X || min.Y > max.Y || min.Z > max.Z || max.Y < 0) return false;
+        min = min with { Y = Math.Max(0, min.Y) };
+        ChunkKey first = GetChunkKey(min);
+        ChunkKey last = GetChunkKey(max);
+        if (first != last)
+        {
+            for (int x = min.X; x <= max.X; x++)
+            for (int y = min.Y; y <= max.Y; y++)
+            for (int z = min.Z; z <= max.Z; z++)
+                if (IsOccupied(new Cell(x, y, z))) return true;
+            return false;
+        }
+        return _chunks.TryGetValue(first, out long[]? words) &&
+            IntersectsPackedBox(System.Runtime.InteropServices.MemoryMarshal.Cast<long, ulong>(words),
+                min.X & ChunkMask, min.Y & ChunkMask, min.Z & ChunkMask,
+                max.X & ChunkMask, max.Y & ChunkMask, max.Z & ChunkMask);
+    }
+
+    internal static bool IntersectsPackedBox(ReadOnlySpan<ulong> words,
+        int minX, int minY, int minZ, int maxX, int maxY, int maxZ)
+    {
+        if (words.Length < WordsPerChunk || minX > maxX || minY > maxY || minZ > maxZ)
+            return false;
+        for (int y = minY; y <= maxY; y++)
+        for (int z = minZ; z <= maxZ; z++)
+        {
+            int start = (y << 8) | (z << 4) | minX;
+            int word = start >> 6;
+            int shift = start & 63;
+            int width = maxX - minX + 1;
+            ulong mask = (1UL << width) - 1UL;
+            if ((words[word] & (mask << shift)) != 0) return true;
+            int spill = shift + width - 64;
+            if (spill > 0 && (words[word + 1] & (mask >> (width - spill))) != 0) return true;
+        }
+        return false;
+    }
+
     public void Clear() => _chunks.Clear();
 
     private static ChunkKey GetChunkKey(Cell cell) => new(
