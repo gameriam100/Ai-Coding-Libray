@@ -456,7 +456,17 @@ public partial class MainWindow
         try
         {
             // Both binary decompression and legacy JSON parsing happen off the UI thread.
-            ProjectDto dto = await Task.Run(() => ReadProjectFile(dialog.FileName));
+            var readMetrics = await Task.Run(() =>
+            {
+                long allocatedBytesBefore = GC.GetAllocatedBytesForCurrentThread();
+                long startedAt = Stopwatch.GetTimestamp();
+                ProjectDto loadedDto = ReadProjectFile(dialog.FileName);
+                return (
+                    Dto: loadedDto,
+                    Elapsed: Stopwatch.GetElapsedTime(startedAt),
+                    AllocatedBytes: Math.Max(0, GC.GetAllocatedBytesForCurrentThread() - allocatedBytesBefore));
+            });
+            ProjectDto dto = readMetrics.Dto;
             long applyAllocatedBytesBefore = GC.GetAllocatedBytesForCurrentThread();
             long applyStartedAt = Stopwatch.GetTimestamp();
             ApplyProjectDto(dto);
@@ -464,7 +474,7 @@ public partial class MainWindow
             long applyAllocatedBytes = Math.Max(0, GC.GetAllocatedBytesForCurrentThread() - applyAllocatedBytesBefore);
             _currentProjectPath = dialog.FileName;
             AutoSaveStatus.Text = "Project loaded";
-            ShowStatus($"Opened project ({_voxels.Count:N0} blocks) · apply {applyElapsed.TotalMilliseconds:N0} ms · {applyAllocatedBytes / (1024.0 * 1024.0):N1} MB allocated.");
+            ShowStatus($"Opened project ({_voxels.Count:N0} blocks) · read {readMetrics.Elapsed.TotalMilliseconds:N0} ms / {readMetrics.AllocatedBytes / (1024.0 * 1024.0):N1} MB · apply {applyElapsed.TotalMilliseconds:N0} ms / {applyAllocatedBytes / (1024.0 * 1024.0):N1} MB.");
         }
         catch (Exception ex)
         {
