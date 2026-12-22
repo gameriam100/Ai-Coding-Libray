@@ -1,0 +1,30 @@
+name: VoxelForge Windows build and diagnostics
+
+on:
+  push:
+    paths:
+      - "Apps/VoxelForge/**"
+      - ".github/workflows/voxel-forge-windows.yml"
+  pull_request:
+    paths:
+      - "Apps/VoxelForge/**"
+      - ".github/workflows/voxel-forge-windows.yml"
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Run standalone storage and rendering diagnostics
+        run: dotnet run --project Apps/VoxelForge/Tests/RleStorage.Tests.csproj -c Release
+
+      - name: Build VoxelForge
+        run: dotnet build Apps/VoxelForge/VoxelForge.Native.csproj -c Release -p:Platform=x64
