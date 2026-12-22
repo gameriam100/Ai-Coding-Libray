@@ -28,3 +28,23 @@ jobs:
 
       - name: Build VoxelForge
         run: dotnet build Apps/VoxelForge/VoxelForge.Native.csproj -c Release -p:Platform=x64
+
+      - name: Publish 64-bit single-file application
+        shell: pwsh
+        run: |
+          dotnet publish Apps/VoxelForge/VoxelForge.Native.csproj `
+            --configuration Release `
+            --runtime win-x64 `
+            --self-contained true `
+            -p:PlatformTarget=x64 `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:PublishTrimmed=false `
+            -p:PublishReadyToRun=false `
+            -p:DebugType=None `
+            -p:DebugSymbols=false `
+            -o "$env:RUNNER_TEMP/VoxelForgePublish"
+          if (-not (Test-Path "$env:RUNNER_TEMP/VoxelForgePublish/VoxelForge.exe")) {
+            throw "Single-file publish did not produce VoxelForge.exe."
+          }
