@@ -70,8 +70,8 @@ internal static class RayVoxelInstanceFlags
 
 internal readonly record struct RayVoxelInstance(byte X, byte Y, byte Z, ushort Palette,
     ushort ShapeIndex, byte Sunlight, byte BlockLight, byte Flags,
-    byte SunlightTop, byte SunlightBottom, byte SunlightPositiveX,
-    byte SunlightNegativeX, byte SunlightPositiveZ, byte SunlightNegativeZ);
+    byte SunlightTop = 255, byte SunlightBottom = 255, byte SunlightPositiveX = 255,
+    byte SunlightNegativeX = 255, byte SunlightPositiveZ = 255, byte SunlightNegativeZ = 255);
 
 /// <summary>
 /// Immutable worker-thread output for one chunk's ray-renderable blocks.
