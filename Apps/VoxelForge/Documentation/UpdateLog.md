@@ -1,3 +1,4 @@
+1.6.024 — Cached runtime material IDs by block ID during project microvoxel restoration.
 1.6.023 — Coalesced concurrent voxel-shape geometry cache misses so identical shape/material requests share one CPU build.
 1.6.022 — Split project-load diagnostics into background file read/decompression and UI-thread application time/allocation measurements.
 1.6.021 — Added project-application elapsed-time and UI-thread allocation diagnostics to successful project loads.
