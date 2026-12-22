@@ -5,6 +5,8 @@ internal static class VoxelShapeGeometryCacheDiagnostics
     public static void RunAll()
     {
         VerifyBakedShapeCacheIdentity();
+        VerifyCacheEvictionAndOversizedBypass();
+        VerifyConcurrentCachePublication();
 
         var cache = new VoxelShapeGeometryCache();
         var voxels = new bool[16 * 16 * 16];
@@ -89,6 +91,78 @@ internal static class VoxelShapeGeometryCacheDiagnostics
         BakedBlockShape materialAfterMutation = BakedBlockShape.For(sameShapeData, mutableVoxelMaterials, ["zero", "one"]);
         if (ReferenceEquals(materialBeforeMutation, materialAfterMutation))
             throw new InvalidOperationException("Mutating per-voxel material IDs must invalidate baked material geometry.");
+    }
+
+    private static void VerifyCacheEvictionAndOversizedBypass()
+    {
+        var cache = new VoxelShapeGeometryCache();
+        var shapeData = new bool[16 * 16 * 16];
+        shapeData[0] = true;
+        BakedBlockShape shape = BakedBlockShape.For(shapeData, null, null);
+        const int fiveMiBVertices = (5 * 1024 * 1024) / PackedVoxelVertexBuilder.Stride;
+        int firstBuilds = 0;
+        int secondBuilds = 0;
+
+        PackedVoxelVertex[] first = cache.GetOrAdd(shape, [101], () =>
+        {
+            firstBuilds++;
+            return new PackedVoxelVertex[fiveMiBVertices];
+        });
+        PackedVoxelVertex[] second = cache.GetOrAdd(shape, [102], () =>
+        {
+            secondBuilds++;
+            return new PackedVoxelVertex[fiveMiBVertices];
+        });
+
+        if (firstBuilds != 1 || secondBuilds != 1 || cache.Count != 1 ||
+            cache.CachedBytes > 8L * 1024 * 1024)
+            throw new InvalidOperationException("Cache did not evict the least-recently-used entry within its byte budget.");
+
+        PackedVoxelVertex[] secondHit = cache.GetOrAdd(shape, [102], () =>
+        {
+            secondBuilds++;
+            return new PackedVoxelVertex[fiveMiBVertices];
+        });
+        if (!ReferenceEquals(second, secondHit) || secondBuilds != 1)
+            throw new InvalidOperationException("The most recently used cache entry was evicted unexpectedly.");
+
+        PackedVoxelVertex[] firstAgain = cache.GetOrAdd(shape, [101], () =>
+        {
+            firstBuilds++;
+            return new PackedVoxelVertex[fiveMiBVertices];
+        });
+        if (ReferenceEquals(first, firstAgain) || firstBuilds != 2 || cache.Count != 1)
+            throw new InvalidOperationException("An evicted cache entry was not regenerated on demand.");
+
+        long retainedBytes = cache.CachedBytes;
+        int oversizedBuilds = 0;
+        cache.GetOrAdd(shape, [103], () =>
+        {
+            oversizedBuilds++;
+            return new PackedVoxelVertex[(8 * 1024 * 1024) / PackedVoxelVertexBuilder.Stride + 1];
+        });
+        if (oversizedBuilds != 1 || cache.CachedBytes != retainedBytes || cache.Count != 1)
+            throw new InvalidOperationException("Oversized geometry should bypass the cache without evicting valid entries.");
+    }
+
+    private static void VerifyConcurrentCachePublication()
+    {
+        var cache = new VoxelShapeGeometryCache();
+        var shapeData = new bool[16 * 16 * 16];
+        shapeData[0] = true;
+        BakedBlockShape shape = BakedBlockShape.For(shapeData, null, null);
+        var results = new PackedVoxelVertex[16][];
+        Parallel.For(0, results.Length, index =>
+        {
+            results[index] = cache.GetOrAdd(shape, [77, 78], () =>
+                [new PackedVoxelVertex { Layer = 77 }]);
+        });
+
+        for (int index = 1; index < results.Length; index++)
+            if (!ReferenceEquals(results[0], results[index]))
+                throw new InvalidOperationException("Concurrent cache misses published different geometry arrays for one key.");
+        if (cache.Count != 1 || cache.CachedBytes != PackedVoxelVertexBuilder.Stride)
+            throw new InvalidOperationException("Concurrent cache publication corrupted cache accounting.");
     }
 
 }
