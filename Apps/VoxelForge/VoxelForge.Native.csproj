@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.031</Version>
-    <AssemblyVersion>1.6.031.0</AssemblyVersion>
-    <FileVersion>1.6.031.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.031 - motion-adaptive camera rendering</InformationalVersion>
+    <Version>1.6.032</Version>
+    <AssemblyVersion>1.6.032.0</AssemblyVersion>
+    <FileVersion>1.6.032.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.032 - cached custom block draw state</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
