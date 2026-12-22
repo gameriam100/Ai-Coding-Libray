@@ -17,6 +17,7 @@ using System.Windows.Threading;
 namespace VoxelForge.Native;
 
 internal readonly record struct BakedBlockInstance(Cell Cell, string BlockId, BakedBlockShape Shape);
+internal readonly record struct RayVoxelCustomShapeSnapshot(bool[] Occupancy, byte[]? Materials, string[]? MaterialIds);
 internal readonly record struct BoundaryShapeSnapshot(int Index, BakedBlockShape Shape);
 
 public partial class MainWindow
@@ -831,6 +832,7 @@ public partial class MainWindow
             : 0;
         var cells = new BlockCellSnapshot[indexedCellCount];
         var bakedBlocks = new List<BakedBlockInstance>();
+        var rayCustomShapes = new Dictionary<string, RayVoxelCustomShapeSnapshot>(StringComparer.Ordinal);
         // Resolve each custom block definition once for this chunk snapshot. The
         // global baked-shape cache validates 4,096 occupancy values and material
         // inputs, so repeating that lookup for every placed instance stalls capture.
@@ -843,11 +845,20 @@ public partial class MainWindow
             {
                 var cell = new Cell(span.X, y, span.Z);
                 if (!_voxels.TryGetValue(cell, out BlockDefinition? block)) continue;
-                if (block.CustomShapeVoxels is { Length: 4096 } shape &&
-                    bakedShapeLookup.GetOrBake(block.Id, shape, block.CustomShapeMaterials, block.CustomShapeColorIds) is { IsFullCube: false } baked)
-                    bakedBlocks.Add(new BakedBlockInstance(cell, block.Id, baked));
-                else
-                    cells[cellCount++] = new BlockCellSnapshot(cell, block.Id);
+                if (block.CustomShapeVoxels is { Length: RayVoxelShape.VoxelCount } shape)
+                {
+                    if (!rayCustomShapes.ContainsKey(block.Id))
+                        rayCustomShapes.Add(block.Id, new RayVoxelCustomShapeSnapshot(
+                            (bool[])shape.Clone(),
+                            block.CustomShapeMaterials is { Length: RayVoxelShape.VoxelCount } materials ? (byte[])materials.Clone() : null,
+                            block.CustomShapeColorIds is { Length: > 0 } colorIds ? (string[])colorIds.Clone() : null));
+                    if (bakedShapeLookup.GetOrBake(block.Id, shape, block.CustomShapeMaterials, block.CustomShapeColorIds) is { IsFullCube: false } baked)
+                    {
+                        bakedBlocks.Add(new BakedBlockInstance(cell, block.Id, baked));
+                        continue;
+                    }
+                }
+                cells[cellCount++] = new BlockCellSnapshot(cell, block.Id);
             }
         }
         if (cellCount != cells.Length) Array.Resize(ref cells, cellCount);
@@ -1022,6 +1033,9 @@ public partial class MainWindow
                     byte[] ambientLightLevels = useSunlightShading
                         ? BuildAmbientLightMap(occupancy, skylight, originY, token)
                         : Enumerable.Repeat((byte)7, 18 * 18 * 18).ToArray();
+                    RayVoxelChunkData rayVoxelData = BuildRayVoxelChunkData(
+                        key, cells, bakedBlocks, smallCells, rayCustomShapes, layerBasesSnapshot,
+                        ambientLightLevels, lightSources, token);
                     if (cells.Length > 0)
                         BuildGreedyChunkVertices(key, cells, occupancy, ambientLightLevels, lightSources, layerBasesSnapshot,
                             useGreedyMeshing, cullHiddenBlockFaces, useAmbientOcclusion, useSunlightShading,
@@ -1041,7 +1055,7 @@ public partial class MainWindow
                             (long)IndexedChunkMeshBuilder.MaxQuadsPerChunk * 4)
                         packedVertices.AddRange(bakedDetailVertices);
                     IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.BuildPacked(
-                        packedVertices, baseBlockQuadCount, token);
+                        packedVertices, baseBlockQuadCount, token) with { RayVoxelData = rayVoxelData };
                     buildCompleted = true;
                     return indexedMesh;
                 }
@@ -1131,6 +1145,98 @@ public partial class MainWindow
             QueueChunkBuild(key, bypassDebounce: true);
         }
         if (_urgentChunkBuilds.Count > 0) ScheduleChunkStreaming();
+    }
+
+
+    private static RayVoxelChunkData BuildRayVoxelChunkData(
+        RenderChunkKey key,
+        BlockCellSnapshot[] cells,
+        List<BakedBlockInstance> bakedBlocks,
+        SmallBlockSnapshot[] smallCells,
+        IReadOnlyDictionary<string, RayVoxelCustomShapeSnapshot> customShapes,
+        IReadOnlyDictionary<string, int> layerBases,
+        byte[] ambientLightLevels,
+        BlockLightSource[] lightSources,
+        CancellationToken token)
+    {
+        if (cells.Length == 0 && bakedBlocks.Count == 0 && smallCells.Length == 0)
+            return RayVoxelChunkData.Empty;
+
+        const int lightWidth = 18;
+        var builder = new RayVoxelChunkDataBuilder();
+        var cube = new bool[RayVoxelShape.VoxelCount];
+        Array.Fill(cube, true);
+        int originX = key.X * RenderChunkSize;
+        int originY = key.Y * RenderChunkSize;
+        int originZ = key.Z * RenderChunkSize;
+
+        foreach (BlockCellSnapshot entry in cells)
+        {
+            token.ThrowIfCancellationRequested();
+            Cell cell = entry.Cell;
+            int x = cell.X - originX;
+            int y = cell.Y - originY;
+            int z = cell.Z - originZ;
+            customShapes.TryGetValue(entry.BlockId, out RayVoxelCustomShapeSnapshot custom);
+            bool[] occupancy = custom.Occupancy ?? cube;
+            ReadOnlySpan<byte> materials = custom.Materials is null
+                ? ReadOnlySpan<byte>.Empty : custom.Materials;
+            builder.Add(entry.BlockId, x, y, z, occupancy, materials,
+                GetRayPalette(entry.BlockId), GetRaySunlight(x, y, z),
+                ComputeBlockLightBucket(cell, lightSources),
+                shapeKey: custom.Occupancy is null ? "shared-full-cube" : entry.BlockId,
+                materialIds: custom.MaterialIds);
+        }
+
+        foreach (BakedBlockInstance entry in bakedBlocks)
+        {
+            token.ThrowIfCancellationRequested();
+            Cell cell = entry.Cell;
+            int x = cell.X - originX;
+            int y = cell.Y - originY;
+            int z = cell.Z - originZ;
+            if (!customShapes.TryGetValue(entry.BlockId, out RayVoxelCustomShapeSnapshot custom))
+                continue;
+            builder.Add(entry.BlockId, x, y, z, custom.Occupancy,
+                custom.Materials is null ? ReadOnlySpan<byte>.Empty : custom.Materials,
+                GetRayPalette(entry.BlockId), GetRaySunlight(x, y, z),
+                ComputeBlockLightBucket(cell, lightSources), materialIds: custom.MaterialIds);
+        }
+
+        foreach (SmallBlockSnapshot entry in smallCells)
+        {
+            token.ThrowIfCancellationRequested();
+            MicroCell micro = entry.Cell;
+            int x = micro.X - originX * 16;
+            int y = micro.Y - originY * 16;
+            int z = micro.Z - originZ * 16;
+            Cell parent = ToBlockCell(micro);
+            int blockX = parent.X - originX;
+            int blockY = parent.Y - originY;
+            int blockZ = parent.Z - originZ;
+            builder.Add(entry.BlockId, x, y, z, cube,
+                palette: GetRayPalette(entry.BlockId),
+                sunlight: GetRaySunlight(blockX, blockY, blockZ),
+                blockLight: ComputeBlockLightBucket(parent, lightSources),
+                flags: RayVoxelInstanceFlags.MicroVoxel,
+                shapeKey: "shared-micro-cube");
+        }
+
+        return builder.Build();
+
+        byte GetRayPalette(string blockId) =>
+            layerBases.TryGetValue(blockId, out int layer)
+                ? (byte)Math.Clamp(layer, 0, byte.MaxValue)
+                : (byte)0;
+
+        byte GetRaySunlight(int x, int y, int z)
+        {
+            int ix = Math.Clamp(x + 1, 0, 17);
+            int iy = Math.Clamp(y + 1, 0, 17);
+            int iz = Math.Clamp(z + 1, 0, 17);
+            byte level = ambientLightLevels[ix + lightWidth * (iy + lightWidth * iz)];
+            return (byte)Math.Clamp((level * 255 + 3) / 7, 0, 255);
+        }
     }
 
     private static bool IsChunkOccupied(byte[] occupancy, int x, int y, int z)

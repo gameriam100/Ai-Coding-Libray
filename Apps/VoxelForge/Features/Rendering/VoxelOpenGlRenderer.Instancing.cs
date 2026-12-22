@@ -93,6 +93,8 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private void ReleaseInstancingResources()
     {
+        ClearChunkRayVoxelData();
+        ReleaseRayVoxelTextureResources();
         ClearChunkInstances();
         foreach (var shape in _shapeBuffers)
         {

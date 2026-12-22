@@ -1331,6 +1331,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (clearChunks)
         {
             ClearChunkInstances();
+            ClearChunkRayVoxelData();
             foreach (var old in _chunks.Values)
                 DeleteChunkGpuMesh(old);
             _chunks.Clear();
@@ -1343,6 +1344,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             {
                 var key = _pendingRemovalScratch[removalIndex];
                 RemoveChunkInstances(key);
+                RemoveChunkRayVoxelData(key);
                 if (_chunks.Remove(key, out var old))
                     DeleteChunkGpuMesh(old);
             }
@@ -1358,6 +1360,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (pair.Value.IsEmpty)
             {
                 RemoveChunkInstances(pair.Key);
+                RemoveChunkRayVoxelData(pair.Key);
                 if (_chunks.Remove(pair.Key, out var emptyOld))
                 {
                     RemoveResidentChunkEntry(pair.Key);
@@ -1425,6 +1428,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
                 _chunks[pair.Key] = uploadedMesh;
                 meshCommitted = true;
                 SetChunkInstances(pair.Key, indexedMesh.Instances);
+                SetChunkRayVoxelData(pair.Key, indexedMesh.RayVoxelData);
 
                 if (!hasPrevious)
                     Interlocked.Increment(ref _residentChunkMeshCount);

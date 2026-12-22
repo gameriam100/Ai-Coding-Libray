@@ -17,6 +17,8 @@ internal sealed record IndexedChunkMesh(PackedVoxelVertex[] Vertices, int QuadCo
 {
     public static IndexedChunkMesh Empty { get; } = new(Array.Empty<PackedVoxelVertex>(), 0);
     public bool IsEmpty => QuadCount == 0;
+    public RayVoxelChunkData RayVoxelData { get; init; } = RayVoxelChunkData.Empty;
+    public bool HasRayVoxelData => !RayVoxelData.IsEmpty;
     public BlockInstanceBatch[] Instances { get; init; } = Array.Empty<BlockInstanceBatch>();
     // The base-block range is a valid distant LOD; microvoxel quads follow it.
     private int? _baseQuadCount;
