@@ -19,8 +19,9 @@ internal sealed class RayVoxelShape
     public ReadOnlyMemory<byte> Voxels => _voxels;
     public bool IsEmpty { get; }
     public int OccupiedVoxelCount { get; }
+    public string[] MaterialIds { get; }
 
-    public RayVoxelShape(ReadOnlySpan<bool> occupancy, ReadOnlySpan<byte> materials = default)
+    public RayVoxelShape(ReadOnlySpan<bool> occupancy, ReadOnlySpan<byte> materials = default, string[]? materialIds = null)
     {
         if (occupancy.Length != VoxelCount)
             throw new ArgumentException($"Ray voxel shapes must contain exactly {VoxelCount} occupancy values.", nameof(occupancy));
@@ -40,6 +41,7 @@ internal sealed class RayVoxelShape
 
         OccupiedVoxelCount = occupied;
         IsEmpty = occupied == 0;
+        MaterialIds = materialIds is { Length: > 0 } ? (string[])materialIds.Clone() : Array.Empty<string>();
     }
 
     public byte GetVoxel(int x, int y, int z)
@@ -61,8 +63,13 @@ internal sealed class RayVoxelShape
 /// Compact, chunk-local placement consumed by the future GPU instance stream.
 /// Coordinates are byte-sized because chunk dimensions are smaller than 256.
 /// </summary>
+internal static class RayVoxelInstanceFlags
+{
+    public const byte MicroVoxel = 1;
+}
+
 internal readonly record struct RayVoxelInstance(byte X, byte Y, byte Z, byte Palette,
-    byte ShapeIndex, byte Sunlight, byte BlockLight, byte Flags);
+    ushort ShapeIndex, byte Sunlight, byte BlockLight, byte Flags);
 
 /// <summary>
 /// Immutable worker-thread output for one chunk's ray-renderable blocks.
@@ -81,8 +88,8 @@ internal sealed class RayVoxelChunkData
     {
         Shapes = shapes ?? throw new ArgumentNullException(nameof(shapes));
         Instances = instances ?? throw new ArgumentNullException(nameof(instances));
-        if (shapes.Length > byte.MaxValue + 1)
-            throw new ArgumentOutOfRangeException(nameof(shapes), "A chunk cannot reference more than 256 unique ray voxel shapes.");
+        if (shapes.Length > ushort.MaxValue + 1)
+            throw new ArgumentOutOfRangeException(nameof(shapes), "A chunk cannot reference more than 65,536 unique ray voxel shapes.");
 
         foreach (RayVoxelInstance instance in instances)
             if (instance.ShapeIndex >= shapes.Length)
@@ -97,25 +104,27 @@ internal sealed class RayVoxelChunkData
 /// </summary>
 internal sealed class RayVoxelChunkDataBuilder
 {
-    private readonly Dictionary<string, byte> _shapeIndices = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ushort> _shapeIndices = new(StringComparer.Ordinal);
     private readonly List<RayVoxelShape> _shapes = new();
     private readonly List<RayVoxelInstance> _instances = new();
 
     public void Add(string blockId, int x, int y, int z, ReadOnlySpan<bool> occupancy,
         ReadOnlySpan<byte> materials = default, byte palette = 0,
-        byte sunlight = 255, byte blockLight = 0, byte flags = 0)
+        byte sunlight = 255, byte blockLight = 0, byte flags = 0,
+        string? shapeKey = null, string[]? materialIds = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(blockId);
+        string cacheKey = shapeKey ?? blockId;
         if ((uint)x > byte.MaxValue || (uint)y > byte.MaxValue || (uint)z > byte.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(x), "Ray voxel coordinates must fit in one byte.");
 
-        if (!_shapeIndices.TryGetValue(blockId, out byte shapeIndex))
+        if (!_shapeIndices.TryGetValue(cacheKey, out ushort shapeIndex))
         {
-            if (_shapes.Count > byte.MaxValue)
-                throw new InvalidOperationException("A chunk contains more than 256 unique ray voxel shapes.");
-            shapeIndex = (byte)_shapes.Count;
-            _shapeIndices.Add(blockId, shapeIndex);
-            _shapes.Add(new RayVoxelShape(occupancy, materials));
+            if (_shapes.Count > ushort.MaxValue)
+                throw new InvalidOperationException("A chunk contains more than 65,536 unique ray voxel shapes.");
+            shapeIndex = (ushort)_shapes.Count;
+            _shapeIndices.Add(cacheKey, shapeIndex);
+            _shapes.Add(new RayVoxelShape(occupancy, materials, materialIds));
         }
 
         _instances.Add(new RayVoxelInstance((byte)x, (byte)y, (byte)z,

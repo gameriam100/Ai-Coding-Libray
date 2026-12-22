@@ -31,13 +31,15 @@ internal static class RayVoxelChunkDataDiagnostics
         materials[0] = 0;
         materials[^1] = byte.MaxValue;
 
-        var shape = new RayVoxelShape(occupancy, materials);
+        var shape = new RayVoxelShape(occupancy, materials, ["stone", "gem"]);
         Require(shape.OccupiedVoxelCount == 2, "Custom shape occupancy count is incorrect.");
         Require(shape.GetVoxel(0, 0, 0) == 1,
             "Material zero must be remapped because zero means empty.");
         Require(shape.GetVoxel(15, 15, 15) == byte.MaxValue,
             "Material 255 must remain available for occupied voxels.");
         Require(shape.GetVoxel(1, 0, 0) == 0, "Empty custom voxels must remain zero.");
+        Require(shape.MaterialIds.SequenceEqual(["stone", "gem"]),
+            "Custom material identifiers must survive shape conversion.");
     }
 
     private static void VerifyChunkShapeSharing()
@@ -59,6 +61,19 @@ internal static class RayVoxelChunkDataDiagnostics
             chunk.Instances[0].BlockLight == 12, "Instance attributes were not preserved.");
         Require(chunk.Instances[1].X == 5 && chunk.Instances[1].Y == 6 && chunk.Instances[1].Z == 7,
             "Second instance coordinates were not preserved.");
+
+        builder = new RayVoxelChunkDataBuilder();
+        builder.Add("stone", 0, 0, 0, occupancy, shapeKey: "shared-cube");
+        builder.Add("dirt", 1, 0, 0, occupancy, shapeKey: "shared-cube");
+        builder.Add("micro", 255, 255, 255, occupancy,
+            flags: RayVoxelInstanceFlags.MicroVoxel, shapeKey: "shared-micro-cube");
+        chunk = builder.Build();
+        Require(chunk.Shapes.Length == 2, "Shared cube shapes should be stored only once per shape key.");
+        Require(chunk.Instances[0].ShapeIndex == chunk.Instances[1].ShapeIndex,
+            "Different block materials using the shared cube must reuse one shape.");
+        Require(chunk.Instances[2].X == 255 && chunk.Instances[2].Y == 255 && chunk.Instances[2].Z == 255 &&
+            chunk.Instances[2].Flags == RayVoxelInstanceFlags.MicroVoxel,
+            "Microvoxel grid coordinates and scale flags must be preserved.");
     }
 
     private static void VerifyInvalidInput()
