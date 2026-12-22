@@ -100,8 +100,14 @@ public partial class MainWindow
         _positionalAudio = null;
         if (_editorStateInitialized)
         {
-            SaveProjectToAutosave();
-            try { SaveActiveWorldSnapshotOnShutdown(); } catch { }
+            // The 3D block maker temporarily replaces the live world with a private
+            // 16³ workspace. Never serialize that workspace as the user's autosave
+            // or active-world snapshot when the application closes mid-session.
+            if (!_isBuildingCustomBlock)
+            {
+                SaveProjectToAutosave();
+                try { SaveActiveWorldSnapshotOnShutdown(); } catch { }
+            }
             SaveQuickAccess();
             PersistWaypoints();
         }

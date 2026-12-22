@@ -127,12 +127,13 @@ public partial class MainWindow
             float renderScale = fallbackActive
                 ? Math.Min((float)_renderResolutionScale, 0.5f)
                 : (float)_renderResolutionScale;
+            bool customBlockBuildMode = _isBuildingCustomBlock;
             RenderQualitySettings renderQuality = new(
-                _showEditorGrid && _renderGridEnabled && !fallbackActive,
-                fallbackActive ? 0 : _gridDetail,
+                !customBlockBuildMode && _showEditorGrid && _renderGridEnabled && !fallbackActive,
+                customBlockBuildMode || fallbackActive ? 0 : _gridDetail,
                 _renderVoidEnabled,
-                _renderFloorEnabled,
-                _renderGridEnabled && !fallbackActive,
+                !customBlockBuildMode && _renderFloorEnabled,
+                !customBlockBuildMode && _renderGridEnabled && !fallbackActive,
                 _renderChunksEnabled,
                 _renderSkyEnabled,
                 _renderParticlesEnabled,

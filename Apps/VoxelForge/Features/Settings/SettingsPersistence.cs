@@ -340,7 +340,7 @@ public partial class MainWindow
 
     private async void AutosaveTimer_Tick(object? sender, EventArgs e)
     {
-        if (_loadingProject || !_autosaveDirty || _autosaveInProgress) return;
+        if (_loadingProject || _isBuildingCustomBlock || !_autosaveDirty || _autosaveInProgress) return;
         if (_isInteractive || Volatile.Read(ref _activeChunkBuildJobs) > 0) return;
         if (IsPlayerRecentlyActive() || _editTimer.IsEnabled ||
             _placeQueue.Count > 0 || _breakQueue.Count > 0 || _pendingRenderCells.Count > 0) return;
@@ -457,7 +457,7 @@ public partial class MainWindow
     private bool CanContinueAutosave(int expectedRevision)
     {
         return !_renderShutdown.IsCancellationRequested &&
-            !_loadingProject && !_isInteractive &&
+            !_loadingProject && !_isBuildingCustomBlock && !_isInteractive &&
             expectedRevision == _autosaveRevision &&
             Volatile.Read(ref _activeChunkBuildJobs) == 0 &&
             !_editTimer.IsEnabled && _placeQueue.Count == 0 &&
@@ -468,7 +468,7 @@ public partial class MainWindow
 
     private void ScheduleAutosave()
     {
-        if (_loadingProject) return;
+        if (_loadingProject || _isBuildingCustomBlock) return;
         _autosaveDirty = true;
         _autosaveRevision++;
         _lastChangeTime = DateTime.UtcNow;
@@ -477,7 +477,7 @@ public partial class MainWindow
 
     private void SaveProjectToAutosave()
     {
-        if (_loadingProject || !_autosaveDirty && File.Exists(AutosaveManifestPath)) return;
+        if (_loadingProject || _isBuildingCustomBlock || !_autosaveDirty && File.Exists(AutosaveManifestPath)) return;
         try
         {
             IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks =

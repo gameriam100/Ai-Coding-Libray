@@ -380,6 +380,11 @@ public partial class MainWindow
 
     private async void SaveProject_Click(object sender, RoutedEventArgs e)
     {
+        if (_isBuildingCustomBlock)
+        {
+            ShowStatus("Leave the 3D Block Maker before saving a project.");
+            return;
+        }
         var dialog = new SaveFileDialog
         {
             Filter = "VoxelForge binary project (*.vxf)|*.vxf",
@@ -433,6 +438,11 @@ public partial class MainWindow
 
     private async void OpenProject_Click(object sender, RoutedEventArgs e)
     {
+        if (_isBuildingCustomBlock)
+        {
+            ShowStatus("Leave the 3D Block Maker before opening a project.");
+            return;
+        }
         var dialog = new OpenFileDialog
         {
             Filter = "VoxelForge projects (*.vxf;*.json)|*.vxf;*.json|All files (*.*)|*.*"

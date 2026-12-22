@@ -14,6 +14,10 @@ public partial class MainWindow
 {
     private readonly DispatcherTimer _customBlockPreviewTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private string _customBlockName = "Custom 3D Block";
+    private long _customBlockPreviewLastVoxelRevision = -1;
+    private Point3D _focusBeforeBlockMaker;
+    private double _distanceBeforeBlockMaker;
+    private bool _hasBlockMakerCameraSnapshot;
     private void OpenTextureMaker_Click(object sender, RoutedEventArgs e)
     {
         var editor = new TextureMakerWindow { Owner = this };
@@ -56,6 +60,12 @@ public partial class MainWindow
         {
             // Never allow a UI event exception to terminate the editor. Keep the
             // original world snapshot available so the user can retry recovery.
+            if (_worldBeforeBlockMaker is not null && !_isBuildingCustomBlock)
+            {
+                _isBuildingCustomBlock = true;
+                if (!_customBlockPreviewTimer.IsEnabled) _customBlockPreviewTimer.Start();
+                if (_isInteractive && !_interactiveMenuOpen) StartMovementFrames();
+            }
             ShowStatus($"3D Block Maker failed: {ex.Message}");
         }
     }
@@ -76,6 +86,10 @@ public partial class MainWindow
         }
 
         _worldBeforeBlockMaker = CreateProjectDto();
+        _focusBeforeBlockMaker = _focus;
+        _distanceBeforeBlockMaker = _distance;
+        _hasBlockMakerCameraSnapshot = true;
+        _customBlockPreviewLastVoxelRevision = -1;
         _customBlockName = "Custom 3D Block";
         if (FindName("CustomBlockNameBox") is TextBox nameBox) nameBox.Text = _customBlockName;
         if (FindName("CustomBlockMakerPanel") is FrameworkElement makerPanel) makerPanel.Visibility = Visibility.Visible;
@@ -89,7 +103,7 @@ public partial class MainWindow
         _customBlockPreviewTimer.Start();
         _isBuildingCustomBlock = true;
         _autosaveTimer.Stop();
-        _currentProjectPath = null;
+        // Keep the active project path: the temporary maker chunk is not a new project.
         _voxels.Clear();
         _smallVoxels.Clear();
         _blockAttributes.Clear();
@@ -157,6 +171,15 @@ public partial class MainWindow
             shape[(y * 16 + z) * 16 + x] = true;
         }
 
+        var materialCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in _voxels)
+            if (pair.Key.Y > 0) materialCounts[pair.Value.Id] = materialCounts.GetValueOrDefault(pair.Value.Id) + 1;
+        foreach (var pair in _smallVoxels)
+            materialCounts[pair.Value.Id] = materialCounts.GetValueOrDefault(pair.Value.Id) + 1;
+        string customMaterialId = materialCounts.Count == 0
+            ? "grass_block"
+            : materialCounts.OrderByDescending(item => item.Value).First().Key;
+
         ProjectDto savedWorld = _worldBeforeBlockMaker;
         _autosaveTimer.Stop();
 
@@ -166,12 +189,20 @@ public partial class MainWindow
         _isBuildingCustomBlock = false;
         ApplyProjectDto(savedWorld);
         _worldBeforeBlockMaker = null;
+        if (_hasBlockMakerCameraSnapshot)
+        {
+            _focus = _focusBeforeBlockMaker;
+            _distance = _distanceBeforeBlockMaker;
+            _hasBlockMakerCameraSnapshot = false;
+            UpdateCamera();
+        }
 
         try
         {
             if (shape.Any(occupied => occupied))
             {
-                BlockDefinition template = FindBlock("grass_block");
+                BlockDefinition template = _blocks.FirstOrDefault(candidate =>
+                    candidate.Id == customMaterialId && !candidate.IsDeleted) ?? FindBlock("grass_block");
                 string blockName = string.IsNullOrWhiteSpace(_customBlockName) ? "Custom 3D Block" : _customBlockName.Trim();
                 BlockDefinition block = AddCustomTextureBlock(
                     "custom_texture_" + Guid.NewGuid().ToString("N"),
@@ -219,6 +250,7 @@ public partial class MainWindow
     private void RenderCustomBlockPreview()
     {
         if (!_isBuildingCustomBlock || FindName("CustomBlockPreviewImage") is not Image preview) return;
+        if (_customBlockPreviewLastVoxelRevision == _voxelRevision) return;
         if (FindName("CustomBlockNameBox") is TextBox nameBox)
             _customBlockName = string.IsNullOrWhiteSpace(nameBox.Text) ? "Custom 3D Block" : nameBox.Text.Trim();
         var occupied = new bool[4096];
@@ -271,6 +303,7 @@ public partial class MainWindow
             }
         }
         preview.Source = new DrawingImage(drawing);
+        _customBlockPreviewLastVoxelRevision = _voxelRevision;
     }
 
     private void SetCustomBlockMakerButtonText(string text)
