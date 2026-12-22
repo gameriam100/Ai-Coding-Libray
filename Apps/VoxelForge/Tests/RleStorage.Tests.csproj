@@ -13,6 +13,10 @@
     <Compile Include="../Core/World/RleVoxelStorage.cs" Link="Source/RleVoxelStorage.cs" />
     <Compile Include="RleChunkIndexDiagnostics.cs" />
     <Compile Include="../Core/World/CollisionOccupancyMap.cs" Link="Source/CollisionOccupancyMap.cs" />
+    <Compile Include="../Core/World/CustomShapeCollisionMap.cs" Link="Source/CustomShapeCollisionMap.cs" />
+    <Compile Include="../Core/Rendering/ChunkOccupancySnapshotBuilder.cs" Link="Source/ChunkOccupancySnapshotBuilder.cs" />
+    <Compile Include="../Core/Concurrency/ChunkBuildVersionTracker.cs" Link="Source/ChunkBuildVersionTracker.cs" />
+    <Compile Include="../Diagnostics/Performance/PerformancePhaseCollector.cs" Link="Source/PerformancePhaseCollector.cs" />
     <Compile Include="../Core/Rendering/IndexedChunkMesh.cs" Link="Source/IndexedChunkMesh.cs" />
     <Compile Include="../Core/Rendering/VoxelFaceWinding.cs" Link="Source/VoxelFaceWinding.cs" />
     <Compile Include="../Core/Rendering/PackedVoxelVertex.cs" Link="Source/PackedVoxelVertex.cs" />
