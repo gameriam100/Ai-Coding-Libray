@@ -2998,7 +2998,13 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             // dithering removes fragments at the render-distance boundary. Do not
             // tint disappearing terrain toward the pale horizon color.
             float combinedFade = min(edgeFade, lodFade);
-            float dither = Bayer4Threshold(ivec2(gl_FragCoord.xy));
+            // Anchor the dissolve pattern in world space. Screen-space dithering changes
+            // as the camera moves, making distant block faces shimmer and flicker.
+            vec3 absNormal = abs(normalize(vNormal));
+            vec2 fadeCell = absNormal.y >= absNormal.x && absNormal.y >= absNormal.z
+                ? vWorldPosition.xz
+                : (absNormal.x >= absNormal.z ? vWorldPosition.zy : vWorldPosition.xy);
+            float dither = Bayer4Threshold(ivec2(floor(fadeCell * 4.0)));
             if (dither >= combinedFade) discard;
             FragColor = vec4(litColor, texel.a);
         }
