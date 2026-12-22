@@ -2,13 +2,13 @@ namespace VoxelForge.Native;
 
 internal struct BlockInstanceData
 {
-    public byte X;
-    public byte Y;
-    public byte Z;
-    public byte Darkness;
-    public ushort Layer;
-    public byte BlockLight;
-    public byte Padding;
+    public byte X = 0;
+    public byte Y = 0;
+    public byte Z = 0;
+    public byte Darkness = 0;
+    public ushort Layer = 0;
+    public byte BlockLight = 0;
+    public byte Padding = 0;
 }
 
 internal sealed record BlockInstanceBatch(PackedVoxelVertex[] Detail, BlockInstanceData[] Instances);
