@@ -1,3 +1,4 @@
+1.6.005 — Added bounded shared CPU shape-geometry caching keyed by voxel shape and material-layer configuration.
 1.6.004 — Added focused RLE chunk-index regressions for run splitting/merging, negative coordinates, chunk-boundary edits, and chunk removal/replacement.
 1.6.003 — Extracted a testable binary project archive codec and added round-trip, malformed-file, and legacy JSON compatibility regression checks.
 1.6.002 — Unified normal and tiny voxel region versioning, snapshots, and occupancy/material query contracts.
