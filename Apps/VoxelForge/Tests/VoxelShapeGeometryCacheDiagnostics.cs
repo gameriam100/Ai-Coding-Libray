@@ -5,6 +5,7 @@ internal static class VoxelShapeGeometryCacheDiagnostics
     public static void RunAll()
     {
         VerifyBakedShapeCacheIdentity();
+        VerifyPerBlockDefinitionLookup();
         VerifyCacheEvictionAndOversizedBypass();
         VerifyConcurrentCachePublication();
         VerifyFailedBuildCanRetry();
@@ -46,6 +47,31 @@ internal static class VoxelShapeGeometryCacheDiagnostics
         if (cache.CachedBytes <= 0 || cache.Count != 4)
             throw new InvalidOperationException("Cached geometry accounting is inconsistent.");
     }
+    private static void VerifyPerBlockDefinitionLookup()
+    {
+        var shapeData = new bool[16 * 16 * 16];
+        shapeData[0] = true;
+        var voxelMaterials = new byte[16 * 16 * 16];
+        voxelMaterials[0] = 1;
+        string[] materials = ["stone", "glass"];
+        var lookup = new BakedBlockShapeLookup();
+
+        BakedBlockShape first = lookup.GetOrBake("custom-stone", shapeData, voxelMaterials, materials);
+        for (int instance = 0; instance < 4096; instance++)
+        {
+            BakedBlockShape reused = lookup.GetOrBake("custom-stone", shapeData, voxelMaterials, materials);
+            if (!ReferenceEquals(first, reused))
+                throw new InvalidOperationException("Repeated placed instances of one block definition did not reuse the chunk snapshot's baked shape.");
+        }
+
+        if (lookup.Count != 1)
+            throw new InvalidOperationException("Per-block lookup retained more than one entry for a repeated block definition.");
+
+        BakedBlockShape second = lookup.GetOrBake("custom-glass", shapeData, voxelMaterials, ["stone", "glass"]);
+        if (lookup.Count != 2 || !ReferenceEquals(first, second))
+            throw new InvalidOperationException("Distinct block definitions must have independent lookup entries while still reusing globally cached immutable geometry.");
+    }
+
     private static void VerifyBakedShapeCacheIdentity()
     {
         var sharedMaterials = new byte[16 * 16 * 16];

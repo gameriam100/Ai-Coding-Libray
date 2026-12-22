@@ -2,6 +2,8 @@
 
 ## In progress
 
+- Step 6 UI-thread snapshot preparation: custom baked shapes are now resolved once per block definition per chunk snapshot, rather than revalidating 4,096 occupancy bytes and material inputs for every placed instance. A regression diagnostic exercises 4,096 repeated lookups and verifies one retained entry per block type.
+
 - Step 7 custom 3D-block visibility: conservative per-shape-batch bounds are now tested against the camera frustum before instanced draw submission. Next, validate culling behavior and measure batch/instance submission changes in representative scenes; do not infer frame-rate gains from submission counters alone.
 
 - Step 8 custom 3D-block render profiling: initial per-frame custom instance, instanced batch, and indexed vertex-reference counters are implemented. Expand repeatable normal/custom/mixed workload benchmarks and capture GPU/CPU frame timings on target hardware.
