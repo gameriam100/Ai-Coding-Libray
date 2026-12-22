@@ -89,7 +89,7 @@ public partial class MainWindow
         _customBlockPreviewTimer.Start();
         _isBuildingCustomBlock = true;
         _autosaveTimer.Stop();
-        _currentProjectPath = null;
+        // Keep the active project path: the temporary maker chunk is not a new project.
         _voxels.Clear();
         _smallVoxels.Clear();
         _blockAttributes.Clear();
@@ -171,7 +171,15 @@ public partial class MainWindow
         {
             if (shape.Any(occupied => occupied))
             {
-                BlockDefinition template = FindBlock("grass_block");
+                var materialCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                foreach (var pair in _voxels)
+                    if (pair.Key.Y > 0) materialCounts[pair.Value.Id] = materialCounts.GetValueOrDefault(pair.Value.Id) + 1;
+                foreach (var pair in _smallVoxels)
+                    materialCounts[pair.Value.Id] = materialCounts.GetValueOrDefault(pair.Value.Id) + 1;
+                BlockDefinition template = materialCounts.Count == 0
+                    ? FindBlock("grass_block")
+                    : _blocks.FirstOrDefault(candidate => candidate.Id == materialCounts.OrderByDescending(item => item.Value).First().Key && !candidate.IsDeleted)
+                        ?? FindBlock("grass_block");
                 string blockName = string.IsNullOrWhiteSpace(_customBlockName) ? "Custom 3D Block" : _customBlockName.Trim();
                 BlockDefinition block = AddCustomTextureBlock(
                     "custom_texture_" + Guid.NewGuid().ToString("N"),
