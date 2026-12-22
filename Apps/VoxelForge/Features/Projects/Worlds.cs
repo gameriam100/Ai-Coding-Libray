@@ -277,7 +277,7 @@ public partial class MainWindow
 
     private async Task SaveActiveWorldSnapshotAsync()
     {
-        if (string.IsNullOrWhiteSpace(_activeWorldId)) return;
+        if (_isBuildingCustomBlock || string.IsNullOrWhiteSpace(_activeWorldId)) return;
         RleVoxelWorld.Snapshot snapshot = _voxels.CaptureSnapshot();
         ProjectDto metadata = CreateProjectDto(includeBlocks: false);
         string destination = WorldFilePath(_activeWorldId);
@@ -300,7 +300,7 @@ public partial class MainWindow
 
     private void SaveActiveWorldSnapshotOnShutdown()
     {
-        if (string.IsNullOrWhiteSpace(_activeWorldId)) return;
+        if (_isBuildingCustomBlock || string.IsNullOrWhiteSpace(_activeWorldId)) return;
         string destination = WorldFilePath(_activeWorldId);
         string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
