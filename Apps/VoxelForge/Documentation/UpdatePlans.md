@@ -123,3 +123,11 @@
 - Update 19 (complete autosave preparation measurement): the UI-thread preparation timer now includes both the RLE storage clone and project metadata DTO capture for world snapshots and manual project saves. Background serialization and file writing remain separately timed. The live RLE storage is not thread-safe, so moving the clone itself to a worker would race UI-thread edits; do not do that without introducing and validating a synchronization or immutable snapshot boundary.
 
 - Update 18 (measurement before changing GC/autosave): diagnostics record observed GC pause durations alongside collection counts, and separately time UI-thread autosave snapshot preparation versus background serialization/file writing. `System.GC.ConserveMemory=2` and the safe snapshot boundary remain unchanged until representative runtime data demonstrates a problem. GC pause data is sampled after collection-count changes to avoid requesting full GC memory snapshots every frame.
+
+
+## Update 20 — faster development builds
+
+- The default `Build-EXE.bat` path restores incrementally and uses `dotnet build` to compile into the separate `bin/dev` folder, then launches the development apphost. This avoids the single-file bundle and compression work during normal edit/test cycles.
+- `Build-EXE.bat --build-only` runs the same incremental development compile without launching the application, for CI and verification.
+- `Build-EXE.bat --publish` retains the self-contained, compressed, x64 single-file output at `bin/VoxelForge.exe` for distribution. Development builds do not overwrite the published executable.
+- Validation: Windows CI checks the development build path, standalone diagnostics, and the full single-file publish. Compare local elapsed times on a warm build cache; no speedup is claimed until measured on the target PC.

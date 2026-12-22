@@ -26,8 +26,9 @@ jobs:
       - name: Run standalone storage and rendering diagnostics
         run: dotnet run --project Apps/VoxelForge/Tests/RleStorage.Tests.csproj -c Release
 
-      - name: Build VoxelForge
-        run: dotnet build Apps/VoxelForge/VoxelForge.Native.csproj -c Release -p:Platform=x64
+      - name: Build VoxelForge using incremental development mode
+        shell: cmd
+        run: Apps\\VoxelForge\\Build-EXE.bat --build-only
 
       - name: Publish 64-bit single-file application
         shell: pwsh
