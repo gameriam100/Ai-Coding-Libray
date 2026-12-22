@@ -1224,10 +1224,10 @@ public partial class MainWindow
 
         return builder.Build();
 
-        byte GetRayPalette(string blockId) =>
+        ushort GetRayPalette(string blockId) =>
             layerBases.TryGetValue(blockId, out int layer)
-                ? (byte)Math.Clamp(layer, 0, byte.MaxValue)
-                : (byte)0;
+                ? (ushort)Math.Clamp(layer, 0, ushort.MaxValue)
+                : (ushort)0;
 
         byte GetRaySunlight(int x, int y, int z)
         {

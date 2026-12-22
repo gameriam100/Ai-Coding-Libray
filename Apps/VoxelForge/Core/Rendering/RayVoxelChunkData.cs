@@ -68,7 +68,7 @@ internal static class RayVoxelInstanceFlags
     public const byte MicroVoxel = 1;
 }
 
-internal readonly record struct RayVoxelInstance(byte X, byte Y, byte Z, byte Palette,
+internal readonly record struct RayVoxelInstance(byte X, byte Y, byte Z, ushort Palette,
     ushort ShapeIndex, byte Sunlight, byte BlockLight, byte Flags);
 
 /// <summary>
@@ -109,7 +109,7 @@ internal sealed class RayVoxelChunkDataBuilder
     private readonly List<RayVoxelInstance> _instances = new();
 
     public void Add(string blockId, int x, int y, int z, ReadOnlySpan<bool> occupancy,
-        ReadOnlySpan<byte> materials = default, byte palette = 0,
+        ReadOnlySpan<byte> materials = default, ushort palette = 0,
         byte sunlight = 255, byte blockLight = 0, byte flags = 0,
         string? shapeKey = null, string[]? materialIds = null)
     {
