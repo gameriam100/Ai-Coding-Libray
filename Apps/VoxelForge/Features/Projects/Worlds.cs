@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Win32;
 using System.Collections.ObjectModel;
 using System.IO;
@@ -278,7 +279,9 @@ public partial class MainWindow
     private async Task SaveActiveWorldSnapshotAsync()
     {
         if (_isBuildingCustomBlock || string.IsNullOrWhiteSpace(_activeWorldId)) return;
+        long snapshotStarted = Stopwatch.GetTimestamp();
         RleVoxelWorld.Snapshot snapshot = _voxels.CaptureSnapshot();
+        _performancePhases.RecordAutosaveSnapshotPreparation(Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
         ProjectDto metadata = CreateProjectDto(includeBlocks: false);
         string destination = WorldFilePath(_activeWorldId);
         string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -286,10 +289,12 @@ public partial class MainWindow
         {
             await Task.Run(() =>
             {
+                long writeStarted = Stopwatch.GetTimestamp();
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                 using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     WriteBinaryProject(stream, metadata, snapshot);
                 File.Move(temporary, destination, true);
+                _performancePhases.RecordAutosaveBackgroundWrite(Stopwatch.GetElapsedTime(writeStarted).TotalMilliseconds);
             });
         }
         finally
