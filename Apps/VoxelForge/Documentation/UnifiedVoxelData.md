@@ -9,7 +9,7 @@ Establish one logical voxel/material model for normal blocks, tiny blocks, and c
 | Layer | Current representation | Observed behavior / constraint |
 |---|---|---|
 | Normal world blocks | `RleVoxelWorld` over `RleVoxelStorage` | Sparse column-oriented RLE storage; runtime material/type IDs are `ushort`; world coordinates are whole-block `Cell` coordinates. |
-| Tiny world blocks | `Dictionary<MicroCell, BlockDefinition>` | One dictionary entry and object reference per occupied microvoxel; coordinates are 1/16 of a normal block. A separate `_smallCellsByChunk` index supports rendering. |
+| Tiny world blocks | `Dictionary<MicroCell, ushort>` | One compact shared material ID per occupied microvoxel; coordinates are 1/16 of a normal block. A separate `_smallCellsByChunk` index supports rendering. |
 | Custom 3D block definition | `bool[4096]` occupancy on `BlockDefinition.CustomShapeVoxels` | Fixed 16³ occupancy mask. `BakedBlockShape` derives cached surface quads and edge masks from the bool array. The placed parent block supplies the material/texture layer. |
 | Normal collision occupancy | `CollisionOccupancyMap` | Sparse 16³ chunk bitsets (64 64-bit words per chunk); stores occupancy only, not material. |
 | Tiny collision | Mixed-grid queries in the microvoxel mesher and player/world paths | Must preserve micro-coordinate precision and distinguish tiny occupancy from the parent full-block occupancy. |
@@ -18,7 +18,7 @@ Establish one logical voxel/material model for normal blocks, tiny blocks, and c
 
 ## Problems this audit identifies
 
-1. Tiny world voxels store a full `BlockDefinition` reference in a hash dictionary for every occupied microcell, unlike the compact `ushort` material IDs used by normal blocks.
+1. Tiny world voxels now store compact `ushort` material IDs rather than full `BlockDefinition` references. The dictionary still has per-cell key/entry overhead; changing its physical container is a later storage-backend step.
 2. Normal and micro data have separate chunk indexes and snapshot/build inputs, increasing duplicated bookkeeping and making invalidation easy to get wrong.
 3. The custom 3D shape asset is occupancy-only and uses its parent block's material. That is a valid compact asset representation, but it is not the same thing as a placed tiny-voxel field with independently selectable materials.
 4. `CollisionOccupancyMap` is a good bitset primitive for whole-cell occupancy, but it does not yet express a shared multi-resolution occupancy contract.
@@ -55,4 +55,4 @@ Use one shared material registry and one common logical voxel-data contract, wit
 
 ## Next implementation slice
 
-Introduce a shared material registry/ID lookup used by both normal and micro storage, then migrate tiny-voxel values from `BlockDefinition` references to compact IDs while retaining a compatibility adapter at existing call sites. Add round-trip and negative-coordinate tests before changing the micro storage container.
+Completed in Step 2: both `RleVoxelWorld` and the microvoxel map use `VoxelMaterialRegistry`; project/autosave/undo data continues to translate IDs to stable block ID strings. Next, introduce a chunk-local microvoxel storage backend and test serialization/negative coordinates before changing render snapshots.
