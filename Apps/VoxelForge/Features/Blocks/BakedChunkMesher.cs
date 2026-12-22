@@ -55,7 +55,8 @@ internal static class BakedChunkMesher
         var groups = new Dictionary<BakedBlockShape, List<BlockInstanceData>>();
         foreach (BakedPlacement placement in placements)
         {
-            if (placement.Shape.DetailQuadCount == 0) continue;
+            if (placement.Shape.DetailQuadCount == 0 ||
+                (cullHiddenFaces && IsBuried(placement, isSolid, shapeAt))) continue;
             int brightest = 0;
             for (int face = 0; face < 6; face++)
                 brightest = Math.Max(brightest, faceLight(placement.X, placement.Y, placement.Z, face));
@@ -73,6 +74,29 @@ internal static class BakedChunkMesher
             batches.Add(new BlockInstanceBatch(DetailVertices(group.Key,
                 placements.First(p => p.Shape == group.Key).Layers), group.Value.ToArray()));
         return batches.ToArray();
+    }
+
+    private static bool IsBuried(in BakedPlacement block,
+        Func<int, int, int, bool> isSolid, Func<int, int, int, BakedBlockShape?> shapeAt)
+    {
+        for (int face = 0; face < 6; face++)
+        {
+            int step = face % 2 == 0 ? 1 : -1;
+            int x = block.X + (face is 2 or 3 ? step : 0);
+            int y = block.Y + (face is 0 or 1 ? step : 0);
+            int z = block.Z + (face is 4 or 5 ? step : 0);
+            if (isSolid(x, y, z)) continue;
+
+            BakedBlockShape? neighbor = shapeAt(x, y, z);
+            if (neighbor is null) return false;
+            // A custom neighbor covers this side only when its complete
+            // touching boundary is occupied, not merely when it has voxels
+            // somewhere on that face.
+            for (int row = 0; row < Cell; row++)
+                if (neighbor.EdgeRow(face ^ 1, row) != ushort.MaxValue)
+                    return false;
+        }
+        return true;
     }
 
     private static void AddOuterFaces(in BakedPlacement block, BakedBlockShape shape,
