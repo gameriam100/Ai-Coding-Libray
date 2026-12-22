@@ -42,6 +42,11 @@
 - Greedy block meshing groups exposed faces by atlas texture layer, face direction, plane, and sunlight bucket, allowing compatible faces from different block IDs to share quads; microvoxels retain their separate fine-grid mesher.
 - Distance LOD keeps regular block geometry solid and renders microvoxel detail in a separate pass with an optional 256-block (sixteen-chunk) start with a long gradual fade capped at 15% microvoxel coverage reduction; the graphics settings include a persistent toggle for A/B testing. The microvoxel LOD fade uses a screen-space ordered Bayer pattern instead of irregular hash noise; render-distance edge fading blends toward the horizon color rather than discarding fragments, keeping block silhouettes solid. Distant texture minification blends mip levels while retaining nearest-neighbor texel sampling. Disabling LOD draws all visible microvoxel detail without the LOD cutoff; normal render-distance edge fading remains active.
 
+## Update 7 — project-loading efficiency
+
+- First slice: reuse the post-restoration block-ID dictionary for tint, custom-color, selected-block, favorite, and recent-block resolution. This removes repeated linear scans of the block registry during project application without changing project serialization or validation.
+- Further work: profile project loading and reduce remaining temporary DTO/list allocations only where measurements identify a meaningful cost.
+
 ## Next
 
 1. Build and run the standalone tests on Windows, including the six-face winding regression.
