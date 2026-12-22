@@ -26,6 +26,18 @@ public partial class MainWindow
             OpenMenuSection(section);
     }
 
+    private void SelectedBlockShortcut_Click(object sender, RoutedEventArgs e)
+    {
+        OpenMenuSection("blocks");
+        if (_isBuildingCustomBlock)
+        {
+            BlockHomeScreen.Visibility = Visibility.Visible;
+            BlockPaletteScreen.Visibility = Visibility.Collapsed;
+            if (FindName("CustomBlocksCategoryButton") is Button customCategory)
+                customCategory.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private bool IsSelectionToolActive() => _activeTab is "selection" or "structures";
 
     private void OpenMenuSection(string section)
@@ -108,6 +120,11 @@ public partial class MainWindow
     private void Category_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button button || button.Tag is not string category) return;
+        if (_isBuildingCustomBlock && category == "custom")
+        {
+            ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
+            return;
+        }
         _activeCategory = category;
         BlockPaletteSearchBox.Clear();
         BlockPaletteTitle.Text = category switch { "terrain" => "Nature", "wool" => "Wool", "color" => "Color Blocks", "custom" => "Custom Blocks", _ => "Concrete" };
