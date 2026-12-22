@@ -54,7 +54,7 @@
 - Fourth slice: measure file read/decompression time and worker-thread allocations separately from UI-thread project application. Successful-load status now exposes both phases, making large-file parsing costs distinguishable from restoration costs.
 - Fifth slice: cache runtime microvoxel material IDs by stable block ID during project restoration, so repeated microvoxels of the same material do not perform a second registry string lookup for every cell.
 - Sixth slice: successful-load diagnostics now include source file size and DTO workload counts (normal blocks, microvoxels, attributes, and custom definitions) alongside separate read/apply elapsed times and allocations. This makes small/medium/large project samples comparable without guessing their composition.
-- Validation: added a Windows GitHub Actions workflow to run the standalone diagnostics and build the WPF application on pushes and pull requests.
+- Validation: added a Windows GitHub Actions workflow to run the standalone diagnostics, build the WPF application, and verify the 64-bit self-contained single-file publish on pushes and pull requests.
 - Further work: collect small, medium, and large real-project measurements using these workload fields before changing DTO/list construction.
 
 ## Next
