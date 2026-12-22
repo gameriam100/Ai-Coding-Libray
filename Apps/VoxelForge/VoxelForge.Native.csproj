@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.035</Version>
-    <AssemblyVersion>1.6.035.0</AssemblyVersion>
-    <FileVersion>1.6.035.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.035 - 8ms camera cadence and reliable frame pacing retries</InformationalVersion>
+    <Version>1.6.036</Version>
+    <AssemblyVersion>1.6.036.0</AssemblyVersion>
+    <FileVersion>1.6.036.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.036 - repair resident chunk region index ranges</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
