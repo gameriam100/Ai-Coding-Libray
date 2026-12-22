@@ -64,7 +64,7 @@ public partial class MainWindow
         for (int bz = minZ; bz <= maxZ; bz++)
         {
             bool fullBlockOccupied = _collisionOccupancy.IsOccupied(new Cell(bx, by, bz));
-            bool hasCustomShape = _customShapeCollision.TryGetValue(new Cell(bx, by, bz), out bool[]? customShape);
+            bool hasCustomShape = _customShapeCollision.TryGetValue(new Cell(bx, by, bz), out ReadOnlyMemory<bool> customShape);
 
             // Player simulation runs on a worker thread. Collision queries use
             // immutable custom-shape snapshots and atomic occupancy maps rather
@@ -84,10 +84,10 @@ public partial class MainWindow
             for (int my = microMinY; my <= microMaxY; my++)
             for (int mz = microMinZ; mz <= microMaxZ; mz++)
             {
-                if (customShape is { Length: 4096 })
+                if (customShape.Length == 4096)
                 {
                     int sx = mx - bx * 16, sy = my - by * 16, sz = mz - bz * 16;
-                    if (customShape[(sy * 16 + sz) * 16 + sx]) return false;
+                    if (customShape.Span[(sy * 16 + sz) * 16 + sx]) return false;
                 }
                 if (_microCollisionOccupancy.IsOccupied(new Cell(mx, my, mz))) return false;
             }
