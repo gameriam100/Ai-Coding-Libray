@@ -254,7 +254,7 @@ public partial class MainWindow : Window
     private SystemResourceMonitor? _systemResourceMonitor;
     private PerformancePhaseSnapshot _lastPerformancePhaseWindow;
     private DateTime _lastPerformancePhaseWindowUtc;
-    private readonly DispatcherTimer _orbitCameraUpdateTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly DispatcherTimer _orbitCameraUpdateTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
     private bool _orbitCameraUpdatePending;
     private int _lastCameraVisibilityChunkX = int.MinValue;
     private int _lastCameraVisibilityChunkY = int.MinValue;
