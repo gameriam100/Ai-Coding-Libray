@@ -80,10 +80,10 @@ public partial class MainWindow
         if (verticalSteps != 0)
         {
             _strokeVerticalMotionRemainder -= verticalSteps;
-            return target with { Y = previous.Y + verticalSteps };
+            return new Cell(previous.X, previous.Y + verticalSteps, previous.Z);
         }
 
-        return target with { Y = previous.Y };
+        return previous;
     }
 
     private void AddStrokeSegment(Cell target, bool placing)
