@@ -25,6 +25,9 @@ public partial class MainWindow
         _strokeIsPlacement = placing;
         _strokeStartCell = startCell;
         _strokeLastCenter = startCell;
+        _strokeLastCameraEye = _cameraEye;
+        _strokeVerticalMotionRemainder = 0;
+        _strokeHasVerticalPlayerMotion = false;
         _lastPreviewPoint = pointer;
         _strokeFaceLockActive = _brushMode != "Drawing";
         _strokeFaceNormal = placing && _lastPlacementResolution is SmartPlacementResolver.Result initialResolution
@@ -53,6 +56,36 @@ public partial class MainWindow
         UpdateActiveStrokePreview();
     }
 
+    private Cell ApplyVerticalPlayerMovementToStrokeTarget(Cell target)
+    {
+        if (!_isInteractive || !_strokeActive) return target;
+
+        double verticalDelta = _cameraEye.Y - _strokeLastCameraEye.Y;
+        _strokeLastCameraEye = _cameraEye;
+        if (double.IsFinite(verticalDelta) && Math.Abs(verticalDelta) > 0.002)
+        {
+            _strokeHasVerticalPlayerMotion = true;
+            _strokeVerticalMotionRemainder += verticalDelta;
+        }
+
+        if (!_strokeHasVerticalPlayerMotion || _strokeLastCenter is not Cell previous)
+            return target;
+
+        // Keep the stroke on its current height while the player is between
+        // block boundaries. Once accumulated player movement crosses a whole
+        // block, advance exactly that many cells vertically. This prevents the
+        // camera ray's changing side-face intersection from turning a vertical
+        // flight stroke into a sideways staircase.
+        int verticalSteps = (int)Math.Truncate(_strokeVerticalMotionRemainder);
+        if (verticalSteps != 0)
+        {
+            _strokeVerticalMotionRemainder -= verticalSteps;
+            return new Cell(previous.X, previous.Y + verticalSteps, previous.Z);
+        }
+
+        return previous;
+    }
+
     private void AddStrokeSegment(Cell target, bool placing)
     {
         if (!_strokeActive || _strokeLastCenter is not Cell previous || previous == target) return;
@@ -62,7 +95,7 @@ public partial class MainWindow
             return;
         }
         IEnumerable<Cell> path;
-        bool fullPath = _brushMode == "Drawing" || _axisLockEnabled || !placing;
+        bool fullPath = _brushMode == "Drawing" || _axisLockEnabled || !placing || _strokeHasVerticalPlayerMotion;
         if (fullPath)
         {
             path = TraceVoxelLine(previous, target);
@@ -285,6 +318,8 @@ public partial class MainWindow
     {
         _strokeActive = false;
         _strokeIsPlacement = false;
+        _strokeVerticalMotionRemainder = 0;
+        _strokeHasVerticalPlayerMotion = false;
         _strokeFaceLockActive = false;
         _strokeStartCell = null;
         _strokeLastCenter = null;
@@ -1426,6 +1461,11 @@ public partial class MainWindow
 
     private bool ApplyPlaceAt(Cell center, bool rebuild = true, bool immediateBuild = true)
     {
+        if (_isBuildingCustomBlock && SelectedBlock.CustomShapeVoxels is { Length: 4096 })
+        {
+            ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
+            return false;
+        }
         if (SelectedBlock.CustomShapeVoxels is { Length: 4096 } shape)
             return ApplyCustomShapeAt(center, shape);
 

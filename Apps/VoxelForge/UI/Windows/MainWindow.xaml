@@ -102,13 +102,14 @@
                                     Click="BackMenu_Click" Visibility="Collapsed" />
                             <TextBlock x:Name="PaneTitle" Grid.Column="1" Text="Menu" FontSize="14" FontWeight="SemiBold"
                                        Foreground="#172033" VerticalAlignment="Center" />
-                            <Border Grid.Column="2" Background="#F7F9FC" BorderBrush="#DBE3EC" BorderThickness="1" CornerRadius="6" Padding="5,3" Margin="4,0">
+                            <Button Grid.Column="2" Background="#F7F9FC" BorderBrush="#DBE3EC" BorderThickness="1"
+                                    Padding="5,3" Margin="4,0" ToolTip="Open Blocks" Click="SelectedBlockShortcut_Click">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Border x:Name="SelectedBlockPreview" Width="15" Height="15" Background="#5E9D34" CornerRadius="3" Margin="0,0,5,0" />
                                     <TextBlock x:Name="SelectedBlockLabel" Text="Grass Block" FontSize="10" FontWeight="SemiBold"
                                                Foreground="#334155" MaxWidth="66" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                 </StackPanel>
-                            </Border>
+                            </Button>
                             <Button Grid.Column="3" Content="↶" ToolTip="Undo (Ctrl+Z)" FontSize="16" Padding="4,2" Width="30" Click="Undo_Click" />
                             <Button Grid.Column="4" Content="↷" ToolTip="Redo (Ctrl+Y)" FontSize="16" Padding="4,2" Width="30" Click="Redo_Click" />
                             <Button x:Name="PinButton" Grid.Column="5" Content="📍" FontSize="16" Padding="4,2" Width="30"
@@ -165,7 +166,7 @@
                                     <Button Tag="color" Content="◉  Color Blocks" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="Category_Click" />
                                     <Button Content="✎  Texture Maker" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="OpenTextureMaker_Click" />
                                     <Button x:Name="BlocksMenuBlockMakerButton" Content="Enter 3D Block Maker" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="OpenCustomBlockMaker_Click" />
-                                    <Button Tag="custom" Content="⬡  Custom Blocks" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="Category_Click" />
+                                    <Button x:Name="CustomBlocksCategoryButton" Tag="custom" Content="⬡  Custom Blocks" MinHeight="54" HorizontalContentAlignment="Left" Padding="14,10" FontSize="13" FontWeight="SemiBold" Click="Category_Click" />
                                 </StackPanel>
                                 <StackPanel x:Name="BlockPaletteScreen" Visibility="Collapsed">
                                     <Button Content="← Back" HorizontalAlignment="Left" Padding="8,5" Click="BackToCategories_Click" />

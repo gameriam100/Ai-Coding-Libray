@@ -97,11 +97,13 @@ public partial class MainWindow
         if (FindName("BlockPaletteScreen") is FrameworkElement paletteScreen) paletteScreen.Visibility = Visibility.Collapsed;
         if (FindName("MainMenuBlockMakerButton") is Button mainEntry) mainEntry.Visibility = Visibility.Collapsed;
         if (FindName("BlocksMenuBlockMakerButton") is Button blocksEntry) blocksEntry.Visibility = Visibility.Collapsed;
+        if (FindName("CustomBlocksCategoryButton") is Button customCategory) customCategory.Visibility = Visibility.Collapsed;
         OpenMenuSection("blocks");
         _customBlockPreviewTimer.Tick -= CustomBlockPreviewTimer_Tick;
         _customBlockPreviewTimer.Tick += CustomBlockPreviewTimer_Tick;
         _customBlockPreviewTimer.Start();
         _isBuildingCustomBlock = true;
+        SelectBlock("grass_block");
         _autosaveTimer.Stop();
         // Keep the active project path: the temporary maker chunk is not a new project.
         _voxels.Clear();
@@ -231,6 +233,7 @@ public partial class MainWindow
             if (FindName("BlockHomeScreen") is FrameworkElement homeScreen) homeScreen.Visibility = Visibility.Visible;
             if (FindName("MainMenuBlockMakerButton") is Button mainEntry) mainEntry.Visibility = Visibility.Visible;
             if (FindName("BlocksMenuBlockMakerButton") is Button blocksEntry) blocksEntry.Visibility = Visibility.Visible;
+            if (FindName("CustomBlocksCategoryButton") is Button customCategory) customCategory.Visibility = Visibility.Visible;
             SetCustomBlockMakerButtonText("Enter 3D Block Menu");
             RebuildWorldVisuals();
             UpdateSelectionInfo();
