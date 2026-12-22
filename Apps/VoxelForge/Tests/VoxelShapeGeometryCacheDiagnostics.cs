@@ -152,15 +152,22 @@ internal static class VoxelShapeGeometryCacheDiagnostics
         shapeData[0] = true;
         BakedBlockShape shape = BakedBlockShape.For(shapeData, null, null);
         var results = new PackedVoxelVertex[16][];
+        int builds = 0;
         Parallel.For(0, results.Length, index =>
         {
             results[index] = cache.GetOrAdd(shape, [77, 78], () =>
-                [new PackedVoxelVertex { Layer = 77 }]);
+            {
+                Interlocked.Increment(ref builds);
+                Thread.SpinWait(100_000);
+                return [new PackedVoxelVertex { Layer = 77 }];
+            });
         });
 
         for (int index = 1; index < results.Length; index++)
             if (!ReferenceEquals(results[0], results[index]))
                 throw new InvalidOperationException("Concurrent cache misses published different geometry arrays for one key.");
+        if (builds != 1)
+            throw new InvalidOperationException("Concurrent requests for one cache key generated duplicate geometry.");
         if (cache.Count != 1 || cache.CachedBytes != PackedVoxelVertexBuilder.Stride)
             throw new InvalidOperationException("Concurrent cache publication corrupted cache accounting.");
     }
