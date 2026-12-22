@@ -2,6 +2,8 @@
 
 ## Completed
 
+- Background processing Step 6 (packed custom collision masks): custom-shape collision snapshots now store 16³ occupancy in 64 `ulong` words (512 bytes per placed shape rather than 4 KiB of booleans); player simulation tests the packed bit directly.
+
 - Background processing Step 6 (stale build publication tests): extracted the chunk generation tracker used by production admission, invalidation, cancellation/fault handling, and mesh publication; added regression checks proving superseded generations cannot publish and per-chunk versions remain isolated.
 
 - Background processing Step 6 (thread-safe player collision snapshots): player simulation now reads atomic full-block/microvoxel occupancy maps and immutable custom-shape mask snapshots instead of querying editor-owned RLE and microvoxel dictionaries from its worker thread. World edit, removal, span, and rebuild paths maintain those snapshots; added concurrency and defensive-copy diagnostics.
