@@ -1,3 +1,4 @@
+1.6.042 — Added a fast incremental development build mode that launches from a separate output folder; compressed self-contained single-file publishing is now an explicit option.
 1.6.041 — Autosave and project-save UI timing now includes both the RLE world snapshot copy and project metadata DTO preparation; serialization and file writing remain measured separately on a worker.
 1.6.040 — Diagnostics now report observed GC pause totals/maxima and separate UI-thread autosave snapshot preparation from background serialization/write timing. GC configuration is unchanged.
 1.6.039 — Chunk streaming now limits cumulative synchronous chunk snapshot preparation to a 4 ms budget per dispatcher pass, while allowing one snapshot to finish and continuing remaining work on later passes.
