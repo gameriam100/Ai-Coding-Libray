@@ -188,7 +188,8 @@ internal sealed partial class VoxelOpenGlRenderer
     }
 
     private (int DrawCalls, int Chunks) DrawRayVoxelInstances(Matrix4 viewProjection, RenderCameraState camera,
-        RenderFrustum frustum, IReadOnlyList<RenderChunkEntry> residentChunks)
+        RenderFrustum frustum, IReadOnlyList<RenderChunkEntry> residentChunks,
+        bool microvoxelLodEnabled, float lodFadeEndSquared)
     {
         if (_rayVoxelProgram == 0 || _rayVoxelInstanceChunks.Count == 0)
             return (0, 0);
@@ -247,6 +248,13 @@ internal sealed partial class VoxelOpenGlRenderer
             {
                 if (draw.Count <= 0 || !frustum.IntersectsSphere(draw.BoundsCenter, draw.BoundsRadius))
                     continue;
+                if (draw.MicroVoxel && microvoxelLodEnabled)
+                {
+                    Vector3 delta = draw.BoundsCenter - camera.Position;
+                    float conservativeEnd = MathF.Sqrt(lodFadeEndSquared) + draw.BoundsRadius;
+                    if (delta.LengthSquared > conservativeEnd * conservativeEnd)
+                        continue;
+                }
 
                 if (!bound)
                 {
