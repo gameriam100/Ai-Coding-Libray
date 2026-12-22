@@ -973,7 +973,7 @@ public partial class MainWindow
         BlockLightSource[] lightSources = CaptureBlockLightSourcesForChunk(key);
         // Worker jobs must never read the live UI-owned material lookup while the
         // editor can rebuild it after a texture/resource change.
-        var layerBasesSnapshot = new Dictionary<string, int>(layerBasesSnapshot, StringComparer.OrdinalIgnoreCase);
+        var layerBasesSnapshot = new Dictionary<string, int>(_blockLayerBases, StringComparer.OrdinalIgnoreCase);
         _ = Task.Run(async () =>
         {
             long queueStart = System.Diagnostics.Stopwatch.GetTimestamp();
