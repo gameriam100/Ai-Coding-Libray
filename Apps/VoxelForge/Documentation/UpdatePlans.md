@@ -47,7 +47,8 @@
 - First slice: reuse the post-restoration block-ID dictionary for tint, custom-color, selected-block, favorite, and recent-block resolution. This removes repeated linear scans of the block registry during project application without changing project serialization or validation.
 - Second slice: build the lookup before custom-color restoration, resolve custom-color source IDs through it, and add restored definitions to that same dictionary. Custom-texture definitions are then folded into the lookup, avoiding a second full dictionary construction.
 - Third slice: report synchronous project-application elapsed time and current-thread allocated bytes after each successful load. This gives a repeatable baseline for the UI-thread restoration phase without adding per-item instrumentation.
-- Further work: separately measure file read/decompression allocations and use representative project sizes before changing DTO/list construction.
+- Fourth slice: measure file read/decompression time and worker-thread allocations separately from UI-thread project application. Successful-load status now exposes both phases, making large-file parsing costs distinguishable from restoration costs.
+- Further work: use representative project sizes and collected measurements before changing DTO/list construction.
 
 ## Next
 
