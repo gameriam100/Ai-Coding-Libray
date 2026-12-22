@@ -84,9 +84,12 @@ internal sealed partial class VoxelOpenGlRenderer
             }
 
             _rayVoxelChunks[key] = new RayVoxelGpuChunk(keys, textures, data.Instances.Length);
+            SetChunkRayVoxelInstances(key, data, textures);
         }
         catch
         {
+            _rayVoxelChunks.Remove(key);
+            RemoveChunkRayVoxelInstances(key);
             for (int i = 0; i < acquired; i++)
                 ReleaseRayVoxelShape(keys[i]);
             throw;
@@ -99,6 +102,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private void RemoveChunkRayVoxelData((int X, int Y, int Z) key)
     {
+        RemoveChunkRayVoxelInstances(key);
         if (!_rayVoxelChunks.Remove(key, out RayVoxelGpuChunk? chunk)) return;
         foreach (string shapeKey in chunk.ShapeKeys)
             ReleaseRayVoxelShape(shapeKey);
@@ -110,6 +114,7 @@ internal sealed partial class VoxelOpenGlRenderer
             foreach (string shapeKey in chunk.ShapeKeys)
                 ReleaseRayVoxelShape(shapeKey);
         _rayVoxelChunks.Clear();
+        ClearChunkRayVoxelInstances();
     }
 
     private void ReleaseRayVoxelShape(string key)
@@ -129,5 +134,6 @@ internal sealed partial class VoxelOpenGlRenderer
             MemoryBudget.AddGpu(-(long)_rayVoxelShapeTextures.Count * RayVoxelShapeBytes);
         _rayVoxelShapeTextures.Clear();
         _rayVoxelChunks.Clear();
+        ClearChunkRayVoxelInstances();
     }
 }

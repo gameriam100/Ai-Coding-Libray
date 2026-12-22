@@ -1,0 +1,361 @@
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+
+namespace VoxelForge.Native;
+
+internal sealed partial class VoxelOpenGlRenderer
+{
+    private int _rayVoxelProgram;
+    private int _rayVoxelMvpLoc;
+    private int _rayVoxelCameraLoc;
+    private int _rayVoxelCameraForwardLoc;
+    private int _rayVoxelOrthographicLoc;
+    private int _rayVoxelBlockOriginLoc;
+    private int _rayVoxelShapeTextureLoc;
+    private int _rayVoxelEdgeHorizontalStartLoc;
+    private int _rayVoxelEdgeHorizontalEndLoc;
+    private int _rayVoxelEdgeVerticalStartLoc;
+    private int _rayVoxelEdgeVerticalEndLoc;
+    private int _rayVoxelLodStartSquaredLoc;
+    private int _rayVoxelLodEndSquaredLoc;
+    private int _rayVoxelLodEnabledLoc;
+
+    private const string RayVoxelVertexShader = """
+        #version 330 core
+        layout(location=0) in vec3 aProxyPosition;
+        layout(location=1) in vec3 iBlockPosition;
+        layout(location=2) in float iPalette;
+        layout(location=3) in vec2 iLight;
+        layout(location=4) in float iFlags;
+        uniform mat4 uModelViewProjection;
+        uniform vec3 uBlockOrigin;
+        out vec3 vLocalSurface;
+        flat out vec3 vBlockOrigin;
+        flat out float vPalette;
+        flat out vec2 vLight;
+        flat out float vVoxelScale;
+        void main()
+        {
+            bool microVoxel = mod(floor(iFlags + 0.5), 2.0) > 0.5;
+            float voxelScale = microVoxel ? (1.0 / 16.0) : 1.0;
+            vec3 blockOrigin = uBlockOrigin + iBlockPosition * voxelScale;
+            vec3 worldPosition = blockOrigin + aProxyPosition * voxelScale;
+            vLocalSurface = aProxyPosition;
+            vBlockOrigin = blockOrigin;
+            vPalette = iPalette;
+            vLight = iLight;
+            vVoxelScale = voxelScale;
+            gl_Position = vec4(worldPosition, 1.0) * uModelViewProjection;
+        }
+        """;
+
+    private const string RayVoxelFragmentShader = """
+        #version 330 core
+        in vec3 vLocalSurface;
+        flat in vec3 vBlockOrigin;
+        flat in float vPalette;
+        flat in vec2 vLight;
+        flat in float vVoxelScale;
+        uniform mat4 uModelViewProjection;
+        uniform vec3 uCameraPosition;
+        uniform vec3 uCameraForward;
+        uniform int uOrthographic;
+        uniform float uEdgeFadeHorizontalStart;
+        uniform float uEdgeFadeHorizontalEnd;
+        uniform float uEdgeFadeVerticalStart;
+        uniform float uEdgeFadeVerticalEnd;
+        uniform float uLodFadeStartSquared;
+        uniform float uLodFadeEndSquared;
+        uniform int uLodFadeEnabled;
+        uniform usampler3D uShape;
+        out vec4 FragColor;
+
+        float Bayer4Threshold(ivec2 cell)
+        {
+            int x = (cell.x % 4 + 4) % 4;
+            int y = (cell.y % 4 + 4) % 4;
+            const float matrix[16] = float[16](
+                0.0, 8.0, 2.0, 10.0,
+                12.0, 4.0, 14.0, 6.0,
+                3.0, 11.0, 1.0, 9.0,
+                15.0, 7.0, 13.0, 5.0);
+            return (matrix[y * 4 + x] + 0.5) / 16.0;
+        }
+
+        bool intersectUnitBox(vec3 origin, vec3 direction, out float nearT, out float farT)
+        {
+            vec3 safeDirection = direction;
+            for (int axis = 0; axis < 3; axis++)
+                if (abs(safeDirection[axis]) < 1e-7)
+                    safeDirection[axis] = safeDirection[axis] < 0.0 ? -1e-7 : 1e-7;
+            vec3 a = -origin / safeDirection;
+            vec3 b = (vec3(1.0) - origin) / safeDirection;
+            vec3 lo = min(a, b);
+            vec3 hi = max(a, b);
+            nearT = max(max(lo.x, lo.y), lo.z);
+            farT = min(min(hi.x, hi.y), hi.z);
+            return farT >= max(nearT, 0.0);
+        }
+
+        void main()
+        {
+            float scale = max(vVoxelScale, 1e-6);
+            vec3 rayOrigin;
+            vec3 rayDirection;
+            if (uOrthographic != 0)
+            {
+                rayDirection = normalize(uCameraForward);
+                rayOrigin = vLocalSurface - rayDirection * 2.0;
+            }
+            else
+            {
+                rayOrigin = (uCameraPosition - vBlockOrigin) / scale;
+                rayDirection = (vBlockOrigin + vLocalSurface * scale - uCameraPosition) / scale;
+            }
+            float nearT, farT;
+            if (!intersectUnitBox(rayOrigin, rayDirection, nearT, farT))
+                discard;
+
+            float startT = max(nearT, 0.0) + 1e-5;
+            vec3 start = rayOrigin + rayDirection * startT;
+            vec3 gridPosition = clamp(start * 16.0, vec3(0.0), vec3(15.9999));
+            ivec3 cell = ivec3(floor(gridPosition));
+            ivec3 stepDirection = ivec3(sign(rayDirection));
+            vec3 scaledDirection = rayDirection * 16.0;
+            vec3 safeScaledDirection = scaledDirection;
+            for (int axis = 0; axis < 3; axis++)
+                if (abs(safeScaledDirection[axis]) < 1e-7)
+                    safeScaledDirection[axis] = safeScaledDirection[axis] < 0.0 ? -1e-7 : 1e-7;
+            vec3 delta = 1.0 / abs(safeScaledDirection);
+            vec3 boundary = vec3(cell) + step(vec3(0.0), rayDirection);
+            vec3 maxT = max((boundary - gridPosition) / safeScaledDirection, vec3(0.0));
+
+            uint material = 0u;
+            vec3 hitLocal = vec3(0.0);
+            vec3 hitNormal = vec3(0.0);
+            float hitT = startT;
+            bool hit = false;
+            for (int i = 0; i < 48; i++)
+            {
+                if (any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, ivec3(16))))
+                    break;
+
+                // CPU voxel bytes are laid out X-fastest, then Z, then Y.
+                material = texelFetch(uShape, ivec3(cell.x, cell.z, cell.y), 0).r;
+                if (material != 0u)
+                {
+                    hit = true;
+                    hitLocal = clamp(rayOrigin + rayDirection * hitT, vec3(0.0), vec3(1.0));
+                    break;
+                }
+
+                float nextT = min(maxT.x, min(maxT.y, maxT.z));
+                if (nextT > farT - startT)
+                    break;
+                if (maxT.x <= maxT.y && maxT.x <= maxT.z)
+                {
+                    cell.x += stepDirection.x;
+                    maxT.x += delta.x;
+                    hitNormal = vec3(-stepDirection.x, 0.0, 0.0);
+                }
+                else if (maxT.y <= maxT.z)
+                {
+                    cell.y += stepDirection.y;
+                    maxT.y += delta.y;
+                    hitNormal = vec3(0.0, -stepDirection.y, 0.0);
+                }
+                else
+                {
+                    cell.z += stepDirection.z;
+                    maxT.z += delta.z;
+                    hitNormal = vec3(0.0, 0.0, -stepDirection.z);
+                }
+                hitT = startT + nextT;
+            }
+            if (!hit)
+                discard;
+
+            if (dot(hitNormal, hitNormal) < 0.5)
+            {
+                vec3 rayMagnitude = abs(rayDirection);
+                if (rayMagnitude.x >= rayMagnitude.y && rayMagnitude.x >= rayMagnitude.z)
+                    hitNormal.x = -sign(rayDirection.x);
+                else if (rayMagnitude.y >= rayMagnitude.z)
+                    hitNormal.y = -sign(rayDirection.y);
+                else
+                    hitNormal.z = -sign(rayDirection.z);
+            }
+
+            vec3 baseColor = vec3(
+                0.32 + 0.62 * fract(float(material) * 0.6180339 + vPalette * 0.17),
+                0.32 + 0.62 * fract(float(material) * 0.3819660 + vPalette * 0.31),
+                0.32 + 0.62 * fract(float(material) * 0.7548776 + vPalette * 0.11));
+            float faceLight = 0.62 + 0.38 * max(dot(hitNormal, normalize(vec3(-0.42, 0.86, -0.30))), 0.0);
+            float blockLight = max(vLight.y, 0.0);
+            float sunlight = max(vLight.x, 0.0);
+            vec3 color = baseColor * faceLight * max(0.22, sunlight * 0.78 + blockLight * 0.22);
+
+            vec3 worldHit = vBlockOrigin + hitLocal * scale;
+            vec3 cameraDelta = worldHit - uCameraPosition;
+            float horizontalDistance = length(cameraDelta.xz);
+            float verticalDistance = abs(cameraDelta.y);
+            float horizontalFade = 1.0 - smoothstep(
+                uEdgeFadeHorizontalStart, uEdgeFadeHorizontalEnd, horizontalDistance);
+            float verticalFade = 1.0 - smoothstep(
+                uEdgeFadeVerticalStart, uEdgeFadeVerticalEnd, verticalDistance);
+            float lodFade = 1.0;
+            if (uLodFadeEnabled != 0 && vVoxelScale < 0.999)
+            {
+                float distanceSquared = dot(cameraDelta, cameraDelta);
+                lodFade = 1.0 - smoothstep(
+                    uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared);
+            }
+            float combinedFade = min(min(horizontalFade, verticalFade), lodFade);
+            vec3 absNormal = abs(hitNormal);
+            vec2 fadeCell = absNormal.y >= absNormal.x && absNormal.y >= absNormal.z
+                ? worldHit.xz
+                : (absNormal.x >= absNormal.z ? worldHit.zy : worldHit.xy);
+            float dither = Bayer4Threshold(ivec2(floor(fadeCell * 4.0)));
+            if (dither >= combinedFade)
+                discard;
+
+            vec4 clip = vec4(worldHit, 1.0) * uModelViewProjection;
+            gl_FragDepth = clamp((clip.z / clip.w) * 0.5 + 0.5, 0.0, 1.0);
+            FragColor = vec4(color, 1.0);
+        }
+        """;
+
+    private void InitializeRayVoxelShader()
+    {
+        _rayVoxelProgram = CreateProgram(RayVoxelVertexShader, RayVoxelFragmentShader);
+        _rayVoxelMvpLoc = GL.GetUniformLocation(_rayVoxelProgram, "uModelViewProjection");
+        _rayVoxelCameraLoc = GL.GetUniformLocation(_rayVoxelProgram, "uCameraPosition");
+        _rayVoxelCameraForwardLoc = GL.GetUniformLocation(_rayVoxelProgram, "uCameraForward");
+        _rayVoxelOrthographicLoc = GL.GetUniformLocation(_rayVoxelProgram, "uOrthographic");
+        _rayVoxelBlockOriginLoc = GL.GetUniformLocation(_rayVoxelProgram, "uBlockOrigin");
+        _rayVoxelShapeTextureLoc = GL.GetUniformLocation(_rayVoxelProgram, "uShape");
+        _rayVoxelEdgeHorizontalStartLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeHorizontalStart");
+        _rayVoxelEdgeHorizontalEndLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeHorizontalEnd");
+        _rayVoxelEdgeVerticalStartLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeVerticalStart");
+        _rayVoxelEdgeVerticalEndLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeVerticalEnd");
+        _rayVoxelLodStartSquaredLoc = GL.GetUniformLocation(_rayVoxelProgram, "uLodFadeStartSquared");
+        _rayVoxelLodEndSquaredLoc = GL.GetUniformLocation(_rayVoxelProgram, "uLodFadeEndSquared");
+        _rayVoxelLodEnabledLoc = GL.GetUniformLocation(_rayVoxelProgram, "uLodFadeEnabled");
+    }
+
+    private (int DrawCalls, int Chunks) DrawRayVoxelInstances(Matrix4 viewProjection, RenderCameraState camera,
+        RenderFrustum frustum, IReadOnlyList<RenderChunkEntry> residentChunks,
+        bool microvoxelLodEnabled, float lodFadeStartSquared, float lodFadeEndSquared,
+        float horizontalFadeStart, float horizontalFadeEnd,
+        float verticalFadeStart, float verticalFadeEnd)
+    {
+        if (_rayVoxelProgram == 0 || _rayVoxelInstanceChunks.Count == 0)
+            return (0, 0);
+
+        GL.Disable(EnableCap.CullFace);
+        GL.Enable(EnableCap.DepthTest);
+        GL.DepthFunc(DepthFunction.Lequal);
+        GL.DepthMask(true);
+        GL.UseProgram(_rayVoxelProgram);
+        GL.UniformMatrix4(_rayVoxelMvpLoc, true, ref viewProjection);
+        GL.Uniform3(_rayVoxelCameraLoc, camera.Position);
+        GL.Uniform3(_rayVoxelCameraForwardLoc, camera.Forward);
+        GL.Uniform1(_rayVoxelOrthographicLoc, camera.Orthographic ? 1 : 0);
+        GL.Uniform1(_rayVoxelShapeTextureLoc, 1);
+        GL.Uniform1(_rayVoxelEdgeHorizontalStartLoc, horizontalFadeStart);
+        GL.Uniform1(_rayVoxelEdgeHorizontalEndLoc, horizontalFadeEnd);
+        GL.Uniform1(_rayVoxelEdgeVerticalStartLoc, verticalFadeStart);
+        GL.Uniform1(_rayVoxelEdgeVerticalEndLoc, verticalFadeEnd);
+        GL.Uniform1(_rayVoxelLodStartSquaredLoc, lodFadeStartSquared);
+        GL.Uniform1(_rayVoxelLodEndSquaredLoc, lodFadeEndSquared);
+        GL.Uniform1(_rayVoxelLodEnabledLoc, microvoxelLodEnabled ? 1 : 0);
+        GL.ActiveTexture(TextureUnit.Texture1);
+
+        bool bound = false;
+        int drawCalls = 0;
+        int drawnChunks = 0;
+        foreach (RenderChunkEntry chunk in residentChunks)
+        {
+            var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
+            if (!_rayVoxelInstanceChunks.TryGetValue(key, out RayVoxelGpuInstanceChunk? instances) ||
+                _occludedRegions.Contains(chunk.Region))
+                continue;
+
+            Vector3 chunkCenter = new(
+                chunk.ChunkX * 16f + 8f,
+                chunk.ChunkY * 16f + 8f,
+                chunk.ChunkZ * 16f + 8f);
+            if (!frustum.IntersectsSphere(chunkCenter, 13.8565f))
+                continue;
+
+            Vector3 chunkOrigin = new(
+                chunk.ChunkX * 16f,
+                chunk.ChunkY * 16f,
+                chunk.ChunkZ * 16f);
+            // Most cameras are outside the chunk: cull proxy back faces to avoid
+            // running the DDA fragment loop on hidden cube surfaces. Preserve
+            // two-sided rendering only for the chunk containing the camera.
+            bool cameraInsideChunk =
+                camera.Position.X >= chunkOrigin.X && camera.Position.X < chunkOrigin.X + 16f &&
+                camera.Position.Y >= chunkOrigin.Y && camera.Position.Y < chunkOrigin.Y + 16f &&
+                camera.Position.Z >= chunkOrigin.Z && camera.Position.Z < chunkOrigin.Z + 16f;
+            if (cameraInsideChunk)
+                GL.Disable(EnableCap.CullFace);
+            else
+            {
+                GL.Enable(EnableCap.CullFace);
+                GL.CullFace(TriangleFace.Back);
+            }
+            GL.Uniform3(_rayVoxelBlockOriginLoc, chunkOrigin);
+            bool chunkDrawn = false;
+
+            foreach (RayVoxelInstanceDraw draw in instances.Draws)
+            {
+                if (draw.Count <= 0 || !frustum.IntersectsSphere(draw.BoundsCenter, draw.BoundsRadius))
+                    continue;
+                if (draw.MicroVoxel && microvoxelLodEnabled)
+                {
+                    Vector3 delta = draw.BoundsCenter - camera.Position;
+                    float conservativeEnd = MathF.Sqrt(lodFadeEndSquared) + draw.BoundsRadius;
+                    if (delta.LengthSquared > conservativeEnd * conservativeEnd)
+                        continue;
+                }
+
+                if (!bound)
+                {
+                    BindRayVoxelProxyInstances(instances.Buffer, draw.Offset);
+                    bound = true;
+                }
+                else
+                {
+                    GL.BindVertexArray(_rayVoxelProxyVao);
+                    GL.BindBuffer(BufferTarget.ArrayBuffer, instances.Buffer);
+                    GL.VertexAttribPointer(1, 3, VertexAttribPointerType.UnsignedByte, false,
+                        RayVoxelGpuInstanceStride, draw.Offset);
+                    GL.VertexAttribPointer(2, 1, VertexAttribPointerType.UnsignedByte, false,
+                        RayVoxelGpuInstanceStride, draw.Offset + 3);
+                    GL.VertexAttribPointer(3, 2, VertexAttribPointerType.UnsignedByte, true,
+                        RayVoxelGpuInstanceStride, draw.Offset + 4);
+                    GL.VertexAttribPointer(4, 1, VertexAttribPointerType.UnsignedByte, false,
+                        RayVoxelGpuInstanceStride, draw.Offset + 6);
+                }
+
+                GL.BindTexture(TextureTarget.Texture3D, draw.Texture);
+                GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, RayVoxelProxyVertexCount, draw.Count);
+                chunkDrawn = true;
+                drawCalls++;
+                Interlocked.Add(ref _lastCustomInstanceCount, draw.Count);
+                Interlocked.Increment(ref _lastCustomInstanceBatchCount);
+                _lastChunkDrawCalls++;
+                _lastTotalDrawCalls++;
+            }
+            if (chunkDrawn) drawnChunks++;
+        }
+
+        GL.Disable(EnableCap.CullFace);
+        GL.BindTexture(TextureTarget.Texture3D, 0);
+        GL.ActiveTexture(TextureUnit.Texture0);
+        GL.BindVertexArray(0);
+        return (drawCalls, drawnChunks);
+    }
+}

@@ -890,6 +890,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.DepthFunc(DepthFunction.Lequal);
         GL.Disable(EnableCap.CullFace);
         GL.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
+        InitializeRayVoxelShader();
     }
 
     private void InitializeGpuTimerQueries()
@@ -2107,7 +2108,12 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
 
         if (regionCount > 0)
             _occlusionQueryCursor = (_occlusionQueryCursor + Math.Min(MaxOcclusionQueriesPerFrame, regionCount)) % regionCount;
-        PublishChunkSubmissionMetrics(residentChunkCount, visibleChunkCount, drawSubmissionCount);
+        // Chunks with ray data are rendered exclusively by the DDA proxy pass;
+        // the conventional mesh pass above is retained for chunks without it.
+        (int rayDrawCalls, int rayChunkCount) =
+            DrawRayVoxelInstances(viewProjection, camera, frustum, residentChunks, microvoxelLodEnabled, lodFadeStartSquared, lodFadeEndSquared, horizontalFadeStart, horizontalFadeEnd, verticalFadeStart, verticalFadeEnd);
+        PublishChunkSubmissionMetrics(residentChunkCount,
+            visibleChunkCount + rayChunkCount, drawSubmissionCount + rayDrawCalls);
         GL.BindVertexArray(0);
     }
 
@@ -2365,6 +2371,10 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         for (int i = 0; i < regionEntry.ChunkCount; i++)
         {
             RenderChunkEntry chunkEntry = residentChunks[regionEntry.FirstChunkIndex + i];
+            // The DDA pass owns all voxel surfaces for this chunk. Drawing its
+            // coarse legacy mesh as well would occlude higher-resolution shape hits.
+            if (_rayVoxelInstanceChunks.ContainsKey((chunkEntry.ChunkX, chunkEntry.ChunkY, chunkEntry.ChunkZ)))
+                continue;
             Vector3 chunkCenter = new(
                 chunkEntry.ChunkX * 16f + 8f,
                 chunkEntry.ChunkY * 16f + 8f,
@@ -2766,6 +2776,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
 
         _skyboxMesh?.Dispose();
         _skyboxMesh = null;
+        DeleteProgramSafe(ref _rayVoxelProgram);
         DeleteProgramSafe(ref _blockProgram);
         DeleteProgramSafe(ref _blockOpaqueProgram);
         DeleteProgramSafe(ref _lineProgram);
