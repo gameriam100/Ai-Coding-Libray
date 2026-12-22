@@ -193,9 +193,15 @@ internal sealed partial class VoxelOpenGlRenderer
             float faceLayer = abs(hitNormal.y) > 0.5
                 ? (hitNormal.y > 0.0 ? 0.0 : 1.0)
                 : 2.0;
-            vec2 atlasUv = abs(hitNormal.y) > 0.5
-                ? hitLocal.xz
-                : (abs(hitNormal.x) > 0.5 ? hitLocal.zy : hitLocal.xy);
+            // Match CreateGreedyQuad's per-face UV orientation exactly.
+            // Negative-facing planes reverse their first texture axis.
+            vec2 atlasUv;
+            if (abs(hitNormal.y) > 0.5)
+                atlasUv = hitNormal.y > 0.0 ? hitLocal.xz : vec2(hitLocal.x, 1.0 - hitLocal.z);
+            else if (abs(hitNormal.x) > 0.5)
+                atlasUv = hitNormal.x > 0.0 ? hitLocal.zy : vec2(1.0 - hitLocal.z, hitLocal.y);
+            else
+                atlasUv = hitNormal.z > 0.0 ? hitLocal.xy : vec2(1.0 - hitLocal.x, hitLocal.y);
             if (vVoxelScale < 0.999)
             {
                 // Legacy microblocks share one 16x16 tile across each 16x16
@@ -211,7 +217,9 @@ internal sealed partial class VoxelOpenGlRenderer
                                mod(microOrigin.y, 16.0)));
                 atlasUv = (tileOffset + atlasUv) / 16.0;
             }
-            vec4 texel = texture(uAtlas, vec3(fract(atlasUv), vPalette + faceLayer));
+            // Clamp rather than fract: UV=1 belongs to the last texel edge,
+            // not the opposite edge of the tile.
+            vec4 texel = texture(uAtlas, vec3(clamp(atlasUv, vec2(0.0), vec2(1.0)), vPalette + faceLayer));
             if (texel.a < 0.01)
                 discard;
             float faceLight = 0.62 + 0.38 * max(dot(hitNormal, normalize(vec3(-0.42, 0.86, -0.30))), 0.0);
