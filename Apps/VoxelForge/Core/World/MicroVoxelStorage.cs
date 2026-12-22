@@ -21,8 +21,7 @@ public partial class MainWindow
 
         public int Count => _count;
         public bool IsReadOnly => false;
-        public ICollection<MicroCell> Keys => EnumerateCells().Select(pair => pair.Key).ToArray();
-        public ICollection<ushort> Values => EnumerateCells().Select(pair => pair.Value).ToArray();
+        public IEnumerable<MicroCell> Keys => EnumerateCells().Select(pair => pair.Key);
 
         public ushort this[MicroCell cell]
         {
