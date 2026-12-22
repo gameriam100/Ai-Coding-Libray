@@ -1237,19 +1237,25 @@ public partial class MainWindow
         int regionOffsetX, int regionOffsetY, int regionOffsetZ,
         List<PackedVoxelVertex> output, CancellationToken token)
     {
+        const int microChunkSize = RenderChunkSize * 16;
         const float microSize = 1f / 16f;
-        int originX = key.X * RenderChunkSize * 16;
-        int originY = key.Y * RenderChunkSize * 16;
-        int originZ = key.Z * RenderChunkSize * 16;
-        output.EnsureCapacity(checked(output.Count + Math.Max(64, Math.Min(4096, cells.Length * 2))));
+        int originX = key.X * microChunkSize;
+        int originY = key.Y * microChunkSize;
+        int originZ = key.Z * microChunkSize;
+
+        // Build one sparse face mask per material/face/plane. This is the same
+        // greedy surface strategy used by full-size blocks, scaled to 256 cells.
+        // A row is four ulongs so a complete 256-cell row needs no per-cell object.
+        var surfaces = new Dictionary<(int Layer, int Face, int Plane), Dictionary<int, ulong[]>>();
         for (int index = 0; index < cells.Length; index++)
         {
             if ((index & 255) == 0) token.ThrowIfCancellationRequested();
-            var entry = cells[index];
+            SmallBlockSnapshot entry = cells[index];
             if (!layerBases.TryGetValue(entry.BlockId, out int layerBase)) continue;
-            float x = (entry.Cell.X - originX) * microSize;
-            float y = (entry.Cell.Y - originY) * microSize;
-            float z = (entry.Cell.Z - originZ) * microSize;
+
+            int x = entry.Cell.X - originX;
+            int y = entry.Cell.Y - originY;
+            int z = entry.Cell.Z - originZ;
             for (int face = 0; face < 6; face++)
             {
                 MicroCell neighbor = face switch
@@ -1261,24 +1267,104 @@ public partial class MainWindow
                     4 => entry.Cell with { Z = entry.Cell.Z + 1 },
                     _ => entry.Cell with { Z = entry.Cell.Z - 1 }
                 };
-                bool hidden = microOccupancy.Contains(neighbor) || blockOccupancy.Contains(ToBlockCell(neighbor));
-                if (hidden) continue;
-                var quad = CreateGreedyQuad(face, 0, 0, 0, 1, 1);
-                int textureLayer = layerBase + (face switch { 0 => 0, 1 => 1, _ => 2 });
-                // Store four unique corners; indexed mesh construction supplies triangle order.
-                for (int vi = 0; vi < 4; vi++)
+                if (microOccupancy.Contains(neighbor) || blockOccupancy.Contains(ToBlockCell(neighbor)))
+                    continue;
+
+                int plane, u, v;
+                switch (face)
                 {
-                    int vertex = vi;
-                    Point3D p = quad.GetPoint(vertex);
-                    Point uv = quad.GetUv(vertex);
-                    output.Add(PackedVoxelVertexBuilder.PackVertex(
-                        x + (float)p.X * microSize, y + (float)p.Y * microSize, z + (float)p.Z * microSize,
-                        (float)quad.Normal.X, (float)quad.Normal.Y, (float)quad.Normal.Z,
-                        (float)uv.X, (float)uv.Y, textureLayer, 1f, 1f,
-                        regionOffsetX, regionOffsetY, regionOffsetZ));
+                    case 0: plane = y + 1; u = x; v = z; break;
+                    case 1: plane = y; u = x; v = z; break;
+                    case 2: plane = x + 1; u = z; v = y; break;
+                    case 3: plane = x; u = z; v = y; break;
+                    case 4: plane = z + 1; u = x; v = y; break;
+                    default: plane = z; u = x; v = y; break;
+                }
+
+                int textureLayer = layerBase + (face switch { 0 => 0, 1 => 1, _ => 2 });
+                var surfaceKey = (textureLayer, face, plane);
+                if (!surfaces.TryGetValue(surfaceKey, out Dictionary<int, ulong[]>? rows))
+                    surfaces[surfaceKey] = rows = new Dictionary<int, ulong[]>();
+                if (!rows.TryGetValue(v, out ulong[]? bits))
+                    rows[v] = bits = new ulong[4];
+                bits[u >> 6] |= 1UL << (u & 63);
+            }
+        }
+
+        output.EnsureCapacity(checked(output.Count + Math.Max(64, Math.Min(1_048_576, cells.Length * 2))));
+        foreach (var surface in surfaces)
+        {
+            token.ThrowIfCancellationRequested();
+            Dictionary<int, ulong[]> rows = surface.Value;
+            int face = surface.Key.Face;
+            int plane = surface.Key.Plane;
+            int textureLayer = surface.Key.Layer;
+            for (int v = 0; v < microChunkSize; v++)
+            {
+                if (!rows.TryGetValue(v, out ulong[]? row)) continue;
+                for (int u = 0; u < microChunkSize; u++)
+                {
+                    ulong bit = 1UL << (u & 63);
+                    int word = u >> 6;
+                    if ((row[word] & bit) == 0) continue;
+
+                    int width = 1;
+                    while (u + width < microChunkSize)
+                    {
+                        int next = u + width;
+                        if ((row[next >> 6] & (1UL << (next & 63))) == 0) break;
+                        width++;
+                    }
+
+                    int height = 1;
+                    while (v + height < microChunkSize &&
+                        rows.TryGetValue(v + height, out ulong[]? nextRow) &&
+                        HasMicroRun(nextRow, u, width))
+                        height++;
+
+                    ulong[] clearMask = CreateMicroRunMask(u, width);
+                    for (int dy = 0; dy < height; dy++)
+                    {
+                        ulong[] occupiedRow = rows[v + dy];
+                        for (int wordIndex = 0; wordIndex < 4; wordIndex++)
+                            occupiedRow[wordIndex] &= ~clearMask[wordIndex];
+                    }
+
+                    GreedyQuad quad = CreateGreedyQuad(face, plane, u, v, width, height);
+                    for (int vertex = 0; vertex < 4; vertex++)
+                    {
+                        Point3D point = quad.GetPoint(vertex);
+                        Point uv = quad.GetUv(vertex);
+                        output.Add(PackedVoxelVertexBuilder.PackVertex(
+                            (float)point.X * microSize, (float)point.Y * microSize, (float)point.Z * microSize,
+                            (float)quad.Normal.X, (float)quad.Normal.Y, (float)quad.Normal.Z,
+                            (float)uv.X, (float)uv.Y, textureLayer, 1f, 1f,
+                            regionOffsetX, regionOffsetY, regionOffsetZ));
+                    }
                 }
             }
         }
+    }
+
+    private static bool HasMicroRun(ulong[] row, int start, int length)
+    {
+        for (int offset = 0; offset < length; offset++)
+        {
+            int x = start + offset;
+            if ((row[x >> 6] & (1UL << (x & 63))) == 0) return false;
+        }
+        return true;
+    }
+
+    private static ulong[] CreateMicroRunMask(int start, int length)
+    {
+        var mask = new ulong[4];
+        for (int offset = 0; offset < length; offset++)
+        {
+            int x = start + offset;
+            mask[x >> 6] |= 1UL << (x & 63);
+        }
+        return mask;
     }
 
     private static GreedyQuad CreateGreedyQuad(int face, int plane, int u, int v, int width, int height)
