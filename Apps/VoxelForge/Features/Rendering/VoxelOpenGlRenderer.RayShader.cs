@@ -346,12 +346,12 @@ internal sealed partial class VoxelOpenGlRenderer
                     GL.BindBuffer(BufferTarget.ArrayBuffer, instances.Buffer);
                     GL.VertexAttribPointer(1, 3, VertexAttribPointerType.UnsignedByte, false,
                         RayVoxelGpuInstanceStride, draw.Offset);
-                    GL.VertexAttribPointer(2, 1, VertexAttribPointerType.UnsignedByte, false,
+                    GL.VertexAttribPointer(2, 1, VertexAttribPointerType.UnsignedShort, false,
                         RayVoxelGpuInstanceStride, draw.Offset + 3);
                     GL.VertexAttribPointer(3, 2, VertexAttribPointerType.UnsignedByte, true,
-                        RayVoxelGpuInstanceStride, draw.Offset + 4);
+                        RayVoxelGpuInstanceStride, draw.Offset + 5);
                     GL.VertexAttribPointer(4, 1, VertexAttribPointerType.UnsignedByte, false,
-                        RayVoxelGpuInstanceStride, draw.Offset + 6);
+                        RayVoxelGpuInstanceStride, draw.Offset + 7);
                 }
 
                 GL.BindTexture(TextureTarget.Texture3D, draw.Texture);
