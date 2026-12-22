@@ -18,7 +18,9 @@ internal readonly record struct PerformancePhaseSnapshot(
     double CameraUpdateAverageMs, double CameraUpdateMaximumMs, int CameraUpdateSamples,
     double EditTickAverageMs, double EditTickMaximumMs, int EditTickSamples,
     double ParticleTickAverageMs, double ParticleTickMaximumMs, int ParticleTickSamples,
-    double ChunkVisibilityAverageMs, double ChunkVisibilityMaximumMs, int ChunkVisibilitySamples);
+    double ChunkVisibilityAverageMs, double ChunkVisibilityMaximumMs, int ChunkVisibilitySamples,
+    double AutosaveSnapshotAverageMs, double AutosaveSnapshotMaximumMs, int AutosaveSnapshotSamples,
+    double AutosaveWriteAverageMs, double AutosaveWriteMaximumMs, int AutosaveWriteSamples);
 
 /// <summary>
 /// Collects inexpensive timing counters from simulation, mesh/grid workers, and WPF.
@@ -65,6 +67,10 @@ internal sealed class PerformancePhaseCollector
     private int _particleTickSamples;
     private long _chunkVisibilityTicks, _chunkVisibilityMaximumTicks;
     private int _chunkVisibilitySamples;
+    private long _autosaveSnapshotTicks, _autosaveSnapshotMaximumTicks;
+    private int _autosaveSnapshotSamples;
+    private long _autosaveWriteTicks, _autosaveWriteMaximumTicks;
+    private int _autosaveWriteSamples;
 
     public void RecordSimulation(double milliseconds, bool active)
     {
@@ -194,6 +200,16 @@ internal sealed class PerformancePhaseCollector
         if (IsEnabled) Record(milliseconds, ref _chunkVisibilityTicks, ref _chunkVisibilityMaximumTicks, ref _chunkVisibilitySamples);
     }
 
+    public void RecordAutosaveSnapshotPreparation(double milliseconds)
+    {
+        if (IsEnabled) Record(milliseconds, ref _autosaveSnapshotTicks, ref _autosaveSnapshotMaximumTicks, ref _autosaveSnapshotSamples);
+    }
+
+    public void RecordAutosaveBackgroundWrite(double milliseconds)
+    {
+        if (IsEnabled) Record(milliseconds, ref _autosaveWriteTicks, ref _autosaveWriteMaximumTicks, ref _autosaveWriteSamples);
+    }
+
     public PerformancePhaseSnapshot TakeWindowSnapshot()
     {
         long simulation = Interlocked.Exchange(ref _simulationTicks, 0);
@@ -240,6 +256,12 @@ internal sealed class PerformancePhaseCollector
         long visibilityTicks = Interlocked.Exchange(ref _chunkVisibilityTicks, 0);
         long visibilityMax = Interlocked.Exchange(ref _chunkVisibilityMaximumTicks, 0);
         int visibilityCount = Interlocked.Exchange(ref _chunkVisibilitySamples, 0);
+        long autosaveSnapshot = Interlocked.Exchange(ref _autosaveSnapshotTicks, 0);
+        long autosaveSnapshotMax = Interlocked.Exchange(ref _autosaveSnapshotMaximumTicks, 0);
+        int autosaveSnapshotCount = Interlocked.Exchange(ref _autosaveSnapshotSamples, 0);
+        long autosaveWrite = Interlocked.Exchange(ref _autosaveWriteTicks, 0);
+        long autosaveWriteMax = Interlocked.Exchange(ref _autosaveWriteMaximumTicks, 0);
+        int autosaveWriteCount = Interlocked.Exchange(ref _autosaveWriteSamples, 0);
 
         return new PerformancePhaseSnapshot(
             AverageMs(simulation, simulationCount), ToMilliseconds(simulationMax), simulationCount, activeSimulationCount,
@@ -256,7 +278,9 @@ internal sealed class PerformancePhaseCollector
             AverageMs(cameraTicks, cameraCount), ToMilliseconds(cameraMax), cameraCount,
             AverageMs(editTicks, editCount), ToMilliseconds(editMax), editCount,
             AverageMs(particleTicks, particleCount), ToMilliseconds(particleMax), particleCount,
-            AverageMs(visibilityTicks, visibilityCount), ToMilliseconds(visibilityMax), visibilityCount);
+            AverageMs(visibilityTicks, visibilityCount), ToMilliseconds(visibilityMax), visibilityCount,
+            AverageMs(autosaveSnapshot, autosaveSnapshotCount), ToMilliseconds(autosaveSnapshotMax), autosaveSnapshotCount,
+            AverageMs(autosaveWrite, autosaveWriteCount), ToMilliseconds(autosaveWriteMax), autosaveWriteCount);
     }
 
     private static void Record(double milliseconds, ref long total, ref long maximum, ref int count)
