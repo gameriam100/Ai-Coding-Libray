@@ -141,12 +141,12 @@ internal sealed partial class VoxelOpenGlRenderer
                 _lastTotalDrawCalls++;
             }
         }
+        GL.Disable(EnableCap.CullFace);
         if (!bound) return;
         GL.BindVertexArray(_chunkVao);
         GL.VertexAttrib3(7, 0f, 0f, 0f);
         GL.VertexAttrib1(8, 0f);
         GL.VertexAttrib2(9, 0f, 0f);
-        GL.Disable(EnableCap.CullFace);
     }
 
     private void BindInstanceArray()
