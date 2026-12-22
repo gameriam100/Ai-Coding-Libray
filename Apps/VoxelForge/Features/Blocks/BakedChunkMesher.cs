@@ -147,8 +147,11 @@ internal static class BakedChunkMesher
         }
     }
 
-    private static PackedVoxelVertex[] DetailVertices(BakedBlockShape shape) =>
-        shape.Detail ??= CreateDetail(shape);
+    private static PackedVoxelVertex[] DetailVertices(BakedBlockShape shape)
+    {
+        lock (shape)
+            return shape.Detail ??= CreateDetail(shape);
+    }
 
     private static PackedVoxelVertex[] CreateDetail(BakedBlockShape shape)
     {
