@@ -716,7 +716,9 @@ public partial class MainWindow
         if (immediateBuild)
         {
             QueueEditedChunkBuilds(dirty, primaryChunks);
-            UpdateChunkVisibility(true);
+            // The chunk manifest already records occupancy changes. A forced update
+            // would also trigger a full world-wide priority re-sort for ordinary edits.
+            UpdateChunkVisibility();
             if (!_chunkBuildDebounceTimer.IsEnabled) _chunkBuildDebounceTimer.Start();
         }
         else
