@@ -1,3 +1,4 @@
+1.6.001 — Replaced tiny-voxel dictionary storage with chunk-local 16³ pages, occupancy bitsets, and compact material arrays.
 1.5.113 — Added shared material registry; tiny voxels now store compact 16-bit material IDs while saves and undo retain stable block IDs.
 1.5.112 — Audited normal, microvoxel, custom-shape, collision, and rendering data paths; documented unified voxel data contract and migration invariants.
 1.5.111 — Prevented FPS limiter catch-up bursts after slow frames.
