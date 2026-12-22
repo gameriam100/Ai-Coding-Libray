@@ -117,3 +117,5 @@
 - Validate by moving an occluding wall/block out of the way while the camera remains stationary, then orbiting across region boundaries and checking that visible distant terrain returns without flicker.
 
 - Update 16 (targeted microvoxel edits): full-block placement probes only the block's own 16³ microvoxel coordinates rather than scanning all microvoxels in its render chunk. Ordinary microvoxel edits request normal chunk-visibility maintenance without forcing a world-wide chunk-priority re-sort; occupancy-manifest changes still trigger sorting when chunks are actually added or removed. Validate dense mixed-block chunks, negative horizontal coordinates, and boundary edits.
+
+- Update 17 (chunk snapshot preparation budget): chunk streaming now spends at most approximately 4 ms per dispatcher pass starting synchronous chunk snapshots. At least one eligible snapshot may complete even when it exceeds the budget; remaining chunks continue on subsequent streaming passes. This limits back-to-back UI-thread capture work without starving a single chunk. Validate load throughput and dispatcher/frame lateness under dense chunk streaming.
