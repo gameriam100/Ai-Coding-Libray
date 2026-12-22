@@ -57,7 +57,7 @@ public partial class MainWindow
             camera.NearPlaneDistance = 0.1;
             camera.FarPlaneDistance = 20000;
             if (refreshSelectionOverlay) RefreshSelectionOverlayAfterCameraChange();
-            if (updateVisibility) UpdateChunkVisibility();
+            if (updateVisibility) UpdateChunkVisibilityForCameraMovement();
             if (invalidateViewport) RequestViewportRender();
             return;
         }
@@ -77,7 +77,7 @@ public partial class MainWindow
             // Keep the floor horizon beyond the effective chunk render range.
             perspectiveCamera.FarPlaneDistance = Math.Max(512, EffectiveRenderDistanceBlocks * 2.5);
             if (refreshSelectionOverlay) RefreshSelectionOverlayAfterCameraChange();
-            if (updateVisibility) UpdateChunkVisibility();
+            if (updateVisibility) UpdateChunkVisibilityForCameraMovement();
             if (invalidateViewport) RequestViewportRender();
             return;
         }
@@ -93,8 +93,30 @@ public partial class MainWindow
         perspectiveCamera.LookDirection = orbitLook;
         perspectiveCamera.FarPlaneDistance = Math.Max(512, _distance + EffectiveRenderDistanceBlocks * 2.5);
         if (refreshSelectionOverlay) RefreshSelectionOverlayAfterCameraChange();
-        if (updateVisibility) UpdateChunkVisibility();
+        if (updateVisibility) UpdateChunkVisibilityForCameraMovement();
         if (invalidateViewport) RequestViewportRender();
+    }
+
+    private void UpdateChunkVisibilityForCameraMovement()
+    {
+        // Orbit input can arrive faster than the display refresh rate. Chunk
+        // visibility is spatial, not angular: rotating within the same chunk
+        // must not enqueue another dispatcher scan on every camera update.
+        Point3D cameraPosition = _isInteractive
+            ? _cameraEye
+            : _perspectiveCamera?.Position ?? _orthographicCamera?.Position ?? _focus;
+        int chunkX = (int)Math.Floor(cameraPosition.X / RenderChunkSize);
+        int chunkY = (int)Math.Floor(cameraPosition.Y / RenderChunkSize);
+        int chunkZ = (int)Math.Floor(cameraPosition.Z / RenderChunkSize);
+        if (chunkX == _lastCameraVisibilityChunkX &&
+            chunkY == _lastCameraVisibilityChunkY &&
+            chunkZ == _lastCameraVisibilityChunkZ)
+            return;
+
+        _lastCameraVisibilityChunkX = chunkX;
+        _lastCameraVisibilityChunkY = chunkY;
+        _lastCameraVisibilityChunkZ = chunkZ;
+        UpdateChunkVisibility();
     }
 
     private void RefreshSelectionOverlayAfterCameraChange()
