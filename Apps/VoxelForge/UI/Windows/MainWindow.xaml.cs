@@ -289,6 +289,9 @@ public partial class MainWindow : Window
     private string? _currentProjectPath;
     private ProjectDto? _worldBeforeBlockMaker;
     private bool _isBuildingCustomBlock;
+    private Point3D _strokeLastCameraEye;
+    private double _strokeVerticalMotionRemainder;
+    private bool _strokeHasVerticalPlayerMotion;
 
     private readonly DispatcherTimer _editTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     // Autosave runs at background dispatcher priority and only after the user is idle.
