@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.025</Version>
-    <AssemblyVersion>1.6.025.0</AssemblyVersion>
-    <FileVersion>1.6.025.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.025 - geometry cache retry safety</InformationalVersion>
+    <Version>1.6.026</Version>
+    <AssemblyVersion>1.6.026.0</AssemblyVersion>
+    <FileVersion>1.6.026.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.026 - project workload diagnostics</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
