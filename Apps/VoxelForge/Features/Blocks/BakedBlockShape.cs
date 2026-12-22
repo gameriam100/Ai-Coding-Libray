@@ -110,13 +110,10 @@ internal sealed class BakedBlockShape
         coarseShape = new bool[Size * Size * Size];
         bool colored = sourceMaterials is { Length: Size * Size * Size } && materials is { Length: > 0 };
         coarseMaterials = colored ? new byte[Size * Size * Size] : null;
-        Span<int> counts = stackalloc int[256];
-
         for (int y = 0; y < Size; y += 2)
         for (int z = 0; z < Size; z += 2)
         for (int x = 0; x < Size; x += 2)
         {
-            counts.Clear();
             int filled = 0;
             bool mixedMaterials = false;
             int firstMaterial = -1;
@@ -129,7 +126,6 @@ internal sealed class BakedBlockShape
                 filled++;
                 if (!colored) continue;
                 int sourceMaterial = sourceMaterials![index];
-                counts[sourceMaterial]++;
                 if (firstMaterial < 0) firstMaterial = sourceMaterial;
                 else if (firstMaterial != sourceMaterial) mixedMaterials = true;
             }
