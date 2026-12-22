@@ -79,7 +79,9 @@ internal static class VoxelShapeGeometryCacheDiagnostics
         var firstShapeData = new bool[16 * 16 * 16];
         var secondShapeData = new bool[16 * 16 * 16];
         firstShapeData[0] = true;
+        firstShapeData[1] = true;
         secondShapeData[2] = true;
+        secondShapeData[3] = true;
 
         BakedBlockShape firstShape = BakedBlockShape.For(firstShapeData, sharedMaterials, ["stone"]);
         BakedBlockShape secondShape = BakedBlockShape.For(secondShapeData, sharedMaterials, ["stone"]);
@@ -105,6 +107,7 @@ internal static class VoxelShapeGeometryCacheDiagnostics
 
         var mutableShape = new bool[16 * 16 * 16];
         mutableShape[0] = true;
+        mutableShape[1] = true;
         BakedBlockShape shapeBeforeMutation = BakedBlockShape.For(mutableShape, null, null);
         mutableShape[0] = false;
         mutableShape[2] = true;
