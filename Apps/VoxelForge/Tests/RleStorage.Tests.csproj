@@ -11,6 +11,7 @@
     <Compile Include="../Core/World/VoxelRegionTracking.cs" Link="Source/VoxelRegionTracking.cs" />
     <Compile Include="VoxelRegionTrackingDiagnostics.cs" />
     <Compile Include="../Core/World/RleVoxelStorage.cs" Link="Source/RleVoxelStorage.cs" />
+    <Compile Include="RleChunkIndexDiagnostics.cs" />
     <Compile Include="../Core/World/CollisionOccupancyMap.cs" Link="Source/CollisionOccupancyMap.cs" />
     <Compile Include="../Core/Rendering/IndexedChunkMesh.cs" Link="Source/IndexedChunkMesh.cs" />
     <Compile Include="../Core/Rendering/VoxelFaceWinding.cs" Link="Source/VoxelFaceWinding.cs" />
