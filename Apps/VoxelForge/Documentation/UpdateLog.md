@@ -1,4 +1,4 @@
-1.6.037 — Anchored terrain render-distance dithering in world space to prevent camera-motion shimmer and flicker.
+1.6.037 — Anchored terrain render-distance dithering in world space and re-query previously occluded regions so newly exposed chunks can become visible.
 1.6.036 — Rebuild resident render-region ranges after each chunk upload/removal batch and validate range bounds before drawing, preventing stale indices from aborting the frame and hiding the grid/chunks.
 1.6.035 — Increased orbit-camera, sky-animation, and first-person simulation cadence to 8 ms; added a deadline-based render retry when the FPS limiter skips an early callback so the viewport cannot stall waiting for another invalidation.
 1.6.034 — Resolve each custom 3D block definition's baked shape once per chunk snapshot and reuse it for all instances, including boundary neighbors; added a 4,096-lookup regression check.
