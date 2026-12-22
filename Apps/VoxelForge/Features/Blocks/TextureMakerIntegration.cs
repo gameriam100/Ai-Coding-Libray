@@ -6,11 +6,14 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
+    private readonly DispatcherTimer _customBlockPreviewTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    private string _customBlockName = "Custom 3D Block";
     private void OpenTextureMaker_Click(object sender, RoutedEventArgs e)
     {
         var editor = new TextureMakerWindow { Owner = this };
@@ -73,6 +76,17 @@ public partial class MainWindow
         }
 
         _worldBeforeBlockMaker = CreateProjectDto();
+        _customBlockName = "Custom 3D Block";
+        if (FindName("CustomBlockNameBox") is TextBox nameBox) nameBox.Text = _customBlockName;
+        if (FindName("CustomBlockMakerPanel") is FrameworkElement makerPanel) makerPanel.Visibility = Visibility.Visible;
+        if (FindName("BlockHomeScreen") is FrameworkElement homeScreen) homeScreen.Visibility = Visibility.Collapsed;
+        if (FindName("BlockPaletteScreen") is FrameworkElement paletteScreen) paletteScreen.Visibility = Visibility.Collapsed;
+        if (FindName("MainMenuBlockMakerButton") is Button mainEntry) mainEntry.Visibility = Visibility.Collapsed;
+        if (FindName("BlocksMenuBlockMakerButton") is Button blocksEntry) blocksEntry.Visibility = Visibility.Collapsed;
+        OpenMenuSection("blocks");
+        _customBlockPreviewTimer.Tick -= CustomBlockPreviewTimer_Tick;
+        _customBlockPreviewTimer.Tick += CustomBlockPreviewTimer_Tick;
+        _customBlockPreviewTimer.Start();
         _isBuildingCustomBlock = true;
         _autosaveTimer.Stop();
         _currentProjectPath = null;
@@ -100,7 +114,8 @@ public partial class MainWindow
         RebuildWorldVisuals();
         UpdateSelectionInfo();
         UpdateStats();
-        SetCustomBlockMakerButtonText("Leave and Create 3D Block");
+        SetCustomBlockMakerButtonText("Leave and Create Custom Block");
+        RenderCustomBlockPreview();
         ShowStatus("3D Block Maker: build inside the 16 × 16 × 16 chunk. Its floor becomes the block's bottom face.");
         if (_isInteractive && !_interactiveMenuOpen) StartMovementFrames();
     }
@@ -109,6 +124,8 @@ public partial class MainWindow
     {
         if (!_isBuildingCustomBlock || _worldBeforeBlockMaker is null) return;
         CancelActiveEditStroke();
+        if (FindName("CustomBlockNameBox") is TextBox nameBox)
+            _customBlockName = string.IsNullOrWhiteSpace(nameBox.Text) ? "Custom 3D Block" : nameBox.Text.Trim();
         if (_isInteractive)
         {
             var finalMotion = StopMovementFrames(retainLatestCamera: true);
@@ -155,9 +172,10 @@ public partial class MainWindow
             if (shape.Any(occupied => occupied))
             {
                 BlockDefinition template = FindBlock("grass_block");
+                string blockName = string.IsNullOrWhiteSpace(_customBlockName) ? "Custom 3D Block" : _customBlockName.Trim();
                 BlockDefinition block = AddCustomTextureBlock(
                     "custom_texture_" + Guid.NewGuid().ToString("N"),
-                    "Custom 3D Block",
+                    blockName,
                     template.TopTexture ?? template.Texture!,
                     template.SideTexture ?? template.Texture!,
                     template.BottomTexture ?? template.Texture!);
@@ -177,6 +195,11 @@ public partial class MainWindow
                 ShowStatus("The custom block was empty, so no block was created.");
             }
 
+            _customBlockPreviewTimer.Stop();
+            if (FindName("CustomBlockMakerPanel") is FrameworkElement makerPanel) makerPanel.Visibility = Visibility.Collapsed;
+            if (FindName("BlockHomeScreen") is FrameworkElement homeScreen) homeScreen.Visibility = Visibility.Visible;
+            if (FindName("MainMenuBlockMakerButton") is Button mainEntry) mainEntry.Visibility = Visibility.Visible;
+            if (FindName("BlocksMenuBlockMakerButton") is Button blocksEntry) blocksEntry.Visibility = Visibility.Visible;
             SetCustomBlockMakerButtonText("Enter 3D Block Menu");
             RebuildWorldVisuals();
             UpdateSelectionInfo();
@@ -189,6 +212,65 @@ public partial class MainWindow
             _autosaveTimer.Start();
             if (_isInteractive && !_interactiveMenuOpen) StartMovementFrames();
         }
+    }
+
+    private void CustomBlockPreviewTimer_Tick(object? sender, EventArgs e) => RenderCustomBlockPreview();
+
+    private void RenderCustomBlockPreview()
+    {
+        if (!_isBuildingCustomBlock || FindName("CustomBlockPreviewImage") is not Image preview) return;
+        if (FindName("CustomBlockNameBox") is TextBox nameBox)
+            _customBlockName = string.IsNullOrWhiteSpace(nameBox.Text) ? "Custom 3D Block" : nameBox.Text.Trim();
+        var occupied = new bool[4096];
+        foreach (var pair in _voxels)
+        {
+            Cell cell = pair.Key;
+            if ((uint)cell.X < 16 && (uint)cell.Y < 16 && (uint)cell.Z < 16)
+                occupied[(cell.Y * 16 + cell.Z) * 16 + cell.X] = true;
+        }
+        foreach (var pair in _smallVoxels)
+        {
+            MicroCell cell = pair.Key;
+            int x = cell.X / 16, y = cell.Y / 16, z = cell.Z / 16;
+            if ((uint)x < 16 && (uint)y < 16 && (uint)z < 16)
+                occupied[(y * 16 + z) * 16 + x] = true;
+        }
+        const double unit = 7.0;
+        Point Project(int x, int y, int z) => new(125 + (x - z) * unit, 95 + (x + z) * unit * 0.48 - y * unit);
+        var drawing = new DrawingGroup();
+        using (DrawingContext dc = drawing.Open())
+        {
+            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(16, 27, 40)), null, new Rect(0, 0, 250, 190));
+            var cells = new List<(int X, int Y, int Z)>();
+            for (int y = 0; y < 16; y++)
+            for (int z = 0; z < 16; z++)
+            for (int x = 0; x < 16; x++)
+                if (occupied[(y * 16 + z) * 16 + x]) cells.Add((x, y, z));
+            cells.Sort((a, b) => (a.X + a.Y + a.Z).CompareTo(b.X + b.Y + b.Z));
+            var topBrush = new SolidColorBrush(Color.FromRgb(117, 178, 83));
+            var sideBrush = new SolidColorBrush(Color.FromRgb(73, 125, 57));
+            var frontBrush = new SolidColorBrush(Color.FromRgb(91, 145, 66));
+            var edgePen = new Pen(new SolidColorBrush(Color.FromArgb(95, 10, 20, 30)), 0.45);
+            void Face(Point a, Point b, Point c, Point d, Brush brush)
+            {
+                var geometry = new StreamGeometry();
+                using (var g = geometry.Open())
+                {
+                    g.BeginFigure(a, true, true);
+                    g.LineTo(b, true, false); g.LineTo(c, true, false); g.LineTo(d, true, false);
+                }
+                geometry.Freeze(); dc.DrawGeometry(brush, edgePen, geometry);
+            }
+            foreach (var cell in cells)
+            {
+                int x = cell.X, y = cell.Y, z = cell.Z;
+                bool Has(int ax, int ay, int az) => (uint)ax < 16 && (uint)ay < 16 && (uint)az < 16 && occupied[(ay * 16 + az) * 16 + ax];
+                if (!Has(x, y + 1, z)) Face(Project(x,y+1,z), Project(x+1,y+1,z), Project(x+1,y+1,z+1), Project(x,y+1,z+1), topBrush);
+                if (!Has(x + 1, y, z)) Face(Project(x+1,y,z), Project(x+1,y+1,z), Project(x+1,y+1,z+1), Project(x+1,y,z+1), sideBrush);
+                if (!Has(x, y, z + 1)) Face(Project(x,y,z+1), Project(x+1,y,z+1), Project(x+1,y+1,z+1), Project(x,y+1,z+1), frontBrush);
+            }
+        }
+        preview.Source = new DrawingImage(drawing);
     }
 
     private void SetCustomBlockMakerButtonText(string text)
