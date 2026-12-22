@@ -1159,13 +1159,15 @@ public partial class MainWindow
         BlockLightSource[] lightSources,
         CancellationToken token)
     {
-        if (cells.Length == 0 && bakedBlocks.Count == 0 && smallCells.Length == 0)
+        // Keep the ray path limited to ordinary full cubes until its shader can
+        // reproduce the legacy material and UV rules for detailed shapes and
+        // microblocks. The legacy greedy/baked mesh path already handles those
+        // cases correctly, including per-voxel material IDs and microblock UVs.
+        if (cells.Length == 0)
             return RayVoxelChunkData.Empty;
 
         const int lightWidth = 18;
         var builder = new RayVoxelChunkDataBuilder();
-        var cube = new bool[RayVoxelShape.VoxelCount];
-        Array.Fill(cube, true);
         int originX = key.X * RenderChunkSize;
         int originY = key.Y * RenderChunkSize;
         int originZ = key.Z * RenderChunkSize;
@@ -1173,56 +1175,37 @@ public partial class MainWindow
         foreach (BlockCellSnapshot entry in cells)
         {
             token.ThrowIfCancellationRequested();
-            Cell cell = entry.Cell;
-            int x = cell.X - originX;
-            int y = cell.Y - originY;
-            int z = cell.Z - originZ;
-            customShapes.TryGetValue(entry.BlockId, out RayVoxelCustomShapeSnapshot custom);
-            bool[] occupancy = custom.Occupancy ?? cube;
-            ReadOnlySpan<byte> materials = custom.Materials is null
-                ? ReadOnlySpan<byte>.Empty : custom.Materials;
-            builder.Add(entry.BlockId, x, y, z, occupancy, materials,
-                GetRayPalette(entry.BlockId), GetRaySunlight(x, y, z),
-                ComputeBlockLightBucket(cell, lightSources),
-                shapeKey: custom.Occupancy is null ? "shared-full-cube" : entry.BlockId,
-                materialIds: custom.MaterialIds);
-        }
-
-        foreach (BakedBlockInstance entry in bakedBlocks)
-        {
-            token.ThrowIfCancellationRequested();
-            Cell cell = entry.Cell;
-            int x = cell.X - originX;
-            int y = cell.Y - originY;
-            int z = cell.Z - originZ;
-            if (!customShapes.TryGetValue(entry.BlockId, out RayVoxelCustomShapeSnapshot custom))
+            // Custom occupancy/material data needs the legacy baked mesher. In
+            // particular, the ray shader currently has no material-ID-to-atlas
+            // lookup, so sampling the block's base palette produces wrong or
+            // missing textures for multi-material 3D shapes.
+            if (customShapes.TryGetValue(entry.BlockId, out RayVoxelCustomShapeSnapshot custom) &&
+                custom.Occupancy is not null)
                 continue;
-            builder.Add(entry.BlockId, x, y, z, custom.Occupancy,
-                custom.Materials is null ? ReadOnlySpan<byte>.Empty : custom.Materials,
-                GetRayPalette(entry.BlockId), GetRaySunlight(x, y, z),
-                ComputeBlockLightBucket(cell, lightSources), materialIds: custom.MaterialIds);
-        }
 
-        foreach (SmallBlockSnapshot entry in smallCells)
-        {
-            token.ThrowIfCancellationRequested();
-            MicroCell micro = entry.Cell;
-            int x = micro.X - originX * 16;
-            int y = micro.Y - originY * 16;
-            int z = micro.Z - originZ * 16;
-            Cell parent = ToBlockCell(micro);
-            int blockX = parent.X - originX;
-            int blockY = parent.Y - originY;
-            int blockZ = parent.Z - originZ;
-            builder.Add(entry.BlockId, x, y, z, cube,
+            Cell cell = entry.Cell;
+            int x = cell.X - originX;
+            int y = cell.Y - originY;
+            int z = cell.Z - originZ;
+            builder.Add(entry.BlockId, x, y, z,
+                CreateFullCubeOccupancy(),
                 palette: GetRayPalette(entry.BlockId),
-                sunlight: GetRaySunlight(blockX, blockY, blockZ),
-                blockLight: ComputeBlockLightBucket(parent, lightSources),
-                flags: RayVoxelInstanceFlags.MicroVoxel,
-                shapeKey: "shared-micro-cube");
+                sunlight: GetRaySunlight(x, y, z),
+                blockLight: ComputeBlockLightBucket(cell, lightSources),
+                shapeKey: "shared-full-cube");
         }
 
+        // Baked custom shapes and microblocks remain in the legacy mesh path.
+        // This preserves the established face orientation, atlas selection and
+        // per-microcell texture coordinates until the ray shader matches them.
         return builder.Build();
+
+        static bool[] CreateFullCubeOccupancy()
+        {
+            var occupancy = new bool[RayVoxelShape.VoxelCount];
+            Array.Fill(occupancy, true);
+            return occupancy;
+        }
 
         ushort GetRayPalette(string blockId) =>
             layerBases.TryGetValue(blockId, out int layer)
