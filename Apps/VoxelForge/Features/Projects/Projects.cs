@@ -405,8 +405,9 @@ public partial class MainWindow
             // then run on a worker without touching the live world.
             long snapshotStarted = Stopwatch.GetTimestamp();
             var snapshot = _voxels.CaptureSnapshot();
-            _performancePhases.RecordAutosaveSnapshotPreparation(Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
             var metadata = CreateProjectDto(includeBlocks: false);
+            // Measure the entire UI-thread preparation boundary, not just the RLE clone.
+            _performancePhases.RecordAutosaveSnapshotPreparation(Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
             string destinationPath = dialog.FileName;
             temporaryPath = destinationPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             string writePath = temporaryPath;

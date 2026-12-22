@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.040</Version>
-    <AssemblyVersion>1.6.040.0</AssemblyVersion>
-    <FileVersion>1.6.040.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.040 - measure GC pauses and autosave phases</InformationalVersion>
+    <Version>1.6.041</Version>
+    <AssemblyVersion>1.6.041.0</AssemblyVersion>
+    <FileVersion>1.6.041.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.041 - measure complete autosave preparation</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
