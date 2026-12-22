@@ -109,7 +109,12 @@ internal static class BakedChunkMesher
                 if (bits == 0) continue;
                 if (rows is null && !surfaces.TryGetValue(key, out rows))
                     surfaces[key] = rows = new ulong[Plane * Words];
-                rows[(cellV * Cell + row) * Words + (offset >> 6)] |= (ulong)bits << (offset & 63);
+                int rowOffset = (cellV * Cell + row) * Words;
+                int word = offset >> 6;
+                int shift = offset & 63;
+                rows[rowOffset + word] |= (ulong)bits << shift;
+                if (shift > 48 && word + 1 < Words)
+                    rows[rowOffset + word + 1] |= (ulong)bits >> (64 - shift);
             }
         }
     }
