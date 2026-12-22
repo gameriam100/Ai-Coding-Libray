@@ -489,7 +489,7 @@ public partial class MainWindow
         if (block is null) return;
 
         List<Cell> occupiedCells = _voxels
-            .Where(pair => string.Equals(_materials.GetBlock(pair.Value).Id, id, StringComparison.OrdinalIgnoreCase))
+            .Where(pair => string.Equals(pair.Value.Id, id, StringComparison.OrdinalIgnoreCase))
             .Select(pair => pair.Key)
             .ToList();
         if (occupiedCells.Count > 0)
