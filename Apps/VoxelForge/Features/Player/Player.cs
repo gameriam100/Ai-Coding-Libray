@@ -72,27 +72,28 @@ public partial class MainWindow
             if (fullBlockOccupied && !hasCustomShape)
                 return false;
 
-            // Small blocks and custom-shape cells occupy 1/16 of a block.
-            // Test only microcells intersecting the player's bounding box.
+            // Test the intersecting microcell AABB as packed row masks.
             int microMinX = Math.Max(bx * 16, (int)Math.Floor((eye.X - radius + 0.0001) * 16));
             int microMaxX = Math.Min(bx * 16 + 15, (int)Math.Floor((eye.X + radius - 0.0001) * 16));
             int microMinY = Math.Max(by * 16, (int)Math.Floor((feet + 0.0001) * 16));
             int microMaxY = Math.Min(by * 16 + 15, (int)Math.Floor((head - 0.0001) * 16));
             int microMinZ = Math.Max(bz * 16, (int)Math.Floor((eye.Z - radius + 0.0001) * 16));
             int microMaxZ = Math.Min(bz * 16 + 15, (int)Math.Floor((eye.Z + radius - 0.0001) * 16));
-            for (int mx = microMinX; mx <= microMaxX; mx++)
-            for (int my = microMinY; my <= microMaxY; my++)
-            for (int mz = microMinZ; mz <= microMaxZ; mz++)
-            {
-                if (customShape.Length == 64)
-                {
-                    int sx = mx - bx * 16, sy = my - by * 16, sz = mz - bz * 16;
-                    int shapeIndex = (sy * 16 + sz) * 16 + sx;
-                    if ((customShape.Span[shapeIndex >> 6] & (1UL << (shapeIndex & 63))) != 0)
-                        return false;
-                }
-                if (_microCollisionOccupancy.IsOccupied(new Cell(mx, my, mz))) return false;
-            }
+            if (microMinX > microMaxX || microMinY > microMaxY || microMinZ > microMaxZ)
+                continue;
+
+            int localMinX = microMinX - bx * 16, localMaxX = microMaxX - bx * 16;
+            int localMinY = microMinY - by * 16, localMaxY = microMaxY - by * 16;
+            int localMinZ = microMinZ - bz * 16, localMaxZ = microMaxZ - bz * 16;
+            if (customShape.Length == 64 &&
+                CollisionOccupancyMap.IntersectsPackedBox(customShape.Span,
+                    localMinX, localMinY, localMinZ, localMaxX, localMaxY, localMaxZ))
+                return false;
+
+            if (_microCollisionOccupancy.IntersectsOccupiedBox(
+                new Cell(microMinX, microMinY, microMinZ),
+                new Cell(microMaxX, microMaxY, microMaxZ)))
+                return false;
         }
         return true;
     }
