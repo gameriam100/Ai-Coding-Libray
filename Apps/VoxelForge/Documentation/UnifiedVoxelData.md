@@ -46,6 +46,15 @@ Use one shared material registry and one common logical voxel-data contract, wit
 - No per-voxel renderer, entity, or physics object is introduced.
 - Do not change meshing or GPU behavior as part of this data-model step.
 
+## Shared region contract — Step 4
+
+- `VoxelRegionKey` identifies a region with an explicit resolution, so whole-block regions and 16³ microvoxel pages cannot collide even when their integer coordinates match.
+- `VoxelRegionChangeTracker` owns dirty/version semantics for both storage backends. A snapshot acknowledgement only clears the exact captured version; edits made after capture remain dirty.
+- Both backends expose immutable payload snapshots through `VoxelRegionSnapshot<T>`, while the normal backend retains its existing `RleChunkSnapshot` adapter for autosave compatibility.
+- `IVoxelMaterialLookup<TCoordinate>` provides the same material/occupancy query contract for whole-block and microvoxel coordinates. The physical storage, coordinate precision, and meshing algorithms remain separate.
+- Tiny-page changes, removals, and clears now invalidate the matching micro region. Normal RLE edits continue to invalidate their existing 32×256×32 region sections through the shared tracker.
+- Regression checks cover resolution isolation, version increments, stale snapshot acknowledgement, and independent tracker cloning.
+
 ## Step 1 exit criteria
 
 - Current representations and ownership boundaries are documented.
