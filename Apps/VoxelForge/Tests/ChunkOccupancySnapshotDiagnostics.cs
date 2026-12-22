@@ -25,7 +25,7 @@ internal static class ChunkOccupancySnapshotDiagnostics
 
         if (!Occupied(1, 2, 2) || !Occupied(1, 3, 2) || !Occupied(1, 4, 2) ||
             Occupied(1, 1, 2) || Occupied(1, 5, 2) ||
-            !Occupied(1, 8, 2) || !Occupied(1, 9, 2) || Occupied(1, 10, 2))
+            Occupied(1, 8, 2) || !Occupied(1, 9, 2) || !Occupied(1, 10, 2) || Occupied(1, 11, 2))
             throw new InvalidOperationException("RLE transition ranges were not expanded correctly into the chunk halo.");
 
         if (!Occupied(3, 0, 4) || !Occupied(3, 16, 4) || Occupied(3, 17, 4) ||
