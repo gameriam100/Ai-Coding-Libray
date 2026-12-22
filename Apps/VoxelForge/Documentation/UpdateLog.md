@@ -1,4 +1,4 @@
-1.5.112 — Audited normal, microvoxel, custom-shape, collision, and rendering data paths; documented unified voxel data contract and migration invariants.
+1.5.113 — Added shared material registry; tiny voxels now store compact 16-bit material IDs while saves and undo retain stable block IDs.\n1.5.112 — Audited normal, microvoxel, custom-shape, collision, and rendering data paths; documented unified voxel data contract and migration invariants.
 1.5.111 — Prevented FPS limiter catch-up bursts after slow frames.
 1.5.110 — Smoothed GPU mesh uploads and reused adjacent buffer space.
 1.5.109 — Fixed benchmark build and upload pacing.
