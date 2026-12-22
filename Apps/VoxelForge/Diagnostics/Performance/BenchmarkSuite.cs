@@ -497,7 +497,7 @@ public partial class MainWindow
 
         long allocatedStart = GC.GetAllocatedBytesForCurrentThread();
         long start = Stopwatch.GetTimestamp();
-        var world = new RleVoxelWorld(blocks);
+        var world = new RleVoxelWorld(new VoxelMaterialRegistry(blocks));
         BlockDefinition first = blocks[0];
         BlockDefinition second = blocks.Count > 1 ? blocks[1] : first;
         var updates = new List<KeyValuePair<Cell, BlockDefinition>>(512);

@@ -144,7 +144,7 @@ public partial class MainWindow
         {
             var pickHit = GetHit(point);
             BlockDefinition? picked = null;
-            if (pickHit?.SmallCell is { } pickedMicro && _smallVoxels.TryGetValue(pickedMicro, out var smallPicked)) picked = smallPicked;
+            if (pickHit?.SmallCell is { } pickedMicro && _smallVoxels.TryGetValue(pickedMicro, out ushort smallPicked)) picked = _materials.GetBlock(smallPicked);
             else if (pickHit is not null && _voxels.TryGetValue(pickHit.Cell, out var largePicked)) picked = largePicked;
             if (picked is not null)
             {

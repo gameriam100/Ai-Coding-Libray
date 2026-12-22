@@ -196,14 +196,17 @@ public partial class MainWindow
         {
             MicroCell cell = pair.Key;
             if ((uint)cell.X < 256 && (uint)cell.Y < 256 && (uint)cell.Z < 256)
-                Paint((cell.Y / 16 * 16 + cell.Z / 16) * 16 + cell.X / 16, pair.Value.Color);
+                Paint((cell.Y / 16 * 16 + cell.Z / 16) * 16 + cell.X / 16, _materials.GetBlock(pair.Value).Color);
         }
 
         var materialCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in _voxels)
             if (pair.Key.Y > 0) materialCounts[pair.Value.Id] = materialCounts.GetValueOrDefault(pair.Value.Id) + 1;
         foreach (var pair in _smallVoxels)
-            materialCounts[pair.Value.Id] = materialCounts.GetValueOrDefault(pair.Value.Id) + 1;
+        {
+            BlockDefinition material = _materials.GetBlock(pair.Value);
+            materialCounts[material.Id] = materialCounts.GetValueOrDefault(material.Id) + 1;
+        }
         string customMaterialId = materialCounts.Count == 0
             ? "grass_block"
             : materialCounts.OrderByDescending(item => item.Value).First().Key;
@@ -306,7 +309,7 @@ public partial class MainWindow
             if ((uint)x < 16 && (uint)y < 16 && (uint)z < 16)
             {
                 occupied[(y * 16 + z) * 16 + x] = true;
-                colors[(y * 16 + z) * 16 + x] = pair.Value.Color;
+                colors[(y * 16 + z) * 16 + x] = _materials.GetBlock(pair.Value).Color;
             }
         }
         const double unit = 7.0;
@@ -502,7 +505,7 @@ public partial class MainWindow
         }
 
         List<MicroCell> smallCells = _smallVoxels
-            .Where(pair => string.Equals(pair.Value.Id, id, StringComparison.OrdinalIgnoreCase))
+            .Where(pair => string.Equals(_materials.GetBlock(pair.Value).Id, id, StringComparison.OrdinalIgnoreCase))
             .Select(pair => pair.Key)
             .ToList();
         foreach (MicroCell cell in smallCells)

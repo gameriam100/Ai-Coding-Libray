@@ -115,7 +115,7 @@ public partial class MainWindow
                     chunk.Key, chunk.X, chunk.Section, chunk.Z, chunk.Version,
                     chunk.Spans.Select(span => new AutosaveVoxelSpan(
                         span.X, span.Z, span.StartY, span.Length,
-                        _materials.TryGetBlock(span.VoxelType, out BlockDefinition? block) ? block.Id : throw new InvalidDataException($"Unknown runtime voxel type: {span.VoxelType}")))
+                        _materials.TryGetBlock(span.VoxelType, out BlockDefinition? block) && block is not null ? block.Id : throw new InvalidDataException($"Unknown runtime voxel type: {span.VoxelType}")))
                     .ToArray()))
                 .ToArray();
         }
