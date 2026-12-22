@@ -60,6 +60,12 @@ public partial class MainWindow
         {
             // Never allow a UI event exception to terminate the editor. Keep the
             // original world snapshot available so the user can retry recovery.
+            if (_worldBeforeBlockMaker is not null && !_isBuildingCustomBlock)
+            {
+                _isBuildingCustomBlock = true;
+                if (!_customBlockPreviewTimer.IsEnabled) _customBlockPreviewTimer.Start();
+                if (_isInteractive && !_interactiveMenuOpen) StartMovementFrames();
+            }
             ShowStatus($"3D Block Maker failed: {ex.Message}");
         }
     }
