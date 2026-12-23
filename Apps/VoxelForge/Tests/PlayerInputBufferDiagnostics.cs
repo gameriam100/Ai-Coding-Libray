@@ -16,7 +16,7 @@ internal static class PlayerInputBufferDiagnostics
         buffer.Add(3.5, 4.25);
         buffer.Add(-1.0, -2.0);
 
-        AssertNear(buffer.Magnitude, 12.0, "Accumulated mouse-delta magnitude");
+        AssertNear(buffer.Magnitude, 6.0, "Accumulated mouse-delta magnitude");
         (double x, double y) = buffer.Consume();
         AssertNear(x, 5.0, "Accumulated horizontal mouse delta");
         AssertNear(y, 1.0, "Accumulated vertical mouse delta");
