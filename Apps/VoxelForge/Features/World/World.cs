@@ -877,7 +877,14 @@ public partial class MainWindow
         int originY = key.Y * RenderChunkSize;
         int originZ = key.Z * RenderChunkSize;
 
-        bool useSunlightShading = _blockSunlightShadingEnabled && cellCount > 0;
+        bool hasPlainBlockCells = false;
+        foreach (BlockCellSnapshot entry in cells)
+        {
+            if (customShapes.ContainsKey(entry.BlockId)) continue;
+            hasPlainBlockCells = true;
+            break;
+        }
+        bool useSunlightShading = _blockSunlightShadingEnabled && hasPlainBlockCells;
         SkylightHeightSnapshot skylight = default;
         if (useSunlightShading)
         {
@@ -956,7 +963,9 @@ public partial class MainWindow
         _chunkBuildCancellations[key] = buildCancellation;
         var token = buildCancellation.Token;
         string[] partialCustomShapeIdsSnapshot = partialCustomShapeIds.ToArray();
-        BlockLightSource[] lightSources = CaptureBlockLightSourcesForChunk(key);
+        BlockLightSource[] lightSources = hasPlainBlockCells || smallCells.Length > 0
+            ? CaptureBlockLightSourcesForChunk(key)
+            : Array.Empty<BlockLightSource>();
         // Worker jobs must never read the live UI-owned material lookup while the
         // editor can rebuild it after a texture/resource change.
         var layerBasesSnapshot = new Dictionary<string, int>(_blockLayerBases, StringComparer.OrdinalIgnoreCase);
