@@ -84,8 +84,7 @@ public partial class MainWindow
         _renderShutdown.Cancel();
         _rawMouseInput.Dispose();
         _diagnosticsHudOverlay.Dispose();
-        ReleaseCursorClip();
-        Mouse.OverrideCursor = null;
+        ApplyInteractivePointerState(focusViewport: false, recenterPointer: false, forceUnlocked: true);
         StopMovementFrames(); _editTimer.Stop(); _particleTimer.Stop(); _autosaveTimer.Stop(); _chunkBuildDebounceTimer.Stop(); _chunkStreamingTimer.Stop();
         _particles.Clear();
         _renderBackend.SetParticles(Array.Empty<ParticleInstance>());
