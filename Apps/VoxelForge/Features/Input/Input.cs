@@ -336,10 +336,10 @@ public partial class MainWindow
             // camera directly inside this WPF event handler.
             if (_rawMouseInput.IsRegistered)
             {
-                Point aim = RendererViewportCenter;
-                if (_leftDragging) HandleBreakMovement(aim);
-                else if (_rightDragging) HandlePlaceMovement(aim);
-                else UpdatePreview(aim, minimumIntervalMilliseconds: 80);
+                Point heldAim = RendererViewportCenter;
+                if (_leftDragging) HandleBreakMovement(heldAim);
+                else if (_rightDragging) HandlePlaceMovement(heldAim);
+                else UpdatePreview(heldAim, minimumIntervalMilliseconds: 80);
                 return;
             }
             Point now = ToRendererViewportPoint(viewportPoint);
