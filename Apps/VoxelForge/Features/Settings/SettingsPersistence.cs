@@ -202,7 +202,6 @@ public partial class MainWindow
         DrawingPlaneBox.SelectedIndex = _drawingPlane == "Wall" ? 1 : 0;
         BrushShapeBox.SelectedItem = BrushShapeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Content?.ToString() == _brushShape);
         BrushSizeSlider.Value = _brushSize;
-        ConnectedBlocksBox.IsChecked = _connectedBlocks;
         MirrorXBox.IsChecked = _mirrorX; MirrorYBox.IsChecked = _mirrorY;
         MoveSpeedSlider.Value = _moveSpeed; SensitivitySlider.Value = _mouseSensitivity; FovSlider.Value = _fieldOfView;
         int fpsIndex = Array.IndexOf(FrameRateOptions, _maxFrameRate);
