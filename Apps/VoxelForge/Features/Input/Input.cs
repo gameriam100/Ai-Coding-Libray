@@ -206,7 +206,21 @@ public partial class MainWindow
             return;
         }
 
-        if (hit is null) return;
+        if (hit is null)
+        {
+            if (changedButton == MouseButton.Right && !_connectedBlocks && !IsSelectionToolActive())
+            {
+                _rightDragging = true;
+                _leftDragging = false;
+                _lastSmallPlaceCell = null;
+                if (_placeQueue.Count == 0) _placeAccumulator = 0;
+                if (_placeQueue.Count == 0 && _breakQueue.Count == 0) _strokeUndoCaptured = false;
+                _lastEditTick = DateTime.UtcNow;
+                _editTimer.Start();
+                CaptureWorldPointer(nativeInput);
+            }
+            return;
+        }
         if (_connectedBlocks && (changedButton == MouseButton.Left || changedButton == MouseButton.Right))
         {
             ApplyConnectedGroup(hit.Cell, changedButton == MouseButton.Left);
@@ -478,6 +492,10 @@ public partial class MainWindow
 
     private void HandlePlaceMovement(Point point)
     {
+        if (!_rightDragging) return;
+        if (_isInteractive && !_interactiveMenuOpen)
+            point = RendererViewportCenter;
+
         if (_smallBlocksMode)
         {
             var smallHit = GetHit(point);
@@ -488,60 +506,37 @@ public partial class MainWindow
             _lastSmallPlaceCell = targetMicro;
             return;
         }
-        if (!_strokeActive || !_strokeIsPlacement) return;
-        _lastPreviewPoint = point;
 
-        if (_isInteractive && !_interactiveMenuOpen && _strokeLastCenter is Cell previous)
+        HitInfo? hit = GetHit(point);
+        if (!_strokeActive)
         {
-            Point aimPoint = RendererViewportCenter;
-            HitInfo? aimHit = GetHit(aimPoint);
-            Cell target = previous;
-            if (_brushMode == "Drawing" && _drawingAxis is not null)
+            if (hit is null) return;
+            if (_connectedBlocks)
             {
-                target = GetDrawingPlaneTarget(aimPoint) ?? previous;
-            }
-            else if (aimHit is not null)
-            {
-                if (_brushMode == "Paint")
-                {
-                    target = aimHit.Cell;
-                }
-                else
-                {
-                    SmartPlacementResolver.Result resolution = ResolveSmartPlacement(aimHit, aimPoint, 1.0);
-                    _lastPlacementResolution = resolution;
-                    target = new Cell(resolution.X, resolution.Y, resolution.Z);
-                }
+                ApplyConnectedGroup(hit.Cell, false);
+                _rightDragging = false;
+                return;
             }
 
-            Cell verticalTarget = ApplyVerticalPlayerMovementToStrokeTarget(previous);
-            if (_strokeHasVerticalPlayerMotion)
-                target = target with { Y = verticalTarget.Y };
-            target = ConstrainStrokeTarget(target);
-            AddStrokeSegment(target, placing: true);
+            if (_brushMode == "Drawing") StartDrawingPlane(hit);
+            Cell? initialTarget = ResolvePlaceTarget(point, hit);
+            if (initialTarget is null) return;
+            BeginVoxelStroke(true, hit, initialTarget.Value, point);
+            _editTimer.Start();
             QueueActivePlacementCenters();
             return;
         }
 
-        if (_strokeFaceLockActive)
-        {
-            // Follow the whole face plane while held. The old line-only drag
-            // locked movement to one projected axis, dropping motion across the
-            // second face axis.
-            Cell? faceTarget = ResolveFaceLockedStrokeTarget(point);
-            if (faceTarget is null) return;
-            faceTarget = ConstrainStrokeTarget(faceTarget.Value);
-            faceTarget = ApplyVerticalPlayerMovementToStrokeTarget(faceTarget.Value);
-            AddStrokeSegment(faceTarget.Value, placing: true);
-            QueueActivePlacementCenters();
-            return;
-        }
-        var hit = GetHit(point);
-        Cell? targetCell = ResolvePlaceTarget(point, hit);
-        if (targetCell is null) return;
-        targetCell = ConstrainStrokeTarget(targetCell.Value);
-        targetCell = ApplyVerticalPlayerMovementToStrokeTarget(targetCell.Value);
-        AddStrokeSegment(targetCell.Value, placing: true);
+        if (!_strokeIsPlacement) return;
+        Cell? target = ResolvePlaceTarget(point, hit);
+        if (target is null) return;
+        target = ConstrainStrokeTarget(target.Value);
+
+        Cell verticalTarget = ApplyVerticalPlayerMovementToStrokeTarget(target.Value);
+        if (_strokeHasVerticalPlayerMotion)
+            target = target.Value with { Y = verticalTarget.Y };
+
+        AddStrokeSegment(target.Value, placing: true);
         QueueActivePlacementCenters();
     }
 

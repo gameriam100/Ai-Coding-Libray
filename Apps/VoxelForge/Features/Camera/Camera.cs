@@ -466,6 +466,16 @@ public partial class MainWindow
             return;
         }
 
+        // GLFW's disabled-cursor mode now owns relative pointer capture. Keep the
+        // Win32 clip as a defensive boundary for brief focus or DPI transitions.
+        // GLFW CursorDisabled now handles first-person lock and recentering.
+        // Do not combine it with Win32 ClipCursor, which can suppress relative motion.
+        if (_isInteractive)
+        {
+            ReleaseCursorClip();
+            return;
+        }
+
         if (!_renderHost.TryGetClientScreenBounds(out int left, out int top, out int right, out int bottom))
         {
             ReleaseCursorClip();
