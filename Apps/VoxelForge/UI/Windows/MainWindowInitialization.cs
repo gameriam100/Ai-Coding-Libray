@@ -151,6 +151,15 @@ public partial class MainWindow : Window
             _cameraQualityRestoreTimer.Stop();
             RequestViewportRender();
         };
+        _pointerLockKeepAliveTimer.Tick += (_, _) =>
+        {
+            if (PointerLockRules.ShouldKeepPointerClipped(
+                _isInteractive, _interactiveMenuOpen, IsActive, OpenGlViewport.IsVisible,
+                RendererViewportWidthDip, RendererViewportHeightDip))
+                UpdateCursorClip();
+            else
+                _pointerLockKeepAliveTimer.Stop();
+        };
         _autosaveTimer.Tick += AutosaveTimer_Tick;
         _particleTimer.Tick += ParticleTimer_Tick;
         Deactivated += (_, _) =>
