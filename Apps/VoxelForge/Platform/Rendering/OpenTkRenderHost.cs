@@ -1,6 +1,8 @@
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Windows.Threading;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
@@ -17,8 +19,8 @@ internal enum RenderPointerButton
 }
 
 /// <summary>
-/// Owns the standalone OpenTK window and its OpenGL context on one dedicated thread.
-/// The WPF editor publishes immutable frame snapshots; all GL work stays on this thread.
+/// Creates and pumps the GLFW window on the WPF process main thread.
+/// The OpenGL context is detached there and owned by the dedicated render thread.
 /// </summary>
 internal sealed class OpenTkRenderHost : IDisposable
 {
@@ -39,11 +41,16 @@ internal sealed class OpenTkRenderHost : IDisposable
 
     private readonly RenderBackendCoordinator _coordinator;
     private readonly object _sync = new();
+    private NativeRenderWindow? _window;
+    private DispatcherTimer? _eventPumpTimer;
     private Thread? _thread;
+    private int _mainThreadId;
     private IntPtr _ownerHandle;
     private IntPtr _nativeHandle;
     private int _started;
     private int _closeRequested;
+    private int _renderThreadExited;
+    private int _finalized;
     private int _visibleRequested = 1;
     private int _framebufferWidth = 1280;
     private int _framebufferHeight = 720;
@@ -79,14 +86,63 @@ internal sealed class OpenTkRenderHost : IDisposable
     public void Start(IntPtr ownerHandle)
     {
         if (Interlocked.CompareExchange(ref _started, 1, 0) != 0) return;
+        _mainThreadId = Environment.CurrentManagedThreadId;
         _ownerHandle = ownerHandle;
-        _thread = new Thread(RenderThreadMain)
+
+        try
         {
-            IsBackground = true,
-            Name = "VoxelForge OpenGL Render Thread"
-        };
-        _thread.SetApartmentState(ApartmentState.STA);
-        _thread.Start();
+            var nativeSettings = new NativeWindowSettings
+            {
+                API = ContextAPI.OpenGL,
+                APIVersion = new Version(3, 3),
+                Profile = ContextProfile.Core,
+                ClientSize = new Vector2i(1280, 720),
+                NumberOfSamples = 0,
+                StartVisible = false,
+                StartFocused = false,
+                WindowBorder = WindowBorder.Hidden,
+                Title = "VoxelForge Renderer"
+            };
+
+            // GLFW initialization and native window/context creation must stay on
+            // the process main thread. Do not move this constructor to the GL worker.
+            var window = new NativeRenderWindow(nativeSettings, this);
+            _window = window;
+            window.Context.MakeCurrent();
+            window.Context.MakeNoneCurrent();
+
+            AttachWindow(window);
+
+            _eventPumpTimer = new DispatcherTimer(DispatcherPriority.Input)
+            {
+                Interval = TimeSpan.FromMilliseconds(8)
+            };
+            _eventPumpTimer.Tick += PumpWindowEvents;
+
+            _thread = new Thread(() => RenderThreadMain(window))
+            {
+                IsBackground = true,
+                Name = "VoxelForge OpenGL Render Thread"
+            };
+            _thread.SetApartmentState(ApartmentState.STA);
+            _thread.Start();
+            _eventPumpTimer.Start();
+        }
+        catch (Exception exception)
+        {
+            try
+            {
+                if (_window?.Context.IsCurrent == true)
+                    _window.Context.MakeNoneCurrent();
+                _window?.Dispose();
+            }
+            catch { }
+            _window = null;
+            lock (_sync) _nativeHandle = IntPtr.Zero;
+            Interlocked.Exchange(ref _started, 0);
+            Failed?.Invoke(exception);
+            Closed?.Invoke();
+        }
     }
 
     public void SetBounds(int left, int top, int width, int height)
@@ -114,8 +170,7 @@ internal sealed class OpenTkRenderHost : IDisposable
 
     public void RequestRender()
     {
-        // GameWindow runs continuously at display refresh. This remains as an
-        // explicit host notification point for later event-driven frame pacing.
+        // The render worker continuously consumes the latest published snapshot.
     }
 
     public void RequestClose() => Interlocked.Exchange(ref _closeRequested, 1);
@@ -127,35 +182,129 @@ internal sealed class OpenTkRenderHost : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         RequestClose();
+
         Thread? thread = _thread;
         if (thread is not null && thread != Thread.CurrentThread)
             thread.Join(1200);
+
+        if (Environment.CurrentManagedThreadId == _mainThreadId &&
+            (thread is null || !thread.IsAlive))
+            FinalizeWindowOnMainThread();
     }
 
-    private void RenderThreadMain()
+    private void PumpWindowEvents(object? sender, EventArgs e)
     {
+        NativeRenderWindow? window = _window;
+        if (window is null)
+        {
+            FinalizeWindowOnMainThread();
+            return;
+        }
+
         try
         {
-            var gameSettings = GameWindowSettings.Default;
-            var nativeSettings = new NativeWindowSettings
-            {
-                API = ContextAPI.OpenGL,
-                APIVersion = new Version(3, 3),
-                Profile = ContextProfile.Core,
-                ClientSize = new Vector2i(1280, 720),
-                NumberOfSamples = 0,
-                StartVisible = false,
-                StartFocused = false,
-                WindowBorder = WindowBorder.Hidden,
-                Title = "VoxelForge Renderer"
-            };
-
-            using var window = new NativeRenderWindow(gameSettings, nativeSettings, this, _coordinator);
-            window.Run();
+            // GLFW event processing runs only on the same main thread that created
+            // the native window. Input callbacks therefore also arrive on this thread.
+            window.ProcessEvents(0.0);
+            UpdateFramebufferSize(window.FramebufferSize);
+            ApplyPointerCaptureRequests();
         }
         catch (Exception exception)
         {
-            Failed?.Invoke(exception);
+            NotifyFailure(exception);
+            RequestClose();
+        }
+
+        if (Volatile.Read(ref _renderThreadExited) != 0)
+            FinalizeWindowOnMainThread();
+    }
+
+    private void RenderThreadMain(NativeRenderWindow window)
+    {
+        try
+        {
+            // The UI thread released this context before starting the worker.
+            // GLFW explicitly permits making an existing context current on another thread.
+            window.Context.MakeCurrent();
+            window.Context.SwapInterval = 1;
+            GL.LoadBindings(new GLFWBindingsContext());
+
+            long previousTimestamp = Stopwatch.GetTimestamp();
+            while (true)
+            {
+                if (_coordinator.GraphicsShutdownRequested)
+                {
+                    _coordinator.TryReleaseGraphicsResourcesOnContextThread();
+                    break;
+                }
+
+                if (Volatile.Read(ref _closeRequested) != 0)
+                    break;
+
+                if (Volatile.Read(ref _visibleRequested) == 0)
+                {
+                    Thread.Sleep(12);
+                    previousTimestamp = Stopwatch.GetTimestamp();
+                    continue;
+                }
+
+                long now = Stopwatch.GetTimestamp();
+                TimeSpan delta = Stopwatch.GetElapsedTime(previousTimestamp, now);
+                previousTimestamp = now;
+                if (delta > TimeSpan.FromMilliseconds(250))
+                    delta = TimeSpan.FromMilliseconds(250);
+
+                GL.Viewport(0, 0, FramebufferWidth, FramebufferHeight);
+                bool rendered = _coordinator.RenderLatestOnContextThread(
+                    reuseLastSnapshot: true, frameDelta: delta);
+                if (rendered)
+                    NotifyFrameRendered(_coordinator.LastFrameMetrics);
+
+                // glfwSwapBuffers is permitted from a non-main thread when this
+                // thread owns the window's current OpenGL context.
+                window.Context.SwapBuffers();
+            }
+        }
+        catch (Exception exception)
+        {
+            NotifyFailure(exception);
+        }
+        finally
+        {
+            try
+            {
+                if (window.Context.IsCurrent)
+                    window.Context.MakeNoneCurrent();
+            }
+            catch (Exception exception)
+            {
+                NotifyFailure(exception);
+            }
+
+            Volatile.Write(ref _renderThreadExited, 1);
+        }
+    }
+
+    private void FinalizeWindowOnMainThread()
+    {
+        if (Environment.CurrentManagedThreadId != _mainThreadId) return;
+        if (Interlocked.Exchange(ref _finalized, 1) != 0) return;
+
+        _eventPumpTimer?.Stop();
+        if (_eventPumpTimer is not null)
+            _eventPumpTimer.Tick -= PumpWindowEvents;
+        _eventPumpTimer = null;
+
+        NativeRenderWindow? window = _window;
+        _window = null;
+        try
+        {
+            // GLFW window/context destruction is also restricted to the main thread.
+            window?.Dispose();
+        }
+        catch (Exception exception)
+        {
+            NotifyFailure(exception);
         }
         finally
         {
@@ -283,21 +432,21 @@ internal sealed class OpenTkRenderHost : IDisposable
     private sealed class NativeRenderWindow : GameWindow
     {
         private readonly OpenTkRenderHost _host;
-        private readonly RenderBackendCoordinator _coordinator;
 
-        public NativeRenderWindow(GameWindowSettings gameSettings, NativeWindowSettings nativeSettings,
-            OpenTkRenderHost host, RenderBackendCoordinator coordinator)
-            : base(gameSettings, nativeSettings)
+        public NativeRenderWindow(NativeWindowSettings nativeSettings, OpenTkRenderHost host)
+            : base(GameWindowSettings.Default, nativeSettings)
         {
             _host = host;
-            _coordinator = coordinator;
         }
 
-        protected override void OnLoad()
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
-            base.OnLoad();
-            VSync = VSyncMode.On;
-            _host.AttachWindow(this);
+            base.OnClosing(e);
+            if (!e.Cancel)
+            {
+                e.Cancel = true;
+                _host.RequestClose();
+            }
         }
 
         protected override void OnMouseDown(MouseButtonEventArgs e)
@@ -305,9 +454,9 @@ internal sealed class OpenTkRenderHost : IDisposable
             base.OnMouseDown(e);
             RenderPointerButton? button = e.Button switch
             {
-                OpenTK.Windowing.GraphicsLibraryFramework.MouseButton.Button1 => RenderPointerButton.Left,
-                OpenTK.Windowing.GraphicsLibraryFramework.MouseButton.Button2 => RenderPointerButton.Right,
-                OpenTK.Windowing.GraphicsLibraryFramework.MouseButton.Button3 => RenderPointerButton.Middle,
+                MouseButton.Button1 => RenderPointerButton.Left,
+                MouseButton.Button2 => RenderPointerButton.Right,
+                MouseButton.Button3 => RenderPointerButton.Middle,
                 _ => null
             };
             if (button is RenderPointerButton value) _host.NotifyPointerButton(value, true);
@@ -318,9 +467,9 @@ internal sealed class OpenTkRenderHost : IDisposable
             base.OnMouseUp(e);
             RenderPointerButton? button = e.Button switch
             {
-                OpenTK.Windowing.GraphicsLibraryFramework.MouseButton.Button1 => RenderPointerButton.Left,
-                OpenTK.Windowing.GraphicsLibraryFramework.MouseButton.Button2 => RenderPointerButton.Right,
-                OpenTK.Windowing.GraphicsLibraryFramework.MouseButton.Button3 => RenderPointerButton.Middle,
+                MouseButton.Button1 => RenderPointerButton.Left,
+                MouseButton.Button2 => RenderPointerButton.Right,
+                MouseButton.Button3 => RenderPointerButton.Middle,
                 _ => null
             };
             if (button is RenderPointerButton value) _host.NotifyPointerButton(value, false);
@@ -336,55 +485,6 @@ internal sealed class OpenTkRenderHost : IDisposable
         {
             base.OnMouseWheel(e);
             _host.NotifyPointerWheel(e.Offset.Y);
-        }
-
-        protected override void OnRenderFrame(FrameEventArgs args)
-        {
-            base.OnRenderFrame(args);
-            _host.ApplyPointerCaptureRequests();
-            if (Volatile.Read(ref _host._closeRequested) != 0)
-            {
-                Close();
-                return;
-            }
-
-            if (_coordinator.GraphicsShutdownRequested)
-            {
-                if (_coordinator.TryReleaseGraphicsResourcesOnContextThread())
-                    Close();
-                return;
-            }
-
-            try
-            {
-                Vector2i framebufferSize = FramebufferSize;
-                _host.UpdateFramebufferSize(framebufferSize);
-                GL.Viewport(0, 0, Math.Max(1, framebufferSize.X), Math.Max(1, framebufferSize.Y));
-                bool rendered = _coordinator.RenderLatestOnContextThread(
-                    reuseLastSnapshot: true,
-                    frameDelta: TimeSpan.FromSeconds(Math.Clamp(args.Time, 0.0, 0.25)));
-                if (rendered)
-                    _host.NotifyFrameRendered(_coordinator.LastFrameMetrics);
-                SwapBuffers();
-            }
-            catch (Exception exception)
-            {
-                _host.NotifyFailure(exception);
-                Close();
-            }
-        }
-
-        protected override void OnUnload()
-        {
-            try
-            {
-                if (_coordinator.GraphicsShutdownRequested && !_coordinator.GraphicsResourcesReleased)
-                    _coordinator.TryReleaseGraphicsResourcesOnContextThread();
-            }
-            finally
-            {
-                base.OnUnload();
-            }
         }
     }
 }
