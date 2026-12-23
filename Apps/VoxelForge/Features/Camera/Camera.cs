@@ -341,13 +341,19 @@ public partial class MainWindow
 
     private void ExitInteractiveMode()
     {
+        PlayerMotionSnapshot? finalMotion = StopMovementFrames(retainLatestCamera: true);
+        if (finalMotion is PlayerMotionSnapshot latestMotion)
+        {
+            _cameraEye = latestMotion.Eye;
+            _yaw = latestMotion.Yaw;
+            _pitch = latestMotion.Pitch;
+            UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
+        }
+        FinalizePointerInteractions();
         _isInteractive = false;
         _interactiveMenuOpen = false;
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
-        StopMovementFrames();
-        _selectionDrag = null;
-        _selectionDragTotal = new Vector();
         GuiPanel.Visibility = Visibility.Visible;
         UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
