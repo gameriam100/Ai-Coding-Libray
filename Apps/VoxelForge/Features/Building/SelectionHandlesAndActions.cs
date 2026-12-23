@@ -138,6 +138,21 @@ public partial class MainWindow
         string action = (SelectionActionBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Fill";
         PushUndo();
         var changedCells = new List<Cell>();
+        MicroCell[] clearedMicroCells = Array.Empty<MicroCell>();
+        if (action == "Clear")
+        {
+            clearedMicroCells = _smallVoxels.Keys
+                .Where(cell =>
+                {
+                    Cell parent = ToBlockCell(cell);
+                    return parent.X >= minX && parent.X <= maxX &&
+                           parent.Y >= minY && parent.Y <= maxY &&
+                           parent.Z >= minZ && parent.Z <= maxZ;
+                })
+                .ToArray();
+            foreach (MicroCell cell in clearedMicroCells)
+                RemoveSmallVoxel(cell);
+        }
         if (action is "Fill" or "Clear")
         {
             for (int x = minX; x <= maxX; x++)
@@ -179,6 +194,8 @@ public partial class MainWindow
             }
         }
         RefreshChunksForCells(changedCells);
+        if (clearedMicroCells.Length > 0)
+            RefreshChunksForMicroCells(clearedMicroCells);
         ScheduleAutosave();
         ShowStatus($"Applied {action.ToLowerInvariant()} to selection.");
     }

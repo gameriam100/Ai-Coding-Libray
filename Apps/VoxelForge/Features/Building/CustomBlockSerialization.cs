@@ -97,14 +97,8 @@ public partial class MainWindow
             .ToList();
         if (occupiedCells.Count > 0)
         {
-            _voxels.RemoveMany(occupiedCells);
-            foreach (Cell cell in occupiedCells)
-            {
-                _collisionOccupancy.ClearOccupied(cell);
-                _blockAttributes.Remove(cell);
-                _attributeSelectedBlocks.Remove(cell);
-                _lightSourceCellsPendingRefresh.Remove(cell);
-            }
+            List<Cell> removedCells = RemoveVoxelsBatch(occupiedCells);
+            RefreshChunksForCells(removedCells);
         }
 
         List<MicroCell> smallCells = _smallVoxels

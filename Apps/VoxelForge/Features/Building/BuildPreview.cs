@@ -110,9 +110,9 @@ public partial class MainWindow
             return;
         }
 
-        if (_connectedBlocks)
+        if (IsConnectedBlockTarget(hit))
         {
-            UpdateConnectedGroupPreview(hit.Cell);
+            UpdateConnectedGroupPreview(hit!.Cell);
             return;
         }
 

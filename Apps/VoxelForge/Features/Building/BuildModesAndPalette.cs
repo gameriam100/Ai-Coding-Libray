@@ -123,6 +123,11 @@ public partial class MainWindow
 
     private bool IsSelectionToolActive() => _selectionModeEnabled || _selectionDrag is not null;
 
+    private bool IsConnectedBlockTarget(HitInfo? hit) =>
+        BuildInteractionRules.ShouldUseConnectedBlockAction(
+            _connectedBlocks, _smallBlocksMode, hit?.IsFloor ?? true,
+            hit is not null && _voxels.ContainsKey(hit.Cell));
+
     private void OpenMenuSection(string section)
     {
         bool selectionToolWasActive = IsSelectionToolActive();
