@@ -1280,16 +1280,11 @@ public partial class MainWindow
             else validCells.Add(cell);
         }
 
-        // Keep the selection outline on the block actually hit by the cursor.
-        // The placement target remains adjacent (target.Value), so top-face stacking still works.
-        float[] surfaceVertices = _brushMode == "Drawing" || hit.IsFloor
-            ? BuildPreviewSurfaceVertices(
-                validCells, PreviewValidColor,
-                invalidCells, PreviewInvalidColor,
-                warningCells, PreviewWarningColor)
-            : BuildPreviewSurfaceVertices(
-                new HashSet<Cell> { hit.Cell }, PreviewValidColor,
-                new HashSet<Cell>(), PreviewInvalidColor);
+        // Preview the resolved destination cells so the ghost matches the queued placement.
+        float[] surfaceVertices = BuildPreviewSurfaceVertices(
+            validCells, PreviewValidColor,
+            invalidCells, PreviewInvalidColor,
+            warningCells, PreviewWarningColor);
         SetPreviewGeometry(surfaceVertices);
 
         bool previewValid = invalidCells.Count == 0 && validCells.Count + warningCells.Count > 0;

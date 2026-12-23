@@ -498,10 +498,9 @@ public partial class MainWindow
         UpdateDiagnosticsHudPopupPosition();
         try
         {
-            double leftDip = GuiPanel.Visibility == Visibility.Visible
-                ? GuiPanel.Margin.Left + GuiPanel.ActualWidth + 18
-                : 8;
-            double rightDip = Math.Max(leftDip + 1, OpenGlViewport.ActualWidth - 8);
+            const double viewportInsetDip = 8;
+            double leftDip = viewportInsetDip;
+            double rightDip = Math.Max(leftDip + 1, OpenGlViewport.ActualWidth - viewportInsetDip);
             double heightDip = Math.Max(1, OpenGlViewport.ActualHeight);
             _rendererViewportLeftDip = leftDip;
             _rendererViewportWidthDip = Math.Max(1, rightDip - leftDip);
@@ -512,7 +511,14 @@ public partial class MainWindow
             int top = (int)Math.Round(topLeft.Y);
             int width = Math.Max(1, (int)Math.Round(bottomRight.X - topLeft.X));
             int height = Math.Max(1, (int)Math.Round(bottomRight.Y - topLeft.Y));
-            if (width < 160 || height < 120)
+            int clipLeftPixels = 0;
+            if (GuiPanel.Visibility == Visibility.Visible && GuiPanel.ActualWidth > 0)
+            {
+                double panelEdgeDip = GuiPanel.Margin.Left + GuiPanel.ActualWidth + 18;
+                Point panelEdge = OpenGlViewport.PointToScreen(new Point(panelEdgeDip, 0));
+                clipLeftPixels = Math.Clamp((int)Math.Round(panelEdge.X - topLeft.X), 0, width - 1);
+            }
+            if (width - clipLeftPixels < 160 || height < 120)
             {
                 _renderHost.SetVisible(false);
                 RaiseDiagnosticsHudPopup();
@@ -520,6 +526,7 @@ public partial class MainWindow
             }
 
             _renderHost.SetBounds(left, top, width, height);
+            _renderHost.SetClipLeft(clipLeftPixels);
             _renderHost.SetVisible(WindowState != System.Windows.WindowState.Minimized && IsVisible);
             RaiseDiagnosticsHudPopup();
         }

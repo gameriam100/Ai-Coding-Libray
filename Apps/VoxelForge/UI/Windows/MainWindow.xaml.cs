@@ -605,6 +605,9 @@ public partial class MainWindow : Window
             RebuildWorldVisuals();
         }
 
+        // World autosaves carry legacy UI preferences; the user-level settings file
+        // must take precedence so preferences survive changing or restoring worlds.
+        LoadUserSettings();
         SyncUiFromState();
         UpdateSelectionInfo();
         UpdateStats();

@@ -491,14 +491,18 @@ public partial class MainWindow
         if (!_strokeActive || !_strokeIsPlacement) return;
         _lastPreviewPoint = point;
 
-        // First-person placement follows actual player height changes. The old
-        // mouse-plane line tool returned before this movement could be applied,
-        // which stopped vertical columns after the initial placements.
         if (_isInteractive && !_interactiveMenuOpen && _strokeLastCenter is Cell previous)
         {
-            Cell target = ApplyVerticalPlayerMovementToStrokeTarget(previous);
-            if (target != previous)
-                AddStrokeSegment(target, placing: true);
+            Point aimPoint = RendererViewportCenter;
+            Cell? faceTarget = ResolveFaceLockedStrokeTarget(aimPoint);
+            Cell target = faceTarget is Cell resolved ? resolved : previous;
+            if (_strokeFaceAxis == 1)
+            {
+                Cell verticalTarget = ApplyVerticalPlayerMovementToStrokeTarget(previous);
+                target = target with { Y = verticalTarget.Y };
+            }
+            target = ConstrainStrokeTarget(target);
+            AddStrokeSegment(target, placing: true);
             QueueActivePlacementCenters();
             return;
         }
@@ -534,6 +538,13 @@ public partial class MainWindow
     private void WorldView_MouseUpCore(MouseButton changedButton, Point viewportPoint, bool nativeInput)
     {
         if (!_editorStateInitialized) {  return; }
+        if (changedButton == MouseButton.Right && _rightDragging)
+        {
+            Point finalPoint = _isInteractive && !_interactiveMenuOpen
+                ? RendererViewportCenter
+                : ToRendererViewportPoint(viewportPoint);
+            HandlePlaceMovement(finalPoint);
+        }
         if (changedButton == MouseButton.Left && _selectionDrag is not null)
         {
             _selectionDrag = null;

@@ -80,10 +80,22 @@ public partial class MainWindow
             File.WriteAllText(temporaryPath, JsonSerializer.Serialize(data, JsonOptions));
             File.Move(temporaryPath, SettingsPath, overwrite: true);
         }
-        catch
+        catch (Exception exception)
         {
             try { if (File.Exists(temporaryPath)) File.Delete(temporaryPath); } catch { }
+            LogUserSettingsFailure("save", exception);
         }
+    }
+
+    private void LogUserSettingsFailure(string operation, Exception exception)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppDataFolder);
+            File.AppendAllText(Path.Combine(AppDataFolder, "settings-error.log"),
+                $"[{DateTimeOffset.Now:O}] Settings {operation} failed: {exception}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch { }
     }
 
     private void LoadUserSettings()
@@ -168,7 +180,10 @@ public partial class MainWindow
             if (_blocks.Any(b => b.Id == data.SelectedBlockId)) SelectedBlock = FindBlock(data.SelectedBlockId);
             if (applyVisualDefaults || restoreWorldRenderDefaults || restorePreviewOverlayDefaults) SaveUserSettings();
         }
-        catch { }
+        catch (Exception exception)
+        {
+            LogUserSettingsFailure("load", exception);
+        }
     }
 
     private void SyncUiFromState()
