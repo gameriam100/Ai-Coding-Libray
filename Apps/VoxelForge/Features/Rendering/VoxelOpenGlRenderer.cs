@@ -1990,7 +1990,9 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     {
         var residentChunks = _residentChunks;
         int residentChunkCount = residentChunks.Count;
-        if (residentChunkCount == 0 || _residentRegions.Count == 0 || _chunkVao == 0)
+        // Ray-only chunks intentionally do not allocate the legacy triangle VAO.
+        // Do not return here: their DDA instances are submitted below.
+        if (residentChunkCount == 0 || _residentRegions.Count == 0)
         {
             PublishChunkSubmissionMetrics(residentChunkCount, 0, 0);
             return;
