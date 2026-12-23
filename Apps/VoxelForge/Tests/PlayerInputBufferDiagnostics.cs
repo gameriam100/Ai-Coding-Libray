@@ -9,6 +9,7 @@ internal static class PlayerInputBufferDiagnostics
         VerifyConcurrentHighRateAccumulation();
         VerifyRevisionedSnapshotPublication();
         VerifyDuplicatePointerButtonTransitionsAreSuppressed();
+        VerifyConcurrentDuplicateButtonPressIsAcceptedOnce();
     }
 
     private static void VerifyAccumulationAndSingleConsumption()
@@ -115,6 +116,24 @@ internal static class PlayerInputBufferDiagnostics
             throw new InvalidOperationException("A held button cleared during focus loss must not release twice.");
         if (!gate.TryAccept(PointerButtonKind.Middle, pressed: true))
             throw new InvalidOperationException("Pointer-button state should accept input after focus is restored.");
+    }
+
+
+    private static void VerifyConcurrentDuplicateButtonPressIsAcceptedOnce()
+    {
+        var gate = new PointerButtonEventGate();
+        int acceptedPresses = 0;
+
+        Parallel.For(0, 64, _ =>
+        {
+            if (gate.TryAccept(PointerButtonKind.Right, pressed: true))
+                Interlocked.Increment(ref acceptedPresses);
+        });
+
+        if (acceptedPresses != 1)
+            throw new InvalidOperationException($"Concurrent duplicate press notifications accepted {acceptedPresses} transitions instead of one.");
+        if (!gate.TryAccept(PointerButtonKind.Right, pressed: false))
+            throw new InvalidOperationException("The accepted held-button transition should release exactly once.");
     }
 
     private static void AssertNear(double actual, double expected, string description)
