@@ -123,8 +123,7 @@ public partial class MainWindow
             if (selectionHandle is not null)
                 return PointerInteractionMode.SelectionHandleDrag;
         }
-        if ((button == MouseButton.Left || button == MouseButton.Right) &&
-            _smallBlocksMode && !IsSelectionToolActive())
+        if ((button == MouseButton.Left || button == MouseButton.Right) && _smallBlocksMode)
             return PointerInteractionMode.SmallBlockEdit;
         if ((button == MouseButton.Left || button == MouseButton.Right) &&
             _connectedBlocks && !_smallBlocksMode && _smallPlaceStrokeCells.Count == 0 &&
