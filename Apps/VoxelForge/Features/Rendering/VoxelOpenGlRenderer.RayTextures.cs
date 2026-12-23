@@ -31,11 +31,9 @@ internal sealed partial class VoxelOpenGlRenderer
             return true;
         }
 
-        // Ray data is an optional GPU representation: the packed legacy mesh is
-        // still resident and can render the chunk if the additional ray resources
-        // would exceed the shared GPU budget. Check the complete allocation before
-        // creating any texture or buffer so a rejected chunk cannot leave a partial
-        // set of GPU objects behind.
+        // Check the complete replacement allocation before releasing the old ray
+        // payload. A budget refusal keeps the current chunk visible and avoids a
+        // partially uploaded texture/instance set.
         var newShapeKeys = new HashSet<string>(StringComparer.Ordinal);
         long requiredBytes = checked((long)data.Instances.Length * RayVoxelGpuInstanceStride);
         if (_rayVoxelProxyVao == 0)
