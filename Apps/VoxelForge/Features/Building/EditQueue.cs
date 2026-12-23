@@ -53,11 +53,6 @@ public partial class MainWindow
                 }
             }
         }
-        else if (placing && _isInteractive)
-        {
-            changed = _strokeCenterCells.Count > 0 &&
-                ApplyPlaceCentersBatch(_strokeCenterCells, immediateBuild: true);
-        }
         else
         {
             Queue<Cell> queue = placing ? _placeQueue : _breakQueue;
@@ -169,7 +164,7 @@ public partial class MainWindow
         Point strokePoint = _isInteractive && !_interactiveMenuOpen
             ? RendererViewportCenter
             : _lastPreviewPoint;
-        if (_leftDragging && _strokeActive && !_strokeIsPlacement)
+        if (_leftDragging)
             HandleBreakMovement(strokePoint);
         else if (_rightDragging)
             HandlePlaceMovement(strokePoint);
@@ -178,7 +173,7 @@ public partial class MainWindow
             UpdateActiveStrokePreview();
         if (_smallPlacePreviewRefreshPending && _rightDragging && _smallBlocksMode)
             UpdateSmallPlaceStrokePreview();
-        if (_rightDragging && _strokeActive && _strokeIsPlacement && !_isInteractive)
+        if (_rightDragging && _strokeActive && _strokeIsPlacement)
             QueueActivePlacementCenters();
 
         bool queuesEmpty = _placeQueue.Count == 0 && _breakQueue.Count == 0;

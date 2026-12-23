@@ -93,8 +93,8 @@ public partial class MainWindow
         if ((button == MouseButton.Left || button == MouseButton.Right) && _smallBlocksMode)
             return PointerInteractionMode.SmallBlockEdit;
         if ((button == MouseButton.Left || button == MouseButton.Right) &&
-            _connectedBlocks && !_smallBlocksMode && _smallPlaceStrokeCells.Count == 0 &&
-            _selectionDrag is null && _selectionPickMode == 0 && hit is not null)
+            IsConnectedBlockTarget(hit) && _smallPlaceStrokeCells.Count == 0 &&
+            _selectionDrag is null && _selectionPickMode == 0)
             return PointerInteractionMode.ConnectedGroup;
         return PointerInteractionMode.BrushStroke;
     }
@@ -245,12 +245,22 @@ public partial class MainWindow
 
         if (hit is null)
         {
-            if (changedButton == MouseButton.Right && !IsSelectionToolActive())
+            if (!IsSelectionToolActive() && changedButton == MouseButton.Right)
             {
                 _rightDragging = true;
                 _leftDragging = false;
                 _lastSmallPlaceCell = null;
                 if (_placeQueue.Count == 0) _placeAccumulator = 0;
+                if (_placeQueue.Count == 0 && _breakQueue.Count == 0) _strokeUndoCaptured = false;
+                _lastEditTick = DateTime.UtcNow;
+                _editTimer.Start();
+                CaptureWorldPointer(nativeInput);
+            }
+            else if (!IsSelectionToolActive() && changedButton == MouseButton.Left)
+            {
+                _leftDragging = true;
+                _rightDragging = false;
+                _lastSmallBreakCell = null;
                 if (_placeQueue.Count == 0 && _breakQueue.Count == 0) _strokeUndoCaptured = false;
                 _lastEditTick = DateTime.UtcNow;
                 _editTimer.Start();
@@ -267,6 +277,12 @@ public partial class MainWindow
             if (_breakQueue.Count == 0) _breakAccumulator = 0;
             if (!pendingEdits) _strokeUndoCaptured = false;
             _lastEditTick = DateTime.UtcNow;
+            if (hit.IsFloor && _brushMode != "Drawing")
+            {
+                _editTimer.Start();
+                CaptureWorldPointer(nativeInput);
+                return;
+            }
             if (_brushMode == "Drawing") StartDrawingPlane(hit);
             Cell? target = ResolveBreakTarget(point, hit);
             if (target is not null)

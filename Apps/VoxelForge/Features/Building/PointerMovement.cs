@@ -163,9 +163,21 @@ public partial class MainWindow
             _lastSmallBreakCell = micro;
             return;
         }
-        if (!_strokeActive || _strokeIsPlacement) return;
+
         _lastPreviewPoint = point;
-        var hit = GetHit(point);
+        HitInfo? hit = GetHit(point);
+        if (!_strokeActive)
+        {
+            if (hit is null || (hit.IsFloor && _brushMode != "Drawing")) return;
+            if (_brushMode == "Drawing") StartDrawingPlane(hit);
+            Cell? firstTarget = ResolveBreakTarget(point, hit);
+            if (firstTarget is null) return;
+            BeginVoxelStroke(false, hit, firstTarget.Value, point);
+            _editTimer.Start();
+            return;
+        }
+        if (_strokeIsPlacement) return;
+
         Cell? target = ResolveBreakTarget(point, hit);
         if (target is null) return;
         target = ConstrainStrokeTarget(target.Value);
@@ -196,14 +208,6 @@ public partial class MainWindow
         if (!_strokeActive)
         {
             if (hit is null) return;
-            if (_connectedBlocks && !_isInteractive && !_smallBlocksMode &&
-                _smallPlaceStrokeCells.Count == 0 && _selectionDrag is null && _selectionPickMode == 0)
-            {
-                ApplyConnectedGroup(hit.Cell, false);
-                _rightDragging = false;
-                return;
-            }
-
             if (_brushMode == "Drawing") StartDrawingPlane(hit);
             Cell? initialTarget = ResolvePlaceTarget(point, hit);
             if (initialTarget is null) return;

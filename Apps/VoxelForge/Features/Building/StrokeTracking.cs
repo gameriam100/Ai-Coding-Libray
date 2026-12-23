@@ -69,8 +69,7 @@ public partial class MainWindow
         _strokeCenterSet.Clear();
         _strokePreviewCells.Clear();
         AddStrokeCenter(startCell);
-        if (!(_isInteractive && placing))
-            QueueActivePlacementCenters();
+        QueueActivePlacementCenters();
         UpdateActiveStrokePreview();
     }
 
@@ -159,7 +158,7 @@ public partial class MainWindow
 
     private void QueueActivePlacementCenters()
     {
-        if (!_strokeActive || !_strokeIsPlacement || _isInteractive || _brushMode == "Drawing") return;
+        if (!_strokeActive || !_strokeIsPlacement || _brushMode == "Drawing") return;
         foreach (Cell center in _strokeCenterCells)
         {
             if (!_strokePublishedCenters.Add(center)) continue;
