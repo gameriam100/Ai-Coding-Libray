@@ -466,4 +466,5 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.BindTexture(TextureTarget.Texture2DArray, 0);
         GL.BindVertexArray(0);
         return (drawCalls, drawnChunks);
-    }}
+    }
+}
