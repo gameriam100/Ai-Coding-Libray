@@ -68,7 +68,6 @@ internal sealed class OpenTkRenderHost : IDisposable
     private int _disposed;
     private int _pointerButtons;
     private int _pointerCaptureEnabled;
-    private bool _nativePointerCaptureHeld;
     private int _cursorHiddenRequested;
     private int _cursorModeApplied = -1;
     private int _frameRateLimit = 60;
@@ -243,13 +242,24 @@ internal sealed class OpenTkRenderHost : IDisposable
         {
             if (currentCapture != handle)
                 SetCapture(handle);
-            _nativePointerCaptureHeld = GetCapture() == handle;
             return;
         }
 
         if (currentCapture == handle)
             ReleaseCapture();
-        _nativePointerCaptureHeld = false;
+    }
+
+    public void ReconcilePointerButtonReleased(RenderPointerButton button)
+    {
+        if (Environment.CurrentManagedThreadId != _mainThreadId) return;
+        int mask = button switch
+        {
+            RenderPointerButton.Left => 1,
+            RenderPointerButton.Right => 2,
+            _ => 4
+        };
+        Volatile.Write(ref _pointerButtons, Volatile.Read(ref _pointerButtons) & ~mask);
+        UpdateNativePointerCapture();
     }
 
     public bool TryGetClientScreenBounds(
