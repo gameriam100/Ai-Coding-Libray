@@ -219,8 +219,8 @@
                                             <TextBlock Text="Connected block editing is available with block-building modes." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="0,3,0,0" />
                                         </StackPanel>
                                     </controls:NineSlicePanel>
-                                    <TextBlock Text="Pick two corners to edit a region, then drag its handles or apply an operation." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="2,6,2,6" />
                                     <StackPanel x:Name="SectionSelection" Visibility="Collapsed">
+                                <TextBlock Text="Pick two corners to define a region. Drag its handles to resize or move it, or apply an area operation." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="2,2,2,6" />
                                 <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                     <StackPanel>
                                         <DockPanel LastChildFill="False" Margin="0,0,0,5">
