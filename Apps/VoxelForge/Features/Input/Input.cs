@@ -69,6 +69,12 @@ public partial class MainWindow
             WorldView_MouseDownCore(button, center, nativeInput: true);
         else
             WorldView_MouseUpCore(button, center, nativeInput: true);
+
+        if (_isInteractive && !_interactiveMenuOpen && IsActive)
+        {
+            UpdateCursorClip();
+            _renderHost.CenterCursorInClientArea();
+        }
     }
 
     private void RawSelectionDragDelta(double deltaX, double deltaY)
@@ -98,7 +104,7 @@ public partial class MainWindow
         // area beside the panel remains editable. Use the actual pointer position;
         // do not consume raw-look deltas or steal focus from the menu controls.
         if (!menuMouseEdit) ApplyPendingLookBeforePointerAction();
-        if (!menuMouseEdit) OpenGlViewport.Focus();
+        if (!menuMouseEdit && !nativeInput) OpenGlViewport.Focus();
         Point point = _isInteractive && !menuMouseEdit
             ? RendererViewportCenter
             : ToRendererViewportPoint(viewportPoint);
@@ -228,7 +234,7 @@ public partial class MainWindow
 
         if (hit is null)
         {
-            if (changedButton == MouseButton.Right && (!_connectedBlocks || _isInteractive) && !IsSelectionToolActive())
+            if (changedButton == MouseButton.Right && !_connectedBlocks && !IsSelectionToolActive())
             {
                 _rightDragging = true;
                 _leftDragging = false;
@@ -241,7 +247,7 @@ public partial class MainWindow
             }
             return;
         }
-        if (_connectedBlocks && !_isInteractive && (changedButton == MouseButton.Left || changedButton == MouseButton.Right))
+        if (_connectedBlocks && (changedButton == MouseButton.Left || changedButton == MouseButton.Right))
         {
             ApplyConnectedGroup(hit.Cell, changedButton == MouseButton.Left);
             
