@@ -323,7 +323,8 @@ public partial class MainWindow
 
             _renderHost.SetBounds(left, top, width, height);
             _renderHost.SetClipLeft(clipLeftPixels);
-            _renderHost.SetVisible(WindowState != System.Windows.WindowState.Minimized && IsVisible);
+            _renderHost.SetVisible(OpenGlViewport.IsVisible &&
+                WindowState != System.Windows.WindowState.Minimized && IsVisible);
             UpdateDiagnosticsHudOverlayBounds();
         }
         catch (InvalidOperationException) { }
