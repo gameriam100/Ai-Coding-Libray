@@ -7,16 +7,24 @@ internal enum PointerButtonKind
     Middle
 }
 
-
 /// <summary>
-/// Rejects repeated down/up notifications across raw, native-renderer, and WPF input sources.
+/// Deduplicates physical button transitions arriving through Raw Input, the native
+/// renderer, and WPF, including when one source delivers a complete click first.
 /// </summary>
 internal sealed class PointerButtonEventGate
 {
+    private const int MaxPendingMirrorsPerSource = 64;
+    private static readonly long MirrorLifetimeTicks =
+        Math.Max(1, System.Diagnostics.Stopwatch.Frequency / 5);
+
+    private readonly object _mirrorSync = new();
+    private readonly Dictionary<PointerButtonInputSource, Queue<TransitionMirror>> _pendingMirrors = new();
     private int _pressedMask;
     private int _acceptedTransitions;
     private int _duplicateTransitions;
     private int _lastAcceptedSource = (int)PointerButtonInputSource.None;
+
+    private readonly record struct TransitionMirror(PointerButtonKind Button, bool Pressed, long Timestamp);
 
     public int PressedMask => Volatile.Read(ref _pressedMask);
     public int AcceptedTransitions => Volatile.Read(ref _acceptedTransitions);
@@ -30,6 +38,13 @@ internal sealed class PointerButtonEventGate
     public bool TryAccept(PointerButtonKind button, bool pressed,
         PointerButtonInputSource source = PointerButtonInputSource.Wpf)
     {
+        if (source != PointerButtonInputSource.PhysicalRecovery &&
+            TryConsumeSourceMirror(button, pressed, source))
+        {
+            Interlocked.Increment(ref _duplicateTransitions);
+            return false;
+        }
+
         int mask = button switch
         {
             PointerButtonKind.Left => 1,
@@ -54,11 +69,68 @@ internal sealed class PointerButtonEventGate
             {
                 Interlocked.Increment(ref _acceptedTransitions);
                 Volatile.Write(ref _lastAcceptedSource, (int)source);
+                if (source != PointerButtonInputSource.PhysicalRecovery)
+                    RecordSourceMirrors(button, pressed, source);
                 return true;
             }
             current = observed;
         }
     }
 
-    public void Reset() => Interlocked.Exchange(ref _pressedMask, 0);
+    public void Reset()
+    {
+        Interlocked.Exchange(ref _pressedMask, 0);
+        lock (_mirrorSync)
+            _pendingMirrors.Clear();
+    }
+
+    private bool TryConsumeSourceMirror(
+        PointerButtonKind button, bool pressed, PointerButtonInputSource source)
+    {
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        lock (_mirrorSync)
+        {
+            if (!_pendingMirrors.TryGetValue(source, out Queue<TransitionMirror>? queue))
+                return false;
+
+            while (queue.Count > 0 && now - queue.Peek().Timestamp > MirrorLifetimeTicks)
+                queue.Dequeue();
+
+            bool matched = false;
+            int remaining = queue.Count;
+            for (int i = 0; i < remaining; i++)
+            {
+                TransitionMirror mirror = queue.Dequeue();
+                if (!matched && mirror.Button == button && mirror.Pressed == pressed)
+                    matched = true;
+                else
+                    queue.Enqueue(mirror);
+            }
+            return matched;
+        }
+    }
+
+    private void RecordSourceMirrors(
+        PointerButtonKind button, bool pressed, PointerButtonInputSource acceptedSource)
+    {
+        long timestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        lock (_mirrorSync)
+        {
+            foreach (PointerButtonInputSource source in new[]
+            {
+                PointerButtonInputSource.RawInput,
+                PointerButtonInputSource.NativeRenderer,
+                PointerButtonInputSource.Wpf
+            })
+            {
+                if (source == acceptedSource) continue;
+                if (!_pendingMirrors.TryGetValue(source, out Queue<TransitionMirror>? queue))
+                    _pendingMirrors[source] = queue = new Queue<TransitionMirror>();
+
+                while (queue.Count >= MaxPendingMirrorsPerSource)
+                    queue.Dequeue();
+                queue.Enqueue(new TransitionMirror(button, pressed, timestamp));
+            }
+        }
+    }
 }
