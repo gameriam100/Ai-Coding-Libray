@@ -191,9 +191,13 @@ internal static class PlayerInputBufferDiagnostics
             throw new InvalidOperationException("A duplicate WPF press must not start a second placement.");
         if (!gate.TryAccept(PointerButtonKind.Right, false, PointerButtonInputSource.RawInput))
             throw new InvalidOperationException("The authoritative Raw Input release should be accepted.");
+        if (gate.TryAccept(PointerButtonKind.Right, false, PointerButtonInputSource.NativeRenderer))
+            throw new InvalidOperationException("The native fallback must not replay the completed release after the Raw Input click ended.");
+        if (gate.TryAccept(PointerButtonKind.Right, false, PointerButtonInputSource.Wpf))
+            throw new InvalidOperationException("The WPF fallback must not replay the completed release after the Raw Input click ended.");
 
-        if (gate.AcceptedTransitions != 2 || gate.DuplicateTransitions != 2)
-            throw new InvalidOperationException("Cross-source diagnostics must count two accepted transitions and two duplicates.");
+        if (gate.AcceptedTransitions != 2 || gate.DuplicateTransitions != 4)
+            throw new InvalidOperationException("Cross-source diagnostics must count two accepted transitions and four mirrored duplicates.");
         if (gate.LastAcceptedSource != PointerButtonInputSource.RawInput || gate.PressedMask != 0)
             throw new InvalidOperationException("The accepted source and final button state must match the input sequence.");
     }
