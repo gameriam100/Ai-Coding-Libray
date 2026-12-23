@@ -1047,7 +1047,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private void DeleteChunkGpuMesh(ChunkGpuMesh mesh)
     {
         if (mesh.VertexCapacityBytes > 0)
-            if (mesh.VertexCapacityBytes > 0)
             _chunkVertexRanges.Free(mesh.VertexOffsetBytes, mesh.VertexCapacityBytes);
         AccountChunkMeshRemoval(mesh);
     }
@@ -1385,12 +1384,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
                 bool rayDataAccepted = SetChunkRayVoxelData(pair.Key, indexedMesh.RayVoxelData);
                 if (!rayDataAccepted)
                 {
+                    RequeueChunkUpload(pair.Key, indexedMesh);
                     MemoryBudget.NoteGpuRefusal();
-                    if (hasPrevious && previous!.VertexCapacityBytes == 0)
-                        continue;
-                    // Preserve legacy geometry if this update was supplied with it.
-                    // Normal world chunks are ray-only and will retry after the budget
-                    // guard has recovered rather than allocating duplicate meshes.
                     continue;
                 }
 
