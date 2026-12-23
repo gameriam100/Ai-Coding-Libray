@@ -95,7 +95,7 @@ internal sealed class DiagnosticsHudOverlayHost : IDisposable
         Border = new Border
         {
             Width = 430,
-            Padding = new Thickness(9, 7),
+            Padding = new Thickness(9, 7, 9, 7),
             CornerRadius = new CornerRadius(7),
             Background = new SolidColorBrush(Color.FromRgb(27, 38, 53)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(102, 120, 138)),
