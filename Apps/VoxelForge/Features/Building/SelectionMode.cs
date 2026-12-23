@@ -95,12 +95,6 @@ public partial class MainWindow
         if (SelectionPickBanner is not null) SelectionPickBanner.Visibility = Visibility.Collapsed;
     }
 
-    private void SelectionMode_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_suppressUiEvents) return;
-        SetSelectionModeEnabled(SelectionModeBox.IsChecked == true, save: true);
-    }
-
     private void ApplySelectionModeLayout()
     {
         if (SectionSelection is not null)
