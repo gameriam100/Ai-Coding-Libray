@@ -1,4 +1,4 @@
-1.6.060 — Baked fixed shapes; restored culling/LOD and skipped unused custom-chunk lighting.
+1.6.060 — Baked fixed shapes; restored culling/LOD, ray-picking efficiency, and accurate diagnostics.
 1.6.059 — Restored hybrid block meshing and optimized custom-shape ray rendering.
 1.6.058 — Fixed mouse release, E menu toggle, held placement, and crosshair.
 1.6.057 — Restored held placement and solid thick preview edges.
