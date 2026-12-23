@@ -694,7 +694,9 @@ public partial class MainWindow
 
     private Ray3D? GetRay(Point point)
     {
-        if (CurrentCamera is not Camera camera || OpenGlViewport.ActualWidth <= 0 || OpenGlViewport.ActualHeight <= 0) return null;
+        double viewportWidth = RendererViewportWidthDip;
+        double viewportHeight = RendererViewportHeightDip;
+        if (CurrentCamera is not Camera camera || viewportWidth <= 0 || viewportHeight <= 0) return null;
         if (camera is PerspectiveCamera perspective)
         {
             var look = perspective.LookDirection; look.Normalize();
@@ -705,10 +707,10 @@ public partial class MainWindow
             var trueUp = Vector3D.CrossProduct(right, look);
             if (trueUp.LengthSquared < 1e-8) trueUp = new Vector3D(0, 0, -1);
             trueUp.Normalize();
-            double aspect = OpenGlViewport.ActualWidth / OpenGlViewport.ActualHeight;
+            double aspect = viewportWidth / viewportHeight;
             double scale = Math.Tan(perspective.FieldOfView * Math.PI / 360.0);
-            double nx = (point.X / OpenGlViewport.ActualWidth) * 2 - 1;
-            double ny = 1 - (point.Y / OpenGlViewport.ActualHeight) * 2;
+            double nx = (point.X / viewportWidth) * 2 - 1;
+            double ny = 1 - (point.Y / viewportHeight) * 2;
             // WPF FieldOfView is horizontal. The corresponding vertical tangent is tanH / aspect.
             var direction = look + right * (nx * scale) + trueUp * (ny * scale / aspect);
             direction.Normalize();
@@ -724,9 +726,9 @@ public partial class MainWindow
             var trueUp = Vector3D.CrossProduct(right, look);
             if (trueUp.LengthSquared < 1e-8) trueUp = new Vector3D(0, 0, -1);
             trueUp.Normalize();
-            double nx = (point.X / OpenGlViewport.ActualWidth) * 2 - 1;
-            double ny = 1 - (point.Y / OpenGlViewport.ActualHeight) * 2;
-            double aspect = OpenGlViewport.ActualWidth / OpenGlViewport.ActualHeight;
+            double nx = (point.X / viewportWidth) * 2 - 1;
+            double ny = 1 - (point.Y / viewportHeight) * 2;
+            double aspect = viewportWidth / viewportHeight;
             var origin = orthographic.Position + right * (nx * orthographic.Width / 2) + trueUp * (ny * orthographic.Width / (2 * aspect));
             return new Ray3D(origin, look);
         }
