@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.045</Version>
-    <AssemblyVersion>1.6.045.0</AssemblyVersion>
-    <FileVersion>1.6.045.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.045 - ray voxel edge traversal fix</InformationalVersion>
+    <Version>1.6.046</Version>
+    <AssemblyVersion>1.6.046.0</AssemblyVersion>
+    <FileVersion>1.6.046.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.046 - instanced ray renderer for all voxel types</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
