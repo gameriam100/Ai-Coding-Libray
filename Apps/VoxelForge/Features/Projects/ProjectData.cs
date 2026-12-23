@@ -18,6 +18,7 @@ using System.Windows.Threading;
 namespace VoxelForge.Native;
 
 public partial class MainWindow
+{
     private ProjectDto CreateProjectDto(List<BlockDto>? blockSnapshot = null, bool includeBlocks = true)
     {
         return new ProjectDto
@@ -199,7 +200,5 @@ public partial class MainWindow
         finally { _loadingProject = false; }
         ScheduleAutosave();
     }
-
-}
 
 }

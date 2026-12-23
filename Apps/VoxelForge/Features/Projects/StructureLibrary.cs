@@ -18,6 +18,7 @@ using System.Windows.Threading;
 namespace VoxelForge.Native;
 
 public partial class MainWindow
+{
     private async void SaveStructure_Click(object sender, RoutedEventArgs e)
     {
         if (_selectionA is null || _selectionB is null) { ShowStatus("Pick both selection corners before saving."); return; }

@@ -9,7 +9,6 @@ using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 
 namespace VoxelForge.Native;
-
 internal sealed partial class TextureMakerWindow
 {
     private static TextBlock SidebarHeading(string text) => new()
@@ -422,6 +421,5 @@ internal sealed partial class TextureMakerWindow
         Result = new TextureMakerResult(name, Downsample(_faces[0]), Downsample(_faces[1]), Downsample(_faces[2]));
         DialogResult = true;
     }
-}
 
 }

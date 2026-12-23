@@ -18,6 +18,7 @@ using System.Windows.Threading;
 namespace VoxelForge.Native;
 
 public partial class MainWindow
+{
     private async void SaveProject_Click(object sender, RoutedEventArgs e)
     {
         if (_isBuildingCustomBlock)

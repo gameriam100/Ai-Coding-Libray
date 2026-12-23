@@ -317,6 +317,5 @@ internal sealed partial class VoxelOpenGlRenderer
         out vec4 FragColor;
         void main() { FragColor = uColor; }
         """;
-}
 
 }

@@ -305,5 +305,3 @@ public partial class MainWindow
     }
 
 }
-
-}

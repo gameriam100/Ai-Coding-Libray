@@ -313,5 +313,3 @@ public partial class MainWindow
     private BlockDefinition FindBlock(string id) => _blocks.First(b => b.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
 
 }
-
-}

@@ -250,7 +250,4 @@ public partial class MainWindow : Window
         public bool IsFadeIn { get; set; }
     }
 
-
-}
-
 }

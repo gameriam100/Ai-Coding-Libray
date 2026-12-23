@@ -18,6 +18,7 @@ using System.Windows.Threading;
 namespace VoxelForge.Native;
 
 public partial class MainWindow
+{
     private void SaveWaypoint_Click(object sender, RoutedEventArgs e)
     {
         string name = string.IsNullOrWhiteSpace(WaypointNameBox.Text) ? $"View {_waypoints.Count + 1}" : WaypointNameBox.Text.Trim();

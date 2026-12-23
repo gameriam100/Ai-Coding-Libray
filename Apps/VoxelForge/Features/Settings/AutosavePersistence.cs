@@ -18,6 +18,7 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
+
     private async Task<ProjectDto?> ReadAutosaveAsync()
     {
         bool allowLegacyMigration = _legacyWorldMigrationPending;
@@ -337,7 +338,5 @@ public partial class MainWindow
         public int Length { get; set; }
         public string BlockId { get; set; } = "";
     }
-
-}
 
 }

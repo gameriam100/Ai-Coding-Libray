@@ -138,6 +138,5 @@ public partial class MainWindow
         ScheduleAutosave();
         ShowStatus($"Deleted custom block '{block.Name}' and removed {occupiedCells.Count + smallCells.Count:N0} placed instances. Built-in blocks were left unchanged.");
     }
-}
 
 }
