@@ -60,7 +60,13 @@ public partial class MainWindow
 
     private void WorldView_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (!_editorStateInitialized) { e.Handled = true; return; }
+        WorldView_MouseDownCore(e.ChangedButton, e.GetPosition(OpenGlViewport), nativeInput: false);
+        e.Handled = true;
+    }
+
+    private void WorldView_MouseDownCore(MouseButton changedButton, Point viewportPoint, bool nativeInput)
+    {
+        if (!_editorStateInitialized) {  return; }
         bool menuMouseEdit = _isInteractive && _interactiveMenuOpen;
         if (_interactiveMenuOpen && !menuMouseEdit) return;
         // While the interactive menu is open, the cursor is free and the world
@@ -69,12 +75,12 @@ public partial class MainWindow
         if (!menuMouseEdit) ApplyPendingLookBeforePointerAction();
         if (!menuMouseEdit) OpenGlViewport.Focus();
         Point point = _isInteractive && !menuMouseEdit
-            ? new Point(OpenGlViewport.ActualWidth / 2, OpenGlViewport.ActualHeight / 2)
-            : e.GetPosition(OpenGlViewport);
-        if (menuMouseEdit && IsPointerOverInteractiveMenu(point)) return;
+            ? RendererViewportCenter
+            : ToRendererViewportPoint(viewportPoint);
+        if (menuMouseEdit && IsPointerOverInteractiveMenu(viewportPoint)) return;
         if (_activeTab == "attributes")
         {
-            if (_attributePickMode && e.ChangedButton == MouseButton.Left)
+            if (_attributePickMode && changedButton == MouseButton.Left)
             {
                 HitInfo? attributeHit = GetHit(point);
                 if (attributeHit is not null && _voxels.ContainsKey(attributeHit.Cell))
@@ -94,53 +100,53 @@ public partial class MainWindow
                     ShowStatus($"{_attributeSelectedBlocks.Count:N0} block(s) selected for attributes.");
                 }
             }
-            e.Handled = true;
+            
             return;
         }
         if (menuMouseEdit && !_isPinned && !IsSelectionToolActive())
         {
             CloseInteractiveMenu();
-            e.Handled = true;
+            
             return;
         }
         _lastMouse = point;
         _lastPreviewPoint = point;
 
-        if (e.ChangedButton == MouseButton.Left && IsSelectionToolActive() && _selectionA is not null && _selectionB is not null)
+        if (changedButton == MouseButton.Left && IsSelectionToolActive() && _selectionA is not null && _selectionB is not null)
         {
             var handle = HitSelectionHandle(point);
             if (handle is not null)
             {
                 BeginSelectionHandleDrag(handle, point);
-                Mouse.Capture(OpenGlViewport, CaptureMode.Element);
-                e.Handled = true;
+                CaptureWorldPointer(nativeInput);
+                
                 return;
             }
         }
 
-        if (!_isInteractive && _selectionPickMode != 0 && e.ChangedButton == MouseButton.Right)
+        if (!_isInteractive && _selectionPickMode != 0 && changedButton == MouseButton.Right)
         {
             var pickHit = GetHit(point);
             if (pickHit is not null) SetSelectionCorner(pickHit.Cell);
-            e.Handled = true;
+            
             return;
         }
 
         if (!_isInteractive && !_isPinned && GuiPanel.Visibility == Visibility.Visible)
         {
-            if (IsSelectionToolActive() && e.ChangedButton == MouseButton.Right)
+            if (IsSelectionToolActive() && changedButton == MouseButton.Right)
             {
                 var selectionHit = GetHit(point);
                 if (selectionHit is not null) SetSelectionCorner(selectionHit.Cell);
-                e.Handled = true;
+                
                 return;
             }
             EnterInteractiveMode();
-            e.Handled = true;
+            
             return;
         }
 
-        if (e.ChangedButton == MouseButton.Middle)
+        if (changedButton == MouseButton.Middle)
         {
             var pickHit = GetHit(point);
             BlockDefinition? picked = null;
@@ -154,9 +160,9 @@ public partial class MainWindow
             if (!_isInteractive)
             {
                 _isOrbiting = true;
-                Mouse.Capture(OpenGlViewport, CaptureMode.Element);
+                CaptureWorldPointer(nativeInput);
             }
-            e.Handled = true;
+            
             return;
         }
 
@@ -164,18 +170,18 @@ public partial class MainWindow
         if (_smallBlocksMode && !IsSelectionToolActive())
         {
             if (hit?.SmallCell is not { } microHit) return;
-            if (e.ChangedButton == MouseButton.Left)
+            if (changedButton == MouseButton.Left)
             {
                 _leftDragging = true; _rightDragging = false;
                 _lastSmallBreakCell = null; _strokeUndoCaptured = false;
                 CaptureStrokeUndo();
                 ApplySmallBreakAt(microHit);
                 _lastSmallBreakCell = microHit;
-                Mouse.Capture(OpenGlViewport, CaptureMode.Element);
-                e.Handled = true;
+                CaptureWorldPointer(nativeInput);
+                
                 return;
             }
-            if (e.ChangedButton == MouseButton.Right)
+            if (changedButton == MouseButton.Right)
             {
                 _rightDragging = true; _leftDragging = false;
                 _lastSmallPlaceCell = null; _strokeUndoCaptured = false;
@@ -183,27 +189,27 @@ public partial class MainWindow
                 CaptureStrokeUndo();
                 ApplySmallPlaceAt(target);
                 _lastSmallPlaceCell = target;
-                Mouse.Capture(OpenGlViewport, CaptureMode.Element);
-                e.Handled = true;
+                CaptureWorldPointer(nativeInput);
+                
                 return;
             }
         }
         if (IsSelectionToolActive())
         {
-            if (e.ChangedButton == MouseButton.Right && hit is not null) SetSelectionCorner(hit.Cell);
-            e.Handled = true;
+            if (changedButton == MouseButton.Right && hit is not null) SetSelectionCorner(hit.Cell);
+            
             return;
         }
 
         if (hit is null) return;
-        if (_connectedBlocks && (e.ChangedButton == MouseButton.Left || e.ChangedButton == MouseButton.Right))
+        if (_connectedBlocks && (changedButton == MouseButton.Left || changedButton == MouseButton.Right))
         {
-            ApplyConnectedGroup(hit.Cell, e.ChangedButton == MouseButton.Left);
-            e.Handled = true;
+            ApplyConnectedGroup(hit.Cell, changedButton == MouseButton.Left);
+            
             return;
         }
 
-        if (e.ChangedButton == MouseButton.Left)
+        if (changedButton == MouseButton.Left)
         {
             bool pendingEdits = _placeQueue.Count > 0 || _breakQueue.Count > 0;
             _leftDragging = true;
@@ -218,10 +224,10 @@ public partial class MainWindow
                 BeginVoxelStroke(false, hit, target.Value, point);
                 _editTimer.Start();
             }
-            Mouse.Capture(OpenGlViewport, CaptureMode.Element);
-            e.Handled = true;
+            CaptureWorldPointer(nativeInput);
+            
         }
-        else if (e.ChangedButton == MouseButton.Right)
+        else if (changedButton == MouseButton.Right)
         {
             bool pendingEdits = _placeQueue.Count > 0 || _breakQueue.Count > 0;
             _rightDragging = true;
@@ -237,9 +243,10 @@ public partial class MainWindow
                 _editTimer.Start();
             }
             else ShowStatus("No block face is in reach. Move closer or check the camera and build area.");
-            Mouse.Capture(OpenGlViewport, CaptureMode.Element);
-            e.Handled = true;
+            CaptureWorldPointer(nativeInput);
+            
         }
+    
     }
 
     private void ScheduleOrbitCameraUpdate()
