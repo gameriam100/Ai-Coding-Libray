@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.086</Version>
-    <AssemblyVersion>1.6.086.0</AssemblyVersion>
-    <FileVersion>1.6.086.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.086 - deduplicated pointer button input transitions</InformationalVersion>
+    <Version>1.6.087</Version>
+    <AssemblyVersion>1.6.087.0</AssemblyVersion>
+    <FileVersion>1.6.087.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.087 - standalone selection build mode</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
