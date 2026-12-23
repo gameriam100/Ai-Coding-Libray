@@ -12,6 +12,7 @@ internal static class PlayerInputBufferDiagnostics
         VerifyConcurrentDuplicateButtonPressIsAcceptedOnce();
         VerifyPointerClipKeepAliveConditions();
         VerifyFirstPersonPointerLockLifecycle();
+        VerifyPointerLockWatchdogRunsOffDispatcher();
         VerifyFirstPersonPointerSourcePriority();
         VerifyButtonTransitionsAreDeduplicatedAcrossSources();
         VerifyNativeFallbackWhenRawInputIsSilent();
@@ -324,12 +325,54 @@ internal static class PlayerInputBufferDiagnostics
             throw new InvalidOperationException("Cursor visibility must transition to hidden on lock and visible on unlock.");
     }
 
+    private static void VerifyPointerLockWatchdogRunsOffDispatcher()
+    {
+        PointerClipBounds viewport = new(20, 30, 620, 430);
+        int ownerThreadId = Environment.CurrentManagedThreadId;
+        var clipApi = new FakePointerClipApi
+        {
+            CurrentClip = viewport,
+            ReleaseErrorCode = 5,
+            ReleaseSucceeded = new ManualResetEventSlim(false)
+        };
+
+        bool GetBounds(out PointerClipBounds bounds, out int errorCode)
+        {
+            bounds = viewport;
+            errorCode = 0;
+            return true;
+        }
+
+        using var controller = new FirstPersonPointerLockController(
+            GetBounds,
+            clipApi,
+            _ => { },
+            TimeSpan.FromMilliseconds(10));
+
+        if (!controller.SetLocked(true))
+            throw new InvalidOperationException("The watchdog test must first establish a valid lock.");
+        if (controller.SetLocked(false))
+            throw new InvalidOperationException("The first unlock attempt should fail while the fake Win32 API rejects release.");
+
+        clipApi.ReleaseErrorCode = 0;
+        if (!clipApi.ReleaseSucceeded.Wait(TimeSpan.FromSeconds(2)))
+            throw new InvalidOperationException("The worker watchdog did not retry a failed OS clip release.");
+        if (clipApi.LastReleaseThreadId == ownerThreadId)
+            throw new InvalidOperationException("OS clip watchdog retries must not run on the WPF/controller owner thread.");
+        if (controller.IsLocked || controller.IsClipApplied || clipApi.CurrentClip is not null)
+            throw new InvalidOperationException("The worker watchdog must complete the pending unlock and clear clip state.");
+
+        clipApi.ReleaseSucceeded.Dispose();
+    }
+
     private sealed class FakePointerClipApi : IPointerClipApi
     {
         public PointerClipBounds? CurrentClip { get; set; }
         public int ReadErrorCode { get; set; }
         public int SetErrorCode { get; set; }
         public int ReleaseErrorCode { get; set; }
+        public ManualResetEventSlim? ReleaseSucceeded { get; set; }
+        public int LastReleaseThreadId { get; private set; }
 
         public bool TryGetCurrentClip(out PointerClipBounds bounds, out int win32ErrorCode)
         {
@@ -358,6 +401,8 @@ internal static class PlayerInputBufferDiagnostics
             win32ErrorCode = ReleaseErrorCode;
             if (ReleaseErrorCode != 0) return false;
             CurrentClip = null;
+            LastReleaseThreadId = Environment.CurrentManagedThreadId;
+            ReleaseSucceeded?.Set();
             return true;
         }
     }
