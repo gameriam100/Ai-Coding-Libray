@@ -1,3 +1,4 @@
+1.6.067 — Fixed first-person multi-place preview, vanilla floor placement, and shutdown delay.
 1.6.066 — Locked first-person cursor and deferred multi-block placement until drag release.
 1.6.065 — Consolidated six editor modes under one highlighted selector with dedicated panels.
 1.6.064 — Fixed cursor-aligned drag placement, first-person mouse lock, and high-resolution FPS pacing.
