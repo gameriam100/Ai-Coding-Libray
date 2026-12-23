@@ -77,6 +77,28 @@ public partial class MainWindow
         if (SelectionPickBanner is not null) SelectionPickBanner.Visibility = Visibility.Collapsed;
     }
 
+    private void SelectionMode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents) return;
+        bool wasEnabled = _selectionModeEnabled;
+        _selectionModeEnabled = SelectionModeBox.IsChecked == true;
+        if (!_selectionModeEnabled) _selectionPickMode = 0;
+        ApplySelectionModeLayout();
+        if (wasEnabled != _selectionModeEnabled)
+        {
+            UpdateSelectionVisual();
+            _lastPreviewSignature = null;
+            UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
+        }
+        SaveUserSettings();
+    }
+
+    private void ApplySelectionModeLayout()
+    {
+        if (SectionSelection is not null)
+            SectionSelection.Visibility = _selectionModeEnabled ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void SelectionActionBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressUiEvents || !_editorStateInitialized) return;
@@ -107,74 +129,20 @@ public partial class MainWindow
             return;
         }
 
-        Cell a = start.Value;
-        Cell b = end.Value;
-        int minX = Math.Min(a.X, b.X), maxX = Math.Max(a.X, b.X);
-        int minY = Math.Min(a.Y, b.Y), maxY = Math.Max(a.Y, b.Y);
-        int minZ = Math.Min(a.Z, b.Z), maxZ = Math.Max(a.Z, b.Z);
+        Cell firstCorner = start.Value;
+        Cell secondCorner = end.Value;
         string action = (SelectionActionBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Fill";
-        string signature = $"selection-preview:{minX},{minY},{minZ}:{maxX},{maxY},{maxZ}|{action}|{SelectedBlock.Id}|{_voxelRevision}|{_selectionPickMode}";
+        string signature = $"selection-outer:{firstCorner.X},{firstCorner.Y},{firstCorner.Z}:{secondCorner.X},{secondCorner.Y},{secondCorner.Z}|{action}|{_selectionPickMode}";
         if (signature == _lastPreviewSignature) return;
         _lastPreviewSignature = signature;
+        SetPreviewGeometry(BuildSelectionOutlinePreviewVertices(firstCorner, secondCorner));
 
-        var validCells = new HashSet<Cell>();
-        var breakTargets = new HashSet<Cell>();
-        int examined = 0;
-        bool truncated = false;
-        for (int x = minX; x <= maxX && !truncated; x++)
-        for (int y = minY; y <= maxY && !truncated; y++)
-        for (int z = minZ; z <= maxZ; z++)
-        {
-            if (examined >= MaximumSelectionPreviewCells)
-            {
-                truncated = true;
-                break;
-            }
-            examined++;
-            var cell = new Cell(x, y, z);
-            if (!InBounds(cell)) continue;
-
-            bool occupied = _voxels.TryGetValue(cell, out BlockDefinition? existing);
-            if (action == "Clear")
-            {
-                if (occupied) breakTargets.Add(cell);
-                continue;
-            }
-
-            bool ex = x == minX || x == maxX;
-            bool ey = y == minY || y == maxY;
-            bool ez = z == minZ || z == maxZ;
-            bool shell = ex || ey || ez;
-            bool edge = (ex && ey) || (ex && ez) || (ey && ez);
-            bool checker = ((x - minX) + (y - minY) + (z - minZ)) % 2 == 0;
-            bool write = action switch
-            {
-                "Fill" => true,
-                "Replace" => occupied,
-                "Hollow" => shell,
-                "Walls" => ex || ez,
-                "Ceiling" => y == maxY,
-                "Frame" => edge,
-                "Pillars" => ex && ez,
-                "Checkerboard" => checker,
-                _ => false
-            };
-            if (!write || (occupied && existing!.Id == SelectedBlock.Id)) continue;
-            validCells.Add(cell);
-        }
-
-        SetPreviewGeometry(BuildPreviewSurfaceVertices(
-            validCells, PreviewValidColor,
-            new HashSet<Cell>(), PreviewInvalidColor,
-            null, PreviewWarningColor,
-            breakTargets, PreviewBreakTargetColor,
-            includeInternalCellEdges: true));
-        long sizeX = (long)maxX - minX + 1;
-        long sizeY = (long)maxY - minY + 1;
-        long sizeZ = (long)maxZ - minZ + 1;
-        int previewCount = validCells.Count + breakTargets.Count;
-        CoordinatesLabel.Text = $"{action.ToUpperInvariant()} · {sizeX}×{sizeY}×{sizeZ} · {previewCount}{(truncated ? "+" : "")} BLOCKS";
-        ModeLabelText(previewCount > 0);
+        long sizeX = Math.Abs((long)firstCorner.X - secondCorner.X) + 1;
+        long sizeY = Math.Abs((long)firstCorner.Y - secondCorner.Y) + 1;
+        long sizeZ = Math.Abs((long)firstCorner.Z - secondCorner.Z) + 1;
+        long volume = sizeX * sizeY * sizeZ;
+        CoordinatesLabel.Text = $"{action.ToUpperInvariant()} · {sizeX}×{sizeY}×{sizeZ} · {volume:N0} BLOCKS";
+        ModeLabelText(true);
     }
 
     private void SelectionView_Click(object sender, RoutedEventArgs e)
