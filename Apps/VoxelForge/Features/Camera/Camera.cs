@@ -439,7 +439,7 @@ public partial class MainWindow
     private void UpdateCursorClip()
     {
         if (!_isInteractive || _interactiveMenuOpen || !IsActive || !OpenGlViewport.IsVisible ||
-            OpenGlViewport.ActualWidth <= 1 || OpenGlViewport.ActualHeight <= 1)
+            RendererViewportWidthDip <= 1 || RendererViewportHeightDip <= 1)
         {
             ReleaseCursorClip();
             return;
