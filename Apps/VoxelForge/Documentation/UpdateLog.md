@@ -1,3 +1,4 @@
+1.6.057 — Restored held placement and solid thick preview edges.
 1.6.056 — Restored thick, solid-black block previews.
 1.6.055 — Locked and hid the native cursor reliably in first-person mode.
 1.6.054 — Restored placement previews and displayed diagnostics above the native viewport.
