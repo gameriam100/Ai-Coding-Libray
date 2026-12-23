@@ -45,10 +45,10 @@ public partial class MainWindow : Window
         (0, 1, 0), (0, -1, 0),
         (0, 0, 1), (0, 0, -1)
     ];
-    private static readonly Color PreviewValidColor = Color.FromRgb(0, 0, 0);
-    private static readonly Color PreviewWarningColor = Color.FromRgb(0, 0, 0);
-    private static readonly Color PreviewInvalidColor = Color.FromRgb(0, 0, 0);
-    private static readonly Color PreviewBreakTargetColor = Color.FromRgb(0, 0, 0);
+    private static readonly Color PreviewValidColor = Color.FromRgb(50, 255, 120);
+    private static readonly Color PreviewWarningColor = Color.FromRgb(255, 190, 48);
+    private static readonly Color PreviewInvalidColor = Color.FromRgb(255, 65, 80);
+    private static readonly Color PreviewBreakTargetColor = Color.FromRgb(255, 230, 80);
     private static readonly SolidColorBrush PlacementHintValidBackground = CreateFrozenBrush(Color.FromArgb(232, 240, 253, 244));
     private static readonly SolidColorBrush PlacementHintWarningBackground = CreateFrozenBrush(Color.FromArgb(238, 255, 251, 235));
     private static readonly SolidColorBrush PlacementHintBlockedBackground = CreateFrozenBrush(Color.FromArgb(238, 254, 242, 242));

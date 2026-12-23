@@ -696,6 +696,17 @@ public partial class MainWindow
         _lastPlacementResolution = null;
         if (_brushMode == "Drawing" && _drawingAxis is not null)
             return GetDrawingPlaneTarget(point);
+        if (_strokeActive && _strokeIsPlacement && _strokeFaceLockActive)
+        {
+            Cell? lockedTarget = ResolveFaceLockedStrokeTarget(point);
+            if (lockedTarget is Cell locked)
+            {
+                _lastPlacementResolution = new SmartPlacementResolver.Result(
+                    locked.X, locked.Y, locked.Z, _strokeFaceNormal,
+                    Snapped: true, Assisted: false);
+                return locked;
+            }
+        }
         if (hit is null) return null;
         if (_brushMode == "Paint") return hit.Cell;
 

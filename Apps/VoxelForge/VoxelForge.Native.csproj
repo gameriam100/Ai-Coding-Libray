@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.069</Version>
-    <AssemblyVersion>1.6.069.0</AssemblyVersion>
-    <FileVersion>1.6.069.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.069 - routed close-click edits and preserved pin state</InformationalVersion>
+    <Version>1.6.070</Version>
+    <AssemblyVersion>1.6.070.0</AssemblyVersion>
+    <FileVersion>1.6.070.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.070 - repaired first-person drag placement and preview visibility</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>

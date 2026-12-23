@@ -1,3 +1,4 @@
+1.6.070 — Fixed first-person face-locked drag placement and visible previews.
 1.6.069 — Fixed first-person menu input and preserved pin state.
 1.6.068 — Added live previews for brush shapes and selection operations.
 1.6.067 — Fixed first-person multi-place preview, vanilla floor placement, and shutdown delay.
