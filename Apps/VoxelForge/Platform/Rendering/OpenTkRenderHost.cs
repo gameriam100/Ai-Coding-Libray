@@ -491,15 +491,17 @@ internal sealed class OpenTkRenderHost : IDisposable
         lock (_sync)
         {
             _nativeHandle = handle;
-            _cursorWindowProcedure = CursorWindowProcedure;
+            NativeWindowProcedure cursorWindowProcedure = CursorWindowProcedure;
+            _cursorWindowProcedure = cursorWindowProcedure;
             Marshal.SetLastPInvokeError(0);
             _previousWindowProcedure = SetWindowLongPtr(
-                handle, GwlWndProc, Marshal.GetFunctionPointerForDelegate(_cursorWindowProcedure));
-            if (_previousWindowProcedure == IntPtr.Zero && Marshal.GetLastPInvokeError() != 0)
+                handle, GwlWndProc, Marshal.GetFunctionPointerForDelegate(cursorWindowProcedure));
+            if (_previousWindowProcedure == IntPtr.Zero)
             {
+                int error = Marshal.GetLastPInvokeError();
                 _cursorWindowProcedure = null;
                 throw new InvalidOperationException(
-                    $"Could not install native cursor handling (Win32 error {Marshal.GetLastPInvokeError()}).");
+                    $"Could not install native cursor handling (Win32 error {error}).");
             }
             SetWindowLongPtr(handle, GwlStyle, new IntPtr(WsPopup | WsClipSiblings | WsClipChildren));
             SetWindowLongPtr(handle, GwlExStyle, new IntPtr(WsExToolWindow | WsExNoActivate));
