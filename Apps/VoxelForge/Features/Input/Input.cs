@@ -431,6 +431,8 @@ public partial class MainWindow
                 _lastPreviewPoint = RendererViewportCenter;
             else
                 UpdatePreview(RendererViewportCenter, minimumIntervalMilliseconds: 80);
+            _lastMouse = RendererViewportCenter;
+            _renderHost.CenterCursorInClientArea();
             return;
         }
 
