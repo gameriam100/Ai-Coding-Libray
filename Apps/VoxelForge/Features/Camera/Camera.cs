@@ -218,7 +218,7 @@ public partial class MainWindow
     private void EnterInteractiveMode()
     {
         if (_twoDMode || !_editorStateInitialized) return;
-        if (_activeTab is "menu" or "modes" or "blocks" or "maker" or "settings" or "worlds" or "export" or "keybinds")
+        if (_activeTab != "brush")
             OpenMenuSection("brush");
         // The interactive pose is independent from the orbit/editor camera. Entering
         // play mode captures it once; opening the inventory never swaps camera types.
@@ -330,6 +330,8 @@ public partial class MainWindow
     private void CloseInteractiveMenu()
     {
         if (!_isInteractive || !_interactiveMenuOpen) return;
+        if (_activeTab != "brush")
+            OpenMenuSection("brush");
         _interactiveMenuOpen = false;
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
