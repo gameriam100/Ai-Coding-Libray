@@ -1,0 +1,205 @@
+using Microsoft.Win32;
+using System.Diagnostics;
+using System.IO;
+using System.Collections.ObjectModel;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+using System.Windows.Interop;
+using System.Windows.Threading;
+
+namespace VoxelForge.Native;
+
+public partial class MainWindow
+    private ProjectDto CreateProjectDto(List<BlockDto>? blockSnapshot = null, bool includeBlocks = true)
+    {
+        return new ProjectDto
+        {
+            ChunkCount = 1,
+            Blocks = blockSnapshot ?? (includeBlocks ? _voxels.Select(p => new BlockDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, Id = p.Value.Id }).ToList() : []),
+            SmallBlocks = _smallVoxels.Select(p => new SmallBlockDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, Id = _materials.GetBlock(p.Value).Id }).ToList(),
+            BlockAttributes = _blockAttributes.Select(p => new BlockAttributeDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, LightEnabled = p.Value.LightEnabled, LightRange = p.Value.LightRange }).ToList(),
+            ColorBlockTints = _blocks.Where(b => b.Category == "color" && !b.Id.StartsWith("custom_color_", StringComparison.OrdinalIgnoreCase)).Select(b => new ColorBlockTintDto { Id = b.Id, R = b.Color.R, G = b.Color.G, B = b.Color.B }).ToList(),
+            CustomColorBlocks = _blocks.Where(b => b.Id.StartsWith("custom_color_", StringComparison.OrdinalIgnoreCase) && !b.IsDeleted).Select(b => new CustomColorBlockDto { Id = b.Id, SourceId = b.ColorSourceId, R = b.Color.R, G = b.Color.G, B = b.Color.B }).ToList(),
+            CustomTextureBlocks = _blocks.Where(b => b.Category == "custom" && !b.IsDeleted).Select(b => new CustomTextureBlockDto
+            {
+                Id = b.Id, Name = b.Name,
+                TopPixels = EncodeTexturePixels(b.TopTexture!),
+                MiddlePixels = EncodeTexturePixels(b.SideTexture!),
+                BottomPixels = EncodeTexturePixels(b.BottomTexture!),
+                ShapeBits = EncodeCustomShapeBits(b.CustomShapeVoxels),
+                ShapeMaterials = b.CustomShapeMaterials is null ? "" : Convert.ToBase64String(b.CustomShapeMaterials),
+                ShapeColors = b.CustomShapeColorIds?.Select(id => id[^6..]).ToList() ?? []
+            }).ToList(),
+            SelectedBlockId = SelectedBlock.Id,
+            BrushMode = _brushMode, DrawingPlane = _drawingPlane, BrushShape = _brushShape, BrushSize = _brushSize,
+            BuildSpeed = _buildSpeed, PlaceSpeed = _placeSpeed, MirrorX = _mirrorX, MirrorY = _mirrorY,
+            ConnectedBlocks = _connectedBlocks, SelectionA = _selectionA, SelectionB = _selectionB, SelectionVisible = _selectionVisible,
+            MoveSpeed = _moveSpeed, MouseSensitivity = _mouseSensitivity, MouseSensitivityScaleVersion = 1, FieldOfView = _fieldOfView,
+            BlockRange = _blockRange, InfiniteRange = _infiniteRange, NoClip = _noClip, TwoDMode = _twoDMode,
+            PlaceSounds = _placeSounds, BreakSounds = _breakSounds, Particles = _particlesEnabled, EffectsVolume = _effectsVolume,
+            CameraEye = new double[] { _cameraEye.X, _cameraEye.Y, _cameraEye.Z }, Yaw = _yaw, Pitch = _pitch,
+            Favorites = _favoriteIds.ToList(), Recent = _recentIds.ToList(), ActiveTab = _activeTab,
+            ExportName = ExportNameBox.Text
+        };
+    }
+
+    private void ApplyProjectDto(ProjectDto dto)
+    {
+        dto.Blocks ??= [];
+        dto.SmallBlocks ??= [];
+        dto.BlockAttributes ??= [];
+        dto.ColorBlockTints ??= [];
+        dto.CustomColorBlocks ??= [];
+        dto.CustomTextureBlocks ??= [];
+        dto.CameraEye ??= [8, 5, 28];
+        dto.Favorites ??= [];
+        dto.Recent ??= [];
+        if (dto.Blocks.Count > 2_000_000 || dto.SmallBlocks.Count > 500_000) throw new InvalidDataException("The project contains too many blocks.");
+        _loadingProject = true;
+        try
+        {
+            _collisionOccupancy.Clear();
+            _smallVoxels.Clear();
+            foreach (BlockDefinition customBlock in _blocks.Where(block => block.IsCustom))
+                customBlock.IsDeleted = true;
+            // Keep one case-insensitive lookup across custom-block restoration and
+            // the rest of project application, including custom color source IDs.
+            var blocksById = _blocks.ToDictionary(block => block.Id, StringComparer.OrdinalIgnoreCase);
+            foreach (CustomColorBlockDto custom in dto.CustomColorBlocks.Take(4096))
+            {
+                if (string.IsNullOrWhiteSpace(custom.Id) || string.IsNullOrWhiteSpace(custom.SourceId)) continue;
+                if (custom.SourceId == SolidColorSource)
+                {
+                    int previousBlockCount = _blocks.Count;
+                    CreateSolidColorBlock(Color.FromRgb((byte)Math.Clamp(custom.R, 0, 255), (byte)Math.Clamp(custom.G, 0, 255), (byte)Math.Clamp(custom.B, 0, 255)));
+                    for (int i = previousBlockCount; i < _blocks.Count; i++)
+                        blocksById[_blocks[i].Id] = _blocks[i];
+                    continue;
+                }
+                if (!blocksById.TryGetValue(custom.SourceId, out BlockDefinition? source) ||
+                    source.Category != "color") continue;
+                Color tint = Color.FromRgb((byte)Math.Clamp(custom.R, 0, 255), (byte)Math.Clamp(custom.G, 0, 255), (byte)Math.Clamp(custom.B, 0, 255));
+                BlockDefinition restored = CreateCustomColorBlock(source, tint);
+                if (!string.Equals(restored.Id, custom.Id, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("A custom color block has an inconsistent identifier.");
+                blocksById[restored.Id] = restored;
+            }
+            foreach (CustomTextureBlockDto custom in dto.CustomTextureBlocks.Take(1024))
+                RestoreCustomTextureBlock(custom);
+
+            // Add custom texture definitions restored above to the existing lookup.
+            foreach (BlockDefinition block in _blocks)
+                blocksById[block.Id] = block;
+            var loadedBlocks = new List<KeyValuePair<Cell, BlockDefinition>>(dto.Blocks.Count);
+            foreach (var item in dto.Blocks)
+            {
+                if (item is null || !blocksById.TryGetValue(item.Id, out BlockDefinition? block)) continue;
+                var cell = new Cell(item.X, item.Y, item.Z);
+                if (InBounds(cell))
+                    loadedBlocks.Add(new KeyValuePair<Cell, BlockDefinition>(cell, block));
+            }
+            _voxels.ReplaceAll(loadedBlocks);
+            _blockAttributes.Clear();
+            _attributeSelectedBlocks.Clear();
+            _lightSourceCellsPendingRefresh.Clear();
+            foreach (BlockAttributeDto item in dto.BlockAttributes.Take(2_000_000))
+            {
+                if (item is null || !item.LightEnabled) continue;
+                var cell = new Cell(item.X, item.Y, item.Z);
+                if (InBounds(cell) && _voxels.ContainsKey(cell))
+                    _blockAttributes[cell] = new BlockAttributeState(true, Math.Clamp(item.LightRange, 1, 16));
+            }
+            // Resolve the runtime material ID once per distinct block type rather
+            // than repeating the registry's string lookup for every microvoxel.
+            var smallMaterialIds = new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase);
+            foreach (SmallBlockDto item in dto.SmallBlocks)
+            {
+                if (item is null || !blocksById.TryGetValue(item.Id, out BlockDefinition? smallBlock)) continue;
+                if (item.Y < 0 || item.Y >= WorldHeight * 16) continue;
+                var baseCell = new Cell((int)Math.Floor(item.X / 16.0), (int)Math.Floor(item.Y / 16.0), (int)Math.Floor(item.Z / 16.0));
+                if (!InBounds(baseCell)) continue;
+
+                if (!smallMaterialIds.TryGetValue(item.Id, out ushort materialId))
+                {
+                    materialId = _materials.GetId(smallBlock);
+                    smallMaterialIds.Add(item.Id, materialId);
+                }
+                _smallVoxels[new MicroCell(item.X, item.Y, item.Z)] = materialId;
+            }
+            foreach (BlockDefinition colorBlock in _blocks.Where(b => b.Category == "color" && !b.IsDeleted))
+                ApplyColorBlockTint(colorBlock, Colors.White);
+            foreach (ColorBlockTintDto tint in dto.ColorBlockTints.Take(32))
+            {
+                BlockDefinition? colorBlock = blocksById.TryGetValue(tint.Id, out BlockDefinition? tintCandidate) &&
+                    tintCandidate.Category == "color" && !tintCandidate.IsDeleted ? tintCandidate : null;
+                if (colorBlock is not null)
+                    ApplyColorBlockTint(colorBlock, Color.FromRgb((byte)Math.Clamp(tint.R, 0, 255), (byte)Math.Clamp(tint.G, 0, 255), (byte)Math.Clamp(tint.B, 0, 255)));
+            }
+            foreach (CustomColorBlockDto custom in dto.CustomColorBlocks.Take(4096))
+            {
+                BlockDefinition? colorBlock = blocksById.TryGetValue(custom.Id, out BlockDefinition? customCandidate) &&
+                    customCandidate.Category == "color" && !customCandidate.IsDeleted ? customCandidate : null;
+                if (colorBlock is not null)
+                    ApplyColorBlockTint(colorBlock, Color.FromRgb((byte)Math.Clamp(custom.R, 0, 255), (byte)Math.Clamp(custom.G, 0, 255), (byte)Math.Clamp(custom.B, 0, 255)));
+            }
+            _glAtlasRevision++;
+            SelectedBlock = blocksById.TryGetValue(dto.SelectedBlockId, out BlockDefinition? selectedBlock)
+                ? selectedBlock
+                : FindBlock("grass_block");
+            _brushMode = new[] { "Vanilla", "Drawing", "Paint" }.Contains(dto.BrushMode) ? dto.BrushMode : "Vanilla";
+            _editorMode = _brushMode switch { "Drawing" => "Drawing", "Paint" => "Painting", _ => "Vanilla" };
+            _drawingPlane = dto.DrawingPlane == "Wall" ? "Wall" : "Floor";
+            _brushShape = dto.BrushShape;
+            _brushSize = Math.Clamp(dto.BrushSize, 1, 16);
+            _buildSpeed = dto.BuildSpeed; _placeSpeed = dto.PlaceSpeed;
+            _mirrorX = dto.MirrorX; _mirrorY = dto.MirrorY; _connectedBlocks = dto.ConnectedBlocks;
+            _selectionA = dto.SelectionA; _selectionB = dto.SelectionB; _selectionVisible = dto.SelectionVisible;
+            _selectionPickMode = _selectionA is not null && _selectionB is not null ? 2 : 0;
+            _moveSpeed = Math.Clamp(dto.MoveSpeed, 1, 10);
+            _mouseSensitivity = dto.MouseSensitivityScaleVersion >= 1
+                ? Math.Clamp(dto.MouseSensitivity, 0, 1)
+                : Math.Clamp(dto.MouseSensitivity / 2.0, 0, 1);
+            _fieldOfView = Math.Clamp(dto.FieldOfView, 50, 110); _blockRange = Math.Clamp(dto.BlockRange, 1, 64);
+            _infiniteRange = dto.InfiniteRange; _noClip = dto.NoClip; _twoDMode = dto.TwoDMode; _smallBlocksMode = false;
+            _placeSounds = dto.PlaceSounds; _breakSounds = dto.BreakSounds; _particlesEnabled = dto.Particles; _effectsVolume = Math.Clamp(dto.EffectsVolume, 0, 1);
+            if (dto.CameraEye.Length == 3) _cameraEye = new Point3D(dto.CameraEye[0], dto.CameraEye[1], dto.CameraEye[2]);
+            _hasInteractiveCameraPose = true;
+            _yaw = dto.Yaw; _pitch = Math.Clamp(dto.Pitch, -1.52, 1.52);
+            _favoriteIds.Clear();
+            foreach (string id in dto.Favorites)
+            {
+                if (_favoriteIds.Count >= 9) break;
+                if (blocksById.ContainsKey(id)) _favoriteIds.Add(id);
+            }
+            _recentIds.Clear();
+            foreach (string id in dto.Recent)
+            {
+                if (_recentIds.Count >= 9) break;
+                if (blocksById.ContainsKey(id)) _recentIds.AddLast(id);
+            }
+            _activeTab = dto.ActiveTab == "export" ? "worlds" : new[] { "modes", "blocks", "brush", "selection", "structures", "waypoints", "attributes", "settings", "worlds", "keybinds" }.Contains(dto.ActiveTab) ? dto.ActiveTab : "blocks";
+            ExportNameBox.Text = string.IsNullOrWhiteSpace(dto.ExportName) ? "my_chunk_build" : dto.ExportName;
+            _undo.Clear(); _redo.Clear(); _smallUndo.Clear(); _smallRedo.Clear(); _strokeUndoCaptured = false;
+            RebuildWorldGuides();
+            RebuildWorldVisuals();
+            SyncUiFromState();
+            UpdateSelectionAfterLoad();
+            RenderQuickAccess();
+            SwitchTab(_activeTab);
+            UpdateCamera();
+        }
+        finally { _loadingProject = false; }
+        ScheduleAutosave();
+    }
+
+}
+
+}

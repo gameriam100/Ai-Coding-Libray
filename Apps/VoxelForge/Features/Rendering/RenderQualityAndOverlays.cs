@@ -1,0 +1,309 @@
+using Microsoft.Win32;
+using System.IO;
+using System.Collections.ObjectModel;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+using System.Windows.Interop;
+using System.Windows.Threading;
+
+namespace VoxelForge.Native;
+
+public partial class MainWindow
+{
+    private void UpdateNativeRendererVisibility()
+    {
+        _renderHost.SetVisible(IsVisible && WindowState != System.Windows.WindowState.Minimized);
+        if (WindowState != System.Windows.WindowState.Minimized)
+            UpdateNativeRendererBounds();
+    }
+
+    private void ResetEmergencyQuality_Click(object sender, RoutedEventArgs e)
+    {
+        _emergencyPerformanceGuard.Reset();
+        _emergencyQualityFallbackActive = false;
+        ShowStatus(_emergencyFallbackEnabled ? "Visual quality restored · fallback armed" : "Visual quality restored");
+        RequestViewportRender();
+    }
+
+    private bool IsViewportUnderActiveLoad()
+    {
+        return IsActive && WindowState != System.Windows.WindowState.Minimized && OpenGlViewport is { IsVisible: true } &&
+            (_movementTimerRunning || _editTimer.IsEnabled || _particleTimer.IsEnabled ||
+             Volatile.Read(ref _activeChunkBuildJobs) > 0);
+    }
+
+    private void ApplyEmergencyQualityFallbackIfNeeded(in RenderFrameMetrics metrics)
+    {
+        if (!_emergencyFallbackEnabled || _emergencyQualityFallbackActive) return;
+        if (!_emergencyPerformanceGuard.Observe(metrics, IsViewportUnderActiveLoad())) return;
+
+        _emergencyQualityFallbackActive = true;
+        ShowStatus($"Emergency visual quality enabled · {_emergencyPerformanceGuard.ActivationReason}");
+        RequestViewportRender();
+    }
+
+    private void UploadOpenGlTextureAtlas()
+    {
+        _particleTextureColorCache.Clear();
+        var layers = new List<byte[]>(_blocks.Count * 3);
+        foreach (var block in _blocks)
+        {
+            layers.Add(BitmapToBgra16(block.TopTexture ?? block.Texture));
+            layers.Add(BitmapToBgra16(block.BottomTexture ?? block.Texture));
+            layers.Add(BitmapToBgra16(block.SideTexture ?? block.Texture));
+        }
+        _renderBackend.SetTextureAtlas(layers);
+        _glUploadedAtlasRevision = _glAtlasRevision;
+    }
+
+    private static byte[] BitmapToBgra16(BitmapSource? source)
+    {
+        if (source is null)
+        {
+            var fallback = new byte[16 * 16 * 4];
+            for (int i = 0; i < 256; i++)
+            {
+                int p = i * 4;
+                fallback[p] = fallback[p + 1] = fallback[p + 2] = fallback[p + 3] = 255;
+            }
+            return fallback;
+        }
+        BitmapSource converted = source.Format == PixelFormats.Bgra32
+            ? source
+            : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        if (converted.PixelWidth != 16 || converted.PixelHeight != 16)
+            throw new InvalidDataException(
+                $"Block textures must be exactly 16x16 pixels; received {converted.PixelWidth}x{converted.PixelHeight}.");
+
+        const int stride = 16 * 4;
+        byte[] sourcePixels = new byte[stride * 16];
+        converted.CopyPixels(sourcePixels, stride, 0);
+        var output = new byte[stride * 16];
+        // OpenGL's texture origin is bottom-left; flip rows only. Never resize,
+        // interpolate, crop, or otherwise alter the source texels.
+        for (int y = 0; y < 16; y++)
+            System.Buffer.BlockCopy(sourcePixels, y * stride, output, (15 - y) * stride, stride);
+        return output;
+    }
+
+    private static Color ParseHexColor(string hex)
+    {
+        string value = hex.TrimStart('#');
+        if (value.Length != 6) throw new FormatException($"Invalid RGB color: {hex}");
+        return Color.FromRgb(Convert.ToByte(value.Substring(0, 2), 16),
+            Convert.ToByte(value.Substring(2, 2), 16), Convert.ToByte(value.Substring(4, 2), 16));
+    }
+
+    // This reproduces the original VoxelForge 16x16 pixel texture generator. The
+    // seed and pixel recipes intentionally match the original visual reference so native
+    // blocks keep the same stone, dirt, sand, cobble, wool and concrete patterns.
+    private static BitmapSource MakeTexture(string type, string baseHex)
+    {
+        const int size = 16;
+        var pixels = new Color[size, size];
+        Color Read(string hex) => ParseHexColor(hex);
+        byte Clamp(double value) => (byte)Math.Clamp((int)Math.Round(value), 0, 255);
+        Color Rgb(double r, double g, double b) => Color.FromRgb(Clamp(r), Clamp(g), Clamp(b));
+        Color baseColor = Read(baseHex);
+
+        int seed = 1337;
+        string seedText = $"{type}:{baseHex}";
+        unchecked
+        {
+            foreach (char ch in seedText) seed = seed * 31 + ch;
+        }
+        long randomSeed = Math.Abs((long)seed) % 2147483646L;
+        if (randomSeed == 0) randomSeed = 1;
+        double Rand()
+        {
+            randomSeed = (randomSeed * 16807L) % 2147483647L;
+            return (randomSeed - 1) / 2147483646.0;
+        }
+        void Pixel(int x, int y, Color color, int width = 1, int height = 1)
+        {
+            for (int py = Math.Max(0, y); py < Math.Min(size, y + height); py++)
+                for (int px = Math.Max(0, x); px < Math.Min(size, x + width); px++)
+                    pixels[px, py] = color;
+        }
+        void Fill(Color color)
+        {
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++) pixels[x, y] = color;
+        }
+        void PaintPixelTexture(string c0, string c1, string c2, double darkChance = 0.16, double lightChance = 0.14)
+        {
+            Color p0 = Read(c0), p1 = Read(c1), p2 = Read(c2);
+            // Keep the full 16x16 texel grid available to the artwork. Painting
+            // 2x2 cells made these materials read like an 8x8 texture when viewed close-up.
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    double n = Rand();
+                    Pixel(x, y, n < darkChance ? p2 : n > 1 - lightChance ? p1 : p0);
+                }
+        }
+
+        switch (type)
+        {
+            case "wool":
+                for (int y = 0; y < 16; y++)
+                    for (int x = 0; x < 16; x++)
+                    {
+                        double weave = ((x + y) % 2 == 0 ? 3 : -3) + (Rand() - 0.5) * 5;
+                        Pixel(x, y, Rgb(baseColor.R + weave, baseColor.G + weave, baseColor.B + weave));
+                    }
+                for (int y = 1; y < 16; y += 4) Pixel(0, y, Rgb(baseColor.R - 5, baseColor.G - 5, baseColor.B - 5), 16, 1);
+                break;
+
+            case "concrete":
+                Fill(baseColor);
+                for (int i = 0; i < 56; i++)
+                {
+                    double shade = Rand() > 0.5 ? 6 : -6;
+                    Pixel((int)(Rand() * 16), (int)(Rand() * 16), Rgb(baseColor.R + shade, baseColor.G + shade, baseColor.B + shade));
+                }
+                break;
+
+            case "stone":
+                PaintPixelTexture("#7d8182", "#898d8e", "#707576", 0.19, 0.16);
+                for (int i = 0; i < 18; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Rand() > 0.48 ? Read("#898d8e") : Read("#707576"));
+                for (int i = 0; i < 5; i++) Pixel((int)(Rand() * 14), (int)(Rand() * 14), Rand() > 0.5 ? Read("#969a9a") : Read("#666b6d"), 2, 1);
+                break;
+
+            case "sand":
+            case "red_sand":
+            {
+                bool warmSand = type == "red_sand";
+                Color lightSand = Rgb(baseColor.R + 8, baseColor.G + 7, baseColor.B + (warmSand ? 5 : 3));
+                Color darkSand = Rgb(baseColor.R - 12, baseColor.G - 10, baseColor.B - (warmSand ? 7 : 9));
+                Fill(baseColor);
+                for (int i = 0; i < 48; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Rand() > 0.46 ? lightSand : darkSand);
+                for (int i = 0; i < 5; i++) Pixel((int)(Rand() * 15), (int)(Rand() * 15), lightSand, 2, 1);
+                break;
+            }
+
+            case "sandstone":
+            {
+                for (int y = 0; y < 16; y++)
+                {
+                    for (int x = 0; x < 16; x++)
+                    {
+                        double variation = Rand();
+                        Pixel(x, y, variation < 0.12 ? Read("#c4af78") : variation > 0.9 ? Read("#dfce9d") : Read("#d3c08c"));
+                    }
+                    if (y == 4 || y == 10) Pixel(0, y, Read("#b9a16b"), 16, 1);
+                    if (y == 5 || y == 11) Pixel(0, y, Read("#dfce9d"), 16, 1);
+                }
+                for (int i = 0; i < 7; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read("#c4af78"));
+                break;
+            }
+
+            case "cobblestone":
+            {
+                Fill(Read("#4e5253"));
+                var stones = new (int X, int Y, int W, int H, string C)[]
+                {
+                    (1,0,5,4,"#777c7d"), (8,0,7,4,"#85898a"), (0,6,6,4,"#85898a"),
+                    (8,6,7,4,"#707576"), (1,12,6,4,"#74797a"), (9,12,6,4,"#85898a")
+                };
+                for (int i = 0; i < stones.Length; i++)
+                {
+                    var stone = stones[i]; var c = Read(stone.C);
+                    Pixel(stone.X + 1, stone.Y, c, Math.Max(1, stone.W - 2), 1);
+                    Pixel(stone.X, stone.Y + 1, c, stone.W, Math.Max(1, stone.H - 2));
+                    Pixel(stone.X + 1, stone.Y + stone.H - 1, Read("#5f6465"), Math.Max(1, stone.W - 2), 1);
+                    Pixel(stone.X + 1, stone.Y + 1, Read(i % 2 != 0 ? "#8f9494" : "#929696"), Math.Max(1, stone.W - 3), 1);
+                    Pixel(stone.X + stone.W - 1, stone.Y + 1, Read("#626768"), 1, Math.Max(1, stone.H - 1));
+                    if (stone.W > 4) Pixel(stone.X + 2, stone.Y + 2, Read("#777c7d"), 2, 1);
+                }
+                break;
+            }
+
+            case "andesite":
+                PaintPixelTexture("#858b8c", "#929899", "#747a7b", 0.18, 0.13);
+                for (int i = 0; i < 20; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(Rand() > 0.5 ? "#6e7475" : "#a0a5a5"));
+                break;
+
+            case "diorite":
+                PaintPixelTexture("#c8c8c1", "#deded6", "#b6b7b1", 0.13, 0.2);
+                for (int i = 0; i < 48; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(Rand() > 0.52 ? "#a7aaa5" : "#ecebe4"));
+                break;
+
+            case "granite":
+            {
+                PaintPixelTexture("#ad8177", "#bd9285", "#956b63", 0.17, 0.14);
+                string[] graniteFlecks = ["#805950", "#d0a092", "#76534d", "#c18b7d"];
+                for (int i = 0; i < 38; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(graniteFlecks[(int)(Rand() * graniteFlecks.Length)]));
+                break;
+            }
+
+            case "snow":
+            {
+                Fill(Read("#edf3f6"));
+                for (int i = 0; i < 17; i++)
+                {
+                    int x = (int)(Rand() * 16), y = (int)(Rand() * 16);
+                    Pixel(x, y, Read(Rand() > 0.5 ? "#e1ebf0" : "#f8fafb"), 1, Rand() > 0.8 ? 2 : 1);
+                }
+                Pixel(2, 3, Read("#dce7ec"), 2, 1);
+                Pixel(11, 11, Read("#dce7ec"), 2, 1);
+                break;
+            }
+
+            case "grass_top":
+                PaintPixelTexture("#5f963b", "#6da546", "#548332", 0.14, 0.19);
+                for (int i = 0; i < 36; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(Rand() > 0.5 ? "#78ad4a" : "#4d7d2e"));
+                break;
+
+            case "dirt":
+                PaintPixelTexture("#805638", "#916342", "#70492f", 0.18, 0.13);
+                for (int i = 0; i < 36; i++) Pixel((int)(Rand() * 16), (int)(Rand() * 16), Read(Rand() > 0.5 ? "#a0714a" : "#674329"));
+                for (int i = 0; i < 4; i++) Pixel((int)(Rand() * 14), (int)(Rand() * 14), Read("#9a6a43"), 2, 1);
+                break;
+
+            case "grass_side":
+                Fill(Read("#805638"));
+                for (int y = 4; y < 16; y += 2)
+                    for (int x = 0; x < 16; x += 2)
+                    {
+                        double n = Rand();
+                        Pixel(x, y, Read(n > 0.82 ? "#966a45" : n < 0.16 ? "#70492f" : "#805638"), 2, 2);
+                    }
+                for (int x = 0; x < 16; x++)
+                {
+                    int edge = 3 + (int)(Rand() * 3);
+                    Pixel(x, 0, Read("#4e822f"), 1, edge);
+                    if (x % 3 == 0) Pixel(x, edge, Read("#5e9638"));
+                }
+                for (int i = 0; i < 12; i++) Pixel((int)(Rand() * 16), 5 + (int)(Rand() * 11), Read("#a0714a"));
+                break;
+
+            default:
+                Fill(baseColor);
+                break;
+        }
+
+        byte[] bytes = new byte[size * size * 4];
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                Color c = pixels[x, y];
+                int i = (y * size + x) * 4;
+                bytes[i] = c.B; bytes[i + 1] = c.G; bytes[i + 2] = c.R; bytes[i + 3] = 255;
+            }
+        var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, bytes, size * 4);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+}
+
+}
