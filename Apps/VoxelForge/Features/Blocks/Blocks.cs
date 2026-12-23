@@ -102,6 +102,20 @@ public partial class MainWindow
         OpenMenuSection("menu");
     }
 
+    private void EnterViewport_Click(object sender, RoutedEventArgs e)
+    {
+        _isPinned = false;
+        PinButton.Content = "📍";
+        PinButton.ToolTip = "Unpinned: viewport clicks enter first-person mode";
+        PinButton.Background = Brushes.White;
+        SaveUserSettings();
+
+        if (_isInteractive && _interactiveMenuOpen)
+            CloseInteractiveMenu();
+        else
+            EnterInteractiveMode();
+    }
+
     private void TogglePin_Click(object sender, RoutedEventArgs e)
     {
         _isPinned = !_isPinned;
