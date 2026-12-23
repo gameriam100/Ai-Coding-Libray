@@ -784,6 +784,58 @@ public partial class MainWindow
         return firstBoundaryTime + (crossings - 1) * boundaryDelta;
     }
 
+    private static bool TrySkipUnoccupiedPickChunk(
+        CollisionOccupancyMap occupancy, Point3D origin, Cell currentCell, Vector3D direction,
+        ref int x, ref int y, ref int z,
+        int stepX, int stepY, int stepZ,
+        double deltaX, double deltaY, double deltaZ,
+        ref double maxX, ref double maxY, ref double maxZ,
+        ref double currentT, double exit, double traceReach,
+        int chunkSize, out Vector3D entryNormal)
+    {
+        entryNormal = new Vector3D();
+        double chunkX = GetNextChunkBoundaryTime(x, stepX, maxX, deltaX, chunkSize);
+        double chunkY = GetNextChunkBoundaryTime(y, stepY, maxY, deltaY, chunkSize);
+        double chunkZ = GetNextChunkBoundaryTime(z, stepZ, maxZ, deltaZ, chunkSize);
+        double chunkExit = Math.Min(chunkX, Math.Min(chunkY, chunkZ));
+        if (!double.IsFinite(chunkExit) ||
+            chunkExit <= currentT + 1e-10 ||
+            chunkExit > exit + 1e-7 ||
+            chunkExit > traceReach + 1e-7)
+            return false;
+
+        // A populated chunk can still be empty along this particular ray segment.
+        // Test the segment's conservative cell AABB against the chunk's packed
+        // occupancy before falling back to per-voxel DDA steps.
+        Point3D segmentEnd = origin + direction * Math.Max(currentT, chunkExit - 1e-7);
+        RenderChunkKey key = GetRenderChunkKey(currentCell);
+        int chunkMinX = key.X * chunkSize;
+        int chunkMinY = key.Y * chunkSize;
+        int chunkMinZ = key.Z * chunkSize;
+        int chunkMaxX = chunkMinX + chunkSize - 1;
+        int chunkMaxY = chunkMinY + chunkSize - 1;
+        int chunkMaxZ = chunkMinZ + chunkSize - 1;
+        int endX = (int)Math.Floor(segmentEnd.X);
+        int endY = (int)Math.Floor(segmentEnd.Y);
+        int endZ = (int)Math.Floor(segmentEnd.Z);
+        var min = new Cell(
+            Math.Clamp(Math.Min(x, endX), chunkMinX, chunkMaxX),
+            Math.Clamp(Math.Min(y, endY), chunkMinY, chunkMaxY),
+            Math.Clamp(Math.Min(z, endZ), chunkMinZ, chunkMaxZ));
+        var max = new Cell(
+            Math.Clamp(Math.Max(x, endX), chunkMinX, chunkMaxX),
+            Math.Clamp(Math.Max(y, endY), chunkMinY, chunkMaxY),
+            Math.Clamp(Math.Max(z, endZ), chunkMinZ, chunkMaxZ));
+        if (occupancy.IntersectsOccupiedBox(min, max))
+            return false;
+
+        return TrySkipEmptyPickChunk(
+            ref x, ref y, ref z, stepX, stepY, stepZ,
+            deltaX, deltaY, deltaZ, ref maxX, ref maxY, ref maxZ,
+            ref currentT, exit, traceReach, chunkSize, direction,
+            out entryNormal);
+    }
+
     private static bool TrySkipEmptyPickChunk(
         ref int x, ref int y, ref int z,
         int stepX, int stepY, int stepZ,
@@ -899,13 +951,19 @@ public partial class MainWindow
                     chunkHasBlocks = HasPickableCellsInChunk(chunkKey, includeSmallBlocks: false);
                 }
 
-                if (!chunkHasBlocks)
+                if (!chunkHasBlocks ||
+                    TrySkipUnoccupiedPickChunk(
+                        _collisionOccupancy, origin, cell, direction,
+                        ref x, ref y, ref z, stepX, stepY, stepZ,
+                        deltaX, deltaY, deltaZ, ref maxX, ref maxY, ref maxZ,
+                        ref currentT, exit, traceReach, RenderChunkSize,
+                        out Vector3D skippedNormal))
                 {
                     if (TrySkipEmptyPickChunk(
                         ref x, ref y, ref z, stepX, stepY, stepZ,
                         deltaX, deltaY, deltaZ, ref maxX, ref maxY, ref maxZ,
                         ref currentT, exit, traceReach, RenderChunkSize, direction,
-                        out Vector3D skippedNormal))
+                        out skippedNormal))
                     {
                         normal = skippedNormal;
                         continue;
