@@ -1,7 +1,6 @@
 <Window x:Class="VoxelForge.Native.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:glWpfControl="clr-namespace:OpenTK.Wpf;assembly=GLWpfControl"
         xmlns:controls="clr-namespace:VoxelForge.Native"
         Title="VoxelForge 1.6.016"
         Width="1280" Height="780" MinWidth="520" MinHeight="520"
@@ -85,10 +84,10 @@
         <Grid.RowDefinitions><RowDefinition Height="*" /></Grid.RowDefinitions>
 
         <Grid x:Name="ViewportBackground" Background="#101B28">
-            <glWpfControl:GLWpfControl x:Name="OpenGlViewport" Focusable="True" Render="OpenGlViewport_Render"
-                                       MouseDown="WorldView_MouseDown" MouseMove="WorldView_MouseMove"
-                                       MouseUp="WorldView_MouseUp" MouseWheel="WorldView_MouseWheel"
-                                       MouseLeave="WorldView_MouseLeave" />
+            <Grid x:Name="OpenGlViewport" Background="#101B28" Focusable="True"
+                  MouseDown="WorldView_MouseDown" MouseMove="WorldView_MouseMove"
+                  MouseUp="WorldView_MouseUp" MouseWheel="WorldView_MouseWheel"
+                  MouseLeave="WorldView_MouseLeave" />
         </Grid>
 
         <Border x:Name="GuiPanel" HorizontalAlignment="Left" VerticalAlignment="Stretch"
