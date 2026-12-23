@@ -64,7 +64,8 @@ public partial class MainWindow
             if (_smallBlocksMode || _smallPlaceStrokeCells.Count > 0) CommitSmallPlaceStroke();
             else CommitActiveVoxelStroke();
         }
-        if (!nativeInput && !_isOrbiting && !_rightDragging && !_leftDragging &&
+        if (!nativeInput && (!_isInteractive || _interactiveMenuOpen) &&
+            !_isOrbiting && !_rightDragging && !_leftDragging &&
             Mouse.Captured == OpenGlViewport)
             Mouse.Capture(null);
         if (!_rightDragging && !_leftDragging)
