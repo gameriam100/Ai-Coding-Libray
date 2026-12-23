@@ -33,6 +33,8 @@ internal static class Program
             PerformancePhaseCollectorDiagnostics.RunAll();
             FrameRatePacingDiagnostics.RunAll();
             BuildingInteractionDiagnostics.RunAll();
+            PlayerInputBufferDiagnostics.RunAll();
+            Console.WriteLine("PASS: atomic mouse-delta accumulation, clearing, and concurrent input checks completed.");
             Console.WriteLine("PASS: signed collision occupancy, six-face winding, packed mesh, GPU range, and chunk visibility checks completed.");
             Console.WriteLine("PASS: all storage and mesh regression checks completed.");
             return 0;
