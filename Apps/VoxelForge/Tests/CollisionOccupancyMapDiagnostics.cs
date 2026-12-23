@@ -54,5 +54,9 @@ internal static class CollisionOccupancyMapDiagnostics
             throw new InvalidOperationException("Collision occupancy reported an empty adjacent chunk range as occupied.");
         if (!map.IntersectsOccupiedBox(new Cell(-32, 0, -16), new Cell(31, 15, 15)))
             throw new InvalidOperationException("Collision occupancy missed a large sparse multi-chunk query.");
+        if (!map.IntersectsOccupiedBox(new Cell(0, 0, 0), new Cell(255, 255, 255)))
+            throw new InvalidOperationException("Collision occupancy missed a full microvoxel-chunk query.");
+        if (map.IntersectsOccupiedBox(new Cell(32, 0, 0), new Cell(255, 255, 255)))
+            throw new InvalidOperationException("Collision occupancy reported an empty microvoxel-chunk range as occupied.");
     }
 }
