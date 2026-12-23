@@ -1729,6 +1729,9 @@ public partial class MainWindow
         if (centers.Count == 0) return false;
         BlockDefinition selected = SelectedBlock;
         bool customShape = selected.CustomShapeVoxels is { Length: 4096 };
+        if (selected.CustomShapeVoxels is { Length: 4096 } shapeData &&
+            !shapeData.Any(static occupied => occupied))
+            return false;
         if (_isBuildingCustomBlock && customShape)
         {
             ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
