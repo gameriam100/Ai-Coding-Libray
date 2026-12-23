@@ -64,6 +64,7 @@ public partial class MainWindow
     private void FocusViewportForPointerInput()
     {
         if (_interactiveMenuOpen) return;
+        if (Mouse.Captured is not null && Mouse.Captured != OpenGlViewport) return;
         if (GuiPanel is not null && GuiPanel.Visibility == Visibility.Visible &&
             GuiPanel.IsKeyboardFocusWithin) return;
         OpenGlViewport.Focus();
