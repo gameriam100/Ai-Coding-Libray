@@ -154,6 +154,11 @@ public partial class MainWindow
 
     private void HandleBreakMovement(Point point)
     {
+        if (_isInteractive && !_interactiveMenuOpen)
+        {
+            ApplyPendingLookBeforePointerAction();
+            RecordFirstPersonBuildActionPose();
+        }
         if (_smallBlocksMode)
         {
             var smallHit = GetHit(point);
@@ -194,6 +199,11 @@ public partial class MainWindow
     private void HandlePlaceMovement(Point point)
     {
         if (!_rightDragging) return;
+        if (_isInteractive && !_interactiveMenuOpen)
+        {
+            ApplyPendingLookBeforePointerAction();
+            RecordFirstPersonBuildActionPose();
+        }
         if (_isInteractive && !_interactiveMenuOpen)
             point = RendererViewportCenter;
 

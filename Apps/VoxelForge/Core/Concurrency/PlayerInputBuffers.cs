@@ -2,7 +2,7 @@ using System.Windows.Media.Media3D;
 
 namespace VoxelForge.Native;
 
-internal readonly record struct PlayerMotionSnapshot(int Revision, Point3D Eye, double Yaw, double Pitch);
+internal readonly record struct PlayerMotionSnapshot(int Revision, Point3D Eye, double Yaw, double Pitch, long PoseSequence, long InputSequence);
 
 internal sealed class PlayerMotionMailbox
 {

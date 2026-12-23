@@ -70,6 +70,12 @@ public partial class MainWindow
         ApplySelectionHandleDragDelta(new Vector(deltaX, deltaY));
     }
 
+    private void RecordFirstPersonBuildActionPose()
+    {
+        if (_isInteractive && !_interactiveMenuOpen)
+            Interlocked.Exchange(ref _lastBuildActionCameraSequence, _lastAppliedCameraPoseSequence);
+    }
+
     private bool TryAcceptPointerButtonTransition(
         MouseButton button, bool pressed, PointerButtonInputSource source)
     {
@@ -147,13 +153,14 @@ public partial class MainWindow
         if (!_editorStateInitialized) return;
         bool menuMouseEdit = _isInteractive && _interactiveMenuOpen;
         if (_interactiveMenuOpen && !menuMouseEdit) return;
-        if (!menuMouseEdit) ApplyPendingLookBeforePointerAction();
-
         Point point = _isInteractive && !menuMouseEdit
             ? RendererViewportCenter
             : ToRendererViewportPoint(viewportPoint);
         if (menuMouseEdit && IsPointerOverInteractiveMenu(viewportPoint)) return;
         if (!TryAcceptPointerButtonTransition(changedButton, pressed: true, inputSource)) return;
+        if (!menuMouseEdit) ApplyPendingLookBeforePointerAction();
+        if (changedButton is MouseButton.Left or MouseButton.Right)
+            RecordFirstPersonBuildActionPose();
         CaptureWorldPointer(nativeInput);
 
         if (_activeTab == "attributes")

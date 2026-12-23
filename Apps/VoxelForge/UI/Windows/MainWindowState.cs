@@ -190,6 +190,10 @@ public partial class MainWindow : Window
     private long _lastPointerMotionTimestamp;
     private readonly AtomicMouseDeltaBuffer _pendingRawMouse = new();
     private readonly PlayerMotionMailbox _playerSnapshotMailbox = new();
+    private long _lastAppliedCameraPoseSequence;
+    private long _lastAppliedInputSequence;
+    private long _lastBuildActionCameraSequence;
+    internal long LastBuildActionCameraSequence => Volatile.Read(ref _lastBuildActionCameraSequence);
     private readonly PerformancePhaseCollector _performancePhases = new();
     private readonly PerformanceDiagnosticsTracker _performanceDiagnostics;
     private readonly System.Threading.Timer _dispatcherLatencyProbe;

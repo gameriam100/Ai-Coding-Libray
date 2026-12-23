@@ -5,6 +5,7 @@ internal static class PlayerInputBufferDiagnostics
     public static void RunAll()
     {
         VerifyAccumulationAndSingleConsumption();
+        VerifyOrderedMouseInputSnapshots();
         VerifyClearDiscardsPendingInput();
         VerifyConcurrentHighRateAccumulation();
         VerifyRevisionedSnapshotPublication();
@@ -35,6 +36,35 @@ internal static class PlayerInputBufferDiagnostics
         AssertNear(x, 0.0, "Horizontal delta after consumption");
         AssertNear(y, 0.0, "Vertical delta after consumption");
         AssertNear(buffer.Magnitude, 0.0, "Magnitude after consumption");
+    }
+
+    private static void VerifyOrderedMouseInputSnapshots()
+    {
+        var buffer = new AtomicMouseDeltaBuffer();
+        buffer.Add(4.0, -3.0);
+
+        OrderedMouseDeltaSnapshot beforePress = buffer.ConsumeOrdered();
+        if (beforePress.Sequence != 1)
+            throw new InvalidOperationException("A consumed mouse packet must advance the input sequence exactly once.");
+        AssertNear(beforePress.X, 4.0, "Mouse delta ordered before button press");
+        AssertNear(beforePress.Y, -3.0, "Mouse delta ordered before button press (vertical)");
+
+        buffer.Add(-2.0, 5.0);
+        OrderedMouseDeltaSnapshot beforeRelease = buffer.ConsumeOrdered();
+        if (beforeRelease.Sequence != 2)
+            throw new InvalidOperationException("A later mouse packet must have a strictly newer input sequence.");
+        AssertNear(beforeRelease.X, -2.0, "Mouse delta ordered before button release");
+        AssertNear(beforeRelease.Y, 5.0, "Mouse delta ordered before button release (vertical)");
+
+        OrderedMouseDeltaSnapshot empty = buffer.ConsumeOrdered();
+        if (empty.Sequence != beforeRelease.Sequence)
+            throw new InvalidOperationException("Consuming an empty buffer must not fabricate a new input sequence.");
+        AssertNear(empty.X, 0.0, "Mouse delta after ordered consumption");
+        AssertNear(empty.Y, 0.0, "Mouse delta after ordered consumption (vertical)");
+
+        buffer.Clear();
+        if (buffer.Sequence != beforeRelease.Sequence)
+            throw new InvalidOperationException("Clearing pending deltas must not rewind the monotonic input sequence.");
     }
 
     private static void VerifyClearDiscardsPendingInput()

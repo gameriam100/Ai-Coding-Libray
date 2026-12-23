@@ -380,8 +380,10 @@ public partial class MainWindow
         _playerSnapshotMailbox.SetRevision(revision, clearPending: true);
         Point3D initialEye = _cameraEye;
         double initialYaw = _yaw, initialPitch = _pitch;
-        _playerSimulationTask = Task.Run(() => _playerSimulation.RunAsync(
-            revision, initialEye, initialYaw, initialPitch, cts.Token));
+        _playerSimulation.InitializePose(
+            revision, initialEye, initialYaw, initialPitch,
+            _lastAppliedCameraPoseSequence, _lastAppliedInputSequence);
+        _playerSimulationTask = Task.Run(() => _playerSimulation.RunAsync(revision, cts.Token));
         RequestViewportRender();
     }
 
@@ -409,9 +411,19 @@ public partial class MainWindow
             }
             else simulationCts.Dispose();
         }
-        PlayerMotionSnapshot? snapshot = _playerSnapshotMailbox.TakeLatest();
-        return retainLatestCamera && snapshot is PlayerMotionSnapshot latest &&
-            latest.Revision == stoppedRevision ? latest : null;
+        PlayerMotionSnapshot? snapshot =
+            _playerSimulation.GetLatestPose(stoppedRevision) ?? _playerSnapshotMailbox.TakeLatest();
+        if (snapshot is PlayerMotionSnapshot latest && latest.Revision == stoppedRevision)
+        {
+            if (retainLatestCamera)
+            {
+                _lastAppliedCameraPoseSequence = latest.PoseSequence;
+                _lastAppliedInputSequence = latest.InputSequence;
+                return latest;
+            }
+            return null;
+        }
+        return null;
     }
 
     private void ApplyLatestPlayerMotionSnapshot()
@@ -424,6 +436,8 @@ public partial class MainWindow
         _cameraEye = latest.Eye;
         _yaw = latest.Yaw;
         _pitch = latest.Pitch;
+        _lastAppliedCameraPoseSequence = latest.PoseSequence;
+        _lastAppliedInputSequence = latest.InputSequence;
         // The selection overlay refresh keeps drag grips where hit testing expects them.
         UpdateCamera(updateVisibility: false, invalidateViewport: false);
         int streamChunkX = (int)Math.Floor(_cameraEye.X / RenderChunkSize);
@@ -488,7 +502,9 @@ public partial class MainWindow
 
     private bool ConsumePendingRawLook()
     {
-        (double rawDx, double rawDy) = _pendingRawMouse.Consume();
+        OrderedMouseDeltaSnapshot input = _pendingRawMouse.ConsumeOrdered();
+        _lastAppliedInputSequence = input.Sequence;
+        double rawDx = input.X, rawDy = input.Y;
         if (Math.Abs(rawDx) + Math.Abs(rawDy) <= 0.001) return false;
 
         // Match the original reference pointer-lock feel: 100% sensitivity is 0.15 degrees
@@ -503,12 +519,34 @@ public partial class MainWindow
         _yaw -= rawDx * lookGain;
         _pitch = Math.Clamp(_pitch - rawDy * lookGain,
             -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
+        _lastAppliedCameraPoseSequence++;
         return true;
     }
 
     private void ApplyPendingLookBeforePointerAction()
     {
-        if (!_isInteractive || _interactiveMenuOpen || !_rawMouseInput.IsRegistered || _movementTimerRunning) return;
+        if (!_isInteractive || _interactiveMenuOpen) return;
+
+        if (_movementTimerRunning)
+        {
+            PlayerMotionSnapshot? latest = _playerSimulation.ApplyPendingLookBeforeAction(
+                Volatile.Read(ref _playerSimulationRevision));
+            if (latest is not PlayerMotionSnapshot pose) return;
+
+            bool poseChanged = _cameraEye != pose.Eye ||
+                Math.Abs(_yaw - pose.Yaw) > 1e-12 ||
+                Math.Abs(_pitch - pose.Pitch) > 1e-12 ||
+                _lastAppliedCameraPoseSequence != pose.PoseSequence;
+            _cameraEye = pose.Eye;
+            _yaw = pose.Yaw;
+            _pitch = pose.Pitch;
+            _lastAppliedCameraPoseSequence = pose.PoseSequence;
+            _lastAppliedInputSequence = pose.InputSequence;
+            if (poseChanged)
+                UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: true);
+            return;
+        }
+
         if (!ConsumePendingRawLook()) return;
         UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: true);
     }

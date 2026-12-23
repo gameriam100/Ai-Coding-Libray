@@ -135,6 +135,18 @@ internal sealed class RawMouseInputService : IDisposable
                 _lastAbsolutePositions[header.Device] = current;
             }
 
+            bool hasMotion = Math.Abs(deltaX) + Math.Abs(deltaY) > 0.01;
+            if (hasMotion)
+            {
+                // Queue this packet's look delta before dispatching its button flags.
+                // The button handler can now synchronously apply the matching pose.
+                if (_selectionDragActive())
+                    _selectionDragDelta(deltaX, deltaY);
+                else
+                    _deltaBuffer.Add(deltaX, deltaY);
+                _inputReceived();
+            }
+
             if (_routePointerButtons())
             {
                 ushort flags = mouse.ButtonFlags;
@@ -146,15 +158,9 @@ internal sealed class RawMouseInputService : IDisposable
                 if ((flags & 0x0020) != 0) _pointerButtonChanged(MouseButton.Middle, false);
             }
 
-            if (Math.Abs(deltaX) + Math.Abs(deltaY) > 0.01)
-            {
-                if (_selectionDragActive())
-                    _selectionDragDelta(deltaX, deltaY);
-                else
-                    _deltaBuffer.Add(deltaX, deltaY);
-                _inputReceived();
+            // Recenter only after same-packet button actions have used its delta.
+            if (hasMotion)
                 _recenterCursor();
-            }
         }
         catch (Exception ex) when (ex is ArgumentException or OverflowException)
         {

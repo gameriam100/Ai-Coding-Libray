@@ -10,6 +10,7 @@ internal sealed class PlayerSimulationService
     private const double SprintMultiplier = 1.3;
     private const double MaxFrameDeltaSeconds = 0.05;
 
+    private readonly object _poseSync = new();
     private readonly AtomicMouseDeltaBuffer _mouseInput;
     private readonly PlayerMotionMailbox _snapshots;
     private readonly Func<double> _getMouseSensitivity;
@@ -19,6 +20,13 @@ internal sealed class PlayerSimulationService
     private readonly Action _requestCameraFrame;
     private readonly Func<Point3D, Vector3D, Point3D> _moveWithCollision;
     private readonly PerformancePhaseCollector _phaseTimings;
+    private int _poseRevision;
+    private Point3D _eye;
+    private double _yaw;
+    private double _pitch;
+    private long _poseSequence;
+    private long _inputSequence;
+    private bool _poseInitialized;
 
     public PlayerSimulationService(
         AtomicMouseDeltaBuffer mouseInput,
@@ -42,7 +50,64 @@ internal sealed class PlayerSimulationService
         _phaseTimings = phaseTimings;
     }
 
-    public async Task RunAsync(int revision, Point3D eye, double yaw, double pitch, CancellationToken token)
+    public void InitializePose(
+        int revision, Point3D eye, double yaw, double pitch, long poseSequence, long inputSequence)
+    {
+        lock (_poseSync)
+        {
+            _poseRevision = revision;
+            _eye = eye;
+            _yaw = yaw;
+            _pitch = pitch;
+            _poseSequence = poseSequence;
+            _inputSequence = inputSequence;
+            _poseInitialized = true;
+        }
+    }
+
+    // The simulation worker and pointer actions share this lock. A click drains
+    // all deltas queued before it and receives the newest canonical pose, even
+    // when the worker has consumed input but its WPF snapshot is still pending.
+    public PlayerMotionSnapshot? ApplyPendingLookBeforeAction(int revision)
+    {
+        bool requestCameraFrame = false;
+        PlayerMotionSnapshot snapshot;
+        lock (_poseSync)
+        {
+            if (!_poseInitialized || _poseRevision != revision ||
+                revision != _getCurrentRevision())
+                return null;
+
+            OrderedMouseDeltaSnapshot input = _mouseInput.ConsumeOrdered();
+            long previousInputSequence = _inputSequence;
+            requestCameraFrame = ApplyLookDelta(
+                ref _yaw, ref _pitch, input.X, input.Y, _getMouseSensitivity());
+            _inputSequence = input.Sequence;
+            if (requestCameraFrame)
+                _poseSequence++;
+            snapshot = new PlayerMotionSnapshot(
+                revision, _eye, _yaw, _pitch, _poseSequence, _inputSequence);
+            if (requestCameraFrame || input.Sequence != previousInputSequence)
+                _snapshots.Publish(snapshot);
+        }
+
+        if (requestCameraFrame)
+            _requestCameraFrame();
+        return snapshot;
+    }
+
+    public PlayerMotionSnapshot? GetLatestPose(int revision)
+    {
+        lock (_poseSync)
+        {
+            return _poseInitialized && _poseRevision == revision
+                ? new PlayerMotionSnapshot(
+                    revision, _eye, _yaw, _pitch, _poseSequence, _inputSequence)
+                : null;
+        }
+    }
+
+    public async Task RunAsync(int revision, CancellationToken token)
     {
         PeriodicTimer timer = new(TimeSpan.FromMilliseconds(8));
         long previousTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -56,47 +121,63 @@ internal sealed class PlayerSimulationService
                     (double)System.Diagnostics.Stopwatch.Frequency, 0.0, MaxFrameDeltaSeconds);
                 previousTimestamp = nowTimestamp;
 
-                (double rawDx, double rawDy) = _mouseInput.Consume();
-                bool cameraChanged = ApplyLookDelta(ref yaw, ref pitch, rawDx, rawDy, _getMouseSensitivity());
-
-                bool forwardKey = IsVirtualKeyDown(0x57);
-                bool leftKey = IsVirtualKeyDown(0x41);
-                bool backKey = IsVirtualKeyDown(0x53);
-                bool rightKey = IsVirtualKeyDown(0x44);
-                bool upKey = IsVirtualKeyDown(0x20);
-                bool downKey = IsVirtualKeyDown(0xA0) || IsVirtualKeyDown(0xA1);
-                bool sprintKey = IsVirtualKeyDown(0xA2) || IsVirtualKeyDown(0xA3);
-                bool inputActive = Math.Abs(rawDx) + Math.Abs(rawDy) > 0.001 ||
-                    forwardKey || leftKey || backKey || rightKey || upKey || downKey || sprintKey;
-
-                if (inputActive) _recordInputTimestamp(nowTimestamp);
-
-                var move = new Vector3D();
-                if (forwardKey) move += new Vector3D(-Math.Sin(yaw), 0, -Math.Cos(yaw));
-                if (backKey) move -= new Vector3D(-Math.Sin(yaw), 0, -Math.Cos(yaw));
-                if (rightKey) move += new Vector3D(Math.Cos(yaw), 0, -Math.Sin(yaw));
-                if (leftKey) move -= new Vector3D(Math.Cos(yaw), 0, -Math.Sin(yaw));
-                if (upKey) move.Y += 1;
-                if (downKey) move.Y -= 1;
-                if (move.LengthSquared > 1e-8 && dt > 0)
+                bool inputActive = false;
+                bool requestCameraFrame = false;
+                lock (_poseSync)
                 {
-                    move.Normalize();
-                    double speed = WalkSpeedBlocksPerSecond * _getMoveSpeed() * (sprintKey ? SprintMultiplier : 1.0);
-                    Point3D movedEye = _moveWithCollision(eye, move * (speed * dt));
-                    cameraChanged |= (movedEye - eye).LengthSquared > 1e-12;
-                    eye = movedEye;
+                    if (!_poseInitialized || _poseRevision != revision ||
+                        revision != _getCurrentRevision())
+                        break;
+
+                    OrderedMouseDeltaSnapshot input = _mouseInput.ConsumeOrdered();
+                    bool cameraChanged = ApplyLookDelta(
+                        ref _yaw, ref _pitch, input.X, input.Y, _getMouseSensitivity());
+                    _inputSequence = input.Sequence;
+
+                    bool forwardKey = IsVirtualKeyDown(0x57);
+                    bool leftKey = IsVirtualKeyDown(0x41);
+                    bool backKey = IsVirtualKeyDown(0x53);
+                    bool rightKey = IsVirtualKeyDown(0x44);
+                    bool upKey = IsVirtualKeyDown(0x20);
+                    bool downKey = IsVirtualKeyDown(0xA0) || IsVirtualKeyDown(0xA1);
+                    bool sprintKey = IsVirtualKeyDown(0xA2) || IsVirtualKeyDown(0xA3);
+                    inputActive = Math.Abs(input.X) + Math.Abs(input.Y) > 0.001 ||
+                        forwardKey || leftKey || backKey || rightKey || upKey || downKey || sprintKey;
+
+                    if (inputActive) _recordInputTimestamp(nowTimestamp);
+
+                    var move = new Vector3D();
+                    if (forwardKey) move += new Vector3D(-Math.Sin(_yaw), 0, -Math.Cos(_yaw));
+                    if (backKey) move -= new Vector3D(-Math.Sin(_yaw), 0, -Math.Cos(_yaw));
+                    if (rightKey) move += new Vector3D(Math.Cos(_yaw), 0, -Math.Sin(_yaw));
+                    if (leftKey) move -= new Vector3D(Math.Cos(_yaw), 0, -Math.Sin(_yaw));
+                    if (upKey) move.Y += 1;
+                    if (downKey) move.Y -= 1;
+                    if (move.LengthSquared > 1e-8 && dt > 0)
+                    {
+                        move.Normalize();
+                        double speed = WalkSpeedBlocksPerSecond * _getMoveSpeed() *
+                            (sprintKey ? SprintMultiplier : 1.0);
+                        Point3D movedEye = _moveWithCollision(_eye, move * (speed * dt));
+                        cameraChanged |= (movedEye - _eye).LengthSquared > 1e-12;
+                        _eye = movedEye;
+                    }
+
+                    if (cameraChanged && revision == _getCurrentRevision())
+                    {
+                        _poseSequence++;
+                        var snapshot = new PlayerMotionSnapshot(
+                            revision, _eye, _yaw, _pitch, _poseSequence, _inputSequence);
+                        requestCameraFrame = _snapshots.Publish(snapshot);
+                    }
                 }
 
-                if (cameraChanged && revision == _getCurrentRevision())
-                {
-                    _snapshots.Publish(new PlayerMotionSnapshot(revision, eye, yaw, pitch));
+                if (requestCameraFrame)
                     _requestCameraFrame();
-                }
 
                 double simulationMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - simulationStart) *
                     1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 _phaseTimings.RecordSimulation(simulationMilliseconds, inputActive);
-
             }
         }
         catch (OperationCanceledException) { }
