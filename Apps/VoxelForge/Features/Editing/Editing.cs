@@ -574,20 +574,27 @@ public partial class MainWindow
             return;
         }
         int processed = 0;
-        while (queue.Count > 0 && processed < MaxEditOperationsPerDispatcherPass)
+        if (place)
         {
-            var cell = queue.Dequeue();
-            if (place)
+            var centers = new List<Cell>(MaxEditOperationsPerDispatcherPass);
+            while (queue.Count > 0 && centers.Count < MaxEditOperationsPerDispatcherPass)
             {
+                Cell cell = queue.Dequeue();
                 _placeQueueSet.Remove(cell);
-                ApplyPlaceAt(cell, rebuild: false);
+                centers.Add(cell);
             }
-            else
+            if (centers.Count > 0)
+                ApplyPlaceCentersBatch(centers, immediateBuild);
+        }
+        else
+        {
+            while (queue.Count > 0 && processed < MaxEditOperationsPerDispatcherPass)
             {
+                Cell cell = queue.Dequeue();
                 _breakQueueSet.Remove(cell);
                 ApplyBreakAt(cell, rebuild: false);
+                processed++;
             }
-            processed++;
         }
         if (_placeQueue.Count == 0 && _breakQueue.Count == 0)
         {
@@ -1721,7 +1728,7 @@ public partial class MainWindow
     {
         if (centers.Count == 0) return false;
         BlockDefinition selected = SelectedBlock;
-        bool customShape = selected.CustomShapeVoxels is { Length: 4096 } shape;
+        bool customShape = selected.CustomShapeVoxels is { Length: 4096 };
         if (_isBuildingCustomBlock && customShape)
         {
             ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
