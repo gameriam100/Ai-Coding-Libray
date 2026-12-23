@@ -265,8 +265,6 @@ public partial class MainWindow
         BlockRangeSlider.IsEnabled = !_infiniteRange;
         bool drawingMode = _brushMode == "Drawing";
         DrawingOptionsPanel.Visibility = drawingMode ? Visibility.Visible : Visibility.Collapsed;
-        PlaceSpeedLabel.Visibility = drawingMode ? Visibility.Collapsed : Visibility.Visible;
-        PlaceSpeedPanel.Visibility = drawingMode ? Visibility.Collapsed : Visibility.Visible;
         UpdateSpeedButtonStyles();
     }
 

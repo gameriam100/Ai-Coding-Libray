@@ -280,7 +280,6 @@ public partial class MainWindow
             _pendingRenderCells.Clear();
             RefreshChunksForCells(alreadyApplied, immediateBuild: true);
         }
-        _placeAccumulator = 0;
         _breakAccumulator = 0;
         _strokeUndoCaptured = false;
         _drawingAxis = null;
@@ -419,7 +418,8 @@ public partial class MainWindow
         _cameraEye = latest.Eye;
         _yaw = latest.Yaw;
         _pitch = latest.Pitch;
-        UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
+        // The selection overlay refresh keeps drag grips where hit testing expects them.
+        UpdateCamera(updateVisibility: false, invalidateViewport: false);
         int streamChunkX = (int)Math.Floor(_cameraEye.X / RenderChunkSize);
         int streamChunkY = (int)Math.Floor(_cameraEye.Y / RenderChunkSize);
         int streamChunkZ = (int)Math.Floor(_cameraEye.Z / RenderChunkSize);

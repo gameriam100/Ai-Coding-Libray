@@ -165,7 +165,6 @@ public partial class MainWindow : Window
     private Cell? _selectionB;
     private string? _drawingAxis;
     private double _drawingPlaneCoordinate;
-    private double _placeAccumulator;
     private double _breakAccumulator;
     private double _effectsVolume = 0.6;
     private double _mouseSensitivity = 0.5;

@@ -208,20 +208,9 @@ public partial class MainWindow
         }
     }
 
-    private void PlaceSpeed_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button button && button.Tag is string speed)
-        {
-            _placeSpeed = speed;
-            UpdateSpeedButtonStyles();
-            SaveUserSettings();
-        }
-    }
-
     private void UpdateSpeedButtonStyles()
     {
         StyleSpeedRow(BreakSpeedPanel, _buildSpeed);
-        StyleSpeedRow(PlaceSpeedPanel, _placeSpeed);
     }
 
     private static void StyleSpeedRow(Panel panel, string selected)

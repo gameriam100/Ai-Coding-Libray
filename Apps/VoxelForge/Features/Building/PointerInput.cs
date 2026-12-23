@@ -250,10 +250,7 @@ public partial class MainWindow
                 _rightDragging = true;
                 _leftDragging = false;
                 _lastSmallPlaceCell = null;
-                if (_placeQueue.Count == 0) _placeAccumulator = 0;
-                if (_placeQueue.Count == 0 && _breakQueue.Count == 0) _strokeUndoCaptured = false;
-                _lastEditTick = DateTime.UtcNow;
-                _editTimer.Start();
+                if (_breakQueue.Count == 0) _strokeUndoCaptured = false;
                 CaptureWorldPointer(nativeInput);
             }
             else if (!IsSelectionToolActive() && changedButton == MouseButton.Left)
@@ -297,7 +294,6 @@ public partial class MainWindow
             bool pendingEdits = _placeQueue.Count > 0 || _breakQueue.Count > 0;
             _rightDragging = true;
             _leftDragging = false;
-            if (_placeQueue.Count == 0) _placeAccumulator = 0;
             if (!pendingEdits) _strokeUndoCaptured = false;
             _lastEditTick = DateTime.UtcNow;
             if (_brushMode == "Drawing") StartDrawingPlane(hit);
@@ -305,7 +301,6 @@ public partial class MainWindow
             if (target is not null)
             {
                 BeginVoxelStroke(true, hit, target.Value, point);
-                _editTimer.Start();
             }
             else
             {
