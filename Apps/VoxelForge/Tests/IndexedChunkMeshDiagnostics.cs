@@ -8,6 +8,7 @@ internal static class IndexedChunkMeshDiagnostics
         VerifyEmptyMesh();
         VerifyPackedListBuilder();
         VerifyBaseMeshLodRange();
+        VerifyRayOnlyChunkMesh();
         VerifyIncompleteQuadIsRejected();
         VerifyUInt32IndexRange();
         VerifySharedQuadIndexLimit();
@@ -109,6 +110,18 @@ internal static class IndexedChunkMeshDiagnostics
         if (mesh.QuadCount != 2 || mesh.BaseQuadCount != 1 ||
             mesh.IndexCount != 12 || mesh.BaseIndexCount != 6)
             throw new InvalidOperationException("Distant LOD did not preserve the base-block index range.");
+    }
+
+    private static void VerifyRayOnlyChunkMesh()
+    {
+        var builder = new RayVoxelChunkDataBuilder();
+        builder.Add("stone", 1, 2, 3, RayVoxelShape.CreateCube().Voxels.Span);
+        RayVoxelChunkData rayData = builder.Build();
+        IndexedChunkMesh mesh = IndexedChunkMesh.Empty with { RayVoxelData = rayData };
+
+        if (mesh.VertexCount != 0 || mesh.IndexCount != 0 || mesh.IsEmpty ||
+            mesh.UploadBytes < rayData.UploadBytes || rayData.UploadBytes <= 0)
+            throw new InvalidOperationException("Ray-only chunks must remain resident without allocating triangle vertices.");
     }
 
     private static void VerifyIncompleteQuadIsRejected()
