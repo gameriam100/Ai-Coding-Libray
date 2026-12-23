@@ -266,7 +266,7 @@ internal sealed partial class VoxelOpenGlRenderer
             }
             // Clamp rather than fract: UV=1 belongs to the last texel edge,
             // not the opposite edge of the tile.
-            vec4 texel = texture(uAtlas, vec3(clamp(atlasUv, vec2(0.0), vec2(1.0)), vPalette + faceLayer));
+            vec4 texel = texture(uAtlas, vec3(clamp(atlasUv, vec2(0.0), vec2(1.0)), vPalette + float(material - 1u) * 3.0 + faceLayer));
             if (texel.a < 0.01)
                 discard;
             // Keep ray-rendered cubes on the same lighting model as the legacy opaque mesh shader.
