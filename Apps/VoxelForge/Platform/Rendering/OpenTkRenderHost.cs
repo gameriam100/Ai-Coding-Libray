@@ -536,12 +536,15 @@ internal sealed class OpenTkRenderHost : IDisposable
             _ => 4
         };
         _pointerButtons = pressed ? _pointerButtons | mask : _pointerButtons & ~mask;
+        // CursorDisabled already owns capture and recentering in first-person.
+        // Win32 SetCapture is retained only for ordinary editor drag operations.
+        bool disabledCursor = Volatile.Read(ref _cursorHiddenRequested) != 0;
         if (pressed)
         {
             IntPtr handle = _nativeHandle;
-            if (handle != IntPtr.Zero) SetCapture(handle);
+            if (!disabledCursor && handle != IntPtr.Zero) SetCapture(handle);
         }
-        else if (_pointerButtons == 0)
+        else if (_pointerButtons == 0 && !disabledCursor)
         {
             ReleaseCapture();
         }
