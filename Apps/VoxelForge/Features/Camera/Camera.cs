@@ -240,12 +240,14 @@ public partial class MainWindow
         GuiPanel.Visibility = Visibility.Collapsed;
         UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
+        _renderHost.SetCursorHidden(true);
         AimCrosshair.Visibility = Visibility.Visible;
         OpenGlViewport.Cursor = Cursors.None;
         Mouse.OverrideCursor = Cursors.None;
         OpenGlViewport.Focus();
         _lastMouse = GetCurrentRendererPointerPosition();
         UpdateCursorClip();
+        _renderHost.CenterCursorInClientArea();
         UpdateCamera();
         StartMovementFrames();
     }
@@ -303,6 +305,7 @@ public partial class MainWindow
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
         GuiPanel.Visibility = Visibility.Visible;
+        _renderHost.SetCursorHidden(false);
         UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Collapsed;
@@ -324,12 +327,14 @@ public partial class MainWindow
         GuiPanel.Visibility = Visibility.Collapsed;
         UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
+        _renderHost.SetCursorHidden(true);
         AimCrosshair.Visibility = Visibility.Visible;
         OpenGlViewport.Cursor = Cursors.None;
         Mouse.OverrideCursor = Cursors.None;
         OpenGlViewport.Focus();
         _lastMouse = GetCurrentRendererPointerPosition();
         UpdateCursorClip();
+        _renderHost.CenterCursorInClientArea();
         StartMovementFrames();
         // Camera coordinates are unchanged; this refresh only reapplies the same pose.
         UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: true);
@@ -345,6 +350,7 @@ public partial class MainWindow
         _selectionDrag = null;
         _selectionDragTotal = new Vector();
         GuiPanel.Visibility = Visibility.Visible;
+        _renderHost.SetCursorHidden(false);
         UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Collapsed;
@@ -445,25 +451,27 @@ public partial class MainWindow
             return;
         }
 
-        try
+        if (!_renderHost.TryGetClientScreenBounds(out int left, out int top, out int right, out int bottom))
         {
-            Point topLeft = OpenGlViewport.PointToScreen(new Point(_rendererViewportLeftDip, 0));
-            Point bottomRight = OpenGlViewport.PointToScreen(
-                new Point(_rendererViewportLeftDip + RendererViewportWidthDip, RendererViewportHeightDip));
-            var rect = new NativeRect
-            {
-                Left = (int)Math.Floor(topLeft.X),
-                Top = (int)Math.Floor(topLeft.Y),
-                Right = (int)Math.Ceiling(bottomRight.X),
-                Bottom = (int)Math.Ceiling(bottomRight.Y)
-            };
-            if (rect.Right > rect.Left && rect.Bottom > rect.Top)
-            {
-                if (ClipCursor(ref rect)) _cursorClipped = true;
-                else ReleaseCursorClip();
-            }
+            ReleaseCursorClip();
+            return;
         }
-        catch (InvalidOperationException)
+
+        var rect = new NativeRect
+        {
+            Left = left,
+            Top = top,
+            Right = right,
+            Bottom = bottom
+        };
+        if (rect.Right > rect.Left && rect.Bottom > rect.Top)
+        {
+            if (ClipCursor(ref rect))
+                _cursorClipped = true;
+            else
+                ReleaseCursorClip();
+        }
+        else
         {
             ReleaseCursorClip();
         }
