@@ -86,6 +86,11 @@ public partial class MainWindow
             UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
         }
         FinalizePointerInteractions();
+        while (_placeQueue.Count > 0)
+            FlushEditQueue(_placeQueue, place: true, immediateBuild: true);
+        while (_breakQueue.Count > 0)
+            FlushEditQueue(_breakQueue, place: false, immediateBuild: true);
+        FlushPendingEditChunkChanges(force: true);
         _resourceMetricsTimer.Stop();
         _systemResourceMonitor?.Dispose();
         _systemResourceMonitor = null;
