@@ -1,3 +1,4 @@
+1.6.083 — Detach the Raw Input window hook immediately when device registration fails.
 1.6.082 — Include shared GPU memory in compact diagnostics for integrated graphics systems.
 1.6.081 — Count rolling FPS on every native render callback instead of coalesced WPF metrics dispatches.
 1.6.080 — Separate RLE storage-call measurements from correctness-check allocations; label unsampled profiler phases as unavailable.
