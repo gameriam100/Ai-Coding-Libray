@@ -240,7 +240,7 @@ public partial class MainWindow : Window
     private long _lastRenderTimestamp;
     private long _lastUploadGpuTimingSampleTimestamp;
     private long _fpsWindowStartTimestamp;
-    private long _lastSuccessfulRenderTimestamp;
+    private long _lastNativeRenderTimestamp;
     private long _lastDiagnosticsHudUpdateTimestamp;
     private int _fpsFrameCount;
     private DateTime _lastChangeTime = DateTime.UtcNow;
