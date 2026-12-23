@@ -16,6 +16,7 @@ using System.Windows.Threading;
 
 namespace VoxelForge.Native;
 
+internal readonly record struct BakedBlockInstance(Cell Cell, string BlockId, BakedBlockShape Shape);
 internal readonly record struct RayVoxelCustomShapeSnapshot(bool[] Occupancy, byte[]? Materials, string[]? MaterialIds);
 
 public partial class MainWindow
@@ -854,7 +855,8 @@ public partial class MainWindow
                 cells[cellCount++] = new BlockCellSnapshot(cell, block.Id);
             }
         }
-        if (cellCount != cells.Length) Array.Resize(ref cells, cellCount);        var smallCells = new SmallBlockSnapshot[hasMicroBlocks ? indexedMicroCells!.Count : 0];
+        if (cellCount != cells.Length) Array.Resize(ref cells, cellCount);
+        var smallCells = new SmallBlockSnapshot[hasMicroBlocks ? indexedMicroCells!.Count : 0];
         int smallCellCount = 0;
         if (hasMicroBlocks)
         {
@@ -915,7 +917,7 @@ public partial class MainWindow
         // Partial custom blocks are not full-cell solids for the sunlight flood.
         // Keep only the boundary indices needed to correct the one-cell halo.
         var boundaryPartialCustomIndices = new List<int>();
-        if (useSunlightShading && partialCustomShapeIds.Count > 0)
+        if (useSunlightShading)
         {
             for (int z = 0; z < 18; z++)
             for (int y = 0; y < 18; y++)
@@ -935,7 +937,8 @@ public partial class MainWindow
                     boundaryPartialCustomIndices.Add(x + 18 * (y + 18 * z));
             }
         }
-        int[] boundaryPartialCustomSnapshot = boundaryPartialCustomIndices.ToArray();        var buildCancellation = CancellationTokenSource.CreateLinkedTokenSource(_renderShutdown.Token);
+        int[] boundaryPartialCustomSnapshot = boundaryPartialCustomIndices.ToArray();
+        var buildCancellation = CancellationTokenSource.CreateLinkedTokenSource(_renderShutdown.Token);
         _chunkBuildCancellations[key] = buildCancellation;
         var token = buildCancellation.Token;
         string[] partialCustomShapeIdsSnapshot = partialCustomShapeIds.ToArray();
@@ -997,7 +1000,6 @@ public partial class MainWindow
                     // for chunks submitted by future/non-voxel geometry producers.
                     IndexedChunkMesh indexedMesh = IndexedChunkMesh.Empty with { RayVoxelData = rayVoxelData };
                     buildCompleted = true;
-                    return indexedMesh;                    buildCompleted = true;
                     return indexedMesh;
                 }
                 finally
