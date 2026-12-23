@@ -1116,6 +1116,7 @@ public partial class MainWindow
         IReadOnlyDictionary<string, RayVoxelCustomShapeSnapshot> customShapes,
         IReadOnlyDictionary<string, int> layerBases,
         byte[] ambientLightLevels,
+        byte[] occupancy,
         BlockLightSource[] lightSources,
         CancellationToken token)
     {
@@ -1125,8 +1126,6 @@ public partial class MainWindow
         const int lightWidth = 18;
         const int microChunkSize = RenderChunkSize * 16;
         var builder = new RayVoxelChunkDataBuilder();
-        var cube = new bool[RayVoxelShape.VoxelCount];
-        Array.Fill(cube, true);
         int originX = key.X * RenderChunkSize;
         int originY = key.Y * RenderChunkSize;
         int originZ = key.Z * RenderChunkSize;
@@ -1134,24 +1133,25 @@ public partial class MainWindow
         int microOriginY = key.Y * microChunkSize;
         int microOriginZ = key.Z * microChunkSize;
 
+        // Plain cubes stay on the merged triangle path. Ray marching is reserved
+        // for custom 3D shapes that actually need per-voxel occupancy sampling.
         foreach (BlockCellSnapshot entry in cells)
         {
             token.ThrowIfCancellationRequested();
+            if (!customShapes.TryGetValue(entry.BlockId, out RayVoxelCustomShapeSnapshot custom))
+                continue;
+
             Cell cell = entry.Cell;
             int x = cell.X - originX;
             int y = cell.Y - originY;
             int z = cell.Z - originZ;
-            if (customShapes.TryGetValue(entry.BlockId, out RayVoxelCustomShapeSnapshot custom) &&
-                custom.Occupancy is { Length: RayVoxelShape.VoxelCount })
-            {
+            if (!IsBuried(x, y, z))
                 AddCustomBlock(entry.BlockId, x, y, z, cell, custom);
-            }
-            else
-            {
-                AddFullBlock(entry.BlockId, x, y, z, cell);
-            }
         }
 
+        // Combine the 16×16×16 microcell area inside each parent block into one
+        // compact ray shape instead of submitting one proxy cube per microblock.
+        var microGroups = new Dictionary<(int X, int Y, int Z), int[]>();
         foreach (SmallBlockSnapshot entry in smallCells)
         {
             token.ThrowIfCancellationRequested();
@@ -1161,43 +1161,44 @@ public partial class MainWindow
             int x = entry.Cell.X - microOriginX;
             int y = entry.Cell.Y - microOriginY;
             int z = entry.Cell.Z - microOriginZ;
-            Cell blockCell = ToBlockCell(entry.Cell);
-            builder.Add(entry.BlockId, x, y, z, cube,
-                palette: (ushort)Math.Clamp(layerBase, 0, ushort.MaxValue),
-                blockLight: ComputeBlockLightBucket(blockCell, lightSources),
-                flags: RayVoxelInstanceFlags.MicroVoxel,
-                shapeKey: "shared-micro-cube");
+            var group = (x >> 4, y >> 4, z >> 4);
+            if (!microGroups.TryGetValue(group, out int[]? layers))
+                microGroups.Add(group, layers = new int[RayVoxelShape.VoxelCount]);
+            layers[(x & 15) + 16 * ((z & 15) + 16 * (y & 15))] = layerBase + 1;
+        }
+
+        foreach (var (group, layers) in microGroups)
+        {
+            token.ThrowIfCancellationRequested();
+            var (x, y, z) = group;
+            if (IsBuried(x, y, z)) continue;
+
+            int palette = int.MaxValue;
+            foreach (int layer in layers)
+                if (layer != 0) palette = Math.Min(palette, layer - 1);
+            palette = Math.Clamp(palette, 0, ushort.MaxValue);
+
+            var occupied = new bool[RayVoxelShape.VoxelCount];
+            var materials = new byte[RayVoxelShape.VoxelCount];
+            for (int i = 0; i < layers.Length; i++)
+            {
+                if (layers[i] == 0) continue;
+                occupied[i] = true;
+                materials[i] = (byte)(Math.Clamp((int)Math.Round((layers[i] - 1 - palette) / 3.0), 0, 254) + 1);
+            }
+
+            builder.Add("micro", x, y, z, occupied, materials,
+                palette: (ushort)palette,
+                blockLight: ComputeBlockLightBucket(new Cell(originX + x, originY + y, originZ + z), lightSources),
+                shapeKey: "micro:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(materials)));
         }
 
         return builder.Build();
 
-        void AddFullBlock(string blockId, int x, int y, int z, Cell cell)
-        {
-            if (!layerBases.TryGetValue(blockId, out int layerBase))
-                return;
-
-            byte sunlightTop = GetFaceSunlight(x, y, z, 0);
-            byte sunlightBottom = GetFaceSunlight(x, y, z, 1);
-            byte sunlightPositiveX = GetFaceSunlight(x, y, z, 2);
-            byte sunlightNegativeX = GetFaceSunlight(x, y, z, 3);
-            byte sunlightPositiveZ = GetFaceSunlight(x, y, z, 4);
-            byte sunlightNegativeZ = GetFaceSunlight(x, y, z, 5);
-            byte averageSunlight = (byte)((sunlightTop + sunlightBottom +
-                sunlightPositiveX + sunlightNegativeX + sunlightPositiveZ +
-                sunlightNegativeZ + 3) / 6);
-
-            builder.Add(blockId, x, y, z, cube,
-                palette: (ushort)Math.Clamp(layerBase, 0, ushort.MaxValue),
-                sunlight: averageSunlight,
-                blockLight: ComputeBlockLightBucket(cell, lightSources),
-                shapeKey: "shared-full-cube",
-                sunlightTop: sunlightTop,
-                sunlightBottom: sunlightBottom,
-                sunlightPositiveX: sunlightPositiveX,
-                sunlightNegativeX: sunlightNegativeX,
-                sunlightPositiveZ: sunlightPositiveZ,
-                sunlightNegativeZ: sunlightNegativeZ);
-        }
+        bool IsBuried(int x, int y, int z) =>
+            IsChunkOccupied(occupancy, x + 1, y, z) && IsChunkOccupied(occupancy, x - 1, y, z) &&
+            IsChunkOccupied(occupancy, x, y + 1, z) && IsChunkOccupied(occupancy, x, y - 1, z) &&
+            IsChunkOccupied(occupancy, x, y, z + 1) && IsChunkOccupied(occupancy, x, y, z - 1);
 
         void AddCustomBlock(string blockId, int x, int y, int z,
             Cell cell, RayVoxelCustomShapeSnapshot custom)
