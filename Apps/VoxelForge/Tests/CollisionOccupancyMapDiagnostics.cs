@@ -47,5 +47,12 @@ internal static class CollisionOccupancyMapDiagnostics
             throw new InvalidOperationException("Collision occupancy reported an empty ray segment as occupied.");
         if (!map.IntersectsOccupiedBox(new Cell(0, 0, 0), new Cell(15, 15, 15)))
             throw new InvalidOperationException("Collision occupancy missed a populated full-chunk query.");
+        map.SetOccupied(new Cell(18, 7, 3));
+        if (!map.IntersectsOccupiedBox(new Cell(0, 0, 0), new Cell(31, 15, 15)))
+            throw new InvalidOperationException("Collision occupancy missed a query spanning adjacent packed chunks.");
+        if (map.IntersectsOccupiedBox(new Cell(16, 0, 4), new Cell(31, 15, 4)))
+            throw new InvalidOperationException("Collision occupancy reported an empty adjacent chunk range as occupied.");
+        if (!map.IntersectsOccupiedBox(new Cell(-32, 0, -16), new Cell(31, 15, 15)))
+            throw new InvalidOperationException("Collision occupancy missed a large sparse multi-chunk query.");
     }
 }
