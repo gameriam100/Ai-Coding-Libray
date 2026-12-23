@@ -1,3 +1,4 @@
+1.6.078 — Fixed first-person cursor lock and menu cursor release.
 1.6.077 — Fixed placement input, connected tools, and selection edits.
 1.6.076 — Grouped building tools and split large editing modules.
 1.6.075 — Stabilized mouse capture, selection priority, and saved editor modes.
