@@ -325,6 +325,13 @@ public partial class MainWindow : Window
     private readonly OpenTkRenderHost _renderHost;
     private int _rendererPixelWidth = 1280;
     private int _rendererPixelHeight = 720;
+    private double _rendererViewportLeftDip = 8;
+    private double _rendererViewportWidthDip = 1272;
+    private double _rendererViewportHeightDip = 712;
+    private double _nativePointerScreenX;
+    private double _nativePointerScreenY;
+    private int _nativePointerButtons;
+    private int _nativePointerMovePending;
     private int _renderMetricsDispatchPending;
     private bool _openGlAvailable;
     private int _graphicsShutdownState; // 0=normal, 1=waiting for context callback, 2=GL released, 3=timeout fallback
@@ -406,7 +413,11 @@ public partial class MainWindow : Window
         _renderHost = new OpenTkRenderHost(_renderCoordinator);
         _renderHost.ContextReady += RenderHost_ContextReady;
         _renderHost.FramebufferResized += RenderHost_FramebufferResized;
+        _renderHost.PointerButtonChanged += RenderHost_PointerButtonChanged;
+        _renderHost.PointerMoved += RenderHost_PointerMoved;
+        _renderHost.PointerWheel += RenderHost_PointerWheel;
         _renderHost.FrameRendered += RenderHost_FrameRendered;
+        GuiPanel.IsVisibleChanged += (_, _) => UpdateNativeRendererBounds();
         _renderHost.Failed += RenderHost_Failed;
         _renderHost.Closed += RenderHost_Closed;
         LayoutUpdated += (_, _) =>

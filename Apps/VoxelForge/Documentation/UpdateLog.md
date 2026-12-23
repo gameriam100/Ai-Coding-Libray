@@ -1,3 +1,4 @@
+1.6.049 — Connected native viewport mouse input, camera picking, and editor overlays.
 1.6.048 — Build voxel chunks as ray instances; skip duplicate triangle meshes.
 1.6.047 — Replaced GLWpfControl with a dedicated OpenTK render thread and native window.
 1.6.046 — Routed all voxel types through instanced GPU ray rendering.

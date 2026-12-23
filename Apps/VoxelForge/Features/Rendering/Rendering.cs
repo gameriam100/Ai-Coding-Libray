@@ -286,6 +286,103 @@ public partial class MainWindow
             Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(RequestViewportRender));
     }
 
+    private bool TryGetViewportPointFromScreen(double screenX, double screenY, out Point viewportPoint)
+    {
+        try
+        {
+            viewportPoint = OpenGlViewport.PointFromScreen(new Point(screenX, screenY));
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            viewportPoint = default;
+            return false;
+        }
+    }
+
+    private Point ToRendererViewportPoint(Point viewportPoint) =>
+        new(viewportPoint.X - _rendererViewportLeftDip, viewportPoint.Y);
+
+    private Point RendererViewportCenter =>
+        new(RendererViewportWidthDip * 0.5, RendererViewportHeightDip * 0.5);
+
+    private double RendererViewportWidthDip => Math.Max(1, _rendererViewportWidthDip);
+    private double RendererViewportHeightDip => Math.Max(1, _rendererViewportHeightDip);
+
+    private Point GetCurrentRendererPointerPosition()
+    {
+        if (_renderHost.TryGetPointerPosition(out double screenX, out double screenY) &&
+            TryGetViewportPointFromScreen(screenX, screenY, out Point viewportPoint))
+            return ToRendererViewportPoint(viewportPoint);
+        return RendererViewportCenter;
+    }
+
+    private void RenderHost_PointerButtonChanged(
+        RenderPointerButton button, bool pressed, double screenX, double screenY)
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+            {
+                if (_renderShutdown.IsCancellationRequested ||
+                    !TryGetViewportPointFromScreen(screenX, screenY, out Point point))
+                    return;
+
+                MouseButton mapped = button switch
+                {
+                    RenderPointerButton.Left => MouseButton.Left,
+                    RenderPointerButton.Right => MouseButton.Right,
+                    _ => MouseButton.Middle
+                };
+                if (pressed)
+                    WorldView_MouseDownCore(mapped, point, nativeInput: true);
+                else
+                    WorldView_MouseUpCore(mapped, point, nativeInput: true);
+            }));
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    private void RenderHost_PointerMoved(
+        double screenX, double screenY, bool leftPressed, bool rightPressed, bool middlePressed)
+    {
+        Volatile.Write(ref _nativePointerScreenX, screenX);
+        Volatile.Write(ref _nativePointerScreenY, screenY);
+        int buttons = (leftPressed ? 1 : 0) | (rightPressed ? 2 : 0) | (middlePressed ? 4 : 0);
+        Interlocked.Exchange(ref _nativePointerButtons, buttons);
+        if (Interlocked.Exchange(ref _nativePointerMovePending, 1) != 0) return;
+
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+            {
+                Interlocked.Exchange(ref _nativePointerMovePending, 0);
+                if (_renderShutdown.IsCancellationRequested) return;
+                double x = Volatile.Read(ref _nativePointerScreenX);
+                double y = Volatile.Read(ref _nativePointerScreenY);
+                if (!TryGetViewportPointFromScreen(x, y, out Point point)) return;
+                int state = Volatile.Read(ref _nativePointerButtons);
+                WorldView_MouseMoveCore(point,
+                    (state & 1) != 0, (state & 2) != 0, (state & 4) != 0,
+                    nativeInput: true);
+            }));
+        }
+        catch (InvalidOperationException)
+        {
+            Interlocked.Exchange(ref _nativePointerMovePending, 0);
+        }
+    }
+
+    private void RenderHost_PointerWheel(double delta)
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Input,
+                new Action(() => WorldView_MouseWheelCore(delta)));
+        }
+        catch (InvalidOperationException) { }
+    }
+
     private void RenderHost_FrameRendered(RenderFrameMetrics metrics)
     {
         if (Interlocked.Exchange(ref _renderMetricsDispatchPending, 1) != 0) return;
@@ -365,10 +462,13 @@ public partial class MainWindow
             double leftDip = GuiPanel.Visibility == Visibility.Visible
                 ? GuiPanel.Margin.Left + GuiPanel.ActualWidth + 18
                 : 8;
+            double rightDip = Math.Max(leftDip + 1, OpenGlViewport.ActualWidth - 8);
+            double heightDip = Math.Max(1, OpenGlViewport.ActualHeight);
+            _rendererViewportLeftDip = leftDip;
+            _rendererViewportWidthDip = Math.Max(1, rightDip - leftDip);
+            _rendererViewportHeightDip = heightDip;
             Point topLeft = OpenGlViewport.PointToScreen(new Point(leftDip, 0));
-            Point bottomRight = OpenGlViewport.PointToScreen(
-                new Point(Math.Max(leftDip + 1, OpenGlViewport.ActualWidth - 8),
-                    Math.Max(1, OpenGlViewport.ActualHeight)));
+            Point bottomRight = OpenGlViewport.PointToScreen(new Point(rightDip, heightDip));
             int left = (int)Math.Round(topLeft.X);
             int top = (int)Math.Round(topLeft.Y);
             int width = Math.Max(1, (int)Math.Round(bottomRight.X - topLeft.X));

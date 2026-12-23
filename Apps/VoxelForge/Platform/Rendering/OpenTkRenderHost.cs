@@ -9,6 +9,13 @@ using OpenTK.Windowing.GraphicsLibraryFramework;
 
 namespace VoxelForge.Native;
 
+internal enum RenderPointerButton
+{
+    Left,
+    Right,
+    Middle
+}
+
 /// <summary>
 /// Owns the standalone OpenTK window and its OpenGL context on one dedicated thread.
 /// The WPF editor publishes immutable frame snapshots; all GL work stays on this thread.
@@ -45,8 +52,13 @@ internal sealed class OpenTkRenderHost : IDisposable
     private int _width = 1280;
     private int _height = 720;
     private int _disposed;
+    private int _pointerButtons;
+    private int _releasePointerCaptureRequested;
 
     public event Action? ContextReady;
+    public event Action<RenderPointerButton, bool, double, double>? PointerButtonChanged;
+    public event Action<double, double, bool, bool, bool>? PointerMoved;
+    public event Action<double>? PointerWheel;
     public event Action<int, int>? FramebufferResized;
     public event Action<RenderFrameMetrics>? FrameRendered;
     public event Action<Exception>? Failed;
@@ -60,6 +72,9 @@ internal sealed class OpenTkRenderHost : IDisposable
     public int FramebufferWidth => Math.Max(1, Volatile.Read(ref _framebufferWidth));
     public int FramebufferHeight => Math.Max(1, Volatile.Read(ref _framebufferHeight));
     public bool IsStarted => Volatile.Read(ref _started) != 0;
+
+    public bool TryGetPointerPosition(out double x, out double y) =>
+        TryGetCursorScreenPosition(out x, out y);
 
     public void Start(IntPtr ownerHandle)
     {
@@ -104,6 +119,9 @@ internal sealed class OpenTkRenderHost : IDisposable
     }
 
     public void RequestClose() => Interlocked.Exchange(ref _closeRequested, 1);
+
+    public void ReleasePointerCapture() =>
+        Interlocked.Exchange(ref _releasePointerCaptureRequested, 1);
 
     public void Dispose()
     {
@@ -191,6 +209,58 @@ internal sealed class OpenTkRenderHost : IDisposable
 
     private void NotifyFailure(Exception exception) => Failed?.Invoke(exception);
 
+    private void NotifyPointerButton(RenderPointerButton button, bool pressed)
+    {
+        int mask = button switch
+        {
+            RenderPointerButton.Left => 1,
+            RenderPointerButton.Right => 2,
+            _ => 4
+        };
+        _pointerButtons = pressed ? _pointerButtons | mask : _pointerButtons & ~mask;
+        if (!TryGetCursorScreenPosition(out double x, out double y)) return;
+        PointerButtonChanged?.Invoke(button, pressed, x, y);
+    }
+
+    private void NotifyPointerMoved()
+    {
+        if (!TryGetCursorScreenPosition(out double x, out double y)) return;
+        int buttons = Volatile.Read(ref _pointerButtons);
+        PointerMoved?.Invoke(x, y, (buttons & 1) != 0, (buttons & 2) != 0, (buttons & 4) != 0);
+    }
+
+    private void NotifyPointerWheel(float delta)
+    {
+        if (Math.Abs(delta) < 0.001f) return;
+        PointerWheel?.Invoke(Math.Sign(delta) * 120.0);
+    }
+
+    private static bool TryGetCursorScreenPosition(out double x, out double y)
+    {
+        if (GetCursorPos(out Win32Point point))
+        {
+            x = point.X;
+            y = point.Y;
+            return true;
+        }
+        x = y = 0;
+        return false;
+    }
+
+    private void ApplyPointerCaptureRequests()
+    {
+        if (Interlocked.Exchange(ref _releasePointerCaptureRequested, 0) == 0) return;
+        ReleaseCapture();
+        _pointerButtons = 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Win32Point
+    {
+        public int X;
+        public int Y;
+    }
+
     private static void SetWindowLongPtr(IntPtr handle, int index, IntPtr value) =>
         SetWindowLongPtr64(handle, index, value);
 
@@ -203,6 +273,12 @@ internal sealed class OpenTkRenderHost : IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr handle, int command);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetCursorPos(out Win32Point point);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool ReleaseCapture();
 
     private sealed class NativeRenderWindow : GameWindow
     {
@@ -224,9 +300,48 @@ internal sealed class OpenTkRenderHost : IDisposable
             _host.AttachWindow(this);
         }
 
+        protected override void OnMouseDown(MouseButtonEventArgs e)
+        {
+            base.OnMouseDown(e);
+            RenderPointerButton? button = e.Button switch
+            {
+                OpenTK.Windowing.GraphicsLibraryFramework.MouseButton.Button1 => RenderPointerButton.Left,
+                OpenTK.Windowing.GraphicsLibraryFramework.MouseButton.Button2 => RenderPointerButton.Right,
+                OpenTK.Windowing.GraphicsLibraryFramework.MouseButton.Button3 => RenderPointerButton.Middle,
+                _ => null
+            };
+            if (button is RenderPointerButton value) _host.NotifyPointerButton(value, true);
+        }
+
+        protected override void OnMouseUp(MouseButtonEventArgs e)
+        {
+            base.OnMouseUp(e);
+            RenderPointerButton? button = e.Button switch
+            {
+                OpenTK.Windowing.GraphicsLibraryFramework.MouseButton.Button1 => RenderPointerButton.Left,
+                OpenTK.Windowing.GraphicsLibraryFramework.MouseButton.Button2 => RenderPointerButton.Right,
+                OpenTK.Windowing.GraphicsLibraryFramework.MouseButton.Button3 => RenderPointerButton.Middle,
+                _ => null
+            };
+            if (button is RenderPointerButton value) _host.NotifyPointerButton(value, false);
+        }
+
+        protected override void OnMouseMove(MouseMoveEventArgs e)
+        {
+            base.OnMouseMove(e);
+            _host.NotifyPointerMoved();
+        }
+
+        protected override void OnMouseWheel(MouseWheelEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            _host.NotifyPointerWheel(e.Offset.Y);
+        }
+
         protected override void OnRenderFrame(FrameEventArgs args)
         {
             base.OnRenderFrame(args);
+            _host.ApplyPointerCaptureRequests();
             if (Volatile.Read(ref _host._closeRequested) != 0)
             {
                 Close();
