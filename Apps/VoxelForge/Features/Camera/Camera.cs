@@ -218,6 +218,7 @@ public partial class MainWindow
     private void EnterInteractiveMode()
     {
         if (_twoDMode || !_editorStateInitialized) return;
+        UnpinMenuForPlay();
         // The interactive pose is independent from the orbit/editor camera. Entering
         // play mode captures it once; opening the inventory never swaps camera types.
         if (!_hasInteractiveCameraPose && CurrentCamera is PerspectiveCamera current)
@@ -252,6 +253,16 @@ public partial class MainWindow
         StartMovementFrames();
     }
 
+    private void UnpinMenuForPlay()
+    {
+        if (!_isPinned) return;
+        _isPinned = false;
+        PinButton.Content = "📍";
+        PinButton.ToolTip = "Unpinned: viewport clicks enter first-person mode";
+        PinButton.Background = Brushes.White;
+        SaveUserSettings();
+    }
+
     private void CaptureCurrentInteractiveCameraPose()
     {
         if (_perspectiveCamera is null) return;
@@ -284,6 +295,8 @@ public partial class MainWindow
         _breakAccumulator = 0;
         _strokeUndoCaptured = false;
         _drawingAxis = null;
+        _smallPlaceStrokeCells.Clear();
+        _smallPlaceStrokeSet.Clear();
         ClearVoxelStrokeState(clearGeometry: true);
         _editTimer.Stop();
         ReleaseWorldPointerCapture();
@@ -304,15 +317,15 @@ public partial class MainWindow
         _interactiveMenuOpen = true;
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
-        GuiPanel.Visibility = Visibility.Visible;
+        ReleaseCursorClip();
+        ReleaseWorldPointerCapture();
         _renderHost.SetCursorHidden(false);
+        GuiPanel.Visibility = Visibility.Visible;
         UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Collapsed;
         OpenGlViewport.Cursor = Cursors.Arrow;
         Mouse.OverrideCursor = null;
-        ReleaseCursorClip();
-        ReleaseWorldPointerCapture();
         // Deliberately do not call UpdateCamera: the first-person pose remains live
         // behind the inventory and cannot jump to the orbit camera.
         RequestViewportRender();
@@ -321,6 +334,7 @@ public partial class MainWindow
     private void CloseInteractiveMenu()
     {
         if (!_isInteractive || !_interactiveMenuOpen) return;
+        UnpinMenuForPlay();
         _interactiveMenuOpen = false;
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
@@ -342,6 +356,7 @@ public partial class MainWindow
 
     private void ExitInteractiveMode()
     {
+        UnpinMenuForPlay();
         _isInteractive = false;
         _interactiveMenuOpen = false;
         _pendingRawMouse.Clear();
@@ -479,7 +494,6 @@ public partial class MainWindow
 
     private void ReleaseCursorClip()
     {
-        if (!_cursorClipped) return;
         ReleaseClipCursor(IntPtr.Zero);
         _cursorClipped = false;
     }
