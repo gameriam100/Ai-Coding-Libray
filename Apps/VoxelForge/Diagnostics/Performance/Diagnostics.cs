@@ -89,11 +89,10 @@ public partial class MainWindow
     private void UpdateDiagnosticsHud(SystemResourceSnapshot? sample)
     {
         RenderFrameMetrics render = _renderBackend.LastFrameMetrics;
-        long lastFrame = Interlocked.Read(ref _lastSuccessfulRenderTimestamp);
-        bool idle = lastFrame == 0 || System.Diagnostics.Stopwatch.GetTimestamp() - lastFrame >
-            (long)(1.5 * System.Diagnostics.Stopwatch.Frequency);
-        double fps = idle ? 0 : _measuredFps;
-        double frameMs = fps > 0 ? 1000.0 / fps : 0;
+        double frameMs = render.FrameCallbackIntervalMilliseconds;
+        bool idle = frameMs <= 0 || !double.IsFinite(frameMs) || frameMs > 1500.0;
+        if (idle) frameMs = 0;
+        double fps = frameMs > 0 ? 1000.0 / frameMs : _measuredFps;
         string fpsText = idle || fps <= 0 ? "FPS —" : $"FPS {fps:0}";
         string cpu = sample is null ? "CPU …" : $"CPU {sample.ProcessCpuPercentOfMachine:0}%";
         string gpu = sample is null ? "GPU …" : sample.ProcessGpuPeakEnginePercent > 0

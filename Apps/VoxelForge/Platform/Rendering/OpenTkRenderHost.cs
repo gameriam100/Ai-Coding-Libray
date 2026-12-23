@@ -251,7 +251,7 @@ internal sealed class OpenTkRenderHost : IDisposable
         try
         {
             GLFW.SetInputMode(window.WindowPtr, CursorStateAttribute.Cursor,
-                requested != 0 ? CursorModeValue.CursorHidden : CursorModeValue.CursorNormal);
+                requested != 0 ? CursorModeValue.CursorDisabled : CursorModeValue.CursorNormal);
             Volatile.Write(ref _cursorModeApplied, requested);
         }
         catch (Exception exception)
@@ -304,6 +304,7 @@ internal sealed class OpenTkRenderHost : IDisposable
 
     private void RenderThreadMain(NativeRenderWindow window)
     {
+        IntPtr framePacingTimer = IntPtr.Zero;
         try
         {
             // The UI thread released this context before starting the worker.
@@ -312,6 +313,7 @@ internal sealed class OpenTkRenderHost : IDisposable
             // Frame pacing is controlled by the configured FPS limit below.
             // VSync here would hard-lock every setting to the monitor refresh rate.
             window.Context.SwapInterval = 0;
+            framePacingTimer = CreateHighResolutionWaitableTimer();
             GL.LoadBindings(new GLFWBindingsContext());
 
             long previousTimestamp = Stopwatch.GetTimestamp();
@@ -347,7 +349,7 @@ internal sealed class OpenTkRenderHost : IDisposable
                 long intervalTicks = FrameRatePacing.GetFrameIntervalTicks(
                     targetFramesPerSecond, Stopwatch.Frequency);
                 if (intervalTicks > 0)
-                    WaitUntil(nextFrameDeadline);
+                    WaitUntil(nextFrameDeadline, framePacingTimer);
 
                 long frameStart = Stopwatch.GetTimestamp();
                 TimeSpan delta = Stopwatch.GetElapsedTime(previousTimestamp, frameStart);
@@ -374,6 +376,11 @@ internal sealed class OpenTkRenderHost : IDisposable
         }
         finally
         {
+            if (framePacingTimer != IntPtr.Zero)
+            {
+                CloseHandle(framePacingTimer);
+                framePacingTimer = IntPtr.Zero;
+            }
             try
             {
                 if (window.Context.IsCurrent)
@@ -388,12 +395,36 @@ internal sealed class OpenTkRenderHost : IDisposable
         }
     }
 
-    private static void WaitUntil(long deadline)
+    private static IntPtr CreateHighResolutionWaitableTimer()
     {
+        try
+        {
+            return CreateWaitableTimerEx(IntPtr.Zero, null,
+                CreateWaitableTimerHighResolution, TimerAllAccess);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return IntPtr.Zero;
+        }
+    }
+
+    private static void WaitUntil(long deadline, IntPtr timer)
+    {
+        long spinThresholdTicks = Math.Max(1, Stopwatch.Frequency / 2000);
         while (true)
         {
             long remainingTicks = deadline - Stopwatch.GetTimestamp();
             if (remainingTicks <= 0) return;
+
+            if (timer != IntPtr.Zero && remainingTicks > spinThresholdTicks)
+            {
+                long dueTime = FrameRatePacing.GetWaitableTimerDueTime100Nanoseconds(
+                    remainingTicks, Stopwatch.Frequency, spinThresholdTicks);
+                if (dueTime < 0 && SetWaitableTimer(timer, ref dueTime, 0,
+                    IntPtr.Zero, IntPtr.Zero, false) &&
+                    WaitForSingleObject(timer, InfiniteWait) == 0)
+                    continue;
+            }
 
             double remainingMilliseconds = remainingTicks * 1000.0 / Stopwatch.Frequency;
             if (remainingMilliseconds >= 2.0)
@@ -596,6 +627,26 @@ internal sealed class OpenTkRenderHost : IDisposable
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool GetClientRect(IntPtr handle, out Win32Rect rect);
+
+    private const uint CreateWaitableTimerHighResolution = 0x00000002;
+    private const uint TimerAllAccess = 0x001F0003;
+    private const uint InfiniteWait = 0xFFFFFFFF;
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateWaitableTimerExW",
+        CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateWaitableTimerEx(
+        IntPtr timerAttributes, string? timerName, uint flags, uint desiredAccess);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetWaitableTimer(
+        IntPtr timer, ref long dueTime, int period, IntPtr completionRoutine,
+        IntPtr completionArgument, bool resume);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool ClientToScreen(IntPtr handle, ref Win32Point point);

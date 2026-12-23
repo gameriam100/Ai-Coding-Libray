@@ -17,4 +17,16 @@ internal static class FrameRatePacing
         long nextDeadline = scheduledDeadline + intervalTicks;
         return Math.Max(nextDeadline, frameEndTimestamp);
     }
+
+    public static long GetWaitableTimerDueTime100Nanoseconds(
+        long remainingStopwatchTicks, long stopwatchFrequency, long spinThresholdTicks)
+    {
+        if (stopwatchFrequency <= 0)
+            throw new ArgumentOutOfRangeException(nameof(stopwatchFrequency));
+        long waitTicks = remainingStopwatchTicks - Math.Max(0, spinThresholdTicks);
+        if (waitTicks <= 0) return 0;
+        long dueTime = (long)Math.Ceiling(
+            waitTicks * 10_000_000.0 / stopwatchFrequency);
+        return -Math.Max(1, dueTime);
+    }
 }

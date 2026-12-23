@@ -33,5 +33,12 @@ internal static class FrameRatePacingDiagnostics
             throw new InvalidOperationException("Frame pacing did not recover from a missed deadline.");
         if (FrameRatePacing.AdvanceDeadline(100, 0, 125) != 125)
             throw new InvalidOperationException("Uncapped mode should advance without a scheduled delay.");
+
+        long waitDueTime = FrameRatePacing.GetWaitableTimerDueTime100Nanoseconds(
+            remainingStopwatchTicks: 166_670, stopwatchFrequency: frequency, spinThresholdTicks: 5_000);
+        if (waitDueTime != -161_670)
+            throw new InvalidOperationException("The high-resolution timer should leave the final spin window.");
+        if (FrameRatePacing.GetWaitableTimerDueTime100Nanoseconds(5_000, frequency, 5_000) != 0)
+            throw new InvalidOperationException("The waitable timer should not wait inside the final spin window.");
     }
 }
