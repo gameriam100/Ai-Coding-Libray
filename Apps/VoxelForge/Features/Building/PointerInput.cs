@@ -161,6 +161,10 @@ public partial class MainWindow
             FocusViewportForPointerInput();
         }
 
+        // Capture even for one-shot clicks so the matching button-up reaches the
+        // same viewport and cannot leave the cross-source transition gate stuck.
+        CaptureWorldPointer(nativeInput);
+
         _lastMouse = point;
         _lastPreviewPoint = point;
 
