@@ -575,16 +575,6 @@ public partial class MainWindow
         _lastPlacementResolution = null;
         if (_brushMode == "Drawing" && _drawingAxis is not null)
             return GetDrawingPlaneTarget(point);
-        if (_isInteractive && !_interactiveMenuOpen)
-        {
-            if (hit is null) return null;
-            if (_brushMode == "Paint") return hit.Cell;
-            var interactiveResolution = ResolveSmartPlacement(hit, point, gridSize: 1.0);
-            _lastPlacementResolution = interactiveResolution;
-            return new Cell(interactiveResolution.X, interactiveResolution.Y, interactiveResolution.Z);
-        }
-        if (_strokeActive && _strokeIsPlacement && _strokeFaceLockActive)
-            return ResolveFaceLockedStrokeTarget(point);
         if (hit is null) return null;
         if (_brushMode == "Paint") return hit.Cell;
 
