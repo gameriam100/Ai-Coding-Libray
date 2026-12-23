@@ -13,7 +13,6 @@ internal static class BakedChunkMesher
     private const int Cell = 16;
     private const int Plane = 256;
     private const int Words = Plane / 64;
-    private const int DetailQuadBudget = 60_000;
     private static readonly (int U, int V)[][] Corners =
     [
         [(0, 0), (0, 1), (1, 1), (1, 0)], [(0, 1), (0, 0), (1, 0), (1, 1)],
@@ -29,16 +28,17 @@ internal static class BakedChunkMesher
         List<PackedVoxelVertex> output, List<PackedVoxelVertex> detailOutput, CancellationToken token)
     {
         long detail = 0;
-        foreach (BakedPlacement placement in placements) detail += placement.Shape.DetailQuadCount;
-        bool asCubes = detail > DetailQuadBudget;
+        foreach (BakedPlacement placement in placements)
+            detail += placement.Shape.DetailQuadCount;
         int start = output.Count;
-        while (true)
+
+        void BuildOuterFaces(bool useCubeFallback)
         {
             var surfaces = new Dictionary<Surface, ulong[]>();
             foreach (BakedPlacement placement in placements)
             {
                 token.ThrowIfCancellationRequested();
-                AddOuterFaces(placement, asCubes ? BakedBlockShape.Cube : placement.Shape,
+                AddOuterFaces(placement, useCubeFallback ? BakedBlockShape.Cube : placement.Shape,
                     isSolid, shapeAt, faceLight, cullHiddenFaces, surfaces);
             }
             foreach (var pair in surfaces)
@@ -46,16 +46,24 @@ internal static class BakedChunkMesher
                 token.ThrowIfCancellationRequested();
                 Merge(pair.Key, pair.Value, regionOffsetX, regionOffsetY, regionOffsetZ, output);
             }
-            if (asCubes || output.Count / 4 <= IndexedChunkMeshBuilder.MaxQuadsPerChunk) break;
-            output.RemoveRange(start, output.Count - start);
-            asCubes = true;
         }
+
+        BuildOuterFaces(useCubeFallback: false);
+        if (output.Count / 4 > IndexedChunkMeshBuilder.MaxQuadsPerChunk)
+        {
+            output.RemoveRange(start, output.Count - start);
+            BuildOuterFaces(useCubeFallback: true);
+        }
+        if (output.Count / 4 > IndexedChunkMeshBuilder.MaxQuadsPerChunk)
+            throw new InvalidOperationException("Custom block outer geometry exceeds the chunk mesh limit.");
 
         // Outer faces stay in the always-visible base range. Interior microvoxel
         // faces are staged separately so the caller can append them after other
         // chunk detail and enforce the shared index-buffer limit once.
         int baseQuadCount = output.Count / 4;
-        if (asCubes || detail == 0) return baseQuadCount;
+        if (detail == 0 ||
+            detail > IndexedChunkMeshBuilder.MaxQuadsPerChunk - baseQuadCount - detailOutput.Count / 4)
+            return baseQuadCount;
 
         foreach (BakedPlacement placement in placements)
         {
