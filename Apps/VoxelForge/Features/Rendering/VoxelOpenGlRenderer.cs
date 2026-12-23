@@ -2200,10 +2200,11 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private void DrawPreviewSurfaces(Matrix4 view, Matrix4 projection)
     {
         if (_previewVertexCount <= 0 || _previewVao == 0) return;
-        // Preview geometry is a bold black wireframe, depth-tested against the
-        // world so it outlines the selected target without painting through blocks.
+        // Placement outlines carry validity colors and use alpha blending while
+        // remaining depth-tested against world geometry.
         GL.Enable(EnableCap.DepthTest);
-        GL.Disable(EnableCap.Blend);
+        GL.Enable(EnableCap.Blend);
+        GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
         GL.DepthMask(false);
         GL.LineWidth(3.5f);
         GL.UseProgram(_overlayProgram);
@@ -2215,6 +2216,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.BindVertexArray(0);
         GL.LineWidth(1f);
         GL.DepthMask(true);
+        GL.Disable(EnableCap.Blend);
     }
 
     private void DrawSelectionFill(Matrix4 view, Matrix4 projection)
