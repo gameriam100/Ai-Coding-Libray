@@ -1,5 +1,42 @@
 # Update Plans
 
+
+## First-person mode reliability plan — five focused updates
+
+Audit baseline: VoxelForge 1.6.089 on `main`. The recent first-person fixes span native cursor visibility, WPF/Raw Input/GLFW routing, button-transition deduplication, and cursor clipping. The code scan found two concrete ordering/coverage risks and one fallback-path reliability risk. These are audit findings, not proof of the user's exact runtime failure.
+
+1. **Update 1 — make mouse-button routing authoritative and release-safe (highest priority).**
+   - Choose one button-event source while first-person gameplay is active: Raw Input when registration succeeds; otherwise the native GLFW route. Prevent secondary WPF/GLFW notifications from competing with the selected source.
+   - Repair the fallback path: native GLFW callbacks currently call the pointer core with `nativeInput: true`, which skips `CaptureWorldPointer`; the latest cursor-watchdog change also removed the explicit native `SetCapture` calls. Do not depend on clipping alone to guarantee that a matching mouse-up is received.
+   - Add source-aware transition state and explicit recovery for missed releases, focus loss, menu transitions, and device/registration failure. Preserve intentional unlock behavior.
+   - **Acceptance:** left/right/middle down/up is delivered exactly once in both Raw Input and forced-fallback configurations; holding to place/break, rapid clicks, dragging, and releasing outside the viewport cannot leave a button logically stuck.
+
+2. **Update 2 — centralize first-person pointer-lock lifecycle and enforcement.**
+   - Give cursor hiding, the OS clip rectangle, and any required native capture one lifecycle owner with explicit locked/unlocked state.
+   - Recheck the real clip rectangle after native input processing and viewport changes. The current 16 ms watchdog is a background-priority WPF `DispatcherTimer`; assess and remove its dependence on a potentially busy UI dispatcher for the recovery-critical path.
+   - Cover enter/exit gameplay, menu open/close, Alt+Tab, minimize/restore, viewport visibility, resize/move, DPI changes, and multi-monitor transitions. Record Win32 clip failures instead of silently treating them as a successful lock.
+   - **Acceptance:** the cursor remains hidden and confined during active gameplay, is released immediately for intentional menus/focus loss/exit, and is restored correctly after reactivation and DPI/monitor changes.
+
+3. **Update 3 — order camera look input before click-to-build raycasts.**
+   - Raw Input currently dispatches button flags before adding that same packet's mouse delta to the player-look buffer. A click that arrives with motion can therefore hit-test against the previously applied camera pose.
+   - Route mouse deltas and button transitions through one ordered first-person input sequence. Publish an immutable camera/player pose sequence and make placement/break raycasts consume the pose corresponding to the input event, rather than whichever WPF snapshot happened to be applied last.
+   - Cover click-while-turning, rapid flick-and-place, click immediately after recentering, hold-to-repeat while moving, and both Raw Input and fallback paths.
+   - **Acceptance:** the target block and placement face match the aim at the time of the click; no first-person placement is lost or redirected because look input was still pending.
+
+4. **Update 4 — verify player movement and collision behavior as a separate subsystem.**
+   - Add deterministic tests around the existing 8 ms player simulation, normalized diagonal movement, frame-delta clamping, world boundaries, and collision against regular blocks, 16³ microvoxels, and custom-shape occupancy.
+   - Review axis-separated collision resolution for corner sticking and inconsistent sliding. Explicitly define whether this mode is intended to be creative/fly movement (Space/Shift vertical movement) or grounded FPS movement; only add gravity, jumping, stepping, or crouching if that is the intended control model.
+   - Verify key state does not continue after focus loss, menu opening, or gameplay exit, and that returning to gameplay starts from the latest camera snapshot.
+   - **Acceptance:** movement is deterministic across frame rates, cannot pass through supported collision shapes, has predictable corner/edge behavior, and follows the documented control model.
+
+5. **Update 5 — add end-to-end first-person diagnostics and a Windows acceptance matrix.**
+   - Extend diagnostics beyond isolated mouse-delta accumulation, transition-gate rules, and lock-condition predicates. Expose the active button source, last Win32 registration/clip error, current lock state, held-button mask, duplicate/dropped transitions, and the camera sequence used for the last build action.
+   - Add regression checks for source selection, fallback capture/release, state reset/recovery, ordered move-plus-click packets, menu/focus transitions, and repeat placement/breaking.
+   - Run a Windows test matrix with Raw Input enabled and forced registration failure; include quick click, hold, rapid repeated clicks, click while turning, open/close menu while held, Alt+Tab, minimize/restore, resize, DPI scaling, multi-monitor, and viewport hide/show. Keep a manual in-game check because CI compilation cannot prove physical mouse behavior.
+   - **Acceptance:** all standalone diagnostics and Windows build/publish checks pass, the manual matrix has no lost releases or cursor escapes, and each test result states whether it was automated or physically verified.
+
+Implementation order: Updates 1–3 address input/cursor/build reliability; Update 4 is isolated movement/collision work; Update 5 supplies the regression and release gate for the preceding updates. Keep each update in its own focused branch and PR.
+
 ## In progress
 
 - Ray-renderer migration: completed as a hybrid pipeline. Ordinary blocks and custom 3D shapes are chunk-owned indexed meshes; only grouped 16³ microvoxel volumes use the DDA ray pass. Chunk snapshots, per-shape GPU sharing, instance batching, frustum culling, and context-thread resource release remain in place for microvoxels. Windows visual and large-world performance verification remains outstanding.
