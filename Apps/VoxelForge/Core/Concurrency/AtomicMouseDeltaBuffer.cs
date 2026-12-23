@@ -1,40 +1,65 @@
 namespace VoxelForge.Native;
 
+internal readonly record struct OrderedMouseDeltaSnapshot(long Sequence, double X, double Y);
+
 internal sealed class AtomicMouseDeltaBuffer
 {
+    private readonly object _sync = new();
     private double _x;
     private double _y;
+    private long _sequence;
 
     public void Add(double x, double y)
     {
-        AddAtomic(ref _x, x);
-        AddAtomic(ref _y, y);
+        lock (_sync)
+        {
+            _x += x;
+            _y += y;
+            _sequence++;
+        }
+    }
+
+    public OrderedMouseDeltaSnapshot ConsumeOrdered()
+    {
+        lock (_sync)
+        {
+            var snapshot = new OrderedMouseDeltaSnapshot(_sequence, _x, _y);
+            _x = 0;
+            _y = 0;
+            return snapshot;
+        }
     }
 
     public (double X, double Y) Consume()
     {
-        double x = Interlocked.Exchange(ref _x, 0.0);
-        double y = Interlocked.Exchange(ref _y, 0.0);
-        return (x, y);
+        OrderedMouseDeltaSnapshot snapshot = ConsumeOrdered();
+        return (snapshot.X, snapshot.Y);
     }
 
     public void Clear()
     {
-        Interlocked.Exchange(ref _x, 0.0);
-        Interlocked.Exchange(ref _y, 0.0);
+        lock (_sync)
+        {
+            _x = 0;
+            _y = 0;
+        }
     }
 
-    public double Magnitude => Math.Abs(Volatile.Read(ref _x)) + Math.Abs(Volatile.Read(ref _y));
-
-    private static void AddAtomic(ref double location, double value)
+    public double Magnitude
     {
-        double current;
-        double next;
-        do
+        get
         {
-            current = Volatile.Read(ref location);
-            next = current + value;
+            lock (_sync)
+                return Math.Abs(_x) + Math.Abs(_y);
         }
-        while (Interlocked.CompareExchange(ref location, next, current) != current);
+    }
+
+    public long Sequence
+    {
+        get
+        {
+            lock (_sync)
+                return _sequence;
+        }
     }
 }

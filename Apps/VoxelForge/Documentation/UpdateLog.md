@@ -1,3 +1,4 @@
+1.6.092 — Apply ordered mouse look before first-person build actions and bind raycasts to sequenced camera poses.
 1.6.091 — Centralize first-person cursor lock, move clip recovery off the WPF dispatcher, and handle DPI/display/window visibility transitions.
 1.6.090 — Keep deduplicated native button events as a Raw Input backup, retain native capture during holds, and recover missing releases.
 1.6.089 — Verify and restore the Windows cursor clip after native input events throughout first-person gameplay; remove redundant native mouse-capture calls.
