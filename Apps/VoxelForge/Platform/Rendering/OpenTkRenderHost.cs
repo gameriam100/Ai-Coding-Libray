@@ -27,6 +27,10 @@ internal sealed class OpenTkRenderHost : IDisposable
     private const int GwlStyle = -16;
     private const int GwlExStyle = -20;
     private const int GwlHwndParent = -8;
+    private const int GwlWndProc = -4;
+    private const uint WmSetCursor = 0x0020;
+    private const ushort HitTestClient = 1;
+    private const int IdcArrow = 32512;
     private const int WsPopup = unchecked((int)0x80000000);
     private const int WsClipSiblings = 0x04000000;
     private const int WsClipChildren = 0x02000000;
@@ -43,6 +47,8 @@ internal sealed class OpenTkRenderHost : IDisposable
     private readonly object _sync = new();
     private NativeRenderWindow? _window;
     private DispatcherTimer? _eventPumpTimer;
+    private NativeWindowProcedure? _cursorWindowProcedure;
+    private IntPtr _previousWindowProcedure;
     private Thread? _thread;
     private int _mainThreadId;
     private IntPtr _ownerHandle;
@@ -147,6 +153,7 @@ internal sealed class OpenTkRenderHost : IDisposable
         {
             try
             {
+                RestoreCursorWindowProcedure();
                 if (_window?.Context.IsCurrent == true)
                     _window.Context.MakeNoneCurrent();
                 _window?.Dispose();
@@ -255,17 +262,21 @@ internal sealed class OpenTkRenderHost : IDisposable
         if (window is null) return;
 
         int requested = Volatile.Read(ref _cursorHiddenRequested);
-        if (requested == Volatile.Read(ref _cursorModeApplied)) return;
-        try
+        if (requested != Volatile.Read(ref _cursorModeApplied))
         {
-            GLFW.SetInputMode(window.WindowPtr, CursorStateAttribute.Cursor,
-                requested != 0 ? CursorModeValue.CursorHidden : CursorModeValue.CursorNormal);
-            Volatile.Write(ref _cursorModeApplied, requested);
+            try
+            {
+                GLFW.SetInputMode(window.WindowPtr, CursorStateAttribute.Cursor,
+                    requested != 0 ? CursorModeValue.CursorHidden : CursorModeValue.CursorNormal);
+                Volatile.Write(ref _cursorModeApplied, requested);
+            }
+            catch (Exception exception)
+            {
+                NotifyFailure(exception);
+            }
         }
-        catch (Exception exception)
-        {
-            NotifyFailure(exception);
-        }
+
+        ApplyNativeCursorVisibility();
     }
 
     public void Dispose()
@@ -452,6 +463,7 @@ internal sealed class OpenTkRenderHost : IDisposable
         _eventPumpTimer = null;
 
         NativeRenderWindow? window = _window;
+        RestoreCursorWindowProcedure();
         _window = null;
         try
         {
@@ -479,6 +491,16 @@ internal sealed class OpenTkRenderHost : IDisposable
         lock (_sync)
         {
             _nativeHandle = handle;
+            _cursorWindowProcedure = CursorWindowProcedure;
+            Marshal.SetLastPInvokeError(0);
+            _previousWindowProcedure = SetWindowLongPtr(
+                handle, GwlWndProc, Marshal.GetFunctionPointerForDelegate(_cursorWindowProcedure));
+            if (_previousWindowProcedure == IntPtr.Zero && Marshal.GetLastPInvokeError() != 0)
+            {
+                _cursorWindowProcedure = null;
+                throw new InvalidOperationException(
+                    $"Could not install native cursor handling (Win32 error {Marshal.GetLastPInvokeError()}).");
+            }
             SetWindowLongPtr(handle, GwlStyle, new IntPtr(WsPopup | WsClipSiblings | WsClipChildren));
             SetWindowLongPtr(handle, GwlExStyle, new IntPtr(WsExToolWindow | WsExNoActivate));
             if (_ownerHandle != IntPtr.Zero)
@@ -490,6 +512,40 @@ internal sealed class OpenTkRenderHost : IDisposable
 
         UpdateFramebufferSize(window.FramebufferSize);
         ContextReady?.Invoke();
+    }
+
+    private IntPtr CursorWindowProcedure(
+        IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam)
+    {
+        if (message == WmSetCursor && unchecked((ushort)lParam.ToInt64()) == HitTestClient)
+        {
+            ApplyNativeCursorVisibility();
+            return new IntPtr(1);
+        }
+
+        IntPtr previousProcedure = _previousWindowProcedure;
+        return previousProcedure == IntPtr.Zero
+            ? DefWindowProc(hwnd, message, wParam, lParam)
+            : CallWindowProc(previousProcedure, hwnd, message, wParam, lParam);
+    }
+
+    private void ApplyNativeCursorVisibility()
+    {
+        bool hidden = Volatile.Read(ref _cursorHiddenRequested) != 0;
+        IntPtr cursor = hidden
+            ? IntPtr.Zero
+            : LoadCursor(IntPtr.Zero, new IntPtr(IdcArrow));
+        SetCursor(cursor);
+    }
+
+    private void RestoreCursorWindowProcedure()
+    {
+        IntPtr handle;
+        lock (_sync) handle = _nativeHandle;
+        if (handle != IntPtr.Zero && _previousWindowProcedure != IntPtr.Zero)
+            SetWindowLongPtr(handle, GwlWndProc, _previousWindowProcedure);
+        _previousWindowProcedure = IntPtr.Zero;
+        _cursorWindowProcedure = null;
     }
 
     private void UpdateFramebufferSize(Vector2i size)
@@ -602,11 +658,28 @@ internal sealed class OpenTkRenderHost : IDisposable
         public int Bottom;
     }
 
-    private static void SetWindowLongPtr(IntPtr handle, int index, IntPtr value) =>
+    private static IntPtr SetWindowLongPtr(IntPtr handle, int index, IntPtr value) =>
         SetWindowLongPtr64(handle, index, value);
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate IntPtr NativeWindowProcedure(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
     private static extern IntPtr SetWindowLongPtr64(IntPtr handle, int index, IntPtr value);
+
+    [DllImport("user32.dll", EntryPoint = "CallWindowProcW", SetLastError = true)]
+    private static extern IntPtr CallWindowProc(
+        IntPtr previousProcedure, IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", EntryPoint = "DefWindowProcW", SetLastError = true)]
+    private static extern IntPtr DefWindowProc(
+        IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", EntryPoint = "LoadCursorW", SetLastError = true)]
+    private static extern IntPtr LoadCursor(IntPtr instance, IntPtr cursorName);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetCursor(IntPtr cursor);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetWindowPos(IntPtr handle, IntPtr insertAfter,

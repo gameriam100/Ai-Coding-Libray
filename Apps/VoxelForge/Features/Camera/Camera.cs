@@ -218,6 +218,7 @@ public partial class MainWindow
     private void EnterInteractiveMode()
     {
         if (_twoDMode || !_editorStateInitialized) return;
+        Activate();
         if (_activeTab != "brush")
             OpenMenuSection("modes");
         // The interactive pose is independent from the orbit/editor camera. Entering
