@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.081</Version>
-    <AssemblyVersion>1.6.081.0</AssemblyVersion>
-    <FileVersion>1.6.081.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.081 - corrected native FPS and diagnostic measurements</InformationalVersion>
+    <Version>1.6.082</Version>
+    <AssemblyVersion>1.6.082.0</AssemblyVersion>
+    <FileVersion>1.6.082.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.082 - corrected FPS and GPU memory diagnostics</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
