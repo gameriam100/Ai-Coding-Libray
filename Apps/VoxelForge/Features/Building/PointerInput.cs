@@ -81,7 +81,7 @@ public partial class MainWindow
             return PointerInteractionMode.AttributePick;
         if (_selectionDrag is not null)
             return PointerInteractionMode.SelectionHandleDrag;
-        if (button == MouseButton.Right && IsSelectionToolActive() && _selectionPickMode != 0)
+        if (button == MouseButton.Right && IsSelectionToolActive())
             return PointerInteractionMode.SelectionCornerPick;
         if (button == MouseButton.Left && IsSelectionToolActive() &&
             _selectionA is not null && _selectionB is not null)
@@ -197,11 +197,6 @@ public partial class MainWindow
 
         if (!_isInteractive && !_isPinned && GuiPanel.Visibility == Visibility.Visible)
         {
-            if (IsSelectionToolActive() && changedButton == MouseButton.Right)
-            {
-                if (hit is not null) SetSelectionCorner(hit.Cell);
-                return;
-            }
             EnterInteractiveMode();
             return;
         }
