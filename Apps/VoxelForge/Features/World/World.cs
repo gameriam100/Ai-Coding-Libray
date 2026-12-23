@@ -898,14 +898,14 @@ public partial class MainWindow
 
         // Capture only immutable column transitions on the UI thread. Expanding
         // those transitions into 5,832 occupancy cells now happens on the worker.
-        var occupancyColumns = useSunlightShading
+        var occupancyColumns = cellCount > 0
             ? new ChunkOccupancyColumnSnapshot[(RenderChunkSize + 2) * (RenderChunkSize + 2)]
             : Array.Empty<ChunkOccupancyColumnSnapshot>();
         int occupancyColumnIndex = 0;
-        if (useSunlightShading)
+        if (cellCount > 0)
         {
             for (int x = minX; x <= maxX; x++)
-            for (int z = minZ; z <= maxZ; z++)
+            for (int z = minZ; z <= maxZ)
             {
                 RleSurfaceTransition[] transitions = _voxels.GetColumnTransitions(x, z, minY, maxY + 1).ToArray();
                 bool fallbackOccupied = transitions.Length == 0 && _voxels.ContainsKey(new Cell(x, minY, z));
@@ -917,7 +917,7 @@ public partial class MainWindow
         // Partial custom blocks are not full-cell solids for the sunlight flood.
         // Keep only the boundary indices needed to correct the one-cell halo.
         var boundaryPartialCustomIndices = new List<int>();
-        if (useSunlightShading)
+        if (cellCount > 0)
         {
             for (int z = 0; z < 18; z++)
             for (int y = 0; y < 18; y++)
@@ -949,6 +949,8 @@ public partial class MainWindow
         _performancePhases.RecordRenderSnapshotPreparation(
             (System.Diagnostics.Stopwatch.GetTimestamp() - snapshotPreparationStart) *
             1000.0 / System.Diagnostics.Stopwatch.Frequency);
+        bool greedyMeshing = _greedyMeshingEnabled;
+        bool ambientOcclusion = _blockAmbientOcclusionEnabled;
         _ = Task.Run(async () =>
         {
             long queueStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -965,10 +967,10 @@ public partial class MainWindow
                 bool buildCompleted = false;
                 try
                 {
-                    byte[] ambientLightLevels;
-                    if (useSunlightShading)
+                    byte[] occupancy;
+                    if (cells.Length > 0)
                     {
-                        byte[] occupancy = ChunkOccupancySnapshotBuilder.Build(
+                        occupancy = ChunkOccupancySnapshotBuilder.Build(
                             originY, minY, maxY, occupancyColumns, token);
                         var partialShapeLookup = new HashSet<string>(
                             partialCustomShapeIdsSnapshot, StringComparer.Ordinal);
@@ -981,9 +983,16 @@ public partial class MainWindow
                             occupancy[x + 18 * (y + 18 * z)] = 0;
                         }
                         foreach (int index in boundaryPartialCustomSnapshot)
-                            if (occupancy[index] != 0) occupancy[index] = 0;
-                        ambientLightLevels = BuildAmbientLightMap(occupancy, skylight, originY, token);
+                            occupancy[index] = 0;
                     }
+                    else
+                    {
+                        occupancy = new byte[18 * 18 * 18];
+                    }
+
+                    byte[] ambientLightLevels;
+                    if (useSunlightShading)
+                        ambientLightLevels = BuildAmbientLightMap(occupancy, skylight, originY, token);
                     else
                     {
                         ambientLightLevels = new byte[18 * 18 * 18];
@@ -992,13 +1001,22 @@ public partial class MainWindow
 
                     RayVoxelChunkData rayVoxelData = BuildRayVoxelChunkData(
                         key, cells, smallCells, rayCustomShapes, layerBasesSnapshot,
-                        ambientLightLevels, lightSources, token);
+                        ambientLightLevels, occupancy, lightSources, token);
 
-                    // All current world geometry is a 16³ occupancy shape or a
-                    // 1/16-scale micro-cube, both represented directly by the DDA
-                    // renderer. The indexed triangle path remains a renderer fallback
-                    // for chunks submitted by future/non-voxel geometry producers.
-                    IndexedChunkMesh indexedMesh = IndexedChunkMesh.Empty with { RayVoxelData = rayVoxelData };
+                    // Ordinary blocks stay on the merged triangle path. Only custom
+                    // 3D shapes and grouped microvoxels use per-pixel ray marching.
+                    var vertices = new List<PackedVoxelVertex>();
+                    BlockCellSnapshot[] plainCells = Array.FindAll(cells,
+                        entry => !rayCustomShapes.ContainsKey(entry.BlockId));
+                    if (plainCells.Length > 0)
+                        BuildGreedyChunkVertices(key, plainCells, occupancy, ambientLightLevels,
+                            lightSources, layerBasesSnapshot, greedyMeshing, true,
+                            ambientOcclusion, useSunlightShading,
+                            (key.X & 1) * RenderChunkSize, (key.Y & 1) * RenderChunkSize,
+                            (key.Z & 1) * RenderChunkSize, vertices, token);
+
+                    IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.BuildPacked(vertices, token)
+                        with { RayVoxelData = rayVoxelData };
                     buildCompleted = true;
                     return indexedMesh;
                 }
