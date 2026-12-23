@@ -80,6 +80,9 @@ public partial class MainWindow
     private void SetSelectionModeEnabled(bool enabled, bool save)
     {
         bool changed = _selectionModeEnabled != enabled;
+        if (changed && (_leftDragging || _rightDragging || _strokeActive ||
+            _selectionDrag is not null || _smallPlaceStrokeCells.Count > 0))
+            FinalizePointerInteractions(preserveDrawingAxis: true);
         _selectionModeEnabled = enabled;
         if (!enabled && _selectionDrag is null)
             _selectionPickMode = 0;
