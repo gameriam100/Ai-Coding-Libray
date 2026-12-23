@@ -61,6 +61,8 @@ internal sealed class OpenTkRenderHost : IDisposable
     private int _disposed;
     private int _pointerButtons;
     private int _releasePointerCaptureRequested;
+    private int _cursorHiddenRequested;
+    private int _cursorModeApplied = -1;
 
     public event Action? ContextReady;
     public event Action<RenderPointerButton, bool, double, double>? PointerButtonChanged;
@@ -178,6 +180,60 @@ internal sealed class OpenTkRenderHost : IDisposable
     public void ReleasePointerCapture() =>
         Interlocked.Exchange(ref _releasePointerCaptureRequested, 1);
 
+    public void SetCursorHidden(bool hidden)
+    {
+        Volatile.Write(ref _cursorHiddenRequested, hidden ? 1 : 0);
+        ApplyCursorModeOnMainThread();
+    }
+
+    public bool TryGetClientScreenBounds(
+        out int left, out int top, out int right, out int bottom)
+    {
+        left = top = right = bottom = 0;
+        IntPtr handle;
+        lock (_sync) handle = _nativeHandle;
+        if (handle == IntPtr.Zero || !GetClientRect(handle, out Win32Rect client))
+            return false;
+
+        var topLeft = new Win32Point { X = client.Left, Y = client.Top };
+        var bottomRight = new Win32Point { X = client.Right, Y = client.Bottom };
+        if (!ClientToScreen(handle, ref topLeft) || !ClientToScreen(handle, ref bottomRight))
+            return false;
+
+        left = topLeft.X;
+        top = topLeft.Y;
+        right = bottomRight.X;
+        bottom = bottomRight.Y;
+        return right > left && bottom > top;
+    }
+
+    public void CenterCursorInClientArea()
+    {
+        if (!TryGetClientScreenBounds(out int left, out int top, out int right, out int bottom))
+            return;
+        SetCursorPos(left + (right - left) / 2, top + (bottom - top) / 2);
+    }
+
+    private void ApplyCursorModeOnMainThread()
+    {
+        if (Environment.CurrentManagedThreadId != _mainThreadId) return;
+        NativeRenderWindow? window = _window;
+        if (window is null) return;
+
+        int requested = Volatile.Read(ref _cursorHiddenRequested);
+        if (requested == Volatile.Read(ref _cursorModeApplied)) return;
+        try
+        {
+            GLFW.SetInputMode(window.WindowPtr, CursorStateAttribute.Cursor,
+                requested != 0 ? CursorModeValue.CursorHidden : CursorModeValue.CursorNormal);
+            Volatile.Write(ref _cursorModeApplied, requested);
+        }
+        catch (Exception exception)
+        {
+            NotifyFailure(exception);
+        }
+    }
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
@@ -206,6 +262,7 @@ internal sealed class OpenTkRenderHost : IDisposable
             // GLFW event processing runs only on the same main thread that created
             // the native window. Input callbacks therefore also arrive on this thread.
             window.ProcessEvents(0.0);
+            ApplyCursorModeOnMainThread();
             UpdateFramebufferSize(window.FramebufferSize);
             ApplyPointerCaptureRequests();
         }
@@ -410,6 +467,15 @@ internal sealed class OpenTkRenderHost : IDisposable
         public int Y;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Win32Rect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
     private static void SetWindowLongPtr(IntPtr handle, int index, IntPtr value) =>
         SetWindowLongPtr64(handle, index, value);
 
@@ -425,6 +491,15 @@ internal sealed class OpenTkRenderHost : IDisposable
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool GetCursorPos(out Win32Point point);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetClientRect(IntPtr handle, out Win32Rect rect);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool ClientToScreen(IntPtr handle, ref Win32Point point);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool ReleaseCapture();
