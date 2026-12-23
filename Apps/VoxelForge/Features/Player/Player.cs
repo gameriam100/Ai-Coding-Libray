@@ -20,82 +20,28 @@ public partial class MainWindow
 {
     private bool MoveCameraWithCollisionSimulation(ref Point3D eye, Vector3D delta)
     {
-        Point3D before = eye;
-        if (_noClip)
-        {
-            eye += delta;
-            eye = new Point3D(
-                eye.X,
-                Math.Clamp(eye.Y, PlayerEyeHeight, WorldHeight + CameraBoundaryPadding - CameraBoundaryInset),
-                eye.Z);
-        }
-        else
-        {
-            TryAxisMoveSimulation(ref eye, delta.X, 0, 0);
-            TryAxisMoveSimulation(ref eye, 0, delta.Y, 0);
-            TryAxisMoveSimulation(ref eye, 0, 0, delta.Z);
-        }
-        return (eye - before).LengthSquared > 1e-12;
-    }
+        PlayerPosition before = new(eye.X, eye.Y, eye.Z);
+        PlayerCollisionBounds bounds = _isBuildingCustomBlock
+            ? new PlayerCollisionBounds(
+                PlayerWidth / 2, 16 - PlayerWidth / 2,
+                PlayerEyeHeight, 16 + PlayerEyeHeight,
+                PlayerWidth / 2, 16 - PlayerWidth / 2)
+            : new PlayerCollisionBounds(
+                -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate,
+                PlayerEyeHeight, WorldHeight + CameraBoundaryPadding - CameraBoundaryInset,
+                -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate);
 
-    private void TryAxisMoveSimulation(ref Point3D eye, double x, double y, double z)
-    {
-        var candidate = eye + new Vector3D(x, y, z);
-        candidate = _isBuildingCustomBlock
-            ? new Point3D(Math.Clamp(candidate.X, PlayerWidth / 2, 16 - PlayerWidth / 2), Math.Clamp(candidate.Y, PlayerEyeHeight, 16 + PlayerEyeHeight), Math.Clamp(candidate.Z, PlayerWidth / 2, 16 - PlayerWidth / 2))
-            : new Point3D(
-                Math.Clamp(candidate.X, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate),
-                Math.Clamp(candidate.Y, PlayerEyeHeight, WorldHeight + CameraBoundaryPadding - CameraBoundaryInset),
-                Math.Clamp(candidate.Z, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate));
-        if (CanCameraOccupySimulation(candidate)) eye = candidate;
-    }
-
-    private bool CanCameraOccupySimulation(Point3D eye)
-    {
-        if (eye.Y - PlayerEyeHeight < -1e-6) return false;
-        double radius = PlayerWidth / 2;
-        double feet = eye.Y - PlayerEyeHeight;
-        double head = feet + PlayerHeight;
-        int minX = (int)Math.Floor(eye.X - radius + 0.0001), maxX = (int)Math.Floor(eye.X + radius - 0.0001);
-        int minY = (int)Math.Floor(feet + 0.0001), maxY = (int)Math.Floor(head - 0.0001);
-        int minZ = (int)Math.Floor(eye.Z - radius + 0.0001), maxZ = (int)Math.Floor(eye.Z + radius - 0.0001);
-        for (int bx = minX; bx <= maxX; bx++)
-        for (int by = minY; by <= maxY; by++)
-        for (int bz = minZ; bz <= maxZ; bz++)
-        {
-            bool fullBlockOccupied = _collisionOccupancy.IsOccupied(new Cell(bx, by, bz));
-            bool hasCustomShape = _customShapeCollision.TryGetValue(new Cell(bx, by, bz), out ReadOnlyMemory<ulong> customShape);
-
-            // Player simulation runs on a worker thread. Collision queries use
-            // immutable custom-shape snapshots and atomic occupancy maps rather
-            // than reading the editor-owned RLE/microvoxel dictionaries.
-            if (fullBlockOccupied && !hasCustomShape)
-                return false;
-
-            // Test the intersecting microcell AABB as packed row masks.
-            int microMinX = Math.Max(bx * 16, (int)Math.Floor((eye.X - radius + 0.0001) * 16));
-            int microMaxX = Math.Min(bx * 16 + 15, (int)Math.Floor((eye.X + radius - 0.0001) * 16));
-            int microMinY = Math.Max(by * 16, (int)Math.Floor((feet + 0.0001) * 16));
-            int microMaxY = Math.Min(by * 16 + 15, (int)Math.Floor((head - 0.0001) * 16));
-            int microMinZ = Math.Max(bz * 16, (int)Math.Floor((eye.Z - radius + 0.0001) * 16));
-            int microMaxZ = Math.Min(bz * 16 + 15, (int)Math.Floor((eye.Z + radius - 0.0001) * 16));
-            if (microMinX > microMaxX || microMinY > microMaxY || microMinZ > microMaxZ)
-                continue;
-
-            int localMinX = microMinX - bx * 16, localMaxX = microMaxX - bx * 16;
-            int localMinY = microMinY - by * 16, localMaxY = microMaxY - by * 16;
-            int localMinZ = microMinZ - bz * 16, localMaxZ = microMaxZ - bz * 16;
-            if (customShape.Length == 64 &&
-                CollisionOccupancyMap.IntersectsPackedBox(customShape.Span,
-                    localMinX, localMinY, localMinZ, localMaxX, localMaxY, localMaxZ))
-                return false;
-
-            if (_microCollisionOccupancy.IntersectsOccupiedBox(
-                new Cell(microMinX, microMinY, microMinZ),
-                new Cell(microMaxX, microMaxY, microMaxZ)))
-                return false;
-        }
-        return true;
+        PlayerPosition moved = PlayerCollisionResolver.Move(
+            before,
+            new PlayerPosition(delta.X, delta.Y, delta.Z),
+            _noClip,
+            PlayerWidth, PlayerHeight, PlayerEyeHeight,
+            bounds,
+            _collisionOccupancy, _microCollisionOccupancy, _customShapeCollision);
+        eye = new Point3D(moved.X, moved.Y, moved.Z);
+        return (moved.X - before.X) * (moved.X - before.X) +
+               (moved.Y - before.Y) * (moved.Y - before.Y) +
+               (moved.Z - before.Z) * (moved.Z - before.Z) > 1e-12;
     }
 
     private void ClampCameraToWorld()

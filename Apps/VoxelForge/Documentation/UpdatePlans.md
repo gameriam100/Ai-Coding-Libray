@@ -26,7 +26,7 @@ Audit baseline: VoxelForge 1.6.089 on `main`. The recent first-person fixes span
 
 4. **Update 4 — verify player movement and collision behavior as a separate subsystem.**
    - Add deterministic tests around the existing 8 ms player simulation, normalized diagonal movement, frame-delta clamping, world boundaries, and collision against regular blocks, 16³ microvoxels, and custom-shape occupancy.
-   - Review axis-separated collision resolution for corner sticking and inconsistent sliding. Explicitly define whether this mode is intended to be creative/fly movement (Space/Shift vertical movement) or grounded FPS movement; only add gravity, jumping, stepping, or crouching if that is the intended control model.
+   - Review axis-separated collision resolution for corner sticking and inconsistent sliding. This mode is creative/fly movement: WASD moves on the yaw plane, Space ascends, Shift descends, and Ctrl sprints. There is no gravity, jumping, stepping, or crouching; preserve that control model.
    - Verify key state does not continue after focus loss, menu opening, or gameplay exit, and that returning to gameplay starts from the latest camera snapshot.
    - **Acceptance:** movement is deterministic across frame rates, cannot pass through supported collision shapes, has predictable corner/edge behavior, and follows the documented control model.
 

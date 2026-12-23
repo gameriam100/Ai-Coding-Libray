@@ -2,7 +2,7 @@
 
 > **For AI coding assistants:** Read [AI_START_HERE.md](AI_START_HERE.md) before inspecting or changing code. It contains the project map, architecture guardrails, and resource-efficient workflow.
 
-**Version:** 1.6.076  
+**Version:** 1.6.093  
 **Platform:** 64-bit Windows 10 or later  
 **Built with:** C#, .NET 10, WPF, and OpenGL 3.3
 
@@ -17,6 +17,10 @@
 The development and publish outputs are kept separate. Intermediate build caches are retained for subsequent incremental builds.
 
 VoxelForge is x64-only. It does not support 32-bit Windows.
+
+## First-person movement
+
+First-person mode uses creative/fly movement rather than grounded FPS physics. WASD moves horizontally relative to camera yaw, Space ascends, Shift descends, and Ctrl sprints. Gravity, jumping, stepping, and crouching are not part of this control model.
 
 ## Tests
 
