@@ -48,11 +48,13 @@ internal static class BakedChunkMesher
             }
         }
 
+        bool usedCubeFallback = false;
         BuildOuterFaces(useCubeFallback: false);
         if (output.Count / 4 > IndexedChunkMeshBuilder.MaxQuadsPerChunk)
         {
             output.RemoveRange(start, output.Count - start);
             BuildOuterFaces(useCubeFallback: true);
+            usedCubeFallback = true;
         }
         if (output.Count / 4 > IndexedChunkMeshBuilder.MaxQuadsPerChunk)
             throw new InvalidOperationException("Custom block outer geometry exceeds the chunk mesh limit.");
@@ -61,7 +63,7 @@ internal static class BakedChunkMesher
         // faces are staged separately so the caller can append them after other
         // chunk detail and enforce the shared index-buffer limit once.
         int baseQuadCount = output.Count / 4;
-        if (detail == 0 ||
+        if (usedCubeFallback || detail == 0 ||
             detail > IndexedChunkMeshBuilder.MaxQuadsPerChunk - baseQuadCount - detailOutput.Count / 4)
             return baseQuadCount;
 
