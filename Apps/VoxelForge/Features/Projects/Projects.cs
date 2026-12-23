@@ -660,7 +660,7 @@ public partial class MainWindow
                 if (_recentIds.Count >= 9) break;
                 if (blocksById.ContainsKey(id)) _recentIds.AddLast(id);
             }
-            _activeTab = dto.ActiveTab == "export" ? "worlds" : new[] { "blocks", "brush", "selection", "structures", "waypoints", "attributes", "settings", "worlds", "keybinds" }.Contains(dto.ActiveTab) ? dto.ActiveTab : "blocks";
+            _activeTab = dto.ActiveTab == "export" ? "worlds" : new[] { "modes", "blocks", "brush", "selection", "structures", "waypoints", "attributes", "settings", "worlds", "keybinds" }.Contains(dto.ActiveTab) ? dto.ActiveTab : "blocks";
             ExportNameBox.Text = string.IsNullOrWhiteSpace(dto.ExportName) ? "my_chunk_build" : dto.ExportName;
             _undo.Clear(); _redo.Clear(); _smallUndo.Clear(); _smallRedo.Clear(); _strokeUndoCaptured = false;
             RebuildWorldGuides();

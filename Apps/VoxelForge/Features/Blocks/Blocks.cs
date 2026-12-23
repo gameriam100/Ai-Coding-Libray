@@ -26,6 +26,27 @@ public partial class MainWindow
             OpenMenuSection(section);
     }
 
+    private static bool IsEditorModeSection(string section) =>
+        section is "blocks" or "brush" or "selection" or "structures" or "waypoints" or "attributes";
+
+    private void UpdateModeSelectorState(string section)
+    {
+        foreach (Button button in ModeSelectorGrid.Children.OfType<Button>())
+        {
+            bool active = string.Equals(button.Tag?.ToString(), section, StringComparison.Ordinal);
+            button.Background = active
+                ? new SolidColorBrush(Color.FromRgb(220, 252, 231))
+                : Brushes.White;
+            button.BorderBrush = active
+                ? new SolidColorBrush(Color.FromRgb(22, 163, 74))
+                : new SolidColorBrush(Color.FromRgb(219, 227, 236));
+            button.Foreground = active
+                ? new SolidColorBrush(Color.FromRgb(22, 101, 52))
+                : new SolidColorBrush(Color.FromRgb(51, 65, 85));
+            button.FontWeight = active ? FontWeights.Bold : FontWeights.SemiBold;
+        }
+    }
+
     private void SelectedBlockShortcut_Click(object sender, RoutedEventArgs e)
     {
         OpenMenuSection("blocks");
@@ -47,6 +68,11 @@ public partial class MainWindow
         bool selectionToolWasActive = IsSelectionToolActive();
         bool attributesWereActive = _activeTab == "attributes";
         _activeTab = section;
+        bool isModePanel = IsEditorModeSection(section);
+        ModeSelectorPanel.Visibility = section == "modes" || isModePanel
+            ? Visibility.Visible : Visibility.Collapsed;
+        SectionModes.Visibility = section == "modes" ? Visibility.Visible : Visibility.Collapsed;
+        UpdateModeSelectorState(isModePanel ? section : string.Empty);
         SectionMenu.Visibility = section == "menu" ? Visibility.Visible : Visibility.Collapsed;
         SectionBlocks.Visibility = section == "blocks" ? Visibility.Visible : Visibility.Collapsed;
         SectionMaker.Visibility = section == "maker" ? Visibility.Visible : Visibility.Collapsed;
@@ -64,6 +90,7 @@ public partial class MainWindow
         PaneTitle.Text = section switch
         {
             "menu" => "Menu",
+            "modes" => "Modes",
             "blocks" => "Blocks",
             "maker" => "3D Maker",
             "brush" => "Brush",
