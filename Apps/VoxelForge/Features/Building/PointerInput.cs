@@ -81,7 +81,7 @@ public partial class MainWindow
             return PointerInteractionMode.AttributePick;
         if (_selectionDrag is not null)
             return PointerInteractionMode.SelectionHandleDrag;
-        if (button == MouseButton.Right && IsSelectionToolActive())
+        if (button == MouseButton.Right && IsSelectionToolActive() && _selectionPickMode != 0)
             return PointerInteractionMode.SelectionCornerPick;
         if (button == MouseButton.Left && IsSelectionToolActive() &&
             _selectionA is not null && _selectionB is not null)
