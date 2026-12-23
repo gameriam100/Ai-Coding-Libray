@@ -267,4 +267,5 @@ public partial class MainWindow
         DrawingOptionsPanel.Visibility = drawingMode ? Visibility.Visible : Visibility.Collapsed;
         UpdateSpeedButtonStyles();
     }
+
 }
