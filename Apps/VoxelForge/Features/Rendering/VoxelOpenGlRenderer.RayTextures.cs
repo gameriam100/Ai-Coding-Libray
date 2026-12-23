@@ -25,8 +25,11 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private bool SetChunkRayVoxelData((int X, int Y, int Z) key, RayVoxelChunkData data)
     {
-        RemoveChunkRayVoxelData(key);
-        if (data.IsEmpty || data.Shapes.Length == 0) return true;
+        if (data.IsEmpty || data.Shapes.Length == 0)
+        {
+            RemoveChunkRayVoxelData(key);
+            return true;
+        }
 
         // Ray data is an optional GPU representation: the packed legacy mesh is
         // still resident and can render the chunk if the additional ray resources
@@ -43,12 +46,22 @@ internal sealed partial class VoxelOpenGlRenderer
             if (!_rayVoxelShapeTextures.ContainsKey(hash) && newShapeKeys.Add(hash))
                 requiredBytes = checked(requiredBytes + RayVoxelShapeBytes);
         }
-        if (requiredBytes > MemoryBudget.GpuLimitBytes - MemoryBudget.GpuBytes)
+        long reclaimableBytes = 0;
+        if (_rayVoxelInstanceChunks.TryGetValue(key, out RayVoxelGpuInstanceChunk? oldInstances))
+            reclaimableBytes += oldInstances.Bytes;
+        if (_rayVoxelChunks.TryGetValue(key, out RayVoxelGpuChunk? oldChunk))
+            foreach (string oldShapeKey in oldChunk.ShapeKeys)
+                if (_rayVoxelShapeTextures.TryGetValue(oldShapeKey, out RayVoxelGpuShape? oldShape) &&
+                    oldShape.References == 1)
+                    reclaimableBytes += RayVoxelShapeBytes;
+
+        if (requiredBytes > MemoryBudget.GpuLimitBytes - MemoryBudget.GpuBytes + reclaimableBytes)
         {
             MemoryBudget.NoteGpuRefusal();
             return false;
         }
 
+        RemoveChunkRayVoxelData(key);
         var keys = new string[data.Shapes.Length];
         var textures = new int[data.Shapes.Length];
         int acquired = 0;
