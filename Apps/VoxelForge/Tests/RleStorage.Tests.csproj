@@ -20,7 +20,6 @@
     <Compile Include="../Core/Rendering/PackedVoxelVertex.cs" Link="Source/PackedVoxelVertex.cs" />
     <Compile Include="../Features/Building/BuildInteractionRules.cs" Link="Source/BuildInteractionRules.cs" />
     <Compile Include="../Features/Building/BakedBlockShape.cs" Link="Source/BakedBlockShape.cs" />
-    <Compile Include="BuildingInteractionDiagnostics.cs" />
     <Compile Include="../Features/Building/BakedChunkMesher.cs" Link="Source/BakedChunkMesher.cs" />
     <Compile Include="../Core/Rendering/VoxelShapeGeometryCache.cs" Link="Source/VoxelShapeGeometryCache.cs" />
     <Compile Include="../Core/Rendering/GpuRangeAllocator.cs" Link="Source/GpuRangeAllocator.cs" />
