@@ -26,6 +26,7 @@ public partial class MainWindow
             return;
         }
         WorldView_MouseUpCore(e.ChangedButton, e.GetPosition(OpenGlViewport), nativeInput: false);
+        RestoreInteractivePointerLockAfterButtonInput();
         e.Handled = true;
     }
 
@@ -33,8 +34,11 @@ public partial class MainWindow
     {
         if (!_editorStateInitialized) return;
         if (!TryAcceptPointerButtonTransition(changedButton, pressed: false)) return;
+        if ((changedButton == MouseButton.Left && !_leftDragging && _rightDragging) ||
+            (changedButton == MouseButton.Right && !_rightDragging && _leftDragging))
+            return;
 
-        if (changedButton == MouseButton.Right && _rightDragging)
+        if (changedButton == MouseButton.Right && _rightDragging && !UsesHoldRepeat)
         {
             Point finalPoint = _isInteractive && !_interactiveMenuOpen
                 ? RendererViewportCenter
@@ -105,7 +109,7 @@ public partial class MainWindow
             Point finalPoint = _isInteractive && !_interactiveMenuOpen
                 ? RendererViewportCenter
                 : _lastPreviewPoint;
-            HandlePlaceMovement(finalPoint);
+            if (!UsesHoldRepeat) HandlePlaceMovement(finalPoint);
             _rightDragging = false;
             _lastSmallPlaceCell = null;
             if (_smallBlocksMode || _smallPlaceStrokeCells.Count > 0)
@@ -157,7 +161,12 @@ public partial class MainWindow
     private void WorldView_MouseWheelCore(double delta)
     {
         if (!_editorStateInitialized) return;
-        if (_isInteractive || _interactiveMenuOpen) return;
+        if (_interactiveMenuOpen) return;
+        if (_isInteractive)
+        {
+            if (delta != 0) CycleSelectedBlock(delta < 0 ? 1 : -1);
+            return;
+        }
         _distance = Math.Clamp(_distance * (delta > 0 ? 0.88 : 1.14), 3.5, 500);
         ScheduleOrbitCameraUpdate();
     }
