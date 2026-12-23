@@ -470,9 +470,23 @@ public partial class MainWindow
         catch (InvalidOperationException) { }
     }
 
+    private void UpdateDiagnosticsHudPopupPosition()
+    {
+        if (!IsLoaded || OpenGlViewport is null || DiagnosticsHudPopup is null) return;
+        double popupWidth = DiagnosticsHudBorder.ActualWidth > 1
+            ? DiagnosticsHudBorder.ActualWidth
+            : 430.0;
+        double horizontalOffset = Math.Max(8.0, OpenGlViewport.ActualWidth - popupWidth - 12.0);
+        if (Math.Abs(DiagnosticsHudPopup.HorizontalOffset - horizontalOffset) > 0.5)
+            DiagnosticsHudPopup.HorizontalOffset = horizontalOffset;
+        if (Math.Abs(DiagnosticsHudPopup.VerticalOffset - 12.0) > 0.5)
+            DiagnosticsHudPopup.VerticalOffset = 12.0;
+    }
+
     private void UpdateNativeRendererBounds()
     {
         if (!IsLoaded || OpenGlViewport is null || GuiPanel is null) return;
+        UpdateDiagnosticsHudPopupPosition();
         try
         {
             double leftDip = GuiPanel.Visibility == Visibility.Visible
