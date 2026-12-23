@@ -2,7 +2,7 @@
 
 > **For AI coding assistants:** Read [AI_START_HERE.md](AI_START_HERE.md) before inspecting or changing code. It contains the project map, architecture guardrails, and resource-efficient workflow.
 
-**Version:** 1.6.064  
+**Version:** 1.6.076  
 **Platform:** 64-bit Windows 10 or later  
 **Built with:** C#, .NET 10, WPF, and OpenGL 3.3
 
@@ -32,7 +32,8 @@ Use **Run Full Tests** in the in-game diagnostics panel for the performance benc
 
 - `App` — application startup.
 - `Core` — shared engine and data systems.
-- `Features` — gameplay, editing, rendering, and settings.
+- `Features/Building` — block tools, modes, placement, selection, and texture makers.
+- `Features` — camera, player, audio, rendering, projects, and settings.
 - `UI` — windows and controls.
 - `Diagnostics` — performance and resource diagnostics.
 - `Tests` — standalone tests.
