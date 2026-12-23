@@ -58,6 +58,7 @@ internal sealed class OpenTkRenderHost : IDisposable
     private int _top = 120;
     private int _width = 1280;
     private int _height = 720;
+    private int _clipLeftPixels;
     private int _disposed;
     private int _pointerButtons;
     private int _releasePointerCaptureRequested;
@@ -159,6 +160,15 @@ internal sealed class OpenTkRenderHost : IDisposable
             _width = Math.Max(1, width);
             _height = Math.Max(1, height);
             ApplyBoundsLocked();
+        }
+    }
+
+    public void SetClipLeft(int clipLeftPixels)
+    {
+        lock (_sync)
+        {
+            _clipLeftPixels = Math.Clamp(clipLeftPixels, 0, Math.Max(0, _width - 1));
+            ApplyClipRegionLocked();
         }
     }
 
@@ -461,6 +471,22 @@ internal sealed class OpenTkRenderHost : IDisposable
         SetWindowPos(_nativeHandle, IntPtr.Zero, _left, _top, _width, _height,
             SwpNoActivate | SwpNoOwnerZOrder | SwpFrameChanged |
             (_visibleRequested != 0 ? SwpShowWindow : 0));
+        ApplyClipRegionLocked();
+    }
+
+    private void ApplyClipRegionLocked()
+    {
+        if (_nativeHandle == IntPtr.Zero) return;
+        if (_clipLeftPixels <= 0)
+        {
+            SetWindowRgn(_nativeHandle, IntPtr.Zero, true);
+            return;
+        }
+
+        IntPtr region = CreateRectRgn(_clipLeftPixels, 0, _width, _height);
+        if (region == IntPtr.Zero) return;
+        if (SetWindowRgn(_nativeHandle, region, true) == 0)
+            DeleteObject(region);
     }
 
     private void NotifyFrameRendered(in RenderFrameMetrics metrics) => FrameRendered?.Invoke(metrics);
@@ -478,6 +504,15 @@ internal sealed class OpenTkRenderHost : IDisposable
             _ => 4
         };
         _pointerButtons = pressed ? _pointerButtons | mask : _pointerButtons & ~mask;
+        if (pressed)
+        {
+            IntPtr handle = _nativeHandle;
+            if (handle != IntPtr.Zero) SetCapture(handle);
+        }
+        else if (_pointerButtons == 0)
+        {
+            ReleaseCapture();
+        }
         if (!TryGetCursorScreenPosition(out double x, out double y)) return;
         PointerButtonChanged?.Invoke(button, pressed, x, y);
     }
@@ -540,6 +575,15 @@ internal sealed class OpenTkRenderHost : IDisposable
     private static extern bool SetWindowPos(IntPtr handle, IntPtr insertAfter,
         int x, int y, int width, int height, uint flags);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern int SetWindowRgn(IntPtr handle, IntPtr region, bool redraw);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    private static extern bool DeleteObject(IntPtr handle);
+
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr handle, int command);
 
@@ -554,6 +598,9 @@ internal sealed class OpenTkRenderHost : IDisposable
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool ClientToScreen(IntPtr handle, ref Win32Point point);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetCapture(IntPtr handle);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool ReleaseCapture();
