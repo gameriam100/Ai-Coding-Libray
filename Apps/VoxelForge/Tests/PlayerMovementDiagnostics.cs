@@ -13,6 +13,7 @@ internal static class PlayerMovementDiagnostics
         VerifyMovementKeyReleaseAfterRestart();
         VerifyWorldBoundariesIncludingNoClip();
         VerifyRegularBlockCollisionAndWallSliding();
+        VerifyCornerBlocking();
         VerifyThinMicroVoxelSweep();
         VerifyCustomShapeOccupancy();
     }
@@ -136,6 +137,27 @@ internal static class PlayerMovementDiagnostics
             "Player must stop at the regular-block contact face");
         AssertNear(moved.Z, 1.0,
             "Axis-separated movement must slide along a regular-block wall");
+    }
+
+    private static void VerifyCornerBlocking()
+    {
+        var fullBlocks = new CollisionOccupancyMap();
+        fullBlocks.SetOccupied(new Cell(1, 0, 0));
+        fullBlocks.SetOccupied(new Cell(0, 0, 1));
+        var microVoxels = new CollisionOccupancyMap();
+        var customShapes = new CustomShapeCollisionMap();
+        var bounds = new PlayerCollisionBounds(-10, 10, PlayerEyeHeight, 20, -10, 10);
+
+        PlayerPosition moved = PlayerCollisionResolver.Move(
+            new PlayerPosition(0.5, PlayerEyeHeight, 0.5),
+            new PlayerPosition(0.5, 0, 0.5),
+            false, PlayerWidth, PlayerHeight, PlayerEyeHeight,
+            bounds, fullBlocks, microVoxels, customShapes);
+
+        AssertBetween(moved.X, 0.699, 0.701,
+            "A solid corner must stop horizontal X movement at contact");
+        AssertBetween(moved.Z, 0.699, 0.701,
+            "A solid corner must stop horizontal Z movement at contact");
     }
 
     private static void VerifyThinMicroVoxelSweep()
