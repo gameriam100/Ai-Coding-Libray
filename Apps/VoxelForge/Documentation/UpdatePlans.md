@@ -4,7 +4,7 @@
 
 - Ray-renderer migration: completed as a hybrid pipeline. Ordinary blocks and custom 3D shapes are chunk-owned indexed meshes; only grouped 16³ microvoxel volumes use the DDA ray pass. Chunk snapshots, per-shape GPU sharing, instance batching, frustum culling, and context-thread resource release remain in place for microvoxels. Windows visual and large-world performance verification remains outstanding.
 
-- Custom 3D-block lighting: use neutral baked sunlight and no per-block light propagation for custom-block mesh vertices. The detail pass uses a minimal ambient-plus-directional shader path while retaining normal direction, texture color, atmosphere, and distance LOD; regular terrain keeps its existing lighting path.
+- Custom 3D-block lighting: implemented simplified directional shading with neutral baked sunlight and no per-block light propagation; regular terrain retains its normal sunlight and ambient-occlusion path.
 
 - Custom 3D-block chunk meshing: implemented. Baked 16³ occupancy and per-voxel materials into cached shape quads, merged outer surfaces into the base indexed range, and staged interior surfaces in the detail range. Sparse plane rows cap temporary mask memory; detail is omitted when it exceeds the shared 65,536-quad limit. Collision and saved source data remain unchanged.
 
@@ -14,14 +14,16 @@
 
 - Step 6 UI-thread snapshot preparation: custom baked shapes are now resolved once per block definition per chunk snapshot, rather than revalidating 4,096 occupancy bytes and material inputs for every placed instance. A regression diagnostic exercises 4,096 repeated lookups and verifies one retained entry per block type.
 
-- Step 7 custom 3D-block visibility: conservative per-shape-batch bounds are now tested against the camera frustum before instanced draw submission. Next, validate culling behavior and measure batch/instance submission changes in representative scenes; do not infer frame-rate gains from submission counters alone.
+- Custom shape visibility: baked custom geometry now uses the standard chunk-level frustum and region submission path. Per-shape instance culling is retired with the old custom-shape instancing renderer; measure chunk visibility and dense mixed-scene frame times on target hardware.
 
-- Step 8 custom 3D-block render profiling: initial per-frame custom instance, instanced batch, and indexed vertex-reference counters are implemented. Expand repeatable normal/custom/mixed workload benchmarks and capture GPU/CPU frame timings on target hardware.
+- Grouped microvoxel ray profiling: diagnostics now report parent volumes, ray shape batches, and proxy-vertex submissions. Capture CPU/GPU timings on target hardware; these counters describe submission work, not frame-rate improvement.
 
 - Camera stutter follow-up: temporarily reduce render resolution to 75% while orbit input is active, then restore the configured resolution 180 ms after input stops. Defer occlusion queries until the camera view is stable, and skip them for fewer than eight render regions where query overhead is unlikely to pay back. These changes target GPU fragment and driver-query work in dense custom 3D block scenes without changing saved quality settings.
 
 
 ## Completed
+
+- Editor ray picking now checks sparse packed occupancy against each ray's conservative chunk segment; multi-chunk AABBs scan allocated pages only, and active-stroke preview rebuilds are rate-limited. Collision occupancy diagnostics cover signed and multi-page queries.
 
 - Step 8 (custom 3D-block instancing counters): the renderer now reports custom detail instances submitted, instanced draw batches, and indexed vertex references for the last frame in performance exports. These are submission counters, not inferred GPU execution counts.
 
