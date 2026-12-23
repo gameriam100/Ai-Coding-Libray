@@ -71,7 +71,7 @@ public partial class MainWindow
         UpdateSelectionPickBanner();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
-        OpenGlViewport.Focus();
+        FocusViewportForPointerInput();
     }
 
     private void PickCornerB_Click(object sender, RoutedEventArgs e)
@@ -81,7 +81,7 @@ public partial class MainWindow
         UpdateSelectionPickBanner();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
-        OpenGlViewport.Focus();
+        FocusViewportForPointerInput();
     }
 
     private void CancelSelectionPick_Click(object sender, RoutedEventArgs e) => CancelSelectionPick();
@@ -104,17 +104,7 @@ public partial class MainWindow
     private void SelectionMode_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents) return;
-        bool wasEnabled = _selectionModeEnabled;
-        _selectionModeEnabled = SelectionModeBox.IsChecked == true;
-        if (!_selectionModeEnabled) _selectionPickMode = 0;
-        ApplySelectionModeLayout();
-        if (wasEnabled != _selectionModeEnabled)
-        {
-            UpdateSelectionVisual();
-            _lastPreviewSignature = null;
-            UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
-        }
-        SaveUserSettings();
+        SetSelectionModeEnabled(SelectionModeBox.IsChecked == true, save: true);
     }
 
     private void ApplySelectionModeLayout()
@@ -565,7 +555,23 @@ public partial class MainWindow
             _pendingRawMouse.Clear();
             _rawMouseInput.ResetAbsolutePositions();
         }
-        OpenGlViewport.Focus();
+        FocusViewportForPointerInput();
+    }
+
+    private void ApplySelectionHandleDragDelta(Vector delta)
+    {
+        if (_selectionDrag is null) return;
+        _selectionDragTotal += delta;
+        UpdateSelectionHandleDrag(_selectionDragTotal);
+    }
+
+    private void EndSelectionHandleDrag()
+    {
+        if (_selectionDrag is null) return;
+        _selectionDrag = null;
+        _selectionDragTotal = new Vector();
+        UpdateSelectionVisual();
+        ScheduleAutosave();
     }
 
     private void UpdateSelectionHandleDrag(Vector mouseDelta)
