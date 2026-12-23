@@ -380,9 +380,9 @@ public partial class MainWindow
             {
                 Interlocked.Exchange(ref _nativePointerMovePending, 0);
                 if (_renderShutdown.IsCancellationRequested) return;
-                bool firstPersonGameplay = _isInteractive && !_interactiveMenuOpen;
+                bool firstPersonRawInput = _isInteractive && !_interactiveMenuOpen && _rawMouseInput.IsRegistered;
                 Point point;
-                if (firstPersonGameplay)
+                if (firstPersonRawInput)
                 {
                     point = new Point(_rendererViewportLeftDip + RendererViewportCenter.X, RendererViewportCenter.Y);
                 }
