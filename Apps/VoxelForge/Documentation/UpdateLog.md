@@ -1,3 +1,4 @@
+1.6.047 — Replaced GLWpfControl with a dedicated OpenTK render thread and native window.
 1.6.046 — Routed all voxel types through instanced GPU ray rendering.
 1.6.045 — Fixed DDA edge/corner traversal in the ray voxel shader. Rays now advance all tied axes together instead of visiting zero-width side cells, preventing false edge hits that appear as outlines around blocks.
 1.6.044 — Added a GPU-budget preflight for ray voxel shape textures, per-chunk instance buffers, and shared proxy geometry. If the ray representation would exceed the renderer's GPU limit, the chunk keeps its existing packed-mesh fallback instead of partially allocating ray resources.

@@ -322,6 +322,10 @@ public partial class MainWindow : Window
     private long _nextChunkStreamDispatchTimestamp;
     private readonly IVoxelRenderBackend _renderBackend;
     private readonly RenderBackendCoordinator _renderCoordinator;
+    private readonly OpenTkRenderHost _renderHost;
+    private int _rendererPixelWidth = 1280;
+    private int _rendererPixelHeight = 720;
+    private int _renderMetricsDispatchPending;
     private bool _openGlAvailable;
     private int _graphicsShutdownState; // 0=normal, 1=waiting for context callback, 2=GL released, 3=timeout fallback
     private readonly EmergencyPerformanceGuard _emergencyPerformanceGuard = new();
@@ -399,6 +403,12 @@ public partial class MainWindow : Window
         _performanceDiagnostics.PhaseWindowCompleted += OnPerformancePhaseWindowCompleted;
         _renderBackend = new VoxelOpenGlRenderer(_performancePhases);
         _renderCoordinator = new RenderBackendCoordinator(_renderBackend);
+        _renderHost = new OpenTkRenderHost(_renderCoordinator);
+        _renderHost.ContextReady += RenderHost_ContextReady;
+        _renderHost.FramebufferResized += RenderHost_FramebufferResized;
+        _renderHost.FrameRendered += RenderHost_FrameRendered;
+        _renderHost.Failed += RenderHost_Failed;
+        _renderHost.Closed += RenderHost_Closed;
         LayoutUpdated += (_, _) =>
         {
             if (_benchmarkRunning)
@@ -442,46 +452,7 @@ public partial class MainWindow : Window
         if (!_graphicsPresetInitialized)
             ApplyGraphicsPreset(saveSettings: false);
 
-        int requestedSamples = MemoryBudget.ClampSamples(_antiAliasingSamples);
         _activeAntiAliasingSamples = 0;
-        int[] sampleAttempts = requestedSamples switch
-        {
-            >= 8 => [8, 4, 2, 0],
-            >= 4 => [4, 2, 0],
-            >= 2 => [2, 0],
-            _ => [0]
-        };
-        Exception? lastContextError = null;
-        foreach (int sampleCount in sampleAttempts)
-        {
-            try
-            {
-                OpenGlViewport.Start(new OpenTK.Wpf.GLWpfControlSettings
-                {
-                    MajorVersion = 3,
-                    MinorVersion = 3,
-                    Samples = sampleCount,
-                    RenderContinuously = false
-                });
-                _activeAntiAliasingSamples = sampleCount;
-                _openGlAvailable = true;
-                if (sampleCount != requestedSamples)
-                {
-                    StatusToastText.Text = $"Graphics compatibility fallback: requested {requestedSamples}× MSAA, active context uses {sampleCount}× for this session. Your saved MSAA preference remains {requestedSamples}×.";
-                    StatusToast.Visibility = Visibility.Visible;
-                }
-                break;
-            }
-            catch (Exception ex)
-            {
-                lastContextError = ex;
-            }
-        }
-        if (!_openGlAvailable)
-        {
-            StatusToastText.Text = $"VoxelForge requires an OpenGL 3.3 core-capable driver. Context creation failed: {lastContextError?.Message ?? "unknown graphics error"}";
-            StatusToast.Visibility = Visibility.Visible;
-        }
         _renderBackend.RenderWorkReady += RenderBackend_RenderWorkReady;
         SourceInitialized += (_, _) => InitializeRawMouseInput();
         StructuresListBox.ItemsSource = _structures;
@@ -492,6 +463,7 @@ public partial class MainWindow : Window
             if (GuiPanel is not null)
                 GuiPanel.Width = Math.Clamp(ActualWidth <= 700 ? ActualWidth - 24 : 380, 280, 420);
             _renderBackend.NotifyViewportResized();
+            UpdateNativeRendererBounds();
             UpdateCamera();
             if (_editorStateInitialized) UpdateChunkVisibility(true);
             UpdateCursorClip();
@@ -500,7 +472,10 @@ public partial class MainWindow : Window
         {
             UpdateCursorClip();
             UpdateFramePacingSettings();
+            UpdateNativeRendererBounds();
         };
+        SizeChanged += (_, _) => UpdateNativeRendererBounds();
+        StateChanged += (_, _) => UpdateNativeRendererVisibility();
         ContentRendered += (_, _) =>
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(InitializeEditorAfterFirstPaint));
         _editTimer.Tick += EditTimer_Tick;
@@ -560,6 +535,8 @@ public partial class MainWindow : Window
             UpdateSelectionActionDescription();
             UpdateSelectionPickBanner();
             if (_editorStateInitialized) UpdateChunkVisibility(true);
+            _renderHost.Start(new WindowInteropHelper(this).Handle);
+            UpdateNativeRendererBounds();
             RequestViewportRender();
             OpenGlViewport.Focus();
             UpdateFramePacingSettings();

@@ -56,7 +56,7 @@ public partial class MainWindow
             if (Interlocked.CompareExchange(ref _graphicsShutdownState, 1, 0) == 0)
             {
                 _renderCoordinator.RequestGraphicsShutdown();
-                OpenGlViewport?.InvalidateVisual();
+                _renderHost.RequestRender();
                 _ = Task.Run(async () =>
                 {
                     await Task.Delay(900).ConfigureAwait(false);
@@ -89,6 +89,7 @@ public partial class MainWindow
         _particles.Clear();
         _renderBackend.SetParticles(Array.Empty<ParticleInstance>());
         _renderBackend.RenderWorkReady -= RenderBackend_RenderWorkReady;
+        _renderHost.Dispose();
         _renderBackend.Dispose();
         _orbitCameraUpdateTimer.Stop();
         _orbitCameraUpdatePending = false;

@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.046</Version>
-    <AssemblyVersion>1.6.046.0</AssemblyVersion>
-    <FileVersion>1.6.046.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.046 - instanced ray renderer for all voxel types</InformationalVersion>
+    <Version>1.6.047</Version>
+    <AssemblyVersion>1.6.047.0</AssemblyVersion>
+    <FileVersion>1.6.047.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.047 - dedicated OpenTK render host</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
@@ -66,7 +66,7 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="OpenTK.GLWpfControl" Version="4.3.6" />
+    <PackageReference Include="OpenTK" Version="4.9.4" />
     <PackageReference Include="NAudio.Wasapi" Version="3.4.0" />
     <PackageReference Include="NAudio.WinMM" Version="3.4.0" />
   </ItemGroup>
