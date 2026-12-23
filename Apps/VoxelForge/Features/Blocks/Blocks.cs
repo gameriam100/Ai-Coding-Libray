@@ -109,7 +109,7 @@ public partial class MainWindow
         if (selectionToolWasActive != IsSelectionToolActive())
         {
             UpdateSelectionVisual();
-            UpdatePreview(_lastPreviewPoint);
+            UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
         }
         if (attributesWereActive || section == "attributes")
         {
@@ -560,7 +560,7 @@ public partial class MainWindow
         RenderQuickAccess();
         SaveQuickAccess();
         SaveUserSettings();
-        UpdatePreview(_lastPreviewPoint);
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
     }
 
     private void RenderQuickAccess()
@@ -656,7 +656,7 @@ public partial class MainWindow
         PlaceSpeedLabel.Visibility = drawingMode ? Visibility.Collapsed : Visibility.Visible;
         PlaceSpeedPanel.Visibility = drawingMode ? Visibility.Collapsed : Visibility.Visible;
         UpdateBrushSizeLabel();
-        UpdatePreview(_lastPreviewPoint);
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
         SaveUserSettings();
     }
 
@@ -665,7 +665,7 @@ public partial class MainWindow
         if (_suppressUiEvents || DrawingPlaneBox.SelectedItem is not ComboBoxItem item) return;
         _drawingPlane = item.Content?.ToString() ?? "Floor";
         _drawingAxis = null;
-        UpdatePreview(_lastPreviewPoint);
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
         SaveUserSettings();
     }
 
@@ -673,7 +673,7 @@ public partial class MainWindow
     {
         if (_suppressUiEvents || BrushShapeBox.SelectedItem is not ComboBoxItem item) return;
         _brushShape = item.Content?.ToString() ?? "Cube";
-        UpdatePreview(_lastPreviewPoint);
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
         SaveUserSettings();
     }
 
@@ -682,7 +682,7 @@ public partial class MainWindow
         if (_suppressUiEvents) return;
         _brushSize = Math.Clamp((int)Math.Round(BrushSizeSlider.Value), 1, 16);
         UpdateBrushSizeLabel();
-        UpdatePreview(_lastPreviewPoint);
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
         SaveUserSettings();
     }
 
@@ -693,7 +693,7 @@ public partial class MainWindow
         if (_suppressUiEvents) return;
         _mirrorX = MirrorXBox.IsChecked == true;
         _mirrorY = MirrorYBox.IsChecked == true;
-        UpdatePreview(_lastPreviewPoint);
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
         SaveUserSettings();
     }
 
@@ -701,6 +701,7 @@ public partial class MainWindow
     {
         if (_suppressUiEvents) return;
         _connectedBlocks = ConnectedBlocksBox.IsChecked == true;
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
         ShowStatus(_connectedBlocks ? "Connected block editing enabled." : "Connected block editing disabled.");
         SaveUserSettings();
     }
