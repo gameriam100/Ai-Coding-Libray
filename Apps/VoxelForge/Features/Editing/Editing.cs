@@ -784,6 +784,58 @@ public partial class MainWindow
         return firstBoundaryTime + (crossings - 1) * boundaryDelta;
     }
 
+    private static bool TrySkipUnoccupiedPickChunk(
+        CollisionOccupancyMap occupancy, Point3D origin, RenderChunkKey key, Vector3D direction,
+        CollisionOccupancyMap? blockOccupancy,
+        ref int x, ref int y, ref int z,
+        int stepX, int stepY, int stepZ,
+        double deltaX, double deltaY, double deltaZ,
+        ref double maxX, ref double maxY, ref double maxZ,
+        ref double currentT, double exit, double traceReach,
+        int chunkSize, out Vector3D entryNormal)
+    {
+        entryNormal = new Vector3D();
+        double chunkX = GetNextChunkBoundaryTime(x, stepX, maxX, deltaX, chunkSize);
+        double chunkY = GetNextChunkBoundaryTime(y, stepY, maxY, deltaY, chunkSize);
+        double chunkZ = GetNextChunkBoundaryTime(z, stepZ, maxZ, deltaZ, chunkSize);
+        double chunkExit = Math.Min(chunkX, Math.Min(chunkY, chunkZ));
+        if (!double.IsFinite(chunkExit) ||
+            chunkExit <= currentT + 1e-10 ||
+            chunkExit > exit + 1e-7 ||
+            chunkExit > traceReach + 1e-7)
+            return false;
+
+        // A populated chunk can still be empty along this particular ray segment.
+        // Test the segment's conservative cell AABB against the chunk's packed
+        // occupancy before falling back to per-voxel DDA steps.
+        Point3D segmentEnd = origin + direction * Math.Max(currentT, chunkExit - 1e-7);
+        int chunkMinX = key.X * chunkSize;
+        int chunkMinY = key.Y * chunkSize;
+        int chunkMinZ = key.Z * chunkSize;
+        int chunkMaxX = chunkMinX + chunkSize - 1;
+        int chunkMaxY = chunkMinY + chunkSize - 1;
+        int chunkMaxZ = chunkMinZ + chunkSize - 1;
+        int endX = (int)Math.Floor(segmentEnd.X);
+        int endY = (int)Math.Floor(segmentEnd.Y);
+        int endZ = (int)Math.Floor(segmentEnd.Z);
+        var min = new Cell(
+            Math.Clamp(Math.Min(x, endX), chunkMinX, chunkMaxX),
+            Math.Clamp(Math.Min(y, endY), chunkMinY, chunkMaxY),
+            Math.Clamp(Math.Min(z, endZ), chunkMinZ, chunkMaxZ));
+        var max = new Cell(
+            Math.Clamp(Math.Max(x, endX), chunkMinX, chunkMaxX),
+            Math.Clamp(Math.Max(y, endY), chunkMinY, chunkMaxY),
+            Math.Clamp(Math.Max(z, endZ), chunkMinZ, chunkMaxZ));
+        if (occupancy.IntersectsOccupiedBox(min, max))
+            return false;
+        if (blockOccupancy is not null && blockOccupancy.IntersectsOccupiedBox(
+            new Cell(FloorDiv16(min.X), FloorDiv16(min.Y), FloorDiv16(min.Z)),
+            new Cell(FloorDiv16(max.X), FloorDiv16(max.Y), FloorDiv16(max.Z))))
+            return false;
+
+        return true;
+    }
+
     private static bool TrySkipEmptyPickChunk(
         ref int x, ref int y, ref int z,
         int stepX, int stepY, int stepZ,
@@ -899,13 +951,19 @@ public partial class MainWindow
                     chunkHasBlocks = HasPickableCellsInChunk(chunkKey, includeSmallBlocks: false);
                 }
 
-                if (!chunkHasBlocks)
+                if (!chunkHasBlocks ||
+                    TrySkipUnoccupiedPickChunk(
+                        _collisionOccupancy, origin, chunkKey, direction, null,
+                        ref x, ref y, ref z, stepX, stepY, stepZ,
+                        deltaX, deltaY, deltaZ, ref maxX, ref maxY, ref maxZ,
+                        ref currentT, exit, traceReach, RenderChunkSize,
+                        out Vector3D skippedNormal))
                 {
                     if (TrySkipEmptyPickChunk(
                         ref x, ref y, ref z, stepX, stepY, stepZ,
                         deltaX, deltaY, deltaZ, ref maxX, ref maxY, ref maxZ,
                         ref currentT, exit, traceReach, RenderChunkSize, direction,
-                        out Vector3D skippedNormal))
+                        out skippedNormal))
                     {
                         normal = skippedNormal;
                         continue;
@@ -1020,13 +1078,19 @@ public partial class MainWindow
                     chunkHasBlocks = HasPickableCellsInChunk(chunkKey, includeSmallBlocks: true);
                 }
 
-                if (!chunkHasBlocks)
+                if (!chunkHasBlocks ||
+                    TrySkipUnoccupiedPickChunk(
+                        _microCollisionOccupancy, origin, chunkKey, direction, _collisionOccupancy,
+                        ref x, ref y, ref z, sx, sy, sz,
+                        dx, dy, dz, ref mx, ref my, ref mz,
+                        ref currentT, exit, traceReach, microChunkSize,
+                        out Vector3D skippedNormal))
                 {
                     if (TrySkipEmptyPickChunk(
                         ref x, ref y, ref z, sx, sy, sz,
                         dx, dy, dz, ref mx, ref my, ref mz,
                         ref currentT, exit, traceReach, microChunkSize, direction,
-                        out Vector3D skippedNormal))
+                        out skippedNormal))
                     {
                         normal = skippedNormal;
                         continue;
@@ -1099,14 +1163,17 @@ public partial class MainWindow
     private void UpdatePreview(Point point, double minimumIntervalMilliseconds = 8)
     {
         _lastPreviewPoint = point;
-        if (_strokeActive)
-        {
-            UpdateActiveStrokePreview();
-            return;
-        }
         var previewNow = DateTime.UtcNow;
         if ((previewNow - _lastPreviewBuild).TotalMilliseconds < minimumIntervalMilliseconds) return;
         _lastPreviewBuild = previewNow;
+        if (_strokeActive)
+        {
+            // High-rate pointer events can arrive faster than the preview can be
+            // rebuilt. Coalesce them to the same cadence as the normal hover
+            // preview instead of rebuilding the entire active stroke every event.
+            UpdateActiveStrokePreview();
+            return;
+        }
         if (IsSelectionToolActive())
         {
             _lastPreviewSignature = null;
