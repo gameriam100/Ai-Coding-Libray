@@ -1,0 +1,320 @@
+using Microsoft.Win32;
+using System.IO;
+using System.Collections.ObjectModel;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+using System.Windows.Interop;
+using System.Windows.Threading;
+
+namespace VoxelForge.Native;
+
+public partial class MainWindow
+{
+    private void SwitchTab(string tab) => OpenMenuSection(tab);
+
+    private void MenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button button && button.Tag is string section)
+            OpenMenuSection(section);
+    }
+
+    private void EditorModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressUiEvents || EditorModeBox.SelectedItem is not ComboBoxItem item) return;
+        SetEditorMode(item.Content?.ToString() ?? "Vanilla", updateControl: false, save: true);
+    }
+
+    private void SetEditorMode(string mode, bool updateControl, bool save)
+    {
+        string nextMode = mode is "Vanilla" or "Drawing" or "Painting" or "Structures" or "3D Blocks"
+            ? mode : "Vanilla";
+        string nextBrushMode = nextMode switch
+        {
+            "Drawing" => "Drawing",
+            "Painting" => "Paint",
+            _ => "Vanilla"
+        };
+        if ((_editorMode != nextMode || _brushMode != nextBrushMode) &&
+            (_leftDragging || _rightDragging || _strokeActive || _selectionDrag is not null ||
+             _smallPlaceStrokeCells.Count > 0))
+            FinalizePointerInteractions(preserveDrawingAxis: true);
+
+        _editorMode = nextMode;
+        _brushMode = nextBrushMode;
+        SyncEditorModeControls(updateEditorMode: updateControl);
+        UpdateBrushSizeLabel();
+        _lastPreviewSignature = null;
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
+        if (save) SaveUserSettings();
+    }
+
+    private void SyncEditorModeControls(bool updateEditorMode)
+    {
+        bool previousSuppression = _suppressUiEvents;
+        _suppressUiEvents = true;
+        try
+        {
+            if (updateEditorMode)
+                EditorModeBox.SelectedItem = EditorModeBox.Items.Cast<ComboBoxItem>()
+                    .FirstOrDefault(x => string.Equals(x.Content?.ToString(), _editorMode, StringComparison.Ordinal));
+            SelectionModeBox.IsChecked = _selectionModeEnabled;
+            ConnectedBlocksBox.IsChecked = _connectedBlocks;
+        }
+        finally
+        {
+            _suppressUiEvents = previousSuppression;
+        }
+
+        ApplyEditorModeLayout();
+        ApplySelectionModeLayout();
+    }
+
+    private void SetSelectionModeEnabled(bool enabled, bool save)
+    {
+        bool changed = _selectionModeEnabled != enabled;
+        if (changed && (_leftDragging || _rightDragging || _strokeActive ||
+            _selectionDrag is not null || _smallPlaceStrokeCells.Count > 0))
+            FinalizePointerInteractions(preserveDrawingAxis: true);
+        _selectionModeEnabled = enabled;
+        if (!enabled && _selectionDrag is null)
+            _selectionPickMode = 0;
+        SyncEditorModeControls(updateEditorMode: false);
+        if (changed)
+        {
+            UpdateSelectionVisual();
+            _lastPreviewSignature = null;
+            UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
+        }
+        if (save) SaveUserSettings();
+    }
+
+    private void ApplyEditorModeLayout()
+    {
+        bool brushMode = _editorMode is "Vanilla" or "Drawing" or "Painting";
+        SectionBrush.Visibility = brushMode ? Visibility.Visible : Visibility.Collapsed;
+        SectionStructures.Visibility = _editorMode == "Structures" ? Visibility.Visible : Visibility.Collapsed;
+        ThreeDBlocksModePanel.Visibility = _editorMode == "3D Blocks" ? Visibility.Visible : Visibility.Collapsed;
+        DrawingOptionsPanel.Visibility = _brushMode == "Drawing" ? Visibility.Visible : Visibility.Collapsed;
+        PlaceSpeedLabel.Visibility = _brushMode == "Drawing" ? Visibility.Collapsed : Visibility.Visible;
+        PlaceSpeedPanel.Visibility = _brushMode == "Drawing" ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void SelectedBlockShortcut_Click(object sender, RoutedEventArgs e)
+    {
+        OpenMenuSection("blocks");
+        if (_isBuildingCustomBlock)
+        {
+            BlockHomeScreen.Visibility = Visibility.Collapsed;
+            BlockPaletteScreen.Visibility = Visibility.Collapsed;
+            if (FindName("CustomBlockMakerPanel") is FrameworkElement makerPanel)
+                makerPanel.Visibility = Visibility.Visible;
+            if (FindName("CustomBlocksCategoryButton") is Button customCategory)
+                customCategory.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private bool IsSelectionToolActive() => _selectionModeEnabled || _selectionDrag is not null;
+
+    private void OpenMenuSection(string section)
+    {
+        bool selectionToolWasActive = IsSelectionToolActive();
+        bool attributesWereActive = _activeTab == "attributes";
+        if (section == "brush") section = "modes";
+        if (section == "selection")
+        {
+            SetSelectionModeEnabled(true, save: true);
+            section = "modes";
+        }
+        if (section == "structures")
+        {
+            SetEditorMode("Structures", updateControl: true, save: false);
+            section = "modes";
+        }
+
+        _activeTab = section;
+        SectionMenu.Visibility = section == "menu" ? Visibility.Visible : Visibility.Collapsed;
+        SectionModes.Visibility = section == "modes" ? Visibility.Visible : Visibility.Collapsed;
+        SectionBlocks.Visibility = section == "blocks" ? Visibility.Visible : Visibility.Collapsed;
+        SectionMaker.Visibility = section == "maker" ? Visibility.Visible : Visibility.Collapsed;
+        if (section == "blocks" && _isBuildingCustomBlock) SetMakerColorScreen(true);
+        SectionWaypoints.Visibility = section == "waypoints" ? Visibility.Visible : Visibility.Collapsed;
+        SectionAttributes.Visibility = section == "attributes" ? Visibility.Visible : Visibility.Collapsed;
+        SectionSettings.Visibility = section == "settings" ? Visibility.Visible : Visibility.Collapsed;
+        SectionWorlds.Visibility = section == "worlds" || section == "export" ? Visibility.Visible : Visibility.Collapsed;
+        SectionKeybinds.Visibility = section == "keybinds" ? Visibility.Visible : Visibility.Collapsed;
+        BackMenuButton.Visibility = section == "menu" ? Visibility.Collapsed : Visibility.Visible;
+        BackMenuButton.Content = "‹ Menu";
+        PaneTitle.Text = section switch
+        {
+            "menu" => "Menu",
+            "modes" => "Build",
+            "blocks" => "Blocks",
+            "maker" => "3D Maker",
+            "waypoints" => "Waypoints",
+            "attributes" => "Attributes",
+            "settings" => "Settings",
+            "worlds" or "export" => "Worlds",
+            "keybinds" => "Keybinds",
+            _ => "Menu"
+        };
+        if (section == "modes")
+            SyncEditorModeControls(updateEditorMode: false);
+        if (section == "settings")
+            ShowSettingsMenu();
+
+        if (selectionToolWasActive != IsSelectionToolActive())
+        {
+            UpdateSelectionVisual();
+            _lastPreviewSignature = null;
+            UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
+        }
+        if (attributesWereActive || section == "attributes")
+        {
+            UpdateAttributesPanel();
+            UpdateSelectionVisual();
+        }
+    }
+
+    private void BackMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeTab == "settings" && _activeSettingsPage != "menu")
+        {
+            ShowSettingsMenu();
+            return;
+        }
+
+        OpenMenuSection("menu");
+    }
+
+    private void EnterViewport_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isInteractive && _interactiveMenuOpen)
+            CloseInteractiveMenu();
+        else
+            EnterInteractiveMode();
+    }
+
+    private void TogglePin_Click(object sender, RoutedEventArgs e)
+    {
+        _isPinned = !_isPinned;
+        PinButton.Content = _isPinned ? "📌" : "📍";
+        PinButton.ToolTip = _isPinned
+            ? "Pinned: viewport clicks keep this menu open"
+            : "Unpinned: viewport clicks enter first-person mode";
+        PinButton.Background = _isPinned ? new SolidColorBrush(Color.FromRgb(234, 242, 255)) : Brushes.White;
+        SaveUserSettings();
+    }
+
+    private void ToggleSidebar()
+    {
+        if (!_isInteractive) EnterInteractiveMode();
+        else if (_interactiveMenuOpen) CloseInteractiveMenu();
+        else OpenInteractiveMenu();
+    }
+
+    private void BlockCategory_Click(object sender, RoutedEventArgs e) { }
+
+    private void Category_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.Tag is not string category) return;
+        if (_isBuildingCustomBlock && category == "custom")
+        {
+            ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
+            return;
+        }
+        _activeCategory = category;
+        BlockPaletteSearchBox.Clear();
+        BlockPaletteTitle.Text = category switch { "terrain" => "Nature", "wool" => "Wool", "color" => "Color Blocks", "custom" => "Custom Blocks", _ => "Concrete" };
+        BlockHomeScreen.Visibility = Visibility.Collapsed;
+        BlockPaletteScreen.Visibility = Visibility.Visible;
+        PopulateBlockPalette();
+    }
+
+    private void BackToCategories_Click(object sender, RoutedEventArgs e)
+    {
+        BlockPaletteScreen.Visibility = Visibility.Collapsed;
+        BlockHomeScreen.Visibility = Visibility.Visible;
+    }
+
+    private List<BlockDefinition> GetActivePaletteBlocks()
+    {
+        if (_paletteBlocksCache.TryGetValue(_activeCategory, out var cached)) return cached;
+        var blocks = _blocks.Where(block => block.Category == _activeCategory && !block.IsDeleted).ToList();
+        _paletteBlocksCache[_activeCategory] = blocks;
+        return blocks;
+    }
+
+    private void PopulateBlockPalette(bool forceRebuild = false)
+    {
+        if (forceRebuild) _paletteElementCache.Clear();
+        if (!_paletteElementCache.TryGetValue(_activeCategory, out var elements))
+        {
+            elements = new List<UIElement>();
+            foreach (var block in GetActivePaletteBlocks())
+            {
+                var wrapper = new Grid { Width = 56, Height = 58, Margin = new Thickness(2), Tag = block.Name };
+                var select = new Button
+                {
+                    Tag = block.Id,
+                    ToolTip = block.Name,
+                    Background = PixelPreviewBrush(block.Texture!),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(219, 227, 236)),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(2),
+                    Margin = new Thickness(0, 0, 0, 13)
+                };
+                select.Click += PaletteBlock_Click;
+                var context = new ContextMenu();
+                var favoriteItem = new MenuItem { Header = _favoriteIds.Contains(block.Id) ? "Remove favorite" : "Add to favorites" };
+                favoriteItem.Click += (_, _) => ToggleFavorite(block.Id);
+                context.Items.Add(favoriteItem);
+                if (block.IsCustom)
+                {
+                    var renameItem = new MenuItem { Header = "Rename" };
+                    renameItem.Click += (_, _) => RenameCustomBlock(block.Id);
+                    context.Items.Add(renameItem);
+                    var editItem = new MenuItem { Header = "Edit texture" };
+                    editItem.Click += (_, _) => EditCustomTextureBlock(block.Id);
+                    context.Items.Add(editItem);
+                    var duplicateItem = new MenuItem { Header = "Duplicate" };
+                    duplicateItem.Click += (_, _) => DuplicateCustomTextureBlock(block.Id);
+                    context.Items.Add(duplicateItem);
+                    context.Items.Add(new Separator());
+                    var deleteItem = new MenuItem { Header = "Delete custom block" };
+                    deleteItem.Click += (_, _) => DeleteCustomBlock(block.Id);
+                    context.Items.Add(deleteItem);
+                }
+                context.Opened += (_, _) => favoriteItem.Header = _favoriteIds.Contains(block.Id) ? "Remove favorite" : "Add to favorites";
+                select.ContextMenu = context;
+                var label = new TextBlock { Text = ShortBlockName(block.Name), FontSize = 8, Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105)), TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Stretch, TextTrimming = TextTrimming.CharacterEllipsis };
+                wrapper.Children.Add(select);
+                wrapper.Children.Add(label);
+                elements.Add(wrapper);
+            }
+            _paletteElementCache[_activeCategory] = elements;
+        }
+
+        BlockPaletteGrid.Children.Clear();
+        string search = BlockPaletteSearchBox.Text?.Trim() ?? string.Empty;
+        foreach (var element in elements)
+        {
+            if (element is Grid wrapper && wrapper.Tag is string blockName &&
+                (search.Length == 0 || blockName.Contains(search, StringComparison.OrdinalIgnoreCase)))
+                BlockPaletteGrid.Children.Add(element);
+        }
+
+        var paletteBlocks = GetActivePaletteBlocks();
+        int selectedIndex = paletteBlocks.FindIndex(b => b.Id == SelectedBlock.Id);
+        if (selectedIndex >= 0) _activePaletteIndex = selectedIndex;
+        else _activePaletteIndex = Math.Clamp(_activePaletteIndex, 0, Math.Max(0, paletteBlocks.Count - 1));
+    }
+
+}

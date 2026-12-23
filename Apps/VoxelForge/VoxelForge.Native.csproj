@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.074</Version>
-    <AssemblyVersion>1.6.074.0</AssemblyVersion>
-    <FileVersion>1.6.074.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.074 - unified connected building and corrected placement targeting</InformationalVersion>
+    <Version>1.6.076</Version>
+    <AssemblyVersion>1.6.076.0</AssemblyVersion>
+    <FileVersion>1.6.076.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.076 - grouped building tools and split editing modules</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>

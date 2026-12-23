@@ -13,7 +13,8 @@
 - Main code areas:
   - `App/`: startup and application resources.
   - `Core/`: shared engine systems, concurrency, performance, rendering, world storage and collision.
-  - `Features/`: gameplay and feature logic (blocks, camera, editing, input, etc.).
+  - `Features/Building/`: all block, placement, selection, and build-mode code.
+  - `Features/`: camera, player, audio, projects, rendering, and settings.
   - `UI/`: WPF windows and controls.
   - `Sky/`: sky configuration and shaders.
   - `Diagnostics/`: performance/resource diagnostics and benchmark tools.
