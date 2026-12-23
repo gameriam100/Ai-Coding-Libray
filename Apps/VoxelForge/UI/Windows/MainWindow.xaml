@@ -138,31 +138,125 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
-                            <StackPanel x:Name="ModeSelectorPanel" Grid.Row="0" Visibility="Collapsed" Margin="0,0,0,8">
-                                <TextBlock Text="EDITOR MODES" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="2,0,0,4" />
-                                <UniformGrid x:Name="ModeSelectorGrid" Columns="2">
-                                    <Button Tag="blocks" Content="▦  Blocks" MinHeight="36" Margin="2" FontSize="11" FontWeight="SemiBold" Click="MenuItem_Click" />
-                                    <Button Tag="brush" Content="✎  Brush" MinHeight="36" Margin="2" FontSize="11" FontWeight="SemiBold" Click="MenuItem_Click" />
-                                    <Button Tag="selection" Content="⌗  Selection" MinHeight="36" Margin="2" FontSize="11" FontWeight="SemiBold" Click="MenuItem_Click" />
-                                    <Button Tag="structures" Content="▤  Structures" MinHeight="36" Margin="2" FontSize="11" FontWeight="SemiBold" Click="MenuItem_Click" />
-                                    <Button Tag="waypoints" Content="⌖  Waypoints" MinHeight="36" Margin="2" FontSize="11" FontWeight="SemiBold" Click="MenuItem_Click" />
-                                    <Button Tag="attributes" Content="⚙  Attributes" MinHeight="36" Margin="2" FontSize="11" FontWeight="SemiBold" Click="MenuItem_Click" />
-                                </UniformGrid>
-                            </StackPanel>
+                            
                             <Grid Grid.Row="1">
                                 <!-- MAIN MENU -->
                                 <StackPanel x:Name="SectionModes" Visibility="Collapsed" Margin="2,4,2,8">
-                                    <TextBlock Text="MODES" FontSize="12" FontWeight="Bold" Foreground="#172033" Margin="2,4,2,6" />
-                                    <TextBlock Text="Choose an editor mode above. Each mode has its own dedicated tools and controls." FontSize="11" Foreground="#64748B" TextWrapping="Wrap" Margin="2,0,2,8" />
+                                    <TextBlock Text="BUILD MODE" FontSize="12" FontWeight="Bold" Foreground="#172033" Margin="2,2,2,5" />
+                                    <ComboBox x:Name="EditorModeBox" SelectedIndex="0" SelectionChanged="EditorModeBox_SelectionChanged">
+                                        <ComboBoxItem Content="Vanilla" />
+                                        <ComboBoxItem Content="Drawing" />
+                                        <ComboBoxItem Content="Painting" />
+                                        <ComboBoxItem Content="Structures" />
+                                        <ComboBoxItem Content="3D Blocks" />
+                                    </ComboBox>
+                                    <TextBlock Text="Choose what the build controls do." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="2,4,2,8" />
+                                    <StackPanel x:Name="SectionBrush" Visibility="Collapsed">
+                                <controls:NineSlicePanel Style="{StaticResource SectionCard}">
+                                    <StackPanel>
+                                        <ComboBox x:Name="BrushModeBox" Visibility="Collapsed" SelectionChanged="BrushModeBox_SelectionChanged">
+                                            <ComboBoxItem Content="Vanilla"/><ComboBoxItem Content="Drawing"/><ComboBoxItem Content="Paint"/>
+                                        </ComboBox>
+                                        <StackPanel x:Name="DrawingOptionsPanel" Visibility="Collapsed">
+                                            <TextBlock Text="DRAWING PLANE" Style="{StaticResource FieldLabel}" />
+                                            <ComboBox x:Name="DrawingPlaneBox" SelectedIndex="0" SelectionChanged="DrawingPlaneBox_SelectionChanged">
+                                                <ComboBoxItem Content="Floor"/><ComboBoxItem Content="Wall"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ConnectedBlocksBox" Content="Connected blocks" Margin="0,7,0,4" Checked="ConnectedBlocksBox_Changed" Unchecked="ConnectedBlocksBox_Changed" />
+                                        <TextBlock Text="SHAPE" Style="{StaticResource FieldLabel}" />
+                                        <ComboBox x:Name="BrushShapeBox" SelectionChanged="BrushShapeBox_SelectionChanged">
+                                            <ComboBoxItem Content="Cube"/><ComboBoxItem Content="Sphere"/><ComboBoxItem Content="Cylinder"/><ComboBoxItem Content="Pyramid"/><ComboBoxItem Content="Plane"/><ComboBoxItem Content="Cone"/><ComboBoxItem Content="Diamond"/><ComboBoxItem Content="Hollow cube"/><ComboBoxItem Content="Ring"/><ComboBoxItem Content="Dome"/>
+                                        </ComboBox>
+                                        <TextBlock Text="BREAK SPEED" Style="{StaticResource FieldLabel}" />
+                                        <UniformGrid x:Name="BreakSpeedPanel" Columns="4">
+                                            <Button Tag="very-slow" Content="Very slow" FontSize="9" Padding="2" Click="BuildSpeed_Click"/><Button Tag="slow" Content="Slow" FontSize="9" Padding="2" Click="BuildSpeed_Click"/><Button Tag="normal" Content="Normal" FontSize="9" Padding="2" Click="BuildSpeed_Click"/><Button Tag="fast" Content="Fast" FontSize="9" Padding="2" Click="BuildSpeed_Click"/>
+                                        </UniformGrid>
+                                        <TextBlock x:Name="PlaceSpeedLabel" Text="PLACE SPEED · VANILLA / PAINT ONLY" Style="{StaticResource FieldLabel}" />
+                                        <UniformGrid x:Name="PlaceSpeedPanel" Columns="4">
+                                            <Button Tag="very-slow" Content="Very slow" FontSize="9" Padding="2" Click="PlaceSpeed_Click"/><Button Tag="slow" Content="Slow" FontSize="9" Padding="2" Click="PlaceSpeed_Click"/><Button Tag="normal" Content="Normal" FontSize="9" Padding="2" Click="PlaceSpeed_Click"/><Button Tag="fast" Content="Fast" FontSize="9" Padding="2" Click="PlaceSpeed_Click"/>
+                                        </UniformGrid>
+                                        <DockPanel Margin="0,7,0,0">
+                                            <TextBlock Text="BRUSH SIZE" Style="{StaticResource FieldLabel}" Margin="0" />
+                                            <TextBlock x:Name="BrushSizeValue" DockPanel.Dock="Right" Text="1³" Foreground="#2563EB" FontWeight="Bold" FontFamily="Consolas" />
+                                        </DockPanel>
+                                        <Slider x:Name="BrushSizeSlider" Minimum="1" Maximum="16" Value="1" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="BrushSizeSlider_ValueChanged" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                                            <TextBlock Text="Mirror" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                            <CheckBox x:Name="MirrorXBox" Content="X" Margin="0,0,12,0" Checked="MirrorBox_Changed" Unchecked="MirrorBox_Changed" />
+                                            <CheckBox x:Name="MirrorYBox" Content="Y" Checked="MirrorBox_Changed" Unchecked="MirrorBox_Changed" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </controls:NineSlicePanel>
+                            </StackPanel>
+                                    <StackPanel x:Name="SectionStructures" Visibility="Collapsed">
+                                <TextBlock Text="SAVE SELECTION" Style="{StaticResource FieldLabel}" />
+                                <TextBox x:Name="StructureNameBox" Text="My Structure" />
+                                <Button x:Name="SaveStructureButton" Content="Save selected structure" Background="#2563EB" Foreground="White" Click="SaveStructure_Click" />
+                                <TextBox x:Name="StructureSearchBox" Margin="0,8,0,4" ToolTip="Search structures" TextChanged="StructureSearch_TextChanged" />
+                                <ListBox x:Name="StructuresListBox" Height="390" SelectedValuePath="Id"
+                                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                         ScrollViewer.CanContentScroll="True">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Margin="2,3">
+                                                <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold" Foreground="#334155" />
+                                                <TextBlock Text="{Binding Summary}" FontSize="9" Foreground="#64748B" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <UniformGrid Columns="2">
+                                    <Button Content="Replace" Click="LoadStructure_Click"/><Button Content="Delete" Click="DeleteStructure_Click"/>
+                                </UniformGrid>
+                            </StackPanel>
+                                    <StackPanel x:Name="ThreeDBlocksModePanel" Visibility="Collapsed">
+                                        <controls:NineSlicePanel Style="{StaticResource SectionCard}">
+                                            <StackPanel>
+                                                <TextBlock Text="CUSTOM 3D BLOCKS" Style="{StaticResource FieldLabel}" />
+                                                <TextBlock Text="Create a block from a 16 × 16 × 16 voxel workspace, then place it like any other block." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                                <Button Content="Open 3D Block Maker" MinHeight="40" Background="#2563EB" Foreground="White" Click="OpenCustomBlockMaker_Click" />
+                                            </StackPanel>
+                                        </controls:NineSlicePanel>
+                                    </StackPanel>
+                                    <Border BorderBrush="#DBE3EC" BorderThickness="0,1,0,0" Margin="0,10,0,8" Padding="0,9,0,0">
+                                        <CheckBox x:Name="SelectionModeBox" Content="Enable Selection" FontWeight="SemiBold" Checked="SelectionMode_Changed" Unchecked="SelectionMode_Changed" />
+                                    </Border>
+                                    <TextBlock Text="Select, resize, move, or apply an operation to an area." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="2,0,2,6" />
+                                    <StackPanel x:Name="SectionSelection" Visibility="Collapsed">
+                                <controls:NineSlicePanel Style="{StaticResource SectionCard}">
+                                    <StackPanel>
+                                        <DockPanel LastChildFill="False" Margin="0,0,0,5">
+                                            <TextBlock Text="SELECTION" FontWeight="Bold" Foreground="#334155" VerticalAlignment="Center" />
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button Content="👁 View" ToolTip="Enter first-person view" Padding="7,3" Margin="0,0,4,0" Click="SelectionView_Click" />
+                                                <CheckBox x:Name="SelectionVisibleBox" Content="▣" ToolTip="Show or hide selection box" VerticalAlignment="Center" Margin="2,0,7,0" IsChecked="True" Checked="SelectionVisible_Changed" Unchecked="SelectionVisible_Changed" />
+                                                <Button Content="✕" ToolTip="Clear selection" Padding="7,3" Click="ResetSelection_Click" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <Border BorderBrush="#DBE3EC" BorderThickness="0,0,0,1" Padding="0,0,0,7" Margin="0,0,0,5">
+                                            <TextBlock x:Name="SelectionInfoLabel" Text="Pos 1 · Right-click a block to start" FontSize="11" Foreground="#475569" TextWrapping="Wrap" />
+                                        </Border>
+                                        <TextBlock Text="OPERATION" Style="{StaticResource FieldLabel}" />
+                                        <ComboBox x:Name="SelectionActionBox" SelectedIndex="0" SelectionChanged="SelectionActionBox_SelectionChanged">
+                                            <ComboBoxItem Content="Fill"/><ComboBoxItem Content="Hollow"/><ComboBoxItem Content="Replace"/><ComboBoxItem Content="Walls"/><ComboBoxItem Content="Ceiling"/><ComboBoxItem Content="Frame"/><ComboBoxItem Content="Pillars"/><ComboBoxItem Content="Checkerboard"/><ComboBoxItem Content="Clear"/>
+                                        </ComboBox>
+                                        <Button Content="Apply" Background="#2563EB" Foreground="White" Click="ApplySelection_Click" />
+                                        <Button Content="Clear chunks" Background="#FEE2E2" Foreground="#B91C1C" Click="ClearWorld_Click" />
+                                    </StackPanel>
+                                </controls:NineSlicePanel>
+                            </StackPanel>
                                 </StackPanel>
                             <StackPanel x:Name="SectionMenu">
-                                <TextBlock Text="VoxelForge 1.6.065" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="2,0,0,3" />
+                                <TextBlock Text="VoxelForge 1.6.072" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="2,0,0,3" />
                                 <TextBlock Text="EDITOR MENU" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="2,2,0,8" />
                                 <UniformGrid Columns="2">
                                     <Button Tag="modes" Content="▦  Modes" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
                                     <Button Tag="settings" Content="⚙  Settings" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
                                     <Button Tag="worlds" Content="▣  Worlds" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
                                     <Button Tag="keybinds" Content="⌨  Keybinds" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="waypoints" Content="⌖  Waypoints" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="attributes" Content="⚙  Attributes" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
                                 </UniformGrid>
                                 <Button x:Name="MainMenuBlockMakerButton" Content="Enter 3D Block Maker" MinHeight="58" Margin="4,8,4,2" FontSize="14" FontWeight="SemiBold" Click="OpenCustomBlockMaker_Click" />
                                 <Button x:Name="EnterViewportButton" Content="Enter World" MinHeight="52" Margin="4,6,4,2" FontSize="14" FontWeight="SemiBold" Background="#2563EB" Foreground="White" Click="EnterViewport_Click" />
@@ -231,93 +325,13 @@
                             </StackPanel>
 
                             <!-- BRUSH -->
-                            <StackPanel x:Name="SectionBrush" Visibility="Collapsed">
-                                <controls:NineSlicePanel Style="{StaticResource SectionCard}">
-                                    <StackPanel>
-                                        <TextBlock Text="MODE" Style="{StaticResource FieldLabel}" Margin="0" />
-                                        <ComboBox x:Name="BrushModeBox" SelectionChanged="BrushModeBox_SelectionChanged">
-                                            <ComboBoxItem Content="Vanilla"/><ComboBoxItem Content="Drawing"/><ComboBoxItem Content="Paint"/>
-                                        </ComboBox>
-                                        <StackPanel x:Name="DrawingOptionsPanel" Visibility="Collapsed">
-                                            <TextBlock Text="DRAWING PLANE" Style="{StaticResource FieldLabel}" />
-                                            <ComboBox x:Name="DrawingPlaneBox" SelectedIndex="0" SelectionChanged="DrawingPlaneBox_SelectionChanged">
-                                                <ComboBoxItem Content="Floor"/><ComboBoxItem Content="Wall"/>
-                                            </ComboBox>
-                                        </StackPanel>
-                                        <CheckBox x:Name="ConnectedBlocksBox" Content="Connected blocks" Margin="0,7,0,4" Checked="ConnectedBlocksBox_Changed" Unchecked="ConnectedBlocksBox_Changed" />
-                                        <TextBlock Text="SHAPE" Style="{StaticResource FieldLabel}" />
-                                        <ComboBox x:Name="BrushShapeBox" SelectionChanged="BrushShapeBox_SelectionChanged">
-                                            <ComboBoxItem Content="Cube"/><ComboBoxItem Content="Sphere"/><ComboBoxItem Content="Cylinder"/><ComboBoxItem Content="Pyramid"/><ComboBoxItem Content="Plane"/><ComboBoxItem Content="Cone"/><ComboBoxItem Content="Diamond"/><ComboBoxItem Content="Hollow cube"/><ComboBoxItem Content="Ring"/><ComboBoxItem Content="Dome"/>
-                                        </ComboBox>
-                                        <TextBlock Text="BREAK SPEED" Style="{StaticResource FieldLabel}" />
-                                        <UniformGrid x:Name="BreakSpeedPanel" Columns="4">
-                                            <Button Tag="very-slow" Content="Very slow" FontSize="9" Padding="2" Click="BuildSpeed_Click"/><Button Tag="slow" Content="Slow" FontSize="9" Padding="2" Click="BuildSpeed_Click"/><Button Tag="normal" Content="Normal" FontSize="9" Padding="2" Click="BuildSpeed_Click"/><Button Tag="fast" Content="Fast" FontSize="9" Padding="2" Click="BuildSpeed_Click"/>
-                                        </UniformGrid>
-                                        <TextBlock x:Name="PlaceSpeedLabel" Text="PLACE SPEED · VANILLA / PAINT ONLY" Style="{StaticResource FieldLabel}" />
-                                        <UniformGrid x:Name="PlaceSpeedPanel" Columns="4">
-                                            <Button Tag="very-slow" Content="Very slow" FontSize="9" Padding="2" Click="PlaceSpeed_Click"/><Button Tag="slow" Content="Slow" FontSize="9" Padding="2" Click="PlaceSpeed_Click"/><Button Tag="normal" Content="Normal" FontSize="9" Padding="2" Click="PlaceSpeed_Click"/><Button Tag="fast" Content="Fast" FontSize="9" Padding="2" Click="PlaceSpeed_Click"/>
-                                        </UniformGrid>
-                                        <DockPanel Margin="0,7,0,0">
-                                            <TextBlock Text="BRUSH SIZE" Style="{StaticResource FieldLabel}" Margin="0" />
-                                            <TextBlock x:Name="BrushSizeValue" DockPanel.Dock="Right" Text="1³" Foreground="#2563EB" FontWeight="Bold" FontFamily="Consolas" />
-                                        </DockPanel>
-                                        <Slider x:Name="BrushSizeSlider" Minimum="1" Maximum="16" Value="1" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="BrushSizeSlider_ValueChanged" />
-                                        <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
-                                            <TextBlock Text="Mirror" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,12,0" />
-                                            <CheckBox x:Name="MirrorXBox" Content="X" Margin="0,0,12,0" Checked="MirrorBox_Changed" Unchecked="MirrorBox_Changed" />
-                                            <CheckBox x:Name="MirrorYBox" Content="Y" Checked="MirrorBox_Changed" Unchecked="MirrorBox_Changed" />
-                                        </StackPanel>
-                                    </StackPanel>
-                                </controls:NineSlicePanel>
-                            </StackPanel>
+                            
 
                             <!-- SELECTION -->
-                            <StackPanel x:Name="SectionSelection" Visibility="Collapsed">
-                                <controls:NineSlicePanel Style="{StaticResource SectionCard}">
-                                    <StackPanel>
-                                        <DockPanel LastChildFill="False" Margin="0,0,0,5">
-                                            <TextBlock Text="SELECTION" FontWeight="Bold" Foreground="#334155" VerticalAlignment="Center" />
-                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                                <Button Content="👁 View" ToolTip="Enter first-person view" Padding="7,3" Margin="0,0,4,0" Click="SelectionView_Click" />
-                                                <CheckBox x:Name="SelectionVisibleBox" Content="▣" ToolTip="Show or hide selection box" VerticalAlignment="Center" Margin="2,0,7,0" IsChecked="True" Checked="SelectionVisible_Changed" Unchecked="SelectionVisible_Changed" />
-                                                <Button Content="✕" ToolTip="Clear selection" Padding="7,3" Click="ResetSelection_Click" />
-                                            </StackPanel>
-                                        </DockPanel>
-                                        <Border BorderBrush="#DBE3EC" BorderThickness="0,0,0,1" Padding="0,0,0,7" Margin="0,0,0,5">
-                                            <TextBlock x:Name="SelectionInfoLabel" Text="Pos 1 · Right-click a block to start" FontSize="11" Foreground="#475569" TextWrapping="Wrap" />
-                                        </Border>
-                                        <TextBlock Text="OPERATION" Style="{StaticResource FieldLabel}" />
-                                        <ComboBox x:Name="SelectionActionBox" SelectedIndex="0" SelectionChanged="SelectionActionBox_SelectionChanged">
-                                            <ComboBoxItem Content="Fill"/><ComboBoxItem Content="Hollow"/><ComboBoxItem Content="Replace"/><ComboBoxItem Content="Walls"/><ComboBoxItem Content="Ceiling"/><ComboBoxItem Content="Frame"/><ComboBoxItem Content="Pillars"/><ComboBoxItem Content="Checkerboard"/><ComboBoxItem Content="Clear"/>
-                                        </ComboBox>
-                                        <Button Content="Apply" Background="#2563EB" Foreground="White" Click="ApplySelection_Click" />
-                                        <Button Content="Clear chunks" Background="#FEE2E2" Foreground="#B91C1C" Click="ClearWorld_Click" />
-                                    </StackPanel>
-                                </controls:NineSlicePanel>
-                            </StackPanel>
+                            
 
                             <!-- STRUCTURES -->
-                            <StackPanel x:Name="SectionStructures" Visibility="Collapsed">
-                                <TextBlock Text="SAVE SELECTION" Style="{StaticResource FieldLabel}" />
-                                <TextBox x:Name="StructureNameBox" Text="My Structure" />
-                                <Button x:Name="SaveStructureButton" Content="Save selected structure" Background="#2563EB" Foreground="White" Click="SaveStructure_Click" />
-                                <TextBox x:Name="StructureSearchBox" Margin="0,8,0,4" ToolTip="Search structures" TextChanged="StructureSearch_TextChanged" />
-                                <ListBox x:Name="StructuresListBox" Height="390" SelectedValuePath="Id"
-                                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                                         ScrollViewer.CanContentScroll="True">
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <StackPanel Margin="2,3">
-                                                <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold" Foreground="#334155" />
-                                                <TextBlock Text="{Binding Summary}" FontSize="9" Foreground="#64748B" />
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
-                                <UniformGrid Columns="2">
-                                    <Button Content="Replace" Click="LoadStructure_Click"/><Button Content="Delete" Click="DeleteStructure_Click"/>
-                                </UniformGrid>
-                            </StackPanel>
+                            
 
                             <!-- WAYPOINTS -->
                             <StackPanel x:Name="SectionWaypoints" Visibility="Collapsed">
