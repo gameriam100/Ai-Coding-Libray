@@ -535,7 +535,7 @@ public partial class MainWindow
                 centers.Add(cell);
             }
             if (centers.Count > 0)
-                ApplyPlaceCentersBatch(centers);
+                ApplyPlaceCentersBatch(centers, immediateBuild: false);
         }
         if (_breakQueue.Count > 0)
         {
