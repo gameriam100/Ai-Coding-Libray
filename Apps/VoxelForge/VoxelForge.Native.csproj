@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.089</Version>
-    <AssemblyVersion>1.6.089.0</AssemblyVersion>
-    <FileVersion>1.6.089.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.089 - persistent first-person cursor confinement</InformationalVersion>
+    <Version>1.6.090</Version>
+    <AssemblyVersion>1.6.090.0</AssemblyVersion>
+    <FileVersion>1.6.090.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.090 - release-safe first-person mouse input</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
