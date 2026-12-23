@@ -250,6 +250,9 @@ public partial class MainWindow
         UpdateCursorClip();
         _renderHost.CenterCursorInClientArea();
         UpdateCamera();
+        _lastPreviewPoint = RendererViewportCenter;
+        _lastPreviewSignature = null;
+        UpdatePreview(RendererViewportCenter, minimumIntervalMilliseconds: 0);
         StartMovementFrames();
     }
 
@@ -352,6 +355,9 @@ public partial class MainWindow
         StartMovementFrames();
         // Camera coordinates are unchanged; this refresh only reapplies the same pose.
         UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: true);
+        _lastPreviewPoint = RendererViewportCenter;
+        _lastPreviewSignature = null;
+        UpdatePreview(RendererViewportCenter, minimumIntervalMilliseconds: 0);
     }
 
     private void ExitInteractiveMode()
@@ -448,7 +454,7 @@ public partial class MainWindow
         _lastPreviewPoint = aim;
         if (_leftDragging) HandleBreakMovement(aim);
         else if (_rightDragging) HandlePlaceMovement(aim);
-        else UpdatePreview(aim, minimumIntervalMilliseconds: 80);
+        else UpdatePreview(aim, minimumIntervalMilliseconds: 0);
     }
 
     private Point3D MoveCameraForSimulation(Point3D eye, Vector3D delta)

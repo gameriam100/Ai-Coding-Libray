@@ -208,7 +208,7 @@ public partial class MainWindow
 
         if (hit is null)
         {
-            if (changedButton == MouseButton.Right && !_connectedBlocks && !IsSelectionToolActive())
+            if (changedButton == MouseButton.Right && (!_connectedBlocks || _isInteractive) && !IsSelectionToolActive())
             {
                 _rightDragging = true;
                 _leftDragging = false;
@@ -221,7 +221,7 @@ public partial class MainWindow
             }
             return;
         }
-        if (_connectedBlocks && (changedButton == MouseButton.Left || changedButton == MouseButton.Right))
+        if (_connectedBlocks && !_isInteractive && (changedButton == MouseButton.Left || changedButton == MouseButton.Right))
         {
             ApplyConnectedGroup(hit.Cell, changedButton == MouseButton.Left);
             
@@ -513,7 +513,7 @@ public partial class MainWindow
         if (!_strokeActive)
         {
             if (hit is null) return;
-            if (_connectedBlocks)
+            if (_connectedBlocks && !_isInteractive)
             {
                 ApplyConnectedGroup(hit.Cell, false);
                 _rightDragging = false;
@@ -626,7 +626,7 @@ public partial class MainWindow
 
     private void WorldView_MouseLeave(object sender, MouseEventArgs e)
     {
-        if (!_rightDragging && !_leftDragging)
+        if (!_isInteractive && !_rightDragging && !_leftDragging)
         {
             _lastPreviewSignature = null;
             ClearPreviewGeometry();

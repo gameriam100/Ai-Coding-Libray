@@ -298,7 +298,7 @@ public partial class MainWindow
             return;
         }
 
-        bool manualSingleBlock = placing && _brushMode == "Vanilla" && _brushSize == 1 && !_connectedBlocks;
+        bool manualSingleBlock = placing && !_isInteractive && _brushMode == "Vanilla" && _brushSize == 1 && !_connectedBlocks;
         bool changed = false;
         if (placing && drawing)
         {
@@ -315,6 +315,11 @@ public partial class MainWindow
                     changed = true;
                 }
             }
+        }
+        else if (placing && _isInteractive)
+        {
+            changed = _strokeCenterCells.Count > 0 &&
+                ApplyPlaceCentersBatch(_strokeCenterCells, immediateBuild: true);
         }
         else
         {
@@ -581,8 +586,28 @@ public partial class MainWindow
         if (_brushMode == "Paint") return hit.Cell;
 
         var resolution = ResolveSmartPlacement(hit, point, gridSize: 1.0);
-        _lastPlacementResolution = resolution;
-        return new Cell(resolution.X, resolution.Y, resolution.Z);
+        Cell target = new(resolution.X, resolution.Y, resolution.Z);
+        if (hit.IsFloor && _isInteractive && IsPlayerIntersecting(target))
+        {
+            Vector3D forward = GetRay(point)?.Direction ??
+                new Vector3D(-Math.Sin(_yaw), 0, -Math.Cos(_yaw));
+            forward = new Vector3D(forward.X, 0, forward.Z);
+            if (forward.LengthSquared < 1e-8)
+                forward = new Vector3D(-Math.Sin(_yaw), 0, -Math.Cos(_yaw));
+            forward.Normalize();
+            for (int distance = 1; distance <= 4; distance++)
+            {
+                Cell candidate = new(
+                    target.X + (int)Math.Round(forward.X * distance, MidpointRounding.AwayFromZero),
+                    target.Y,
+                    target.Z + (int)Math.Round(forward.Z * distance, MidpointRounding.AwayFromZero));
+                if (!CanPlaceCell(candidate)) continue;
+                target = candidate;
+                break;
+            }
+        }
+        _lastPlacementResolution = resolution with { X = target.X, Y = target.Y, Z = target.Z };
+        return target;
     }
 
     private double ComputeCameraVerticalBuildIntent(Vector3D rayDirection)
