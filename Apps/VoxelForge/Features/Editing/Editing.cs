@@ -448,7 +448,7 @@ public partial class MainWindow
         // interactive/player mode: moving vertically changes the hit target even
         // when the mouse itself does not move.
         Point strokePoint = _isInteractive
-            ? new Point(OpenGlViewport.ActualWidth / 2, OpenGlViewport.ActualHeight / 2)
+            ? RendererViewportCenter
             : _lastPreviewPoint;
         if (_leftDragging && _strokeActive && !_strokeIsPlacement)
             HandleBreakMovement(strokePoint);
