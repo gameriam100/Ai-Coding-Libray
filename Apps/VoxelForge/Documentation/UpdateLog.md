@@ -1,3 +1,4 @@
+1.6.079 — Keep native and WPF pointer capture stable during first-person block placement; preserve menu and focus-loss unlocks.
 1.6.078 — Fixed first-person cursor lock and menu cursor release.
 1.6.077 — Fixed placement input, connected tools, and selection edits.
 1.6.076 — Grouped building tools and split large editing modules.

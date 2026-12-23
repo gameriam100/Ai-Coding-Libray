@@ -604,8 +604,12 @@ internal sealed class OpenTkRenderHost : IDisposable
             IntPtr handle = _nativeHandle;
             if (handle != IntPtr.Zero) SetCapture(handle);
         }
-        else if (_pointerButtons == 0)
+        else if (_pointerButtons == 0 &&
+                 Volatile.Read(ref _cursorHiddenRequested) == 0)
         {
+            // Keep native capture throughout first-person gameplay. The cursor is
+            // clipped and hidden while locked; ApplyInteractivePointerState explicitly
+            // releases capture when the menu opens, focus is lost, or gameplay exits.
             ReleaseCapture();
         }
         if (!TryGetCursorScreenPosition(out double x, out double y)) return;
