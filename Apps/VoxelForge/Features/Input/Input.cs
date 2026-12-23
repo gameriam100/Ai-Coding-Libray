@@ -431,6 +431,8 @@ public partial class MainWindow
                 _lastPreviewPoint = RendererViewportCenter;
             else
                 UpdatePreview(RendererViewportCenter, minimumIntervalMilliseconds: 80);
+            _lastMouse = RendererViewportCenter;
+            _renderHost.CenterCursorInClientArea();
             return;
         }
 
@@ -523,7 +525,8 @@ public partial class MainWindow
             if (initialTarget is null) return;
             BeginVoxelStroke(true, hit, initialTarget.Value, point);
             _editTimer.Start();
-            QueueActivePlacementCenters();
+            if (!_isInteractive)
+                QueueActivePlacementCenters();
             return;
         }
 
@@ -537,7 +540,8 @@ public partial class MainWindow
             target = target.Value with { Y = verticalTarget.Y };
 
         AddStrokeSegment(target.Value, placing: true);
-        QueueActivePlacementCenters();
+        if (!_isInteractive)
+            QueueActivePlacementCenters();
     }
 
     private void WorldView_MouseUp(object sender, MouseButtonEventArgs e)

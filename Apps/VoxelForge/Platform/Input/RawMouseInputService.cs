@@ -23,6 +23,7 @@ internal sealed class RawMouseInputService : IDisposable
     private readonly Func<bool> _shouldProcessInput;
     private readonly Action _dpiChanged;
     private readonly Action _inputReceived;
+    private readonly Action _recenterCursor;
     private readonly AtomicMouseDeltaBuffer _deltaBuffer;
     private readonly Dictionary<IntPtr, (int X, int Y)> _lastAbsolutePositions = new();
     private HwndSource? _source;
@@ -31,12 +32,13 @@ internal sealed class RawMouseInputService : IDisposable
     private bool _disposed;
 
     public RawMouseInputService(Window owner, Func<bool> shouldProcessInput, Action dpiChanged,
-        Action inputReceived, AtomicMouseDeltaBuffer deltaBuffer)
+        Action inputReceived, Action recenterCursor, AtomicMouseDeltaBuffer deltaBuffer)
     {
         _owner = owner;
         _shouldProcessInput = shouldProcessInput;
         _dpiChanged = dpiChanged;
         _inputReceived = inputReceived;
+        _recenterCursor = recenterCursor;
         _deltaBuffer = deltaBuffer;
     }
 
@@ -117,7 +119,11 @@ internal sealed class RawMouseInputService : IDisposable
             }
 
             _deltaBuffer.Add(deltaX, deltaY);
-            if (Math.Abs(deltaX) + Math.Abs(deltaY) > 0.01) _inputReceived();
+            if (Math.Abs(deltaX) + Math.Abs(deltaY) > 0.01)
+            {
+                _inputReceived();
+                _recenterCursor();
+            }
         }
         catch (Exception ex) when (ex is ArgumentException or OverflowException)
         {

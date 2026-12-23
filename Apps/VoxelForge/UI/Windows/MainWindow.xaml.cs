@@ -470,6 +470,7 @@ public partial class MainWindow : Window
                 UpdateCursorClip();
             })),
             () => Interlocked.Exchange(ref _lastInteractiveInputTimestamp, System.Diagnostics.Stopwatch.GetTimestamp()),
+            _renderHost.CenterCursorInClientArea,
             _pendingRawMouse);
         // Load saved rendering preferences before creating the fixed OpenGL context.
         LoadUserSettings();

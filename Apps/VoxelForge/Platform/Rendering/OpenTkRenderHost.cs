@@ -251,7 +251,7 @@ internal sealed class OpenTkRenderHost : IDisposable
         try
         {
             GLFW.SetInputMode(window.WindowPtr, CursorStateAttribute.Cursor,
-                requested != 0 ? CursorModeValue.CursorDisabled : CursorModeValue.CursorNormal);
+                requested != 0 ? CursorModeValue.CursorHidden : CursorModeValue.CursorNormal);
             Volatile.Write(ref _cursorModeApplied, requested);
         }
         catch (Exception exception)
@@ -536,15 +536,12 @@ internal sealed class OpenTkRenderHost : IDisposable
             _ => 4
         };
         _pointerButtons = pressed ? _pointerButtons | mask : _pointerButtons & ~mask;
-        // CursorDisabled already owns capture and recentering in first-person.
-        // Win32 SetCapture is retained only for ordinary editor drag operations.
-        bool disabledCursor = Volatile.Read(ref _cursorHiddenRequested) != 0;
         if (pressed)
         {
             IntPtr handle = _nativeHandle;
-            if (!disabledCursor && handle != IntPtr.Zero) SetCapture(handle);
+            if (handle != IntPtr.Zero) SetCapture(handle);
         }
-        else if (_pointerButtons == 0 && !disabledCursor)
+        else if (_pointerButtons == 0)
         {
             ReleaseCapture();
         }
@@ -580,8 +577,7 @@ internal sealed class OpenTkRenderHost : IDisposable
     private void ApplyPointerCaptureRequests()
     {
         if (Interlocked.Exchange(ref _releasePointerCaptureRequested, 0) == 0) return;
-        if (Volatile.Read(ref _cursorHiddenRequested) == 0)
-            ReleaseCapture();
+        ReleaseCapture();
         _pointerButtons = 0;
     }
 
