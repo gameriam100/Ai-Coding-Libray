@@ -11,6 +11,10 @@ internal static class BakedChunkMesherDiagnostics
         materials[0] = 0;
         materials[1] = 1;
 
+        BakedBlockShape solidColorShape = BakedBlockShape.For(occupancy, null, null);
+        if (solidColorShape.Quads.Any(quad => quad.Height > 1))
+            throw new InvalidOperationException("Custom shape baking inflated a thin shape.");
+
         BakedBlockShape shape = BakedBlockShape.For(occupancy, materials, ["red", "blue"]);
         if (shape.Quads.Max(quad => quad.Plane) != 2)
             throw new InvalidOperationException("Custom shape baking changed the source voxel dimensions.");
