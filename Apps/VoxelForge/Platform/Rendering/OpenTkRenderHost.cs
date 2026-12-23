@@ -214,7 +214,7 @@ internal sealed class OpenTkRenderHost : IDisposable
         SetCursorPos(left + (right - left) / 2, top + (bottom - top) / 2);
     }
 
-    private void ApplyCursorModeOnMainThread()
+    private unsafe void ApplyCursorModeOnMainThread()
     {
         if (Environment.CurrentManagedThreadId != _mainThreadId) return;
         NativeRenderWindow? window = _window;
