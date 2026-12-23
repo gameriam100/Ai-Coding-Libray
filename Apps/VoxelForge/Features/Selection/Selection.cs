@@ -407,6 +407,13 @@ public partial class MainWindow
         return (point - (a + segment * t)).Length;
     }
 
+    private static Vector3D AxisVector(string axis) => axis switch
+    {
+        "x" => new Vector3D(1, 0, 0),
+        "y" => new Vector3D(0, 1, 0),
+        _ => new Vector3D(0, 0, 1)
+    };
+
     private SelectionHandleHit? HitSelectionHandle(Point point)
     {
         Point? moveCenter = null;
