@@ -26,25 +26,43 @@ public partial class MainWindow
             OpenMenuSection(section);
     }
 
-    private static bool IsEditorModeSection(string section) =>
-        section is "blocks" or "brush" or "selection" or "structures" or "waypoints" or "attributes";
-
-    private void UpdateModeSelectorState(string section)
+    private void EditorModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        foreach (Button button in ModeSelectorGrid.Children.OfType<Button>())
-        {
-            bool active = string.Equals(button.Tag?.ToString(), section, StringComparison.Ordinal);
-            button.Background = active
-                ? new SolidColorBrush(Color.FromRgb(220, 252, 231))
-                : Brushes.White;
-            button.BorderBrush = active
-                ? new SolidColorBrush(Color.FromRgb(22, 163, 74))
-                : new SolidColorBrush(Color.FromRgb(219, 227, 236));
-            button.Foreground = active
-                ? new SolidColorBrush(Color.FromRgb(22, 101, 52))
-                : new SolidColorBrush(Color.FromRgb(51, 65, 85));
-            button.FontWeight = active ? FontWeights.Bold : FontWeights.SemiBold;
-        }
+        if (_suppressUiEvents || EditorModeBox.SelectedItem is not ComboBoxItem item) return;
+        SetEditorMode(item.Content?.ToString() ?? "Vanilla", updateControl: false, save: true);
+    }
+
+    private void SetEditorMode(string mode, bool updateControl, bool save)
+    {
+        _editorMode = mode is "Vanilla" or "Drawing" or "Painting" or "Structures" or "3D Blocks"
+            ? mode : "Vanilla";
+        if (_editorMode == "Vanilla") _brushMode = "Vanilla";
+        else if (_editorMode == "Drawing") _brushMode = "Drawing";
+        else if (_editorMode == "Painting") _brushMode = "Paint";
+
+        _suppressUiEvents = true;
+        if (updateControl)
+            EditorModeBox.SelectedItem = EditorModeBox.Items.Cast<ComboBoxItem>()
+                .FirstOrDefault(x => string.Equals(x.Content?.ToString(), _editorMode, StringComparison.Ordinal));
+        BrushModeBox.SelectedIndex = _brushMode switch { "Drawing" => 1, "Paint" => 2, _ => 0 };
+        _suppressUiEvents = false;
+
+        ApplyEditorModeLayout();
+        UpdateBrushSizeLabel();
+        _lastPreviewSignature = null;
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
+        if (save) SaveUserSettings();
+    }
+
+    private void ApplyEditorModeLayout()
+    {
+        bool brushMode = _editorMode is "Vanilla" or "Drawing" or "Painting";
+        SectionBrush.Visibility = brushMode ? Visibility.Visible : Visibility.Collapsed;
+        SectionStructures.Visibility = _editorMode == "Structures" ? Visibility.Visible : Visibility.Collapsed;
+        ThreeDBlocksModePanel.Visibility = _editorMode == "3D Blocks" ? Visibility.Visible : Visibility.Collapsed;
+        DrawingOptionsPanel.Visibility = _brushMode == "Drawing" ? Visibility.Visible : Visibility.Collapsed;
+        PlaceSpeedLabel.Visibility = _brushMode == "Drawing" ? Visibility.Collapsed : Visibility.Visible;
+        PlaceSpeedPanel.Visibility = _brushMode == "Drawing" ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void SelectedBlockShortcut_Click(object sender, RoutedEventArgs e)
@@ -61,25 +79,31 @@ public partial class MainWindow
         }
     }
 
-    private bool IsSelectionToolActive() => _activeTab is "selection" or "structures";
+    private bool IsSelectionToolActive() => _selectionModeEnabled;
 
     private void OpenMenuSection(string section)
     {
         bool selectionToolWasActive = IsSelectionToolActive();
         bool attributesWereActive = _activeTab == "attributes";
+        if (section == "brush") section = "modes";
+        if (section == "selection")
+        {
+            _selectionModeEnabled = true;
+            SelectionModeBox.IsChecked = true;
+            section = "modes";
+        }
+        if (section == "structures")
+        {
+            SetEditorMode("Structures", updateControl: true, save: false);
+            section = "modes";
+        }
+
         _activeTab = section;
-        bool isModePanel = IsEditorModeSection(section);
-        ModeSelectorPanel.Visibility = section == "modes" || isModePanel
-            ? Visibility.Visible : Visibility.Collapsed;
-        SectionModes.Visibility = section == "modes" ? Visibility.Visible : Visibility.Collapsed;
-        UpdateModeSelectorState(isModePanel ? section : string.Empty);
         SectionMenu.Visibility = section == "menu" ? Visibility.Visible : Visibility.Collapsed;
+        SectionModes.Visibility = section == "modes" ? Visibility.Visible : Visibility.Collapsed;
         SectionBlocks.Visibility = section == "blocks" ? Visibility.Visible : Visibility.Collapsed;
         SectionMaker.Visibility = section == "maker" ? Visibility.Visible : Visibility.Collapsed;
         if (section == "blocks" && _isBuildingCustomBlock) SetMakerColorScreen(true);
-        SectionBrush.Visibility = section == "brush" ? Visibility.Visible : Visibility.Collapsed;
-        SectionSelection.Visibility = section == "selection" ? Visibility.Visible : Visibility.Collapsed;
-        SectionStructures.Visibility = section == "structures" ? Visibility.Visible : Visibility.Collapsed;
         SectionWaypoints.Visibility = section == "waypoints" ? Visibility.Visible : Visibility.Collapsed;
         SectionAttributes.Visibility = section == "attributes" ? Visibility.Visible : Visibility.Collapsed;
         SectionSettings.Visibility = section == "settings" ? Visibility.Visible : Visibility.Collapsed;
@@ -90,12 +114,9 @@ public partial class MainWindow
         PaneTitle.Text = section switch
         {
             "menu" => "Menu",
-            "modes" => "Modes",
+            "modes" => "Build",
             "blocks" => "Blocks",
             "maker" => "3D Maker",
-            "brush" => "Brush",
-            "selection" => "Selection",
-            "structures" => "Structures",
             "waypoints" => "Waypoints",
             "attributes" => "Attributes",
             "settings" => "Settings",
@@ -103,12 +124,18 @@ public partial class MainWindow
             "keybinds" => "Keybinds",
             _ => "Menu"
         };
+        if (section == "modes")
+        {
+            ApplyEditorModeLayout();
+            ApplySelectionModeLayout();
+        }
         if (section == "settings")
             ShowSettingsMenu();
 
         if (selectionToolWasActive != IsSelectionToolActive())
         {
             UpdateSelectionVisual();
+            _lastPreviewSignature = null;
             UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
         }
         if (attributesWereActive || section == "attributes")

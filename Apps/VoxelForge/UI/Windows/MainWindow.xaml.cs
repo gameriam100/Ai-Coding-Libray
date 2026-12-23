@@ -150,6 +150,8 @@ public partial class MainWindow : Window
     private string _activeTab = "menu";
     private string _activeSettingsPage = "menu";
     private string _activeCategory = "terrain";
+    private string _editorMode = "Vanilla";
+    private bool _selectionModeEnabled;
     private string _brushMode = "Vanilla";
     private string _drawingPlane = "Floor";
     private string _brushShape = "Cube";
@@ -828,6 +830,8 @@ public partial class MainWindow : Window
         public List<CustomTextureBlockDto> CustomTextureBlocks { get; set; } = [];
         public string SelectedBlockId { get; set; } = "grass_block";
         public string BrushMode { get; set; } = "Vanilla";
+        public string EditorMode { get; set; } = "";
+        public bool SelectionModeEnabled { get; set; }
         public string DrawingPlane { get; set; } = "Floor";
         public string BrushShape { get; set; } = "Cube";
         public int BrushSize { get; set; } = 1;
