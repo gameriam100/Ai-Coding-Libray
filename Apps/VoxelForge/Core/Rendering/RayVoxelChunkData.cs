@@ -5,8 +5,8 @@ namespace VoxelForge.Native;
 
 /// <summary>
 /// CPU-side data contract for the experimental instanced voxel-ray renderer.
-/// A shape is stored as one byte per voxel: zero is empty and non-zero values
-/// are palette/material indices. The layout matches the ray shader's X-fastest
+/// A shape is stored as one byte per voxel: zero is empty, one selects the
+/// instance palette, and higher values select relative material layers. The layout matches the ray shader's X-fastest
 /// 3D texture addressing: x + Size * (z + Size * y).
 /// </summary>
 internal sealed class RayVoxelShape
