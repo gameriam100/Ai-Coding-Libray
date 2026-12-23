@@ -2176,7 +2176,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles,
             _multiDrawCounts, DrawElementsType.UnsignedInt,
             _multiDrawOffsets, drawCount, _multiDrawBaseVertices);
-        if (!drawMicroGeometry)
         return drawCount;
     }
 
