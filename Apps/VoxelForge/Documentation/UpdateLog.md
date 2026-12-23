@@ -1,3 +1,4 @@
+1.6.082 — Include shared GPU memory in compact diagnostics for integrated graphics systems.
 1.6.081 — Count rolling FPS on every native render callback instead of coalesced WPF metrics dispatches.
 1.6.080 — Separate RLE storage-call measurements from correctness-check allocations; label unsampled profiler phases as unavailable.
 1.6.079 — Keep native and WPF pointer capture stable during first-person block placement; preserve menu and focus-loss unlocks.
