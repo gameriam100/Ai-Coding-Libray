@@ -964,6 +964,7 @@ public partial class MainWindow
             (System.Diagnostics.Stopwatch.GetTimestamp() - snapshotPreparationStart) *
             1000.0 / System.Diagnostics.Stopwatch.Frequency);
         bool greedyMeshing = _greedyMeshingEnabled;
+        bool faceCulling = _blockFaceCullingEnabled;
         bool ambientOcclusion = _blockAmbientOcclusionEnabled;
         _ = Task.Run(async () =>
         {
@@ -1023,7 +1024,7 @@ public partial class MainWindow
                         entry => !customShapes.ContainsKey(entry.BlockId));
                     if (plainCells.Length > 0)
                         BuildGreedyChunkVertices(key, plainCells, occupancy, ambientLightLevels,
-                            lightSources, layerBasesSnapshot, greedyMeshing, true,
+                            lightSources, layerBasesSnapshot, greedyMeshing, faceCulling,
                             ambientOcclusion, useSunlightShading,
                             (key.X & 1) * RenderChunkSize, (key.Y & 1) * RenderChunkSize,
                             (key.Z & 1) * RenderChunkSize, vertices, token);
@@ -1060,7 +1061,7 @@ public partial class MainWindow
                         {
                             var detailVertices = new List<PackedVoxelVertex>();
                             baseQuadCount = BuildBakedBlockVertices(key, bakedInstances, occupancy, shapeAt,
-                                layerBasesSnapshot, true,
+                                layerBasesSnapshot, faceCulling,
                                 (key.X & 1) * RenderChunkSize, (key.Y & 1) * RenderChunkSize,
                                 (key.Z & 1) * RenderChunkSize, vertices, detailVertices, token);
                             if (vertices.Count + detailVertices.Count <= IndexedChunkMeshBuilder.MaxQuadsPerChunk * 4)
