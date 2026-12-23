@@ -212,7 +212,9 @@ public partial class MainWindow : Window
     // motion pass reduces fragment work on integrated GPUs without permanently changing quality.
     private readonly DispatcherTimer _cameraQualityRestoreTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(180) };
     // Recheck OS-level cursor confinement after native mouse processing.
-    private readonly DispatcherTimer _pointerLockKeepAliveTimer = new(DispatcherPriority.Background)
+    // Physical release recovery needs the UI dispatcher; OS cursor clipping is
+    // maintained independently by FirstPersonPointerLockController.
+    private readonly DispatcherTimer _pointerButtonRecoveryTimer = new(DispatcherPriority.Input)
     {
         Interval = TimeSpan.FromMilliseconds(16)
     };
@@ -279,6 +281,7 @@ public partial class MainWindow : Window
     private readonly IVoxelRenderBackend _renderBackend;
     private readonly RenderBackendCoordinator _renderCoordinator;
     private readonly OpenTkRenderHost _renderHost;
+    private FirstPersonPointerLockController _pointerLockController = null!;
     private readonly DiagnosticsHudOverlayHost _diagnosticsHudOverlay;
     private Border DiagnosticsHudBorder => _diagnosticsHudOverlay.Border;
     private TextBlock DiagnosticsHudText => _diagnosticsHudOverlay.DiagnosticsText;
