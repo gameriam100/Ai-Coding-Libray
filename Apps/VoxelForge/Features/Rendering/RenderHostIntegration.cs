@@ -136,6 +136,8 @@ public partial class MainWindow
                     WorldView_MouseDownCore(mapped, point, nativeInput: true);
                 else
                     WorldView_MouseUpCore(mapped, point, nativeInput: true);
+
+                RestoreInteractivePointerLockAfterButtonInput();
             }));
         }
         catch (InvalidOperationException) { }

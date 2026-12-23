@@ -10,6 +10,7 @@ internal static class PlayerInputBufferDiagnostics
         VerifyRevisionedSnapshotPublication();
         VerifyDuplicatePointerButtonTransitionsAreSuppressed();
         VerifyConcurrentDuplicateButtonPressIsAcceptedOnce();
+        VerifyNativeCaptureIsRetainedOnlyWhileGameplayPointerIsLocked();
     }
 
     private static void VerifyAccumulationAndSingleConsumption()
@@ -118,6 +119,14 @@ internal static class PlayerInputBufferDiagnostics
             throw new InvalidOperationException("Pointer-button state should accept input after focus is restored.");
     }
 
+
+    private static void VerifyNativeCaptureIsRetainedOnlyWhileGameplayPointerIsLocked()
+    {
+        if (!PointerCaptureRules.ShouldReacquireAfterButtonRelease(cursorLocked: true))
+            throw new InvalidOperationException("First-person pointer lock must reacquire native capture after mouse-up.");
+        if (PointerCaptureRules.ShouldReacquireAfterButtonRelease(cursorLocked: false))
+            throw new InvalidOperationException("Unlocked editor/menu input must release native capture after mouse-up.");
+    }
 
     private static void VerifyConcurrentDuplicateButtonPressIsAcceptedOnce()
     {

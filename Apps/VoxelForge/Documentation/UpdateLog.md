@@ -1,3 +1,4 @@
+1.6.088 — Keep native first-person pointer capture locked across mouse clicks; restore hold-repeat build/break actions and scroll block selection.
 1.6.087 — Make Selection a standalone Build mode with exclusive region picking/editing and legacy settings migration.
 1.6.086 — Suppress duplicate mouse-button transitions across input routes and clear held state after interaction finalization.
 1.6.085 — Cover player simulation snapshot revisions and final camera-state handoff with regression checks.
