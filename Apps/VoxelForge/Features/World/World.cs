@@ -1373,15 +1373,27 @@ public partial class MainWindow
         List<PackedVoxelVertex> output, List<PackedVoxelVertex> detailOutput, CancellationToken token)
     {
         var placements = new List<BakedPlacement>(instances.Count);
+        var materialLayersByShape = new Dictionary<BakedBlockShape, int[]>();
         foreach (BakedBlockInstance instance in instances)
         {
             if (!layerBases.TryGetValue(instance.BlockId, out int layerBase)) continue;
+            int[]? materialLayers = null;
+            if (instance.Shape.Materials is { } materialIds)
+            {
+                if (!materialLayersByShape.TryGetValue(instance.Shape, out materialLayers))
+                {
+                    materialLayers = new int[materialIds.Length];
+                    for (int i = 0; i < materialIds.Length; i++)
+                        materialLayers[i] = layerBases.TryGetValue(materialIds[i], out int colorLayer)
+                            ? colorLayer : layerBase;
+                    materialLayersByShape.Add(instance.Shape, materialLayers);
+                }
+            }
             placements.Add(new BakedPlacement(
                 instance.Cell.X - key.X * RenderChunkSize,
                 instance.Cell.Y - key.Y * RenderChunkSize,
                 instance.Cell.Z - key.Z * RenderChunkSize,
-                layerBase, instance.Shape,
-                instance.Shape.Materials?.Select(id => layerBases.TryGetValue(id, out int colorLayer) ? colorLayer : layerBase).ToArray()));
+                layerBase, instance.Shape, materialLayers));
         }
         return BakedChunkMesher.Build(placements,
             (x, y, z) => IsChunkOccupied(occupancy, x, y, z),
