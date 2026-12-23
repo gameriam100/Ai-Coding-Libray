@@ -106,6 +106,7 @@ public partial class MainWindow
 
     private void Window_StateChanged(object? sender, EventArgs e)
     {
+        UpdateNativeRendererBounds();
         UpdateNativeRendererVisibility();
         if (WindowState == System.Windows.WindowState.Minimized)
         {
