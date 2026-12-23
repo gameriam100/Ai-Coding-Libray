@@ -143,6 +143,7 @@ public partial class MainWindow : Window
     private bool _isOrbiting;
     private bool _leftDragging;
     private bool _rightDragging;
+    private readonly PointerButtonEventGate _pointerButtonEventGate = new();
     private bool _strokeUndoCaptured;
     private bool _infiniteRange;
     private bool _noClip;
