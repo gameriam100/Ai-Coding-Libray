@@ -1330,7 +1330,7 @@ public partial class MainWindow
         if (IsSelectionToolActive())
         {
             var selectionHit = GetHit(point);
-            if (_activeTab == "selection")
+            if (_selectionModeEnabled)
                 UpdateSelectionOperationPreview(selectionHit?.Cell);
             else
             {
@@ -1620,7 +1620,7 @@ public partial class MainWindow
         }
     }
 
-    private static float[] BuildPreviewSurfaceVertices(
+    private float[] BuildPreviewSurfaceVertices(
         HashSet<Cell> validCells, Color validColor,
         HashSet<Cell> invalidCells, Color invalidColor,
         HashSet<Cell>? warningCells = null, Color? warningColor = null,
@@ -1693,8 +1693,13 @@ public partial class MainWindow
         }
 
         var output = new List<float>(edges.Count * 24 * 7);
+        double minX = allCells.Min(cell => cell.X), maxX = allCells.Max(cell => cell.X) + 1.0;
+        double minY = allCells.Min(cell => cell.Y), maxY = allCells.Max(cell => cell.Y) + 1.0;
+        double minZ = allCells.Min(cell => cell.Z), maxZ = allCells.Max(cell => cell.Z) + 1.0;
+        Point3D center = new((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+        double width = Math.Clamp(GetWorldUnitsPerScreenPixel(center) * 3.0, 0.06, 0.42);
         foreach (var edge in edges.Values)
-            AppendThickPreviewEdge(output, edge.A, edge.B, edge.Color, 0.06);
+            AppendThickPreviewEdge(output, edge.A, edge.B, edge.Color, width);
         return output.ToArray();
 
         void AddEdge(Point3D a, Point3D b, Color color, int priority)

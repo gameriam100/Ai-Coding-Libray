@@ -384,6 +384,15 @@ public partial class MainWindow
     {
         if (!_editorStateInitialized) return;
         if (_interactiveMenuOpen && !_isInteractive) return;
+        if (_selectionDrag is not null)
+        {
+            Point now = ToRendererViewportPoint(viewportPoint);
+            Vector delta = now - _lastMouse;
+            _lastMouse = now;
+            _selectionDragTotal += delta;
+            UpdateSelectionHandleDrag(_selectionDragTotal);
+            return;
+        }
         if (_isInteractive && _interactiveMenuOpen)
         {
             if (viewportPoint.X < _rendererViewportLeftDip ||
@@ -401,19 +410,6 @@ public partial class MainWindow
             if (_leftDragging) HandleBreakMovement(menuPoint);
             else if (_rightDragging) HandlePlaceMovement(menuPoint);
             else UpdatePreview(menuPoint);
-            return;
-        }
-        if (_selectionDrag is not null)
-        {
-            if (_isInteractive)
-            {
-                Point now = ToRendererViewportPoint(viewportPoint);
-                Vector delta = now - _lastMouse;
-                _lastMouse = now;
-                _selectionDragTotal += delta;
-                UpdateSelectionHandleDrag(_selectionDragTotal);
-            }
-            else UpdateSelectionHandleDrag(ToRendererViewportPoint(viewportPoint) - _selectionDrag.StartPoint);
             return;
         }
 
