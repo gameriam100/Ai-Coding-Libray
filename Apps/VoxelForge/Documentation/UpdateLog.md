@@ -1,3 +1,4 @@
+1.6.065 — Consolidated six editor modes under one highlighted selector with dedicated panels.
 1.6.064 — Fixed cursor-aligned drag placement, first-person mouse lock, and high-resolution FPS pacing.
 1.6.060 — Baked fixed shapes; restored culling/LOD, ray-picking efficiency, and accurate diagnostics.
 1.6.059 — Restored hybrid block meshing and optimized custom-shape ray rendering.

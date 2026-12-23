@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:VoxelForge.Native"
-        Title="VoxelForge 1.6.054"
+        Title="VoxelForge 1.6.065"
         Width="1280" Height="780" MinWidth="520" MinHeight="520"
         WindowStartupLocation="CenterScreen" Background="#EEF2F7"
         Loaded="Window_Loaded" Closing="Window_Closing" LocationChanged="Window_LocationChanged"
@@ -134,17 +134,32 @@
                     </Border>
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="8">
                         <Grid>
-                            <!-- MAIN MENU -->
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <StackPanel x:Name="ModeSelectorPanel" Grid.Row="0" Visibility="Collapsed" Margin="0,0,0,8">
+                                <TextBlock Text="EDITOR MODES" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="2,0,0,4" />
+                                <UniformGrid x:Name="ModeSelectorGrid" Columns="2">
+                                    <Button Tag="blocks" Content="▦  Blocks" MinHeight="36" Margin="2" FontSize="11" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="brush" Content="✎  Brush" MinHeight="36" Margin="2" FontSize="11" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="selection" Content="⌗  Selection" MinHeight="36" Margin="2" FontSize="11" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="structures" Content="▤  Structures" MinHeight="36" Margin="2" FontSize="11" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="waypoints" Content="⌖  Waypoints" MinHeight="36" Margin="2" FontSize="11" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="attributes" Content="⚙  Attributes" MinHeight="36" Margin="2" FontSize="11" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                </UniformGrid>
+                            </StackPanel>
+                            <Grid Grid.Row="1">
+                                <!-- MAIN MENU -->
+                                <StackPanel x:Name="SectionModes" Visibility="Collapsed" Margin="2,4,2,8">
+                                    <TextBlock Text="MODES" FontSize="12" FontWeight="Bold" Foreground="#172033" Margin="2,4,2,6" />
+                                    <TextBlock Text="Choose an editor mode above. Each mode has its own dedicated tools and controls." FontSize="11" Foreground="#64748B" TextWrapping="Wrap" Margin="2,0,2,8" />
+                                </StackPanel>
                             <StackPanel x:Name="SectionMenu">
-                                <TextBlock Text="VoxelForge 1.6.054" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="2,0,0,3" />
+                                <TextBlock Text="VoxelForge 1.6.065" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="2,0,0,3" />
                                 <TextBlock Text="EDITOR MENU" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="2,2,0,8" />
                                 <UniformGrid Columns="2">
-                                    <Button Tag="blocks" Content="▦  Blocks" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
-                                    <Button Tag="brush" Content="✎  Brush" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
-                                    <Button Tag="selection" Content="⌗  Selection" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
-                                    <Button Tag="structures" Content="▤  Structures" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
-                                    <Button Tag="waypoints" Content="⌖  Waypoints" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
-                                    <Button Tag="attributes" Content="⚙  Attributes" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="modes" Content="▦  Modes" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
                                     <Button Tag="settings" Content="⚙  Settings" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
                                     <Button Tag="worlds" Content="▣  Worlds" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
                                     <Button Tag="keybinds" Content="⌨  Keybinds" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
@@ -597,6 +612,7 @@
                                     </StackPanel>
                                 </controls:NineSlicePanel>
                             </StackPanel>
+                            </Grid>
                         </Grid>
                     </ScrollViewer>
                 </Grid>
