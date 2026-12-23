@@ -511,7 +511,7 @@
                                             <Separator Margin="0,2,0,8" />
                                             <TextBlock Text="FRAMEWORKS AND LIBRARIES" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="0,0,0,6" />
                                             <TextBlock Text="Microsoft — .NET and Windows Presentation Foundation (WPF)" FontWeight="SemiBold" Foreground="#334155" TextWrapping="Wrap" />
-                                            <TextBlock Text="OpenTK contributors — OpenTK.GLWpfControl (OpenGL integration)" FontWeight="SemiBold" Foreground="#334155" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                            <TextBlock Text="OpenTK contributors — OpenTK (OpenGL integration)" FontWeight="SemiBold" Foreground="#334155" TextWrapping="Wrap" Margin="0,6,0,0" />
                                             <TextBlock Text="NAudio contributors — NAudio.Wasapi and NAudio.WinMM (audio)" FontWeight="SemiBold" Foreground="#334155" TextWrapping="Wrap" Margin="0,6,0,0" />
                                             <TextBlock Text="Khronos Group — OpenGL specifications and standards" FontWeight="SemiBold" Foreground="#334155" TextWrapping="Wrap" Margin="0,6,0,0" />
                                             <TextBlock Text="These credits identify the project direction, AI tools, and major third-party technologies used by VoxelForge. Individual contributors to third-party projects are credited by their respective upstream projects and licenses." FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="0,10,0,0" />
