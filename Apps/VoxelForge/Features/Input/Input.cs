@@ -516,7 +516,6 @@ public partial class MainWindow
             else if (_rightDragging) HandlePlaceMovement(fallbackAim);
             else UpdatePreview(fallbackAim, minimumIntervalMilliseconds: 80);
             _lastPreviewPoint = fallbackAim;
-            _lastMouse = fallbackAim;
             return;
         }
 
