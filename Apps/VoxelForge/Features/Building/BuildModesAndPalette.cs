@@ -36,6 +36,7 @@ public partial class MainWindow
     {
         string nextMode = BuildModeRules.NormalizeEditorMode(mode);
         string nextBrushMode = BuildModeRules.GetBrushMode(nextMode);
+        bool selectionModeChanged = _selectionModeEnabled != BuildModeRules.IsSelectionMode(nextMode);
         bool leavingSelectionMode = _selectionModeEnabled && !BuildModeRules.IsSelectionMode(nextMode);
         if ((_editorMode != nextMode || _brushMode != nextBrushMode) &&
             (_leftDragging || _rightDragging || _strokeActive || _selectionDrag is not null ||
@@ -52,6 +53,8 @@ public partial class MainWindow
         }
 
         SyncEditorModeControls(updateEditorMode: updateControl);
+        if (selectionModeChanged && _editorStateInitialized)
+            UpdateSelectionVisual();
         UpdateBrushSizeLabel();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
