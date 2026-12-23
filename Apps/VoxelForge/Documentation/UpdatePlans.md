@@ -25,7 +25,7 @@
 
 - Editor ray picking now checks sparse packed occupancy against each ray's conservative chunk segment; multi-chunk AABBs scan allocated pages only, and active-stroke preview rebuilds are rate-limited. Collision occupancy diagnostics cover signed and multi-page queries.
 
-- Step 8 (custom 3D-block instancing counters): the renderer now reports custom detail instances submitted, instanced draw batches, and indexed vertex references for the last frame in performance exports. These are submission counters, not inferred GPU execution counts.
+- Grouped microvoxel ray counters: performance exports now report parent volumes, ray shape batches, and proxy vertices submitted. These are submission counters, not inferred GPU execution counts.
 
 - Background processing Step 6 (geometry cache failure recovery): failed single-flight factories now remove their in-flight entry so later requests can retry; diagnostics verify failed builds leave no cached bytes or entries and a subsequent successful build is cached.
 
