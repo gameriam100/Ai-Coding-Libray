@@ -905,7 +905,7 @@ public partial class MainWindow
         if (cellCount > 0)
         {
             for (int x = minX; x <= maxX; x++)
-            for (int z = minZ; z <= maxZ)
+            for (int z = minZ; z <= maxZ; z++)
             {
                 RleSurfaceTransition[] transitions = _voxels.GetColumnTransitions(x, z, minY, maxY + 1).ToArray();
                 bool fallbackOccupied = transitions.Length == 0 && _voxels.ContainsKey(new Cell(x, minY, z));
