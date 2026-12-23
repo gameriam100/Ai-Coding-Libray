@@ -7,6 +7,7 @@ internal sealed partial class VoxelOpenGlRenderer
 {
     private int _rayVoxelProgram;
     private int _rayVoxelMvpLoc;
+    private int _rayVoxelNearProxyLoc;
     private int _rayVoxelCameraLoc;
     private int _rayVoxelCameraForwardLoc;
     private int _rayVoxelOrthographicLoc;
@@ -36,6 +37,7 @@ internal sealed partial class VoxelOpenGlRenderer
         layout(location=6) in vec2 iFaceLight1;
         uniform mat4 uModelViewProjection;
         uniform vec3 uBlockOrigin;
+        uniform int uNearProxy;
         out vec3 vLocalSurface;
         flat out vec3 vBlockOrigin;
         flat out float vPalette;
@@ -57,11 +59,14 @@ internal sealed partial class VoxelOpenGlRenderer
             vFaceLight1 = iFaceLight1;
             vVoxelScale = voxelScale;
             gl_Position = vec4(worldPosition, 1.0) * uModelViewProjection;
+            if (uNearProxy != 0)
+                gl_Position.z = -0.9999 * gl_Position.w;
         }
         """;
 
     private const string RayVoxelFragmentShader = """
         #version 330 core
+        #extension GL_ARB_conservative_depth : enable
         in vec3 vLocalSurface;
         flat in vec3 vBlockOrigin;
         flat in float vPalette;
@@ -87,6 +92,9 @@ internal sealed partial class VoxelOpenGlRenderer
         uniform usampler3D uShape;
         uniform sampler2DArray uAtlas;
         out vec4 FragColor;
+        #ifdef GL_ARB_conservative_depth
+        layout(depth_greater) out float gl_FragDepth;
+        #endif
 
         float Bayer4Threshold(ivec2 cell)
         {
@@ -321,6 +329,7 @@ internal sealed partial class VoxelOpenGlRenderer
     {
         _rayVoxelProgram = CreateProgram(RayVoxelVertexShader, RayVoxelFragmentShader);
         _rayVoxelMvpLoc = GL.GetUniformLocation(_rayVoxelProgram, "uModelViewProjection");
+        _rayVoxelNearProxyLoc = GL.GetUniformLocation(_rayVoxelProgram, "uNearProxy");
         _rayVoxelCameraLoc = GL.GetUniformLocation(_rayVoxelProgram, "uCameraPosition");
         _rayVoxelCameraForwardLoc = GL.GetUniformLocation(_rayVoxelProgram, "uCameraForward");
         _rayVoxelOrthographicLoc = GL.GetUniformLocation(_rayVoxelProgram, "uOrthographic");
@@ -350,7 +359,7 @@ internal sealed partial class VoxelOpenGlRenderer
         if (_rayVoxelProgram == 0 || _rayVoxelInstanceChunks.Count == 0)
             return (0, 0);
 
-        GL.Disable(EnableCap.CullFace);
+        GL.Enable(EnableCap.CullFace);
         GL.Enable(EnableCap.DepthTest);
         GL.DepthFunc(DepthFunction.Lequal);
         GL.DepthMask(true);
@@ -410,14 +419,10 @@ internal sealed partial class VoxelOpenGlRenderer
                     camera.Position.X >= chunkOrigin.X && camera.Position.X < chunkOrigin.X + 16f &&
                     camera.Position.Y >= chunkOrigin.Y && camera.Position.Y < chunkOrigin.Y + 16f &&
                     camera.Position.Z >= chunkOrigin.Z && camera.Position.Z < chunkOrigin.Z + 16f;
-                if (cameraInsideChunk)
-                    GL.Disable(EnableCap.CullFace);
-                else
-                {
-                    GL.Enable(EnableCap.CullFace);
-                    GL.CullFace(TriangleFace.Back);
-                }
-
+                // Draw only the proxy shell facing the ray origin. When the camera
+                // is inside this chunk, draw back faces at the near plane instead.
+                GL.CullFace(cameraInsideChunk ? TriangleFace.Front : TriangleFace.Back);
+                GL.Uniform1(_rayVoxelNearProxyLoc, cameraInsideChunk ? 1 : 0);
                 GL.Uniform3(_rayVoxelBlockOriginLoc, chunkOrigin);
                 bool chunkDrawn = false;
                 foreach (RayVoxelInstanceDraw draw in instances.Draws)
@@ -460,6 +465,7 @@ internal sealed partial class VoxelOpenGlRenderer
             }
         }
 
+        GL.CullFace(TriangleFace.Back);
         GL.Disable(EnableCap.CullFace);
         GL.BindTexture(TextureTarget.Texture3D, 0);
         GL.ActiveTexture(TextureUnit.Texture0);
