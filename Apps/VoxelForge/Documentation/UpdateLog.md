@@ -1,3 +1,4 @@
+1.6.090 — Select one first-person button source, retain native pointer capture during fallback clicks, and recover missing button-up transitions.
 1.6.089 — Verify and restore the Windows cursor clip after native input events throughout first-person gameplay; remove redundant native mouse-capture calls.
 1.6.088 — Keep native first-person pointer capture locked across mouse clicks; restore hold-repeat build/break actions and scroll block selection.
 1.6.087 — Make Selection a standalone Build mode with exclusive region picking/editing and legacy settings migration.
