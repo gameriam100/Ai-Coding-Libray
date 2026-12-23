@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:VoxelForge.Native"
-        Title="VoxelForge 1.6.078"
+        Title="VoxelForge 1.6.087"
         Width="1280" Height="780" MinWidth="520" MinHeight="520"
         WindowStartupLocation="CenterScreen" Background="#EEF2F7"
         Loaded="Window_Loaded" Closing="Window_Closing" LocationChanged="Window_LocationChanged"
@@ -147,10 +147,11 @@
                                         <ComboBoxItem Content="Vanilla" />
                                         <ComboBoxItem Content="Drawing" />
                                         <ComboBoxItem Content="Painting" />
+                                        <ComboBoxItem Content="Selection" />
                                         <ComboBoxItem Content="Structures" />
                                         <ComboBoxItem Content="3D Blocks" />
                                     </ComboBox>
-                                    <TextBlock Text="Choose a build mode. Shared tools below work alongside it." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="2,4,2,8" />
+                                    <TextBlock Text="Choose a build mode. Selection is a dedicated mode for choosing and editing regions." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="2,4,2,8" />
                                     <StackPanel x:Name="SectionBrush" Visibility="Collapsed">
                                 <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                     <StackPanel>
@@ -211,16 +212,15 @@
                                             </StackPanel>
                                         </controls:NineSlicePanel>
                                     </StackPanel>
-                                    <controls:NineSlicePanel Style="{StaticResource SectionCard}" Margin="0,8,0,0">
+                                    <controls:NineSlicePanel x:Name="SharedBuildToolsPanel" Style="{StaticResource SectionCard}" Margin="0,8,0,0">
                                         <StackPanel>
                                             <TextBlock Text="TOOLS" Style="{StaticResource FieldLabel}" />
                                             <CheckBox x:Name="ConnectedBlocksBox" Content="Connected block editing" Margin="0,3" Checked="ConnectedBlocksBox_Changed" Unchecked="ConnectedBlocksBox_Changed" />
-                                            <CheckBox x:Name="SelectionModeBox" Content="Selection tools" Margin="0,3" FontWeight="SemiBold" Checked="SelectionMode_Changed" Unchecked="SelectionMode_Changed" />
-                                            <TextBlock Text="These tools can be combined with the selected build mode." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                            <TextBlock Text="Connected block editing is available with block-building modes." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="0,3,0,0" />
                                         </StackPanel>
                                     </controls:NineSlicePanel>
-                                    <TextBlock Text="Pick two corners to edit a region, then drag its handles or apply an operation." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="2,6,2,6" />
                                     <StackPanel x:Name="SectionSelection" Visibility="Collapsed">
+                                <TextBlock Text="Pick two corners to define a region. Drag its handles to resize or move it, or apply an area operation." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="2,2,2,6" />
                                 <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                     <StackPanel>
                                         <DockPanel LastChildFill="False" Margin="0,0,0,5">
@@ -246,7 +246,7 @@
                             </StackPanel>
                                 </StackPanel>
                             <StackPanel x:Name="SectionMenu">
-                                <TextBlock Text="VoxelForge 1.6.072" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="2,0,0,3" />
+                                <TextBlock Text="VoxelForge 1.6.087" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="2,0,0,3" />
                                 <TextBlock Text="EDITOR MENU" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="2,2,0,8" />
                                 <UniformGrid Columns="2">
                                     <Button Tag="modes" Content="▦  Build" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />

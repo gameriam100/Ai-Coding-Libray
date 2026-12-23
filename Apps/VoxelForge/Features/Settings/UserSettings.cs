@@ -34,7 +34,7 @@ public partial class MainWindow
             var data = new UserSettingsDto
             {
                 ChunkCount = 1, SelectedBlockId = SelectedBlock.Id, BrushMode = _brushMode,
-                EditorMode = _editorMode, SelectionModeEnabled = _selectionModeEnabled,
+                EditorMode = _editorMode, SelectionModeEnabled = _editorMode == "Selection",
                 DrawingPlane = _drawingPlane, BrushShape = _brushShape, BrushSize = _brushSize,
                 BuildSpeed = _buildSpeed, PlaceSpeed = _placeSpeed, MirrorX = _mirrorX, MirrorY = _mirrorY,
                 ConnectedBlocks = _connectedBlocks,
@@ -112,16 +112,10 @@ public partial class MainWindow
             bool applyBalancedDefaults = data.VisualQualityMigrationVersion < 2 && data.GraphicsPreset == "Medium";
             _activeWorldId = data.ActiveWorldId ?? "";
             _drawingPlane = data.DrawingPlane; _brushShape = data.BrushShape;
-            _editorMode = data.EditorMode is "Vanilla" or "Drawing" or "Painting" or "Structures" or "3D Blocks"
-                ? data.EditorMode
-                : data.BrushMode switch { "Drawing" => "Drawing", "Paint" => "Painting", _ => "Vanilla" };
-            _brushMode = _editorMode switch
-            {
-                "Drawing" => "Drawing",
-                "Painting" => "Paint",
-                _ => "Vanilla"
-            };
-            _selectionModeEnabled = data.SelectionModeEnabled;
+            _editorMode = BuildModeRules.RestoreEditorMode(
+                data.EditorMode, data.BrushMode, data.SelectionModeEnabled);
+            _brushMode = BuildModeRules.GetBrushMode(_editorMode);
+            _selectionModeEnabled = BuildModeRules.IsSelectionMode(_editorMode);
             _brushSize = Math.Clamp(data.BrushSize, 1, 16); _buildSpeed = data.BuildSpeed; _placeSpeed = data.PlaceSpeed;
             _mirrorX = data.MirrorX; _mirrorY = data.MirrorY; _connectedBlocks = data.ConnectedBlocks;
             _moveSpeed = Math.Clamp(data.MoveSpeed, 1, 10);
