@@ -29,9 +29,35 @@ internal static class BakedChunkMesherDiagnostics
             throw new InvalidOperationException("Repeated custom block placements did not share their baked shape.");
     }
 
+    private static void VerifyFaceCullingSetting()
+    {
+        BakedBlockShape cube = BakedBlockShape.Cube;
+        BakedPlacement[] placements =
+        [
+            new BakedPlacement(0, 0, 0, 0, cube, null),
+            new BakedPlacement(1, 0, 0, 0, cube, null)
+        ];
+        BakedBlockShape? ShapeAt(int x, int y, int z) =>
+            (x, y, z) is (0, 0, 0) or (1, 0, 0) ? cube : null;
+
+        var culled = new List<PackedVoxelVertex>();
+        BakedChunkMesher.Build(placements, static (_, _, _) => false, ShapeAt,
+            static (_, _, _, _) => 7, true, 0, 0, 0,
+            culled, new List<PackedVoxelVertex>(), CancellationToken.None);
+
+        var unculled = new List<PackedVoxelVertex>();
+        BakedChunkMesher.Build(placements, static (_, _, _) => false, ShapeAt,
+            static (_, _, _, _) => 7, false, 0, 0, 0,
+            unculled, new List<PackedVoxelVertex>(), CancellationToken.None);
+
+        if (unculled.Count <= culled.Count)
+            throw new InvalidOperationException("Disabling block face culling did not restore shared internal faces.");
+    }
+
     public static void RunAll()
     {
         VerifyShapePreservesGeometryAndMaterials();
+        VerifyFaceCullingSetting();
 
         var shapeData = new bool[16 * 16 * 16];
         shapeData[0] = true;
