@@ -765,15 +765,62 @@ public partial class MainWindow
         return Math.Clamp(cameraDownness * 0.72 + motionVertical * 0.40 - motionHorizontal * 0.12, 0.0, 1.0);
     }
 
+    private static Vector3D ResolveHitFaceNormal(HitInfo hit, Vector3D rayDirection)
+    {
+        if (hit.IsFloor) return new Vector3D(0, 1, 0);
+
+        MicroCell? microCell = hit.SmallCell;
+        double scale = microCell.HasValue ? 16.0 : 1.0;
+        double cellX = microCell?.X ?? hit.Cell.X;
+        double cellY = microCell?.Y ?? hit.Cell.Y;
+        double cellZ = microCell?.Z ?? hit.Cell.Z;
+        double pointX = hit.Point.X * scale;
+        double pointY = hit.Point.Y * scale;
+        double pointZ = hit.Point.Z * scale;
+
+        double minX = Math.Abs(pointX - cellX);
+        double maxX = Math.Abs(pointX - (cellX + 1.0));
+        double minY = Math.Abs(pointY - cellY);
+        double maxY = Math.Abs(pointY - (cellY + 1.0));
+        double minZ = Math.Abs(pointZ - cellZ);
+        double maxZ = Math.Abs(pointZ - (cellZ + 1.0));
+        double faceX = Math.Min(minX, maxX);
+        double faceY = Math.Min(minY, maxY);
+        double faceZ = Math.Min(minZ, maxZ);
+        double nearest = Math.Min(faceX, Math.Min(faceY, faceZ));
+
+        Vector3D fallback = hit.Normal;
+        if (fallback.LengthSquared < 1e-10)
+            fallback = rayDirection.LengthSquared > 1e-10 ? -rayDirection : new Vector3D(0, 1, 0);
+        fallback.Normalize();
+        if (nearest > 0.05) return fallback;
+        if (rayDirection.LengthSquared < 1e-10) rayDirection = -fallback;
+
+        const double edgeTolerance = 0.001;
+        bool xCandidate = faceX <= nearest + edgeTolerance;
+        bool yCandidate = faceY <= nearest + edgeTolerance;
+        bool zCandidate = faceZ <= nearest + edgeTolerance;
+        double dx = Math.Abs(rayDirection.X);
+        double dy = Math.Abs(rayDirection.Y);
+        double dz = Math.Abs(rayDirection.Z);
+
+        int axis = xCandidate && (!yCandidate || dx >= dy) && (!zCandidate || dx >= dz)
+            ? 0
+            : yCandidate && (!zCandidate || dy >= dz) ? 1 : 2;
+
+        return axis switch
+        {
+            0 => new Vector3D(minX <= maxX ? -1 : 1, 0, 0),
+            1 => new Vector3D(0, minY <= maxY ? -1 : 1, 0),
+            _ => new Vector3D(0, 0, minZ <= maxZ ? -1 : 1)
+        };
+    }
+
     private SmartPlacementResolver.Result ResolveSmartPlacement(HitInfo hit, Point point, double gridSize)
     {
         // Match Minecraft placement: the target is exactly one cell beyond the
         // face under the cursor. A top-face hit therefore places directly above.
-        Vector3D normal = hit.Normal;
-        if (normal.LengthSquared < 1e-10)
-            normal = new Vector3D(0, 1, 0);
-        else
-            normal.Normalize();
+        Vector3D normal = ResolveHitFaceNormal(hit, GetRay(point)?.Direction ?? hit.Normal);
 
         Cell target = hit.Cell;
         if (!hit.IsFloor)
@@ -804,9 +851,10 @@ public partial class MainWindow
         Vector3D rayDirection = ray?.Direction ?? new Vector3D(0, 0, -1);
         bool exactFaceOverride = Keyboard.IsKeyDown(Key.LeftAlt) || Keyboard.IsKeyDown(Key.RightAlt);
         var scaledHitPoint = new Point3D(hit.Point.X * 16.0, hit.Point.Y * 16.0, hit.Point.Z * 16.0);
+        Vector3D faceNormal = ResolveHitFaceNormal(hit, rayDirection);
         var resolution = SmartPlacementResolver.Resolve(
             micro.X, micro.Y, micro.Z,
-            scaledHitPoint, hit.Normal, rayDirection,
+            scaledHitPoint, faceNormal, rayDirection,
             gridSize: 1.0, snapRadius: 0.22,
             enabled: false,
             overrideAssist: exactFaceOverride,
@@ -1406,7 +1454,7 @@ public partial class MainWindow
             return;
         }
 
-        if (_connectedBlocks && !_isInteractive)
+        if (_connectedBlocks)
         {
             UpdateConnectedGroupPreview(hit.Cell);
             return;
