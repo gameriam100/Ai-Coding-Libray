@@ -287,7 +287,7 @@
                                             <TextBlock x:Name="SelectionInfoLabel" Text="Pos 1 · Right-click a block to start" FontSize="11" Foreground="#475569" TextWrapping="Wrap" />
                                         </Border>
                                         <TextBlock Text="OPERATION" Style="{StaticResource FieldLabel}" />
-                                        <ComboBox x:Name="SelectionActionBox" SelectedIndex="0" SelectionChanged="SelectionActionBox_SelectionChanged">
+                                        <ComboBox x:Name="SelectionActionBox" SelectedIndex="0">
                                             <ComboBoxItem Content="Fill"/><ComboBoxItem Content="Hollow"/><ComboBoxItem Content="Replace"/><ComboBoxItem Content="Walls"/><ComboBoxItem Content="Ceiling"/><ComboBoxItem Content="Frame"/><ComboBoxItem Content="Pillars"/><ComboBoxItem Content="Checkerboard"/><ComboBoxItem Content="Clear"/>
                                         </ComboBox>
                                         <Button Content="Apply" Background="#2563EB" Foreground="White" Click="ApplySelection_Click" />

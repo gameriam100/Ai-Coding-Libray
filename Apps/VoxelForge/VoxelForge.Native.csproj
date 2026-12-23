@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.068</Version>
-    <AssemblyVersion>1.6.068.0</AssemblyVersion>
-    <FileVersion>1.6.068.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.068 - added live previews for brush and selection modes</InformationalVersion>
+    <Version>1.6.069</Version>
+    <AssemblyVersion>1.6.069.0</AssemblyVersion>
+    <FileVersion>1.6.069.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.069 - routed close-click edits and preserved pin state</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
