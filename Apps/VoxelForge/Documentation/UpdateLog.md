@@ -1,3 +1,4 @@
+1.6.048 — Build voxel chunks as ray instances; skip duplicate triangle meshes.
 1.6.047 — Replaced GLWpfControl with a dedicated OpenTK render thread and native window.
 1.6.046 — Routed all voxel types through instanced GPU ray rendering.
 1.6.045 — Fixed DDA edge/corner traversal in the ray voxel shader. Rays now advance all tied axes together instead of visiting zero-width side cells, preventing false edge hits that appear as outlines around blocks.

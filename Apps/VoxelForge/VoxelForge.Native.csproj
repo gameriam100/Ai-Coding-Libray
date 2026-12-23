@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.047</Version>
-    <AssemblyVersion>1.6.047.0</AssemblyVersion>
-    <FileVersion>1.6.047.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.047 - dedicated OpenTK render host</InformationalVersion>
+    <Version>1.6.048</Version>
+    <AssemblyVersion>1.6.048.0</AssemblyVersion>
+    <FileVersion>1.6.048.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.048 - ray-only chunk builds</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>

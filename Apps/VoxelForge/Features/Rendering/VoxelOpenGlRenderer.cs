@@ -1046,7 +1046,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
 
     private void DeleteChunkGpuMesh(ChunkGpuMesh mesh)
     {
-        _chunkVertexRanges.Free(mesh.VertexOffsetBytes, mesh.VertexCapacityBytes);
+        if (mesh.VertexCapacityBytes > 0)
+            _chunkVertexRanges.Free(mesh.VertexOffsetBytes, mesh.VertexCapacityBytes);
         AccountChunkMeshRemoval(mesh);
     }
 
@@ -1371,11 +1372,41 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
 
             IndexedChunkMesh indexedMesh = pair.Value;
             bool hasPrevious = _chunks.TryGetValue(pair.Key, out var previous);
+            bool rayOnly = indexedMesh.VertexCount == 0 &&
+                indexedMesh.QuadCount == 0 && indexedMesh.HasRayVoxelData &&
+                indexedMesh.Instances.Length == 0;
+
+            if (rayOnly)
+            {
+                // Ray chunks need no packed vertex range or shared quad index buffer.
+                // Keep only the chunk's ordering metadata and upload the compact
+                // occupancy textures plus instance stream.
+                bool rayDataAccepted = SetChunkRayVoxelData(pair.Key, indexedMesh.RayVoxelData);
+                if (!rayDataAccepted)
+                {
+                    RequeueChunkUpload(pair.Key, indexedMesh);
+                    MemoryBudget.NoteGpuRefusal();
+                    continue;
+                }
+
+                var rayMesh = new ChunkGpuMesh(-1, 0, 0, 0, 0);
+                UpsertResidentChunkEntry(pair.Key, rayMesh);
+                _chunks[pair.Key] = rayMesh;
+                SetChunkInstances(pair.Key, indexedMesh.Instances);
+
+                if (!hasPrevious)
+                    Interlocked.Increment(ref _residentChunkMeshCount);
+                Interlocked.Add(ref _residentChunkVertexCount, -(hasPrevious ? previous!.VertexCount : 0));
+                Interlocked.Add(ref _residentChunkIndexCount, -(hasPrevious ? previous!.IndexCount : 0));
+                Interlocked.Add(ref _residentChunkVertexBufferBytes, -(hasPrevious ? previous!.VertexCapacityBytes : 0));
+
+                if (hasPrevious && previous!.VertexCapacityBytes > 0)
+                    _chunkVertexRanges.Free(previous.VertexOffsetBytes, previous.VertexCapacityBytes);
+                continue;
+            }
+
             int requiredVertexBytes = checked(indexedMesh.VertexCount * BytesPerVertex);
             int vertexCapacityBytes = NextChunkBufferCapacity(requiredVertexBytes);
-            // Reuse a chunk's existing GPU ranges when its replacement mesh still
-            // fits. Rebuilding an edited chunk should not allocate a second copy of
-            // buffers that are already large enough, then free the old ranges.
             bool reusePreviousRanges = hasPrevious && previous!.VertexCapacityBytes >= vertexCapacityBytes;
             bool resizedPreviousRange = false;
             if (!EnsureSharedQuadIndexBuffer())
@@ -1384,9 +1415,9 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
                 MemoryBudget.NoteGpuRefusal();
                 continue;
             }
-            if (hasPrevious && !reusePreviousRanges)
+            if (hasPrevious && previous!.VertexCapacityBytes > 0 && !reusePreviousRanges)
                 resizedPreviousRange = _chunkVertexRanges.TryResizeInPlace(
-                    previous!.VertexOffsetBytes, previous.VertexCapacityBytes, vertexCapacityBytes);
+                    previous.VertexOffsetBytes, previous.VertexCapacityBytes, vertexCapacityBytes);
             bool retainPreviousRange = reusePreviousRanges || resizedPreviousRange;
             long bufferGrowthBytes = retainPreviousRange ? 0 : GetRequiredSharedBufferGrowthBytes(vertexCapacityBytes);
             if (bufferGrowthBytes > 0 && MemoryBudget.GpuBytes + bufferGrowthBytes > MemoryBudget.GpuLimitBytes)
@@ -1409,7 +1440,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
                     continue;
                 }
                 allocatedVertexRange = true;
-
             }
 
             try
@@ -1419,16 +1449,22 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
                 UploadPackedChunkVertices(vertexOffsetBytes, indexedMesh.Vertices);
                 GL.BindVertexArray(0);
                 _lastUploadedBytes += requiredVertexBytes;
+                bool rayDataAccepted = SetChunkRayVoxelData(pair.Key, indexedMesh.RayVoxelData);
+                if (!rayDataAccepted && indexedMesh.VertexCount == 0)
+                {
+                    if (allocatedVertexRange) _chunkVertexRanges.Free(vertexOffsetBytes, vertexCapacityBytes);
+                    RequeueChunkUpload(pair.Key, indexedMesh);
+                    MemoryBudget.NoteGpuRefusal();
+                    continue;
+                }
+
                 var uploadedMesh = new ChunkGpuMesh(vertexOffsetBytes,
                     indexedMesh.VertexCount, indexedMesh.IndexCount, indexedMesh.BaseIndexCount,
                     committedVertexCapacityBytes);
-                // Keep the old dictionary entry and its GPU ranges valid until the
-                // resident index has been updated successfully.
                 UpsertResidentChunkEntry(pair.Key, uploadedMesh);
                 _chunks[pair.Key] = uploadedMesh;
                 meshCommitted = true;
                 SetChunkInstances(pair.Key, indexedMesh.Instances);
-                SetChunkRayVoxelData(pair.Key, indexedMesh.RayVoxelData);
 
                 if (!hasPrevious)
                     Interlocked.Increment(ref _residentChunkMeshCount);
@@ -1437,16 +1473,12 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
                 Interlocked.Add(ref _residentChunkVertexBufferBytes,
                     committedVertexCapacityBytes - (hasPrevious ? previous!.VertexCapacityBytes : 0));
 
-                if (hasPrevious && !retainPreviousRange)
-                {
-                    _chunkVertexRanges.Free(previous!.VertexOffsetBytes, previous.VertexCapacityBytes);
-                }
+                if (hasPrevious && !retainPreviousRange && previous!.VertexCapacityBytes > 0)
+                    _chunkVertexRanges.Free(previous.VertexOffsetBytes, previous.VertexCapacityBytes);
             }
             catch
             {
                 GL.BindVertexArray(0);
-                // Restore sorted chunk and region indices from the authoritative
-                // dictionary if an exception interrupted the incremental update.
                 RebuildResidentEntriesFromChunks();
                 if (!meshCommitted)
                 {

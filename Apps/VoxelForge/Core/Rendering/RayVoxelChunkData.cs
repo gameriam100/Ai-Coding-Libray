@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace VoxelForge.Native;
 
 /// <summary>
-/// CPU-side data contract for the experimental instanced voxel-ray renderer.
+/// Compact CPU-side payload for the GPU voxel-ray renderer.
 /// A shape is stored as one byte per voxel: zero is empty, one selects the
 /// instance palette, and higher values select relative material layers. The layout matches the ray shader's X-fastest
 /// 3D texture addressing: x + Size * (z + Size * y).
@@ -85,6 +85,8 @@ internal sealed class RayVoxelChunkData
     public RayVoxelShape[] Shapes { get; }
     public RayVoxelInstance[] Instances { get; }
     public bool IsEmpty => Instances.Length == 0;
+    public long UploadBytes => checked((long)Instances.Length * 15L +
+        (long)Shapes.Length * RayVoxelShape.VoxelCount);
 
     public RayVoxelChunkData(RayVoxelShape[] shapes, RayVoxelInstance[] instances)
     {
@@ -100,9 +102,8 @@ internal sealed class RayVoxelChunkData
 }
 
 /// <summary>
-/// Reusable builder for chunk snapshots. Callers provide already-baked 16^3
-/// occupancy arrays; repeated placements of the same block definition share
-/// one shape-table entry rather than duplicating texture payloads.
+/// Reusable builder for chunk snapshots. Repeated placements of the same
+/// block definition share one shape-table entry rather than duplicating payloads.
 /// </summary>
 internal sealed class RayVoxelChunkDataBuilder
 {
