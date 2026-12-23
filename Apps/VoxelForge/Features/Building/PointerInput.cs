@@ -36,14 +36,22 @@ public partial class MainWindow
         OpenGlViewport.Focus();
     }
 
+    private bool IsFirstPersonPointerSourceActive(PointerButtonInputSource source) =>
+        FirstPersonPointerInputRules.IsSourceActive(
+            _isInteractive, _interactiveMenuOpen, _rawMouseInput.IsRegistered,
+            _renderHost.IsStarted, source);
+
     private void RawMouseButtonChanged(MouseButton button, bool pressed)
     {
-        if (!_isInteractive || _interactiveMenuOpen || !IsActive) return;
+        if (!_isInteractive || _interactiveMenuOpen || !IsActive ||
+            !IsFirstPersonPointerSourceActive(PointerButtonInputSource.RawInput)) return;
         Point center = RendererViewportCenter;
         if (pressed)
-            WorldView_MouseDownCore(button, center, nativeInput: true);
+            WorldView_MouseDownCore(button, center, nativeInput: true,
+                inputSource: PointerButtonInputSource.RawInput);
         else
-            WorldView_MouseUpCore(button, center, nativeInput: true);
+            WorldView_MouseUpCore(button, center, nativeInput: true,
+                inputSource: PointerButtonInputSource.RawInput);
 
         RestoreInteractivePointerLockAfterButtonInput();
     }
@@ -62,7 +70,8 @@ public partial class MainWindow
         ApplySelectionHandleDragDelta(new Vector(deltaX, deltaY));
     }
 
-    private bool TryAcceptPointerButtonTransition(MouseButton button, bool pressed)
+    private bool TryAcceptPointerButtonTransition(
+        MouseButton button, bool pressed, PointerButtonInputSource source)
     {
         PointerButtonKind? mapped = button switch
         {
@@ -71,17 +80,18 @@ public partial class MainWindow
             MouseButton.Middle => PointerButtonKind.Middle,
             _ => null
         };
-        return mapped.HasValue && _pointerButtonEventGate.TryAccept(mapped.Value, pressed);
+        return mapped.HasValue && _pointerButtonEventGate.TryAccept(mapped.Value, pressed, source);
     }
 
     private void WorldView_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (_isInteractive && !_interactiveMenuOpen && _rawMouseInput.IsRegistered)
+        if (!IsFirstPersonPointerSourceActive(PointerButtonInputSource.Wpf))
         {
             e.Handled = true;
             return;
         }
-        WorldView_MouseDownCore(e.ChangedButton, e.GetPosition(OpenGlViewport), nativeInput: false);
+        WorldView_MouseDownCore(e.ChangedButton, e.GetPosition(OpenGlViewport), nativeInput: false,
+            inputSource: PointerButtonInputSource.Wpf);
         RestoreInteractivePointerLockAfterButtonInput();
         e.Handled = true;
     }
@@ -131,7 +141,8 @@ public partial class MainWindow
         return PointerInteractionMode.BrushStroke;
     }
 
-    private void WorldView_MouseDownCore(MouseButton changedButton, Point viewportPoint, bool nativeInput)
+    private void WorldView_MouseDownCore(MouseButton changedButton, Point viewportPoint, bool nativeInput,
+        PointerButtonInputSource inputSource = PointerButtonInputSource.Wpf)
     {
         if (!_editorStateInitialized) return;
         bool menuMouseEdit = _isInteractive && _interactiveMenuOpen;
@@ -142,7 +153,7 @@ public partial class MainWindow
             ? RendererViewportCenter
             : ToRendererViewportPoint(viewportPoint);
         if (menuMouseEdit && IsPointerOverInteractiveMenu(viewportPoint)) return;
-        if (!TryAcceptPointerButtonTransition(changedButton, pressed: true)) return;
+        if (!TryAcceptPointerButtonTransition(changedButton, pressed: true, inputSource)) return;
         CaptureWorldPointer(nativeInput);
 
         if (_activeTab == "attributes")
@@ -419,7 +430,7 @@ public partial class MainWindow
 
     private void CaptureWorldPointer(bool nativeInput)
     {
-        if (nativeInput || (_isInteractive && !_interactiveMenuOpen && _rawMouseInput.IsRegistered))
+        if (nativeInput || (_isInteractive && !_interactiveMenuOpen && _renderHost.IsStarted))
             return;
         if (Mouse.Captured != OpenGlViewport)
             Mouse.Capture(OpenGlViewport, CaptureMode.Element);

@@ -100,13 +100,14 @@ public partial class MainWindow
     private void RenderHost_PointerButtonChanged(
         RenderPointerButton button, bool pressed, double screenX, double screenY)
     {
-        if (_isInteractive && !_interactiveMenuOpen && _rawMouseInput.IsRegistered) return;
+        if (!IsFirstPersonPointerSourceActive(PointerButtonInputSource.NativeRenderer)) return;
         try
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
             {
                 if (_renderShutdown.IsCancellationRequested) return;
 
+                if (!IsFirstPersonPointerSourceActive(PointerButtonInputSource.NativeRenderer)) return;
                 bool firstPersonGameplay = _isInteractive && !_interactiveMenuOpen;
                 Point point;
                 if (firstPersonGameplay)
@@ -133,9 +134,11 @@ public partial class MainWindow
                     _ => MouseButton.Middle
                 };
                 if (pressed)
-                    WorldView_MouseDownCore(mapped, point, nativeInput: true);
+                    WorldView_MouseDownCore(mapped, point, nativeInput: true,
+                        inputSource: PointerButtonInputSource.NativeRenderer);
                 else
-                    WorldView_MouseUpCore(mapped, point, nativeInput: true);
+                    WorldView_MouseUpCore(mapped, point, nativeInput: true,
+                        inputSource: PointerButtonInputSource.NativeRenderer);
 
                 RestoreInteractivePointerLockAfterButtonInput();
             }));

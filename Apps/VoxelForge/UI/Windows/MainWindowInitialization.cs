@@ -97,7 +97,8 @@ public partial class MainWindow : Window
             () => Interlocked.Exchange(ref _lastInteractiveInputTimestamp, System.Diagnostics.Stopwatch.GetTimestamp()),
             _renderHost.CenterCursorInClientArea,
             _pendingRawMouse,
-            () => _isInteractive && !_interactiveMenuOpen && IsActive,
+            () => _isInteractive && !_interactiveMenuOpen && IsActive &&
+                IsFirstPersonPointerSourceActive(PointerButtonInputSource.RawInput),
             RawMouseButtonChanged,
             () => _isInteractive && !_interactiveMenuOpen && _selectionDrag is not null,
             RawSelectionDragDelta);
@@ -156,7 +157,10 @@ public partial class MainWindow : Window
             if (PointerLockRules.ShouldKeepPointerClipped(
                 _isInteractive, _interactiveMenuOpen, IsActive, OpenGlViewport.IsVisible,
                 RendererViewportWidthDip, RendererViewportHeightDip))
+            {
                 UpdateCursorClip();
+                RecoverMissedFirstPersonPointerReleases();
+            }
             else
                 _pointerLockKeepAliveTimer.Stop();
         };
