@@ -266,6 +266,7 @@ public partial class MainWindow
 
     private void CancelActiveEditStroke()
     {
+        _pointerButtonEventGate.Reset();
         _leftDragging = false;
         _rightDragging = false;
         _lastSmallBreakCell = null;
@@ -325,7 +326,12 @@ public partial class MainWindow
         _interactiveMenuOpen = false;
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
-        if (Mouse.Captured is not null) Mouse.Capture(null);
+        if (Mouse.Captured is not null)
+        {
+            _preservePointerButtonStateOnCaptureLoss = true;
+            try { Mouse.Capture(null); }
+            finally { _preservePointerButtonStateOnCaptureLoss = false; }
+        }
         GuiPanel.Visibility = Visibility.Collapsed;
         UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
@@ -452,6 +458,7 @@ public partial class MainWindow
 
         if (!locked)
         {
+            _pointerButtonEventGate.Reset();
             ReleaseCursorClip();
             ReleaseWorldPointerCapture();
             _renderHost.SetCursorHidden(false);

@@ -8,6 +8,8 @@ internal static class PlayerInputBufferDiagnostics
         VerifyClearDiscardsPendingInput();
         VerifyConcurrentHighRateAccumulation();
         VerifyRevisionedSnapshotPublication();
+        VerifyDuplicatePointerButtonTransitionsAreSuppressed();
+        VerifyConcurrentDuplicateButtonPressIsAcceptedOnce();
     }
 
     private static void VerifyAccumulationAndSingleConsumption()
@@ -86,6 +88,52 @@ internal static class PlayerInputBufferDiagnostics
             throw new InvalidOperationException("Starting a fresh simulation must clear snapshots from the prior session.");
         if (!mailbox.Publish(12, "new-session"))
             throw new InvalidOperationException("The new active simulation revision should publish.");
+    }
+
+
+    private static void VerifyDuplicatePointerButtonTransitionsAreSuppressed()
+    {
+        var gate = new PointerButtonEventGate();
+
+        if (!gate.TryAccept(PointerButtonKind.Left, pressed: true))
+            throw new InvalidOperationException("The first left-button press should be accepted.");
+        if (gate.TryAccept(PointerButtonKind.Left, pressed: true))
+            throw new InvalidOperationException("A duplicate left-button press must be ignored.");
+        if (!gate.TryAccept(PointerButtonKind.Right, pressed: true))
+            throw new InvalidOperationException("A separate right-button press should be accepted while left is held.");
+        if (!gate.TryAccept(PointerButtonKind.Left, pressed: false))
+            throw new InvalidOperationException("The left-button release should be accepted.");
+        if (gate.TryAccept(PointerButtonKind.Left, pressed: false))
+            throw new InvalidOperationException("A duplicate left-button release must be ignored.");
+        if (!gate.TryAccept(PointerButtonKind.Left, pressed: true))
+            throw new InvalidOperationException("A rapid new click after release should be accepted.");
+
+        // A focus/capture loss finalizes all active interactions and resets the gate.
+        gate.Reset();
+        if (gate.TryAccept(PointerButtonKind.Left, pressed: false))
+            throw new InvalidOperationException("A late release after interaction finalization must be ignored.");
+        if (gate.TryAccept(PointerButtonKind.Right, pressed: false))
+            throw new InvalidOperationException("A held button cleared during focus loss must not release twice.");
+        if (!gate.TryAccept(PointerButtonKind.Middle, pressed: true))
+            throw new InvalidOperationException("Pointer-button state should accept input after focus is restored.");
+    }
+
+
+    private static void VerifyConcurrentDuplicateButtonPressIsAcceptedOnce()
+    {
+        var gate = new PointerButtonEventGate();
+        int acceptedPresses = 0;
+
+        Parallel.For(0, 64, _ =>
+        {
+            if (gate.TryAccept(PointerButtonKind.Right, pressed: true))
+                Interlocked.Increment(ref acceptedPresses);
+        });
+
+        if (acceptedPresses != 1)
+            throw new InvalidOperationException($"Concurrent duplicate press notifications accepted {acceptedPresses} transitions instead of one.");
+        if (!gate.TryAccept(PointerButtonKind.Right, pressed: false))
+            throw new InvalidOperationException("The accepted held-button transition should release exactly once.");
     }
 
     private static void AssertNear(double actual, double expected, string description)

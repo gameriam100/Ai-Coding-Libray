@@ -52,6 +52,18 @@ public partial class MainWindow
         ApplySelectionHandleDragDelta(new Vector(deltaX, deltaY));
     }
 
+    private bool TryAcceptPointerButtonTransition(MouseButton button, bool pressed)
+    {
+        PointerButtonKind? mapped = button switch
+        {
+            MouseButton.Left => PointerButtonKind.Left,
+            MouseButton.Right => PointerButtonKind.Right,
+            MouseButton.Middle => PointerButtonKind.Middle,
+            _ => null
+        };
+        return mapped.HasValue && _pointerButtonEventGate.TryAccept(mapped.Value, pressed);
+    }
+
     private void WorldView_MouseDown(object sender, MouseButtonEventArgs e)
     {
         if (_isInteractive && !_interactiveMenuOpen && _rawMouseInput.IsRegistered)
@@ -110,6 +122,8 @@ public partial class MainWindow
             ? RendererViewportCenter
             : ToRendererViewportPoint(viewportPoint);
         if (menuMouseEdit && IsPointerOverInteractiveMenu(viewportPoint)) return;
+        if (!TryAcceptPointerButtonTransition(changedButton, pressed: true)) return;
+        CaptureWorldPointer(nativeInput);
 
         if (_activeTab == "attributes")
         {
@@ -138,7 +152,6 @@ public partial class MainWindow
 
         if (menuMouseEdit && !_isPinned && !IsSelectionToolActive())
         {
-            if (Mouse.Captured is not null) Mouse.Capture(null);
             CloseInteractiveMenu();
             menuMouseEdit = false;
             point = RendererViewportCenter;
@@ -147,6 +160,11 @@ public partial class MainWindow
         {
             FocusViewportForPointerInput();
         }
+
+        // Closing the gameplay menu can release capture during this same click.
+        // Reacquire it so the matching button-up still reaches the viewport.
+        if (!nativeInput && Mouse.Captured != OpenGlViewport)
+            CaptureWorldPointer(nativeInput);
 
         _lastMouse = point;
         _lastPreviewPoint = point;
