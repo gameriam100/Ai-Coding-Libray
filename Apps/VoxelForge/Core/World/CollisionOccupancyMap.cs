@@ -108,6 +108,27 @@ internal sealed class CollisionOccupancyMap
         return false;
     }
 
+    internal static bool IntersectsPackedBox(ReadOnlySpan<ulong> words,
+        int minX, int minY, int minZ, int maxX, int maxY, int maxZ)
+    {
+        if (words.Length < WordsPerChunk || minX > maxX || minY > maxY || minZ > maxZ)
+            return false;
+        for (int y = minY; y <= maxY; y++)
+        for (int z = minZ; z <= maxZ; z++)
+        {
+            int start = (y << 8) | (z << 4) | minX;
+            int word = start >> 6;
+            int shift = start & 63;
+            int width = maxX - minX + 1;
+            ulong mask = (1UL << width) - 1UL;
+            if ((words[word] & (mask << shift)) != 0) return true;
+            int spill = shift + width - 64;
+            if (spill > 0 && (words[word + 1] & (mask >> (width - spill))) != 0)
+                return true;
+        }
+        return false;
+    }
+
     public void Clear() => _chunks.Clear();
 
     private static ChunkKey GetChunkKey(Cell cell) => new(
