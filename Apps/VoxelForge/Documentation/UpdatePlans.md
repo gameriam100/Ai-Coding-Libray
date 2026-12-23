@@ -3,12 +3,12 @@
 
 ## First-person mode reliability plan — five focused updates
 
-Audit baseline: VoxelForge 1.6.089 on `main`. The recent first-person fixes span native cursor visibility, WPF/Raw Input/GLFW routing, button-transition deduplication, and cursor clipping. The code scan found two concrete ordering/coverage risks and one fallback-path reliability risk. These are audit findings, not proof of the user's exact runtime failure.
+Audit baseline: VoxelForge 1.6.089 on `main`. The recent first-person fixes span native cursor visibility, WPF/Raw Input/GLFW routing, button-transition deduplication, and cursor clipping. The code scan found three concrete risks: Raw Input registration is treated as proof of a live event route; alternate button paths are suppressed during that state; and same-packet look deltas are applied after button hit-testing. The fallback capture path and dispatcher-dependent clip watchdog also need Windows runtime validation. These are source-level findings, not proof of the user's exact runtime failure.
 
 1. **Update 1 — make mouse-button routing authoritative and release-safe (highest priority).**
-   - Choose one button-event source while first-person gameplay is active: Raw Input when registration succeeds; otherwise the native GLFW route. Prevent secondary WPF/GLFW notifications from competing with the selected source.
+   - Choose one authoritative button-event source while first-person gameplay is active, but distinguish Raw Input registration from confirmed packet delivery. `IsRegistered` remains true after registration even if no usable `WM_INPUT` callback is observed; current WPF and GLFW button routes are both suppressed solely from that flag. Add source-aware health/diagnostic state and a safe fallback with shared transition deduplication, rather than assuming registration guarantees a live stream.
    - Repair the fallback path: native GLFW callbacks currently call the pointer core with `nativeInput: true`, which skips `CaptureWorldPointer`; the latest cursor-watchdog change also removed the explicit native `SetCapture` calls. Do not depend on clipping alone to guarantee that a matching mouse-up is received.
-   - Add source-aware transition state and explicit recovery for missed releases, focus loss, menu transitions, and device/registration failure. Preserve intentional unlock behavior.
+   - Add source-aware transition state and explicit recovery for missed releases, focus loss, menu transitions, device/registration failure, and an unexpectedly silent Raw Input route. Preserve intentional unlock behavior and avoid false timeout failovers during normal idle periods.
    - **Acceptance:** left/right/middle down/up is delivered exactly once in both Raw Input and forced-fallback configurations; holding to place/break, rapid clicks, dragging, and releasing outside the viewport cannot leave a button logically stuck.
 
 2. **Update 2 — centralize first-person pointer-lock lifecycle and enforcement.**
