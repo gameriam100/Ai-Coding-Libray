@@ -329,11 +329,12 @@ internal static class PlayerInputBufferDiagnostics
     {
         PointerClipBounds viewport = new(20, 30, 620, 430);
         int ownerThreadId = Environment.CurrentManagedThreadId;
+        var releaseSucceeded = new ManualResetEventSlim(false);
         var clipApi = new FakePointerClipApi
         {
             CurrentClip = viewport,
             ReleaseErrorCode = 5,
-            ReleaseSucceeded = new ManualResetEventSlim(false)
+            ReleaseSucceeded = releaseSucceeded
         };
 
         bool GetBounds(out PointerClipBounds bounds, out int errorCode)
@@ -343,26 +344,32 @@ internal static class PlayerInputBufferDiagnostics
             return true;
         }
 
-        using var controller = new FirstPersonPointerLockController(
+        var controller = new FirstPersonPointerLockController(
             GetBounds,
             clipApi,
             _ => { },
             TimeSpan.FromMilliseconds(10));
+        try
+        {
+            if (!controller.SetLocked(true))
+                throw new InvalidOperationException("The watchdog test must first establish a valid lock.");
+            if (controller.SetLocked(false))
+                throw new InvalidOperationException("The first unlock attempt should fail while the fake Win32 API rejects release.");
 
-        if (!controller.SetLocked(true))
-            throw new InvalidOperationException("The watchdog test must first establish a valid lock.");
-        if (controller.SetLocked(false))
-            throw new InvalidOperationException("The first unlock attempt should fail while the fake Win32 API rejects release.");
-
-        clipApi.ReleaseErrorCode = 0;
-        if (!clipApi.ReleaseSucceeded.Wait(TimeSpan.FromSeconds(2)))
-            throw new InvalidOperationException("The worker watchdog did not retry a failed OS clip release.");
-        if (clipApi.LastReleaseThreadId == ownerThreadId)
-            throw new InvalidOperationException("OS clip watchdog retries must not run on the WPF/controller owner thread.");
-        if (controller.IsLocked || controller.IsClipApplied || clipApi.CurrentClip is not null)
-            throw new InvalidOperationException("The worker watchdog must complete the pending unlock and clear clip state.");
-
-        clipApi.ReleaseSucceeded.Dispose();
+            clipApi.ReleaseErrorCode = 0;
+            if (!releaseSucceeded.Wait(TimeSpan.FromSeconds(2)))
+                throw new InvalidOperationException("The worker watchdog did not retry a failed OS clip release.");
+            if (clipApi.LastReleaseThreadId == ownerThreadId)
+                throw new InvalidOperationException("OS clip watchdog retries must not run on the WPF/controller owner thread.");
+            if (controller.IsLocked || controller.IsClipApplied || clipApi.CurrentClip is not null)
+                throw new InvalidOperationException("The worker watchdog must complete the pending unlock and clear clip state.");
+        }
+        finally
+        {
+            controller.Dispose();
+            clipApi.ReleaseSucceeded = null;
+            releaseSucceeded.Dispose();
+        }
     }
 
     private sealed class FakePointerClipApi : IPointerClipApi
