@@ -238,13 +238,13 @@ public partial class MainWindow
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
         GuiPanel.Visibility = Visibility.Collapsed;
+        UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Visible;
         OpenGlViewport.Cursor = Cursors.None;
         Mouse.OverrideCursor = Cursors.None;
         OpenGlViewport.Focus();
-        Mouse.Capture(OpenGlViewport, CaptureMode.Element);
-        _lastMouse = Mouse.GetPosition(OpenGlViewport);
+        _lastMouse = GetCurrentRendererPointerPosition();
         UpdateCursorClip();
         UpdateCamera();
         StartMovementFrames();
@@ -284,7 +284,7 @@ public partial class MainWindow
         _drawingAxis = null;
         ClearVoxelStrokeState(clearGeometry: true);
         _editTimer.Stop();
-        if (Mouse.Captured == OpenGlViewport) Mouse.Capture(null);
+        ReleaseWorldPointerCapture();
     }
 
     private void OpenInteractiveMenu()
@@ -303,12 +303,13 @@ public partial class MainWindow
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
         GuiPanel.Visibility = Visibility.Visible;
+        UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Collapsed;
         OpenGlViewport.Cursor = Cursors.Arrow;
         Mouse.OverrideCursor = null;
         ReleaseCursorClip();
-        if (Mouse.Captured == OpenGlViewport) Mouse.Capture(null);
+        ReleaseWorldPointerCapture();
         // Deliberately do not call UpdateCamera: the first-person pose remains live
         // behind the inventory and cannot jump to the orbit camera.
         RequestViewportRender();
@@ -321,13 +322,13 @@ public partial class MainWindow
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
         GuiPanel.Visibility = Visibility.Collapsed;
+        UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Visible;
         OpenGlViewport.Cursor = Cursors.None;
         Mouse.OverrideCursor = Cursors.None;
         OpenGlViewport.Focus();
-        Mouse.Capture(OpenGlViewport, CaptureMode.Element);
-        _lastMouse = Mouse.GetPosition(OpenGlViewport);
+        _lastMouse = GetCurrentRendererPointerPosition();
         UpdateCursorClip();
         StartMovementFrames();
         // Camera coordinates are unchanged; this refresh only reapplies the same pose.
@@ -344,12 +345,13 @@ public partial class MainWindow
         _selectionDrag = null;
         _selectionDragTotal = new Vector();
         GuiPanel.Visibility = Visibility.Visible;
+        UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Collapsed;
         OpenGlViewport.Cursor = Cursors.Arrow;
         Mouse.OverrideCursor = null;
         ReleaseCursorClip();
-        if (Mouse.Captured == OpenGlViewport) Mouse.Capture(null);
+        ReleaseWorldPointerCapture();
         UpdateCamera();
         UpdatePreview(_lastPreviewPoint);
     }
@@ -421,7 +423,7 @@ public partial class MainWindow
 
         // Pointer movement is handled by WorldView_MouseMove. Only re-test the
         // center ray when the camera actually moved while a stroke is held.
-        Point aim = new(OpenGlViewport.ActualWidth / 2, OpenGlViewport.ActualHeight / 2);
+        Point aim = RendererViewportCenter;
         _lastPreviewPoint = aim;
         if (_leftDragging) HandleBreakMovement(aim);
         else if (_rightDragging) HandlePlaceMovement(aim);
@@ -445,9 +447,9 @@ public partial class MainWindow
 
         try
         {
-            Point topLeft = OpenGlViewport.PointToScreen(new Point(0, 0));
+            Point topLeft = OpenGlViewport.PointToScreen(new Point(_rendererViewportLeftDip, 0));
             Point bottomRight = OpenGlViewport.PointToScreen(
-                new Point(OpenGlViewport.ActualWidth, OpenGlViewport.ActualHeight));
+                new Point(_rendererViewportLeftDip + RendererViewportWidthDip, RendererViewportHeightDip));
             var rect = new NativeRect
             {
                 Left = (int)Math.Floor(topLeft.X),
