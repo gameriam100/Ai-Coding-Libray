@@ -96,6 +96,7 @@ public partial class MainWindow
         BenchmarkResultsText.Visibility = Visibility.Visible;
         BenchmarkResultsText.Text = "Running CPU tests…";
         BenchmarkStatusText.Text = "Testing block mesh generation and grid preparation";
+        UpdateDiagnosticsHudOverlayBounds();
         _performancePhases.TakeWindowSnapshot();
         _performancePhases.ResetDispatcherQueueWaitSummary();
         _dispatcherPrioritySampler.Reset();
@@ -310,6 +311,7 @@ public partial class MainWindow
         StopBenchmarkButton.Visibility = Visibility.Collapsed;
         BenchmarkStatusText.Text = completed ? "Tests complete" : reason ?? "Tests stopped";
         BenchmarkResultsText.Text = BuildBenchmarkSummary(_lastBenchmarkReport);
+        UpdateDiagnosticsHudOverlayBounds();
         _benchmarkCancellation?.Dispose();
         _benchmarkCancellation = null;
         OpenGlViewport?.InvalidateVisual();

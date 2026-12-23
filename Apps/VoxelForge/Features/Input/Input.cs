@@ -494,13 +494,29 @@ public partial class MainWindow
         if (_isInteractive && !_interactiveMenuOpen && _strokeLastCenter is Cell previous)
         {
             Point aimPoint = RendererViewportCenter;
-            Cell? faceTarget = ResolveFaceLockedStrokeTarget(aimPoint);
-            Cell target = faceTarget is Cell resolved ? resolved : previous;
-            if (_strokeFaceAxis == 1 || !_strokeFaceLockActive)
+            HitInfo? aimHit = GetHit(aimPoint);
+            Cell target = previous;
+            if (_brushMode == "Drawing" && _drawingAxis is not null)
             {
-                Cell verticalTarget = ApplyVerticalPlayerMovementToStrokeTarget(previous);
-                target = target with { Y = verticalTarget.Y };
+                target = GetDrawingPlaneTarget(aimPoint) ?? previous;
             }
+            else if (aimHit is not null)
+            {
+                if (_brushMode == "Paint")
+                {
+                    target = aimHit.Cell;
+                }
+                else
+                {
+                    SmartPlacementResolver.Result resolution = ResolveSmartPlacement(aimHit, aimPoint, 1.0);
+                    _lastPlacementResolution = resolution;
+                    target = new Cell(resolution.X, resolution.Y, resolution.Z);
+                }
+            }
+
+            Cell verticalTarget = ApplyVerticalPlayerMovementToStrokeTarget(previous);
+            if (_strokeHasVerticalPlayerMotion)
+                target = target with { Y = verticalTarget.Y };
             target = ConstrainStrokeTarget(target);
             AddStrokeSegment(target, placing: true);
             QueueActivePlacementCenters();

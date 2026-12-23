@@ -2,7 +2,7 @@
 
 > **For AI coding assistants:** Read [AI_START_HERE.md](AI_START_HERE.md) before inspecting or changing code. It contains the project map, architecture guardrails, and resource-efficient workflow.
 
-**Version:** 1.6.062  
+**Version:** 1.6.063  
 **Platform:** 64-bit Windows 10 or later  
 **Built with:** C#, .NET 10, WPF, and OpenGL 3.3
 

@@ -8,16 +8,23 @@ internal static class FrameRatePacingDiagnostics
         long at30 = FrameRatePacing.GetFrameIntervalTicks(30, frequency);
         long at50 = FrameRatePacing.GetFrameIntervalTicks(50, frequency);
         long at60 = FrameRatePacing.GetFrameIntervalTicks(60, frequency);
-        if (at30 <= at50 || at50 <= at60)
-            throw new InvalidOperationException("30, 50, and 60 FPS must use distinct frame intervals.");
+        long at24 = FrameRatePacing.GetFrameIntervalTicks(24, frequency);
+        long at120 = FrameRatePacing.GetFrameIntervalTicks(120, frequency);
+        long at128 = FrameRatePacing.GetFrameIntervalTicks(128, frequency);
+        if (at24 <= at30 || at30 <= at50 || at50 <= at60 ||
+            at60 <= at120 || at120 <= at128)
+            throw new InvalidOperationException("24, 30, 50, 60, 120, and 128 FPS must use distinct frame intervals.");
         if (FrameRatePacing.GetFrameIntervalTicks(0, frequency) != 0)
             throw new InvalidOperationException("Uncapped mode must not schedule a frame delay.");
 
         static bool NearTarget(long interval, long frequency, double target) =>
             Math.Abs(frequency / (double)interval - target) < 0.01;
-        if (!NearTarget(at30, frequency, 30) ||
+        if (!NearTarget(at24, frequency, 24) ||
+            !NearTarget(at30, frequency, 30) ||
             !NearTarget(at50, frequency, 50) ||
-            !NearTarget(at60, frequency, 60))
+            !NearTarget(at60, frequency, 60) ||
+            !NearTarget(at120, frequency, 120) ||
+            !NearTarget(at128, frequency, 128))
             throw new InvalidOperationException("Frame intervals do not match their requested FPS targets.");
 
         if (FrameRatePacing.AdvanceDeadline(100, 10, 105) != 110)

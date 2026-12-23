@@ -1,4 +1,4 @@
-1.6.062 — Stabilized menu viewport, restored drag capture, aligned placement preview, and settings persistence.
+1.6.063 — Restored player controls, placement strokes, FPS settings, and in-game diagnostics HUD.
 1.6.060 — Baked fixed shapes; restored culling/LOD, ray-picking efficiency, and accurate diagnostics.
 1.6.059 — Restored hybrid block meshing and optimized custom-shape ray rendering.
 1.6.058 — Fixed mouse release, E menu toggle, held placement, and crosshair.

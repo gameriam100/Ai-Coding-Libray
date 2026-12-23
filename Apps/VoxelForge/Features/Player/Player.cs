@@ -111,7 +111,7 @@ public partial class MainWindow
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (!_editorStateInitialized) { e.Handled = true; return; }
-        if ((e.Key == Key.LeftShift || e.Key == Key.RightShift) && !e.IsRepeat &&
+        if (!_isInteractive && (e.Key == Key.LeftShift || e.Key == Key.RightShift) && !e.IsRepeat &&
             Keyboard.FocusedElement is not TextBox && Keyboard.FocusedElement is not ComboBox)
         {
             _axisLockEnabled = !_axisLockEnabled;

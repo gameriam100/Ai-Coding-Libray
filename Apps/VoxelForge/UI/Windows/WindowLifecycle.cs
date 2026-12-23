@@ -83,6 +83,7 @@ public partial class MainWindow
         _systemResourceMonitor = null;
         _renderShutdown.Cancel();
         _rawMouseInput.Dispose();
+        _diagnosticsHudOverlay.Dispose();
         ReleaseCursorClip();
         Mouse.OverrideCursor = null;
         StopMovementFrames(); _editTimer.Stop(); _particleTimer.Stop(); _autosaveTimer.Stop(); _chunkBuildDebounceTimer.Stop(); _chunkStreamingTimer.Stop();

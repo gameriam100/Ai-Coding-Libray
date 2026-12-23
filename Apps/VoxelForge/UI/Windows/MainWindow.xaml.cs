@@ -323,6 +323,13 @@ public partial class MainWindow : Window
     private readonly IVoxelRenderBackend _renderBackend;
     private readonly RenderBackendCoordinator _renderCoordinator;
     private readonly OpenTkRenderHost _renderHost;
+    private readonly DiagnosticsHudOverlayHost _diagnosticsHudOverlay;
+    private Border DiagnosticsHudBorder => _diagnosticsHudOverlay.Border;
+    private TextBlock DiagnosticsHudText => _diagnosticsHudOverlay.DiagnosticsText;
+    private Button RunBenchmarkButton => _diagnosticsHudOverlay.RunButton;
+    private Button StopBenchmarkButton => _diagnosticsHudOverlay.StopButton;
+    private TextBlock BenchmarkStatusText => _diagnosticsHudOverlay.StatusText;
+    private TextBlock BenchmarkResultsText => _diagnosticsHudOverlay.ResultsText;
     private int _rendererPixelWidth = 1280;
     private int _rendererPixelHeight = 720;
     private double _rendererViewportLeftDip = 8;
@@ -405,6 +412,8 @@ public partial class MainWindow : Window
         {
             _suppressUiEvents = false;
         }
+        _diagnosticsHudOverlay = new DiagnosticsHudOverlayHost(
+            RunBenchmark_Click, StopBenchmark_Click, CopyDiagnostics_Click);
         InitializeBenchmarkSuite();
         _performanceDiagnostics = new PerformanceDiagnosticsTracker(_performancePhases);
         _performanceDiagnostics.PhaseWindowCompleted += OnPerformancePhaseWindowCompleted;
@@ -480,7 +489,6 @@ public partial class MainWindow : Window
                 GuiPanel.Width = Math.Clamp(ActualWidth <= 700 ? ActualWidth - 24 : 380, 280, 420);
             _renderBackend.NotifyViewportResized();
             UpdateNativeRendererBounds();
-            UpdateDiagnosticsHudPopupPosition();
             UpdateCamera();
             if (_editorStateInitialized) UpdateChunkVisibility(true);
             UpdateCursorClip();
@@ -608,6 +616,8 @@ public partial class MainWindow : Window
         // World autosaves carry legacy UI preferences; the user-level settings file
         // must take precedence so preferences survive changing or restoring worlds.
         LoadUserSettings();
+        MemoryBudget.ConfigureMemoryLimit(_memoryBudgetGb);
+        UpdateFramePacingSettings();
         SyncUiFromState();
         UpdateSelectionInfo();
         UpdateStats();
