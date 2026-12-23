@@ -830,8 +830,6 @@ public partial class MainWindow : Window
         public List<CustomTextureBlockDto> CustomTextureBlocks { get; set; } = [];
         public string SelectedBlockId { get; set; } = "grass_block";
         public string BrushMode { get; set; } = "Vanilla";
-        public string EditorMode { get; set; } = "";
-        public bool SelectionModeEnabled { get; set; }
         public string DrawingPlane { get; set; } = "Floor";
         public string BrushShape { get; set; } = "Cube";
         public int BrushSize { get; set; } = 1;
@@ -868,6 +866,8 @@ public partial class MainWindow : Window
         public int ChunkCount { get; set; } = 1;
         public string SelectedBlockId { get; set; } = "grass_block";
         public string BrushMode { get; set; } = "Vanilla";
+        public string EditorMode { get; set; } = "";
+        public bool SelectionModeEnabled { get; set; }
         public string DrawingPlane { get; set; } = "Floor";
         public string BrushShape { get; set; } = "Cube";
         public int BrushSize { get; set; } = 1;
