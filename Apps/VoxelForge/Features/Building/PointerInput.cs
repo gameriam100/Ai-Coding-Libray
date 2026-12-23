@@ -123,6 +123,7 @@ public partial class MainWindow
             : ToRendererViewportPoint(viewportPoint);
         if (menuMouseEdit && IsPointerOverInteractiveMenu(viewportPoint)) return;
         if (!TryAcceptPointerButtonTransition(changedButton, pressed: true)) return;
+        CaptureWorldPointer(nativeInput);
 
         if (_activeTab == "attributes")
         {
