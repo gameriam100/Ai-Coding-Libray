@@ -142,9 +142,10 @@ public partial class MainWindow
             _editTimer.Start();
         }
 
-        // Focus loss and capture loss finalize the stroke; ignore any late release
-        // from the previous capture session instead of carrying a held-button state.
-        _pointerButtonEventGate.Reset();
+        // A deliberate menu-close capture release must preserve the down transition
+        // that is currently being handled. All other capture/focus losses invalidate it.
+        if (!_preservePointerButtonStateOnCaptureLoss)
+            _pointerButtonEventGate.Reset();
     }
 
     private void WorldView_MouseWheel(object sender, MouseWheelEventArgs e)
