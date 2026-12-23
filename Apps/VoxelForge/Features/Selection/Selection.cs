@@ -39,12 +39,16 @@ public partial class MainWindow
         UpdateSelectionInfo();
         UpdateSelectionVisual();
         UpdateSelectionPickBanner();
+        _lastPreviewSignature = null;
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
     }
 
     private void PickCornerA_Click(object sender, RoutedEventArgs e)
     {
         _selectionPickMode = 1;
         UpdateSelectionPickBanner();
+        _lastPreviewSignature = null;
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
         OpenGlViewport.Focus();
     }
 
@@ -52,6 +56,8 @@ public partial class MainWindow
     {
         _selectionPickMode = 2;
         UpdateSelectionPickBanner();
+        _lastPreviewSignature = null;
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
         OpenGlViewport.Focus();
     }
 
@@ -61,6 +67,8 @@ public partial class MainWindow
     {
         _selectionPickMode = 0;
         UpdateSelectionPickBanner();
+        _lastPreviewSignature = null;
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
         ShowStatus("Selection corner picking cancelled.");
     }
 
@@ -69,9 +77,104 @@ public partial class MainWindow
         if (SelectionPickBanner is not null) SelectionPickBanner.Visibility = Visibility.Collapsed;
     }
 
-    private void SelectionActionBox_SelectionChanged(object sender, SelectionChangedEventArgs e) { }
+    private void SelectionActionBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressUiEvents || !_editorStateInitialized) return;
+        _lastPreviewSignature = null;
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
+    }
 
     private void UpdateSelectionActionDescription() { }
+
+    private const int MaximumSelectionPreviewCells = 8192;
+
+    private void UpdateSelectionOperationPreview(Cell? hoveredCell)
+    {
+        Cell? start = _selectionA;
+        Cell? end = _selectionB;
+        if (_selectionPickMode == 1 && start is Cell first)
+            end = hoveredCell ?? first;
+        else if (start is null && hoveredCell is Cell hovered)
+            start = end = hovered;
+
+        if (!start.HasValue || !end.HasValue)
+        {
+            _lastPreviewSignature = null;
+            ClearPreviewGeometry();
+            CoordinatesLabel.Text = hoveredCell is Cell coordinate
+                ? $"X {coordinate.X}  Y {coordinate.Y}  Z {coordinate.Z}"
+                : "—";
+            return;
+        }
+
+        Cell a = start.Value;
+        Cell b = end.Value;
+        int minX = Math.Min(a.X, b.X), maxX = Math.Max(a.X, b.X);
+        int minY = Math.Min(a.Y, b.Y), maxY = Math.Max(a.Y, b.Y);
+        int minZ = Math.Min(a.Z, b.Z), maxZ = Math.Max(a.Z, b.Z);
+        string action = (SelectionActionBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Fill";
+        string signature = $"selection-preview:{minX},{minY},{minZ}:{maxX},{maxY},{maxZ}|{action}|{SelectedBlock.Id}|{_voxelRevision}|{_selectionPickMode}";
+        if (signature == _lastPreviewSignature) return;
+        _lastPreviewSignature = signature;
+
+        var validCells = new HashSet<Cell>();
+        var breakTargets = new HashSet<Cell>();
+        int examined = 0;
+        bool truncated = false;
+        for (int x = minX; x <= maxX && !truncated; x++)
+        for (int y = minY; y <= maxY && !truncated; y++)
+        for (int z = minZ; z <= maxZ; z++)
+        {
+            if (examined >= MaximumSelectionPreviewCells)
+            {
+                truncated = true;
+                break;
+            }
+            examined++;
+            var cell = new Cell(x, y, z);
+            if (!InBounds(cell)) continue;
+
+            bool occupied = _voxels.TryGetValue(cell, out BlockDefinition? existing);
+            if (action == "Clear")
+            {
+                if (occupied) breakTargets.Add(cell);
+                continue;
+            }
+
+            bool ex = x == minX || x == maxX;
+            bool ey = y == minY || y == maxY;
+            bool ez = z == minZ || z == maxZ;
+            bool shell = ex || ey || ez;
+            bool edge = (ex && ey) || (ex && ez) || (ey && ez);
+            bool checker = ((x - minX) + (y - minY) + (z - minZ)) % 2 == 0;
+            bool write = action switch
+            {
+                "Fill" => true,
+                "Replace" => occupied,
+                "Hollow" => shell,
+                "Walls" => ex || ez,
+                "Ceiling" => y == maxY,
+                "Frame" => edge,
+                "Pillars" => ex && ez,
+                "Checkerboard" => checker,
+                _ => false
+            };
+            if (!write || (occupied && existing!.Id == SelectedBlock.Id)) continue;
+            validCells.Add(cell);
+        }
+
+        SetPreviewGeometry(BuildPreviewSurfaceVertices(
+            validCells, PreviewValidColor,
+            new HashSet<Cell>(), PreviewInvalidColor,
+            null, PreviewWarningColor,
+            breakTargets, PreviewBreakTargetColor));
+        long sizeX = (long)maxX - minX + 1;
+        long sizeY = (long)maxY - minY + 1;
+        long sizeZ = (long)maxZ - minZ + 1;
+        int previewCount = validCells.Count + breakTargets.Count;
+        CoordinatesLabel.Text = $"{action.ToUpperInvariant()} · {sizeX}×{sizeY}×{sizeZ} · {previewCount}{(truncated ? "+" : "")} BLOCKS";
+        ModeLabelText(previewCount > 0);
+    }
 
     private void SelectionView_Click(object sender, RoutedEventArgs e)
     {
@@ -91,6 +194,8 @@ public partial class MainWindow
     {
         _selectionA = null; _selectionB = null; _selectionPickMode = 0;
         UpdateSelectionInfo(); UpdateSelectionVisual(); UpdateSelectionPickBanner();
+        _lastPreviewSignature = null;
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
     }
 
     private void UpdateSelectionInfo()

@@ -24,6 +24,14 @@ public partial class MainWindow
     private long _lastStrokePreviewBuildTimestamp;
     private long _lastEditChunkRefreshTimestamp;
     private bool _strokePreviewRefreshPending;
+    private long _lastSmallPlacePreviewBuildTimestamp;
+    private bool _smallPlacePreviewRefreshPending;
+    private const int MaximumSmallPlacePreviewCells = 512;
+    private const int MaximumConnectedPreviewCells = 8192;
+    private readonly HashSet<Cell> _connectedPreviewCells = new();
+    private string? _connectedPreviewSourceId;
+    private long _connectedPreviewRevision = -1;
+    private bool _connectedPreviewTruncated;
     private readonly HashSet<Cell> _strokePublishedCenters = new();
 
     private void BeginVoxelStroke(bool placing, HitInfo hit, Cell startCell, Point pointer)
@@ -281,6 +289,107 @@ public partial class MainWindow
         string cap = _strokePreviewTruncated ? " · PREVIEW LIMIT REACHED" : "";
     }
 
+
+    private void UpdateSmallPlaceStrokePreview()
+    {
+        if (!_smallBlocksMode || !_rightDragging || _smallPlaceStrokeCells.Count == 0) return;
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        long previewInterval = Math.Max(1, System.Diagnostics.Stopwatch.Frequency / StrokePreviewFramesPerSecond);
+        if (_lastSmallPlacePreviewBuildTimestamp != 0 &&
+            now - _lastSmallPlacePreviewBuildTimestamp < previewInterval)
+        {
+            _smallPlacePreviewRefreshPending = true;
+            return;
+        }
+
+        _lastSmallPlacePreviewBuildTimestamp = now;
+        _smallPlacePreviewRefreshPending = false;
+        ushort selectedMaterialId = _materials.GetId(SelectedBlock);
+        int firstIndex = Math.Max(0, _smallPlaceStrokeCells.Count - MaximumSmallPlacePreviewCells);
+        var validCells = new HashSet<MicroCell>();
+        var invalidCells = new HashSet<MicroCell>();
+        var warningCells = new HashSet<MicroCell>();
+        for (int i = firstIndex; i < _smallPlaceStrokeCells.Count; i++)
+        {
+            MicroCell target = _smallPlaceStrokeCells[i];
+            if (!InMicroBounds(target)) continue;
+            Cell parent = ToBlockCell(target);
+            bool expandingLargeBlock = _voxels.ContainsKey(parent);
+            bool alreadySelected = !expandingLargeBlock &&
+                _smallVoxels.TryGetValue(target, out ushort existingMaterial) &&
+                existingMaterial == selectedMaterialId;
+            if (alreadySelected || IsPlayerIntersectingMicroCell(target))
+                invalidCells.Add(target);
+            else if (expandingLargeBlock)
+                warningCells.Add(target);
+            else
+                validCells.Add(target);
+        }
+
+        SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(validCells, invalidCells, warningCells));
+        int visibleCount = _smallPlaceStrokeCells.Count - firstIndex;
+        CoordinatesLabel.Text = $"PLACE · {visibleCount}{(firstIndex > 0 ? "+" : "")} MICROBLOCKS";
+    }
+
+    private void UpdateConnectedGroupPreview(Cell seed)
+    {
+        if (!_voxels.TryGetValue(seed, out BlockDefinition? source) || source is null)
+        {
+            _lastPreviewSignature = null;
+            ClearPreviewGeometry();
+            return;
+        }
+
+        if (_connectedPreviewRevision != _voxelRevision ||
+            _connectedPreviewSourceId != source.Id ||
+            !_connectedPreviewCells.Contains(seed))
+        {
+            _connectedPreviewCells.Clear();
+            var queue = new Queue<Cell>();
+            _connectedPreviewCells.Add(seed);
+            queue.Enqueue(seed);
+            _connectedPreviewTruncated = false;
+            while (queue.Count > 0 && _connectedPreviewCells.Count < MaximumConnectedPreviewCells)
+            {
+                Cell cell = queue.Dequeue();
+                Cell[] neighbors =
+                [
+                    new(cell.X + 1, cell.Y, cell.Z), new(cell.X - 1, cell.Y, cell.Z),
+                    new(cell.X, cell.Y + 1, cell.Z), new(cell.X, cell.Y - 1, cell.Z),
+                    new(cell.X, cell.Y, cell.Z + 1), new(cell.X, cell.Y, cell.Z - 1)
+                ];
+                foreach (Cell next in neighbors)
+                {
+                    if (!InBounds(next) || !_voxels.TryGetValue(next, out BlockDefinition? neighbor) ||
+                        neighbor is null || neighbor.Id != source.Id || _connectedPreviewCells.Contains(next))
+                        continue;
+                    if (_connectedPreviewCells.Count >= MaximumConnectedPreviewCells)
+                    {
+                        _connectedPreviewTruncated = true;
+                        break;
+                    }
+                    _connectedPreviewCells.Add(next);
+                    queue.Enqueue(next);
+                }
+                if (_connectedPreviewTruncated) break;
+            }
+            _connectedPreviewTruncated |= queue.Count > 0;
+            _connectedPreviewSourceId = source.Id;
+            _connectedPreviewRevision = _voxelRevision;
+        }
+
+        string signature = $"connected-group:{source.Id}|{SelectedBlock.Id}|{_voxelRevision}";
+        if (signature != _lastPreviewSignature)
+        {
+            _lastPreviewSignature = signature;
+            SetPreviewGeometry(BuildPreviewSurfaceVertices(
+                _connectedPreviewCells, PreviewValidColor,
+                new HashSet<Cell>(), PreviewInvalidColor));
+        }
+        CoordinatesLabel.Text = $"CONNECTED · {_connectedPreviewCells.Count}{(_connectedPreviewTruncated ? "+" : "")} BLOCKS · LMB BREAK · RMB REPLACE";
+        ModeLabelText(_connectedPreviewCells.Count > 0);
+    }
+
     private void CommitActiveVoxelStroke()
     {
         if (!_strokeActive)
@@ -439,6 +548,8 @@ public partial class MainWindow
 
         if (_strokePreviewRefreshPending)
             UpdateActiveStrokePreview();
+        if (_smallPlacePreviewRefreshPending && _rightDragging && _smallBlocksMode)
+            UpdateSmallPlaceStrokePreview();
         if (_rightDragging && _strokeActive && _strokeIsPlacement && !_isInteractive)
             QueueActivePlacementCenters();
 
@@ -1204,10 +1315,15 @@ public partial class MainWindow
         }
         if (IsSelectionToolActive())
         {
-            _lastPreviewSignature = null;
-            ClearPreviewGeometry();
             var selectionHit = GetHit(point);
-            CoordinatesLabel.Text = selectionHit is null ? "—" : $"X {selectionHit.Cell.X}  Y {selectionHit.Cell.Y}  Z {selectionHit.Cell.Z}";
+            if (_activeTab == "selection")
+                UpdateSelectionOperationPreview(selectionHit?.Cell);
+            else
+            {
+                _lastPreviewSignature = null;
+                ClearPreviewGeometry();
+                CoordinatesLabel.Text = selectionHit is null ? "—" : $"X {selectionHit.Cell.X}  Y {selectionHit.Cell.Y}  Z {selectionHit.Cell.Z}";
+            }
             return;
         }
         if (_activeTab == "attributes")
@@ -1220,6 +1336,11 @@ public partial class MainWindow
         }
 
         var hit = GetHit(point);
+        if (_smallBlocksMode && _rightDragging && _smallPlaceStrokeCells.Count > 0)
+        {
+            UpdateSmallPlaceStrokePreview();
+            return;
+        }
         if (hit is null)
         {
             _lastPreviewSignature = null;
@@ -1228,8 +1349,16 @@ public partial class MainWindow
             return;
         }
 
-        if (_smallBlocksMode && hit.SmallCell is { } hitMicro)
+        if (_smallBlocksMode)
         {
+            if (hit.SmallCell is not { } hitMicro)
+            {
+                _lastPreviewSignature = null;
+                ClearPreviewGeometry();
+                CoordinatesLabel.Text = $"X {hit.Cell.X}  Y {hit.Cell.Y}  Z {hit.Cell.Z}";
+                return;
+            }
+
             bool assisted = false;
             MicroCell microTarget = _brushMode == "Paint"
                 ? hitMicro
@@ -1241,26 +1370,31 @@ public partial class MainWindow
                 return;
             }
 
-            string microSignature = $"micro:{microTarget.X},{microTarget.Y},{microTarget.Z}|{hitMicro.X},{hitMicro.Y},{hitMicro.Z}|{_voxelRevision}|{SelectedBlock.Id}|{true}|{assisted}";
+            Cell parent = ToBlockCell(microTarget);
+            bool expandingLargeBlock = _voxels.ContainsKey(parent);
+            ushort selectedMaterialId = _materials.GetId(SelectedBlock);
+            bool alreadySelected = !expandingLargeBlock &&
+                _smallVoxels.TryGetValue(microTarget, out ushort existingMaterial) &&
+                existingMaterial == selectedMaterialId;
+            bool playerBlocked = IsPlayerIntersectingMicroCell(microTarget);
+            bool valid = !alreadySelected && !playerBlocked;
+            string microSignature = $"micro:{microTarget.X},{microTarget.Y},{microTarget.Z}|{hitMicro.X},{hitMicro.Y},{hitMicro.Z}|{_voxelRevision}|{SelectedBlock.Id}|{_brushMode}|{_cameraEye.X:0.###},{_cameraEye.Y:0.###},{_cameraEye.Z:0.###}|{expandingLargeBlock}|{playerBlocked}|{assisted}";
             if (microSignature != _lastPreviewSignature)
             {
                 _lastPreviewSignature = microSignature;
-                bool microOccupied = _smallVoxels.ContainsKey(microTarget) || _collisionOccupancy.IsOccupied(ToBlockCell(microTarget));
-                bool valid = _brushMode == "Paint" ? microOccupied : !microOccupied;
-                // The cursor outline marks the occupied microcell under the cursor; placement still targets the adjacent microcell.
-                MicroCell outlineCell = hit.IsFloor ? microTarget : hitMicro;
-                SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(outlineCell,
-                valid ? PreviewValidColor : PreviewInvalidColor));
+                Color previewColor = !valid
+                    ? PreviewInvalidColor
+                    : expandingLargeBlock || assisted ? PreviewWarningColor : PreviewValidColor;
+                SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(microTarget, previewColor));
                 ModeLabelText(valid);
-                string stateText = !valid
-                    ? $"BLOCKED · micro {microTarget.X},{microTarget.Y},{microTarget.Z} · LMB BREAK {hitMicro.X},{hitMicro.Y},{hitMicro.Z}"
-                    : _brushMode == "Paint"
-                        ? $"PAINT MICROCELL {microTarget.X},{microTarget.Y},{microTarget.Z} · LMB BREAK same cell"
-                        : assisted
-                            ? $"TOP-FACE ASSIST · LMB BREAK {hitMicro.X},{hitMicro.Y},{hitMicro.Z} · RMB PLACE {microTarget.X},{microTarget.Y},{microTarget.Z} · Alt = exact face"
-                            : $"LMB BREAK · micro {hitMicro.X},{hitMicro.Y},{hitMicro.Z}   ·   RMB PLACE · micro {microTarget.X},{microTarget.Y},{microTarget.Z}   ·   Alt = exact face";
             }
             CoordinatesLabel.Text = $"X {hit.Cell.X}  Y {hit.Cell.Y}  Z {hit.Cell.Z}  ·  1/16";
+            return;
+        }
+
+        if (_connectedBlocks && !_isInteractive)
+        {
+            UpdateConnectedGroupPreview(hit.Cell);
             return;
         }
 
@@ -1295,7 +1429,9 @@ public partial class MainWindow
         foreach (var cell in GetBrushCells(target.Value).Distinct())
         {
             bool inBounds = InBounds(cell);
-            bool valid = inBounds && (_brushMode == "Paint" ? _collisionOccupancy.IsOccupied(cell) : CanPlaceCell(cell));
+            bool valid = inBounds && (_brushMode == "Paint"
+                ? _voxels.TryGetValue(cell, out var paintExisting) && paintExisting.Id != SelectedBlock.Id
+                : CanPlaceCell(cell));
             // Empty in-bounds cells are simply not paint targets. Out-of-bounds
             // brush cells remain visible in red so edge brushes do not look valid
             // when only part of the requested shape can actually be placed.
@@ -1388,6 +1524,84 @@ public partial class MainWindow
         for (int i = 0; i < edges.Length; i += 2)
             AppendThickPreviewEdge(vertices, corners[edges[i]], corners[edges[i + 1]], color, size * 0.15);
         return vertices.ToArray();
+    }
+
+
+    private static float[] BuildSmallPreviewSurfaceVertices(
+        HashSet<MicroCell> validCells,
+        HashSet<MicroCell> invalidCells,
+        HashSet<MicroCell> warningCells)
+    {
+        var allCells = new HashSet<MicroCell>(validCells);
+        allCells.UnionWith(invalidCells);
+        allCells.UnionWith(warningCells);
+        if (allCells.Count == 0) return Array.Empty<float>();
+
+        var edges = new Dictionary<
+            (int Ax, int Ay, int Az, int Bx, int By, int Bz),
+            (Point3D A, Point3D B, Color Color, int Priority)>();
+        var faces = CubeFaces();
+        const double size = 1.0 / 16.0;
+        foreach (MicroCell cell in allCells)
+        {
+            Color color = invalidCells.Contains(cell)
+                ? PreviewInvalidColor
+                : warningCells.Contains(cell) ? PreviewWarningColor : PreviewValidColor;
+            int priority = invalidCells.Contains(cell) ? 2 : warningCells.Contains(cell) ? 1 : 0;
+            for (int faceIndex = 0; faceIndex < faces.Length; faceIndex++)
+            {
+                MicroCell neighbor = faceIndex switch
+                {
+                    0 => new MicroCell(cell.X, cell.Y + 1, cell.Z),
+                    1 => new MicroCell(cell.X, cell.Y - 1, cell.Z),
+                    2 => new MicroCell(cell.X + 1, cell.Y, cell.Z),
+                    3 => new MicroCell(cell.X - 1, cell.Y, cell.Z),
+                    4 => new MicroCell(cell.X, cell.Y, cell.Z + 1),
+                    _ => new MicroCell(cell.X, cell.Y, cell.Z - 1)
+                };
+                if (allCells.Contains(neighbor)) continue;
+
+                var face = faces[faceIndex];
+                Point3D a = new((cell.X + face.A.X + face.Normal.X * 0.003) * size,
+                    (cell.Y + face.A.Y + face.Normal.Y * 0.003) * size,
+                    (cell.Z + face.A.Z + face.Normal.Z * 0.003) * size);
+                Point3D b = new((cell.X + face.B.X + face.Normal.X * 0.003) * size,
+                    (cell.Y + face.B.Y + face.Normal.Y * 0.003) * size,
+                    (cell.Z + face.B.Z + face.Normal.Z * 0.003) * size);
+                Point3D c = new((cell.X + face.C.X + face.Normal.X * 0.003) * size,
+                    (cell.Y + face.C.Y + face.Normal.Y * 0.003) * size,
+                    (cell.Z + face.C.Z + face.Normal.Z * 0.003) * size);
+                Point3D d = new((cell.X + face.D.X + face.Normal.X * 0.003) * size,
+                    (cell.Y + face.D.Y + face.Normal.Y * 0.003) * size,
+                    (cell.Z + face.D.Z + face.Normal.Z * 0.003) * size);
+                AddEdge(a, b, color, priority);
+                AddEdge(b, c, color, priority);
+                AddEdge(c, d, color, priority);
+                AddEdge(d, a, color, priority);
+            }
+        }
+
+        var output = new List<float>(edges.Count * 24 * 7);
+        foreach (var edge in edges.Values)
+            AppendThickPreviewEdge(output, edge.A, edge.B, edge.Color, size * 0.15);
+        return output.ToArray();
+
+        void AddEdge(Point3D a, Point3D b, Color color, int priority)
+        {
+            int ax = (int)Math.Round(a.X / size), ay = (int)Math.Round(a.Y / size), az = (int)Math.Round(a.Z / size);
+            int bx = (int)Math.Round(b.X / size), by = (int)Math.Round(b.Y / size), bz = (int)Math.Round(b.Z / size);
+            if (ax > bx || (ax == bx && (ay > by || (ay == by && az > bz))))
+            {
+                (ax, bx) = (bx, ax);
+                (ay, by) = (by, ay);
+                (az, bz) = (bz, az);
+                (a, b) = (b, a);
+            }
+
+            var key = (ax, ay, az, bx, by, bz);
+            if (!edges.TryGetValue(key, out var current) || priority > current.Priority)
+                edges[key] = (a, b, color, priority);
+        }
     }
 
     private static float[] BuildPreviewSurfaceVertices(

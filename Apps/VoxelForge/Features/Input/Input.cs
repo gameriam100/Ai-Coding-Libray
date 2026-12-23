@@ -271,7 +271,10 @@ public partial class MainWindow
     private void QueueSmallPlacePreview(MicroCell target)
     {
         if (InMicroBounds(target) && _smallPlaceStrokeSet.Add(target))
+        {
             _smallPlaceStrokeCells.Add(target);
+            UpdateSmallPlaceStrokePreview();
+        }
     }
 
     private void CommitSmallPlaceStroke()
@@ -279,12 +282,19 @@ public partial class MainWindow
         if (_smallPlaceStrokeCells.Count == 0)
         {
             _smallPlaceStrokeSet.Clear();
+            _smallPlacePreviewRefreshPending = false;
+            _lastSmallPlacePreviewBuildTimestamp = 0;
+            _lastPreviewSignature = null;
+            UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
             return;
         }
 
         MicroCell[] pending = _smallPlaceStrokeCells.ToArray();
         _smallPlaceStrokeCells.Clear();
         _smallPlaceStrokeSet.Clear();
+        _smallPlacePreviewRefreshPending = false;
+        _lastSmallPlacePreviewBuildTimestamp = 0;
+        _lastPreviewSignature = null;
         var touched = new List<MicroCell>();
         var changedParents = new HashSet<Cell>();
 
@@ -315,10 +325,15 @@ public partial class MainWindow
             }
         }
 
-        if (touched.Count == 0) return;
+        if (touched.Count == 0)
+        {
+            UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
+            return;
+        }
         RefreshChunksForMicroCells(touched);
         EmitEditFeedback(changedParents, placing: true);
         ScheduleAutosave();
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
     }
 
     private void CaptureWorldPointer(bool nativeInput)
@@ -500,6 +515,7 @@ public partial class MainWindow
 
         if (_smallBlocksMode)
         {
+            _lastPreviewPoint = point;
             var smallHit = GetHit(point);
             if (smallHit?.SmallCell is not { } hitMicro) return;
             MicroCell targetMicro = _brushMode == "Paint" ? hitMicro : ResolveAdjacentMicroCell(smallHit, point, out _);
