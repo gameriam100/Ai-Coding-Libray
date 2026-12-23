@@ -112,6 +112,12 @@ public partial class MainWindow
 
     private void UpdateSelectionOperationPreview(Cell? hoveredCell)
     {
+        if (!_selectionVisible)
+        {
+            _lastPreviewSignature = null;
+            ClearPreviewGeometry();
+            return;
+        }
         Cell? start = _selectionA;
         Cell? end = _selectionB;
         if (_selectionPickMode == 1 && start is Cell first)
@@ -336,7 +342,7 @@ public partial class MainWindow
         ];
         int[] edges = [0,1,1,2,2,3,3,0,4,5,5,6,6,7,7,4,0,4,1,5,2,6,3,7];
         Point3D center = new((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
-        double width = Math.Clamp(GetWorldUnitsPerScreenPixel(center) * 3.0, 0.06, 0.42);
+        double width = Math.Clamp(GetWorldUnitsPerScreenPixel(center) * 3.0, 0.06, 8.0);
         var output = new List<float>(edges.Length / 2 * 24 * 7);
         for (int i = 0; i < edges.Length; i += 2)
             AppendThickPreviewEdge(output, corners[edges[i]], corners[edges[i + 1]], PreviewValidColor, width);

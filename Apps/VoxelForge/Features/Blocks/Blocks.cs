@@ -36,9 +36,11 @@ public partial class MainWindow
     {
         _editorMode = mode is "Vanilla" or "Drawing" or "Painting" or "Structures" or "3D Blocks"
             ? mode : "Vanilla";
-        if (_editorMode == "Vanilla") _brushMode = "Vanilla";
+        if (_editorMode == "Vanilla" || _editorMode == "Structures" || _editorMode == "3D Blocks")
+            _brushMode = "Vanilla";
         else if (_editorMode == "Drawing") _brushMode = "Drawing";
         else if (_editorMode == "Painting") _brushMode = "Paint";
+        if (_editorMode != "Drawing") _drawingAxis = null;
 
         _suppressUiEvents = true;
         if (updateControl)
@@ -90,6 +92,8 @@ public partial class MainWindow
         {
             _selectionModeEnabled = true;
             SelectionModeBox.IsChecked = true;
+            ApplySelectionModeLayout();
+            SaveUserSettings();
             section = "modes";
         }
         if (section == "structures")
