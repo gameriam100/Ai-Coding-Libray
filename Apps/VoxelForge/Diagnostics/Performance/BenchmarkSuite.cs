@@ -329,14 +329,19 @@ public partial class MainWindow
         foreach (var result in report.CpuTests)
             lines.Add($"{result.Name}: {result.AverageMilliseconds:0.00} ms · {FormatResourceBytes(result.AverageAllocatedBytes)} allocated · {result.OutputVertices:N0} {result.OutputLabel}");
         PerformancePhaseSnapshot phase = report.InGamePhases;
-        lines.Add($"Workloads avg ms/samples: sim {phase.SimulationAverageMs:0.00}/{phase.SimulationSamples} · camera {phase.CameraUpdateAverageMs:0.00}/{phase.CameraUpdateSamples} · edit {phase.EditTickAverageMs:0.00}/{phase.EditTickSamples} · particles {phase.ParticleTickAverageMs:0.00}/{phase.ParticleTickSamples}");
-        lines.Add($"Chunks/grid avg ms/samples: mesh {phase.ChunkMeshBuildAverageMs:0.00}/{phase.ChunkMeshBuildSamples} · queue {phase.ChunkMeshQueueAverageMs:0.00}/{phase.ChunkMeshQueueSamples} · visibility {phase.ChunkVisibilityAverageMs:0.00}/{phase.ChunkVisibilitySamples} · grid {phase.GridPreparationAverageMs:0.00}/{phase.GridPreparationSamples}");
-        lines.Add($"Dispatcher INPUT-priority wait avg/max/samples: {report.DispatcherQueueWait.AverageMilliseconds:0.00}/{report.DispatcherQueueWait.MaximumMilliseconds:0.00} ms/{report.DispatcherQueueWait.Samples}");
-        lines.Add($"Dispatcher BACKGROUND-priority wait avg/max/samples: {report.BackgroundDispatcherQueueWait.AverageMilliseconds:0.00}/{report.BackgroundDispatcherQueueWait.MaximumMilliseconds:0.00} ms/{report.BackgroundDispatcherQueueWait.Samples}");
+        lines.Add($"Workloads avg ms/samples: sim {FormatPhaseSamples(phase.SimulationAverageMs, phase.SimulationSamples)} · camera {FormatPhaseSamples(phase.CameraUpdateAverageMs, phase.CameraUpdateSamples)} · edit {FormatPhaseSamples(phase.EditTickAverageMs, phase.EditTickSamples)} · particles {FormatPhaseSamples(phase.ParticleTickAverageMs, phase.ParticleTickSamples)}");
+        lines.Add($"Chunks/grid avg ms/samples: mesh {FormatPhaseSamples(phase.ChunkMeshBuildAverageMs, phase.ChunkMeshBuildSamples)} · queue {FormatPhaseSamples(phase.ChunkMeshQueueAverageMs, phase.ChunkMeshQueueSamples)} · visibility {FormatPhaseSamples(phase.ChunkVisibilityAverageMs, phase.ChunkVisibilitySamples)} · grid {FormatPhaseSamples(phase.GridPreparationAverageMs, phase.GridPreparationSamples)}");
+        lines.Add($"Dispatcher INPUT-priority wait avg/max/samples: {FormatQueueWait(report.DispatcherQueueWait)}");
+        lines.Add($"Dispatcher BACKGROUND-priority wait avg/max/samples: {FormatQueueWait(report.BackgroundDispatcherQueueWait)}");
         foreach (DispatcherPriorityLatencySummary priority in report.DispatcherPriorities.Priorities)
-            lines.Add($"Dispatcher {priority.Priority} queue wait ms min/avg/p50/p95/max: {priority.MinimumMilliseconds:0.00}/{priority.AverageMilliseconds:0.00}/{priority.P50Milliseconds:0.00}/{priority.P95Milliseconds:0.00}/{priority.MaximumMilliseconds:0.00} · samples {priority.Samples} · skipped {priority.SkippedSamples}");
-        lines.Add($"WPF callback full benchmark avg/max/samples: {phase.WpfCallbackAverageMs:0.00}/{phase.WpfCallbackMaximumMs:0.00} ms/{phase.WpfCallbackSamples}");
-        lines.Add($"UI/render latest-window avg ms/samples: WPF {phase.WpfCallbackAverageMs:0.00}/{phase.WpfCallbackSamples} · dispatcher queue wait {phase.DispatcherLatenessAverageMs:0.00}/{phase.DispatcherProbeSamples} · snapshot {phase.RenderSnapshotPreparationAverageMs:0.00}/{phase.RenderSnapshotPreparationSamples}");
+        {
+            if (priority.Samples == 0)
+                lines.Add($"Dispatcher {priority.Priority} queue wait: N/A (0 samples) · skipped {priority.SkippedSamples}");
+            else
+                lines.Add($"Dispatcher {priority.Priority} queue wait ms min/avg/p50/p95/max: {priority.MinimumMilliseconds:0.00}/{priority.AverageMilliseconds:0.00}/{priority.P50Milliseconds:0.00}/{priority.P95Milliseconds:0.00}/{priority.MaximumMilliseconds:0.00} · samples {priority.Samples} · skipped {priority.SkippedSamples}");
+        }
+        lines.Add($"WPF callback full benchmark avg/max/samples: {FormatPhaseAverageMaximum(phase.WpfCallbackAverageMs, phase.WpfCallbackMaximumMs, phase.WpfCallbackSamples)}");
+        lines.Add($"UI/render latest-window avg ms/samples: WPF {FormatPhaseSamples(phase.WpfCallbackAverageMs, phase.WpfCallbackSamples)} · dispatcher queue wait {FormatPhaseSamples(phase.DispatcherLatenessAverageMs, phase.DispatcherProbeSamples)} · snapshot {FormatPhaseSamples(phase.RenderSnapshotPreparationAverageMs, phase.RenderSnapshotPreparationSamples)}");
         if (report.ResourceSamples.Count > 0)
         {
             var samples = report.ResourceSamples;
@@ -353,11 +358,25 @@ public partial class MainWindow
         lines.Add($"Audio: {report.Audio.ActiveVoices}/{report.Audio.MaximumVoices} voices · callbacks {report.Audio.OutputCallbacks:N0} · avg/max {report.Audio.AverageCallbackMilliseconds:0.000}/{report.Audio.MaximumCallbackMilliseconds:0.000} ms");
         lines.Add("Frame intervals are renderer submission intervals, not monitor scan-out. The benchmark forces one viewport invalidation per WPF composition tick.");
         lines.Add("Dispatcher latency is sampled every 250 ms at Render, Input, Normal, Background, and ContextIdle priorities. Each priority has an independent in-flight guard, so a starved low-priority callback cannot block higher-priority sampling. Percentiles cover the full benchmark capture; skipped counts mean the prior callback was still pending.");
+        lines.Add("N/A (0 samples) means that subsystem did not produce a measurement during this capture; it is not a zero-cost measurement.");
         lines.Add("Per-stage RAM cannot be separated by the OS; resource samples show whole-app usage. GPU timing/counters depend on driver support.");
         return string.Join(Environment.NewLine, lines);
     }
 
     private static string FormatBenchmarkGpu(double milliseconds) => milliseconds > 0 ? $"{milliseconds:0.00} ms" : "N/A";
+
+    private static string FormatPhaseSamples(double averageMilliseconds, int samples) =>
+        samples > 0 ? $"{averageMilliseconds:0.00}/{samples}" : "N/A (0 samples)";
+
+    private static string FormatPhaseAverageMaximum(double averageMilliseconds, double maximumMilliseconds, int samples) =>
+        samples > 0
+            ? $"{averageMilliseconds:0.00}/{maximumMilliseconds:0.00} ms/{samples}"
+            : "N/A (0 samples)";
+
+    private static string FormatQueueWait(DispatcherQueueWaitSummary summary) =>
+        summary.Samples > 0
+            ? $"{summary.AverageMilliseconds:0.00}/{summary.MaximumMilliseconds:0.00} ms/{summary.Samples}"
+            : "N/A (0 samples)";
 
     private static double Average(IReadOnlyList<double> values) => values.Count == 0 ? 0 : values.Sum() / values.Count;
 
