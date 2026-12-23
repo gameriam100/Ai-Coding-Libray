@@ -11,6 +11,9 @@ internal static class PlayerInputBufferDiagnostics
         VerifyDuplicatePointerButtonTransitionsAreSuppressed();
         VerifyConcurrentDuplicateButtonPressIsAcceptedOnce();
         VerifyPointerClipKeepAliveConditions();
+        VerifyFirstPersonPointerSourcePriority();
+        VerifyButtonTransitionsAreDeduplicatedAcrossSources();
+        VerifyMissingPointerReleasesAreDetected();
     }
 
     private static void VerifyAccumulationAndSingleConsumption()
@@ -151,6 +154,66 @@ internal static class PlayerInputBufferDiagnostics
             throw new InvalidOperationException($"Concurrent duplicate press notifications accepted {acceptedPresses} transitions instead of one.");
         if (!gate.TryAccept(PointerButtonKind.Right, pressed: false))
             throw new InvalidOperationException("The accepted held-button transition should release exactly once.");
+    }
+
+    private static void VerifyFirstPersonPointerSourcePriority()
+    {
+        if (FirstPersonPointerInputRules.Resolve(false, false, true, true) != PointerButtonInputSource.None)
+            throw new InvalidOperationException("Editor mode must not select a first-person button source.");
+        if (FirstPersonPointerInputRules.Resolve(true, true, true, true) != PointerButtonInputSource.None)
+            throw new InvalidOperationException("The open gameplay menu must not select a gameplay button source.");
+        if (FirstPersonPointerInputRules.Resolve(true, false, true, true) != PointerButtonInputSource.RawInput)
+            throw new InvalidOperationException("Registered Raw Input must be the authoritative first-person button source.");
+        if (FirstPersonPointerInputRules.Resolve(true, false, false, true) != PointerButtonInputSource.NativeRenderer)
+            throw new InvalidOperationException("The native renderer must be the fallback when Raw Input is unavailable.");
+        if (FirstPersonPointerInputRules.Resolve(true, false, false, false) != PointerButtonInputSource.Wpf)
+            throw new InvalidOperationException("WPF must be the final fallback when the native renderer is unavailable.");
+        if (FirstPersonPointerInputRules.IsSourceActive(true, false, true, true, PointerButtonInputSource.NativeRenderer))
+            throw new InvalidOperationException("The native fallback must not compete with registered Raw Input.");
+        if (!FirstPersonPointerInputRules.IsSourceActive(true, false, false, true, PointerButtonInputSource.NativeRenderer))
+            throw new InvalidOperationException("The native renderer fallback should be active when Raw Input is unavailable.");
+        if (!FirstPersonPointerInputRules.IsSourceActive(false, false, true, true, PointerButtonInputSource.Wpf))
+            throw new InvalidOperationException("Editor WPF input must remain available outside first-person gameplay.");
+    }
+
+    private static void VerifyButtonTransitionsAreDeduplicatedAcrossSources()
+    {
+        var gate = new PointerButtonEventGate();
+        if (!gate.TryAccept(PointerButtonKind.Right, true, PointerButtonInputSource.RawInput))
+            throw new InvalidOperationException("The authoritative Raw Input press should be accepted.");
+        if (gate.TryAccept(PointerButtonKind.Right, true, PointerButtonInputSource.NativeRenderer))
+            throw new InvalidOperationException("A duplicate native-renderer press must not start a second placement.");
+        if (gate.TryAccept(PointerButtonKind.Right, true, PointerButtonInputSource.Wpf))
+            throw new InvalidOperationException("A duplicate WPF press must not start a second placement.");
+        if (!gate.TryAccept(PointerButtonKind.Right, false, PointerButtonInputSource.RawInput))
+            throw new InvalidOperationException("The authoritative Raw Input release should be accepted.");
+
+        if (gate.AcceptedTransitions != 2 || gate.DuplicateTransitions != 2)
+            throw new InvalidOperationException("Cross-source diagnostics must count two accepted transitions and two duplicates.");
+        if (gate.LastAcceptedSource != PointerButtonInputSource.RawInput || gate.PressedMask != 0)
+            throw new InvalidOperationException("The accepted source and final button state must match the input sequence.");
+    }
+
+    private static void VerifyMissingPointerReleasesAreDetected()
+    {
+        var gate = new PointerButtonEventGate();
+        if (!gate.TryAccept(PointerButtonKind.Left, true, PointerButtonInputSource.NativeRenderer) ||
+            !gate.TryAccept(PointerButtonKind.Right, true, PointerButtonInputSource.RawInput))
+            throw new InvalidOperationException("Both independent buttons should enter the pressed mask.");
+
+        int missing = gate.GetMissingReleaseMask(physicallyPressedMask: 0b010);
+        if (missing != 0b001)
+            throw new InvalidOperationException("Only the physically released left button should be selected for recovery.");
+
+        if (!gate.TryAccept(PointerButtonKind.Left, false, PointerButtonInputSource.PhysicalRecovery))
+            throw new InvalidOperationException("A recovered release should clear the stuck left-button state.");
+        if (gate.GetMissingReleaseMask(physicallyPressedMask: 0b010) != 0 ||
+            gate.PressedMask != 0b010)
+            throw new InvalidOperationException("Release recovery must preserve another button that is still physically held.");
+
+        gate.Reset();
+        if (gate.GetMissingReleaseMask(0) != 0)
+            throw new InvalidOperationException("Focus-loss reset must clear all pending button recovery state.");
     }
 
     private static void AssertNear(double actual, double expected, string description)
