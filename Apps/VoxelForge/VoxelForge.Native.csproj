@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.070</Version>
-    <AssemblyVersion>1.6.070.0</AssemblyVersion>
-    <FileVersion>1.6.070.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.070 - repaired first-person drag placement and preview visibility</InformationalVersion>
+    <Version>1.6.071</Version>
+    <AssemblyVersion>1.6.071.0</AssemblyVersion>
+    <FileVersion>1.6.071.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.071 - fixed gameplay pointer routing and restored black previews</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>

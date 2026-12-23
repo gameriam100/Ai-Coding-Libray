@@ -329,9 +329,26 @@ public partial class MainWindow
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
             {
-                if (_renderShutdown.IsCancellationRequested ||
-                    !TryGetViewportPointFromScreen(screenX, screenY, out Point point))
+                if (_renderShutdown.IsCancellationRequested) return;
+
+                bool firstPersonGameplay = _isInteractive && !_interactiveMenuOpen;
+                Point point;
+                if (firstPersonGameplay)
+                {
+                    point = new Point(_rendererViewportLeftDip + RendererViewportCenter.X, RendererViewportCenter.Y);
+                }
+                else if (TryGetViewportPointFromScreen(screenX, screenY, out Point screenPoint))
+                {
+                    point = screenPoint;
+                }
+                else if (!pressed)
+                {
+                    point = new Point(_rendererViewportLeftDip + _lastPreviewPoint.X, _lastPreviewPoint.Y);
+                }
+                else
+                {
                     return;
+                }
 
                 MouseButton mapped = button switch
                 {
@@ -363,9 +380,18 @@ public partial class MainWindow
             {
                 Interlocked.Exchange(ref _nativePointerMovePending, 0);
                 if (_renderShutdown.IsCancellationRequested) return;
-                double x = Volatile.Read(ref _nativePointerScreenX);
-                double y = Volatile.Read(ref _nativePointerScreenY);
-                if (!TryGetViewportPointFromScreen(x, y, out Point point)) return;
+                bool firstPersonGameplay = _isInteractive && !_interactiveMenuOpen;
+                Point point;
+                if (firstPersonGameplay)
+                {
+                    point = new Point(_rendererViewportLeftDip + RendererViewportCenter.X, RendererViewportCenter.Y);
+                }
+                else
+                {
+                    double x = Volatile.Read(ref _nativePointerScreenX);
+                    double y = Volatile.Read(ref _nativePointerScreenY);
+                    if (!TryGetViewportPointFromScreen(x, y, out point)) return;
+                }
                 int state = Volatile.Read(ref _nativePointerButtons);
                 WorldView_MouseMoveCore(point,
                     (state & 1) != 0, (state & 2) != 0, (state & 4) != 0,
