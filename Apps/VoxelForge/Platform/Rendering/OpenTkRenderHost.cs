@@ -216,6 +216,8 @@ internal sealed class OpenTkRenderHost : IDisposable
     public void SetCursorHidden(bool hidden)
     {
         Volatile.Write(ref _cursorHiddenRequested, hidden ? 1 : 0);
+        if (!hidden)
+            Interlocked.Exchange(ref _pointerButtons, 0);
         ApplyCursorModeOnMainThread();
     }
 
