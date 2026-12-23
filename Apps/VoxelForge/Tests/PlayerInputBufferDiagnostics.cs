@@ -1,0 +1,65 @@
+namespace VoxelForge.Native;
+
+internal static class PlayerInputBufferDiagnostics
+{
+    public static void RunAll()
+    {
+        VerifyAccumulationAndSingleConsumption();
+        VerifyClearDiscardsPendingInput();
+        VerifyConcurrentHighRateAccumulation();
+    }
+
+    private static void VerifyAccumulationAndSingleConsumption()
+    {
+        var buffer = new AtomicMouseDeltaBuffer();
+        buffer.Add(2.5, -1.25);
+        buffer.Add(3.5, 4.25);
+        buffer.Add(-1.0, -2.0);
+
+        AssertNear(buffer.Magnitude, 12.0, "Accumulated mouse-delta magnitude");
+        (double x, double y) = buffer.Consume();
+        AssertNear(x, 5.0, "Accumulated horizontal mouse delta");
+        AssertNear(y, 1.0, "Accumulated vertical mouse delta");
+
+        (x, y) = buffer.Consume();
+        AssertNear(x, 0.0, "Horizontal delta after consumption");
+        AssertNear(y, 0.0, "Vertical delta after consumption");
+        AssertNear(buffer.Magnitude, 0.0, "Magnitude after consumption");
+    }
+
+    private static void VerifyClearDiscardsPendingInput()
+    {
+        var buffer = new AtomicMouseDeltaBuffer();
+        buffer.Add(14.0, -9.0);
+        buffer.Clear();
+
+        AssertNear(buffer.Magnitude, 0.0, "Magnitude after clearing pending input");
+        (double x, double y) = buffer.Consume();
+        AssertNear(x, 0.0, "Horizontal delta after clearing");
+        AssertNear(y, 0.0, "Vertical delta after clearing");
+    }
+
+    private static void VerifyConcurrentHighRateAccumulation()
+    {
+        const int writerCount = 8;
+        const int updatesPerWriter = 10_000;
+        var buffer = new AtomicMouseDeltaBuffer();
+
+        Parallel.For(0, writerCount, _ =>
+        {
+            for (int i = 0; i < updatesPerWriter; i++)
+                buffer.Add(0.25, -0.5);
+        });
+
+        double updateCount = writerCount * (double)updatesPerWriter;
+        (double x, double y) = buffer.Consume();
+        AssertNear(x, updateCount * 0.25, "Concurrent horizontal mouse delta");
+        AssertNear(y, updateCount * -0.5, "Concurrent vertical mouse delta");
+    }
+
+    private static void AssertNear(double actual, double expected, string description)
+    {
+        if (Math.Abs(actual - expected) > 1e-9)
+            throw new InvalidOperationException($"{description}: expected {expected}, got {actual}.");
+    }
+}
