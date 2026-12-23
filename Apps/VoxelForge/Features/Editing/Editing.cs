@@ -521,7 +521,6 @@ public partial class MainWindow
         var now = DateTime.UtcNow;
         double dt = Math.Clamp((now - _lastEditTick).TotalSeconds, 0.001, 0.05);
         _lastEditTick = now;
-        bool worldChanged = false;
         if (_placeQueue.Count > 0)
         {
             _placeAccumulator += dt;
@@ -533,7 +532,7 @@ public partial class MainWindow
                 _placeAccumulator -= cadence;
                 var cell = _placeQueue.Dequeue();
                 _placeQueueSet.Remove(cell);
-                worldChanged |= ApplyPlaceAt(cell, rebuild: false);
+                ApplyPlaceAt(cell, rebuild: false);
                 processed++;
             }
         }
@@ -548,7 +547,7 @@ public partial class MainWindow
                 _breakAccumulator -= cadence;
                 var cell = _breakQueue.Dequeue();
                 _breakQueueSet.Remove(cell);
-                worldChanged |= ApplyBreakAt(cell, rebuild: false);
+                ApplyBreakAt(cell, rebuild: false);
                 processed++;
             }
         }
