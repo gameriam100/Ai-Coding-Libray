@@ -108,8 +108,6 @@ public partial class MainWindow
 
     private void UpdateSelectionActionDescription() { }
 
-    private const int MaximumSelectionPreviewCells = 8192;
-
     private void UpdateSelectionOperationPreview(Cell? hoveredCell)
     {
         if (!_selectionVisible)
@@ -445,7 +443,7 @@ public partial class MainWindow
 
     private bool IsPointerInsideSelectionBounds(Point point)
     {
-        if (_selectionA is not Cell a || _selectionB is not Cell b) return false;
+        if (!_selectionVisible || _selectionA is not Cell a || _selectionB is not Cell b) return false;
         Ray3D? ray = GetRay(point);
         if (ray is null) return false;
 

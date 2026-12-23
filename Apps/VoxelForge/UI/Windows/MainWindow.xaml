@@ -143,7 +143,7 @@
                                 <!-- MAIN MENU -->
                                 <StackPanel x:Name="SectionModes" Visibility="Collapsed" Margin="2,4,2,8">
                                     <TextBlock Text="BUILD MODE" FontSize="12" FontWeight="Bold" Foreground="#172033" Margin="2,2,2,5" />
-                                    <ComboBox x:Name="EditorModeBox" SelectedIndex="0" SelectionChanged="EditorModeBox_SelectionChanged">
+                                    <ComboBox x:Name="EditorModeBox" SelectionChanged="EditorModeBox_SelectionChanged">
                                         <ComboBoxItem Content="Vanilla" />
                                         <ComboBoxItem Content="Drawing" />
                                         <ComboBoxItem Content="Painting" />
