@@ -20,20 +20,32 @@ public partial class MainWindow
 {
     private void SetSelectionCorner(Cell cell)
     {
-        if (_selectionPickMode != 1)
+        if (_selectionPickMode == 1)
         {
             _selectionA = cell;
+            _selectionPickMode = 0;
+            ShowStatus($"Pos 1 set: {cell.X}, {cell.Y}, {cell.Z}.");
+        }
+        else if (_selectionPickMode == 2)
+        {
             _selectionB = cell;
-            _selectionPickMode = 1;
-            ShowStatus($"Pos 1 set: {cell.X}, {cell.Y}, {cell.Z}. Right-click Pos 2.");
+            _selectionPickMode = 0;
+        }
+        else if (_selectionA is null || _selectionB is not null)
+        {
+            _selectionA = cell;
+            _selectionB = null;
         }
         else
         {
             _selectionB = cell;
-            _selectionPickMode = 2;
-            int sx = Math.Abs(_selectionA!.Value.X - cell.X) + 1;
-            int sy = Math.Abs(_selectionA.Value.Y - cell.Y) + 1;
-            int sz = Math.Abs(_selectionA.Value.Z - cell.Z) + 1;
+        }
+
+        if (_selectionA is Cell first && _selectionB is Cell second)
+        {
+            int sx = Math.Abs(first.X - second.X) + 1;
+            int sy = Math.Abs(first.Y - second.Y) + 1;
+            int sz = Math.Abs(first.Z - second.Z) + 1;
             ShowStatus($"Selection created: {sx} × {sy} × {sz}.");
         }
         UpdateSelectionInfo();
@@ -46,6 +58,7 @@ public partial class MainWindow
     private void PickCornerA_Click(object sender, RoutedEventArgs e)
     {
         _selectionPickMode = 1;
+        UpdateSelectionInfo();
         UpdateSelectionPickBanner();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
@@ -55,6 +68,7 @@ public partial class MainWindow
     private void PickCornerB_Click(object sender, RoutedEventArgs e)
     {
         _selectionPickMode = 2;
+        UpdateSelectionInfo();
         UpdateSelectionPickBanner();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
@@ -66,6 +80,7 @@ public partial class MainWindow
     private void CancelSelectionPick()
     {
         _selectionPickMode = 0;
+        UpdateSelectionInfo();
         UpdateSelectionPickBanner();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
@@ -174,14 +189,23 @@ public partial class MainWindow
     private void UpdateSelectionInfo()
     {
         if (SelectionInfoLabel is null) return;
-        if (_selectionPickMode != 2 || _selectionA is null || _selectionB is null)
+        if (_selectionPickMode == 1)
         {
-            SelectionInfoLabel.Text = _selectionPickMode == 1
-                ? "Pos 2 · Right-click a block to finish"
-                : "Pos 1 · Right-click a block to start";
+            SelectionInfoLabel.Text = "Pick Position 1 · Right-click a block";
             return;
         }
-        var a = _selectionA.Value; var b = _selectionB.Value;
+        if (_selectionPickMode == 2)
+        {
+            SelectionInfoLabel.Text = "Pick Position 2 · Right-click a block";
+            return;
+        }
+        if (_selectionA is not Cell a || _selectionB is not Cell b)
+        {
+            SelectionInfoLabel.Text = _selectionA is null
+                ? "Choose Position 1 to start"
+                : "Choose Position 2 to finish";
+            return;
+        }
         int sx = Math.Abs(a.X - b.X) + 1, sy = Math.Abs(a.Y - b.Y) + 1, sz = Math.Abs(a.Z - b.Z) + 1;
         SelectionInfoLabel.Text = $"Pos 2 · {sx} × {sy} × {sz}";
     }
