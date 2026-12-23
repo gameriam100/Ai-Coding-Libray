@@ -235,8 +235,12 @@
                                             </StackPanel>
                                         </DockPanel>
                                         <Border BorderBrush="#DBE3EC" BorderThickness="0,0,0,1" Padding="0,0,0,7" Margin="0,0,0,5">
-                                            <TextBlock x:Name="SelectionInfoLabel" Text="Pos 1 · Right-click a block to start" FontSize="11" Foreground="#475569" TextWrapping="Wrap" />
+                                            <TextBlock x:Name="SelectionInfoLabel" Text="Choose Position 1 to start" FontSize="11" Foreground="#475569" TextWrapping="Wrap" />
                                         </Border>
+                                        <UniformGrid Columns="2" Margin="0,5,0,5">
+                                            <Button Content="Pick Position 1" MinHeight="36" Margin="2" Click="PickCornerA_Click" />
+                                            <Button Content="Pick Position 2" MinHeight="36" Margin="2" Click="PickCornerB_Click" />
+                                        </UniformGrid>
                                         <TextBlock Text="OPERATION" Style="{StaticResource FieldLabel}" />
                                         <ComboBox x:Name="SelectionActionBox" SelectedIndex="0" SelectionChanged="SelectionActionBox_SelectionChanged">
                                             <ComboBoxItem Content="Fill"/><ComboBoxItem Content="Hollow"/><ComboBoxItem Content="Replace"/><ComboBoxItem Content="Walls"/><ComboBoxItem Content="Ceiling"/><ComboBoxItem Content="Frame"/><ComboBoxItem Content="Pillars"/><ComboBoxItem Content="Checkerboard"/><ComboBoxItem Content="Clear"/>
