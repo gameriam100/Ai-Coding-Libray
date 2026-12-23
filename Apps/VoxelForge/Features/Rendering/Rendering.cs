@@ -18,7 +18,7 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
-    private void OpenGlViewport_Render(TimeSpan delta)
+    private void PublishRenderSnapshot(TimeSpan delta)
     {
         bool diagnosticsActive = _benchmarkRunning && _benchmarkCollectRenderSamples;
         bool schedulerSamplingActive = !diagnosticsActive && _workerSchedulerWindowTimer.IsEnabled;
@@ -28,62 +28,6 @@ public partial class MainWindow
         {
             if (!_openGlAvailable) return;
 
-            // Accumulate every callback interval so fractional target rates (for
-            // example 50 FPS on a 60 Hz callback clock) are not rounded down.
-            if (!_benchmarkRunning && _maxFrameRate > 0)
-            {
-                long now = System.Diagnostics.Stopwatch.GetTimestamp();
-                long previous = Interlocked.Exchange(ref _lastFramePacingTimestamp, now);
-                if (previous != 0)
-                {
-                    long elapsed = Math.Max(0L, now - previous);
-                    long accumulated = Interlocked.Add(ref _framePacingElapsedTicks, elapsed);
-                    long targetTicks = Math.Max(1L,
-                        (long)Math.Round(System.Diagnostics.Stopwatch.Frequency / (double)_maxFrameRate));
-                    if (accumulated < targetTicks)
-                    {
-                        // WPF may consume the invalidation that led to this callback.
-                        // Schedule one retry at the remaining frame-cap deadline so
-                        // a skipped callback cannot leave the viewport idle.
-                        double remainingMilliseconds = (targetTicks - accumulated) * 1000.0 /
-                            System.Diagnostics.Stopwatch.Frequency;
-                        _framePacingRetryTimer.Interval = TimeSpan.FromMilliseconds(
-                            Math.Max(1.0, remainingMilliseconds));
-                        if (!_framePacingRetryTimer.IsEnabled)
-                            _framePacingRetryTimer.Start();
-                        return;
-                    }
-
-                    _framePacingRetryTimer.Stop();
-                    Interlocked.Exchange(ref _framePacingElapsedTicks,
-                        Math.Min(accumulated - targetTicks, targetTicks));
-                }
-            }
-            else
-            {
-                _framePacingRetryTimer.Stop();
-                Interlocked.Exchange(ref _lastFramePacingTimestamp, 0);
-                Interlocked.Exchange(ref _framePacingElapsedTicks, 0);
-            }
-            if (!_softwareGpuWarningShown && _renderBackend.IsSoftwareRenderer)
-            {
-                _softwareGpuWarningShown = true;
-                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
-                    ShowStatus("Software OpenGL renderer detected · select a high-performance GPU for VoxelForge in Windows Graphics Settings")));
-            }
-            if (Volatile.Read(ref _graphicsShutdownState) == 1)
-            {
-                if (_renderCoordinator.TryReleaseGraphicsResourcesOnContextThread())
-                {
-                    Interlocked.Exchange(ref _graphicsShutdownState, 2);
-                    Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished) Close();
-                    }));
-                }
-                return;
-            }
-            if (Volatile.Read(ref _graphicsShutdownState) >= 2) return;
             ApplyLatestPlayerMotionSnapshot();
             if (_glUploadedAtlasRevision != _glAtlasRevision) UploadOpenGlTextureAtlas();
             if (CurrentCamera is null) return;
@@ -120,9 +64,8 @@ public partial class MainWindow
             }
             else return;
 
-            var dpi = VisualTreeHelper.GetDpi(OpenGlViewport);
-            int pixelWidth = Math.Max(1, (int)Math.Round(OpenGlViewport.ActualWidth * dpi.DpiScaleX));
-            int pixelHeight = Math.Max(1, (int)Math.Round(OpenGlViewport.ActualHeight * dpi.DpiScaleY));
+            int pixelWidth = Math.Max(1, Volatile.Read(ref _rendererPixelWidth));
+            int pixelHeight = Math.Max(1, Volatile.Read(ref _rendererPixelHeight));
             bool fallbackActive = !_benchmarkRunning && _emergencyFallbackEnabled && _emergencyQualityFallbackActive;
             double effectiveRenderDistance = EffectiveRenderDistanceBlocks;
             double effectiveVerticalRenderDistance = VerticalRenderDistanceChunks * (double)RenderChunkSize;
@@ -193,29 +136,7 @@ public partial class MainWindow
                 _performancePhases.RecordRenderSnapshotPreparation(snapshotPreparationMilliseconds);
             }
             _renderCoordinator.Publish(in frameSnapshot);
-            bool renderedFrame = _renderCoordinator.RenderLatestOnContextThread();
-            if (_renderBackend.IsInitializationPending) RequestViewportRender();
-            if (!_benchmarkRunning)
-                ApplyEmergencyQualityFallbackIfNeeded(_renderBackend.LastFrameMetrics);
-            if (renderedFrame)
-            {
-                Interlocked.Exchange(ref _lastRenderTimestamp, System.Diagnostics.Stopwatch.GetTimestamp());
-                RecordFpsFrame();
-                if (diagnosticsActive)
-                {
-                    RecordRenderDiagnostics();
-                    RecordBenchmarkFrame(_renderBackend.LastFrameMetrics);
-                }
-                else if (schedulerSamplingActive)
-                {
-                    RenderFrameMetrics schedulerMetrics = _renderBackend.LastFrameMetrics;
-                    _performancePhases.RecordRenderFrame(
-                        schedulerMetrics.FrameCallbackIntervalMilliseconds,
-                        schedulerMetrics.CpuMilliseconds);
-                }
-            }
-            if (_renderBackend.HasPendingUploads)
-                RequestViewportRender();
+            _renderHost.RequestRender();
         }
         catch (Exception ex)
         {
@@ -318,7 +239,7 @@ public partial class MainWindow
         RequestViewportRender();
     }
 
-    // Worker requests are coalesced before invalidating the GL viewport.
+    // Worker changes are coalesced into the latest immutable native-render snapshot.
     private void RequestViewportRender()
     {
         if (!_openGlAvailable || _renderShutdown.IsCancellationRequested ||
@@ -336,7 +257,7 @@ public partial class MainWindow
                 if (!_openGlAvailable || _renderShutdown.IsCancellationRequested ||
                     !IsVisible || WindowState == System.Windows.WindowState.Minimized)
                     return;
-                OpenGlViewport?.InvalidateVisual();
+                PublishRenderSnapshot(TimeSpan.Zero);
             }));
         }
         catch (InvalidOperationException)
@@ -345,6 +266,131 @@ public partial class MainWindow
         }
     }
 
+
+    private void RenderHost_ContextReady()
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
+        {
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+            _openGlAvailable = true;
+            UpdateNativeRendererBounds();
+            RequestViewportRender();
+        }));
+    }
+
+    private void RenderHost_FramebufferResized(int width, int height)
+    {
+        Interlocked.Exchange(ref _rendererPixelWidth, Math.Max(1, width));
+        Interlocked.Exchange(ref _rendererPixelHeight, Math.Max(1, height));
+        if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(RequestViewportRender));
+    }
+
+    private void RenderHost_FrameRendered(RenderFrameMetrics metrics)
+    {
+        if (Interlocked.Exchange(ref _renderMetricsDispatchPending, 1) != 0) return;
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                Interlocked.Exchange(ref _renderMetricsDispatchPending, 0);
+                if (_renderShutdown.IsCancellationRequested || Dispatcher.HasShutdownStarted) return;
+                Interlocked.Exchange(ref _lastRenderTimestamp, System.Diagnostics.Stopwatch.GetTimestamp());
+                RecordFpsFrame();
+                if (!_softwareGpuWarningShown && _renderBackend.IsSoftwareRenderer)
+                {
+                    _softwareGpuWarningShown = true;
+                    ShowStatus("Software OpenGL renderer detected · select a high-performance GPU for VoxelForge in Windows Graphics Settings");
+                }
+                if (!_benchmarkRunning)
+                    ApplyEmergencyQualityFallbackIfNeeded(metrics);
+                if (_benchmarkRunning && _benchmarkCollectRenderSamples)
+                {
+                    RecordRenderDiagnostics();
+                    RecordBenchmarkFrame(metrics);
+                }
+                else if (_workerSchedulerWindowTimer.IsEnabled)
+                {
+                    _performancePhases.RecordRenderFrame(
+                        metrics.FrameCallbackIntervalMilliseconds, metrics.CpuMilliseconds);
+                }
+            }));
+        }
+        catch (InvalidOperationException)
+        {
+            Interlocked.Exchange(ref _renderMetricsDispatchPending, 0);
+        }
+    }
+
+    private void RenderHost_Failed(Exception exception)
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
+            {
+                _openGlAvailable = false;
+                ShowStatus($"OpenGL renderer startup failed: {exception.Message}");
+            }));
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    private void RenderHost_Closed()
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
+            {
+                if (Volatile.Read(ref _graphicsShutdownState) == 1 &&
+                    _renderCoordinator.GraphicsResourcesReleased)
+                {
+                    Interlocked.Exchange(ref _graphicsShutdownState, 2);
+                    if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished) Close();
+                }
+                else if (!_renderShutdown.IsCancellationRequested)
+                {
+                    _openGlAvailable = false;
+                    ShowStatus("The native render window closed.");
+                }
+            }));
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    private void UpdateNativeRendererBounds()
+    {
+        if (!IsLoaded || OpenGlViewport is null || GuiPanel is null) return;
+        try
+        {
+            double leftDip = GuiPanel.Visibility == Visibility.Visible
+                ? GuiPanel.Margin.Left + GuiPanel.ActualWidth + 18
+                : 8;
+            Point topLeft = OpenGlViewport.PointToScreen(new Point(leftDip, 0));
+            Point bottomRight = OpenGlViewport.PointToScreen(
+                new Point(Math.Max(leftDip + 1, OpenGlViewport.ActualWidth - 8),
+                    Math.Max(1, OpenGlViewport.ActualHeight)));
+            int left = (int)Math.Round(topLeft.X);
+            int top = (int)Math.Round(topLeft.Y);
+            int width = Math.Max(1, (int)Math.Round(bottomRight.X - topLeft.X));
+            int height = Math.Max(1, (int)Math.Round(bottomRight.Y - topLeft.Y));
+            if (width < 160 || height < 120)
+            {
+                _renderHost.SetVisible(false);
+                return;
+            }
+
+            _renderHost.SetBounds(left, top, width, height);
+            _renderHost.SetVisible(WindowState != System.Windows.WindowState.Minimized && IsVisible);
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    private void UpdateNativeRendererVisibility()
+    {
+        _renderHost.SetVisible(IsVisible && WindowState != System.Windows.WindowState.Minimized);
+        if (WindowState != System.Windows.WindowState.Minimized)
+            UpdateNativeRendererBounds();
+    }
 
     private void ResetEmergencyQuality_Click(object sender, RoutedEventArgs e)
     {
