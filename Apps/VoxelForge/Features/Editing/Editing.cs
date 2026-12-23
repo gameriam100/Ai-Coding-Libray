@@ -1156,7 +1156,8 @@ public partial class MainWindow
                 bool valid = _brushMode == "Paint" ? microOccupied : !microOccupied;
                 // The cursor outline marks the occupied microcell under the cursor; placement still targets the adjacent microcell.
                 MicroCell outlineCell = hit.IsFloor ? microTarget : hitMicro;
-                SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(outlineCell));
+                SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(outlineCell,
+                valid ? PreviewValidColor : PreviewInvalidColor));
                 ModeLabelText(valid);
                 string stateText = !valid
                     ? $"BLOCKED · micro {microTarget.X},{microTarget.Y},{microTarget.Z} · LMB BREAK {hitMicro.X},{hitMicro.Y},{hitMicro.Z}"
@@ -1279,7 +1280,7 @@ public partial class MainWindow
         SetPreviewGeometry(Array.Empty<float>());
     }
 
-    private static float[] BuildSmallPreviewSurfaceVertices(MicroCell cell)
+    private static float[] BuildSmallPreviewSurfaceVertices(MicroCell cell, Color color)
     {
         const float size = 1f / 16f;
         const float epsilon = 0.0015f;
@@ -1303,10 +1304,10 @@ public partial class MainWindow
             vertices[offset++] = (float)point.X;
             vertices[offset++] = (float)point.Y;
             vertices[offset++] = (float)point.Z;
-            vertices[offset++] = 0f;
-            vertices[offset++] = 0f;
-            vertices[offset++] = 0f;
-            vertices[offset++] = 1f;
+            vertices[offset++] = color.R / 255f;
+            vertices[offset++] = color.G / 255f;
+            vertices[offset++] = color.B / 255f;
+            vertices[offset++] = color.A / 255f;
         }
         return vertices;
     }
@@ -1323,13 +1324,32 @@ public partial class MainWindow
         if (breakTargetCells is not null) allCells.UnionWith(breakTargetCells);
         if (allCells.Count == 0) return Array.Empty<float>();
 
-        // Emit only the outside edges of exposed faces. Placement previews no longer
-        // draw translucent colored cubes or a second outline around the hit block.
-        var edges = new HashSet<(int Ax, int Ay, int Az, int Bx, int By, int Bz)>();
-        var output = new List<float>(allCells.Count * 24 * 7);
+        // Emit only exposed edges, keeping the placement validity color attached
+        // to each edge so valid, blocked, assisted, and break targets are distinct.
+        var edges = new Dictionary<
+            (int Ax, int Ay, int Az, int Bx, int By, int Bz),
+            (Point3D A, Point3D B, Color Color, int Priority)>();
         var faces = CubeFaces();
         foreach (Cell cell in allCells)
         {
+            Color color = validColor;
+            int priority = 0;
+            if (breakTargetCells?.Contains(cell) == true && breakTargetColor is Color targetColor)
+            {
+                color = targetColor;
+                priority = 3;
+            }
+            else if (invalidCells.Contains(cell))
+            {
+                color = invalidColor;
+                priority = 2;
+            }
+            else if (warningCells?.Contains(cell) == true && warningColor is Color assistedColor)
+            {
+                color = assistedColor;
+                priority = 1;
+            }
+
             for (int faceIndex = 0; faceIndex < faces.Length; faceIndex++)
             {
                 Cell neighbor = faceIndex switch
@@ -1342,6 +1362,7 @@ public partial class MainWindow
                     _ => cell with { Z = cell.Z - 1 }
                 };
                 if (allCells.Contains(neighbor)) continue;
+
                 var face = faces[faceIndex];
                 Point3D a = new(cell.X + face.A.X + face.Normal.X * 0.003,
                     cell.Y + face.A.Y + face.Normal.Y * 0.003,
@@ -1355,12 +1376,22 @@ public partial class MainWindow
                 Point3D d = new(cell.X + face.D.X + face.Normal.X * 0.003,
                     cell.Y + face.D.Y + face.Normal.Y * 0.003,
                     cell.Z + face.D.Z + face.Normal.Z * 0.003);
-                AddEdge(a, b); AddEdge(b, c); AddEdge(c, d); AddEdge(d, a);
+                AddEdge(a, b, color, priority);
+                AddEdge(b, c, color, priority);
+                AddEdge(c, d, color, priority);
+                AddEdge(d, a, color, priority);
             }
+        }
+
+        var output = new List<float>(edges.Count * 14);
+        foreach (var edge in edges.Values)
+        {
+            AddVertex(edge.A, edge.Color);
+            AddVertex(edge.B, edge.Color);
         }
         return output.ToArray();
 
-        void AddEdge(Point3D a, Point3D b)
+        void AddEdge(Point3D a, Point3D b, Color color, int priority)
         {
             int ax = (int)Math.Round(a.X), ay = (int)Math.Round(a.Y), az = (int)Math.Round(a.Z);
             int bx = (int)Math.Round(b.X), by = (int)Math.Round(b.Y), bz = (int)Math.Round(b.Z);
@@ -1371,19 +1402,21 @@ public partial class MainWindow
                 (az, bz) = (bz, az);
                 (a, b) = (b, a);
             }
-            if (!edges.Add((ax, ay, az, bx, by, bz))) return;
-            AddVertex(a); AddVertex(b);
+
+            var key = (ax, ay, az, bx, by, bz);
+            if (!edges.TryGetValue(key, out var current) || priority > current.Priority)
+                edges[key] = (a, b, color, priority);
         }
 
-        void AddVertex(Point3D point)
+        void AddVertex(Point3D point, Color color)
         {
             output.Add((float)point.X);
             output.Add((float)point.Y);
             output.Add((float)point.Z);
-            output.Add(0f);
-            output.Add(0f);
-            output.Add(0f);
-            output.Add(1f);
+            output.Add(color.R / 255f);
+            output.Add(color.G / 255f);
+            output.Add(color.B / 255f);
+            output.Add(color.A / 255f);
         }
     }
 
