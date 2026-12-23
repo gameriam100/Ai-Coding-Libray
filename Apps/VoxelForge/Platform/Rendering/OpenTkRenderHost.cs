@@ -621,7 +621,7 @@ internal sealed class OpenTkRenderHost : IDisposable
         return false;
     }
 
-     [StructLayout(LayoutKind.Sequential)]
+    [StructLayout(LayoutKind.Sequential)]
     private struct Win32Point
     {
         public int X;
@@ -708,7 +708,7 @@ internal sealed class OpenTkRenderHost : IDisposable
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool ClientToScreen(IntPtr handle, ref Win32Point point);
 
-     private sealed class NativeRenderWindow : GameWindow
+    private sealed class NativeRenderWindow : GameWindow
     {
         private readonly OpenTkRenderHost _host;
 
