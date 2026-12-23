@@ -525,16 +525,17 @@ public partial class MainWindow
         {
             _placeAccumulator += dt;
             double cadence = _placeSpeed switch { "very-slow" => 0.42, "slow" => 0.12, "fast" => 0.008, _ => 0.016 };
-            int processed = 0;
+            var centers = new List<Cell>(MaxEditOperationsPerDispatcherPass);
             while (_placeAccumulator >= cadence &&
-                   processed < MaxEditOperationsPerDispatcherPass && _placeQueue.Count > 0)
+                   centers.Count < MaxEditOperationsPerDispatcherPass && _placeQueue.Count > 0)
             {
                 _placeAccumulator -= cadence;
-                var cell = _placeQueue.Dequeue();
+                Cell cell = _placeQueue.Dequeue();
                 _placeQueueSet.Remove(cell);
-                ApplyPlaceAt(cell, rebuild: false);
-                processed++;
+                centers.Add(cell);
             }
+            if (centers.Count > 0)
+                ApplyPlaceCentersBatch(centers);
         }
         if (_breakQueue.Count > 0)
         {
@@ -1714,6 +1715,62 @@ public partial class MainWindow
         if (_strokeUndoCaptured) return;
         PushUndo();
         _strokeUndoCaptured = true;
+    }
+
+    private bool ApplyPlaceCentersBatch(IReadOnlyList<Cell> centers, bool immediateBuild = true)
+    {
+        if (centers.Count == 0) return false;
+        BlockDefinition selected = SelectedBlock;
+        bool customShape = selected.CustomShapeVoxels is { Length: 4096 } shape;
+        if (_isBuildingCustomBlock && customShape)
+        {
+            ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
+            return false;
+        }
+
+        var candidates = new HashSet<Cell>();
+        if (customShape)
+        {
+            for (int i = 0; i < centers.Count; i++)
+            {
+                Cell parent = centers[i];
+                if (!CanPlaceCell(parent)) continue;
+                if (_smallVoxels.Keys.Any(micro => ToBlockCell(micro) == parent)) continue;
+                candidates.Add(parent);
+            }
+        }
+        else
+        {
+            bool paint = _brushMode == "Paint";
+            foreach (Cell center in centers)
+            foreach (Cell cell in GetBrushCells(center))
+            {
+                if (!InBounds(cell)) continue;
+                if (paint)
+                {
+                    if (_voxels.TryGetValue(cell, out BlockDefinition? existing) &&
+                        existing.Id != selected.Id)
+                        candidates.Add(cell);
+                }
+                else if (CanPlaceCell(cell))
+                {
+                    candidates.Add(cell);
+                }
+            }
+        }
+
+        if (candidates.Count == 0) return false;
+        CaptureStrokeUndo();
+        List<Cell> applied = SetVoxelsBatch(candidates.Select(cell =>
+            new KeyValuePair<Cell, BlockDefinition>(cell, selected)));
+        if (applied.Count == 0) return false;
+        if (immediateBuild)
+            RefreshChunksForCells(applied, immediateBuild: true);
+        else
+            foreach (Cell cell in applied) _pendingRenderCells.Add(cell);
+        EmitEditFeedback(applied, placing: true);
+        ScheduleAutosave();
+        return true;
     }
 
     private bool ApplyPlaceAt(Cell center, bool rebuild = true, bool immediateBuild = true)
