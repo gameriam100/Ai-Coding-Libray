@@ -70,6 +70,16 @@ public partial class MainWindow
             return true;
         }
 
+        // If the native child HWND is unavailable, use the last WPF-computed
+        // physical screen bounds. This keeps the WPF input fallback confined too.
+        if (_renderHost.TryGetRequestedScreenBounds(
+            out left, out top, out right, out bottom))
+        {
+            win32ErrorCode = 0;
+            bounds = new PointerClipBounds(left, top, right, bottom);
+            return true;
+        }
+
         bounds = default;
         return false;
     }
