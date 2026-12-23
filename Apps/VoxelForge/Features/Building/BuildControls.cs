@@ -138,18 +138,6 @@ public partial class MainWindow
         catch { }
     }
 
-    private void BrushModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_suppressUiEvents || BrushModeBox.SelectedItem is not ComboBoxItem item) return;
-        string brushMode = item.Content?.ToString() ?? "Vanilla";
-        SetEditorMode(brushMode switch
-        {
-            "Drawing" => "Drawing",
-            "Paint" => "Painting",
-            _ => "Vanilla"
-        }, updateControl: true, save: true);
-    }
-
     private void DrawingPlaneBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressUiEvents || DrawingPlaneBox.SelectedItem is not ComboBoxItem item) return;
