@@ -430,7 +430,7 @@ public partial class MainWindow
 
     private void CaptureWorldPointer(bool nativeInput)
     {
-        if (nativeInput || (_isInteractive && !_interactiveMenuOpen && _rawMouseInput.IsRegistered))
+        if (nativeInput || (_isInteractive && !_interactiveMenuOpen && _renderHost.IsStarted))
             return;
         if (Mouse.Captured != OpenGlViewport)
             Mouse.Capture(OpenGlViewport, CaptureMode.Element);
