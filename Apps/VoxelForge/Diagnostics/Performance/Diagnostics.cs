@@ -104,7 +104,7 @@ public partial class MainWindow
             : $"{fpsText}  ·  {cpu}  ·  {gpu}  ·  {ram}";
         if (!string.Equals(DiagnosticsHudText.Text, nextText, StringComparison.Ordinal))
             DiagnosticsHudText.Text = nextText;
-        UpdateDiagnosticsHudPopupPosition();
+        UpdateDiagnosticsHudOverlayBounds();
     }
 
     private static string FormatEngineUsage(IReadOnlyDictionary<string, double> engines) => engines.Count == 0

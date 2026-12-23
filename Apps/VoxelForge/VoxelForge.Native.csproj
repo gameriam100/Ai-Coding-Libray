@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.062</Version>
-    <AssemblyVersion>1.6.062.0</AssemblyVersion>
-    <FileVersion>1.6.062.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.062 - stable viewport, drag placement, and settings restore</InformationalVersion>
+    <Version>1.6.063</Version>
+    <AssemblyVersion>1.6.063.0</AssemblyVersion>
+    <FileVersion>1.6.063.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.063 - restored controls, placement, settings, and in-game diagnostics</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>

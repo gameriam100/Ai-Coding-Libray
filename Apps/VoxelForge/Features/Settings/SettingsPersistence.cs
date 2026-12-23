@@ -121,9 +121,7 @@ public partial class MainWindow
             _infiniteRange = data.InfiniteRange; _noClip = data.NoClip; _twoDMode = data.TwoDMode; _smallBlocksMode = false;
             _placeSounds = data.PlaceSounds; _breakSounds = data.BreakSounds; _particlesEnabled = data.Particles;
             _effectsVolume = Math.Clamp(data.EffectsVolume, 0, 1); _isPinned = data.IsPinned;
-            _maxFrameRate = data.MaxFrameRate is 120 or 128
-                ? 0
-                : FrameRateOptions.Contains(data.MaxFrameRate) ? data.MaxFrameRate : 60;
+            _maxFrameRate = FrameRateOptions.Contains(data.MaxFrameRate) ? data.MaxFrameRate : 60;
             _antiAliasingSamples = new[] { 0, 2, 4, 8 }.Contains(data.AntiAliasingSamples) ? data.AntiAliasingSamples : 0;
             _renderDistanceBlocks = Math.Clamp(
                 (int)Math.Round(data.RenderDistanceBlocks / RenderChunkSize),
