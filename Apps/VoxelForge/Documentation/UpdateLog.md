@@ -1,3 +1,4 @@
+1.6.073 — Fixed first-person multi-place input and selection dragging.
 1.6.072 — Unified build modes and improved selection tools.
 1.6.071 — Fixed gameplay pointer routing and restored black block previews.
 1.6.070 — Fixed first-person face-locked drag placement and visible previews.
