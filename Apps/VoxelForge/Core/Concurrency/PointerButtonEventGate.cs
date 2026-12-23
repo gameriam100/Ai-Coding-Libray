@@ -14,8 +14,10 @@ internal enum PointerButtonKind
 internal sealed class PointerButtonEventGate
 {
     private const int MaxPendingMirrorsPerSource = 64;
+    // GLFW input is pumped every 8 ms; a short window covers cross-source delivery
+    // without letting an unpaired old click mask a later physical click.
     private static readonly long MirrorLifetimeTicks =
-        Math.Max(1, System.Diagnostics.Stopwatch.Frequency / 5);
+        Math.Max(1, System.Diagnostics.Stopwatch.Frequency / 20);
     private static readonly PointerButtonInputSource[] MirrorSources =
     {
         PointerButtonInputSource.RawInput,
