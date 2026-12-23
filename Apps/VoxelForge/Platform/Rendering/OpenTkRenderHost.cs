@@ -67,6 +67,8 @@ internal sealed class OpenTkRenderHost : IDisposable
     private int _clipLeftPixels;
     private int _disposed;
     private int _pointerButtons;
+    private int _pointerCaptureEnabled;
+    private bool _nativePointerCaptureHeld;
     private int _cursorHiddenRequested;
     private int _cursorModeApplied = -1;
     private int _frameRateLimit = 60;
@@ -216,9 +218,38 @@ internal sealed class OpenTkRenderHost : IDisposable
     public void SetCursorHidden(bool hidden)
     {
         Volatile.Write(ref _cursorHiddenRequested, hidden ? 1 : 0);
-        if (!hidden)
-            Interlocked.Exchange(ref _pointerButtons, 0);
+        SetPointerCaptureEnabled(hidden);
         ApplyCursorModeOnMainThread();
+    }
+
+    private void SetPointerCaptureEnabled(bool enabled)
+    {
+        Volatile.Write(ref _pointerCaptureEnabled, enabled ? 1 : 0);
+        if (!enabled)
+            Volatile.Write(ref _pointerButtons, 0);
+        UpdateNativePointerCapture();
+    }
+
+    private void UpdateNativePointerCapture()
+    {
+        if (Environment.CurrentManagedThreadId != _mainThreadId) return;
+        IntPtr handle = NativeHandle;
+        if (handle == IntPtr.Zero) return;
+
+        bool shouldCapture = Volatile.Read(ref _pointerCaptureEnabled) != 0 &&
+            Volatile.Read(ref _pointerButtons) != 0;
+        IntPtr currentCapture = GetCapture();
+        if (shouldCapture)
+        {
+            if (currentCapture != handle)
+                SetCapture(handle);
+            _nativePointerCaptureHeld = GetCapture() == handle;
+            return;
+        }
+
+        if (currentCapture == handle)
+            ReleaseCapture();
+        _nativePointerCaptureHeld = false;
     }
 
     public bool TryGetClientScreenBounds(
@@ -456,6 +487,7 @@ internal sealed class OpenTkRenderHost : IDisposable
         _eventPumpTimer = null;
 
         NativeRenderWindow? window = _window;
+        SetPointerCaptureEnabled(false);
         RestoreCursorWindowProcedure();
         _window = null;
         try
@@ -591,7 +623,11 @@ internal sealed class OpenTkRenderHost : IDisposable
             RenderPointerButton.Right => 2,
             _ => 4
         };
-        _pointerButtons = pressed ? _pointerButtons | mask : _pointerButtons & ~mask;
+        int updatedButtons = pressed
+            ? Volatile.Read(ref _pointerButtons) | mask
+            : Volatile.Read(ref _pointerButtons) & ~mask;
+        Volatile.Write(ref _pointerButtons, updatedButtons);
+        UpdateNativePointerCapture();
         if (!TryGetCursorScreenPosition(out double x, out double y)) return;
         PointerButtonChanged?.Invoke(button, pressed, x, y);
     }
@@ -675,6 +711,15 @@ internal sealed class OpenTkRenderHost : IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr handle, int command);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr GetCapture();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetCapture(IntPtr handle);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool ReleaseCapture();
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool GetCursorPos(out Win32Point point);
