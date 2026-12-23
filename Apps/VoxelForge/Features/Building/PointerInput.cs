@@ -78,6 +78,7 @@ public partial class MainWindow
     private enum PointerInteractionMode
     {
         AttributePick,
+        SelectionIdle,
         SelectionHandleDrag,
         SelectionCornerPick,
         SmallBlockEdit,
@@ -93,15 +94,23 @@ public partial class MainWindow
             return PointerInteractionMode.AttributePick;
         if (_selectionDrag is not null)
             return PointerInteractionMode.SelectionHandleDrag;
-        if (button == MouseButton.Right && IsSelectionToolActive() && _selectionPickMode != 0)
-            return PointerInteractionMode.SelectionCornerPick;
-        if (button == MouseButton.Left && IsSelectionToolActive() &&
-            _selectionA is not null && _selectionB is not null)
+
+        // Selection is an exclusive build mode: right-click sets region corners,
+        // left-click is reserved for dragging existing handles, and all other
+        // clicks are ignored rather than falling through to block editing.
+        if (IsSelectionToolActive())
         {
-            selectionHandle = HitSelectionHandle(point);
-            if (selectionHandle is not null)
-                return PointerInteractionMode.SelectionHandleDrag;
+            if (button == MouseButton.Right)
+                return PointerInteractionMode.SelectionCornerPick;
+            if (button == MouseButton.Left && _selectionA is not null && _selectionB is not null)
+            {
+                selectionHandle = HitSelectionHandle(point);
+                if (selectionHandle is not null)
+                    return PointerInteractionMode.SelectionHandleDrag;
+            }
+            return PointerInteractionMode.SelectionIdle;
         }
+
         if ((button == MouseButton.Left || button == MouseButton.Right) && _smallBlocksMode)
             return PointerInteractionMode.SmallBlockEdit;
         if ((button == MouseButton.Left || button == MouseButton.Right) &&
@@ -171,6 +180,7 @@ public partial class MainWindow
 
         if (changedButton == MouseButton.Middle)
         {
+            if (IsSelectionToolActive()) return;
             var pickHit = GetHit(point);
             BlockDefinition? picked = null;
             if (pickHit?.SmallCell is { } pickedMicro &&
@@ -195,7 +205,7 @@ public partial class MainWindow
         PointerInteractionMode interactionMode =
             ResolvePointerInteractionMode(changedButton, point, hit, out SelectionHandleHit? selectionHandle);
 
-        if (interactionMode == PointerInteractionMode.AttributePick)
+        if (interactionMode is PointerInteractionMode.AttributePick or PointerInteractionMode.SelectionIdle)
             return;
         if (interactionMode == PointerInteractionMode.SelectionHandleDrag)
         {
