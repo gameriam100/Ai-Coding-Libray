@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.071</Version>
-    <AssemblyVersion>1.6.071.0</AssemblyVersion>
-    <FileVersion>1.6.071.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.071 - fixed gameplay pointer routing and restored black previews</InformationalVersion>
+    <Version>1.6.072</Version>
+    <AssemblyVersion>1.6.072.0</AssemblyVersion>
+    <FileVersion>1.6.072.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.072 - unified build modes and improved selection tools</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>

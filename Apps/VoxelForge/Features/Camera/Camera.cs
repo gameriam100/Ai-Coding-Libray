@@ -219,7 +219,7 @@ public partial class MainWindow
     {
         if (_twoDMode || !_editorStateInitialized) return;
         if (_activeTab != "brush")
-            OpenMenuSection("brush");
+            OpenMenuSection("modes");
         // The interactive pose is independent from the orbit/editor camera. Entering
         // play mode captures it once; opening the inventory never swaps camera types.
         if (!_hasInteractiveCameraPose && CurrentCamera is PerspectiveCamera current)
@@ -331,7 +331,7 @@ public partial class MainWindow
     {
         if (!_isInteractive || !_interactiveMenuOpen) return;
         if (_activeTab != "brush")
-            OpenMenuSection("brush");
+            OpenMenuSection("modes");
         _interactiveMenuOpen = false;
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();

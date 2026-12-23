@@ -34,6 +34,7 @@ public partial class MainWindow
             var data = new UserSettingsDto
             {
                 ChunkCount = 1, SelectedBlockId = SelectedBlock.Id, BrushMode = _brushMode,
+                EditorMode = _editorMode, SelectionModeEnabled = _selectionModeEnabled,
                 DrawingPlane = _drawingPlane, BrushShape = _brushShape, BrushSize = _brushSize,
                 BuildSpeed = _buildSpeed, PlaceSpeed = _placeSpeed, MirrorX = _mirrorX, MirrorY = _mirrorY,
                 ConnectedBlocks = _connectedBlocks,
@@ -111,6 +112,10 @@ public partial class MainWindow
             bool applyBalancedDefaults = data.VisualQualityMigrationVersion < 2 && data.GraphicsPreset == "Medium";
             _activeWorldId = data.ActiveWorldId ?? "";
             _brushMode = data.BrushMode; _drawingPlane = data.DrawingPlane; _brushShape = data.BrushShape;
+            _editorMode = data.EditorMode is "Vanilla" or "Drawing" or "Painting" or "Structures" or "3D Blocks"
+                ? data.EditorMode
+                : data.BrushMode switch { "Drawing" => "Drawing", "Paint" => "Painting", _ => "Vanilla" };
+            _selectionModeEnabled = data.SelectionModeEnabled;
             _brushSize = Math.Clamp(data.BrushSize, 1, 16); _buildSpeed = data.BuildSpeed; _placeSpeed = data.PlaceSpeed;
             _mirrorX = data.MirrorX; _mirrorY = data.MirrorY; _connectedBlocks = data.ConnectedBlocks;
             _moveSpeed = Math.Clamp(data.MoveSpeed, 1, 10);
@@ -188,6 +193,9 @@ public partial class MainWindow
     {
         _suppressUiEvents = true;
         BrushModeBox.SelectedIndex = _brushMode switch { "Drawing" => 1, "Paint" => 2, _ => 0 };
+        EditorModeBox.SelectedItem = EditorModeBox.Items.Cast<ComboBoxItem>()
+            .FirstOrDefault(x => x.Content?.ToString() == _editorMode);
+        SelectionModeBox.IsChecked = _selectionModeEnabled;
         DrawingPlaneBox.SelectedIndex = _drawingPlane == "Wall" ? 1 : 0;
         BrushShapeBox.SelectedItem = BrushShapeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Content?.ToString() == _brushShape);
         BrushSizeSlider.Value = _brushSize;
@@ -240,6 +248,8 @@ public partial class MainWindow
         PinButton.ToolTip = _isPinned
             ? "Pinned: viewport clicks keep this menu open"
             : "Unpinned: viewport clicks enter first-person mode";
+        ApplyEditorModeLayout();
+        ApplySelectionModeLayout();
         _suppressUiEvents = false;
         SelectedBlockLabel.Text = SelectedBlock.Name;
         SelectedBlockPreview.Background = PixelPreviewBrush(SelectedBlock.Texture!);
