@@ -1,3 +1,4 @@
+1.6.045 — Fixed DDA edge/corner traversal in the ray voxel shader. Rays now advance all tied axes together instead of visiting zero-width side cells, preventing false edge hits that appear as outlines around blocks.
 1.6.044 — Added a GPU-budget preflight for ray voxel shape textures, per-chunk instance buffers, and shared proxy geometry. If the ray representation would exceed the renderer's GPU limit, the chunk keeps its existing packed-mesh fallback instead of partially allocating ray resources.
 1.6.043 — Fixed ray-rendered block face detection at cube entry so atlas selection and face lighting use the true entry normal instead of the dominant ray axis.
 1.6.042 — Added a fast incremental development build mode that launches from a separate output folder; compressed self-contained single-file publishing is now an explicit option.
