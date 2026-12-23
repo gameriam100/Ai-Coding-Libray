@@ -49,7 +49,7 @@ public partial class MainWindow
                 VerticalRenderDistanceChunks = _verticalRenderDistanceChunks,
                 RenderResolutionScale = _renderResolutionScale,
                 RenderScaleMigrationVersion = 1,
-                VisualQualityMigrationVersion = 2,
+                VisualQualityMigrationVersion = 3,
                 SkylightLightingVersion = 1,
                 ShowEditorGrid = _showEditorGrid,
                 GridDetail = _gridDetail,
@@ -94,7 +94,8 @@ public partial class MainWindow
             var data = JsonSerializer.Deserialize<UserSettingsDto>(File.ReadAllText(SettingsPath), JsonOptions);
             if (data is null) return;
             bool applyVisualDefaults = data.VisualQualityMigrationVersion < 1;
-        bool applyBalancedDefaults = data.VisualQualityMigrationVersion < 2 && data.GraphicsPreset == "Medium";
+            bool restoreWorldRenderDefaults = data.VisualQualityMigrationVersion < 3;
+            bool applyBalancedDefaults = data.VisualQualityMigrationVersion < 2 && data.GraphicsPreset == "Medium";
             _activeWorldId = data.ActiveWorldId ?? "";
             _brushMode = data.BrushMode; _drawingPlane = data.DrawingPlane; _brushShape = data.BrushShape;
             _brushSize = Math.Clamp(data.BrushSize, 1, 16); _buildSpeed = data.BuildSpeed; _placeSpeed = data.PlaceSpeed;
@@ -121,10 +122,10 @@ public partial class MainWindow
                 : data.RenderResolutionScale >= 0.875 ? 1.0 : 0.5;
             _showEditorGrid = data.ShowEditorGrid;
             _renderSkyEnabled = applyVisualDefaults || data.RenderSkyEnabled;
-            _renderVoidEnabled = data.RenderVoidEnabled;
-            _renderFloorEnabled = data.RenderFloorEnabled;
-            _renderGridEnabled = data.RenderGridEnabled;
-            _renderChunksEnabled = data.RenderChunksEnabled;
+            _renderVoidEnabled = restoreWorldRenderDefaults || data.RenderVoidEnabled;
+            _renderFloorEnabled = restoreWorldRenderDefaults || data.RenderFloorEnabled;
+            _renderGridEnabled = restoreWorldRenderDefaults || data.RenderGridEnabled;
+            _renderChunksEnabled = restoreWorldRenderDefaults || data.RenderChunksEnabled;
             _gridRegionCacheEnabled = true;
             _pixelCrispUpscalingEnabled = data.PixelCrispUpscalingEnabled;
             _greedyMeshingEnabled = data.GreedyMeshingEnabled;
@@ -164,7 +165,7 @@ public partial class MainWindow
                 _renderBackend.SetSkyTimeSpeed(savedSkySpeed);
             }
             if (_blocks.Any(b => b.Id == data.SelectedBlockId)) SelectedBlock = FindBlock(data.SelectedBlockId);
-            if (applyVisualDefaults) SaveUserSettings();
+            if (applyVisualDefaults || restoreWorldRenderDefaults) SaveUserSettings();
         }
         catch { }
     }
