@@ -1,3 +1,4 @@
+1.6.086 — Suppress duplicate mouse-button transitions across input routes and clear held state after interaction finalization.
 1.6.085 — Cover player simulation snapshot revisions and final camera-state handoff with regression checks.
 1.6.084 — Add regression diagnostics for accumulated and concurrent player mouse input.
 1.6.083 — Detach the Raw Input window hook immediately when device registration fails.
