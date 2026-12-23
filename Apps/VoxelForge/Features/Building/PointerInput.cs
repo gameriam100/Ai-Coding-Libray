@@ -161,9 +161,10 @@ public partial class MainWindow
             FocusViewportForPointerInput();
         }
 
-        // Capture even for one-shot clicks so the matching button-up reaches the
-        // same viewport and cannot leave the cross-source transition gate stuck.
-        CaptureWorldPointer(nativeInput);
+        // Closing the gameplay menu can release capture during this same click.
+        // Reacquire it so the matching button-up still reaches the viewport.
+        if (!nativeInput && Mouse.Captured != OpenGlViewport)
+            CaptureWorldPointer(nativeInput);
 
         _lastMouse = point;
         _lastPreviewPoint = point;
