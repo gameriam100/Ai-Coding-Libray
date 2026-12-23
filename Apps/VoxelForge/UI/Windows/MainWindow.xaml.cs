@@ -473,7 +473,11 @@ public partial class MainWindow : Window
             })),
             () => Interlocked.Exchange(ref _lastInteractiveInputTimestamp, System.Diagnostics.Stopwatch.GetTimestamp()),
             _renderHost.CenterCursorInClientArea,
-            _pendingRawMouse);
+            _pendingRawMouse,
+            () => _isInteractive && !_interactiveMenuOpen && IsActive,
+            RawMouseButtonChanged,
+            () => _isInteractive && !_interactiveMenuOpen && _selectionDrag is not null,
+            RawSelectionDragDelta);
         // Load saved rendering preferences before creating the fixed OpenGL context.
         LoadUserSettings();
         MemoryBudget.ConfigureMemoryLimit(_memoryBudgetGb);

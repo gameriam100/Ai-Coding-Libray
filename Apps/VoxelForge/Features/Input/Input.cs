@@ -61,8 +61,30 @@ public partial class MainWindow
                panelPoint.X < GuiPanel.ActualWidth && panelPoint.Y < GuiPanel.ActualHeight;
     }
 
+    private void RawMouseButtonChanged(MouseButton button, bool pressed)
+    {
+        if (!_isInteractive || _interactiveMenuOpen || !IsActive) return;
+        Point center = RendererViewportCenter;
+        if (pressed)
+            WorldView_MouseDownCore(button, center, nativeInput: true);
+        else
+            WorldView_MouseUpCore(button, center, nativeInput: true);
+    }
+
+    private void RawSelectionDragDelta(double deltaX, double deltaY)
+    {
+        if (!_isInteractive || _interactiveMenuOpen || _selectionDrag is null) return;
+        _selectionDragTotal += new Vector(deltaX, deltaY);
+        UpdateSelectionHandleDrag(_selectionDragTotal);
+    }
+
     private void WorldView_MouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (_isInteractive && !_interactiveMenuOpen && _rawMouseInput.IsRegistered)
+        {
+            e.Handled = true;
+            return;
+        }
         WorldView_MouseDownCore(e.ChangedButton, e.GetPosition(OpenGlViewport), nativeInput: false);
         e.Handled = true;
     }
@@ -127,11 +149,10 @@ public partial class MainWindow
             }
         }
 
-        if (!_isInteractive && _selectionPickMode != 0 && changedButton == MouseButton.Right)
+        if (IsSelectionToolActive() && _selectionPickMode != 0 && changedButton == MouseButton.Right)
         {
             var pickHit = GetHit(point);
             if (pickHit is not null) SetSelectionCorner(pickHit.Cell);
-            
             return;
         }
 
@@ -199,10 +220,9 @@ public partial class MainWindow
                 return;
             }
         }
-        if (IsSelectionToolActive())
+        if (IsSelectionToolActive() && _selectionPickMode != 0)
         {
             if (changedButton == MouseButton.Right && hit is not null) SetSelectionCorner(hit.Cell);
-            
             return;
         }
 
@@ -386,6 +406,7 @@ public partial class MainWindow
         if (_interactiveMenuOpen && !_isInteractive) return;
         if (_selectionDrag is not null)
         {
+            if (_isInteractive && !_interactiveMenuOpen && _rawMouseInput.IsRegistered) return;
             Point now = ToRendererViewportPoint(viewportPoint);
             Vector delta = now - _lastMouse;
             _lastMouse = now;
@@ -560,6 +581,11 @@ public partial class MainWindow
 
     private void WorldView_MouseUp(object sender, MouseButtonEventArgs e)
     {
+        if (_isInteractive && !_interactiveMenuOpen && _rawMouseInput.IsRegistered)
+        {
+            e.Handled = true;
+            return;
+        }
         WorldView_MouseUpCore(e.ChangedButton, e.GetPosition(OpenGlViewport), nativeInput: false);
         e.Handled = true;
     }

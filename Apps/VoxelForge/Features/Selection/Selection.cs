@@ -20,20 +20,41 @@ public partial class MainWindow
 {
     private void SetSelectionCorner(Cell cell)
     {
-        if (_selectionPickMode != 1)
+        if (_selectionPickMode == 1)
         {
             _selectionA = cell;
-            _selectionB = cell;
-            _selectionPickMode = 1;
-            ShowStatus($"Pos 1 set: {cell.X}, {cell.Y}, {cell.Z}. Right-click Pos 2.");
+            _selectionB = null;
+            _selectionPickMode = 0;
+            ShowStatus($"Pos 1 set: {cell.X}, {cell.Y}, {cell.Z}.");
+        }
+        else if (_selectionPickMode == 2)
+        {
+            if (_selectionA is null)
+            {
+                ShowStatus("Pick Position 1 before Position 2.");
+                _selectionPickMode = 0;
+            }
+            else
+            {
+                _selectionB = cell;
+                _selectionPickMode = 0;
+            }
+        }
+        else if (_selectionA is null || _selectionB is not null)
+        {
+            _selectionA = cell;
+            _selectionB = null;
         }
         else
         {
             _selectionB = cell;
-            _selectionPickMode = 2;
-            int sx = Math.Abs(_selectionA!.Value.X - cell.X) + 1;
-            int sy = Math.Abs(_selectionA.Value.Y - cell.Y) + 1;
-            int sz = Math.Abs(_selectionA.Value.Z - cell.Z) + 1;
+        }
+
+        if (_selectionA is Cell first && _selectionB is Cell second)
+        {
+            int sx = Math.Abs(first.X - second.X) + 1;
+            int sy = Math.Abs(first.Y - second.Y) + 1;
+            int sz = Math.Abs(first.Z - second.Z) + 1;
             ShowStatus($"Selection created: {sx} × {sy} × {sz}.");
         }
         UpdateSelectionInfo();
@@ -46,6 +67,7 @@ public partial class MainWindow
     private void PickCornerA_Click(object sender, RoutedEventArgs e)
     {
         _selectionPickMode = 1;
+        UpdateSelectionInfo();
         UpdateSelectionPickBanner();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
@@ -55,6 +77,7 @@ public partial class MainWindow
     private void PickCornerB_Click(object sender, RoutedEventArgs e)
     {
         _selectionPickMode = 2;
+        UpdateSelectionInfo();
         UpdateSelectionPickBanner();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
@@ -66,6 +89,7 @@ public partial class MainWindow
     private void CancelSelectionPick()
     {
         _selectionPickMode = 0;
+        UpdateSelectionInfo();
         UpdateSelectionPickBanner();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
@@ -174,14 +198,23 @@ public partial class MainWindow
     private void UpdateSelectionInfo()
     {
         if (SelectionInfoLabel is null) return;
-        if (_selectionPickMode != 2 || _selectionA is null || _selectionB is null)
+        if (_selectionPickMode == 1)
         {
-            SelectionInfoLabel.Text = _selectionPickMode == 1
-                ? "Pos 2 · Right-click a block to finish"
-                : "Pos 1 · Right-click a block to start";
+            SelectionInfoLabel.Text = "Pick Position 1 · Right-click a block";
             return;
         }
-        var a = _selectionA.Value; var b = _selectionB.Value;
+        if (_selectionPickMode == 2)
+        {
+            SelectionInfoLabel.Text = "Pick Position 2 · Right-click a block";
+            return;
+        }
+        if (_selectionA is not Cell a || _selectionB is not Cell b)
+        {
+            SelectionInfoLabel.Text = _selectionA is null
+                ? "Choose Position 1 to start"
+                : "Choose Position 2 to finish";
+            return;
+        }
         int sx = Math.Abs(a.X - b.X) + 1, sy = Math.Abs(a.Y - b.Y) + 1, sz = Math.Abs(a.Z - b.Z) + 1;
         SelectionInfoLabel.Text = $"Pos 2 · {sx} × {sy} × {sz}";
     }
@@ -226,13 +259,13 @@ public partial class MainWindow
                         "y" => Color.FromRgb(22, 163, 74),
                         _ => Color.FromRgb(37, 99, 235)
                     };
-                    double handleSize = descriptor.Scale * 12.0;
+                    double handleSize = descriptor.Scale * 30.0;
                     AddWireCube(vertices, descriptor.Start, handleSize, color);
                     AddWireCube(vertices, descriptor.End, handleSize, color);
                 }
                 else
                 {
-                    AddWireCube(vertices, descriptor.Origin, descriptor.Scale * 16.0, Color.FromRgb(248, 250, 252));
+                    AddWireCube(vertices, descriptor.Origin, descriptor.Scale * 28.0, Color.FromRgb(45, 212, 191));
                 }
             }
             SetPreviewGeometry(BuildSelectionOutlinePreviewVertices(a, b));
@@ -294,7 +327,7 @@ public partial class MainWindow
         double minZ = Math.Min(a.Z, b.Z), maxZ = Math.Max(a.Z, b.Z) + 1.0;
         Point3D center = new((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
         double pixelScale = GetWorldUnitsPerScreenPixel(center);
-        double extension = pixelScale * 9.0;
+        double extension = pixelScale * 20.0;
 
         result.Add(new SelectionHandleDescriptor("resize", "x", center,
             new Point3D(minX - extension, center.Y, center.Z),
@@ -305,7 +338,14 @@ public partial class MainWindow
         result.Add(new SelectionHandleDescriptor("resize", "z", center,
             new Point3D(center.X, center.Y, minZ - extension),
             new Point3D(center.X, center.Y, maxZ + extension), pixelScale));
+
         result.Add(new SelectionHandleDescriptor("move", "", center, center, center, pixelScale));
+        result.Add(new SelectionHandleDescriptor("move", "", new Point3D(minX + (maxX - minX) * 0.25, center.Y, center.Z), center, center, pixelScale));
+        result.Add(new SelectionHandleDescriptor("move", "", new Point3D(minX + (maxX - minX) * 0.75, center.Y, center.Z), center, center, pixelScale));
+        result.Add(new SelectionHandleDescriptor("move", "", new Point3D(center.X, minY + (maxY - minY) * 0.25, center.Z), center, center, pixelScale));
+        result.Add(new SelectionHandleDescriptor("move", "", new Point3D(center.X, minY + (maxY - minY) * 0.75, center.Z), center, center, pixelScale));
+        result.Add(new SelectionHandleDescriptor("move", "", new Point3D(center.X, center.Y, minZ + (maxZ - minZ) * 0.25), center, center, pixelScale));
+        result.Add(new SelectionHandleDescriptor("move", "", new Point3D(center.X, center.Y, minZ + (maxZ - minZ) * 0.75), center, center, pixelScale));
         return result;
     }
 
@@ -416,33 +456,47 @@ public partial class MainWindow
 
     private SelectionHandleHit? HitSelectionHandle(Point point)
     {
-        Point? moveCenter = null;
-        foreach (SelectionHandleDescriptor descriptor in GetSelectionHandleDescriptors())
-            if (descriptor.Kind == "move")
-                moveCenter = ProjectWorldPoint(descriptor.Origin);
-        if (moveCenter is Point centerScreen && (point - centerScreen).Length <= 18)
-            return new SelectionHandleHit("move", "", 0, new Vector(), 1);
+        SelectionHandleHit? nearestMove = null;
+        double nearestMoveDistance = 30.0;
+        SelectionHandleHit? nearestResize = null;
+        double nearestResizeDistance = 30.0;
 
-        SelectionHandleHit? nearest = null;
-        double nearestDistance = 18;
         foreach (SelectionHandleDescriptor descriptor in GetSelectionHandleDescriptors())
         {
-            if (descriptor.Kind != "resize") continue;
+            if (descriptor.Kind == "move")
+            {
+                Point? handleScreen = ProjectWorldPoint(descriptor.Origin);
+                if (handleScreen is null) continue;
+                double distance = (point - handleScreen.Value).Length;
+                if (distance >= nearestMoveDistance) continue;
+                nearestMoveDistance = distance;
+                nearestMove = new SelectionHandleHit("move", "", 0, new Vector(), 1);
+                continue;
+            }
+
             Point? start = ProjectWorldPoint(descriptor.Start);
             Point? end = ProjectWorldPoint(descriptor.End);
             Point? origin = ProjectWorldPoint(descriptor.Origin);
             if (start is null || end is null || origin is null) continue;
             double startDistance = (point - start.Value).Length;
             double endDistance = (point - end.Value).Length;
-            double distance = Math.Min(startDistance, endDistance);
-            if (distance >= nearestDistance) continue;
+            double distanceToGrip = Math.Min(startDistance, endDistance);
+            if (distanceToGrip >= nearestResizeDistance) continue;
+
             int side = startDistance <= endDistance ? -1 : 1;
             Point? positiveAxis = ProjectWorldPoint(descriptor.Origin + AxisVector(descriptor.Axis));
-            Vector axis = positiveAxis is not null ? positiveAxis.Value - origin.Value : end.Value - start.Value;
-            nearestDistance = distance;
-            nearest = new SelectionHandleHit("resize", descriptor.Axis, side, axis, Math.Max(axis.LengthSquared, 0.1));
+            Vector axis = positiveAxis is not null
+                ? positiveAxis.Value - origin.Value
+                : end.Value - start.Value;
+            nearestResizeDistance = distanceToGrip;
+            nearestResize = new SelectionHandleHit("resize", descriptor.Axis, side, axis,
+                Math.Max(axis.LengthSquared, 0.1));
         }
-        if (nearest is not null) return nearest;
+
+        if (nearestResize is not null && nearestResizeDistance <= nearestMoveDistance)
+            return nearestResize;
+        if (nearestMove is not null)
+            return nearestMove;
         return IsPointerInsideSelectionBounds(point)
             ? new SelectionHandleHit("move", "", 0, new Vector(), 1)
             : null;
@@ -506,6 +560,11 @@ public partial class MainWindow
             ScreenBasisDeterminant = Math.Abs(determinant) < 0.001 ? 0 : determinant
         };
         _selectionDragTotal = new Vector();
+        if (_isInteractive)
+        {
+            _pendingRawMouse.Clear();
+            _rawMouseInput.ResetAbsolutePositions();
+        }
         OpenGlViewport.Focus();
     }
 
@@ -520,7 +579,7 @@ public partial class MainWindow
             bool editA = drag.Side > 0 ? av >= bv : av <= bv;
             int startCoord = editA ? av : bv;
             int otherCoord = editA ? bv : av;
-            int steps = (int)Math.Round(Dot2D(mouseDelta, drag.ScreenAxis) / drag.AxisLengthSquared) * drag.Side;
+            int steps = (int)Math.Round(Dot2D(mouseDelta, drag.ScreenAxis) / drag.AxisLengthSquared);
             int next = drag.Axis == "y"
                 ? Math.Clamp(startCoord + steps, 0, WorldHeight - 1)
                 : (int)Math.Clamp((long)startCoord + steps, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate);
