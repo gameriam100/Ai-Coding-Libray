@@ -186,24 +186,39 @@ internal sealed partial class VoxelOpenGlRenderer
                 float nextT = min(maxT.x, min(maxT.y, maxT.z));
                 if (nextT > farT - startT)
                     break;
-                if (maxT.x <= maxT.y && maxT.x <= maxT.z)
+                // Advance every axis crossed at the same parametric distance.
+                // Stepping only one axis on an edge/corner leaves the ray in
+                // zero-width side cells for an iteration; those cells can produce
+                // thin false surfaces that look like dark outlines around blocks.
+                float tieEpsilon = max(1e-6, abs(nextT) * 1e-6);
+                bool crossX = maxT.x <= nextT + tieEpsilon;
+                bool crossY = maxT.y <= nextT + tieEpsilon;
+                bool crossZ = maxT.z <= nextT + tieEpsilon;
+                if (crossX)
                 {
                     cell.x += stepDirection.x;
                     maxT.x += delta.x;
-                    hitNormal = vec3(-stepDirection.x, 0.0, 0.0);
                 }
-                else if (maxT.y <= maxT.z)
+                if (crossY)
                 {
                     cell.y += stepDirection.y;
                     maxT.y += delta.y;
-                    hitNormal = vec3(0.0, -stepDirection.y, 0.0);
                 }
-                else
+                if (crossZ)
                 {
                     cell.z += stepDirection.z;
                     maxT.z += delta.z;
-                    hitNormal = vec3(0.0, 0.0, -stepDirection.z);
                 }
+
+                // A ray exactly on an edge has more than one valid geometric
+                // normal. Use the strongest crossed direction deterministically.
+                if (crossX && (!crossY || abs(rayDirection.x) >= abs(rayDirection.y)) &&
+                    (!crossZ || abs(rayDirection.x) >= abs(rayDirection.z)))
+                    hitNormal = vec3(-stepDirection.x, 0.0, 0.0);
+                else if (crossY && (!crossZ || abs(rayDirection.y) >= abs(rayDirection.z)))
+                    hitNormal = vec3(0.0, -stepDirection.y, 0.0);
+                else
+                    hitNormal = vec3(0.0, 0.0, -stepDirection.z);
                 hitT = startT + nextT;
             }
             if (!hit)
