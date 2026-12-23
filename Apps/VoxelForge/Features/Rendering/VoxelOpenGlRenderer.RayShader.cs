@@ -459,8 +459,10 @@ internal sealed partial class VoxelOpenGlRenderer
                     GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, RayVoxelProxyVertexCount, draw.Count);
                     chunkDrawn = true;
                     drawCalls++;
-                    Interlocked.Add(ref _lastCustomInstanceCount, draw.Count);
-                    Interlocked.Increment(ref _lastCustomInstanceBatchCount);
+                    Interlocked.Add(ref _lastRayVoxelInstanceCount, draw.Count);
+                    Interlocked.Add(ref _lastRayVoxelProxyVertexCount,
+                        (long)RayVoxelProxyVertexCount * draw.Count);
+                    Interlocked.Increment(ref _lastRayVoxelBatchCount);
                     _lastChunkDrawCalls++;
                     _lastTotalDrawCalls++;
                 }
