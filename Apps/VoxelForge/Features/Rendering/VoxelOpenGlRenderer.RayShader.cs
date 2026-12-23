@@ -266,7 +266,7 @@ internal sealed partial class VoxelOpenGlRenderer
             }
             // Clamp rather than fract: UV=1 belongs to the last texel edge,
             // not the opposite edge of the tile.
-            vec4 texel = texture(uAtlas, vec3(clamp(atlasUv, vec2(0.0), vec2(1.0)), vPalette + faceLayer));
+            vec4 texel = texture(uAtlas, vec3(clamp(atlasUv, vec2(0.0), vec2(1.0)), vPalette + float(material - 1u) * 3.0 + faceLayer));
             if (texel.a < 0.01)
                 discard;
             // Keep ray-rendered cubes on the same lighting model as the legacy opaque mesh shader.
@@ -375,91 +375,89 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.Uniform1(_rayVoxelAmbientLoc, ambientIntensity);
         GL.Uniform1(_rayVoxelDirectLoc, directIntensity);
         GL.Uniform3(_rayVoxelSunColorLoc, sunColor);
-        GL.ActiveTexture(TextureUnit.Texture1);
 
         bool bound = false;
         int drawCalls = 0;
         int drawnChunks = 0;
-        foreach (RenderChunkEntry chunk in residentChunks)
+        // Regions are already sorted by distance; submitting nearby chunks first
+        // lets the depth buffer reject farther proxy fragments earlier.
+        foreach (RenderRegionEntry region in _frontToBackRegions)
         {
-            var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
-            if (!_rayVoxelInstanceChunks.TryGetValue(key, out RayVoxelGpuInstanceChunk? instances) ||
-                _occludedRegions.Contains(chunk.Region))
+            if (!IsRegionInFrustum(region.Region, frustum) ||
+                region.FirstChunkIndex < 0 || region.FirstChunkIndex >= residentChunks.Count ||
+                region.ChunkCount <= 0 || region.ChunkCount > residentChunks.Count - region.FirstChunkIndex)
                 continue;
 
-            Vector3 chunkCenter = new(
-                chunk.ChunkX * 16f + 8f,
-                chunk.ChunkY * 16f + 8f,
-                chunk.ChunkZ * 16f + 8f);
-            if (!frustum.IntersectsSphere(chunkCenter, 13.8565f))
-                continue;
-
-            Vector3 chunkOrigin = new(
-                chunk.ChunkX * 16f,
-                chunk.ChunkY * 16f,
-                chunk.ChunkZ * 16f);
-            // Most cameras are outside the chunk: cull proxy back faces to avoid
-            // running the DDA fragment loop on hidden cube surfaces. Preserve
-            // two-sided rendering only for the chunk containing the camera.
-            bool cameraInsideChunk =
-                camera.Position.X >= chunkOrigin.X && camera.Position.X < chunkOrigin.X + 16f &&
-                camera.Position.Y >= chunkOrigin.Y && camera.Position.Y < chunkOrigin.Y + 16f &&
-                camera.Position.Z >= chunkOrigin.Z && camera.Position.Z < chunkOrigin.Z + 16f;
-            if (cameraInsideChunk)
-                GL.Disable(EnableCap.CullFace);
-            else
+            for (int chunkIndex = 0; chunkIndex < region.ChunkCount; chunkIndex++)
             {
-                GL.Enable(EnableCap.CullFace);
-                GL.CullFace(TriangleFace.Back);
-            }
-            GL.Uniform3(_rayVoxelBlockOriginLoc, chunkOrigin);
-            bool chunkDrawn = false;
-
-            foreach (RayVoxelInstanceDraw draw in instances.Draws)
-            {
-                if (draw.Count <= 0 || !frustum.IntersectsSphere(draw.BoundsCenter, draw.BoundsRadius))
+                RenderChunkEntry chunk = residentChunks[region.FirstChunkIndex + chunkIndex];
+                var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
+                if (!_rayVoxelInstanceChunks.TryGetValue(key, out RayVoxelGpuInstanceChunk? instances))
                     continue;
-                if (draw.MicroVoxel && microvoxelLodEnabled)
-                {
-                    Vector3 delta = draw.BoundsCenter - camera.Position;
-                    float conservativeEnd = MathF.Sqrt(lodFadeEndSquared) + draw.BoundsRadius;
-                    if (delta.LengthSquared > conservativeEnd * conservativeEnd)
-                        continue;
-                }
 
-                if (!bound)
-                {
-                    BindRayVoxelProxyInstances(instances.Buffer, draw.Offset);
-                    bound = true;
-                }
+                Vector3 chunkCenter = new(
+                    chunk.ChunkX * 16f + 8f,
+                    chunk.ChunkY * 16f + 8f,
+                    chunk.ChunkZ * 16f + 8f);
+                if (!frustum.IntersectsSphere(chunkCenter, 13.8565f))
+                    continue;
+
+                Vector3 chunkOrigin = new(
+                    chunk.ChunkX * 16f,
+                    chunk.ChunkY * 16f,
+                    chunk.ChunkZ * 16f);
+                bool cameraInsideChunk =
+                    camera.Position.X >= chunkOrigin.X && camera.Position.X < chunkOrigin.X + 16f &&
+                    camera.Position.Y >= chunkOrigin.Y && camera.Position.Y < chunkOrigin.Y + 16f &&
+                    camera.Position.Z >= chunkOrigin.Z && camera.Position.Z < chunkOrigin.Z + 16f;
+                if (cameraInsideChunk)
+                    GL.Disable(EnableCap.CullFace);
                 else
                 {
-                    GL.BindVertexArray(_rayVoxelProxyVao);
-                    GL.BindBuffer(BufferTarget.ArrayBuffer, instances.Buffer);
-                    GL.VertexAttribPointer(1, 3, VertexAttribPointerType.UnsignedByte, false,
-                        RayVoxelGpuInstanceStride, draw.Offset);
-                    GL.VertexAttribPointer(2, 1, VertexAttribPointerType.UnsignedShort, false,
-                        RayVoxelGpuInstanceStride, draw.Offset + 3);
-                    GL.VertexAttribPointer(3, 2, VertexAttribPointerType.UnsignedByte, true,
-                        RayVoxelGpuInstanceStride, draw.Offset + 5);
-                    GL.VertexAttribPointer(4, 1, VertexAttribPointerType.UnsignedByte, false,
-                        RayVoxelGpuInstanceStride, draw.Offset + 7);
-                    GL.VertexAttribPointer(5, 4, VertexAttribPointerType.UnsignedByte, true,
-                        RayVoxelGpuInstanceStride, draw.Offset + 9);
-                    GL.VertexAttribPointer(6, 2, VertexAttribPointerType.UnsignedByte, true,
-                        RayVoxelGpuInstanceStride, draw.Offset + 13);
+                    GL.Enable(EnableCap.CullFace);
+                    GL.CullFace(TriangleFace.Back);
                 }
 
-                GL.BindTexture(TextureTarget.Texture3D, draw.Texture);
-                GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, RayVoxelProxyVertexCount, draw.Count);
-                chunkDrawn = true;
-                drawCalls++;
-                Interlocked.Add(ref _lastCustomInstanceCount, draw.Count);
-                Interlocked.Increment(ref _lastCustomInstanceBatchCount);
-                _lastChunkDrawCalls++;
-                _lastTotalDrawCalls++;
+                GL.Uniform3(_rayVoxelBlockOriginLoc, chunkOrigin);
+                bool chunkDrawn = false;
+                foreach (RayVoxelInstanceDraw draw in instances.Draws)
+                {
+                    if (draw.Count <= 0) continue;
+
+                    if (!bound)
+                    {
+                        BindRayVoxelProxyInstances(instances.Buffer, draw.Offset);
+                        bound = true;
+                    }
+                    else
+                    {
+                        GL.BindVertexArray(_rayVoxelProxyVao);
+                        GL.BindBuffer(BufferTarget.ArrayBuffer, instances.Buffer);
+                        GL.VertexAttribPointer(1, 3, VertexAttribPointerType.UnsignedByte, false,
+                            RayVoxelGpuInstanceStride, draw.Offset);
+                        GL.VertexAttribPointer(2, 1, VertexAttribPointerType.UnsignedShort, false,
+                            RayVoxelGpuInstanceStride, draw.Offset + 3);
+                        GL.VertexAttribPointer(3, 2, VertexAttribPointerType.UnsignedByte, true,
+                            RayVoxelGpuInstanceStride, draw.Offset + 5);
+                        GL.VertexAttribPointer(4, 1, VertexAttribPointerType.UnsignedByte, false,
+                            RayVoxelGpuInstanceStride, draw.Offset + 7);
+                        GL.VertexAttribPointer(5, 4, VertexAttribPointerType.UnsignedByte, true,
+                            RayVoxelGpuInstanceStride, draw.Offset + 9);
+                        GL.VertexAttribPointer(6, 2, VertexAttribPointerType.UnsignedByte, true,
+                            RayVoxelGpuInstanceStride, draw.Offset + 13);
+                    }
+
+                    GL.BindTexture(TextureTarget.Texture3D, draw.Texture);
+                    GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, RayVoxelProxyVertexCount, draw.Count);
+                    chunkDrawn = true;
+                    drawCalls++;
+                    Interlocked.Add(ref _lastCustomInstanceCount, draw.Count);
+                    Interlocked.Increment(ref _lastCustomInstanceBatchCount);
+                    _lastChunkDrawCalls++;
+                    _lastTotalDrawCalls++;
+                }
+                if (chunkDrawn) drawnChunks++;
             }
-            if (chunkDrawn) drawnChunks++;
         }
 
         GL.Disable(EnableCap.CullFace);

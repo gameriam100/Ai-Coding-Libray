@@ -1159,26 +1159,20 @@ public partial class MainWindow
         BlockLightSource[] lightSources,
         CancellationToken token)
     {
-        // A chunk is rendered exclusively by either the DDA pass or the legacy
-        // mesh pass. Keep any chunk containing detailed/custom geometry or
-        // microblocks on the legacy path until DDA reproduces their material IDs
-        // and established UV mapping.
-        if (cells.Length == 0 || bakedBlocks.Count > 0 || smallCells.Length > 0)
+        if (cells.Length == 0 && bakedBlocks.Count == 0 && smallCells.Length == 0)
             return RayVoxelChunkData.Empty;
-        foreach (BlockCellSnapshot entry in cells)
-        {
-            if (customShapes.TryGetValue(entry.BlockId, out RayVoxelCustomShapeSnapshot custom) &&
-                custom.Occupancy is not null)
-                return RayVoxelChunkData.Empty;
-        }
 
         const int lightWidth = 18;
+        const int microChunkSize = RenderChunkSize * 16;
         var builder = new RayVoxelChunkDataBuilder();
         var cube = new bool[RayVoxelShape.VoxelCount];
         Array.Fill(cube, true);
         int originX = key.X * RenderChunkSize;
         int originY = key.Y * RenderChunkSize;
         int originZ = key.Z * RenderChunkSize;
+        int microOriginX = key.X * microChunkSize;
+        int microOriginY = key.Y * microChunkSize;
+        int microOriginZ = key.Z * microChunkSize;
 
         foreach (BlockCellSnapshot entry in cells)
         {
@@ -1187,6 +1181,54 @@ public partial class MainWindow
             int x = cell.X - originX;
             int y = cell.Y - originY;
             int z = cell.Z - originZ;
+            if (customShapes.TryGetValue(entry.BlockId, out RayVoxelCustomShapeSnapshot custom) &&
+                custom.Occupancy is { Length: RayVoxelShape.VoxelCount })
+            {
+                AddCustomBlock(entry.BlockId, x, y, z, cell, custom);
+            }
+            else
+            {
+                AddFullBlock(entry.BlockId, x, y, z, cell);
+            }
+        }
+
+        foreach (BakedBlockInstance instance in bakedBlocks)
+        {
+            token.ThrowIfCancellationRequested();
+            int x = instance.Cell.X - originX;
+            int y = instance.Cell.Y - originY;
+            int z = instance.Cell.Z - originZ;
+            if (customShapes.TryGetValue(instance.BlockId, out RayVoxelCustomShapeSnapshot custom) &&
+                custom.Occupancy is { Length: RayVoxelShape.VoxelCount })
+                AddCustomBlock(instance.BlockId, x, y, z, instance.Cell, custom);
+            else
+                AddFullBlock(instance.BlockId, x, y, z, instance.Cell);
+        }
+
+        foreach (SmallBlockSnapshot entry in smallCells)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!layerBases.TryGetValue(entry.BlockId, out int layerBase))
+                continue;
+
+            int x = entry.Cell.X - microOriginX;
+            int y = entry.Cell.Y - microOriginY;
+            int z = entry.Cell.Z - microOriginZ;
+            Cell blockCell = ToBlockCell(entry.Cell);
+            builder.Add(entry.BlockId, x, y, z, cube,
+                palette: (ushort)Math.Clamp(layerBase, 0, ushort.MaxValue),
+                blockLight: ComputeBlockLightBucket(blockCell, lightSources),
+                flags: RayVoxelInstanceFlags.MicroVoxel,
+                shapeKey: "shared-micro-cube");
+        }
+
+        return builder.Build();
+
+        void AddFullBlock(string blockId, int x, int y, int z, Cell cell)
+        {
+            if (!layerBases.TryGetValue(blockId, out int layerBase))
+                return;
+
             byte sunlightTop = GetFaceSunlight(x, y, z, 0);
             byte sunlightBottom = GetFaceSunlight(x, y, z, 1);
             byte sunlightPositiveX = GetFaceSunlight(x, y, z, 2);
@@ -1196,8 +1238,9 @@ public partial class MainWindow
             byte averageSunlight = (byte)((sunlightTop + sunlightBottom +
                 sunlightPositiveX + sunlightNegativeX + sunlightPositiveZ +
                 sunlightNegativeZ + 3) / 6);
-            builder.Add(entry.BlockId, x, y, z, cube,
-                palette: GetRayPalette(entry.BlockId),
+
+            builder.Add(blockId, x, y, z, cube,
+                palette: (ushort)Math.Clamp(layerBase, 0, ushort.MaxValue),
                 sunlight: averageSunlight,
                 blockLight: ComputeBlockLightBucket(cell, lightSources),
                 shapeKey: "shared-full-cube",
@@ -1209,20 +1252,63 @@ public partial class MainWindow
                 sunlightNegativeZ: sunlightNegativeZ);
         }
 
-        // Baked custom shapes and microblocks remain in the legacy mesh path.
-        // This preserves the established face orientation, atlas selection and
-        // per-microcell texture coordinates until the ray shader matches them.
-        return builder.Build();
+        void AddCustomBlock(string blockId, int x, int y, int z,
+            Cell cell, RayVoxelCustomShapeSnapshot custom)
+        {
+            int blockLayer = layerBases.TryGetValue(blockId, out int foundBlockLayer)
+                ? foundBlockLayer : 0;
+            byte[]? encodedMaterials = null;
+            int paletteLayer = blockLayer;
+            if (custom.Materials is { Length: RayVoxelShape.VoxelCount } sourceMaterials &&
+                custom.MaterialIds is { Length: > 0 } materialIds)
+            {
+                foreach (string materialId in materialIds)
+                    if (layerBases.TryGetValue(materialId, out int materialLayer))
+                        paletteLayer = Math.Min(paletteLayer, materialLayer);
 
-        ushort GetRayPalette(string blockId) =>
-            layerBases.TryGetValue(blockId, out int layer)
-                ? (ushort)Math.Clamp(layer, 0, ushort.MaxValue)
-                : (ushort)0;
+                encodedMaterials = new byte[RayVoxelShape.VoxelCount];
+                for (int i = 0; i < encodedMaterials.Length; i++)
+                {
+                    if (!custom.Occupancy[i]) continue;
+                    int materialLayer = blockLayer;
+                    int materialIndex = sourceMaterials[i];
+                    if ((uint)materialIndex < (uint)materialIds.Length &&
+                        layerBases.TryGetValue(materialIds[materialIndex], out int mappedLayer))
+                        materialLayer = mappedLayer;
+
+                    int relativeLayer = Math.Max(0, materialLayer - paletteLayer);
+                    int materialSlot = Math.Clamp((int)Math.Round(relativeLayer / 3.0), 0, 254);
+                    encodedMaterials[i] = (byte)(materialSlot + 1);
+                }
+            }
+
+            byte sunlightTop = GetFaceSunlight(x, y, z, 0);
+            byte sunlightBottom = GetFaceSunlight(x, y, z, 1);
+            byte sunlightPositiveX = GetFaceSunlight(x, y, z, 2);
+            byte sunlightNegativeX = GetFaceSunlight(x, y, z, 3);
+            byte sunlightPositiveZ = GetFaceSunlight(x, y, z, 4);
+            byte sunlightNegativeZ = GetFaceSunlight(x, y, z, 5);
+            byte averageSunlight = (byte)((sunlightTop + sunlightBottom +
+                sunlightPositiveX + sunlightNegativeX + sunlightPositiveZ +
+                sunlightNegativeZ + 3) / 6);
+
+            builder.Add(blockId, x, y, z, custom.Occupancy,
+                materials: encodedMaterials ?? Array.Empty<byte>(),
+                palette: (ushort)Math.Clamp(paletteLayer, 0, ushort.MaxValue),
+                sunlight: averageSunlight,
+                blockLight: ComputeBlockLightBucket(cell, lightSources),
+                shapeKey: "custom:" + blockId,
+                materialIds: custom.MaterialIds,
+                sunlightTop: sunlightTop,
+                sunlightBottom: sunlightBottom,
+                sunlightPositiveX: sunlightPositiveX,
+                sunlightNegativeX: sunlightNegativeX,
+                sunlightPositiveZ: sunlightPositiveZ,
+                sunlightNegativeZ: sunlightNegativeZ);
+        }
 
         byte GetFaceSunlight(int x, int y, int z, int face)
         {
-            // Match BuildGreedyChunkVertices: sample the connected-air cell
-            // immediately outside the requested face, not a six-face average.
             int ix = Math.Clamp(x + 1, 1, 16);
             int iy = Math.Clamp(y + 1, 1, 16);
             int iz = Math.Clamp(z + 1, 1, 16);
