@@ -120,9 +120,6 @@ internal sealed partial class VoxelOpenGlRenderer
         }
 
         var draws = new List<RayVoxelInstanceDraw>(shapeCount);
-        float originX = key.X * 16f;
-        float originY = key.Y * 16f;
-        float originZ = key.Z * 16f;
         for (int i = 0; i < shapeCount; i++)
         {
             if (counts[i] == 0) continue;
