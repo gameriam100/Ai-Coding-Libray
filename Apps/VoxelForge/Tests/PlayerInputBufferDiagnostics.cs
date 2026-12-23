@@ -11,6 +11,8 @@ internal static class PlayerInputBufferDiagnostics
         VerifyDuplicatePointerButtonTransitionsAreSuppressed();
         VerifyConcurrentDuplicateButtonPressIsAcceptedOnce();
         VerifyPointerClipKeepAliveConditions();
+        VerifyFirstPersonPointerLockLifecycle();
+        VerifyPointerLockWatchdogRunsOffDispatcher();
         VerifyFirstPersonPointerSourcePriority();
         VerifyButtonTransitionsAreDeduplicatedAcrossSources();
         VerifyNativeFallbackWhenRawInputIsSilent();
@@ -238,6 +240,178 @@ internal static class PlayerInputBufferDiagnostics
         gate.Reset();
         if (gate.GetMissingReleaseMask(0) != 0)
             throw new InvalidOperationException("Focus-loss reset must clear all pending button recovery state.");
+    }
+
+    private static void VerifyFirstPersonPointerLockLifecycle()
+    {
+        PointerClipBounds viewport = new(100, 80, 900, 680);
+        bool boundsAvailable = true;
+        int boundsError = 0;
+        bool cursorHidden = false;
+        var cursorTransitions = new List<bool>();
+        var clipApi = new FakePointerClipApi
+        {
+            CurrentClip = new PointerClipBounds(0, 0, 1920, 1080)
+        };
+
+        bool GetBounds(out PointerClipBounds bounds, out int errorCode)
+        {
+            bounds = viewport;
+            errorCode = boundsError;
+            return boundsAvailable;
+        }
+
+        using var controller = new FirstPersonPointerLockController(
+            GetBounds,
+            clipApi,
+            hidden =>
+            {
+                cursorHidden = hidden;
+                cursorTransitions.Add(hidden);
+            },
+            TimeSpan.FromHours(1));
+
+        if (!controller.SetLocked(true) || !controller.IsLocked || !controller.IsClipApplied)
+            throw new InvalidOperationException("Entering gameplay must hide the cursor and apply the viewport clip.");
+        if (!cursorHidden || clipApi.CurrentClip != viewport)
+            throw new InvalidOperationException("The lock controller must synchronize cursor visibility with the OS clip.");
+
+        viewport = new PointerClipBounds(120, 90, 920, 690);
+        if (!controller.RefreshClip() || clipApi.CurrentClip != viewport)
+            throw new InvalidOperationException("Moving or resizing the viewport must update the clip rectangle.");
+
+        boundsAvailable = false;
+        boundsError = 1400;
+        if (controller.RefreshClip() || clipApi.CurrentClip != viewport || !controller.IsClipApplied)
+            throw new InvalidOperationException("A transient viewport-handle failure must preserve the last valid clip without reporting a fresh clip as applied.");
+        if (controller.LastFailure.Operation != PointerLockFailureOperation.ViewportBounds ||
+            controller.LastWin32ErrorCode != 1400)
+            throw new InvalidOperationException("Viewport lookup failures must retain their Win32 error for diagnostics.");
+
+        boundsAvailable = true;
+        boundsError = 0;
+        viewport = new PointerClipBounds(140, 100, 940, 700);
+        clipApi.ReadErrorCode = 5;
+        if (!controller.RefreshClip() || clipApi.CurrentClip != viewport)
+            throw new InvalidOperationException("A failed clip read must not prevent the controller from applying the required clip.");
+        if (controller.LastFailure.Operation != PointerLockFailureOperation.ReadClipRectangle ||
+            controller.LastWin32ErrorCode != 5)
+            throw new InvalidOperationException("Clip-read failures must be recorded even when a subsequent set succeeds.");
+
+        viewport = new PointerClipBounds(160, 110, 960, 710);
+        clipApi.ReadErrorCode = 0;
+        clipApi.SetErrorCode = 5;
+        if (controller.RefreshClip() || controller.IsClipApplied)
+            throw new InvalidOperationException("A failed ClipCursor call must not be reported as an active clip.");
+        if (controller.LastFailure.Operation != PointerLockFailureOperation.SetClipRectangle ||
+            controller.LastWin32ErrorCode != 5)
+            throw new InvalidOperationException("ClipCursor failures must preserve the actual Win32 error.");
+
+        clipApi.SetErrorCode = 0;
+        if (!controller.RefreshClip() || clipApi.CurrentClip != viewport)
+            throw new InvalidOperationException("The watchdog must recover after a transient ClipCursor failure.");
+
+        clipApi.ReleaseErrorCode = 5;
+        if (controller.SetLocked(false) || controller.IsLocked || !controller.IsClipApplied || cursorHidden)
+            throw new InvalidOperationException("Unlock must change the desired state and reveal the cursor even when release reports a failure.");
+        if (controller.LastFailure.Operation != PointerLockFailureOperation.ReleaseClipRectangle ||
+            controller.LastWin32ErrorCode != 5)
+            throw new InvalidOperationException("Clip release failures must be retained for diagnostics.");
+
+        clipApi.ReleaseErrorCode = 0;
+        if (!controller.RefreshClip() || controller.IsClipApplied || clipApi.CurrentClip is not null)
+            throw new InvalidOperationException("The worker watchdog retry must release the OS clip after a transient unlock failure.");
+        if (cursorTransitions.Count < 2 || cursorTransitions[0] != true || cursorTransitions[^1] != false)
+            throw new InvalidOperationException("Cursor visibility must transition to hidden on lock and visible on unlock.");
+    }
+
+    private static void VerifyPointerLockWatchdogRunsOffDispatcher()
+    {
+        PointerClipBounds viewport = new(20, 30, 620, 430);
+        int ownerThreadId = Environment.CurrentManagedThreadId;
+        var releaseSucceeded = new ManualResetEventSlim(false);
+        var clipApi = new FakePointerClipApi
+        {
+            CurrentClip = viewport,
+            ReleaseErrorCode = 5,
+            ReleaseSucceeded = releaseSucceeded
+        };
+
+        bool GetBounds(out PointerClipBounds bounds, out int errorCode)
+        {
+            bounds = viewport;
+            errorCode = 0;
+            return true;
+        }
+
+        var controller = new FirstPersonPointerLockController(
+            GetBounds,
+            clipApi,
+            _ => { },
+            TimeSpan.FromMilliseconds(10));
+        try
+        {
+            if (!controller.SetLocked(true))
+                throw new InvalidOperationException("The watchdog test must first establish a valid lock.");
+            if (controller.SetLocked(false))
+                throw new InvalidOperationException("The first unlock attempt should fail while the fake Win32 API rejects release.");
+
+            clipApi.ReleaseErrorCode = 0;
+            if (!releaseSucceeded.Wait(TimeSpan.FromSeconds(2)))
+                throw new InvalidOperationException("The worker watchdog did not retry a failed OS clip release.");
+            if (clipApi.LastReleaseThreadId == ownerThreadId)
+                throw new InvalidOperationException("OS clip watchdog retries must not run on the WPF/controller owner thread.");
+            if (controller.IsLocked || controller.IsClipApplied || clipApi.CurrentClip is not null)
+                throw new InvalidOperationException("The worker watchdog must complete the pending unlock and clear clip state.");
+        }
+        finally
+        {
+            controller.Dispose();
+            clipApi.ReleaseSucceeded = null;
+            releaseSucceeded.Dispose();
+        }
+    }
+
+    private sealed class FakePointerClipApi : IPointerClipApi
+    {
+        public PointerClipBounds? CurrentClip { get; set; }
+        public int ReadErrorCode { get; set; }
+        public int SetErrorCode { get; set; }
+        public int ReleaseErrorCode { get; set; }
+        public ManualResetEventSlim? ReleaseSucceeded { get; set; }
+        public int LastReleaseThreadId { get; private set; }
+
+        public bool TryGetCurrentClip(out PointerClipBounds bounds, out int win32ErrorCode)
+        {
+            if (ReadErrorCode != 0)
+            {
+                bounds = default;
+                win32ErrorCode = ReadErrorCode;
+                return false;
+            }
+
+            bounds = CurrentClip ?? new PointerClipBounds(0, 0, 1920, 1080);
+            win32ErrorCode = 0;
+            return true;
+        }
+
+        public bool TrySetClip(PointerClipBounds bounds, out int win32ErrorCode)
+        {
+            win32ErrorCode = SetErrorCode;
+            if (SetErrorCode != 0) return false;
+            CurrentClip = bounds;
+            return true;
+        }
+
+        public bool TryReleaseClip(out int win32ErrorCode)
+        {
+            win32ErrorCode = ReleaseErrorCode;
+            if (ReleaseErrorCode != 0) return false;
+            CurrentClip = null;
+            LastReleaseThreadId = Environment.CurrentManagedThreadId;
+            ReleaseSucceeded?.Set();
+            return true;
+        }
     }
 
     private static void AssertNear(double actual, double expected, string description)

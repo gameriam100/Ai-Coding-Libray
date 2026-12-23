@@ -45,6 +45,11 @@ public partial class MainWindow : Window
         _renderBackend = new VoxelOpenGlRenderer(_performancePhases);
         _renderCoordinator = new RenderBackendCoordinator(_renderBackend);
         _renderHost = new OpenTkRenderHost(_renderCoordinator);
+        _pointerLockController = new FirstPersonPointerLockController(
+            TryGetFirstPersonPointerClipBounds,
+            new Win32PointerClipApi(),
+            SetFirstPersonCursorHidden);
+        _pointerLockController.FailureRecorded += PointerLockController_FailureRecorded;
         _renderHost.ContextReady += RenderHost_ContextReady;
         _renderHost.FramebufferResized += RenderHost_FramebufferResized;
         _renderHost.PointerButtonChanged += RenderHost_PointerButtonChanged;
@@ -53,6 +58,11 @@ public partial class MainWindow : Window
         _renderHost.MenuToggleRequested += RenderHost_MenuToggleRequested;
         _renderHost.FrameRendered += RenderHost_FrameRendered;
         GuiPanel.IsVisibleChanged += (_, _) => UpdateNativeRendererBounds();
+        OpenGlViewport.IsVisibleChanged += (_, _) =>
+        {
+            UpdateNativeRendererBounds();
+            ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
+        };
         _renderHost.Failed += RenderHost_Failed;
         _renderHost.Closed += RenderHost_Closed;
         LayoutUpdated += (_, _) =>
@@ -74,7 +84,13 @@ public partial class MainWindow : Window
         _skyAnimationTimer.Tick += (_, _) => RequestViewportRender();
         Deactivated += (_, _) => SaveUserSettingsNow();
         Closing += (_, _) => SaveUserSettingsNow();
-        Closed += (_, _) => { _settingsSaveTimer.Stop(); _skyTimeUiTimer.Stop(); _skyAnimationTimer.Stop(); };
+        Closed += (_, _) =>
+        {
+            _settingsSaveTimer.Stop(); _skyTimeUiTimer.Stop(); _skyAnimationTimer.Stop();
+            _pointerButtonRecoveryTimer.Stop();
+            DetachWindowMessageHook();
+            _pointerLockController.Dispose();
+        };
         _performancePhases.SetEnabled(false);
         _playerSimulation = new PlayerSimulationService(
             _pendingRawMouse,
@@ -110,7 +126,7 @@ public partial class MainWindow : Window
 
         _activeAntiAliasingSamples = 0;
         _renderBackend.RenderWorkReady += RenderBackend_RenderWorkReady;
-        SourceInitialized += (_, _) => InitializeRawMouseInput();
+        SourceInitialized += Window_SourceInitialized;
         StructuresListBox.ItemsSource = _structures;
         BlockPaletteGrid.PreviewMouseWheel += BlockPalette_PreviewMouseWheel;
         WaypointsListBox.ItemsSource = _waypoints;
@@ -136,7 +152,8 @@ public partial class MainWindow : Window
             UpdateNativeRendererBounds();
             ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
         };
-        StateChanged += (_, _) => UpdateNativeRendererVisibility();
+        StateChanged += Window_StateChanged;
+        IsVisibleChanged += Window_IsVisibleChanged;
         ContentRendered += (_, _) =>
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(InitializeEditorAfterFirstPaint));
         _editTimer.Tick += EditTimer_Tick;
@@ -152,17 +169,12 @@ public partial class MainWindow : Window
             _cameraQualityRestoreTimer.Stop();
             RequestViewportRender();
         };
-        _pointerLockKeepAliveTimer.Tick += (_, _) =>
+        _pointerButtonRecoveryTimer.Tick += (_, _) =>
         {
-            if (PointerLockRules.ShouldKeepPointerClipped(
-                _isInteractive, _interactiveMenuOpen, IsActive, OpenGlViewport.IsVisible,
-                RendererViewportWidthDip, RendererViewportHeightDip))
-            {
-                UpdateCursorClip();
+            if (_pointerLockController.IsLocked)
                 RecoverMissedFirstPersonPointerReleases();
-            }
             else
-                _pointerLockKeepAliveTimer.Stop();
+                _pointerButtonRecoveryTimer.Stop();
         };
         _autosaveTimer.Tick += AutosaveTimer_Tick;
         _particleTimer.Tick += ParticleTimer_Tick;

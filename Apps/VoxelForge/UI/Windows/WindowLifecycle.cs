@@ -18,6 +18,123 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
+    private const int WmDpiChanged = 0x02E0;
+    private const int WmDisplayChange = 0x007E;
+    private HwndSource? _windowMessageSource;
+    private HwndSourceHook? _windowMessageHook;
+
+    private void Window_SourceInitialized(object? sender, EventArgs e)
+    {
+        InitializeRawMouseInput();
+        IntPtr handle = new WindowInteropHelper(this).Handle;
+        _windowMessageSource = HwndSource.FromHwnd(handle);
+        _windowMessageHook = WindowMessageHook;
+        _windowMessageSource?.AddHook(_windowMessageHook);
+    }
+
+    private IntPtr WindowMessageHook(
+        IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (message == WmDpiChanged || message == WmDisplayChange)
+        {
+            try
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+                {
+                    if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+                    UpdateNativeRendererBounds();
+                    ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
+                }));
+            }
+            catch (InvalidOperationException) { }
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private void DetachWindowMessageHook()
+    {
+        if (_windowMessageSource is not null && _windowMessageHook is not null)
+            _windowMessageSource.RemoveHook(_windowMessageHook);
+        _windowMessageHook = null;
+        _windowMessageSource = null;
+    }
+
+    private bool TryGetFirstPersonPointerClipBounds(
+        out PointerClipBounds bounds, out int win32ErrorCode)
+    {
+        if (_renderHost.TryGetClientScreenBounds(
+            out int left, out int top, out int right, out int bottom, out win32ErrorCode))
+        {
+            bounds = new PointerClipBounds(left, top, right, bottom);
+            return true;
+        }
+
+        // If the native child HWND is unavailable, use the last WPF-computed
+        // physical screen bounds. This keeps the WPF input fallback confined too.
+        if (_renderHost.TryGetRequestedScreenBounds(
+            out left, out top, out right, out bottom))
+        {
+            win32ErrorCode = 0;
+            bounds = new PointerClipBounds(left, top, right, bottom);
+            return true;
+        }
+
+        bounds = default;
+        return false;
+    }
+
+    private void SetFirstPersonCursorHidden(bool hidden)
+    {
+        _renderHost.SetCursorHidden(hidden);
+        OpenGlViewport.Cursor = hidden ? Cursors.None : Cursors.Arrow;
+        Mouse.OverrideCursor = hidden ? Cursors.None : null;
+    }
+
+    private void PointerLockController_FailureRecorded(PointerLockFailure failure)
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+                ShowStatus($"First-person cursor lock failed: {failure.Operation} (Win32 error {failure.Win32ErrorCode}).");
+            }));
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    private void Window_StateChanged(object? sender, EventArgs e)
+    {
+        UpdateNativeRendererBounds();
+        UpdateNativeRendererVisibility();
+        if (WindowState == System.Windows.WindowState.Minimized)
+        {
+            FinalizePointerInteractions();
+            _pendingRawMouse.Clear();
+            _rawMouseInput.ResetAbsolutePositions();
+        }
+
+        ApplyInteractivePointerState(
+            focusViewport: false,
+            recenterPointer: WindowState != System.Windows.WindowState.Minimized);
+    }
+
+    private void Window_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        bool visible = e.NewValue is true;
+        if (!visible)
+        {
+            FinalizePointerInteractions();
+            _pendingRawMouse.Clear();
+            _rawMouseInput.ResetAbsolutePositions();
+        }
+
+        UpdateNativeRendererBounds();
+        UpdateNativeRendererVisibility();
+        ApplyInteractivePointerState(focusViewport: false, recenterPointer: visible);
+    }
+
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
         // Keep the entire title bar and system buttons inside the usable desktop area,
@@ -97,7 +214,9 @@ public partial class MainWindow
         _renderShutdown.Cancel();
         _rawMouseInput.Dispose();
         _diagnosticsHudOverlay.Dispose();
+        DetachWindowMessageHook();
         ApplyInteractivePointerState(focusViewport: false, recenterPointer: false, forceUnlocked: true);
+        _pointerLockController.Dispose();
         _editTimer.Stop(); _particleTimer.Stop(); _autosaveTimer.Stop(); _chunkBuildDebounceTimer.Stop(); _chunkStreamingTimer.Stop();
         _particles.Clear();
         _renderBackend.SetParticles(Array.Empty<ParticleInstance>());

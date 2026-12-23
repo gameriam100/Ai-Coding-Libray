@@ -91,6 +91,7 @@ internal sealed class OpenTkRenderHost : IDisposable
     public int FramebufferWidth => Math.Max(1, Volatile.Read(ref _framebufferWidth));
     public int FramebufferHeight => Math.Max(1, Volatile.Read(ref _framebufferHeight));
     public bool IsStarted => Volatile.Read(ref _started) != 0;
+    public bool IsVisibleRequested => Volatile.Read(ref _visibleRequested) != 0;
     public bool IsRenderThreadStopped
     {
         get
@@ -103,6 +104,19 @@ internal sealed class OpenTkRenderHost : IDisposable
 
     public bool TryGetPointerPosition(out double x, out double y) =>
         TryGetCursorScreenPosition(out x, out y);
+
+    public bool TryGetRequestedScreenBounds(
+        out int left, out int top, out int right, out int bottom)
+    {
+        lock (_sync)
+        {
+            left = _left;
+            top = _top;
+            right = _left + _width;
+            bottom = _top + _height;
+        }
+        return right > left && bottom > top;
+    }
 
     public void Start(IntPtr ownerHandle)
     {
@@ -263,24 +277,52 @@ internal sealed class OpenTkRenderHost : IDisposable
     }
 
     public bool TryGetClientScreenBounds(
-        out int left, out int top, out int right, out int bottom)
+        out int left, out int top, out int right, out int bottom) =>
+        TryGetClientScreenBounds(out left, out top, out right, out bottom, out _);
+
+    public bool TryGetClientScreenBounds(
+        out int left, out int top, out int right, out int bottom, out int win32ErrorCode)
     {
         left = top = right = bottom = 0;
+        win32ErrorCode = 0;
         IntPtr handle;
         lock (_sync) handle = _nativeHandle;
-        if (handle == IntPtr.Zero || !GetClientRect(handle, out Win32Rect client))
+        if (handle == IntPtr.Zero)
+        {
+            win32ErrorCode = 1400;
             return false;
+        }
+
+        Marshal.SetLastPInvokeError(0);
+        if (!GetClientRect(handle, out Win32Rect client))
+        {
+            win32ErrorCode = Marshal.GetLastPInvokeError();
+            return false;
+        }
 
         var topLeft = new Win32Point { X = client.Left, Y = client.Top };
         var bottomRight = new Win32Point { X = client.Right, Y = client.Bottom };
-        if (!ClientToScreen(handle, ref topLeft) || !ClientToScreen(handle, ref bottomRight))
+        Marshal.SetLastPInvokeError(0);
+        if (!ClientToScreen(handle, ref topLeft))
+        {
+            win32ErrorCode = Marshal.GetLastPInvokeError();
             return false;
+        }
+        Marshal.SetLastPInvokeError(0);
+        if (!ClientToScreen(handle, ref bottomRight))
+        {
+            win32ErrorCode = Marshal.GetLastPInvokeError();
+            return false;
+        }
 
         left = topLeft.X;
         top = topLeft.Y;
         right = bottomRight.X;
         bottom = bottomRight.Y;
-        return right > left && bottom > top;
+        if (right > left && bottom > top) return true;
+
+        win32ErrorCode = 87;
+        return false;
     }
 
     public void CenterCursorInClientArea()

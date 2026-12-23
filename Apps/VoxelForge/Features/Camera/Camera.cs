@@ -453,76 +453,31 @@ public partial class MainWindow
     private void ApplyInteractivePointerState(
         bool focusViewport, bool recenterPointer, bool forceUnlocked = false)
     {
+        bool viewportAvailable = OpenGlViewport.IsVisible && IsVisible &&
+            WindowState != System.Windows.WindowState.Minimized && _renderHost.IsVisibleRequested;
         bool locked = !forceUnlocked && PointerLockRules.ShouldKeepPointerClipped(
-            _isInteractive, _interactiveMenuOpen, IsActive, OpenGlViewport.IsVisible,
+            _isInteractive, _interactiveMenuOpen, IsActive, viewportAvailable,
             RendererViewportWidthDip, RendererViewportHeightDip);
 
         if (!locked)
         {
             _pointerButtonEventGate.Reset();
-            _pointerLockKeepAliveTimer.Stop();
-            ReleaseCursorClip();
+            _pointerButtonRecoveryTimer.Stop();
+            _pointerLockController.SetLocked(false);
             ReleaseWorldPointerCapture();
-            _renderHost.SetCursorHidden(false);
-            OpenGlViewport.Cursor = Cursors.Arrow;
-            Mouse.OverrideCursor = null;
             return;
         }
 
-        _renderHost.SetCursorHidden(true);
-        OpenGlViewport.Cursor = Cursors.None;
-        Mouse.OverrideCursor = Cursors.None;
+        _pointerLockController.SetLocked(true);
         if (focusViewport) FocusViewportForPointerInput();
-        UpdateCursorClip();
-        if (!_pointerLockKeepAliveTimer.IsEnabled)
-            _pointerLockKeepAliveTimer.Start();
+        if (!_pointerButtonRecoveryTimer.IsEnabled)
+            _pointerButtonRecoveryTimer.Start();
         if (recenterPointer)
         {
             _renderHost.CenterCursorInClientArea();
             _lastMouse = GetCurrentRendererPointerPosition();
+            _pointerLockController.RefreshClip();
         }
-    }
-
-    private void UpdateCursorClip()
-    {
-        if (!_isInteractive || _interactiveMenuOpen || !IsActive || !OpenGlViewport.IsVisible ||
-            RendererViewportWidthDip <= 1 || RendererViewportHeightDip <= 1)
-        {
-            ReleaseCursorClip();
-            return;
-        }
-
-        if (!_renderHost.TryGetClientScreenBounds(out int left, out int top, out int right, out int bottom))
-        {
-            ReleaseCursorClip();
-            return;
-        }
-
-        var rect = new NativeRect
-        {
-            Left = left,
-            Top = top,
-            Right = right,
-            Bottom = bottom
-        };
-        if (rect.Right <= rect.Left || rect.Bottom <= rect.Top)
-            return;
-
-        // Native mouse processing can restore the desktop clipping rectangle.
-        // Compare the effective clip and repair it whenever it no longer matches
-        // the viewport; the keep-alive timer repeats this check after button events.
-        if (GetClipCursor(out NativeRect current) &&
-            current.Left == rect.Left && current.Top == rect.Top &&
-            current.Right == rect.Right && current.Bottom == rect.Bottom)
-            return;
-
-        if (!ClipCursor(ref rect))
-            ReleaseCursorClip();
-    }
-
-    private void ReleaseCursorClip()
-    {
-        ReleaseClipCursor(IntPtr.Zero);
     }
 
     private void InitializeRawMouseInput()
