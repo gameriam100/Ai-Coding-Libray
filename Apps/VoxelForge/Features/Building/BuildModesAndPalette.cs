@@ -34,14 +34,9 @@ public partial class MainWindow
 
     private void SetEditorMode(string mode, bool updateControl, bool save)
     {
-        string nextMode = mode is "Vanilla" or "Drawing" or "Painting" or "Structures" or "3D Blocks"
-            ? mode : "Vanilla";
-        string nextBrushMode = nextMode switch
-        {
-            "Drawing" => "Drawing",
-            "Painting" => "Paint",
-            _ => "Vanilla"
-        };
+        string nextMode = BuildModeRules.NormalizeEditorMode(mode);
+        string nextBrushMode = BuildModeRules.GetBrushMode(nextMode);
+        bool leavingSelectionMode = _selectionModeEnabled && !BuildModeRules.IsSelectionMode(nextMode);
         if ((_editorMode != nextMode || _brushMode != nextBrushMode) &&
             (_leftDragging || _rightDragging || _strokeActive || _selectionDrag is not null ||
              _smallPlaceStrokeCells.Count > 0))
@@ -49,6 +44,13 @@ public partial class MainWindow
 
         _editorMode = nextMode;
         _brushMode = nextBrushMode;
+        _selectionModeEnabled = BuildModeRules.IsSelectionMode(nextMode);
+        if (leavingSelectionMode && _selectionDrag is null)
+        {
+            _selectionPickMode = 0;
+            UpdateSelectionPickBanner();
+        }
+
         SyncEditorModeControls(updateEditorMode: updateControl);
         UpdateBrushSizeLabel();
         _lastPreviewSignature = null;
@@ -65,7 +67,6 @@ public partial class MainWindow
             if (updateEditorMode)
                 EditorModeBox.SelectedItem = EditorModeBox.Items.Cast<ComboBoxItem>()
                     .FirstOrDefault(x => string.Equals(x.Content?.ToString(), _editorMode, StringComparison.Ordinal));
-            SelectionModeBox.IsChecked = _selectionModeEnabled;
             ConnectedBlocksBox.IsChecked = _connectedBlocks;
         }
         finally
@@ -77,31 +78,13 @@ public partial class MainWindow
         ApplySelectionModeLayout();
     }
 
-    private void SetSelectionModeEnabled(bool enabled, bool save)
-    {
-        bool changed = _selectionModeEnabled != enabled;
-        if (changed && (_leftDragging || _rightDragging || _strokeActive ||
-            _selectionDrag is not null || _smallPlaceStrokeCells.Count > 0))
-            FinalizePointerInteractions(preserveDrawingAxis: true);
-        _selectionModeEnabled = enabled;
-        if (!enabled && _selectionDrag is null)
-            _selectionPickMode = 0;
-        SyncEditorModeControls(updateEditorMode: false);
-        if (changed)
-        {
-            UpdateSelectionVisual();
-            _lastPreviewSignature = null;
-            UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
-        }
-        if (save) SaveUserSettings();
-    }
-
     private void ApplyEditorModeLayout()
     {
         bool brushMode = _editorMode is "Vanilla" or "Drawing" or "Painting";
         SectionBrush.Visibility = brushMode ? Visibility.Visible : Visibility.Collapsed;
         SectionStructures.Visibility = _editorMode == "Structures" ? Visibility.Visible : Visibility.Collapsed;
         ThreeDBlocksModePanel.Visibility = _editorMode == "3D Blocks" ? Visibility.Visible : Visibility.Collapsed;
+        SharedBuildToolsPanel.Visibility = _selectionModeEnabled ? Visibility.Collapsed : Visibility.Visible;
         DrawingOptionsPanel.Visibility = _brushMode == "Drawing" ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -133,7 +116,7 @@ public partial class MainWindow
         if (section == "brush") section = "modes";
         if (section == "selection")
         {
-            SetSelectionModeEnabled(true, save: true);
+            SetEditorMode("Selection", updateControl: true, save: true);
             section = "modes";
         }
         if (section == "structures")
