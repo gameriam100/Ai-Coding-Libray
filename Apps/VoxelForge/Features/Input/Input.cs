@@ -703,7 +703,7 @@ public partial class MainWindow
         FinalizePointerInteractions();
     }
 
-    private void FinalizePointerInteractions()
+    private void FinalizePointerInteractions(bool preserveDrawingAxis = false)
     {
         if (_selectionDrag is not null)
             EndSelectionHandleDrag();
@@ -741,7 +741,7 @@ public partial class MainWindow
         if (_placeQueue.Count == 0 && _breakQueue.Count == 0)
         {
             _strokeUndoCaptured = false;
-            _drawingAxis = null;
+            if (!preserveDrawingAxis) _drawingAxis = null;
             _editTimer.Stop();
         }
         else
