@@ -13,6 +13,7 @@ internal static class PlayerInputBufferDiagnostics
         VerifyPointerClipKeepAliveConditions();
         VerifyFirstPersonPointerSourcePriority();
         VerifyButtonTransitionsAreDeduplicatedAcrossSources();
+        VerifyNativeFallbackWhenRawInputIsSilent();
         VerifyMissingPointerReleasesAreDetected();
     }
 
@@ -200,6 +201,21 @@ internal static class PlayerInputBufferDiagnostics
             throw new InvalidOperationException("Cross-source diagnostics must count two accepted transitions and four mirrored duplicates.");
         if (gate.LastAcceptedSource != PointerButtonInputSource.RawInput || gate.PressedMask != 0)
             throw new InvalidOperationException("The accepted source and final button state must match the input sequence.");
+    }
+
+    private static void VerifyNativeFallbackWhenRawInputIsSilent()
+    {
+        var gate = new PointerButtonEventGate();
+        if (!gate.TryAccept(PointerButtonKind.Left, true, PointerButtonInputSource.NativeRenderer))
+            throw new InvalidOperationException("The native renderer must accept a button press when Raw Input is silent.");
+        if (gate.TryAccept(PointerButtonKind.Left, true, PointerButtonInputSource.RawInput))
+            throw new InvalidOperationException("A later Raw Input copy must not replay a native fallback press.");
+        if (!gate.TryAccept(PointerButtonKind.Left, false, PointerButtonInputSource.NativeRenderer))
+            throw new InvalidOperationException("The native renderer must deliver the matching release when Raw Input is silent.");
+        if (gate.TryAccept(PointerButtonKind.Left, false, PointerButtonInputSource.RawInput))
+            throw new InvalidOperationException("A later Raw Input copy must not replay a native fallback release.");
+        if (gate.PressedMask != 0 || gate.AcceptedTransitions != 2 || gate.DuplicateTransitions != 2)
+            throw new InvalidOperationException("Silent Raw Input fallback must complete one press/release cycle exactly once.");
     }
 
     private static void VerifyMissingPointerReleasesAreDetected()
