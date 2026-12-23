@@ -50,8 +50,8 @@ public partial class MainWindow
 
     private void RestoreInteractivePointerLockAfterButtonInput()
     {
-        // Native mouse-button handling can change Win32 capture. Reapply the
-        // hidden/clipped gameplay state without taking focus away from the viewport.
+        // Repair the OS clip immediately after the click. A background keep-alive
+        // also verifies it after the native event pump has finished processing input.
         if (_isInteractive && !_interactiveMenuOpen && IsActive)
             ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
     }
@@ -427,7 +427,6 @@ public partial class MainWindow
 
     private void ReleaseWorldPointerCapture()
     {
-        _renderHost.ReleasePointerCapture();
         if (Mouse.Captured == OpenGlViewport) Mouse.Capture(null);
     }
 
