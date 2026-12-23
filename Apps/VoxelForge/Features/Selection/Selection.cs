@@ -189,7 +189,7 @@ public partial class MainWindow
         float[] lineVertices = vertices.ToArray();
         _renderBackend.SetOverlayLines(lineVertices);
         _renderBackend.SetSelectionFill(BuildSelectionFillVertices());
-        OpenGlViewport?.InvalidateVisual();
+        RequestViewportRender();
     }
 
     private float[] BuildSelectionFillVertices()
@@ -272,7 +272,9 @@ public partial class MainWindow
 
     private Point? ProjectWorldPoint(Point3D world)
     {
-        if (CurrentCamera is not Camera camera || OpenGlViewport.ActualWidth <= 0 || OpenGlViewport.ActualHeight <= 0) return null;
+        double viewportWidth = RendererViewportWidthDip;
+        double viewportHeight = RendererViewportHeightDip;
+        if (CurrentCamera is not Camera camera || viewportWidth <= 0 || viewportHeight <= 0) return null;
         Point3D cameraPosition;
         Vector3D forward;
         Vector3D up;
@@ -301,19 +303,19 @@ public partial class MainWindow
         if (camera is PerspectiveCamera p)
         {
             if (depth <= 0.001) return null;
-            double aspect = OpenGlViewport.ActualWidth / OpenGlViewport.ActualHeight;
+            double aspect = viewportWidth / viewportHeight;
             double scale = Math.Tan(p.FieldOfView * Math.PI / 360.0);
             // Match the horizontal-FOV projection used by the OpenGL renderer.
             double nx = Vector3D.DotProduct(relative, right) / (depth * scale);
             double ny = Vector3D.DotProduct(relative, trueUp) * aspect / (depth * scale);
-            return new Point((nx + 1) * 0.5 * OpenGlViewport.ActualWidth, (1 - ny) * 0.5 * OpenGlViewport.ActualHeight);
+            return new Point((nx + 1) * 0.5 * viewportWidth, (1 - ny) * 0.5 * viewportHeight);
         }
         if (camera is OrthographicCamera o)
         {
-            double aspect = OpenGlViewport.ActualWidth / OpenGlViewport.ActualHeight;
+            double aspect = viewportWidth / viewportHeight;
             double nx = Vector3D.DotProduct(relative, right) / (o.Width / 2.0);
             double ny = Vector3D.DotProduct(relative, trueUp) / (o.Width / (2.0 * aspect));
-            return new Point((nx + 1) * 0.5 * OpenGlViewport.ActualWidth, (1 - ny) * 0.5 * OpenGlViewport.ActualHeight);
+            return new Point((nx + 1) * 0.5 * viewportWidth, (1 - ny) * 0.5 * viewportHeight);
         }
         return null;
     }
