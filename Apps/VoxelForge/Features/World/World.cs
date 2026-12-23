@@ -830,6 +830,9 @@ public partial class MainWindow
             ? indexedCells!.Sum(span => span.Length)
             : 0;
         var cells = new BlockCellSnapshot[indexedCellCount];
+        // Custom shape arrays are immutable after block creation. Sharing them
+        // keeps chunk snapshots allocation-free and lets the baked-shape cache
+        // reuse one CPU geometry result across every chunk containing that block.
         var customShapes = new Dictionary<string, BakedCustomShapeSnapshot>(StringComparer.Ordinal);
         var customShapeCells = new List<BlockCellSnapshot>();
         var partialCustomShapeIds = new HashSet<string>(StringComparer.Ordinal);
@@ -846,9 +849,9 @@ public partial class MainWindow
                     if (!customShapes.ContainsKey(block.Id))
                     {
                         customShapes.Add(block.Id, new BakedCustomShapeSnapshot(
-                            (bool[])shape.Clone(),
-                            block.CustomShapeMaterials is { Length: RayVoxelShape.VoxelCount } materials ? (byte[])materials.Clone() : null,
-                            block.CustomShapeColorIds is { Length: > 0 } colorIds ? (string[])colorIds.Clone() : null));
+                            shape,
+                            block.CustomShapeMaterials is { Length: RayVoxelShape.VoxelCount } materials ? materials : null,
+                            block.CustomShapeColorIds is { Length: > 0 } colorIds ? colorIds : null));
                         if (Array.IndexOf(shape, false) >= 0)
                             partialCustomShapeIds.Add(block.Id);
                     }
@@ -932,9 +935,9 @@ public partial class MainWindow
 
                 if (!customShapes.ContainsKey(block.Id))
                     customShapes.Add(block.Id, new BakedCustomShapeSnapshot(
-                        (bool[])shape.Clone(),
-                        block.CustomShapeMaterials is { Length: RayVoxelShape.VoxelCount } materials ? (byte[])materials.Clone() : null,
-                        block.CustomShapeColorIds is { Length: > 0 } colorIds ? (string[])colorIds.Clone() : null));
+                        shape,
+                        block.CustomShapeMaterials is { Length: RayVoxelShape.VoxelCount } materials ? materials : null,
+                        block.CustomShapeColorIds is { Length: > 0 } colorIds ? colorIds : null));
                 customShapeCells.Add(new BlockCellSnapshot(boundaryCell, block.Id));
 
                 bool partial = partialCustomShapeIds.Contains(block.Id);
