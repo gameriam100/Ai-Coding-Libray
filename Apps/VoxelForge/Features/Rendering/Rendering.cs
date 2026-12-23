@@ -325,6 +325,7 @@ public partial class MainWindow
     private void RenderHost_PointerButtonChanged(
         RenderPointerButton button, bool pressed, double screenX, double screenY)
     {
+        if (_isInteractive && !_interactiveMenuOpen && _rawMouseInput.IsRegistered) return;
         try
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
