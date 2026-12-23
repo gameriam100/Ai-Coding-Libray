@@ -604,13 +604,23 @@ internal sealed class OpenTkRenderHost : IDisposable
             IntPtr handle = _nativeHandle;
             if (handle != IntPtr.Zero) SetCapture(handle);
         }
-        else if (_pointerButtons == 0 &&
-                 Volatile.Read(ref _cursorHiddenRequested) == 0)
+        else if (_pointerButtons == 0)
         {
-            // Keep native capture throughout first-person gameplay. The cursor is
-            // clipped and hidden while locked; ApplyInteractivePointerState explicitly
-            // releases capture when the menu opens, focus is lost, or gameplay exits.
-            ReleaseCapture();
+            // OpenTK can release Win32 capture while processing mouse-up. Reacquire
+            // it after that callback whenever first-person cursor lock is active;
+            // explicit menu/focus/gameplay unlocks still release it through the UI path.
+            bool keepGameplayCapture =
+                PointerCaptureRules.ShouldReacquireAfterButtonRelease(
+                    Volatile.Read(ref _cursorHiddenRequested) != 0);
+            if (keepGameplayCapture)
+            {
+                IntPtr handle = _nativeHandle;
+                if (handle != IntPtr.Zero) SetCapture(handle);
+            }
+            else
+            {
+                ReleaseCapture();
+            }
         }
         if (!TryGetCursorScreenPosition(out double x, out double y)) return;
         PointerButtonChanged?.Invoke(button, pressed, x, y);
