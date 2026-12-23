@@ -56,10 +56,26 @@ internal sealed class CollisionOccupancyMap
         ChunkKey last = GetChunkKey(max);
         if (first != last)
         {
-            for (int x = min.X; x <= max.X; x++)
-            for (int y = min.Y; y <= max.Y; y++)
-            for (int z = min.Z; z <= max.Z; z++)
-                if (IsOccupied(new Cell(x, y, z))) return true;
+            foreach (KeyValuePair<ChunkKey, long[]> entry in _chunks)
+            {
+                ChunkKey key = entry.Key;
+                if (key.X < first.X || key.X > last.X ||
+                    key.Y < first.Y || key.Y > last.Y ||
+                    key.Z < first.Z || key.Z > last.Z)
+                    continue;
+
+                int localMinX = key.X == first.X ? min.X & ChunkMask : 0;
+                int localMinY = key.Y == first.Y ? min.Y & ChunkMask : 0;
+                int localMinZ = key.Z == first.Z ? min.Z & ChunkMask : 0;
+                int localMaxX = key.X == last.X ? max.X & ChunkMask : ChunkMask;
+                int localMaxY = key.Y == last.Y ? max.Y & ChunkMask : ChunkMask;
+                int localMaxZ = key.Z == last.Z ? max.Z & ChunkMask : ChunkMask;
+                if (IntersectsPackedBox(
+                    System.Runtime.InteropServices.MemoryMarshal.Cast<long, ulong>(entry.Value),
+                    localMinX, localMinY, localMinZ,
+                    localMaxX, localMaxY, localMaxZ))
+                    return true;
+            }
             return false;
         }
         return _chunks.TryGetValue(first, out long[]? words) &&
