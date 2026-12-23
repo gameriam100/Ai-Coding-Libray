@@ -496,7 +496,7 @@ public partial class MainWindow
             Point aimPoint = RendererViewportCenter;
             Cell? faceTarget = ResolveFaceLockedStrokeTarget(aimPoint);
             Cell target = faceTarget is Cell resolved ? resolved : previous;
-            if (_strokeFaceAxis == 1)
+            if (_strokeFaceAxis == 1 || !_strokeFaceLockActive)
             {
                 Cell verticalTarget = ApplyVerticalPlayerMovementToStrokeTarget(previous);
                 target = target with { Y = verticalTarget.Y };
