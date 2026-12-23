@@ -2150,8 +2150,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             _lastTotalDrawCalls++;
         }
 
-        // Chunks with ray data are rendered exclusively by the DDA proxy pass;
-        // the conventional mesh pass above is retained for chunks without it.
+        // DDA proxy instances render custom shapes and grouped microvoxels;
+        // greedy triangle meshes remain active for ordinary blocks in the same chunk.
         (int rayDrawCalls, int rayChunkCount) =
             DrawRayVoxelInstances(viewProjection, camera, frustum, residentChunks, microvoxelLodEnabled, lodFadeStartSquared, lodFadeEndSquared, horizontalFadeStart, horizontalFadeEnd, verticalFadeStart, verticalFadeEnd, skyLighting.Item1, skyLighting.Item2, skyLighting.Item3, skyLighting.Item4);
         PublishChunkSubmissionMetrics(residentChunkCount,
@@ -2204,10 +2204,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         for (int i = 0; i < regionEntry.ChunkCount; i++)
         {
             RenderChunkEntry chunkEntry = residentChunks[regionEntry.FirstChunkIndex + i];
-            // The DDA pass owns all voxel surfaces for this chunk. Drawing its
-            // coarse legacy mesh as well would occlude higher-resolution shape hits.
-            if (_rayVoxelInstanceChunks.ContainsKey((chunkEntry.ChunkX, chunkEntry.ChunkY, chunkEntry.ChunkZ)))
-                continue;
             Vector3 chunkCenter = new(
                 chunkEntry.ChunkX * 16f + 8f,
                 chunkEntry.ChunkY * 16f + 8f,
