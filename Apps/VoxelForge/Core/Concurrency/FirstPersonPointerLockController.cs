@@ -106,6 +106,9 @@ internal sealed class FirstPersonPointerLockController : IDisposable
     private int _locked;
     private int _disposed;
     private int _clipApplied;
+    private int _releasePending;
+    private int _lastNotifiedFailureOperation;
+    private int _lastNotifiedFailureErrorCode;
     private int _lastFailureOperation;
     private int _lastWin32ErrorCode;
     private int _failureRevision;
@@ -153,8 +156,10 @@ internal sealed class FirstPersonPointerLockController : IDisposable
                 return EnsureClipLocked();
             }
 
-            _watchdog.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             bool released = ReleaseClipLocked();
+            _watchdog.Change(
+                released ? Timeout.InfiniteTimeSpan : _watchdogInterval,
+                released ? Timeout.InfiniteTimeSpan : _watchdogInterval);
             SetCursorVisibilityLocked(hidden: false);
             return released;
         }
@@ -165,9 +170,16 @@ internal sealed class FirstPersonPointerLockController : IDisposable
     {
         lock (_sync)
         {
-            if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _locked) == 0)
+            if (Volatile.Read(ref _disposed) != 0) return false;
+            if (Volatile.Read(ref _locked) != 0)
+                return EnsureClipLocked();
+            if (Volatile.Read(ref _releasePending) == 0)
                 return false;
-            return EnsureClipLocked();
+
+            bool released = ReleaseClipLocked();
+            if (released)
+                _watchdog.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            return released;
         }
     }
 
@@ -175,9 +187,15 @@ internal sealed class FirstPersonPointerLockController : IDisposable
     {
         lock (_sync)
         {
-            if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _locked) == 0)
+            if (Volatile.Read(ref _disposed) != 0) return;
+            if (Volatile.Read(ref _locked) != 0)
+            {
+                EnsureClipLocked();
                 return;
-            EnsureClipLocked();
+            }
+
+            if (Volatile.Read(ref _releasePending) != 0 && ReleaseClipLocked())
+                _watchdog.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
     }
 
@@ -187,13 +205,13 @@ internal sealed class FirstPersonPointerLockController : IDisposable
         {
             RecordFailure(PointerLockFailureOperation.ViewportBounds,
                 boundsError != 0 ? boundsError : 1400, notify: true);
-            return IsClipApplied;
+            return false;
         }
 
         if (!desired.IsValid)
         {
             RecordFailure(PointerLockFailureOperation.ViewportBounds, 87, notify: true);
-            return IsClipApplied;
+            return false;
         }
 
         if (_clipApi.TryGetCurrentClip(out PointerClipBounds current, out int readError))
@@ -201,6 +219,8 @@ internal sealed class FirstPersonPointerLockController : IDisposable
             if (current == desired)
             {
                 Volatile.Write(ref _clipApplied, 1);
+                Volatile.Write(ref _releasePending, 0);
+                ClearFailureNotification();
                 return true;
             }
         }
@@ -214,6 +234,8 @@ internal sealed class FirstPersonPointerLockController : IDisposable
         if (_clipApi.TrySetClip(desired, out int setError))
         {
             Volatile.Write(ref _clipApplied, 1);
+            Volatile.Write(ref _releasePending, 0);
+            ClearFailureNotification();
             return true;
         }
 
@@ -227,9 +249,12 @@ internal sealed class FirstPersonPointerLockController : IDisposable
         if (_clipApi.TryReleaseClip(out int releaseError))
         {
             Volatile.Write(ref _clipApplied, 0);
+            Volatile.Write(ref _releasePending, 0);
+            ClearFailureNotification();
             return true;
         }
 
+        Volatile.Write(ref _releasePending, 1);
         RecordFailure(PointerLockFailureOperation.ReleaseClipRectangle, releaseError, notify: true);
         return false;
     }
@@ -250,13 +275,31 @@ internal sealed class FirstPersonPointerLockController : IDisposable
     {
         int oldOperation = Volatile.Read(ref _lastFailureOperation);
         int oldError = Volatile.Read(ref _lastWin32ErrorCode);
-        if (oldOperation == (int)operation && oldError == errorCode) return;
+        if (oldOperation != (int)operation || oldError != errorCode)
+        {
+            Volatile.Write(ref _lastFailureOperation, (int)operation);
+            Volatile.Write(ref _lastWin32ErrorCode, errorCode);
+            Interlocked.Increment(ref _failureRevision);
+        }
 
-        Volatile.Write(ref _lastFailureOperation, (int)operation);
-        Volatile.Write(ref _lastWin32ErrorCode, errorCode);
-        int revision = Interlocked.Increment(ref _failureRevision);
         if (notify)
-            FailureRecorded?.Invoke(new PointerLockFailure(operation, errorCode, revision));
+        {
+            int notifiedOperation = Volatile.Read(ref _lastNotifiedFailureOperation);
+            int notifiedError = Volatile.Read(ref _lastNotifiedFailureErrorCode);
+            if (notifiedOperation != (int)operation || notifiedError != errorCode)
+            {
+                Volatile.Write(ref _lastNotifiedFailureOperation, (int)operation);
+                Volatile.Write(ref _lastNotifiedFailureErrorCode, errorCode);
+                FailureRecorded?.Invoke(new PointerLockFailure(
+                    operation, errorCode, Volatile.Read(ref _failureRevision)));
+            }
+        }
+    }
+
+    private void ClearFailureNotification()
+    {
+        Volatile.Write(ref _lastNotifiedFailureOperation, (int)PointerLockFailureOperation.None);
+        Volatile.Write(ref _lastNotifiedFailureErrorCode, 0);
     }
 
     private void EnsureOwnerThread()
