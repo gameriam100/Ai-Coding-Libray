@@ -31,7 +31,9 @@ public partial class MainWindow
 
     private void WorldView_MouseUpCore(MouseButton changedButton, Point viewportPoint, bool nativeInput)
     {
-        if (!_editorStateInitialized) {  return; }
+        if (!_editorStateInitialized) return;
+        if (!TryAcceptPointerButtonTransition(changedButton, pressed: false)) return;
+
         if (changedButton == MouseButton.Right && _rightDragging)
         {
             Point finalPoint = _isInteractive && !_interactiveMenuOpen
@@ -139,6 +141,10 @@ public partial class MainWindow
             _lastEditTick = DateTime.UtcNow;
             _editTimer.Start();
         }
+
+        // Focus loss and capture loss finalize the stroke; ignore any late release
+        // from the previous capture session instead of carrying a held-button state.
+        _pointerButtonEventGate.Reset();
     }
 
     private void WorldView_MouseWheel(object sender, MouseWheelEventArgs e)
