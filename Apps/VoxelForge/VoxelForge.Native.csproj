@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.073</Version>
-    <AssemblyVersion>1.6.073.0</AssemblyVersion>
-    <FileVersion>1.6.073.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.073 - fixed first-person placement input and selection dragging</InformationalVersion>
+    <Version>1.6.074</Version>
+    <AssemblyVersion>1.6.074.0</AssemblyVersion>
+    <FileVersion>1.6.074.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.074 - unified connected building and corrected placement targeting</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
