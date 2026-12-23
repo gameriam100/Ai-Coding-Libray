@@ -424,10 +424,11 @@ public partial class MainWindow
             // camera directly inside this WPF event handler.
             if (_rawMouseInput.IsRegistered)
             {
-                if (_leftDragging || _rightDragging)
-                    _lastPreviewPoint = RendererViewportCenter;
-                else
-                    UpdatePreview(RendererViewportCenter, minimumIntervalMilliseconds: 80);
+                Point aim = RendererViewportCenter;
+                if (_leftDragging) HandleBreakMovement(aim);
+                else if (_rightDragging) HandlePlaceMovement(aim);
+                else UpdatePreview(aim, minimumIntervalMilliseconds: 80);
+                _lastPreviewPoint = aim;
                 return;
             }
             Point now = ToRendererViewportPoint(viewportPoint);
@@ -442,11 +443,12 @@ public partial class MainWindow
                 Interlocked.Exchange(ref _lastInteractiveInputTimestamp,
                     System.Diagnostics.Stopwatch.GetTimestamp());
             }
-            if (_leftDragging || _rightDragging)
-                _lastPreviewPoint = RendererViewportCenter;
-            else
-                UpdatePreview(RendererViewportCenter, minimumIntervalMilliseconds: 80);
-            _lastMouse = RendererViewportCenter;
+            Point aim = RendererViewportCenter;
+            if (_leftDragging) HandleBreakMovement(aim);
+            else if (_rightDragging) HandlePlaceMovement(aim);
+            else UpdatePreview(aim, minimumIntervalMilliseconds: 80);
+            _lastPreviewPoint = aim;
+            _lastMouse = aim;
             _renderHost.CenterCursorInClientArea();
             return;
         }

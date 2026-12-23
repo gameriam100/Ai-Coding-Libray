@@ -218,6 +218,8 @@ public partial class MainWindow
     private void EnterInteractiveMode()
     {
         if (_twoDMode || !_editorStateInitialized) return;
+        if (_activeTab is "menu" or "modes" or "blocks" or "maker" or "settings" or "worlds" or "export" or "keybinds")
+            OpenMenuSection("brush");
         // The interactive pose is independent from the orbit/editor camera. Entering
         // play mode captures it once; opening the inventory never swaps camera types.
         if (!_hasInteractiveCameraPose && CurrentCamera is PerspectiveCamera current)
