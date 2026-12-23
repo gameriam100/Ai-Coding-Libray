@@ -786,6 +786,7 @@ public partial class MainWindow
 
     private static bool TrySkipUnoccupiedPickChunk(
         CollisionOccupancyMap occupancy, Point3D origin, RenderChunkKey key, Vector3D direction,
+        CollisionOccupancyMap? blockOccupancy = null,
         ref int x, ref int y, ref int z,
         int stepX, int stepY, int stepZ,
         double deltaX, double deltaY, double deltaZ,
@@ -826,6 +827,10 @@ public partial class MainWindow
             Math.Clamp(Math.Max(y, endY), chunkMinY, chunkMaxY),
             Math.Clamp(Math.Max(z, endZ), chunkMinZ, chunkMaxZ));
         if (occupancy.IntersectsOccupiedBox(min, max))
+            return false;
+        if (blockOccupancy is not null && blockOccupancy.IntersectsOccupiedBox(
+            new Cell(FloorDiv16(min.X), FloorDiv16(min.Y), FloorDiv16(min.Z)),
+            new Cell(FloorDiv16(max.X), FloorDiv16(max.Y), FloorDiv16(max.Z))))
             return false;
 
         return true;
@@ -1075,7 +1080,7 @@ public partial class MainWindow
 
                 if (!chunkHasBlocks ||
                     TrySkipUnoccupiedPickChunk(
-                        _microCollisionOccupancy, origin, chunkKey, direction,
+                        _microCollisionOccupancy, origin, chunkKey, direction, _collisionOccupancy,
                         ref x, ref y, ref z, sx, sy, sz,
                         dx, dy, dz, ref mx, ref my, ref mz,
                         ref currentT, exit, traceReach, microChunkSize,
