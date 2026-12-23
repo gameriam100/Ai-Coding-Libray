@@ -475,13 +475,12 @@ public partial class MainWindow
             : _lastPreviewPoint;
         if (_leftDragging && _strokeActive && !_strokeIsPlacement)
             HandleBreakMovement(strokePoint);
-        else if (_rightDragging && _strokeActive && _strokeIsPlacement)
+        else if (_rightDragging && (_smallBlocksMode || _strokeActive && _strokeIsPlacement))
             HandlePlaceMovement(strokePoint);
-        if (_rightDragging && _strokeActive && _strokeIsPlacement)
-            QueueActivePlacementCenters();
 
         if (_placeQueue.Count == 0 && _breakQueue.Count == 0 &&
-            !(_strokeActive && (_leftDragging || _rightDragging)))
+            !(_strokeActive && (_leftDragging || _rightDragging)) &&
+            !(_smallBlocksMode && _rightDragging))
         {
             _editTimer.Stop();
             if (!_rightDragging && !_leftDragging)
@@ -496,7 +495,7 @@ public partial class MainWindow
         double dt = Math.Clamp((now - _lastEditTick).TotalSeconds, 0.001, 0.05);
         _lastEditTick = now;
         bool worldChanged = false;
-        if (_placeQueue.Count > 0)
+        if (!_rightDragging && _placeQueue.Count > 0)
         {
             _placeAccumulator += dt;
             double cadence = _placeSpeed switch { "very-slow" => 0.42, "slow" => 0.12, "fast" => 0.008, _ => 0.016 };
