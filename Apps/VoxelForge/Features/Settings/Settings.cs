@@ -84,7 +84,10 @@ public partial class MainWindow
         _nearestBlockTexturesEnabled = NearestBlockTexturesBox.IsChecked == true;
         _microvoxelLodEnabled = MicrovoxelLodBox.IsChecked == true;
         _renderParticlesEnabled = RenderParticlesBox.IsChecked == true;
+        bool editorOverlaysWereEnabled = _renderEditorOverlaysEnabled;
         _renderEditorOverlaysEnabled = RenderEditorOverlaysBox.IsChecked == true;
+        if (_renderEditorOverlaysEnabled && !editorOverlaysWereEnabled)
+            UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
         _adaptiveMeshWorkersEnabled = AdaptiveMeshWorkersBox.IsChecked == true;
         if (!_adaptiveMeshWorkersEnabled)
             _cpuWorkerScheduler.SetFixedLimit(MaximumConcurrentChunkBuildJobs);
