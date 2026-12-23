@@ -631,6 +631,7 @@ public partial class MainWindow
                 ? selectedBlock
                 : FindBlock("grass_block");
             _brushMode = new[] { "Vanilla", "Drawing", "Paint" }.Contains(dto.BrushMode) ? dto.BrushMode : "Vanilla";
+            _editorMode = _brushMode switch { "Drawing" => "Drawing", "Paint" => "Painting", _ => "Vanilla" };
             _drawingPlane = dto.DrawingPlane == "Wall" ? "Wall" : "Floor";
             _brushShape = dto.BrushShape;
             _brushSize = Math.Clamp(dto.BrushSize, 1, 16);

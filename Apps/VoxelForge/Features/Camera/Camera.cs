@@ -242,14 +242,8 @@ public partial class MainWindow
         GuiPanel.Visibility = Visibility.Collapsed;
         UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
-        _renderHost.SetCursorHidden(true);
         AimCrosshair.Visibility = Visibility.Visible;
-        OpenGlViewport.Cursor = Cursors.None;
-        Mouse.OverrideCursor = Cursors.None;
-        OpenGlViewport.Focus();
-        _lastMouse = GetCurrentRendererPointerPosition();
-        UpdateCursorClip();
-        _renderHost.CenterCursorInClientArea();
+        ApplyInteractivePointerState(focusViewport: true, recenterPointer: true);
         UpdateCamera();
         _lastPreviewPoint = RendererViewportCenter;
         _lastPreviewSignature = null;
@@ -313,15 +307,11 @@ public partial class MainWindow
         _interactiveMenuOpen = true;
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
-        ReleaseCursorClip();
-        ReleaseWorldPointerCapture();
-        _renderHost.SetCursorHidden(false);
         GuiPanel.Visibility = Visibility.Visible;
         UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Collapsed;
-        OpenGlViewport.Cursor = Cursors.Arrow;
-        Mouse.OverrideCursor = null;
+        ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
         // Deliberately do not call UpdateCamera: the first-person pose remains live
         // behind the inventory and cannot jump to the orbit camera.
         RequestViewportRender();
@@ -335,17 +325,12 @@ public partial class MainWindow
         _interactiveMenuOpen = false;
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
+        if (Mouse.Captured is not null) Mouse.Capture(null);
         GuiPanel.Visibility = Visibility.Collapsed;
         UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
-        _renderHost.SetCursorHidden(true);
         AimCrosshair.Visibility = Visibility.Visible;
-        OpenGlViewport.Cursor = Cursors.None;
-        Mouse.OverrideCursor = Cursors.None;
-        OpenGlViewport.Focus();
-        _lastMouse = GetCurrentRendererPointerPosition();
-        UpdateCursorClip();
-        _renderHost.CenterCursorInClientArea();
+        ApplyInteractivePointerState(focusViewport: true, recenterPointer: true);
         StartMovementFrames();
         // Camera coordinates are unchanged; this refresh only reapplies the same pose.
         UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: true);
@@ -356,22 +341,24 @@ public partial class MainWindow
 
     private void ExitInteractiveMode()
     {
+        PlayerMotionSnapshot? finalMotion = StopMovementFrames(retainLatestCamera: true);
+        if (finalMotion is PlayerMotionSnapshot latestMotion)
+        {
+            _cameraEye = latestMotion.Eye;
+            _yaw = latestMotion.Yaw;
+            _pitch = latestMotion.Pitch;
+            UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
+        }
+        FinalizePointerInteractions();
         _isInteractive = false;
         _interactiveMenuOpen = false;
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
-        StopMovementFrames();
-        _selectionDrag = null;
-        _selectionDragTotal = new Vector();
         GuiPanel.Visibility = Visibility.Visible;
-        _renderHost.SetCursorHidden(false);
         UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Collapsed;
-        OpenGlViewport.Cursor = Cursors.Arrow;
-        Mouse.OverrideCursor = null;
-        ReleaseCursorClip();
-        ReleaseWorldPointerCapture();
+        ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
         UpdateCamera();
         UpdatePreview(_lastPreviewPoint);
     }
@@ -454,6 +441,34 @@ public partial class MainWindow
     {
         MoveCameraWithCollisionSimulation(ref eye, delta);
         return eye;
+    }
+
+    private void ApplyInteractivePointerState(
+        bool focusViewport, bool recenterPointer, bool forceUnlocked = false)
+    {
+        bool locked = !forceUnlocked && _isInteractive && !_interactiveMenuOpen && IsActive &&
+            OpenGlViewport.IsVisible && RendererViewportWidthDip > 1 && RendererViewportHeightDip > 1;
+
+        if (!locked)
+        {
+            ReleaseCursorClip();
+            ReleaseWorldPointerCapture();
+            _renderHost.SetCursorHidden(false);
+            OpenGlViewport.Cursor = Cursors.Arrow;
+            Mouse.OverrideCursor = null;
+            return;
+        }
+
+        _renderHost.SetCursorHidden(true);
+        OpenGlViewport.Cursor = Cursors.None;
+        Mouse.OverrideCursor = Cursors.None;
+        if (focusViewport) FocusViewportForPointerInput();
+        UpdateCursorClip();
+        if (recenterPointer)
+        {
+            _renderHost.CenterCursorInClientArea();
+            _lastMouse = GetCurrentRendererPointerPosition();
+        }
     }
 
     private void UpdateCursorClip()

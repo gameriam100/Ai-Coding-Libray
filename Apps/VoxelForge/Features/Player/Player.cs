@@ -151,10 +151,7 @@ public partial class MainWindow
         }
         if (e.Key == Key.D1 || e.Key == Key.NumPad1)
         {
-            _connectedBlocks = !_connectedBlocks;
-            _suppressUiEvents = true; ConnectedBlocksBox.IsChecked = _connectedBlocks; _suppressUiEvents = false;
-            ShowStatus(_connectedBlocks ? "Connected blocks on." : "Connected blocks off.");
-            SaveUserSettings();
+            SetConnectedBlocksEnabled(!_connectedBlocks, save: true);
             return;
         }
         if (e.Key == Key.Home) { ResetCamera(); e.Handled = true; return; }

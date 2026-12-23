@@ -11,7 +11,7 @@ public partial class MainWindow
         ShowStatus(_attributePickMode
             ? "Block attribute selection active. Click blocks; Shift-click to add or remove."
             : "Block attribute selection paused.");
-        OpenGlViewport.Focus();
+        FocusViewportForPointerInput();
     }
 
     private void ClearAttributeSelection_Click(object sender, RoutedEventArgs e)

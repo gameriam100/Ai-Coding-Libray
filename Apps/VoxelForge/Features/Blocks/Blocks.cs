@@ -34,25 +34,62 @@ public partial class MainWindow
 
     private void SetEditorMode(string mode, bool updateControl, bool save)
     {
-        _editorMode = mode is "Vanilla" or "Drawing" or "Painting" or "Structures" or "3D Blocks"
+        string nextMode = mode is "Vanilla" or "Drawing" or "Painting" or "Structures" or "3D Blocks"
             ? mode : "Vanilla";
-        if (_editorMode == "Vanilla" || _editorMode == "Structures" || _editorMode == "3D Blocks")
-            _brushMode = "Vanilla";
-        else if (_editorMode == "Drawing") _brushMode = "Drawing";
-        else if (_editorMode == "Painting") _brushMode = "Paint";
-        if (_editorMode != "Drawing") _drawingAxis = null;
+        string nextBrushMode = nextMode switch
+        {
+            "Drawing" => "Drawing",
+            "Painting" => "Paint",
+            _ => "Vanilla"
+        };
+        if ((_editorMode != nextMode || _brushMode != nextBrushMode) &&
+            (_leftDragging || _rightDragging || _strokeActive || _selectionDrag is not null ||
+             _smallPlaceStrokeCells.Count > 0))
+            FinalizePointerInteractions(preserveDrawingAxis: true);
 
-        _suppressUiEvents = true;
-        if (updateControl)
-            EditorModeBox.SelectedItem = EditorModeBox.Items.Cast<ComboBoxItem>()
-                .FirstOrDefault(x => string.Equals(x.Content?.ToString(), _editorMode, StringComparison.Ordinal));
-        BrushModeBox.SelectedIndex = _brushMode switch { "Drawing" => 1, "Paint" => 2, _ => 0 };
-        _suppressUiEvents = false;
-
-        ApplyEditorModeLayout();
+        _editorMode = nextMode;
+        _brushMode = nextBrushMode;
+        SyncEditorModeControls(updateEditorMode: updateControl);
         UpdateBrushSizeLabel();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
+        if (save) SaveUserSettings();
+    }
+
+    private void SyncEditorModeControls(bool updateEditorMode)
+    {
+        bool previousSuppression = _suppressUiEvents;
+        _suppressUiEvents = true;
+        try
+        {
+            if (updateEditorMode)
+                EditorModeBox.SelectedItem = EditorModeBox.Items.Cast<ComboBoxItem>()
+                    .FirstOrDefault(x => string.Equals(x.Content?.ToString(), _editorMode, StringComparison.Ordinal));
+            BrushModeBox.SelectedIndex = _brushMode switch { "Drawing" => 1, "Paint" => 2, _ => 0 };
+            SelectionModeBox.IsChecked = _selectionModeEnabled;
+        }
+        finally
+        {
+            _suppressUiEvents = previousSuppression;
+        }
+
+        ApplyEditorModeLayout();
+        ApplySelectionModeLayout();
+    }
+
+    private void SetSelectionModeEnabled(bool enabled, bool save)
+    {
+        bool changed = _selectionModeEnabled != enabled;
+        _selectionModeEnabled = enabled;
+        if (!enabled && _selectionDrag is null)
+            _selectionPickMode = 0;
+        SyncEditorModeControls(updateEditorMode: false);
+        if (changed)
+        {
+            UpdateSelectionVisual();
+            _lastPreviewSignature = null;
+            UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
+        }
         if (save) SaveUserSettings();
     }
 
@@ -81,7 +118,7 @@ public partial class MainWindow
         }
     }
 
-    private bool IsSelectionToolActive() => _selectionModeEnabled;
+    private bool IsSelectionToolActive() => _selectionModeEnabled || _selectionDrag is not null;
 
     private void OpenMenuSection(string section)
     {
@@ -90,10 +127,7 @@ public partial class MainWindow
         if (section == "brush") section = "modes";
         if (section == "selection")
         {
-            _selectionModeEnabled = true;
-            SelectionModeBox.IsChecked = true;
-            ApplySelectionModeLayout();
-            SaveUserSettings();
+            SetSelectionModeEnabled(true, save: true);
             section = "modes";
         }
         if (section == "structures")
@@ -129,10 +163,7 @@ public partial class MainWindow
             _ => "Menu"
         };
         if (section == "modes")
-        {
-            ApplyEditorModeLayout();
-            ApplySelectionModeLayout();
-        }
+            SyncEditorModeControls(updateEditorMode: false);
         if (section == "settings")
             ShowSettingsMenu();
 
@@ -675,14 +706,13 @@ public partial class MainWindow
     private void BrushModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressUiEvents || BrushModeBox.SelectedItem is not ComboBoxItem item) return;
-        _brushMode = item.Content?.ToString() ?? "Vanilla";
-        bool drawingMode = _brushMode == "Drawing";
-        DrawingOptionsPanel.Visibility = drawingMode ? Visibility.Visible : Visibility.Collapsed;
-        PlaceSpeedLabel.Visibility = drawingMode ? Visibility.Collapsed : Visibility.Visible;
-        PlaceSpeedPanel.Visibility = drawingMode ? Visibility.Collapsed : Visibility.Visible;
-        UpdateBrushSizeLabel();
-        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
-        SaveUserSettings();
+        string brushMode = item.Content?.ToString() ?? "Vanilla";
+        SetEditorMode(brushMode switch
+        {
+            "Drawing" => "Drawing",
+            "Paint" => "Painting",
+            _ => "Vanilla"
+        }, updateControl: true, save: true);
     }
 
     private void DrawingPlaneBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -725,10 +755,24 @@ public partial class MainWindow
     private void ConnectedBlocksBox_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents) return;
-        _connectedBlocks = ConnectedBlocksBox.IsChecked == true;
+        SetConnectedBlocksEnabled(ConnectedBlocksBox.IsChecked == true, save: true);
+    }
+
+    private void SetConnectedBlocksEnabled(bool enabled, bool save)
+    {
+        if (_connectedBlocks != enabled &&
+            (_leftDragging || _rightDragging || _strokeActive || _selectionDrag is not null ||
+             _smallPlaceStrokeCells.Count > 0))
+            FinalizePointerInteractions(preserveDrawingAxis: true);
+
+        _connectedBlocks = enabled;
+        bool previousSuppression = _suppressUiEvents;
+        _suppressUiEvents = true;
+        try { ConnectedBlocksBox.IsChecked = enabled; }
+        finally { _suppressUiEvents = previousSuppression; }
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
-        ShowStatus(_connectedBlocks ? "Connected block editing enabled." : "Connected block editing disabled.");
-        SaveUserSettings();
+        ShowStatus(enabled ? "Connected block editing enabled." : "Connected block editing disabled.");
+        if (save) SaveUserSettings();
     }
 
     private void BuildSpeed_Click(object sender, RoutedEventArgs e)

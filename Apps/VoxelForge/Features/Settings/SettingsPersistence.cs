@@ -111,10 +111,16 @@ public partial class MainWindow
             bool restorePreviewOverlayDefaults = data.VisualQualityMigrationVersion < 4;
             bool applyBalancedDefaults = data.VisualQualityMigrationVersion < 2 && data.GraphicsPreset == "Medium";
             _activeWorldId = data.ActiveWorldId ?? "";
-            _brushMode = data.BrushMode; _drawingPlane = data.DrawingPlane; _brushShape = data.BrushShape;
+            _drawingPlane = data.DrawingPlane; _brushShape = data.BrushShape;
             _editorMode = data.EditorMode is "Vanilla" or "Drawing" or "Painting" or "Structures" or "3D Blocks"
                 ? data.EditorMode
                 : data.BrushMode switch { "Drawing" => "Drawing", "Paint" => "Painting", _ => "Vanilla" };
+            _brushMode = _editorMode switch
+            {
+                "Drawing" => "Drawing",
+                "Painting" => "Paint",
+                _ => "Vanilla"
+            };
             _selectionModeEnabled = data.SelectionModeEnabled;
             _brushSize = Math.Clamp(data.BrushSize, 1, 16); _buildSpeed = data.BuildSpeed; _placeSpeed = data.PlaceSpeed;
             _mirrorX = data.MirrorX; _mirrorY = data.MirrorY; _connectedBlocks = data.ConnectedBlocks;
@@ -192,10 +198,7 @@ public partial class MainWindow
     private void SyncUiFromState()
     {
         _suppressUiEvents = true;
-        BrushModeBox.SelectedIndex = _brushMode switch { "Drawing" => 1, "Paint" => 2, _ => 0 };
-        EditorModeBox.SelectedItem = EditorModeBox.Items.Cast<ComboBoxItem>()
-            .FirstOrDefault(x => x.Content?.ToString() == _editorMode);
-        SelectionModeBox.IsChecked = _selectionModeEnabled;
+        SyncEditorModeControls(updateEditorMode: true);
         DrawingPlaneBox.SelectedIndex = _drawingPlane == "Wall" ? 1 : 0;
         BrushShapeBox.SelectedItem = BrushShapeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Content?.ToString() == _brushShape);
         BrushSizeSlider.Value = _brushSize;
@@ -248,8 +251,6 @@ public partial class MainWindow
         PinButton.ToolTip = _isPinned
             ? "Pinned: viewport clicks keep this menu open"
             : "Unpinned: viewport clicks enter first-person mode";
-        ApplyEditorModeLayout();
-        ApplySelectionModeLayout();
         _suppressUiEvents = false;
         SelectedBlockLabel.Text = SelectedBlock.Name;
         SelectedBlockPreview.Background = PixelPreviewBrush(SelectedBlock.Texture!);

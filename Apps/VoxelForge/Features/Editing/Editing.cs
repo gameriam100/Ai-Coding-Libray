@@ -159,7 +159,7 @@ public partial class MainWindow
 
     private void QueueActivePlacementCenters()
     {
-        if (!_strokeActive || !_strokeIsPlacement || _brushMode == "Drawing") return;
+        if (!_strokeActive || !_strokeIsPlacement || _isInteractive || _brushMode == "Drawing") return;
         foreach (Cell center in _strokeCenterCells)
         {
             if (!_strokePublishedCenters.Add(center)) continue;
@@ -169,7 +169,7 @@ public partial class MainWindow
 
     private Cell ConstrainStrokeTarget(Cell target)
     {
-        bool shift = _axisLockEnabled;
+        bool shift = _axisLockEnabled || _brushMode == "Drawing";
         if (!shift || _strokeStartCell is not Cell start)
         {
             _strokeShiftLockActive = false;

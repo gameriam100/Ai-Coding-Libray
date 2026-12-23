@@ -469,7 +469,7 @@ public partial class MainWindow : Window
             () => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
                 UpdateNativeRendererBounds();
-                UpdateCursorClip();
+                ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
             })),
             () => Interlocked.Exchange(ref _lastInteractiveInputTimestamp, System.Diagnostics.Stopwatch.GetTimestamp()),
             _renderHost.CenterCursorInClientArea,
@@ -498,18 +498,19 @@ public partial class MainWindow : Window
             UpdateNativeRendererBounds();
             UpdateCamera();
             if (_editorStateInitialized) UpdateChunkVisibility(true);
-            UpdateCursorClip();
+            ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
         };
+        OpenGlViewport.LostMouseCapture += WorldView_LostMouseCapture;
         LocationChanged += (_, _) =>
         {
             UpdateNativeRendererBounds();
-            UpdateCursorClip();
+            ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
             UpdateFramePacingSettings();
         };
         SizeChanged += (_, _) =>
         {
             UpdateNativeRendererBounds();
-            UpdateCursorClip();
+            ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
         };
         StateChanged += (_, _) => UpdateNativeRendererVisibility();
         ContentRendered += (_, _) =>
@@ -532,13 +533,18 @@ public partial class MainWindow : Window
         Deactivated += (_, _) =>
         {
             _skyAnimationTimer.Stop();
-            StopMovementFrames();
+            PlayerMotionSnapshot? finalMotion = StopMovementFrames(retainLatestCamera: true);
+            if (finalMotion is PlayerMotionSnapshot latestMotion)
+            {
+                _cameraEye = latestMotion.Eye;
+                _yaw = latestMotion.Yaw;
+                _pitch = latestMotion.Pitch;
+                UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
+            }
+            FinalizePointerInteractions();
             _pendingRawMouse.Clear();
             _rawMouseInput.ResetAbsolutePositions();
-            ReleaseCursorClip();
-            _renderHost.SetCursorHidden(false);
-            ReleaseWorldPointerCapture();
-            Mouse.OverrideCursor = null;
+            ApplyInteractivePointerState(focusViewport: false, recenterPointer: false, forceUnlocked: true);
         };
         Activated += (_, _) =>
         {
@@ -548,13 +554,8 @@ public partial class MainWindow : Window
             {
                 _pendingRawMouse.Clear();
                 _rawMouseInput.ResetAbsolutePositions();
-                Mouse.OverrideCursor = Cursors.None;
-                OpenGlViewport.Focus();
-                _renderHost.SetCursorHidden(true);
                 UpdateNativeRendererBounds();
-                UpdateCursorClip();
-                _renderHost.CenterCursorInClientArea();
-                _lastMouse = GetCurrentRendererPointerPosition();
+                ApplyInteractivePointerState(focusViewport: true, recenterPointer: true);
                 StartMovementFrames();
             }
         };
