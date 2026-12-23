@@ -73,6 +73,9 @@ internal sealed class OpenTkRenderHost : IDisposable
     public int FramebufferHeight => Math.Max(1, Volatile.Read(ref _framebufferHeight));
     public bool IsStarted => Volatile.Read(ref _started) != 0;
 
+    public bool TryGetPointerPosition(out double x, out double y) =>
+        TryGetCursorScreenPosition(out x, out y);
+
     public void Start(IntPtr ownerHandle)
     {
         if (Interlocked.CompareExchange(ref _started, 1, 0) != 0) return;
