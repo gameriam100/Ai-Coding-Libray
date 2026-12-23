@@ -2200,21 +2200,19 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private void DrawPreviewSurfaces(Matrix4 view, Matrix4 projection)
     {
         if (_previewVertexCount <= 0 || _previewVao == 0) return;
-        // Block previews use a thick, solid-black outline and remain depth-tested
-        // against world geometry.
+        // Preview edges are solid 3D bars, so their thickness is independent
+        // of driver-specific OpenGL line-width limits.
         GL.Enable(EnableCap.DepthTest);
         GL.Enable(EnableCap.Blend);
         GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
         GL.DepthMask(false);
-        GL.LineWidth(5.0f);
         GL.UseProgram(_overlayProgram);
         GL.UniformMatrix4(_overlayViewLoc, true, ref view);
         GL.UniformMatrix4(_overlayProjectionLoc, true, ref projection);
         GL.BindVertexArray(_previewVao);
-        GL.DrawArrays(PrimitiveType.Lines, 0, _previewVertexCount);
+        GL.DrawArrays(PrimitiveType.Triangles, 0, _previewVertexCount);
         _lastTotalDrawCalls++;
         GL.BindVertexArray(0);
-        GL.LineWidth(1f);
         GL.DepthMask(true);
         GL.Disable(EnableCap.Blend);
     }
