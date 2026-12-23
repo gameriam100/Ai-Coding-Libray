@@ -453,6 +453,7 @@ public partial class MainWindow
 
         if (!locked)
         {
+            _pointerButtonEventGate.Reset();
             ReleaseCursorClip();
             ReleaseWorldPointerCapture();
             _renderHost.SetCursorHidden(false);
