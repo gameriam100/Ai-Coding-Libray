@@ -205,7 +205,7 @@ internal sealed class OpenTkRenderHost : IDisposable
         {
             // GLFW event processing runs only on the same main thread that created
             // the native window. Input callbacks therefore also arrive on this thread.
-            window.ProcessEvents();
+            window.ProcessEvents(0.0);
             UpdateFramebufferSize(window.FramebufferSize);
             ApplyPointerCaptureRequests();
         }
