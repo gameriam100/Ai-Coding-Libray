@@ -85,6 +85,14 @@ internal sealed class OpenTkRenderHost : IDisposable
     public int FramebufferWidth => Math.Max(1, Volatile.Read(ref _framebufferWidth));
     public int FramebufferHeight => Math.Max(1, Volatile.Read(ref _framebufferHeight));
     public bool IsStarted => Volatile.Read(ref _started) != 0;
+    public bool IsRenderThreadStopped
+    {
+        get
+        {
+            Thread? thread = _thread;
+            return thread is null || !thread.IsAlive;
+        }
+    }
     public IntPtr NativeHandle { get { lock (_sync) return _nativeHandle; } }
 
     public bool TryGetPointerPosition(out double x, out double y) =>
@@ -266,9 +274,6 @@ internal sealed class OpenTkRenderHost : IDisposable
         RequestClose();
 
         Thread? thread = _thread;
-        if (thread is not null && thread != Thread.CurrentThread)
-            thread.Join(1200);
-
         if (Environment.CurrentManagedThreadId == _mainThreadId &&
             (thread is null || !thread.IsAlive))
             FinalizeWindowOnMainThread();
