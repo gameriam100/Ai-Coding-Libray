@@ -274,6 +274,7 @@ public partial class MainWindow
             if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
             _openGlAvailable = true;
             UpdateNativeRendererBounds();
+            if (_editorStateInitialized) UpdateChunkVisibility(true);
             RequestViewportRender();
         }));
     }
