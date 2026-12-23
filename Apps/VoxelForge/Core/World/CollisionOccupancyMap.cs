@@ -70,8 +70,7 @@ internal sealed class CollisionOccupancyMap
                 int localMaxX = key.X == last.X ? max.X & ChunkMask : ChunkMask;
                 int localMaxY = key.Y == last.Y ? max.Y & ChunkMask : ChunkMask;
                 int localMaxZ = key.Z == last.Z ? max.Z & ChunkMask : ChunkMask;
-                if (IntersectsPackedBox(
-                    System.Runtime.InteropServices.MemoryMarshal.Cast<long, ulong>(entry.Value),
+                if (IntersectsPackedBox(entry.Value,
                     localMinX, localMinY, localMinZ,
                     localMaxX, localMaxY, localMaxZ))
                     return true;
@@ -79,12 +78,12 @@ internal sealed class CollisionOccupancyMap
             return false;
         }
         return _chunks.TryGetValue(first, out long[]? words) &&
-            IntersectsPackedBox(System.Runtime.InteropServices.MemoryMarshal.Cast<long, ulong>(words),
+            IntersectsPackedBox(words,
                 min.X & ChunkMask, min.Y & ChunkMask, min.Z & ChunkMask,
                 max.X & ChunkMask, max.Y & ChunkMask, max.Z & ChunkMask);
     }
 
-    internal static bool IntersectsPackedBox(ReadOnlySpan<ulong> words,
+    internal static bool IntersectsPackedBox(long[] words,
         int minX, int minY, int minZ, int maxX, int maxY, int maxZ)
     {
         if (words.Length < WordsPerChunk || minX > maxX || minY > maxY || minZ > maxZ)
@@ -97,9 +96,14 @@ internal sealed class CollisionOccupancyMap
             int shift = start & 63;
             int width = maxX - minX + 1;
             ulong mask = (1UL << width) - 1UL;
-            if ((words[word] & (mask << shift)) != 0) return true;
+            ulong firstWord = unchecked((ulong)Volatile.Read(ref words[word]));
+            if ((firstWord & (mask << shift)) != 0) return true;
             int spill = shift + width - 64;
-            if (spill > 0 && (words[word + 1] & (mask >> (width - spill))) != 0) return true;
+            if (spill > 0)
+            {
+                ulong nextWord = unchecked((ulong)Volatile.Read(ref words[word + 1]));
+                if ((nextWord & (mask >> (width - spill))) != 0) return true;
+            }
         }
         return false;
     }
