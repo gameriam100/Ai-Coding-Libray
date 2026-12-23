@@ -249,6 +249,17 @@ public partial class MainWindow
     
     }
 
+    private void CaptureWorldPointer(bool nativeInput)
+    {
+        if (!nativeInput) Mouse.Capture(OpenGlViewport, CaptureMode.Element);
+    }
+
+    private void ReleaseWorldPointerCapture()
+    {
+        _renderHost.ReleasePointerCapture();
+        if (Mouse.Captured == OpenGlViewport) Mouse.Capture(null);
+    }
+
     private void ScheduleOrbitCameraUpdate()
     {
         // High-polling-rate mice can deliver hundreds of move events between
