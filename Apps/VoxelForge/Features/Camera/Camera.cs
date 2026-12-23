@@ -266,6 +266,7 @@ public partial class MainWindow
 
     private void CancelActiveEditStroke()
     {
+        _pointerButtonEventGate.Reset();
         _leftDragging = false;
         _rightDragging = false;
         _lastSmallBreakCell = null;
