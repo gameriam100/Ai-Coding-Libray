@@ -304,7 +304,10 @@ internal sealed partial class VoxelOpenGlRenderer
             float verticalFade = 1.0 - smoothstep(
                 uEdgeFadeVerticalStart, uEdgeFadeVerticalEnd, verticalDistance);
             float lodFade = 1.0;
-            if (uLodFadeEnabled != 0 && vVoxelScale < 0.999)
+            // The grouped microvoxel volume spans one full parent block, so its
+            // proxy scale is 1.0. LOD must therefore follow the renderer setting,
+            // not the legacy per-microblock scale flag.
+            if (uLodFadeEnabled != 0)
             {
                 float distanceSquared = dot(cameraDelta, cameraDelta);
                 lodFade = 1.0 - smoothstep(
