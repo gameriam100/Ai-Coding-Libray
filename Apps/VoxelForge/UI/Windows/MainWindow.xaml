@@ -142,7 +142,7 @@
                             <Grid Grid.Row="1">
                                 <!-- MAIN MENU -->
                                 <StackPanel x:Name="SectionModes" Visibility="Collapsed" Margin="2,4,2,8">
-                                    <TextBlock Text="BUILD MODE" FontSize="12" FontWeight="Bold" Foreground="#172033" Margin="2,2,2,5" />
+                                    <TextBlock Text="MODE" FontSize="12" FontWeight="Bold" Foreground="#172033" Margin="2,2,2,5" />
                                     <ComboBox x:Name="EditorModeBox" SelectionChanged="EditorModeBox_SelectionChanged">
                                         <ComboBoxItem Content="Vanilla" />
                                         <ComboBoxItem Content="Drawing" />
@@ -150,20 +150,16 @@
                                         <ComboBoxItem Content="Structures" />
                                         <ComboBoxItem Content="3D Blocks" />
                                     </ComboBox>
-                                    <TextBlock Text="Choose what the build controls do." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="2,4,2,8" />
+                                    <TextBlock Text="Choose a build mode. Shared tools below work alongside it." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="2,4,2,8" />
                                     <StackPanel x:Name="SectionBrush" Visibility="Collapsed">
                                 <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                     <StackPanel>
-                                        <ComboBox x:Name="BrushModeBox" Visibility="Collapsed" SelectionChanged="BrushModeBox_SelectionChanged">
-                                            <ComboBoxItem Content="Vanilla"/><ComboBoxItem Content="Drawing"/><ComboBoxItem Content="Paint"/>
-                                        </ComboBox>
                                         <StackPanel x:Name="DrawingOptionsPanel" Visibility="Collapsed">
                                             <TextBlock Text="DRAWING PLANE" Style="{StaticResource FieldLabel}" />
                                             <ComboBox x:Name="DrawingPlaneBox" SelectedIndex="0" SelectionChanged="DrawingPlaneBox_SelectionChanged">
                                                 <ComboBoxItem Content="Floor"/><ComboBoxItem Content="Wall"/>
                                             </ComboBox>
                                         </StackPanel>
-                                        <CheckBox x:Name="ConnectedBlocksBox" Content="Connected blocks" Margin="0,7,0,4" Checked="ConnectedBlocksBox_Changed" Unchecked="ConnectedBlocksBox_Changed" />
                                         <TextBlock Text="SHAPE" Style="{StaticResource FieldLabel}" />
                                         <ComboBox x:Name="BrushShapeBox" SelectionChanged="BrushShapeBox_SelectionChanged">
                                             <ComboBoxItem Content="Cube"/><ComboBoxItem Content="Sphere"/><ComboBoxItem Content="Cylinder"/><ComboBoxItem Content="Pyramid"/><ComboBoxItem Content="Plane"/><ComboBoxItem Content="Cone"/><ComboBoxItem Content="Diamond"/><ComboBoxItem Content="Hollow cube"/><ComboBoxItem Content="Ring"/><ComboBoxItem Content="Dome"/>
@@ -219,10 +215,15 @@
                                             </StackPanel>
                                         </controls:NineSlicePanel>
                                     </StackPanel>
-                                    <Border BorderBrush="#DBE3EC" BorderThickness="0,1,0,0" Margin="0,10,0,8" Padding="0,9,0,0">
-                                        <CheckBox x:Name="SelectionModeBox" Content="Enable Selection" FontWeight="SemiBold" Checked="SelectionMode_Changed" Unchecked="SelectionMode_Changed" />
-                                    </Border>
-                                    <TextBlock Text="Select, resize, move, or apply an operation to an area." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="2,0,2,6" />
+                                    <controls:NineSlicePanel Style="{StaticResource SectionCard}" Margin="0,8,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="TOOLS" Style="{StaticResource FieldLabel}" />
+                                            <CheckBox x:Name="ConnectedBlocksBox" Content="Connected block editing" Margin="0,3" Checked="ConnectedBlocksBox_Changed" Unchecked="ConnectedBlocksBox_Changed" />
+                                            <CheckBox x:Name="SelectionModeBox" Content="Selection tools" Margin="0,3" FontWeight="SemiBold" Checked="SelectionMode_Changed" Unchecked="SelectionMode_Changed" />
+                                            <TextBlock Text="These tools can be combined with the selected build mode." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                        </StackPanel>
+                                    </controls:NineSlicePanel>
+                                    <TextBlock Text="Pick two corners to edit a region, then drag its handles or apply an operation." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="2,6,2,6" />
                                     <StackPanel x:Name="SectionSelection" Visibility="Collapsed">
                                 <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                     <StackPanel>
@@ -235,18 +236,15 @@
                                             </StackPanel>
                                         </DockPanel>
                                         <Border BorderBrush="#DBE3EC" BorderThickness="0,0,0,1" Padding="0,0,0,7" Margin="0,0,0,5">
-                                            <TextBlock x:Name="SelectionInfoLabel" Text="Choose Position 1 to start" FontSize="11" Foreground="#475569" TextWrapping="Wrap" />
+                                            <TextBlock x:Name="SelectionInfoLabel" Text="Choose Pick area corners to begin" FontSize="11" Foreground="#475569" TextWrapping="Wrap" />
                                         </Border>
-                                        <UniformGrid Columns="2" Margin="0,5,0,5">
-                                            <Button Content="Pick Position 1" MinHeight="36" Margin="2" Click="PickCornerA_Click" />
-                                            <Button Content="Pick Position 2" MinHeight="36" Margin="2" Click="PickCornerB_Click" />
-                                        </UniformGrid>
-                                        <TextBlock Text="OPERATION" Style="{StaticResource FieldLabel}" />
+                                        <Button Content="Pick area corners" MinHeight="36" Margin="0,5" Click="PickSelectionArea_Click" />
+                                        <TextBlock Text="AREA OPERATION" Style="{StaticResource FieldLabel}" />
                                         <ComboBox x:Name="SelectionActionBox" SelectedIndex="0" SelectionChanged="SelectionActionBox_SelectionChanged">
                                             <ComboBoxItem Content="Fill"/><ComboBoxItem Content="Hollow"/><ComboBoxItem Content="Replace"/><ComboBoxItem Content="Walls"/><ComboBoxItem Content="Ceiling"/><ComboBoxItem Content="Frame"/><ComboBoxItem Content="Pillars"/><ComboBoxItem Content="Checkerboard"/><ComboBoxItem Content="Clear"/>
                                         </ComboBox>
-                                        <Button Content="Apply" Background="#2563EB" Foreground="White" Click="ApplySelection_Click" />
-                                        <Button Content="Clear chunks" Background="#FEE2E2" Foreground="#B91C1C" Click="ClearWorld_Click" />
+                                        <Button Content="Apply to area" Background="#2563EB" Foreground="White" Click="ApplySelection_Click" />
+                                        <Button Content="Clear world" Background="#FEE2E2" Foreground="#B91C1C" Click="ClearWorld_Click" />
                                     </StackPanel>
                                 </controls:NineSlicePanel>
                             </StackPanel>
