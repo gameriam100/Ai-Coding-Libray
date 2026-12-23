@@ -4,9 +4,7 @@ namespace VoxelForge.Native;
 
 /// <summary>
 /// Owns the boundary between UI-produced render state and API-specific rendering.
-/// The first render call binds the backend to the current graphics-context thread.
-/// Calls from another thread fail fast instead of silently issuing GL commands from
-/// a thread where the context is not current.
+/// The native OpenTK render thread is the sole owner of the OpenGL context.
 /// </summary>
 internal sealed class RenderBackendCoordinator
 {
@@ -19,7 +17,7 @@ internal sealed class RenderBackendCoordinator
     private int _renderCalls;
     private long _lastSnapshotAgeMicroseconds;
     private int _graphicsShutdownRequested;
-    private int _graphicsReleaseState; // 0=not started, 1=in progress, 2=completed
+    private int _graphicsReleaseState;
 
     public RenderBackendCoordinator(IVoxelRenderBackend backend)
     {
@@ -37,11 +35,6 @@ internal sealed class RenderBackendCoordinator
 
     public void RequestGraphicsShutdown() => Interlocked.Exchange(ref _graphicsShutdownRequested, 1);
 
-    /// <summary>
-    /// Releases backend GPU resources on the thread that owns the current graphics context.
-    /// Returns false until shutdown was requested; repeated completed calls are harmless.
-    /// A failed release may be retried by a later context callback.
-    /// </summary>
     public bool TryReleaseGraphicsResourcesOnContextThread()
     {
         if (!GraphicsShutdownRequested) return false;
@@ -61,10 +54,11 @@ internal sealed class RenderBackendCoordinator
         }
     }
 
-    public    /// <summary>
-    /// Must be invoked only from the thread on which the OpenGL context is current.
-    /// The native OpenTK window owns this thread and reuses the latest immutable
-    /// snapshot while advancing only the per-frame delta.
+    public void Publish(in RenderFrameSnapshot snapshot) => _mailbox.Publish(in snapshot);
+
+    /// <summary>
+    /// Runs only on the thread that owns the current OpenGL context. The native
+    /// GameWindow can reuse the last published frame while supplying a fresh delta.
     /// </summary>
     public bool RenderLatestOnContextThread(bool reuseLastSnapshot = false, TimeSpan frameDelta = default)
     {
@@ -95,10 +89,6 @@ internal sealed class RenderBackendCoordinator
         Interlocked.Increment(ref _renderCalls);
         return true;
     }
-alse;
-        Interlocked.Increment(ref _renderCalls);
-        return true;
-    }
 
     private void BindOrValidateContextThread()
     {
@@ -108,7 +98,7 @@ alse;
 
         throw new InvalidOperationException(
             $"OpenGL context ownership violation: render context belongs to thread {owner}, " +
-            $"but rendering was requested from thread {current}. Create a new render coordinator " +
-            "after creating and making the native graphics context current on its owner thread.");
+            $"but rendering was requested from thread {current}. The render coordinator must " +
+            "be created for the thread that owns the current native OpenGL context.");
     }
 }
