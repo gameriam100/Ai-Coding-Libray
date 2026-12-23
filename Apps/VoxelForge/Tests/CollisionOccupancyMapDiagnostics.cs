@@ -37,5 +37,15 @@ internal static class CollisionOccupancyMapDiagnostics
             if (map.IsOccupied(cell))
                 throw new InvalidOperationException("Collision occupancy Clear left stale cells.");
         }
+
+        // Ray picking uses a conservative segment AABB to skip empty portions
+        // of otherwise populated chunks. Verify both positive and negative cases.
+        map.SetOccupied(new Cell(2, 7, 3));
+        if (!map.IntersectsOccupiedBox(new Cell(2, 0, 3), new Cell(2, 15, 3)))
+            throw new InvalidOperationException("Collision occupancy missed a populated vertical ray segment.");
+        if (map.IntersectsOccupiedBox(new Cell(4, 0, 3), new Cell(4, 15, 3)))
+            throw new InvalidOperationException("Collision occupancy reported an empty ray segment as occupied.");
+        if (!map.IntersectsOccupiedBox(new Cell(0, 0, 0), new Cell(15, 15, 15)))
+            throw new InvalidOperationException("Collision occupancy missed a populated full-chunk query.");
     }
 }
