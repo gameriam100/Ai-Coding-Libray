@@ -184,7 +184,7 @@ public partial class MainWindow
 
     private void UpdateSelectionVisual()
     {
-        var vertices = new List<float>(512);
+        var vertices = new List<float>(256);
         static void AddVertex(List<float> output, Point3D p, Color color)
         {
             output.Add((float)p.X); output.Add((float)p.Y); output.Add((float)p.Z);
@@ -192,7 +192,8 @@ public partial class MainWindow
         }
         static void AddLine(List<float> output, Point3D a, Point3D b, Color color)
         {
-            AddVertex(output, a, color); AddVertex(output, b, color);
+            AddVertex(output, a, color);
+            AddVertex(output, b, color);
         }
         static void AddWireCube(List<float> output, Point3D center, double size, Color color)
         {
@@ -205,27 +206,14 @@ public partial class MainWindow
                 new(center.X+h,center.Y+h,center.Z+h), new(center.X-h,center.Y+h,center.Z+h)
             ];
             int[] edges = [0,1,1,2,2,3,3,0,4,5,5,6,6,7,7,4,0,4,1,5,2,6,3,7];
-            for (int i = 0; i < edges.Length; i += 2) AddLine(output, p[edges[i]], p[edges[i+1]], color);
+            for (int i = 0; i < edges.Length; i += 2)
+                AddLine(output, p[edges[i]], p[edges[i + 1]], color);
         }
 
-        if (_selectionVisible && _selectionA is not null && _selectionB is not null && IsSelectionToolActive())
+        if (_selectionVisible && _selectionA is Cell a && _selectionB is Cell b && IsSelectionToolActive())
         {
-            var a = _selectionA.Value; var b = _selectionB.Value;
-            double x0 = Math.Min(a.X, b.X) - 0.015, x1 = Math.Max(a.X, b.X) + 1.015;
-            double y0 = Math.Min(a.Y, b.Y) - 0.015, y1 = Math.Max(a.Y, b.Y) + 1.015;
-            double z0 = Math.Min(a.Z, b.Z) - 0.015, z1 = Math.Max(a.Z, b.Z) + 1.015;
-            Point3D[] p =
-            [
-                new(x0,y0,z0), new(x1,y0,z0), new(x1,y1,z0), new(x0,y1,z0),
-                new(x0,y0,z1), new(x1,y0,z1), new(x1,y1,z1), new(x0,y1,z1)
-            ];
-            Color boxColor = Color.FromArgb(245, 245, 158, 11);
-            int[] edges = [0,1,1,2,2,3,3,0,4,5,5,6,6,7,7,4,0,4,1,5,2,6,3,7];
-            for (int i = 0; i < edges.Length; i += 2) AddLine(vertices, p[edges[i]], p[edges[i+1]], boxColor);
-
-            foreach (var descriptor in GetSelectionHandleDescriptors())
+            foreach (SelectionHandleDescriptor descriptor in GetSelectionHandleDescriptors())
             {
-                double scale = descriptor.Scale;
                 if (descriptor.Kind == "resize")
                 {
                     Color color = descriptor.Axis switch
@@ -234,34 +222,29 @@ public partial class MainWindow
                         "y" => Color.FromRgb(22, 163, 74),
                         _ => Color.FromRgb(37, 99, 235)
                     };
-                    AddLine(vertices, descriptor.Start, descriptor.End, color);
-                    Vector3D direction = AxisVector(descriptor.Axis);
-                    AddWireCube(vertices, descriptor.Origin + direction * (0.98 * scale), 0.27 * scale, color);
-                    AddWireCube(vertices, descriptor.Origin - direction * (0.98 * scale), 0.27 * scale, color);
+                    double handleSize = descriptor.Scale * 12.0;
+                    AddWireCube(vertices, descriptor.Start, handleSize, color);
+                    AddWireCube(vertices, descriptor.End, handleSize, color);
                 }
-                else if (descriptor.Kind == "move-axis")
+                else
                 {
-                    Color color = descriptor.Axis switch
-                    {
-                        "x" => Color.FromRgb(249, 115, 22),
-                        "y" => Color.FromRgb(13, 148, 136),
-                        _ => Color.FromRgb(124, 58, 237)
-                    };
-                    Vector3D direction = AxisVector(descriptor.Axis);
-                    AddLine(vertices, descriptor.Origin + direction * (0.18 * scale), descriptor.End, color);
-                    AddWireCube(vertices, descriptor.Origin + direction * (1.22 * scale), 0.24 * scale, color);
+                    AddWireCube(vertices, descriptor.Origin, descriptor.Scale * 16.0, Color.FromRgb(248, 250, 252));
                 }
-                else AddWireCube(vertices, descriptor.Origin, 0.44 * scale, Color.FromRgb(248, 250, 252));
             }
+            SetPreviewGeometry(BuildSelectionOutlinePreviewVertices(a, b));
         }
+        else if (IsSelectionToolActive())
+        {
+            SetPreviewGeometry(Array.Empty<float>());
+        }
+
         if (_activeTab == "attributes")
         {
             foreach (Cell cell in _attributeSelectedBlocks.Take(512))
                 AddWireCube(vertices, new Point3D(cell.X + 0.5, cell.Y + 0.5, cell.Z + 0.5),
                     1.04, Color.FromArgb(240, 250, 204, 21));
         }
-        float[] lineVertices = vertices.ToArray();
-        _renderBackend.SetOverlayLines(lineVertices);
+        _renderBackend.SetOverlayLines(vertices.ToArray());
         _renderBackend.SetSelectionFill(BuildSelectionFillVertices());
         RequestViewportRender();
     }
@@ -280,7 +263,7 @@ public partial class MainWindow
         ];
         int[][] faces = [[0,1,2,3],[4,7,6,5],[0,4,5,1],[3,2,6,7],[0,3,7,4],[1,5,6,2]];
         var output = new List<float>(6 * 6 * 7);
-        Color fill = Color.FromArgb(66, 56, 189, 248);
+        Color fill = Color.FromArgb(24, 56, 189, 248);
         float r = fill.R / 255f, g = fill.G / 255f, bl = fill.B / 255f, alpha = fill.A / 255f;
         foreach (var face in faces)
         {
@@ -299,50 +282,66 @@ public partial class MainWindow
     private List<SelectionHandleDescriptor> GetSelectionHandleDescriptors()
     {
         var result = new List<SelectionHandleDescriptor>();
-        if (!_selectionVisible || _selectionA is null || _selectionB is null || !IsSelectionToolActive()) return result;
-        var a = _selectionA.Value;
-        var b = _selectionB.Value;
-        double minX = Math.Min(a.X, b.X), maxX = Math.Max(a.X, b.X);
-        double minY = Math.Min(a.Y, b.Y), maxY = Math.Max(a.Y, b.Y);
-        double minZ = Math.Min(a.Z, b.Z), maxZ = Math.Max(a.Z, b.Z);
-        double midX = (minX + maxX + 1) / 2.0;
-        double midY = (minY + maxY + 1) / 2.0;
-        double midZ = (minZ + maxZ + 1) / 2.0;
-        double scale = GetSelectionHandleScale(new Point3D(midX, midY, midZ));
-        var center = new Point3D(midX, midY, midZ);
+        if (!_selectionVisible || _selectionA is not Cell a || _selectionB is not Cell b || !IsSelectionToolActive())
+            return result;
 
-        foreach (string axis in new[] { "x", "y", "z" })
-        {
-            Vector3D direction = AxisVector(axis);
-            Point3D resizeOrigin = axis switch
-            {
-                "x" => new Point3D(midX, minY - 0.32 * scale, minZ - 0.32 * scale),
-                "y" => new Point3D(minX - 0.32 * scale, midY, minZ - 0.32 * scale),
-                _ => new Point3D(minX - 0.32 * scale, minY - 0.32 * scale, midZ)
-            };
-            result.Add(new SelectionHandleDescriptor("resize", axis, resizeOrigin,
-                resizeOrigin - direction * (1.30 * scale), resizeOrigin + direction * (1.30 * scale), scale));
-            result.Add(new SelectionHandleDescriptor("move-axis", axis, center,
-                center, center + direction * (1.55 * scale), scale));
-        }
-        result.Add(new SelectionHandleDescriptor("move", "", center, center, center, scale));
+        double minX = Math.Min(a.X, b.X), maxX = Math.Max(a.X, b.X) + 1.0;
+        double minY = Math.Min(a.Y, b.Y), maxY = Math.Max(a.Y, b.Y) + 1.0;
+        double minZ = Math.Min(a.Z, b.Z), maxZ = Math.Max(a.Z, b.Z) + 1.0;
+        Point3D center = new((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+        double pixelScale = GetWorldUnitsPerScreenPixel(center);
+        double extension = pixelScale * 9.0;
+
+        result.Add(new SelectionHandleDescriptor("resize", "x", center,
+            new Point3D(minX - extension, center.Y, center.Z),
+            new Point3D(maxX + extension, center.Y, center.Z), pixelScale));
+        result.Add(new SelectionHandleDescriptor("resize", "y", center,
+            new Point3D(center.X, minY - extension, center.Z),
+            new Point3D(center.X, maxY + extension, center.Z), pixelScale));
+        result.Add(new SelectionHandleDescriptor("resize", "z", center,
+            new Point3D(center.X, center.Y, minZ - extension),
+            new Point3D(center.X, center.Y, maxZ + extension), pixelScale));
+        result.Add(new SelectionHandleDescriptor("move", "", center, center, center, pixelScale));
         return result;
     }
 
-    private double GetSelectionHandleScale(Point3D center)
+    private double GetWorldUnitsPerScreenPixel(Point3D world)
     {
-        if (CurrentCamera is OrthographicCamera ortho) return Math.Clamp(ortho.Width / 24.0, 1.0, 5.0);
+        double viewportWidth = Math.Max(1.0, RendererViewportWidthDip);
         if (CurrentCamera is PerspectiveCamera perspective)
-            return Math.Clamp(1.0 + Math.Max(0, (perspective.Position - center).Length - 18.0) / 28.0, 1.0, 5.0);
-        return 1.0;
+        {
+            Vector3D forward = perspective.LookDirection;
+            if (forward.LengthSquared < 1e-10) return 0.01;
+            forward.Normalize();
+            double depth = Math.Max(0.01, Vector3D.DotProduct(world - perspective.Position, forward));
+            double horizontalSpan = 2.0 * depth * Math.Tan(perspective.FieldOfView * Math.PI / 360.0);
+            return Math.Clamp(horizontalSpan / viewportWidth, 0.0005, 10.0);
+        }
+        if (CurrentCamera is OrthographicCamera orthographic)
+            return Math.Clamp(orthographic.Width / viewportWidth, 0.0005, 10.0);
+        return 0.01;
     }
 
-    private static Vector3D AxisVector(string axis) => axis switch
+    private double GetSelectionHandleScale(Point3D center) => GetWorldUnitsPerScreenPixel(center);
+
+    private float[] BuildSelectionOutlinePreviewVertices(Cell a, Cell b)
     {
-        "x" => new Vector3D(1, 0, 0),
-        "y" => new Vector3D(0, 1, 0),
-        _ => new Vector3D(0, 0, 1)
-    };
+        double x0 = Math.Min(a.X, b.X) - 0.025, x1 = Math.Max(a.X, b.X) + 1.025;
+        double y0 = Math.Min(a.Y, b.Y) - 0.025, y1 = Math.Max(a.Y, b.Y) + 1.025;
+        double z0 = Math.Min(a.Z, b.Z) - 0.025, z1 = Math.Max(a.Z, b.Z) + 1.025;
+        Point3D[] corners =
+        [
+            new(x0,y0,z0), new(x1,y0,z0), new(x1,y1,z0), new(x0,y1,z0),
+            new(x0,y0,z1), new(x1,y0,z1), new(x1,y1,z1), new(x0,y1,z1)
+        ];
+        int[] edges = [0,1,1,2,2,3,3,0,4,5,5,6,6,7,7,4,0,4,1,5,2,6,3,7];
+        Point3D center = new((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+        double width = Math.Clamp(GetWorldUnitsPerScreenPixel(center) * 3.0, 0.06, 0.42);
+        var output = new List<float>(edges.Length / 2 * 24 * 7);
+        for (int i = 0; i < edges.Length; i += 2)
+            AppendThickPreviewEdge(output, corners[edges[i]], corners[edges[i + 1]], PreviewValidColor, width);
+        return output.ToArray();
+    }
 
     private Point? ProjectWorldPoint(Point3D world)
     {
@@ -406,42 +405,63 @@ public partial class MainWindow
 
     private SelectionHandleHit? HitSelectionHandle(Point point)
     {
-        SelectionHandleHit? nearest = null;
-        double nearestDistance = 28;
-        foreach (var descriptor in GetSelectionHandleDescriptors())
-        {
-            var originScreen = ProjectWorldPoint(descriptor.Origin);
-            if (originScreen is null) continue;
+        Point? moveCenter = null;
+        foreach (SelectionHandleDescriptor descriptor in GetSelectionHandleDescriptors())
             if (descriptor.Kind == "move")
-            {
-                double distance = (point - originScreen.Value).Length;
-                if (distance < nearestDistance)
-                {
-                    nearestDistance = distance;
-                    nearest = new SelectionHandleHit("move", "", 0, new Vector(), 1);
-                }
-                continue;
-            }
-            var startScreen = ProjectWorldPoint(descriptor.Start);
-            var endScreen = ProjectWorldPoint(descriptor.End);
-            if (startScreen is null || endScreen is null) continue;
-            double distanceToLine = DistanceToScreenSegment(point, startScreen.Value, endScreen.Value);
-            if (distanceToLine >= nearestDistance) continue;
-            var positiveWorld = descriptor.Origin + AxisVector(descriptor.Axis) * descriptor.Scale;
-            var negativeWorld = descriptor.Origin - AxisVector(descriptor.Axis) * descriptor.Scale;
-            var positiveScreen = ProjectWorldPoint(positiveWorld);
-            var negativeScreen = ProjectWorldPoint(negativeWorld);
-            int side = 1;
-            if (descriptor.Kind == "resize" && positiveScreen is not null && negativeScreen is not null)
-                side = (point - positiveScreen.Value).Length <= (point - negativeScreen.Value).Length ? 1 : -1;
-            Point? unitAxisScreen = ProjectWorldPoint(descriptor.Origin + AxisVector(descriptor.Axis));
-            Vector screenAxis = unitAxisScreen is not null
-                ? unitAxisScreen.Value - originScreen.Value
-                : endScreen.Value - originScreen.Value;
-            nearestDistance = distanceToLine;
-            nearest = new SelectionHandleHit(descriptor.Kind, descriptor.Axis, side, screenAxis, Math.Max(screenAxis.LengthSquared, 1));
+                moveCenter = ProjectWorldPoint(descriptor.Origin);
+        if (moveCenter is Point centerScreen && (point - centerScreen).Length <= 18)
+            return new SelectionHandleHit("move", "", 0, new Vector(), 1);
+
+        SelectionHandleHit? nearest = null;
+        double nearestDistance = 18;
+        foreach (SelectionHandleDescriptor descriptor in GetSelectionHandleDescriptors())
+        {
+            if (descriptor.Kind != "resize") continue;
+            Point? start = ProjectWorldPoint(descriptor.Start);
+            Point? end = ProjectWorldPoint(descriptor.End);
+            Point? origin = ProjectWorldPoint(descriptor.Origin);
+            if (start is null || end is null || origin is null) continue;
+            double startDistance = (point - start.Value).Length;
+            double endDistance = (point - end.Value).Length;
+            double distance = Math.Min(startDistance, endDistance);
+            if (distance >= nearestDistance) continue;
+            int side = startDistance <= endDistance ? -1 : 1;
+            Point? positiveAxis = ProjectWorldPoint(descriptor.Origin + AxisVector(descriptor.Axis));
+            Vector axis = positiveAxis is not null ? positiveAxis.Value - origin.Value : end.Value - start.Value;
+            nearestDistance = distance;
+            nearest = new SelectionHandleHit("resize", descriptor.Axis, side, axis, Math.Max(axis.LengthSquared, 0.1));
         }
-        return nearest;
+        if (nearest is not null) return nearest;
+        return IsPointerInsideSelectionBounds(point)
+            ? new SelectionHandleHit("move", "", 0, new Vector(), 1)
+            : null;
+    }
+
+    private bool IsPointerInsideSelectionBounds(Point point)
+    {
+        if (_selectionA is not Cell a || _selectionB is not Cell b) return false;
+        Ray3D? ray = GetRay(point);
+        if (ray is null) return false;
+
+        double minimumX = Math.Min(a.X, b.X), maximumX = Math.Max(a.X, b.X) + 1.0;
+        double minimumY = Math.Min(a.Y, b.Y), maximumY = Math.Max(a.Y, b.Y) + 1.0;
+        double minimumZ = Math.Min(a.Z, b.Z), maximumZ = Math.Max(a.Z, b.Z) + 1.0;
+        double enter = 0.0, exit = double.PositiveInfinity;
+        return Intersect(ray.Value.Origin.X, ray.Value.Direction.X, minimumX, maximumX) &&
+               Intersect(ray.Value.Origin.Y, ray.Value.Direction.Y, minimumY, maximumY) &&
+               Intersect(ray.Value.Origin.Z, ray.Value.Direction.Z, minimumZ, maximumZ) &&
+               exit >= Math.Max(0.0, enter);
+
+        bool Intersect(double origin, double direction, double min, double max)
+        {
+            if (Math.Abs(direction) < 1e-10) return origin >= min && origin <= max;
+            double near = (min - origin) / direction;
+            double far = (max - origin) / direction;
+            if (near > far) (near, far) = (far, near);
+            enter = Math.Max(enter, near);
+            exit = Math.Min(exit, far);
+            return enter <= exit;
+        }
     }
 
     private void BeginSelectionHandleDrag(SelectionHandleHit hit, Point point)
@@ -457,6 +477,8 @@ public partial class MainWindow
         Point? zScreen = ProjectWorldPoint(center + new Vector3D(0, 0, 1));
         Vector sx = centerScreen is not null && xScreen is not null ? xScreen.Value - centerScreen.Value : new Vector(48, 0);
         Vector sz = centerScreen is not null && zScreen is not null ? zScreen.Value - centerScreen.Value : new Vector(0, 48);
+        if (sx.LengthSquared < 0.1) sx = new Vector(48, 0);
+        if (sz.LengthSquared < 0.1) sz = new Vector(0, 48);
         double determinant = sx.X * sz.Y - sz.X * sx.Y;
         _selectionDrag = new SelectionDragState
         {
