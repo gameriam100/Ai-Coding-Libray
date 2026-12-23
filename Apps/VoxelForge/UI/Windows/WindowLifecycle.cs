@@ -77,7 +77,15 @@ public partial class MainWindow
         }
 
         ShutdownBenchmarkSuite();
-        StopMovementFrames();
+        PlayerMotionSnapshot? finalMotion = StopMovementFrames(retainLatestCamera: true);
+        if (finalMotion is PlayerMotionSnapshot latestMotion)
+        {
+            _cameraEye = latestMotion.Eye;
+            _yaw = latestMotion.Yaw;
+            _pitch = latestMotion.Pitch;
+            UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
+        }
+        FinalizePointerInteractions();
         _resourceMetricsTimer.Stop();
         _systemResourceMonitor?.Dispose();
         _systemResourceMonitor = null;
@@ -85,7 +93,7 @@ public partial class MainWindow
         _rawMouseInput.Dispose();
         _diagnosticsHudOverlay.Dispose();
         ApplyInteractivePointerState(focusViewport: false, recenterPointer: false, forceUnlocked: true);
-        StopMovementFrames(); _editTimer.Stop(); _particleTimer.Stop(); _autosaveTimer.Stop(); _chunkBuildDebounceTimer.Stop(); _chunkStreamingTimer.Stop();
+        _editTimer.Stop(); _particleTimer.Stop(); _autosaveTimer.Stop(); _chunkBuildDebounceTimer.Stop(); _chunkStreamingTimer.Stop();
         _particles.Clear();
         _renderBackend.SetParticles(Array.Empty<ParticleInstance>());
         _renderBackend.RenderWorkReady -= RenderBackend_RenderWorkReady;
