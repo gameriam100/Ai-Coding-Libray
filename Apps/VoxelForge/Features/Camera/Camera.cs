@@ -218,7 +218,6 @@ public partial class MainWindow
     private void EnterInteractiveMode()
     {
         if (_twoDMode || !_editorStateInitialized) return;
-        UnpinMenuForPlay();
         // The interactive pose is independent from the orbit/editor camera. Entering
         // play mode captures it once; opening the inventory never swaps camera types.
         if (!_hasInteractiveCameraPose && CurrentCamera is PerspectiveCamera current)
@@ -256,16 +255,6 @@ public partial class MainWindow
         StartMovementFrames();
     }
 
-    private void UnpinMenuForPlay()
-    {
-        if (!_isPinned) return;
-        _isPinned = false;
-        PinButton.Content = "📍";
-        PinButton.ToolTip = "Unpinned: viewport clicks enter first-person mode";
-        PinButton.Background = Brushes.White;
-        SaveUserSettings();
-    }
-
     private void CaptureCurrentInteractiveCameraPose()
     {
         if (_perspectiveCamera is null) return;
@@ -300,6 +289,8 @@ public partial class MainWindow
         _drawingAxis = null;
         _smallPlaceStrokeCells.Clear();
         _smallPlaceStrokeSet.Clear();
+        _smallPlacePreviewRefreshPending = false;
+        _lastSmallPlacePreviewBuildTimestamp = 0;
         ClearVoxelStrokeState(clearGeometry: true);
         _editTimer.Stop();
         ReleaseWorldPointerCapture();
@@ -337,7 +328,6 @@ public partial class MainWindow
     private void CloseInteractiveMenu()
     {
         if (!_isInteractive || !_interactiveMenuOpen) return;
-        UnpinMenuForPlay();
         _interactiveMenuOpen = false;
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
@@ -362,7 +352,6 @@ public partial class MainWindow
 
     private void ExitInteractiveMode()
     {
-        UnpinMenuForPlay();
         _isInteractive = false;
         _interactiveMenuOpen = false;
         _pendingRawMouse.Clear();

@@ -109,8 +109,8 @@ public partial class MainWindow
         if (menuMouseEdit && !_isPinned && !IsSelectionToolActive())
         {
             CloseInteractiveMenu();
-            
-            return;
+            menuMouseEdit = false;
+            point = RendererViewportCenter;
         }
         _lastMouse = point;
         _lastPreviewPoint = point;

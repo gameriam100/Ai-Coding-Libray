@@ -283,10 +283,11 @@ public partial class MainWindow
             validCells, PreviewValidColor,
             invalidCells, PreviewInvalidColor,
             null, PreviewWarningColor,
-            breakTargets, PreviewBreakTargetColor);
+            breakTargets, PreviewBreakTargetColor,
+            includeInternalCellEdges: true);
         SetPreviewGeometry(vertices);
-        string modifier = _axisLockEnabled ? " · AXIS LOCK" : "";
-        string cap = _strokePreviewTruncated ? " · PREVIEW LIMIT REACHED" : "";
+        if (_isInteractive)
+            CoordinatesLabel.Text = $"{(_strokeIsPlacement ? "PLACE" : "BREAK")} · {_strokeCenterCells.Count} CENTERS · {_strokePreviewCells.Count} BLOCKS";
     }
 
 
@@ -326,7 +327,8 @@ public partial class MainWindow
                 validCells.Add(target);
         }
 
-        SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(validCells, invalidCells, warningCells));
+        SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(
+            validCells, invalidCells, warningCells, includeInternalCellEdges: true));
         int visibleCount = _smallPlaceStrokeCells.Count - firstIndex;
         CoordinatesLabel.Text = $"PLACE · {visibleCount}{(firstIndex > 0 ? "+" : "")} MICROBLOCKS";
     }
@@ -384,7 +386,8 @@ public partial class MainWindow
             _lastPreviewSignature = signature;
             SetPreviewGeometry(BuildPreviewSurfaceVertices(
                 _connectedPreviewCells, PreviewValidColor,
-                new HashSet<Cell>(), PreviewInvalidColor));
+                new HashSet<Cell>(), PreviewInvalidColor,
+                includeInternalCellEdges: true));
         }
         CoordinatesLabel.Text = $"CONNECTED · {_connectedPreviewCells.Count}{(_connectedPreviewTruncated ? "+" : "")} BLOCKS · LMB BREAK · RMB REPLACE";
         ModeLabelText(_connectedPreviewCells.Count > 0);
@@ -1445,7 +1448,8 @@ public partial class MainWindow
         float[] surfaceVertices = BuildPreviewSurfaceVertices(
             validCells, PreviewValidColor,
             invalidCells, PreviewInvalidColor,
-            warningCells, PreviewWarningColor);
+            warningCells, PreviewWarningColor,
+            includeInternalCellEdges: true);
         SetPreviewGeometry(surfaceVertices);
 
         bool previewValid = invalidCells.Count == 0 && validCells.Count + warningCells.Count > 0;
@@ -1530,7 +1534,8 @@ public partial class MainWindow
     private static float[] BuildSmallPreviewSurfaceVertices(
         HashSet<MicroCell> validCells,
         HashSet<MicroCell> invalidCells,
-        HashSet<MicroCell> warningCells)
+        HashSet<MicroCell> warningCells,
+        bool includeInternalCellEdges = false)
     {
         var allCells = new HashSet<MicroCell>(validCells);
         allCells.UnionWith(invalidCells);
@@ -1559,7 +1564,7 @@ public partial class MainWindow
                     4 => new MicroCell(cell.X, cell.Y, cell.Z + 1),
                     _ => new MicroCell(cell.X, cell.Y, cell.Z - 1)
                 };
-                if (allCells.Contains(neighbor)) continue;
+                if (!includeInternalCellEdges && allCells.Contains(neighbor)) continue;
 
                 var face = faces[faceIndex];
                 Point3D a = new((cell.X + face.A.X + face.Normal.X * 0.003) * size,
@@ -1608,7 +1613,8 @@ public partial class MainWindow
         HashSet<Cell> validCells, Color validColor,
         HashSet<Cell> invalidCells, Color invalidColor,
         HashSet<Cell>? warningCells = null, Color? warningColor = null,
-        HashSet<Cell>? breakTargetCells = null, Color? breakTargetColor = null)
+        HashSet<Cell>? breakTargetCells = null, Color? breakTargetColor = null,
+        bool includeInternalCellEdges = false)
     {
         var allCells = new HashSet<Cell>(validCells);
         allCells.UnionWith(invalidCells);
@@ -1653,7 +1659,7 @@ public partial class MainWindow
                     4 => cell with { Z = cell.Z + 1 },
                     _ => cell with { Z = cell.Z - 1 }
                 };
-                if (allCells.Contains(neighbor)) continue;
+                if (!includeInternalCellEdges && allCells.Contains(neighbor)) continue;
 
                 var face = faces[faceIndex];
                 Point3D a = new(cell.X + face.A.X + face.Normal.X * 0.003,

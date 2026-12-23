@@ -167,7 +167,8 @@ public partial class MainWindow
             validCells, PreviewValidColor,
             new HashSet<Cell>(), PreviewInvalidColor,
             null, PreviewWarningColor,
-            breakTargets, PreviewBreakTargetColor));
+            breakTargets, PreviewBreakTargetColor,
+            includeInternalCellEdges: true));
         long sizeX = (long)maxX - minX + 1;
         long sizeY = (long)maxY - minY + 1;
         long sizeZ = (long)maxZ - minZ + 1;
