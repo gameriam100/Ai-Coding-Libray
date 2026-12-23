@@ -785,7 +785,7 @@ public partial class MainWindow
     }
 
     private static bool TrySkipUnoccupiedPickChunk(
-        CollisionOccupancyMap occupancy, Point3D origin, Cell currentCell, Vector3D direction,
+        CollisionOccupancyMap occupancy, Point3D origin, RenderChunkKey key, Vector3D direction,
         ref int x, ref int y, ref int z,
         int stepX, int stepY, int stepZ,
         double deltaX, double deltaY, double deltaZ,
@@ -808,7 +808,6 @@ public partial class MainWindow
         // Test the segment's conservative cell AABB against the chunk's packed
         // occupancy before falling back to per-voxel DDA steps.
         Point3D segmentEnd = origin + direction * Math.Max(currentT, chunkExit - 1e-7);
-        RenderChunkKey key = GetRenderChunkKey(currentCell);
         int chunkMinX = key.X * chunkSize;
         int chunkMinY = key.Y * chunkSize;
         int chunkMinZ = key.Z * chunkSize;
@@ -949,7 +948,7 @@ public partial class MainWindow
 
                 if (!chunkHasBlocks ||
                     TrySkipUnoccupiedPickChunk(
-                        _collisionOccupancy, origin, cell, direction,
+                        _collisionOccupancy, origin, chunkKey, direction,
                         ref x, ref y, ref z, stepX, stepY, stepZ,
                         deltaX, deltaY, deltaZ, ref maxX, ref maxY, ref maxZ,
                         ref currentT, exit, traceReach, RenderChunkSize,
@@ -1074,13 +1073,19 @@ public partial class MainWindow
                     chunkHasBlocks = HasPickableCellsInChunk(chunkKey, includeSmallBlocks: true);
                 }
 
-                if (!chunkHasBlocks)
+                if (!chunkHasBlocks ||
+                    TrySkipUnoccupiedPickChunk(
+                        _microCollisionOccupancy, origin, chunkKey, direction,
+                        ref x, ref y, ref z, sx, sy, sz,
+                        dx, dy, dz, ref mx, ref my, ref mz,
+                        ref currentT, exit, traceReach, microChunkSize,
+                        out Vector3D skippedNormal))
                 {
                     if (TrySkipEmptyPickChunk(
                         ref x, ref y, ref z, sx, sy, sz,
                         dx, dy, dz, ref mx, ref my, ref mz,
                         ref currentT, exit, traceReach, microChunkSize, direction,
-                        out Vector3D skippedNormal))
+                        out skippedNormal))
                     {
                         normal = skippedNormal;
                         continue;
