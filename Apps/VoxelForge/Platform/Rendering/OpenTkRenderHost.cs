@@ -580,7 +580,8 @@ internal sealed class OpenTkRenderHost : IDisposable
     private void ApplyPointerCaptureRequests()
     {
         if (Interlocked.Exchange(ref _releasePointerCaptureRequested, 0) == 0) return;
-        ReleaseCapture();
+        if (Volatile.Read(ref _cursorHiddenRequested) == 0)
+            ReleaseCapture();
         _pointerButtons = 0;
     }
 
