@@ -61,7 +61,8 @@ public partial class MainWindow
         _strokeCenterSet.Clear();
         _strokePreviewCells.Clear();
         AddStrokeCenter(startCell);
-        QueueActivePlacementCenters();
+        if (!(_isInteractive && placing))
+            QueueActivePlacementCenters();
         UpdateActiveStrokePreview();
     }
 
@@ -104,7 +105,8 @@ public partial class MainWindow
             return;
         }
         IEnumerable<Cell> path;
-        bool fullPath = _brushMode == "Drawing" || _axisLockEnabled || !placing || _strokeHasVerticalPlayerMotion;
+        bool fullPath = _brushMode == "Drawing" || _axisLockEnabled || !placing ||
+            _strokeHasVerticalPlayerMotion || (_isInteractive && placing);
         if (fullPath)
         {
             path = TraceVoxelLine(previous, target);
@@ -432,7 +434,7 @@ public partial class MainWindow
 
         if (_strokePreviewRefreshPending)
             UpdateActiveStrokePreview();
-        if (_rightDragging && _strokeActive && _strokeIsPlacement)
+        if (_rightDragging && _strokeActive && _strokeIsPlacement && !_isInteractive)
             QueueActivePlacementCenters();
 
         bool queuesEmpty = _placeQueue.Count == 0 && _breakQueue.Count == 0;
