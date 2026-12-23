@@ -2,6 +2,8 @@
 
 ## In progress
 
+- Ray-renderer migration: the OpenGL 3.3 DDA pass currently owns chunks containing only regular full cubes. Chunk snapshots, GPU shape sharing, instance batching, frustum culling, and context-thread resource release are integrated. Custom 3D shapes, microvoxels, and any mixed chunk still use the established indexed/instanced mesh path because the ray shader does not yet preserve their complete material/UV and transparency behavior. Do not remove the legacy path until those cases and selection/lighting behavior have equivalent coverage. Ray-specific GPU allocations now preflight the shared memory budget and fall back to the packed mesh when they cannot fit. Windows visual and large-world performance verification remains outstanding.
+
 - Custom 3D-block lighting: use neutral baked sunlight and no per-block light propagation for custom-block mesh vertices. The detail pass uses a minimal ambient-plus-directional shader path while retaining normal direction, texture color, atmosphere, and distance LOD; regular terrain keeps its existing lighting path.
 
 - Custom 3D-block chunk meshing: replace per-shape instance batches with chunk-owned indexed geometry. Keep outer faces in the base LOD range and append interior microvoxel detail after other chunk detail; retain per-material atlas layers, simple directional face shading, hidden-face culling, and collision/source data. Omit staged detail if adding it would exceed the shared 65,536-quad index limit.

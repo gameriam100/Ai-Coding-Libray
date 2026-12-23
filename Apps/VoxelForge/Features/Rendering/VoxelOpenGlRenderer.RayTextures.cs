@@ -23,10 +23,31 @@ internal sealed partial class VoxelOpenGlRenderer
     public int RayVoxelGpuChunkCount => _rayVoxelChunks.Count;
     public long RayVoxelGpuTextureBytes => (long)_rayVoxelShapeTextures.Count * RayVoxelShapeBytes;
 
-    private void SetChunkRayVoxelData((int X, int Y, int Z) key, RayVoxelChunkData data)
+    private bool SetChunkRayVoxelData((int X, int Y, int Z) key, RayVoxelChunkData data)
     {
         RemoveChunkRayVoxelData(key);
-        if (data.IsEmpty || data.Shapes.Length == 0) return;
+        if (data.IsEmpty || data.Shapes.Length == 0) return true;
+
+        // Ray data is an optional GPU representation: the packed legacy mesh is
+        // still resident and can render the chunk if the additional ray resources
+        // would exceed the shared GPU budget. Check the complete allocation before
+        // creating any texture or buffer so a rejected chunk cannot leave a partial
+        // set of GPU objects behind.
+        var newShapeKeys = new HashSet<string>(StringComparer.Ordinal);
+        long requiredBytes = checked((long)data.Instances.Length * RayVoxelGpuInstanceStride);
+        if (_rayVoxelProxyVao == 0)
+            requiredBytes = checked(requiredBytes + (long)RayVoxelProxyVertices.Length * sizeof(float));
+        foreach (RayVoxelShape shape in data.Shapes)
+        {
+            string hash = Convert.ToHexString(SHA256.HashData(shape.Voxels.Span));
+            if (!_rayVoxelShapeTextures.ContainsKey(hash) && newShapeKeys.Add(hash))
+                requiredBytes = checked(requiredBytes + RayVoxelShapeBytes);
+        }
+        if (requiredBytes > MemoryBudget.GpuLimitBytes - MemoryBudget.GpuBytes)
+        {
+            MemoryBudget.NoteGpuRefusal();
+            return false;
+        }
 
         var keys = new string[data.Shapes.Length];
         var textures = new int[data.Shapes.Length];
@@ -98,6 +119,7 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             GL.BindTexture(TextureTarget.Texture3D, 0);
         }
+        return true;
     }
 
     private void RemoveChunkRayVoxelData((int X, int Y, int Z) key)
