@@ -151,7 +151,6 @@ public partial class MainWindow
 
         if (menuMouseEdit && !_isPinned && !IsSelectionToolActive())
         {
-            if (Mouse.Captured is not null) Mouse.Capture(null);
             CloseInteractiveMenu();
             menuMouseEdit = false;
             point = RendererViewportCenter;
