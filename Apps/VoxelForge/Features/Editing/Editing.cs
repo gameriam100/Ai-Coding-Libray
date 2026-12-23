@@ -18,75 +18,13 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
-    private Point3D? _lineAimStart;
-    private double _lineAimDepth;
-    private int? _lineAxis;
+    private const int MaxEditOperationsPerDispatcherPass = 8;
+    private const int StrokePreviewFramesPerSecond = 30;
+    private const int EditChunkRefreshFramesPerSecond = 30;
+    private long _lastStrokePreviewBuildTimestamp;
+    private long _lastEditChunkRefreshTimestamp;
+    private bool _strokePreviewRefreshPending;
     private readonly HashSet<Cell> _strokePublishedCenters = new();
-
-    private void BeginLineDrag(Cell startCell, Point pointer)
-    {
-        _lineAimStart = null;
-        _lineAxis = null;
-        var ray = GetRay(pointer);
-        if (ray is null) return;
-        Vector3D direction = ray.Value.Direction;
-        direction.Normalize();
-        var center = new Point3D(startCell.X + 0.5, startCell.Y + 0.5, startCell.Z + 0.5);
-        _lineAimDepth = Vector3D.DotProduct(center - ray.Value.Origin, direction);
-        _lineAimStart = ray.Value.Origin + direction * _lineAimDepth;
-    }
-
-    private void UpdateLineDrag(Point pointer)
-    {
-        if (_lineAimStart is not Point3D aimStart || _strokeStartCell is not Cell start) return;
-        var ray = GetRay(pointer);
-        if (ray is null) return;
-        Vector3D direction = ray.Value.Direction;
-        direction.Normalize();
-        Vector3D moved = ray.Value.Origin + direction * _lineAimDepth - aimStart;
-        moved -= direction * Vector3D.DotProduct(moved, direction);
-
-        if (_lineAxis is null)
-        {
-            if (moved.Length < 0.6) return;
-            double best = 0;
-            for (int axis = 0; axis < 3; axis++)
-            {
-                Vector3D onScreen = AxisOnScreen(axis, direction);
-                if (onScreen.Length < 0.35) continue;
-                double match = Math.Abs(Vector3D.DotProduct(moved, onScreen)) / (moved.Length * onScreen.Length);
-                if (match <= best) continue;
-                best = match;
-                _lineAxis = axis;
-            }
-        }
-        if (_lineAxis is not int lineAxis) return;
-
-        Vector3D line = AxisOnScreen(lineAxis, direction);
-        if (line.LengthSquared < 0.01) return;
-        int steps = (int)Math.Round(Math.Clamp(Vector3D.DotProduct(moved, line) / line.LengthSquared,
-            -MaximumStrokePreviewCells, MaximumStrokePreviewCells));
-        Cell target = SetAxisCell(start, lineAxis, AxisCell(start, lineAxis) + steps);
-        if (_strokeLastCenter == target) return;
-
-        _strokeCenterCells.Clear();
-        _strokeCenterSet.Clear();
-        _strokePreviewCells.Clear();
-        _strokePreviewTruncated = false;
-        foreach (Cell cell in TraceVoxelLine(start, target))
-        {
-            if (!InBounds(cell) || _strokePreviewTruncated) break;
-            AddStrokeCenter(cell);
-        }
-        _strokeLastCenter = target;
-        UpdateActiveStrokePreview();
-    }
-
-    private static Vector3D AxisOnScreen(int axis, Vector3D viewDirection)
-    {
-        var unit = new Vector3D(axis == 0 ? 1 : 0, axis == 1 ? 1 : 0, axis == 2 ? 1 : 0);
-        return unit - viewDirection * Vector3D.DotProduct(unit, viewDirection);
-    }
 
     private void BeginVoxelStroke(bool placing, HitInfo hit, Cell startCell, Point pointer)
     {
@@ -123,7 +61,7 @@ public partial class MainWindow
         _strokeCenterSet.Clear();
         _strokePreviewCells.Clear();
         AddStrokeCenter(startCell);
-        BeginLineDrag(startCell, pointer);
+        QueueActivePlacementCenters();
         UpdateActiveStrokePreview();
     }
 
@@ -177,7 +115,7 @@ public partial class MainWindow
                 Math.Max(Math.Abs(target.Y - previous.Y), Math.Abs(target.Z - previous.Z)));
             int bridgeLimit = _brushMode == "Paint" || _brushSize > 1 || _connectedBlocks
                 ? 1
-                : _placeSpeed == "fast" ? 3 : 1;
+                : _placeSpeed == "fast" ? 3 : 2;
             path = span <= bridgeLimit ? TraceVoxelLine(previous, target) : new[] { target };
         }
 
@@ -301,6 +239,16 @@ public partial class MainWindow
     private void UpdateActiveStrokePreview()
     {
         if (!_strokeActive) return;
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        long previewInterval = Math.Max(1, System.Diagnostics.Stopwatch.Frequency / StrokePreviewFramesPerSecond);
+        if (_lastStrokePreviewBuildTimestamp != 0 &&
+            now - _lastStrokePreviewBuildTimestamp < previewInterval)
+        {
+            _strokePreviewRefreshPending = true;
+            return;
+        }
+        _lastStrokePreviewBuildTimestamp = now;
+        _strokePreviewRefreshPending = false;
         var validCells = new HashSet<Cell>();
         var invalidCells = new HashSet<Cell>();
         var breakTargets = new HashSet<Cell>();
@@ -402,6 +350,8 @@ public partial class MainWindow
         }
 
         ClearVoxelStrokeState(clearGeometry: true);
+        if (_placeQueue.Count == 0 && _breakQueue.Count == 0)
+            FlushPendingEditChunkChanges(force: true);
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
     }
@@ -423,6 +373,8 @@ public partial class MainWindow
         _strokePublishedCenters.Clear();
         _strokePreviewCells.Clear();
         _strokePreviewTruncated = false;
+        _strokePreviewRefreshPending = false;
+        _lastStrokePreviewBuildTimestamp = 0;
         if (clearGeometry) SetPreviewGeometry(Array.Empty<float>());
     }
 
@@ -470,7 +422,7 @@ public partial class MainWindow
         // Sample the current aim while a button is held. This is important in
         // interactive/player mode: moving vertically changes the hit target even
         // when the mouse itself does not move.
-        Point strokePoint = _isInteractive
+        Point strokePoint = _isInteractive && !_interactiveMenuOpen
             ? RendererViewportCenter
             : _lastPreviewPoint;
         if (_leftDragging && _strokeActive && !_strokeIsPlacement)
@@ -478,10 +430,16 @@ public partial class MainWindow
         else if (_rightDragging && (_smallBlocksMode || _strokeActive && _strokeIsPlacement))
             HandlePlaceMovement(strokePoint);
 
-        if (_placeQueue.Count == 0 && _breakQueue.Count == 0 &&
-            !(_strokeActive && (_leftDragging || _rightDragging)) &&
-            !(_smallBlocksMode && _rightDragging))
+        if (_strokePreviewRefreshPending)
+            UpdateActiveStrokePreview();
+        if (_rightDragging && _strokeActive && _strokeIsPlacement)
+            QueueActivePlacementCenters();
+
+        bool queuesEmpty = _placeQueue.Count == 0 && _breakQueue.Count == 0;
+        bool strokeHeld = _strokeActive && (_leftDragging || _rightDragging);
+        if (queuesEmpty && !strokeHeld && !(_smallBlocksMode && _rightDragging))
         {
+            FlushPendingEditChunkChanges(force: true);
             _editTimer.Stop();
             if (!_rightDragging && !_leftDragging)
             {
@@ -494,43 +452,42 @@ public partial class MainWindow
         var now = DateTime.UtcNow;
         double dt = Math.Clamp((now - _lastEditTick).TotalSeconds, 0.001, 0.05);
         _lastEditTick = now;
-        bool worldChanged = false;
-        if (!_rightDragging && _placeQueue.Count > 0)
+        if (_placeQueue.Count > 0)
         {
             _placeAccumulator += dt;
             double cadence = _placeSpeed switch { "very-slow" => 0.42, "slow" => 0.12, "fast" => 0.008, _ => 0.016 };
-            int processed = 0;
-            while (_placeAccumulator >= cadence && processed < 8 && _placeQueue.Count > 0)
+            var centers = new List<Cell>(MaxEditOperationsPerDispatcherPass);
+            while (_placeAccumulator >= cadence &&
+                   centers.Count < MaxEditOperationsPerDispatcherPass && _placeQueue.Count > 0)
             {
                 _placeAccumulator -= cadence;
-                var cell = _placeQueue.Dequeue();
+                Cell cell = _placeQueue.Dequeue();
                 _placeQueueSet.Remove(cell);
-                worldChanged |= ApplyPlaceAt(cell, rebuild: false);
-                processed++;
+                centers.Add(cell);
             }
+            if (centers.Count > 0)
+                ApplyPlaceCentersBatch(centers, immediateBuild: false);
         }
-        if (_leftDragging && _breakQueue.Count > 0)
+        if (_breakQueue.Count > 0)
         {
             _breakAccumulator += dt;
             double cadence = _buildSpeed switch { "very-slow" => 0.24, "slow" => 0.12, "fast" => 0.008, _ => 0.016 };
             int processed = 0;
-            while (_breakAccumulator >= cadence && processed < 8 && _breakQueue.Count > 0)
+            while (_breakAccumulator >= cadence &&
+                   processed < MaxEditOperationsPerDispatcherPass && _breakQueue.Count > 0)
             {
                 _breakAccumulator -= cadence;
                 var cell = _breakQueue.Dequeue();
                 _breakQueueSet.Remove(cell);
-                worldChanged |= ApplyBreakAt(cell, rebuild: false);
+                ApplyBreakAt(cell, rebuild: false);
                 processed++;
             }
         }
 
-        // Batch cells reached during the input tick and rebuild only affected 16×16×16 render chunks.
-        if (worldChanged && _pendingRenderCells.Count > 0)
-        {
-            var changedCells = _pendingRenderCells.ToArray();
-            _pendingRenderCells.Clear();
-            RefreshChunksForCells(changedCells, immediateBuild: true);
-        }
+        // Coalesce many placements into fewer chunk snapshots while preserving live
+        // edits. A final drained queue always forces the latest meshes to rebuild.
+        FlushPendingEditChunkChanges(
+            force: _placeQueue.Count == 0 && _breakQueue.Count == 0 && !_rightDragging && !_leftDragging);
         if (_placeQueue.Count == 0 && _breakQueue.Count == 0 && !_rightDragging && !_leftDragging)
         {
             _editTimer.Stop();
@@ -547,28 +504,55 @@ public partial class MainWindow
             if (place) _placeQueueSet.Clear(); else _breakQueueSet.Clear();
             return;
         }
-        bool changed = false;
-        while (queue.Count > 0)
+        int processed = 0;
+        if (place)
         {
-            var cell = queue.Dequeue();
-            if (place)
+            var centers = new List<Cell>(MaxEditOperationsPerDispatcherPass);
+            while (queue.Count > 0 && centers.Count < MaxEditOperationsPerDispatcherPass)
             {
+                Cell cell = queue.Dequeue();
                 _placeQueueSet.Remove(cell);
-                changed |= ApplyPlaceAt(cell, rebuild: false);
+                centers.Add(cell);
             }
-            else
-            {
-                _breakQueueSet.Remove(cell);
-                changed |= ApplyBreakAt(cell, rebuild: false);
-            }
+            if (centers.Count > 0)
+                ApplyPlaceCentersBatch(centers, immediateBuild);
         }
-        if (changed && _pendingRenderCells.Count > 0)
+        else
         {
-            var changedCells = _pendingRenderCells.ToArray();
-            _pendingRenderCells.Clear();
-            RefreshChunksForCells(changedCells, immediateBuild);
+            while (queue.Count > 0 && processed < MaxEditOperationsPerDispatcherPass)
+            {
+                Cell cell = queue.Dequeue();
+                _breakQueueSet.Remove(cell);
+                ApplyBreakAt(cell, rebuild: false);
+                processed++;
+            }
         }
-        if (_placeQueue.Count == 0 && _breakQueue.Count == 0) _editTimer.Stop();
+        if (_placeQueue.Count == 0 && _breakQueue.Count == 0)
+        {
+            FlushPendingEditChunkChanges(force: true);
+            _editTimer.Stop();
+        }
+        else
+        {
+            _lastEditTick = DateTime.UtcNow;
+            if (!_editTimer.IsEnabled) _editTimer.Start();
+        }
+    }
+
+    private void FlushPendingEditChunkChanges(bool force = false)
+    {
+        if (_pendingRenderCells.Count == 0) return;
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        long refreshInterval = Math.Max(1,
+            System.Diagnostics.Stopwatch.Frequency / EditChunkRefreshFramesPerSecond);
+        if (!force && _lastEditChunkRefreshTimestamp != 0 &&
+            now - _lastEditChunkRefreshTimestamp < refreshInterval)
+            return;
+
+        Cell[] changedCells = _pendingRenderCells.ToArray();
+        _pendingRenderCells.Clear();
+        RefreshChunksForCells(changedCells, immediateBuild: true);
+        _lastEditChunkRefreshTimestamp = now;
     }
 
     private void StartDrawingPlane(HitInfo hit)
@@ -1669,6 +1653,65 @@ public partial class MainWindow
         if (_strokeUndoCaptured) return;
         PushUndo();
         _strokeUndoCaptured = true;
+    }
+
+    private bool ApplyPlaceCentersBatch(IReadOnlyList<Cell> centers, bool immediateBuild = true)
+    {
+        if (centers.Count == 0) return false;
+        BlockDefinition selected = SelectedBlock;
+        bool customShape = selected.CustomShapeVoxels is { Length: 4096 };
+        if (selected.CustomShapeVoxels is { Length: 4096 } shapeData &&
+            !shapeData.Any(static occupied => occupied))
+            return false;
+        if (_isBuildingCustomBlock && customShape)
+        {
+            ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
+            return false;
+        }
+
+        var candidates = new HashSet<Cell>();
+        if (customShape)
+        {
+            for (int i = 0; i < centers.Count; i++)
+            {
+                Cell parent = centers[i];
+                if (!CanPlaceCell(parent)) continue;
+                if (_smallVoxels.Keys.Any(micro => ToBlockCell(micro) == parent)) continue;
+                candidates.Add(parent);
+            }
+        }
+        else
+        {
+            bool paint = _brushMode == "Paint";
+            foreach (Cell center in centers)
+            foreach (Cell cell in GetBrushCells(center))
+            {
+                if (!InBounds(cell)) continue;
+                if (paint)
+                {
+                    if (_voxels.TryGetValue(cell, out BlockDefinition? existing) &&
+                        existing.Id != selected.Id)
+                        candidates.Add(cell);
+                }
+                else if (CanPlaceCell(cell))
+                {
+                    candidates.Add(cell);
+                }
+            }
+        }
+
+        if (candidates.Count == 0) return false;
+        CaptureStrokeUndo();
+        List<Cell> applied = SetVoxelsBatch(candidates.Select(cell =>
+            new KeyValuePair<Cell, BlockDefinition>(cell, selected)));
+        if (applied.Count == 0) return false;
+        if (immediateBuild)
+            RefreshChunksForCells(applied, immediateBuild: true);
+        else
+            foreach (Cell cell in applied) _pendingRenderCells.Add(cell);
+        EmitEditFeedback(applied, placing: true);
+        ScheduleAutosave();
+        return true;
     }
 
     private bool ApplyPlaceAt(Cell center, bool rebuild = true, bool immediateBuild = true)

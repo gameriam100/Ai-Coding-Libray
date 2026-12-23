@@ -63,6 +63,8 @@ internal sealed class OpenTkRenderHost : IDisposable
     private int _releasePointerCaptureRequested;
     private int _cursorHiddenRequested;
     private int _cursorModeApplied = -1;
+    private int _frameRateLimit = 60;
+    private int _frameRateLimitRevision;
 
     public event Action? ContextReady;
     public event Action<RenderPointerButton, bool, double, double>? PointerButtonChanged;
@@ -169,6 +171,14 @@ internal sealed class OpenTkRenderHost : IDisposable
             ShowWindow(_nativeHandle, visible ? SwShowNoActivate : SwHide);
             if (visible) ApplyBoundsLocked();
         }
+    }
+
+    public void SetFrameRateLimit(int framesPerSecond)
+    {
+        int limit = framesPerSecond <= 0 ? 0 : Math.Clamp(framesPerSecond, 1, 1000);
+        int previous = Interlocked.Exchange(ref _frameRateLimit, limit);
+        if (previous != limit)
+            Interlocked.Increment(ref _frameRateLimitRevision);
     }
 
     public void RequestRender()
@@ -288,10 +298,14 @@ internal sealed class OpenTkRenderHost : IDisposable
             // The UI thread released this context before starting the worker.
             // GLFW explicitly permits making an existing context current on another thread.
             window.Context.MakeCurrent();
-            window.Context.SwapInterval = 1;
+            // Frame pacing is controlled by the configured FPS limit below.
+            // VSync here would hard-lock every setting to the monitor refresh rate.
+            window.Context.SwapInterval = 0;
             GL.LoadBindings(new GLFWBindingsContext());
 
             long previousTimestamp = Stopwatch.GetTimestamp();
+            long nextFrameDeadline = previousTimestamp;
+            int observedPacingRevision = Volatile.Read(ref _frameRateLimitRevision);
             while (true)
             {
                 if (_coordinator.GraphicsShutdownRequested)
@@ -307,12 +321,26 @@ internal sealed class OpenTkRenderHost : IDisposable
                 {
                     Thread.Sleep(12);
                     previousTimestamp = Stopwatch.GetTimestamp();
+                    nextFrameDeadline = previousTimestamp;
                     continue;
                 }
 
-                long now = Stopwatch.GetTimestamp();
-                TimeSpan delta = Stopwatch.GetElapsedTime(previousTimestamp, now);
-                previousTimestamp = now;
+                int pacingRevision = Volatile.Read(ref _frameRateLimitRevision);
+                if (pacingRevision != observedPacingRevision)
+                {
+                    observedPacingRevision = pacingRevision;
+                    nextFrameDeadline = Stopwatch.GetTimestamp();
+                }
+
+                int targetFramesPerSecond = Volatile.Read(ref _frameRateLimit);
+                long intervalTicks = FrameRatePacing.GetFrameIntervalTicks(
+                    targetFramesPerSecond, Stopwatch.Frequency);
+                if (intervalTicks > 0)
+                    WaitUntil(nextFrameDeadline);
+
+                long frameStart = Stopwatch.GetTimestamp();
+                TimeSpan delta = Stopwatch.GetElapsedTime(previousTimestamp, frameStart);
+                previousTimestamp = frameStart;
                 if (delta > TimeSpan.FromMilliseconds(250))
                     delta = TimeSpan.FromMilliseconds(250);
 
@@ -322,9 +350,11 @@ internal sealed class OpenTkRenderHost : IDisposable
                 if (rendered)
                     NotifyFrameRendered(_coordinator.LastFrameMetrics);
 
-                // glfwSwapBuffers is permitted from a non-main thread when this
-                // thread owns the window's current OpenGL context.
+                // The render thread owns the current OpenGL context, so swap is
+                // safe here. Swap interval is zero; our deadline enforces the cap.
                 window.Context.SwapBuffers();
+                nextFrameDeadline = FrameRatePacing.AdvanceDeadline(
+                    nextFrameDeadline, intervalTicks, Stopwatch.GetTimestamp());
             }
         }
         catch (Exception exception)
@@ -344,6 +374,23 @@ internal sealed class OpenTkRenderHost : IDisposable
             }
 
             Volatile.Write(ref _renderThreadExited, 1);
+        }
+    }
+
+    private static void WaitUntil(long deadline)
+    {
+        while (true)
+        {
+            long remainingTicks = deadline - Stopwatch.GetTimestamp();
+            if (remainingTicks <= 0) return;
+
+            double remainingMilliseconds = remainingTicks * 1000.0 / Stopwatch.Frequency;
+            if (remainingMilliseconds >= 2.0)
+                Thread.Sleep(Math.Max(1, (int)Math.Floor(remainingMilliseconds - 1.0)));
+            else if (remainingMilliseconds > 0.5)
+                Thread.Yield();
+            else
+                Thread.SpinWait(32);
         }
     }
 

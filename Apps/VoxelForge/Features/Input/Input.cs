@@ -395,10 +395,10 @@ public partial class MainWindow
             // camera directly inside this WPF event handler.
             if (_rawMouseInput.IsRegistered)
             {
-                Point heldAim = RendererViewportCenter;
-                if (_leftDragging) HandleBreakMovement(heldAim);
-                else if (_rightDragging) HandlePlaceMovement(heldAim);
-                else UpdatePreview(heldAim, minimumIntervalMilliseconds: 80);
+                if (_leftDragging || _rightDragging)
+                    _lastPreviewPoint = RendererViewportCenter;
+                else
+                    UpdatePreview(RendererViewportCenter, minimumIntervalMilliseconds: 80);
                 return;
             }
             Point now = ToRendererViewportPoint(viewportPoint);
@@ -413,10 +413,10 @@ public partial class MainWindow
                 Interlocked.Exchange(ref _lastInteractiveInputTimestamp,
                     System.Diagnostics.Stopwatch.GetTimestamp());
             }
-            Point aim = RendererViewportCenter;
-            if (_leftDragging) HandleBreakMovement(aim);
-            else if (_rightDragging) HandlePlaceMovement(aim);
-            else UpdatePreview(aim, minimumIntervalMilliseconds: 80);
+            if (_leftDragging || _rightDragging)
+                _lastPreviewPoint = RendererViewportCenter;
+            else
+                UpdatePreview(RendererViewportCenter, minimumIntervalMilliseconds: 80);
             return;
         }
 
@@ -440,11 +440,11 @@ public partial class MainWindow
         }
         else if (_leftDragging && leftButtonPressed)
         {
-            HandleBreakMovement(point);
+            _lastPreviewPoint = point;
         }
         else if (_rightDragging && rightButtonPressed)
         {
-            HandlePlaceMovement(point);
+            _lastPreviewPoint = point;
         }
         else
         {
@@ -490,17 +490,39 @@ public partial class MainWindow
         }
         if (!_strokeActive || !_strokeIsPlacement) return;
         _lastPreviewPoint = point;
+
+        // First-person placement follows actual player height changes. The old
+        // mouse-plane line tool returned before this movement could be applied,
+        // which stopped vertical columns after the initial placements.
+        if (_isInteractive && !_interactiveMenuOpen && _strokeLastCenter is Cell previous)
+        {
+            Cell target = ApplyVerticalPlayerMovementToStrokeTarget(previous);
+            if (target != previous)
+                AddStrokeSegment(target, placing: true);
+            QueueActivePlacementCenters();
+            return;
+        }
+
         if (_strokeFaceLockActive)
         {
-            UpdateLineDrag(point);
+            // Follow the whole face plane while held. The old line-only drag
+            // locked movement to one projected axis, dropping motion across the
+            // second face axis.
+            Cell? faceTarget = ResolveFaceLockedStrokeTarget(point);
+            if (faceTarget is null) return;
+            faceTarget = ConstrainStrokeTarget(faceTarget.Value);
+            faceTarget = ApplyVerticalPlayerMovementToStrokeTarget(faceTarget.Value);
+            AddStrokeSegment(faceTarget.Value, placing: true);
+            QueueActivePlacementCenters();
             return;
         }
         var hit = GetHit(point);
-        Cell? target = ResolvePlaceTarget(point, hit);
-        if (target is null) return;
-        target = ConstrainStrokeTarget(target.Value);
-        target = ApplyVerticalPlayerMovementToStrokeTarget(target.Value);
-        AddStrokeSegment(target.Value, placing: true);
+        Cell? targetCell = ResolvePlaceTarget(point, hit);
+        if (targetCell is null) return;
+        targetCell = ConstrainStrokeTarget(targetCell.Value);
+        targetCell = ApplyVerticalPlayerMovementToStrokeTarget(targetCell.Value);
+        AddStrokeSegment(targetCell.Value, placing: true);
+        QueueActivePlacementCenters();
     }
 
     private void WorldView_MouseUp(object sender, MouseButtonEventArgs e)
@@ -532,7 +554,6 @@ public partial class MainWindow
             _leftDragging = false;
             _lastSmallBreakCell = null;
             CommitActiveVoxelStroke();
-            FlushEditQueue(_breakQueue, false);
         }
         if (changedButton == MouseButton.Right)
         {
@@ -540,8 +561,6 @@ public partial class MainWindow
             _lastSmallPlaceCell = null;
             if (_smallBlocksMode) CommitSmallPlaceStroke();
             else CommitActiveVoxelStroke();
-            if (_placeSpeed is "normal" or "fast")
-                FlushEditQueue(_placeQueue, true);
         }
         if (!nativeInput && !_isOrbiting && !_rightDragging && !_leftDragging &&
             Mouse.Captured == OpenGlViewport)

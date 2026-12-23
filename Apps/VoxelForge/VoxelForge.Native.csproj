@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.060</Version>
-    <AssemblyVersion>1.6.060.0</AssemblyVersion>
-    <FileVersion>1.6.060.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.060 - baked custom shape chunk meshing</InformationalVersion>
+    <Version>1.6.061</Version>
+    <AssemblyVersion>1.6.061.0</AssemblyVersion>
+    <FileVersion>1.6.061.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.061 - batched placement and selectable frame pacing</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
