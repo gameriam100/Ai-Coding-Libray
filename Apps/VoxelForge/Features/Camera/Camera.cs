@@ -466,6 +466,8 @@ public partial class MainWindow
             return;
         }
 
+        // GLFW's disabled-cursor mode now owns relative pointer capture. Keep the
+        // Win32 clip as a defensive boundary for brief focus or DPI transitions.
         if (!_renderHost.TryGetClientScreenBounds(out int left, out int top, out int right, out int bottom))
         {
             ReleaseCursorClip();
