@@ -1101,7 +1101,7 @@ public partial class MainWindow
         BlockLightSource[] lightSources,
         CancellationToken token)
     {
-        if (cells.Length == 0 && bakedBlocks.Count == 0 && smallCells.Length == 0)
+        if (cells.Length == 0 && smallCells.Length == 0)
             return RayVoxelChunkData.Empty;
 
         const int lightWidth = 18;
