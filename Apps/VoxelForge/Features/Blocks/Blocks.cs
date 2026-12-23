@@ -34,15 +34,21 @@ public partial class MainWindow
 
     private void SetEditorMode(string mode, bool updateControl, bool save)
     {
-        _editorMode = mode is "Vanilla" or "Drawing" or "Painting" or "Structures" or "3D Blocks"
+        string nextMode = mode is "Vanilla" or "Drawing" or "Painting" or "Structures" or "3D Blocks"
             ? mode : "Vanilla";
-        if (_editorMode is "Vanilla" or "Structures" or "3D Blocks")
-            _brushMode = "Vanilla";
-        else if (_editorMode == "Drawing")
-            _brushMode = "Drawing";
-        else if (_editorMode == "Painting")
-            _brushMode = "Paint";
+        string nextBrushMode = nextMode switch
+        {
+            "Drawing" => "Drawing",
+            "Painting" => "Paint",
+            _ => "Vanilla"
+        };
+        if ((_editorMode != nextMode || _brushMode != nextBrushMode) &&
+            (_leftDragging || _rightDragging || _strokeActive || _selectionDrag is not null ||
+             _smallPlaceStrokeCells.Count > 0))
+            FinalizePointerInteractions(preserveDrawingAxis: true);
 
+        _editorMode = nextMode;
+        _brushMode = nextBrushMode;
         SyncEditorModeControls(updateEditorMode: updateControl);
         UpdateBrushSizeLabel();
         _lastPreviewSignature = null;
@@ -749,10 +755,24 @@ public partial class MainWindow
     private void ConnectedBlocksBox_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents) return;
-        _connectedBlocks = ConnectedBlocksBox.IsChecked == true;
+        SetConnectedBlocksEnabled(ConnectedBlocksBox.IsChecked == true, save: true);
+    }
+
+    private void SetConnectedBlocksEnabled(bool enabled, bool save)
+    {
+        if (_connectedBlocks != enabled &&
+            (_leftDragging || _rightDragging || _strokeActive || _selectionDrag is not null ||
+             _smallPlaceStrokeCells.Count > 0))
+            FinalizePointerInteractions(preserveDrawingAxis: true);
+
+        _connectedBlocks = enabled;
+        bool previousSuppression = _suppressUiEvents;
+        _suppressUiEvents = true;
+        try { ConnectedBlocksBox.IsChecked = enabled; }
+        finally { _suppressUiEvents = previousSuppression; }
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
-        ShowStatus(_connectedBlocks ? "Connected block editing enabled." : "Connected block editing disabled.");
-        SaveUserSettings();
+        ShowStatus(enabled ? "Connected block editing enabled." : "Connected block editing disabled.");
+        if (save) SaveUserSettings();
     }
 
     private void BuildSpeed_Click(object sender, RoutedEventArgs e)
