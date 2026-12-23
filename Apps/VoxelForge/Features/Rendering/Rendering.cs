@@ -483,6 +483,14 @@ public partial class MainWindow
             DiagnosticsHudPopup.VerticalOffset = 12.0;
     }
 
+    private void RaiseDiagnosticsHudPopup()
+    {
+        if (!IsLoaded || DiagnosticsHudPopup is null) return;
+        DiagnosticsHudPopup.IsOpen = false;
+        DiagnosticsHudPopup.IsOpen = true;
+        UpdateDiagnosticsHudPopupPosition();
+    }
+
     private void UpdateNativeRendererBounds()
     {
         if (!IsLoaded || OpenGlViewport is null || GuiPanel is null) return;
@@ -506,11 +514,13 @@ public partial class MainWindow
             if (width < 160 || height < 120)
             {
                 _renderHost.SetVisible(false);
+                RaiseDiagnosticsHudPopup();
                 return;
             }
 
             _renderHost.SetBounds(left, top, width, height);
             _renderHost.SetVisible(WindowState != System.Windows.WindowState.Minimized && IsVisible);
+            RaiseDiagnosticsHudPopup();
         }
         catch (InvalidOperationException) { }
     }
