@@ -21,6 +21,7 @@ public partial class MainWindow
     private Point3D? _lineAimStart;
     private double _lineAimDepth;
     private int? _lineAxis;
+    private readonly HashSet<Cell> _strokePublishedCenters = new();
 
     private void BeginLineDrag(Cell startCell, Point pointer)
     {
@@ -70,6 +71,7 @@ public partial class MainWindow
 
         _strokeCenterCells.Clear();
         _strokeCenterSet.Clear();
+        _strokePublishedCenters.Clear();
         _strokePreviewCells.Clear();
         _strokePreviewTruncated = false;
         foreach (Cell cell in TraceVoxelLine(start, target))
@@ -208,6 +210,16 @@ public partial class MainWindow
         }
     }
 
+    private void QueueActivePlacementCenters()
+    {
+        if (!_strokeActive || !_strokeIsPlacement || _brushMode == "Drawing") return;
+        foreach (Cell center in _strokeCenterCells)
+        {
+            if (!_strokePublishedCenters.Add(center)) continue;
+            if (_placeQueueSet.Add(center)) _placeQueue.Enqueue(center);
+        }
+    }
+
     private Cell ConstrainStrokeTarget(Cell target)
     {
         bool shift = _axisLockEnabled;
@@ -328,15 +340,15 @@ public partial class MainWindow
             return;
         }
 
-        if (_strokePreviewTruncated)
+        bool placing = _strokeIsPlacement;
+        bool drawing = _brushMode == "Drawing";
+        if (_strokePreviewTruncated && (!placing || drawing))
         {
             ShowStatus("Stroke exceeded the preview safety limit. No blocks were changed; shorten the stroke and try again.");
             ClearVoxelStrokeState(clearGeometry: true);
             return;
         }
 
-        bool placing = _strokeIsPlacement;
-        bool drawing = _brushMode == "Drawing";
         bool manualSingleBlock = placing && _brushMode == "Vanilla" && _brushSize == 1 && !_connectedBlocks;
         bool changed = false;
         if (placing && drawing)
@@ -359,26 +371,37 @@ public partial class MainWindow
         {
             Queue<Cell> queue = placing ? _placeQueue : _breakQueue;
             HashSet<Cell> queued = placing ? _placeQueueSet : _breakQueueSet;
-            foreach (Cell center in _strokeCenterCells)
-                if (queued.Add(center)) queue.Enqueue(center);
+            if (placing)
+            {
+                QueueActivePlacementCenters();
+            }
+            else
+            {
+                foreach (Cell center in _strokeCenterCells)
+                    if (queued.Add(center)) queue.Enqueue(center);
+            }
+
             if (queue.Count > 0)
             {
                 _lastEditTick = DateTime.UtcNow;
-                if (placing) _editTimer.Start();
-                else _editTimer.Start();
+                _editTimer.Start();
                 if (placing && (!manualSingleBlock || _strokeCenterCells.Count <= 1 || _placeSpeed is "normal" or "fast"))
                     FlushEditQueue(queue, true, immediateBuild: true);
-                else if (!placing) FlushEditQueue(queue, false, immediateBuild: true);
+                else if (!placing)
+                    FlushEditQueue(queue, false, immediateBuild: true);
                 changed = true;
             }
         }
 
-        if (!changed && _strokePreviewCells.Count > 0)
+        if (_strokePreviewTruncated && placing && !drawing)
+            ShowStatus("Placement limit reached. The blocks within the limit were kept.");
+        else if (!changed && _strokePreviewCells.Count > 0 && _strokePublishedCenters.Count == 0)
         {
             Cell? first = _strokeCenterCells.Count > 0 ? _strokeCenterCells[0] : null;
             if (placing && first is Cell blocked && !CanPlaceCell(blocked)) ShowStatus(GetPlacementBlockerMessage(blocked));
             else if (_strokePreviewTruncated) ShowStatus("Stroke preview reached its safety limit. Shorten the stroke and try again.");
         }
+
         ClearVoxelStrokeState(clearGeometry: true);
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
@@ -454,6 +477,8 @@ public partial class MainWindow
             HandleBreakMovement(strokePoint);
         else if (_rightDragging && _strokeActive && _strokeIsPlacement)
             HandlePlaceMovement(strokePoint);
+        if (_rightDragging && _strokeActive && _strokeIsPlacement)
+            QueueActivePlacementCenters();
 
         if (_placeQueue.Count == 0 && _breakQueue.Count == 0 &&
             !(_strokeActive && (_leftDragging || _rightDragging)))
@@ -507,14 +532,11 @@ public partial class MainWindow
             _pendingRenderCells.Clear();
             RefreshChunksForCells(changedCells, immediateBuild: true);
         }
-        if (_placeQueue.Count == 0 && _breakQueue.Count == 0)
+        if (_placeQueue.Count == 0 && _breakQueue.Count == 0 && !_rightDragging && !_leftDragging)
         {
             _editTimer.Stop();
-            if (!_rightDragging && !_leftDragging)
-            {
-                _strokeUndoCaptured = false;
-                _drawingAxis = null;
-            }
+            _strokeUndoCaptured = false;
+            _drawingAxis = null;
         }
     }
 
@@ -1296,20 +1318,10 @@ public partial class MainWindow
             new(x0,y0,z1), new(x1,y0,z1), new(x1,y1,z1), new(x0,y1,z1)
         ];
         int[] edges = [0,1,1,2,2,3,3,0,4,5,5,6,6,7,7,4,0,4,1,5,2,6,3,7];
-        var vertices = new float[edges.Length / 2 * 2 * 7];
-        int offset = 0;
-        foreach (int index in edges)
-        {
-            Point3D point = corners[index];
-            vertices[offset++] = (float)point.X;
-            vertices[offset++] = (float)point.Y;
-            vertices[offset++] = (float)point.Z;
-            vertices[offset++] = color.R / 255f;
-            vertices[offset++] = color.G / 255f;
-            vertices[offset++] = color.B / 255f;
-            vertices[offset++] = color.A / 255f;
-        }
-        return vertices;
+        var vertices = new List<float>(edges.Length / 2 * 24 * 7);
+        for (int i = 0; i < edges.Length; i += 2)
+            AppendThickPreviewEdge(vertices, corners[edges[i]], corners[edges[i + 1]], color, size * 0.15);
+        return vertices.ToArray();
     }
 
     private static float[] BuildPreviewSurfaceVertices(
@@ -1383,12 +1395,9 @@ public partial class MainWindow
             }
         }
 
-        var output = new List<float>(edges.Count * 14);
+        var output = new List<float>(edges.Count * 24 * 7);
         foreach (var edge in edges.Values)
-        {
-            AddVertex(edge.A, edge.Color);
-            AddVertex(edge.B, edge.Color);
-        }
+            AppendThickPreviewEdge(output, edge.A, edge.B, edge.Color, 0.06);
         return output.ToArray();
 
         void AddEdge(Point3D a, Point3D b, Color color, int priority)
@@ -1408,7 +1417,43 @@ public partial class MainWindow
                 edges[key] = (a, b, color, priority);
         }
 
-        void AddVertex(Point3D point, Color color)
+    }
+
+    private static void AppendThickPreviewEdge(List<float> output, Point3D start, Point3D end, Color color, double width)
+    {
+        Vector3D delta = end - start;
+        int axis = Math.Abs(delta.X) >= Math.Abs(delta.Y) && Math.Abs(delta.X) >= Math.Abs(delta.Z)
+            ? 0
+            : Math.Abs(delta.Y) >= Math.Abs(delta.Z) ? 1 : 2;
+        int uAxis = axis == 0 ? 1 : 0;
+        int vAxis = axis == 2 ? 1 : 2;
+        double half = Math.Max(0.0005, width * 0.5);
+        (double U, double V)[] corners =
+        [
+            (-half, -half), (half, -half), (half, half), (-half, half)
+        ];
+
+        Point3D Offset(Point3D point, double u, double v)
+        {
+            double x = point.X, y = point.Y, z = point.Z;
+            if (uAxis == 0) x += u; else if (uAxis == 1) y += u; else z += u;
+            if (vAxis == 0) x += v; else if (vAxis == 1) y += v; else z += v;
+            return new Point3D(x, y, z);
+        }
+
+        for (int side = 0; side < 4; side++)
+        {
+            var first = corners[side];
+            var second = corners[(side + 1) & 3];
+            Point3D a = Offset(start, first.U, first.V);
+            Point3D b = Offset(end, first.U, first.V);
+            Point3D c = Offset(end, second.U, second.V);
+            Point3D d = Offset(start, second.U, second.V);
+            AddVertex(a); AddVertex(b); AddVertex(c);
+            AddVertex(a); AddVertex(c); AddVertex(d);
+        }
+
+        void AddVertex(Point3D point)
         {
             output.Add((float)point.X);
             output.Add((float)point.Y);
