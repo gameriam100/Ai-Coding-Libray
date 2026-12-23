@@ -34,7 +34,7 @@ internal static class Program
             FrameRatePacingDiagnostics.RunAll();
             BuildingInteractionDiagnostics.RunAll();
             PlayerInputBufferDiagnostics.RunAll();
-            Console.WriteLine("PASS: first-person hold-repeat gating, native pointer capture, and mouse-input checks completed.");
+            Console.WriteLine("PASS: first-person hold-repeat gating, viewport clip watchdog, and mouse-input checks completed.");
             Console.WriteLine("PASS: atomic mouse-delta accumulation, clearing, and concurrent input checks completed.");
             Console.WriteLine("PASS: signed collision occupancy, six-face winding, packed mesh, GPU range, and chunk visibility checks completed.");
             Console.WriteLine("PASS: all storage and mesh regression checks completed.");
