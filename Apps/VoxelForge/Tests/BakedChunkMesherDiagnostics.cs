@@ -2,8 +2,33 @@ namespace VoxelForge.Native;
 
 internal static class BakedChunkMesherDiagnostics
 {
+    private static void VerifyShapePreservesGeometryAndMaterials()
+    {
+        var occupancy = new bool[16 * 16 * 16];
+        var materials = new byte[16 * 16 * 16];
+        occupancy[0] = true;
+        occupancy[1] = true;
+        materials[0] = 0;
+        materials[1] = 1;
+
+        BakedBlockShape shape = BakedBlockShape.For(occupancy, materials, ["red", "blue"]);
+        if (shape.Quads.Max(quad => quad.Plane) != 2)
+            throw new InvalidOperationException("Custom shape baking changed the source voxel dimensions.");
+        if (!shape.Quads.Any(quad => quad.Material == 0) ||
+            !shape.Quads.Any(quad => quad.Material == 1))
+            throw new InvalidOperationException("Custom shape baking lost a per-voxel material.");
+
+        var lookup = new BakedBlockShapeLookup();
+        BakedBlockShape first = lookup.GetOrBake("immutable-shape", occupancy, materials, ["red", "blue"]);
+        BakedBlockShape second = lookup.GetOrBake("immutable-shape", occupancy, materials, ["red", "blue"]);
+        if (!ReferenceEquals(first, second) || lookup.Count != 1)
+            throw new InvalidOperationException("Repeated custom block placements did not share their baked shape.");
+    }
+
     public static void RunAll()
     {
+        VerifyShapePreservesGeometryAndMaterials();
+
         var shapeData = new bool[16 * 16 * 16];
         shapeData[0] = true;
         BakedBlockShape shape = BakedBlockShape.For(shapeData, null, null);
