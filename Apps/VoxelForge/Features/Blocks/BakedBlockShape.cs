@@ -116,11 +116,15 @@ internal sealed class BakedBlockShape
             int edgeSlice = positive ? Size - 1 : 0;
             var rowsByMaterial = new Dictionary<int, ushort[]>();
             var activeMaterials = new List<int>();
+            var activeMaterialFlags = new bool[materialCount];
             for (int slice = 0; slice < Size; slice++)
             {
-                activeMaterials.Clear();
-                foreach (int material in rowsByMaterial.Keys)
+                foreach (int material in activeMaterials)
+                {
                     Array.Clear(rowsByMaterial[material]);
+                    activeMaterialFlags[colored ? material : 0] = false;
+                }
+                activeMaterials.Clear();
 
                 for (int v = 0; v < Size; v++)
                 for (int u = 0; u < Size; u++)
@@ -146,8 +150,11 @@ internal sealed class BakedBlockShape
                     int material = colored ? voxelMaterials![voxelIndex] : -1;
                     if (colored && (uint)material >= (uint)materialCount) material = 0;
                     if (!rowsByMaterial.TryGetValue(material, out ushort[]? rows))
-                    {
                         rowsByMaterial.Add(material, rows = new ushort[Size]);
+                    int trackingIndex = colored ? material : 0;
+                    if (!activeMaterialFlags[trackingIndex])
+                    {
+                        activeMaterialFlags[trackingIndex] = true;
                         activeMaterials.Add(material);
                     }
                     rows[v] |= (ushort)(1 << u);
