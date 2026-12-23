@@ -56,10 +56,10 @@ public partial class MainWindow
             if (Interlocked.CompareExchange(ref _graphicsShutdownState, 1, 0) == 0)
             {
                 _renderCoordinator.RequestGraphicsShutdown();
-                _renderHost.RequestRender();
+                _renderHost.RequestClose();
                 _ = Task.Run(async () =>
                 {
-                    await Task.Delay(900).ConfigureAwait(false);
+                    await Task.Delay(350).ConfigureAwait(false);
                     if (Interlocked.CompareExchange(ref _graphicsShutdownState, 3, 1) == 1)
                     {
                         try
@@ -91,7 +91,8 @@ public partial class MainWindow
         _renderBackend.SetParticles(Array.Empty<ParticleInstance>());
         _renderBackend.RenderWorkReady -= RenderBackend_RenderWorkReady;
         _renderHost.Dispose();
-        _renderBackend.Dispose();
+        if (_renderHost.IsRenderThreadStopped)
+            _renderBackend.Dispose();
         _orbitCameraUpdateTimer.Stop();
         _orbitCameraUpdatePending = false;
         StopDispatcherLatencyProbe();
@@ -108,7 +109,6 @@ public partial class MainWindow
             if (!_isBuildingCustomBlock)
             {
                 SaveProjectToAutosave();
-                try { SaveActiveWorldSnapshotOnShutdown(); } catch { }
             }
             SaveQuickAccess();
             PersistWaypoints();
