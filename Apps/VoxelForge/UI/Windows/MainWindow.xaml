@@ -628,7 +628,7 @@
         <Popup x:Name="DiagnosticsHudPopup"
                PlacementTarget="{Binding ElementName=OpenGlViewport}"
                Placement="RelativePoint" HorizontalOffset="0" VerticalOffset="12"
-               IsOpen="True" StaysOpen="True" AllowsTransparency="True">
+               IsOpen="False" StaysOpen="True" AllowsTransparency="True">
             <Border x:Name="DiagnosticsHudBorder" Width="430" Padding="9,7" CornerRadius="7"
                     Background="#E51B2635" BorderBrush="#66788A" BorderThickness="1"
                     Visibility="Visible" SnapsToDevicePixels="True">
