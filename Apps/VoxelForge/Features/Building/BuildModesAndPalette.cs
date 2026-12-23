@@ -65,8 +65,8 @@ public partial class MainWindow
             if (updateEditorMode)
                 EditorModeBox.SelectedItem = EditorModeBox.Items.Cast<ComboBoxItem>()
                     .FirstOrDefault(x => string.Equals(x.Content?.ToString(), _editorMode, StringComparison.Ordinal));
-            BrushModeBox.SelectedIndex = _brushMode switch { "Drawing" => 1, "Paint" => 2, _ => 0 };
             SelectionModeBox.IsChecked = _selectionModeEnabled;
+            ConnectedBlocksBox.IsChecked = _connectedBlocks;
         }
         finally
         {
