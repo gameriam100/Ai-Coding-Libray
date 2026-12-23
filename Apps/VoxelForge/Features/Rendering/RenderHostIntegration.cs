@@ -192,6 +192,7 @@ public partial class MainWindow
 
     private void RenderHost_FrameRendered(RenderFrameMetrics metrics)
     {
+        RecordFpsFrame();
         if (Interlocked.Exchange(ref _renderMetricsDispatchPending, 1) != 0) return;
         try
         {
@@ -200,7 +201,7 @@ public partial class MainWindow
                 Interlocked.Exchange(ref _renderMetricsDispatchPending, 0);
                 if (_renderShutdown.IsCancellationRequested || Dispatcher.HasShutdownStarted) return;
                 Interlocked.Exchange(ref _lastRenderTimestamp, System.Diagnostics.Stopwatch.GetTimestamp());
-                RecordFpsFrame();
+                UpdateDiagnosticsHudIfDue();
                 if (!_softwareGpuWarningShown && _renderBackend.IsSoftwareRenderer)
                 {
                     _softwareGpuWarningShown = true;
