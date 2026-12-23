@@ -32,7 +32,7 @@ internal readonly record struct RenderFrameSnapshot(
     bool CollectGpuDiagnostics);
 
 /// <summary>
-/// Hardware accelerated OpenGL 3.3 renderer hosted by OpenTK.GLWpfControl.
+/// Hardware accelerated OpenGL 3.3 renderer hosted by OpenTK native render window.
 /// Chunk meshes are built on worker threads and uploaded only from the GL render callback.
 /// </summary>
 internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
@@ -146,7 +146,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _scaledWidth, _scaledHeight;
     private long _scaledGpuBytes;
     private bool _scaledFramebufferUnavailable;
-    // GLWpfControl's presentation target remains stable until the viewport/context is
+    // native OpenTK renderer's presentation target remains stable until the viewport/context is
     // resized. Querying FRAMEBUFFER_BINDING every frame can force a driver round-trip.
     private int _presentationFramebufferId;
     private int _presentationFramebufferCaptured;
@@ -187,26 +187,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     {
         new(), new(), new(), new()
     };
-    // Occlusion queries are deliberately delayed and tightly budgeted. A missing,
-    // stale, or late result always falls back to drawing the region.
-    private const int OcclusionQueryRingSize = 8;
-    private const int MaxOcclusionQueriesPerFrame = 4;
-    private readonly OcclusionQuerySlot[] _occlusionQuerySlots =
-    {
-        new(), new(), new(), new(), new(), new(), new(), new()
-    };
-    private readonly HashSet<GraphicsRegionKey> _occludedRegions = new();
-    private int _occlusionBoxVao, _occlusionBoxVbo;
-    private bool _occlusionQueriesSupported;
-    private long _occlusionEpoch;
-    private long _occlusionViewStableSinceTimestamp;
-    private int _occlusionQueryCursor;
-    private int _occlusionRenderWidth, _occlusionRenderHeight;
-    private bool _occlusionCameraInitialized;
-    private Vector3 _occlusionCameraPosition, _occlusionCameraForward, _occlusionCameraUp;
-    private bool _occlusionCameraOrthographic;
-    private float _occlusionCameraFov, _occlusionCameraWidth, _occlusionCameraNear, _occlusionCameraFar, _occlusionAspect;
-    private double _occlusionRenderDistance, _occlusionVerticalDistance;
     private bool _gpuTimerQueriesSupported;
     private bool _gpuTimerQueriesInitializationAttempted;
     public RenderFrameMetrics LastFrameMetrics { get; private set; }
@@ -271,7 +251,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         }
     }
 
-    // Calls from the application publish immutable latest-value state. The GLWpfControl
+    // Calls from the application publish immutable latest-value state. The native OpenTK renderer
     // callback drains commands while its context is current; no WPF objects cross into the backend.
     public void SetOverlayLines(float[] vertices)
     {
@@ -525,7 +505,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
 
         GL.Viewport(0, 0, renderWidth, renderHeight);
 
-        // GLWpfControl and other render passes may leave framebuffer state behind.
+        // native OpenTK renderer and other render passes may leave framebuffer state behind.
         // Establish a known state before clearing/drawing the fullscreen background:
         // scissor and color masks also affect glClear, not only subsequent draw calls.
         GL.Disable(EnableCap.ScissorTest);
@@ -1004,14 +984,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         public bool Pending;
     }
 
-    private sealed class OcclusionQuerySlot
-    {
-        public int QueryId;
-        public bool Pending;
-        public GraphicsRegionKey Region;
-        public long Epoch;
-    }
-
     private bool HasPendingGpuCommands_NoLock() =>
         _atlasUploadPending || _clearChunksPending || _pendingChunkUploads.Count > 0 ||
         _pendingChunkRemovals.Count > 0 || _overlayLinesPending || _previewSurfacesPending || _selectionFillPending;
@@ -1331,7 +1303,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
 
         if (clearChunks)
         {
-            ClearChunkInstances();
             ClearChunkRayVoxelData();
             foreach (var old in _chunks.Values)
                 DeleteChunkGpuMesh(old);
@@ -1344,7 +1315,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             for (int removalIndex = 0; removalIndex < removalCount; removalIndex++)
             {
                 var key = _pendingRemovalScratch[removalIndex];
-                RemoveChunkInstances(key);
                 RemoveChunkRayVoxelData(key);
                 if (_chunks.Remove(key, out var old))
                     DeleteChunkGpuMesh(old);
@@ -1360,7 +1330,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             _pendingUploadScratch[uploadIndex] = default;
             if (pair.Value.IsEmpty)
             {
-                RemoveChunkInstances(pair.Key);
                 RemoveChunkRayVoxelData(pair.Key);
                 if (_chunks.Remove(pair.Key, out var emptyOld))
                 {
@@ -1373,8 +1342,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             IndexedChunkMesh indexedMesh = pair.Value;
             bool hasPrevious = _chunks.TryGetValue(pair.Key, out var previous);
             bool rayOnly = indexedMesh.VertexCount == 0 &&
-                indexedMesh.QuadCount == 0 && indexedMesh.HasRayVoxelData &&
-                indexedMesh.Instances.Length == 0;
+                indexedMesh.QuadCount == 0 && indexedMesh.HasRayVoxelData;
 
             if (rayOnly)
             {
@@ -1392,7 +1360,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
                 var rayMesh = new ChunkGpuMesh(-1, 0, 0, 0, 0);
                 UpsertResidentChunkEntry(pair.Key, rayMesh);
                 _chunks[pair.Key] = rayMesh;
-                SetChunkInstances(pair.Key, indexedMesh.Instances);
 
                 if (!hasPrevious)
                     Interlocked.Increment(ref _residentChunkMeshCount);
@@ -1464,7 +1431,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
                 UpsertResidentChunkEntry(pair.Key, uploadedMesh);
                 _chunks[pair.Key] = uploadedMesh;
                 meshCommitted = true;
-                SetChunkInstances(pair.Key, indexedMesh.Instances);
 
                 if (!hasPrevious)
                     Interlocked.Increment(ref _residentChunkMeshCount);
@@ -1513,7 +1479,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             // compact region ranges once after the whole upload batch from the sorted
             // resident chunk list, so every range is valid before the next draw.
             RebuildResidentRegionEntries();
-            InvalidateOcclusionResults();
         }
     }
 
@@ -2030,7 +1995,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         // Depth testing handles proxy visibility in the ray renderer. Avoid
         // per-region occlusion queries and stale query results during camera motion.
         int regionCount = _frontToBackRegions.Count;
-        _occludedRegions.Clear();
         // Frustum parameters are calculated once, then reused for every region and chunk.
         RenderFrustum frustum = new(camera, forward, right, up, aspect,
             renderDistance, verticalRenderDistance);
@@ -2062,7 +2026,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
             if (!IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
                 horizontalFadeStart, verticalFadeStart)) continue;
-            if (_occludedRegions.Contains(regionEntry.Region)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
                 camera.Position, lodFadeEndSquared, false, microvoxelLodEnabled,
                 _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc, _opaqueSimpleDetailLightingLoc);
@@ -2090,7 +2053,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
             if (IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
                 horizontalFadeStart, verticalFadeStart)) continue;
-            if (_occludedRegions.Contains(regionEntry.Region)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
                 camera.Position, lodFadeEndSquared, false, microvoxelLodEnabled,
                 _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSimpleDetailLightingLoc);
@@ -2108,7 +2070,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         {
             RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
             if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
-            if (_occludedRegions.Contains(regionEntry.Region)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
                 camera.Position, lodFadeEndSquared, true, microvoxelLodEnabled,
                 _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSimpleDetailLightingLoc);
@@ -2127,220 +2088,11 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.BindVertexArray(0);
     }
 
-    private void InitializeOcclusionResources()
-    {
-        // Software renderers pay more for query bookkeeping than they usually save.
-        if (IsSoftwareRenderer) return;
-        try
-        {
-            _occlusionBoxVao = GL.GenVertexArray();
-            _occlusionBoxVbo = GL.GenBuffer();
-            float[] vertices = CreateOcclusionBoxVertices();
-            GL.BindVertexArray(_occlusionBoxVao);
-            GL.BindBuffer(BufferTarget.ArrayBuffer, _occlusionBoxVbo);
-            GL.BufferData(BufferTarget.ArrayBuffer, (IntPtr)(vertices.Length * sizeof(float)),
-                vertices, BufferUsageHint.StaticDraw);
-            GL.EnableVertexAttribArray(0);
-            GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false,
-                3 * sizeof(float), IntPtr.Zero);
-            GL.BindVertexArray(0);
-
-            foreach (OcclusionQuerySlot slot in _occlusionQuerySlots)
-            {
-                slot.QueryId = GL.GenQuery();
-                if (slot.QueryId == 0)
-                    throw new InvalidOperationException("OpenGL did not allocate an occlusion query.");
-            }
-            _occlusionQueriesSupported = true;
-        }
-        catch
-        {
-            _occlusionQueriesSupported = false;
-            foreach (OcclusionQuerySlot slot in _occlusionQuerySlots)
-            {
-                if (slot.QueryId != 0) { try { GL.DeleteQuery(slot.QueryId); } catch { } }
-                slot.QueryId = 0;
-                slot.Pending = false;
-            }
-            DeleteVertexArraySafe(ref _occlusionBoxVao);
-            DeleteBufferSafe(ref _occlusionBoxVbo);
-        }
-    }
-
-    private static float[] CreateOcclusionBoxVertices()
-    {
-        // Slightly expand the proxy beyond the region so tiny camera changes
-        // cannot turn a previously occluded result into a visible sliver.
-        const float min = -1f;
-        const float max = 33f;
-        Vector3 p000 = new(min, min, min), p100 = new(max, min, min);
-        Vector3 p010 = new(min, max, min), p110 = new(max, max, min);
-        Vector3 p001 = new(min, min, max), p101 = new(max, min, max);
-        Vector3 p011 = new(min, max, max), p111 = new(max, max, max);
-        var vertices = new List<float>(108);
-        AddOcclusionQuad(vertices, p000, p010, p110, p100);
-        AddOcclusionQuad(vertices, p001, p101, p111, p011);
-        AddOcclusionQuad(vertices, p000, p100, p101, p001);
-        AddOcclusionQuad(vertices, p010, p011, p111, p110);
-        AddOcclusionQuad(vertices, p000, p001, p011, p010);
-        AddOcclusionQuad(vertices, p100, p110, p111, p101);
-        return vertices.ToArray();
-    }
-
-    private static void AddOcclusionQuad(List<float> vertices, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
-    {
-        AddOcclusionVertex(vertices, a); AddOcclusionVertex(vertices, b); AddOcclusionVertex(vertices, c);
-        AddOcclusionVertex(vertices, a); AddOcclusionVertex(vertices, c); AddOcclusionVertex(vertices, d);
-    }
-
-    private static void AddOcclusionVertex(List<float> vertices, Vector3 p)
-    {
-        vertices.Add(p.X); vertices.Add(p.Y); vertices.Add(p.Z);
-    }
-
-    private void UpdateOcclusionView(RenderCameraState camera, Vector3 forward, float aspect,
-        double renderDistance, double verticalRenderDistance, int renderWidth, int renderHeight)
-    {
-        Vector3 up = camera.Up.LengthSquared > 1e-8f
-            ? Vector3.Normalize(camera.Up) : Vector3.UnitY;
-        bool changed = !_occlusionCameraInitialized ||
-            (camera.Position - _occlusionCameraPosition).LengthSquared > 0.0025f ||
-            Vector3.Dot(forward, _occlusionCameraForward) < 0.99998f ||
-            Vector3.Dot(up, _occlusionCameraUp) < 0.99998f ||
-            camera.Orthographic != _occlusionCameraOrthographic ||
-            MathF.Abs(camera.FieldOfViewRadians - _occlusionCameraFov) > 0.0001f ||
-            MathF.Abs(camera.OrthographicWidth - _occlusionCameraWidth) > 0.01f ||
-            MathF.Abs(camera.NearPlane - _occlusionCameraNear) > 0.001f ||
-            MathF.Abs(camera.FarPlane - _occlusionCameraFar) > 0.1f ||
-            MathF.Abs(aspect - _occlusionAspect) > 0.001f ||
-            renderWidth != _occlusionRenderWidth || renderHeight != _occlusionRenderHeight ||
-            Math.Abs(renderDistance - _occlusionRenderDistance) > 0.5 ||
-            Math.Abs(verticalRenderDistance - _occlusionVerticalDistance) > 0.5;
-        if (!changed) return;
-
-        Interlocked.Exchange(ref _occlusionViewStableSinceTimestamp, System.Diagnostics.Stopwatch.GetTimestamp());
-        InvalidateOcclusionResults();
-        _occlusionCameraInitialized = true;
-        _occlusionCameraPosition = camera.Position;
-        _occlusionCameraForward = forward;
-        _occlusionCameraUp = up;
-        _occlusionCameraOrthographic = camera.Orthographic;
-        _occlusionCameraFov = camera.FieldOfViewRadians;
-        _occlusionCameraWidth = camera.OrthographicWidth;
-        _occlusionCameraNear = camera.NearPlane;
-        _occlusionCameraFar = camera.FarPlane;
-        _occlusionAspect = aspect;
-        _occlusionRenderWidth = renderWidth;
-        _occlusionRenderHeight = renderHeight;
-        _occlusionRenderDistance = renderDistance;
-        _occlusionVerticalDistance = verticalRenderDistance;
-    }
-
     private static bool IsRegionInFrustum(GraphicsRegionKey region, RenderFrustum frustum)
     {
         const float regionBoundingRadius = 27.713f;
         Vector3 center = new(region.X * 32f + 16f, region.Y * 32f + 16f, region.Z * 32f + 16f);
         return frustum.IntersectsSphere(center, regionBoundingRadius);
-    }
-
-    private void InvalidateOcclusionResults()
-    {
-        _occlusionEpoch++;
-        _occludedRegions.Clear();
-    }
-
-    private void PollOcclusionQueries()
-    {
-        if (!_occlusionQueriesSupported) return;
-        try
-        {
-            foreach (OcclusionQuerySlot slot in _occlusionQuerySlots)
-            {
-                if (!slot.Pending || slot.QueryId == 0) continue;
-                GL.GetQueryObject(slot.QueryId, GetQueryObjectParam.QueryResultAvailable, out int available);
-                if (available == 0) continue;
-
-                GL.GetQueryObject(slot.QueryId, GetQueryObjectParam.QueryResult, out int samplesPassed);
-                slot.Pending = false;
-                if (slot.Epoch != _occlusionEpoch) continue;
-                if (samplesPassed == 0) _occludedRegions.Add(slot.Region);
-                else _occludedRegions.Remove(slot.Region);
-            }
-        }
-        catch
-        {
-            DisableOcclusionQueries();
-        }
-    }
-
-    private void TryIssueOcclusionQuery(GraphicsRegionKey region, int regionIndex, int regionCount,
-        bool allowOcclusionQueries, Matrix4 view, Matrix4 projection, int restoreProgram, ref int queriesIssued)
-    {
-        if (!allowOcclusionQueries || !_occlusionQueriesSupported || queriesIssued >= MaxOcclusionQueriesPerFrame ||
-            regionCount <= 0 || _occlusionBoxVao == 0)
-            return;
-        int scheduledOffset = (regionIndex - _occlusionQueryCursor + regionCount) % regionCount;
-        if (scheduledOffset >= Math.Min(MaxOcclusionQueriesPerFrame, regionCount))
-            return;
-
-        foreach (OcclusionQuerySlot pending in _occlusionQuerySlots)
-            if (pending.Pending && pending.Region == region) return;
-
-        OcclusionQuerySlot? availableSlot = null;
-        foreach (OcclusionQuerySlot slot in _occlusionQuerySlots)
-            if (!slot.Pending && slot.QueryId != 0) { availableSlot = slot; break; }
-        if (availableSlot is null) return;
-
-        bool queryStarted = false;
-        try
-        {
-            Matrix4 model = Matrix4.CreateTranslation(
-                region.X * (float)ChunkRegionSize,
-                region.Y * (float)ChunkRegionSize,
-                region.Z * (float)ChunkRegionSize);
-            GL.UseProgram(_lineProgram);
-            GL.UniformMatrix4(_lineModelLoc, true, ref model);
-            GL.UniformMatrix4(_lineViewLoc, true, ref view);
-            GL.UniformMatrix4(_lineProjectionLoc, true, ref projection);
-            GL.ColorMask(false, false, false, false);
-            GL.DepthMask(false);
-            GL.Enable(EnableCap.DepthTest);
-            GL.BindVertexArray(_occlusionBoxVao);
-            GL.BeginQuery(QueryTarget.AnySamplesPassed, availableSlot.QueryId);
-            queryStarted = true;
-            GL.DrawArrays(PrimitiveType.Triangles, 0, 36);
-            GL.EndQuery(QueryTarget.AnySamplesPassed);
-            queryStarted = false;
-
-            availableSlot.Region = region;
-            availableSlot.Epoch = _occlusionEpoch;
-            availableSlot.Pending = true;
-            queriesIssued++;
-            _lastTotalDrawCalls++;
-        }
-        catch
-        {
-            if (queryStarted)
-            {
-                try { GL.EndQuery(QueryTarget.AnySamplesPassed); } catch { }
-            }
-            DisableOcclusionQueries();
-        }
-        finally
-        {
-            GL.ColorMask(true, true, true, true);
-            GL.DepthMask(true);
-            GL.UseProgram(restoreProgram);
-            GL.BindVertexArray(_chunkVao);
-        }
-    }
-
-    private void DisableOcclusionQueries()
-    {
-        _occlusionQueriesSupported = false;
-        _occludedRegions.Clear();
-        foreach (OcclusionQuerySlot slot in _occlusionQuerySlots)
-            slot.Pending = false;
     }
 
     private static void SetBlockLightingUniforms(int program, int sunLoc, int ambientLoc,
@@ -2425,7 +2177,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             _multiDrawCounts, DrawElementsType.UnsignedInt,
             _multiDrawOffsets, drawCount, _multiDrawBaseVertices);
         if (!drawMicroGeometry)
-            DrawRegionInstances(regionEntry, residentChunks, frustum, cameraPosition, lodFadeEndSquared, microvoxelLodEnabled);
         return drawCount;
     }
 
@@ -2734,22 +2485,12 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             }
             slot.Pending = false;
         }
-        foreach (OcclusionQuerySlot slot in _occlusionQuerySlots)
-        {
-            if (slot.QueryId != 0)
-            {
-                try { GL.DeleteQuery(slot.QueryId); } catch { }
-                slot.QueryId = 0;
-            }
-            slot.Pending = false;
-        }
         _gpuTimerQueriesSupported = false;
-        _occlusionQueriesSupported = false;
-        _occludedRegions.Clear();
-        DeleteVertexArraySafe(ref _occlusionBoxVao);
-        DeleteBufferSafe(ref _occlusionBoxVbo);
 
-        ReleaseInstancingResources();
+        ClearChunkRayVoxelData();
+        ReleaseRayVoxelTextureResources();
+        ReleaseRayVoxelProxyResources();
+
         foreach (var mesh in _chunks.Values)
             AccountChunkMeshRemoval(mesh);
         _chunks.Clear();
