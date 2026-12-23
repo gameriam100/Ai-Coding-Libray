@@ -58,6 +58,11 @@ public partial class MainWindow : Window
         _renderHost.MenuToggleRequested += RenderHost_MenuToggleRequested;
         _renderHost.FrameRendered += RenderHost_FrameRendered;
         GuiPanel.IsVisibleChanged += (_, _) => UpdateNativeRendererBounds();
+        OpenGlViewport.IsVisibleChanged += (_, _) =>
+        {
+            UpdateNativeRendererBounds();
+            ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
+        };
         _renderHost.Failed += RenderHost_Failed;
         _renderHost.Closed += RenderHost_Closed;
         LayoutUpdated += (_, _) =>
