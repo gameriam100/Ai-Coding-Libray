@@ -334,7 +334,14 @@ public partial class MainWindow
             // Raw Input is preferred. When unavailable, standard mouse deltas are
             // forwarded to the same background simulation instead of changing the
             // camera directly inside this WPF event handler.
-            if (_rawMouseInput.IsRegistered) return;
+            if (_rawMouseInput.IsRegistered)
+            {
+                Point aim = RendererViewportCenter;
+                if (_leftDragging) HandleBreakMovement(aim);
+                else if (_rightDragging) HandlePlaceMovement(aim);
+                else UpdatePreview(aim, minimumIntervalMilliseconds: 80);
+                return;
+            }
             Point now = ToRendererViewportPoint(viewportPoint);
             double dx = Math.Clamp(now.X - _lastMouse.X, -120.0, 120.0);
             double dy = Math.Clamp(now.Y - _lastMouse.Y, -120.0, 120.0);
