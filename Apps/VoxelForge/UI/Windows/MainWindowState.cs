@@ -211,7 +211,6 @@ public partial class MainWindow : Window
     // Restore full render resolution shortly after orbit input stops; the low-resolution
     // motion pass reduces fragment work on integrated GPUs without permanently changing quality.
     private readonly DispatcherTimer _cameraQualityRestoreTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(180) };
-    // Recheck OS-level cursor confinement after native mouse processing.
     // Physical release recovery needs the UI dispatcher; OS cursor clipping is
     // maintained independently by FirstPersonPointerLockController.
     private readonly DispatcherTimer _pointerButtonRecoveryTimer = new(DispatcherPriority.Input)
