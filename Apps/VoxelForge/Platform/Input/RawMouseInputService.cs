@@ -75,6 +75,12 @@ internal sealed class RawMouseInputService : IDisposable
         if (!_registered)
         {
             LastErrorCode = Marshal.GetLastWin32Error();
+
+            // Registration failed, so Raw Input will not deliver WM_INPUT packets.
+            // Detach the hook now rather than retaining an inert window callback
+            // until application shutdown; standard WPF/native input remains available.
+            _source.RemoveHook(WindowMessageHook);
+            _source = null;
             return false;
         }
 
