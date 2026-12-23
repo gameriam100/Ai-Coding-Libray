@@ -829,11 +829,7 @@ public partial class MainWindow
         if (occupancy.IntersectsOccupiedBox(min, max))
             return false;
 
-        return TrySkipEmptyPickChunk(
-            ref x, ref y, ref z, stepX, stepY, stepZ,
-            deltaX, deltaY, deltaZ, ref maxX, ref maxY, ref maxZ,
-            ref currentT, exit, traceReach, chunkSize, direction,
-            out entryNormal);
+        return true;
     }
 
     private static bool TrySkipEmptyPickChunk(
