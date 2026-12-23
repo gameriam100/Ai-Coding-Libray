@@ -505,7 +505,14 @@ public partial class MainWindow
 
         if (_strokeFaceLockActive)
         {
-            UpdateLineDrag(point);
+            // Follow the whole face plane while held. The old line-only drag
+            // locked movement to one projected axis, dropping motion across the
+            // second face axis.
+            Cell? faceTarget = ResolveFaceLockedStrokeTarget(point);
+            if (faceTarget is null) return;
+            faceTarget = ConstrainStrokeTarget(faceTarget.Value);
+            faceTarget = ApplyVerticalPlayerMovementToStrokeTarget(faceTarget.Value);
+            AddStrokeSegment(faceTarget.Value, placing: true);
             QueueActivePlacementCenters();
             return;
         }
