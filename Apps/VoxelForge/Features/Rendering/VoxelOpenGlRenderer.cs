@@ -883,7 +883,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         InitializeColorBuffer(_overlayLineVao, _overlayLineVbo);
         InitializeColorBuffer(_previewVao, _previewVbo);
         InitializeColorBuffer(_selectionFillVao, _selectionFillVbo);
-        InitializeOcclusionResources();
         _atlasTexture = GL.GenTexture();
         GL.ClearColor(0.018f, 0.028f, 0.045f, 1f);
         GL.Enable(EnableCap.DepthTest);
@@ -1994,24 +1993,10 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         if (right.LengthSquared < 1e-8f) right = Vector3.UnitX;
         else right = Vector3.Normalize(right);
         Vector3 up = Vector3.Normalize(Vector3.Cross(right, forward));
-        // Invalidate cached occlusion whenever the view or projection changes enough
-        // that an old visibility result could hide newly exposed geometry.
-        UpdateOcclusionView(camera, forward, aspect, renderDistance, verticalRenderDistance,
-            renderWidth, renderHeight);
-        PollOcclusionQueries();
+        // Depth testing handles proxy visibility in the ray renderer. Avoid
+        // per-region occlusion queries and stale query results during camera motion.
         int regionCount = _frontToBackRegions.Count;
-        // Occlusion queries are counterproductive during camera motion because every
-        // view change invalidates their result. Small scenes also have too few regions
-        // for query overhead to pay back. Wait for a stable view and a useful region count.
-        long occlusionStableSince = Interlocked.Read(ref _occlusionViewStableSinceTimestamp);
-        bool allowOcclusionQueries = regionCount >= 8 && occlusionStableSince != 0 &&
-            System.Diagnostics.Stopwatch.GetTimestamp() - occlusionStableSince >=
-            System.Diagnostics.Stopwatch.Frequency * 0.15;
-        // Reserve the region-result set up front so completed queries do not trigger
-        // repeated hash-table growth while the frame is being submitted.
-        _occludedRegions.EnsureCapacity(regionCount);
-        if (regionCount > 0) _occlusionQueryCursor %= regionCount;
-        int occlusionQueriesIssued = 0;
+        _occludedRegions.Clear();
         // Frustum parameters are calculated once, then reused for every region and chunk.
         RenderFrustum frustum = new(camera, forward, right, up, aspect,
             renderDistance, verticalRenderDistance);
@@ -2043,10 +2028,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
             if (!IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
                 horizontalFadeStart, verticalFadeStart)) continue;
-            // Re-query previously occluded regions so newly exposed geometry can
-            // become visible without requiring camera movement or a chunk upload.
-            TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount, allowOcclusionQueries,
-                view, projection, _blockOpaqueProgram, ref occlusionQueriesIssued);
             if (_occludedRegions.Contains(regionEntry.Region)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
                 camera.Position, lodFadeEndSquared, false, microvoxelLodEnabled,
@@ -2075,9 +2056,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
             if (IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
                 horizontalFadeStart, verticalFadeStart)) continue;
-            // Keep the edge pass's occlusion state refreshable as well.
-            TryIssueOcclusionQuery(regionEntry.Region, regionIndex, regionCount, allowOcclusionQueries,
-                view, projection, _blockProgram, ref occlusionQueriesIssued);
             if (_occludedRegions.Contains(regionEntry.Region)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
                 camera.Position, lodFadeEndSquared, false, microvoxelLodEnabled,
@@ -2106,8 +2084,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
             _lastTotalDrawCalls++;
         }
 
-        if (regionCount > 0)
-            _occlusionQueryCursor = (_occlusionQueryCursor + Math.Min(MaxOcclusionQueriesPerFrame, regionCount)) % regionCount;
         // Chunks with ray data are rendered exclusively by the DDA proxy pass;
         // the conventional mesh pass above is retained for chunks without it.
         (int rayDrawCalls, int rayChunkCount) =
