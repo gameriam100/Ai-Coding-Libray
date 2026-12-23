@@ -23,8 +23,8 @@ public partial class MainWindow
 {
     private void InitializeWorldView()
     {
-        // The GLWpfControl is the only viewport renderer. Camera metadata remains
-        // in WPF camera classes because raycasting and selection projection use it.
+        // The native OpenTK host owns the viewport. Camera metadata remains in
+        // WPF camera classes because raycasting and selection projection use it.
         UpdateCamera();
     }
 
