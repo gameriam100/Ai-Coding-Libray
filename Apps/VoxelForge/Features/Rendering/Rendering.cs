@@ -347,7 +347,7 @@ public partial class MainWindow
                     Interlocked.Exchange(ref _graphicsShutdownState, 2);
                     if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished) Close();
                 }
-                else if (!_renderShutdown.IsCancellationRequested)
+                else if (_openGlAvailable && !_renderShutdown.IsCancellationRequested)
                 {
                     _openGlAvailable = false;
                     ShowStatus("The native render window closed.");
