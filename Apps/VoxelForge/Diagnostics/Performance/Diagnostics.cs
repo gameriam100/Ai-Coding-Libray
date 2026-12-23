@@ -18,27 +18,36 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
+    // Called for every native render callback before the WPF dispatch coalescing guard.
+    // Keep this method free of UI access; it runs on the native render thread.
     private void RecordFpsFrame()
     {
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
-        long previousFrame = Interlocked.Read(ref _lastSuccessfulRenderTimestamp);
+        long previousFrame = Interlocked.Read(ref _lastNativeRenderTimestamp);
         bool resumedAfterIdle = previousFrame > 0 &&
             now - previousFrame > (long)(1.5 * System.Diagnostics.Stopwatch.Frequency);
-        Interlocked.Exchange(ref _lastSuccessfulRenderTimestamp, now);
+        Interlocked.Exchange(ref _lastNativeRenderTimestamp, now);
         if (_fpsWindowStartTimestamp == 0 || resumedAfterIdle)
         {
             _fpsWindowStartTimestamp = now;
             _fpsFrameCount = 0;
-            _measuredFps = 0;
+            Volatile.Write(ref _measuredFps, 0.0);
         }
+
         _fpsFrameCount++;
         double elapsed = (now - _fpsWindowStartTimestamp) / (double)System.Diagnostics.Stopwatch.Frequency;
         if (elapsed >= 0.5)
         {
-            _measuredFps = _fpsFrameCount / Math.Max(0.001, elapsed);
+            Volatile.Write(ref _measuredFps, _fpsFrameCount / Math.Max(0.001, elapsed));
             _fpsFrameCount = 0;
             _fpsWindowStartTimestamp = now;
         }
+    }
+
+    // WPF controls are refreshed on the dispatcher, never on the native render thread.
+    private void UpdateDiagnosticsHudIfDue()
+    {
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
         long previousHudUpdate = Interlocked.Read(ref _lastDiagnosticsHudUpdateTimestamp);
         if (previousHudUpdate == 0 || now - previousHudUpdate >= System.Diagnostics.Stopwatch.Frequency / 4)
         {
@@ -92,7 +101,7 @@ public partial class MainWindow
         double frameMs = render.FrameCallbackIntervalMilliseconds;
         bool idle = frameMs <= 0 || !double.IsFinite(frameMs) || frameMs > 1500.0;
         if (idle) frameMs = 0;
-        double fps = frameMs > 0 ? 1000.0 / frameMs : _measuredFps;
+        double fps = frameMs > 0 ? 1000.0 / frameMs : 0;
         string fpsText = idle || fps <= 0 ? "FPS —" : $"FPS {fps:0}";
         string cpu = sample is null ? "CPU …" : $"CPU {sample.ProcessCpuPercentOfMachine:0}%";
         string gpu = sample is null ? "GPU …" : sample.ProcessGpuPeakEnginePercent > 0
