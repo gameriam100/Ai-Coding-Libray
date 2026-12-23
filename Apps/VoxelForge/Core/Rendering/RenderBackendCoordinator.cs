@@ -13,6 +13,8 @@ internal sealed class RenderBackendCoordinator
     private readonly IVoxelRenderBackend _backend;
     private readonly RenderFrameMailbox _mailbox = new();
     private long _lastConsumedSequence;
+    private RenderFrameSnapshot _lastSnapshot;
+    private bool _hasLastSnapshot;
     private int _contextOwnerThreadId;
     private int _renderCalls;
     private long _lastSnapshotAgeMicroseconds;
@@ -59,14 +61,12 @@ internal sealed class RenderBackendCoordinator
         }
     }
 
-    public void Publish(in RenderFrameSnapshot snapshot) => _mailbox.Publish(in snapshot);
-
-    /// <summary>
+    public    /// <summary>
     /// Must be invoked only from the thread on which the OpenGL context is current.
-    /// GLWpfControl currently owns that thread; a future native HWND host can bind a
-    /// newly constructed coordinator from its dedicated render thread instead.
+    /// The native OpenTK window owns this thread and reuses the latest immutable
+    /// snapshot while advancing only the per-frame delta.
     /// </summary>
-    public bool RenderLatestOnContextThread()
+    public bool RenderLatestOnContextThread(bool reuseLastSnapshot = false, TimeSpan frameDelta = default)
     {
         BindOrValidateContextThread();
         if (GraphicsShutdownRequested)
@@ -74,12 +74,28 @@ internal sealed class RenderBackendCoordinator
             TryReleaseGraphicsResourcesOnContextThread();
             return false;
         }
-        if (!_mailbox.TryReadLatest(ref _lastConsumedSequence, out RenderFrameSnapshot snapshot, out long ageUs))
-            return false;
 
-        Interlocked.Exchange(ref _lastSnapshotAgeMicroseconds, ageUs);
+        if (_mailbox.TryReadLatest(ref _lastConsumedSequence, out RenderFrameSnapshot latest, out long ageUs))
+        {
+            _lastSnapshot = latest;
+            _hasLastSnapshot = true;
+            Interlocked.Exchange(ref _lastSnapshotAgeMicroseconds, ageUs);
+        }
+        else if (!reuseLastSnapshot || !_hasLastSnapshot)
+        {
+            return false;
+        }
+
+        RenderFrameSnapshot snapshot = _lastSnapshot;
+        if (reuseLastSnapshot)
+            snapshot = snapshot with { Delta = frameDelta };
+
         _backend.Render(in snapshot);
         if (_backend.IsInitializationPending) return false;
+        Interlocked.Increment(ref _renderCalls);
+        return true;
+    }
+alse;
         Interlocked.Increment(ref _renderCalls);
         return true;
     }
