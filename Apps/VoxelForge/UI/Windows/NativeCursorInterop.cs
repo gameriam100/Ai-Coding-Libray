@@ -18,6 +18,7 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow : Window
 {
+    [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect
     {
         public int Left;

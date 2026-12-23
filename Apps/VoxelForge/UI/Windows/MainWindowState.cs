@@ -18,8 +18,6 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow : Window
 {
-public partial class MainWindow
-{
     private readonly List<BlockDefinition> _blocks = CreateBlockRegistry();
     private readonly VoxelMaterialRegistry _materials;
     private readonly RleVoxelWorld _voxels;
@@ -330,7 +328,5 @@ public partial class MainWindow
     private string QuickAccessPath => Path.Combine(AppDataFolder, "quick-access.json");
     private string StructuresFolder => Path.Combine(AppDataFolder, "Structures");
     private string WaypointsPath => Path.Combine(AppDataFolder, "waypoints.json");
-
-    [StructLayout(LayoutKind.Sequential)]
 
 }

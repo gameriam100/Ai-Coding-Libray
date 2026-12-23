@@ -138,5 +138,8 @@ public partial class MainWindow : Window
         public bool[]? CustomShapeVoxels { get; set; }
         public byte[]? CustomShapeMaterials { get; set; }
         public string[]? CustomShapeColorIds { get; set; }
+        public bool IsDeleted { get; set; }
+        public override string ToString() => Name;
+    }
 
 }

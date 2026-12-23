@@ -18,10 +18,6 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow : Window
 {
-        public bool IsDeleted { get; set; }
-        public override string ToString() => Name;
-    }
-
     private readonly record struct RenderChunkKey(int X, int Y, int Z);
 
     private readonly record struct SkylightHeightSnapshot(
