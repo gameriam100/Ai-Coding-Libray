@@ -9,8 +9,7 @@ internal enum PointerButtonKind
 
 
 /// <summary>
-/// Rejects repeated down/up notifications when the same physical button event
-/// reaches the WPF viewport through more than one input source.
+/// Rejects repeated down/up notifications across raw, native-renderer, and WPF input sources.
 /// </summary>
 internal sealed class PointerButtonEventGate
 {
