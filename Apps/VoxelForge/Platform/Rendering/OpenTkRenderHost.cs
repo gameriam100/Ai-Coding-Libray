@@ -105,6 +105,19 @@ internal sealed class OpenTkRenderHost : IDisposable
     public bool TryGetPointerPosition(out double x, out double y) =>
         TryGetCursorScreenPosition(out x, out y);
 
+    public bool TryGetRequestedScreenBounds(
+        out int left, out int top, out int right, out int bottom)
+    {
+        lock (_sync)
+        {
+            left = _left;
+            top = _top;
+            right = _left + _width;
+            bottom = _top + _height;
+        }
+        return right > left && bottom > top;
+    }
+
     public void Start(IntPtr ownerHandle)
     {
         if (Interlocked.CompareExchange(ref _started, 1, 0) != 0) return;
