@@ -16,6 +16,12 @@ internal sealed class PointerButtonEventGate
     private const int MaxPendingMirrorsPerSource = 64;
     private static readonly long MirrorLifetimeTicks =
         Math.Max(1, System.Diagnostics.Stopwatch.Frequency / 5);
+    private static readonly PointerButtonInputSource[] MirrorSources =
+    {
+        PointerButtonInputSource.RawInput,
+        PointerButtonInputSource.NativeRenderer,
+        PointerButtonInputSource.Wpf
+    };
 
     private readonly object _mirrorSync = new();
     private readonly Dictionary<PointerButtonInputSource, Queue<TransitionMirror>> _pendingMirrors = new();
@@ -116,12 +122,7 @@ internal sealed class PointerButtonEventGate
         long timestamp = System.Diagnostics.Stopwatch.GetTimestamp();
         lock (_mirrorSync)
         {
-            foreach (PointerButtonInputSource source in new[]
-            {
-                PointerButtonInputSource.RawInput,
-                PointerButtonInputSource.NativeRenderer,
-                PointerButtonInputSource.Wpf
-            })
+            foreach (PointerButtonInputSource source in MirrorSources)
             {
                 if (source == acceptedSource) continue;
                 if (!_pendingMirrors.TryGetValue(source, out Queue<TransitionMirror>? queue))
