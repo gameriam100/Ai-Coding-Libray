@@ -164,6 +164,12 @@ public partial class MainWindow
             return;
         }
 
+        if (UsesHoldRepeat)
+        {
+            RepeatHeldAction(placing: false);
+            return;
+        }
+
         _lastPreviewPoint = point;
         HitInfo? hit = GetHit(point);
         if (!_strokeActive)
@@ -190,6 +196,12 @@ public partial class MainWindow
         if (!_rightDragging) return;
         if (_isInteractive && !_interactiveMenuOpen)
             point = RendererViewportCenter;
+
+        if (UsesHoldRepeat)
+        {
+            RepeatHeldAction(placing: true);
+            return;
+        }
 
         if (_smallBlocksMode || _smallPlaceStrokeCells.Count > 0)
         {
