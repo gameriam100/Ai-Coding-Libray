@@ -71,7 +71,6 @@ public partial class MainWindow
 
         _strokeCenterCells.Clear();
         _strokeCenterSet.Clear();
-        _strokePublishedCenters.Clear();
         _strokePreviewCells.Clear();
         _strokePreviewTruncated = false;
         foreach (Cell cell in TraceVoxelLine(start, target))
@@ -421,6 +420,7 @@ public partial class MainWindow
         _strokeLineAnchorCell = null;
         _strokeCenterCells.Clear();
         _strokeCenterSet.Clear();
+        _strokePublishedCenters.Clear();
         _strokePreviewCells.Clear();
         _strokePreviewTruncated = false;
         if (clearGeometry) SetPreviewGeometry(Array.Empty<float>());
