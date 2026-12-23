@@ -52,6 +52,18 @@ public partial class MainWindow
         ApplySelectionHandleDragDelta(new Vector(deltaX, deltaY));
     }
 
+    private bool TryAcceptPointerButtonTransition(MouseButton button, bool pressed)
+    {
+        PointerButtonKind? mapped = button switch
+        {
+            MouseButton.Left => PointerButtonKind.Left,
+            MouseButton.Right => PointerButtonKind.Right,
+            MouseButton.Middle => PointerButtonKind.Middle,
+            _ => null
+        };
+        return mapped.HasValue && _pointerButtonEventGate.TryAccept(mapped.Value, pressed);
+    }
+
     private void WorldView_MouseDown(object sender, MouseButtonEventArgs e)
     {
         if (_isInteractive && !_interactiveMenuOpen && _rawMouseInput.IsRegistered)
@@ -110,6 +122,7 @@ public partial class MainWindow
             ? RendererViewportCenter
             : ToRendererViewportPoint(viewportPoint);
         if (menuMouseEdit && IsPointerOverInteractiveMenu(viewportPoint)) return;
+        if (!TryAcceptPointerButtonTransition(changedButton, pressed: true)) return;
 
         if (_activeTab == "attributes")
         {
