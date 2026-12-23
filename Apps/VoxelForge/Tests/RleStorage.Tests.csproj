@@ -16,6 +16,7 @@
     <Compile Include="../Core/Concurrency/ChunkBuildVersionTracker.cs" Link="Source/ChunkBuildVersionTracker.cs" />
     <Compile Include="../Core/Concurrency/AtomicMouseDeltaBuffer.cs" Link="Source/AtomicMouseDeltaBuffer.cs" />
     <Compile Include="../Core/Concurrency/RevisionedLatestMailbox.cs" Link="Source/RevisionedLatestMailbox.cs" />
+    <Compile Include="../Core/Concurrency/PointerButtonEventGate.cs" Link="Source/PointerButtonEventGate.cs" />
     <Compile Include="../Diagnostics/Performance/PerformancePhaseCollector.cs" Link="Source/PerformancePhaseCollector.cs" />
     <Compile Include="../Core/Rendering/IndexedChunkMesh.cs" Link="Source/IndexedChunkMesh.cs" />
     <Compile Include="../Core/Rendering/VoxelFaceWinding.cs" Link="Source/VoxelFaceWinding.cs" />
