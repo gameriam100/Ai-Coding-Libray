@@ -381,7 +381,8 @@ public partial class MainWindow
         Point3D initialEye = _cameraEye;
         double initialYaw = _yaw, initialPitch = _pitch;
         _playerSimulation.InitializePose(
-            revision, initialEye, initialYaw, initialPitch, _lastAppliedCameraPoseSequence);
+            revision, initialEye, initialYaw, initialPitch,
+            _lastAppliedCameraPoseSequence, _lastAppliedInputSequence);
         _playerSimulationTask = Task.Run(() => _playerSimulation.RunAsync(revision, cts.Token));
         RequestViewportRender();
     }
@@ -414,8 +415,13 @@ public partial class MainWindow
             _playerSimulation.GetLatestPose(stoppedRevision) ?? _playerSnapshotMailbox.TakeLatest();
         if (snapshot is PlayerMotionSnapshot latest && latest.Revision == stoppedRevision)
         {
-            _lastAppliedCameraPoseSequence = latest.InputSequence;
-            return retainLatestCamera ? latest : null;
+            if (retainLatestCamera)
+            {
+                _lastAppliedCameraPoseSequence = latest.PoseSequence;
+                _lastAppliedInputSequence = latest.InputSequence;
+                return latest;
+            }
+            return null;
         }
         return null;
     }
@@ -430,7 +436,8 @@ public partial class MainWindow
         _cameraEye = latest.Eye;
         _yaw = latest.Yaw;
         _pitch = latest.Pitch;
-        _lastAppliedCameraPoseSequence = latest.InputSequence;
+        _lastAppliedCameraPoseSequence = latest.PoseSequence;
+        _lastAppliedInputSequence = latest.InputSequence;
         // The selection overlay refresh keeps drag grips where hit testing expects them.
         UpdateCamera(updateVisibility: false, invalidateViewport: false);
         int streamChunkX = (int)Math.Floor(_cameraEye.X / RenderChunkSize);
@@ -496,7 +503,7 @@ public partial class MainWindow
     private bool ConsumePendingRawLook()
     {
         OrderedMouseDeltaSnapshot input = _pendingRawMouse.ConsumeOrdered();
-        _lastAppliedCameraPoseSequence = input.Sequence;
+        _lastAppliedInputSequence = input.Sequence;
         double rawDx = input.X, rawDy = input.Y;
         if (Math.Abs(rawDx) + Math.Abs(rawDy) <= 0.001) return false;
 
@@ -512,6 +519,7 @@ public partial class MainWindow
         _yaw -= rawDx * lookGain;
         _pitch = Math.Clamp(_pitch - rawDy * lookGain,
             -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
+        _lastAppliedCameraPoseSequence++;
         return true;
     }
 
@@ -528,11 +536,12 @@ public partial class MainWindow
             bool poseChanged = _cameraEye != pose.Eye ||
                 Math.Abs(_yaw - pose.Yaw) > 1e-12 ||
                 Math.Abs(_pitch - pose.Pitch) > 1e-12 ||
-                _lastAppliedCameraPoseSequence != pose.InputSequence;
+                _lastAppliedCameraPoseSequence != pose.PoseSequence;
             _cameraEye = pose.Eye;
             _yaw = pose.Yaw;
             _pitch = pose.Pitch;
-            _lastAppliedCameraPoseSequence = pose.InputSequence;
+            _lastAppliedCameraPoseSequence = pose.PoseSequence;
+            _lastAppliedInputSequence = pose.InputSequence;
             if (poseChanged)
                 UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: true);
             return;

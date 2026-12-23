@@ -24,6 +24,7 @@ internal sealed class PlayerSimulationService
     private Point3D _eye;
     private double _yaw;
     private double _pitch;
+    private long _poseSequence;
     private long _inputSequence;
     private bool _poseInitialized;
 
@@ -49,7 +50,8 @@ internal sealed class PlayerSimulationService
         _phaseTimings = phaseTimings;
     }
 
-    public void InitializePose(int revision, Point3D eye, double yaw, double pitch, long inputSequence)
+    public void InitializePose(
+        int revision, Point3D eye, double yaw, double pitch, long poseSequence, long inputSequence)
     {
         lock (_poseSync)
         {
@@ -57,6 +59,7 @@ internal sealed class PlayerSimulationService
             _eye = eye;
             _yaw = yaw;
             _pitch = pitch;
+            _poseSequence = poseSequence;
             _inputSequence = inputSequence;
             _poseInitialized = true;
         }
@@ -76,11 +79,15 @@ internal sealed class PlayerSimulationService
                 return null;
 
             OrderedMouseDeltaSnapshot input = _mouseInput.ConsumeOrdered();
+            long previousInputSequence = _inputSequence;
             requestCameraFrame = ApplyLookDelta(
                 ref _yaw, ref _pitch, input.X, input.Y, _getMouseSensitivity());
             _inputSequence = input.Sequence;
-            snapshot = new PlayerMotionSnapshot(revision, _eye, _yaw, _pitch, _inputSequence);
             if (requestCameraFrame)
+                _poseSequence++;
+            snapshot = new PlayerMotionSnapshot(
+                revision, _eye, _yaw, _pitch, _poseSequence, _inputSequence);
+            if (requestCameraFrame || input.Sequence != previousInputSequence)
                 _snapshots.Publish(snapshot);
         }
 
@@ -94,7 +101,8 @@ internal sealed class PlayerSimulationService
         lock (_poseSync)
         {
             return _poseInitialized && _poseRevision == revision
-                ? new PlayerMotionSnapshot(revision, _eye, _yaw, _pitch, _inputSequence)
+                ? new PlayerMotionSnapshot(
+                    revision, _eye, _yaw, _pitch, _poseSequence, _inputSequence)
                 : null;
         }
     }
@@ -157,8 +165,9 @@ internal sealed class PlayerSimulationService
 
                     if (cameraChanged && revision == _getCurrentRevision())
                     {
+                        _poseSequence++;
                         var snapshot = new PlayerMotionSnapshot(
-                            revision, _eye, _yaw, _pitch, _inputSequence);
+                            revision, _eye, _yaw, _pitch, _poseSequence, _inputSequence);
                         requestCameraFrame = _snapshots.Publish(snapshot);
                     }
                 }
