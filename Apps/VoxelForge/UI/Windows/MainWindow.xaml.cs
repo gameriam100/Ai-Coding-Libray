@@ -475,6 +475,7 @@ public partial class MainWindow : Window
                 GuiPanel.Width = Math.Clamp(ActualWidth <= 700 ? ActualWidth - 24 : 380, 280, 420);
             _renderBackend.NotifyViewportResized();
             UpdateNativeRendererBounds();
+            UpdateDiagnosticsHudPopupPosition();
             UpdateCamera();
             if (_editorStateInitialized) UpdateChunkVisibility(true);
             UpdateCursorClip();
@@ -602,6 +603,7 @@ public partial class MainWindow : Window
         // streaming priority. This ensures the initial chunks are queued nearby.
         ResetCamera();
         UpdateChunkVisibility(true);
+        UpdatePreview(GetCurrentRendererPointerPosition(), minimumIntervalMilliseconds: 0);
         UpdateViewportHudVisibility();
         UpdateSelectionInfo();
         if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();

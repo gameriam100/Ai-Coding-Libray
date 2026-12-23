@@ -470,9 +470,31 @@ public partial class MainWindow
         catch (InvalidOperationException) { }
     }
 
+    private void UpdateDiagnosticsHudPopupPosition()
+    {
+        if (!IsLoaded || OpenGlViewport is null || DiagnosticsHudPopup is null) return;
+        double popupWidth = DiagnosticsHudBorder.ActualWidth > 1
+            ? DiagnosticsHudBorder.ActualWidth
+            : 430.0;
+        double horizontalOffset = Math.Max(8.0, OpenGlViewport.ActualWidth - popupWidth - 12.0);
+        if (Math.Abs(DiagnosticsHudPopup.HorizontalOffset - horizontalOffset) > 0.5)
+            DiagnosticsHudPopup.HorizontalOffset = horizontalOffset;
+        if (Math.Abs(DiagnosticsHudPopup.VerticalOffset - 12.0) > 0.5)
+            DiagnosticsHudPopup.VerticalOffset = 12.0;
+    }
+
+    private void RaiseDiagnosticsHudPopup()
+    {
+        if (!IsLoaded || DiagnosticsHudPopup is null) return;
+        DiagnosticsHudPopup.IsOpen = false;
+        DiagnosticsHudPopup.IsOpen = true;
+        UpdateDiagnosticsHudPopupPosition();
+    }
+
     private void UpdateNativeRendererBounds()
     {
         if (!IsLoaded || OpenGlViewport is null || GuiPanel is null) return;
+        UpdateDiagnosticsHudPopupPosition();
         try
         {
             double leftDip = GuiPanel.Visibility == Visibility.Visible
@@ -492,11 +514,13 @@ public partial class MainWindow
             if (width < 160 || height < 120)
             {
                 _renderHost.SetVisible(false);
+                RaiseDiagnosticsHudPopup();
                 return;
             }
 
             _renderHost.SetBounds(left, top, width, height);
             _renderHost.SetVisible(WindowState != System.Windows.WindowState.Minimized && IsVisible);
+            RaiseDiagnosticsHudPopup();
         }
         catch (InvalidOperationException) { }
     }

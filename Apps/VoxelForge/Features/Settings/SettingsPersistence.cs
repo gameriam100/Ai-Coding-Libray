@@ -49,7 +49,7 @@ public partial class MainWindow
                 VerticalRenderDistanceChunks = _verticalRenderDistanceChunks,
                 RenderResolutionScale = _renderResolutionScale,
                 RenderScaleMigrationVersion = 1,
-                VisualQualityMigrationVersion = 3,
+                VisualQualityMigrationVersion = 4,
                 SkylightLightingVersion = 1,
                 ShowEditorGrid = _showEditorGrid,
                 GridDetail = _gridDetail,
@@ -95,6 +95,7 @@ public partial class MainWindow
             if (data is null) return;
             bool applyVisualDefaults = data.VisualQualityMigrationVersion < 1;
             bool restoreWorldRenderDefaults = data.VisualQualityMigrationVersion < 3;
+            bool restorePreviewOverlayDefaults = data.VisualQualityMigrationVersion < 4;
             bool applyBalancedDefaults = data.VisualQualityMigrationVersion < 2 && data.GraphicsPreset == "Medium";
             _activeWorldId = data.ActiveWorldId ?? "";
             _brushMode = data.BrushMode; _drawingPlane = data.DrawingPlane; _brushShape = data.BrushShape;
@@ -136,7 +137,7 @@ public partial class MainWindow
             _nearestBlockTexturesEnabled = data.NearestBlockTexturesEnabled;
             _microvoxelLodEnabled = data.MicrovoxelLodEnabled;
             _renderParticlesEnabled = data.RenderParticlesEnabled;
-            _renderEditorOverlaysEnabled = data.RenderEditorOverlaysEnabled;
+            _renderEditorOverlaysEnabled = restorePreviewOverlayDefaults || data.RenderEditorOverlaysEnabled;
             _adaptiveMeshWorkersEnabled = data.AdaptiveMeshWorkersEnabled;
             _emergencyFallbackEnabled = data.EmergencyFallbackEnabled;
             _memoryBudgetGb = Math.Clamp(data.MemoryBudgetGb, 1, 2);
@@ -165,7 +166,7 @@ public partial class MainWindow
                 _renderBackend.SetSkyTimeSpeed(savedSkySpeed);
             }
             if (_blocks.Any(b => b.Id == data.SelectedBlockId)) SelectedBlock = FindBlock(data.SelectedBlockId);
-            if (applyVisualDefaults || restoreWorldRenderDefaults) SaveUserSettings();
+            if (applyVisualDefaults || restoreWorldRenderDefaults || restorePreviewOverlayDefaults) SaveUserSettings();
         }
         catch { }
     }
