@@ -281,8 +281,8 @@ internal static class PlayerInputBufferDiagnostics
 
         boundsAvailable = false;
         boundsError = 1400;
-        if (!controller.RefreshClip() || clipApi.CurrentClip != viewport || !controller.IsClipApplied)
-            throw new InvalidOperationException("A transient viewport-handle failure must preserve the last valid clip.");
+        if (controller.RefreshClip() || clipApi.CurrentClip != viewport || !controller.IsClipApplied)
+            throw new InvalidOperationException("A transient viewport-handle failure must preserve the last valid clip without reporting a fresh clip as applied.");
         if (controller.LastFailure.Operation != PointerLockFailureOperation.ViewportBounds ||
             controller.LastWin32ErrorCode != 1400)
             throw new InvalidOperationException("Viewport lookup failures must retain their Win32 error for diagnostics.");
@@ -318,8 +318,8 @@ internal static class PlayerInputBufferDiagnostics
             throw new InvalidOperationException("Clip release failures must be retained for diagnostics.");
 
         clipApi.ReleaseErrorCode = 0;
-        if (!controller.SetLocked(false) || controller.IsClipApplied || clipApi.CurrentClip is not null)
-            throw new InvalidOperationException("A later unlock attempt must release the OS clip successfully.");
+        if (!controller.RefreshClip() || controller.IsClipApplied || clipApi.CurrentClip is not null)
+            throw new InvalidOperationException("The worker watchdog retry must release the OS clip after a transient unlock failure.");
         if (cursorTransitions.Count < 2 || cursorTransitions[0] != true || cursorTransitions[^1] != false)
             throw new InvalidOperationException("Cursor visibility must transition to hidden on lock and visible on unlock.");
     }
