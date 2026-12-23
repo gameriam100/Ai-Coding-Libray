@@ -211,6 +211,11 @@ public partial class MainWindow : Window
     // Restore full render resolution shortly after orbit input stops; the low-resolution
     // motion pass reduces fragment work on integrated GPUs without permanently changing quality.
     private readonly DispatcherTimer _cameraQualityRestoreTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(180) };
+    // Recheck OS-level cursor confinement after native mouse processing.
+    private readonly DispatcherTimer _pointerLockKeepAliveTimer = new(DispatcherPriority.Background)
+    {
+        Interval = TimeSpan.FromMilliseconds(16)
+    };
     private long _lastOrbitCameraInputTimestamp;
     private bool _orbitCameraUpdatePending;
     private int _lastCameraVisibilityChunkX = int.MinValue;
@@ -221,7 +226,6 @@ public partial class MainWindow : Window
     private long _framePacingElapsedTicks;
     private RawMouseInputService _rawMouseInput = null!;
     private PlayerSimulationService _playerSimulation = null!;
-    private bool _cursorClipped;
     private long _lastInteractiveInputTimestamp;
     private int _maxFrameRate = 60;
     private int _antiAliasingSamples;

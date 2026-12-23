@@ -453,12 +453,14 @@ public partial class MainWindow
     private void ApplyInteractivePointerState(
         bool focusViewport, bool recenterPointer, bool forceUnlocked = false)
     {
-        bool locked = !forceUnlocked && _isInteractive && !_interactiveMenuOpen && IsActive &&
-            OpenGlViewport.IsVisible && RendererViewportWidthDip > 1 && RendererViewportHeightDip > 1;
+        bool locked = !forceUnlocked && PointerLockRules.ShouldKeepPointerClipped(
+            _isInteractive, _interactiveMenuOpen, IsActive, OpenGlViewport.IsVisible,
+            RendererViewportWidthDip, RendererViewportHeightDip);
 
         if (!locked)
         {
             _pointerButtonEventGate.Reset();
+            _pointerLockKeepAliveTimer.Stop();
             ReleaseCursorClip();
             ReleaseWorldPointerCapture();
             _renderHost.SetCursorHidden(false);
@@ -472,6 +474,8 @@ public partial class MainWindow
         Mouse.OverrideCursor = Cursors.None;
         if (focusViewport) FocusViewportForPointerInput();
         UpdateCursorClip();
+        if (!_pointerLockKeepAliveTimer.IsEnabled)
+            _pointerLockKeepAliveTimer.Start();
         if (recenterPointer)
         {
             _renderHost.CenterCursorInClientArea();
@@ -501,23 +505,24 @@ public partial class MainWindow
             Right = right,
             Bottom = bottom
         };
-        if (rect.Right > rect.Left && rect.Bottom > rect.Top)
-        {
-            if (ClipCursor(ref rect))
-                _cursorClipped = true;
-            else
-                ReleaseCursorClip();
-        }
-        else
-        {
+        if (rect.Right <= rect.Left || rect.Bottom <= rect.Top)
+            return;
+
+        // Native mouse processing can restore the desktop clipping rectangle.
+        // Compare the effective clip and repair it whenever it no longer matches
+        // the viewport; the keep-alive timer repeats this check after button events.
+        if (GetClipCursor(out NativeRect current) &&
+            current.Left == rect.Left && current.Top == rect.Top &&
+            current.Right == rect.Right && current.Bottom == rect.Bottom)
+            return;
+
+        if (!ClipCursor(ref rect))
             ReleaseCursorClip();
-        }
     }
 
     private void ReleaseCursorClip()
     {
         ReleaseClipCursor(IntPtr.Zero);
-        _cursorClipped = false;
     }
 
     private void InitializeRawMouseInput()

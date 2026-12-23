@@ -10,7 +10,7 @@ internal static class PlayerInputBufferDiagnostics
         VerifyRevisionedSnapshotPublication();
         VerifyDuplicatePointerButtonTransitionsAreSuppressed();
         VerifyConcurrentDuplicateButtonPressIsAcceptedOnce();
-        VerifyNativeCaptureIsRetainedOnlyWhileGameplayPointerIsLocked();
+        VerifyPointerClipKeepAliveConditions();
     }
 
     private static void VerifyAccumulationAndSingleConsumption()
@@ -120,12 +120,20 @@ internal static class PlayerInputBufferDiagnostics
     }
 
 
-    private static void VerifyNativeCaptureIsRetainedOnlyWhileGameplayPointerIsLocked()
+    private static void VerifyPointerClipKeepAliveConditions()
     {
-        if (!PointerCaptureRules.ShouldReacquireAfterButtonRelease(cursorLocked: true))
-            throw new InvalidOperationException("First-person pointer lock must reacquire native capture after mouse-up.");
-        if (PointerCaptureRules.ShouldReacquireAfterButtonRelease(cursorLocked: false))
-            throw new InvalidOperationException("Unlocked editor/menu input must release native capture after mouse-up.");
+        if (!PointerLockRules.ShouldKeepPointerClipped(true, false, true, true, 640, 480))
+            throw new InvalidOperationException("Active first-person gameplay must keep the viewport cursor clipped.");
+        if (PointerLockRules.ShouldKeepPointerClipped(false, false, true, true, 640, 480))
+            throw new InvalidOperationException("Editor mode must not keep first-person cursor clipping active.");
+        if (PointerLockRules.ShouldKeepPointerClipped(true, true, true, true, 640, 480))
+            throw new InvalidOperationException("The open gameplay menu must release first-person cursor clipping.");
+        if (PointerLockRules.ShouldKeepPointerClipped(true, false, false, true, 640, 480))
+            throw new InvalidOperationException("An inactive window must release first-person cursor clipping.");
+        if (PointerLockRules.ShouldKeepPointerClipped(true, false, true, false, 640, 480))
+            throw new InvalidOperationException("A hidden viewport must release first-person cursor clipping.");
+        if (PointerLockRules.ShouldKeepPointerClipped(true, false, true, true, 1, 480))
+            throw new InvalidOperationException("A minimized or zero-width viewport must release cursor clipping.");
     }
 
     private static void VerifyConcurrentDuplicateButtonPressIsAcceptedOnce()

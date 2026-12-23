@@ -67,7 +67,6 @@ internal sealed class OpenTkRenderHost : IDisposable
     private int _clipLeftPixels;
     private int _disposed;
     private int _pointerButtons;
-    private int _releasePointerCaptureRequested;
     private int _cursorHiddenRequested;
     private int _cursorModeApplied = -1;
     private int _frameRateLimit = 60;
@@ -214,16 +213,11 @@ internal sealed class OpenTkRenderHost : IDisposable
 
     public void RequestClose() => Interlocked.Exchange(ref _closeRequested, 1);
 
-    public void ReleasePointerCapture()
-    {
-        Interlocked.Exchange(ref _releasePointerCaptureRequested, 1);
-        if (Environment.CurrentManagedThreadId == _mainThreadId)
-            ApplyPointerCaptureRequests();
-    }
-
     public void SetCursorHidden(bool hidden)
     {
         Volatile.Write(ref _cursorHiddenRequested, hidden ? 1 : 0);
+        if (!hidden)
+            Interlocked.Exchange(ref _pointerButtons, 0);
         ApplyCursorModeOnMainThread();
     }
 
@@ -306,7 +300,6 @@ internal sealed class OpenTkRenderHost : IDisposable
             window.ProcessEvents(0.0);
             ApplyCursorModeOnMainThread();
             UpdateFramebufferSize(window.FramebufferSize);
-            ApplyPointerCaptureRequests();
         }
         catch (Exception exception)
         {
@@ -599,29 +592,6 @@ internal sealed class OpenTkRenderHost : IDisposable
             _ => 4
         };
         _pointerButtons = pressed ? _pointerButtons | mask : _pointerButtons & ~mask;
-        if (pressed)
-        {
-            IntPtr handle = _nativeHandle;
-            if (handle != IntPtr.Zero) SetCapture(handle);
-        }
-        else if (_pointerButtons == 0)
-        {
-            // OpenTK can release Win32 capture while processing mouse-up. Reacquire
-            // it after that callback whenever first-person cursor lock is active;
-            // explicit menu/focus/gameplay unlocks still release it through the UI path.
-            bool keepGameplayCapture =
-                PointerCaptureRules.ShouldReacquireAfterButtonRelease(
-                    Volatile.Read(ref _cursorHiddenRequested) != 0);
-            if (keepGameplayCapture)
-            {
-                IntPtr handle = _nativeHandle;
-                if (handle != IntPtr.Zero) SetCapture(handle);
-            }
-            else
-            {
-                ReleaseCapture();
-            }
-        }
         if (!TryGetCursorScreenPosition(out double x, out double y)) return;
         PointerButtonChanged?.Invoke(button, pressed, x, y);
     }
@@ -649,13 +619,6 @@ internal sealed class OpenTkRenderHost : IDisposable
         }
         x = y = 0;
         return false;
-    }
-
-    private void ApplyPointerCaptureRequests()
-    {
-        if (Interlocked.Exchange(ref _releasePointerCaptureRequested, 0) == 0) return;
-        ReleaseCapture();
-        _pointerButtons = 0;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -744,12 +707,6 @@ internal sealed class OpenTkRenderHost : IDisposable
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool ClientToScreen(IntPtr handle, ref Win32Point point);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern IntPtr SetCapture(IntPtr handle);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool ReleaseCapture();
 
     private sealed class NativeRenderWindow : GameWindow
     {
