@@ -85,6 +85,8 @@ internal sealed class RayVoxelChunkData
     public RayVoxelShape[] Shapes { get; }
     public RayVoxelInstance[] Instances { get; }
     public bool IsEmpty => Instances.Length == 0;
+    public long UploadBytes => checked((long)Instances.Length * 15L +
+        (long)Shapes.Length * RayVoxelShape.VoxelCount);
 
     public RayVoxelChunkData(RayVoxelShape[] shapes, RayVoxelInstance[] instances)
     {
