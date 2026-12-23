@@ -44,6 +44,16 @@ public partial class MainWindow
             WorldView_MouseDownCore(button, center, nativeInput: true);
         else
             WorldView_MouseUpCore(button, center, nativeInput: true);
+
+        RestoreInteractivePointerLockAfterButtonInput();
+    }
+
+    private void RestoreInteractivePointerLockAfterButtonInput()
+    {
+        // Native mouse-button handling can change Win32 capture. Reapply the
+        // hidden/clipped gameplay state without taking focus away from the viewport.
+        if (_isInteractive && !_interactiveMenuOpen && IsActive)
+            ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
     }
 
     private void RawSelectionDragDelta(double deltaX, double deltaY)
@@ -72,6 +82,7 @@ public partial class MainWindow
             return;
         }
         WorldView_MouseDownCore(e.ChangedButton, e.GetPosition(OpenGlViewport), nativeInput: false);
+        RestoreInteractivePointerLockAfterButtonInput();
         e.Handled = true;
     }
 
