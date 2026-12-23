@@ -30,6 +30,9 @@ public partial class MainWindow : Window
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool ClipCursor(ref NativeRect rect);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetClipCursor(out NativeRect rect);
+
     [DllImport("user32.dll", EntryPoint = "ClipCursor", SetLastError = true)]
     private static extern bool ReleaseClipCursor(IntPtr rect);
 
