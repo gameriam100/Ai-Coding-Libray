@@ -132,25 +132,10 @@ public partial class MainWindow
         }
         if (e.Key == Key.Escape && _isInteractive && _interactiveMenuOpen) { CloseInteractiveMenu(); e.Handled = true; return; }
         if (e.Key == Key.Escape && _isInteractive) { ExitInteractiveMode(); e.Handled = true; return; }
-        if (e.Key == Key.E && Keyboard.FocusedElement is not TextBox)
+        if (e.Key == Key.E)
         {
-            if (!e.IsRepeat)
-            {
-                if (_isInteractive)
-                {
-                    if (_interactiveMenuOpen) CloseInteractiveMenu();
-                    else OpenInteractiveMenu();
-                }
-                else if (GuiPanel.Visibility == Visibility.Visible)
-                {
-                    EnterInteractiveMode();
-                }
-                else
-                {
-                    GuiPanel.Visibility = Visibility.Visible;
-                    UpdateViewportHudVisibility();
-                }
-            }
+            if (Keyboard.FocusedElement is TextBox or ComboBox) return;
+            if (!e.IsRepeat) TogglePlayerMenu();
             e.Handled = true;
             return;
         }
@@ -179,6 +164,39 @@ public partial class MainWindow
             OpenGlViewport.InvalidateVisual();
             e.Handled = true;
         }
+    }
+
+    private void TogglePlayerMenu()
+    {
+        if (!_editorStateInitialized) return;
+        if (_isInteractive)
+        {
+            if (_interactiveMenuOpen) CloseInteractiveMenu();
+            else OpenInteractiveMenu();
+        }
+        else if (GuiPanel.Visibility == Visibility.Visible)
+        {
+            EnterInteractiveMode();
+        }
+        else
+        {
+            GuiPanel.Visibility = Visibility.Visible;
+            UpdateViewportHudVisibility();
+        }
+    }
+
+    private void RenderHost_MenuToggleRequested()
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+            {
+                if (Keyboard.FocusedElement is TextBox or ComboBox) return;
+                TogglePlayerMenu();
+            }));
+        }
+        catch (InvalidOperationException) { }
     }
 
     private static bool IsAltKeyEvent(KeyEventArgs e)

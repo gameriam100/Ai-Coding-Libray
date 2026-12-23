@@ -68,6 +68,7 @@ internal sealed class OpenTkRenderHost : IDisposable
     public event Action<RenderPointerButton, bool, double, double>? PointerButtonChanged;
     public event Action<double, double, bool, bool, bool>? PointerMoved;
     public event Action<double>? PointerWheel;
+    public event Action? MenuToggleRequested;
     public event Action<int, int>? FramebufferResized;
     public event Action<RenderFrameMetrics>? FrameRendered;
     public event Action<Exception>? Failed;
@@ -177,8 +178,12 @@ internal sealed class OpenTkRenderHost : IDisposable
 
     public void RequestClose() => Interlocked.Exchange(ref _closeRequested, 1);
 
-    public void ReleasePointerCapture() =>
+    public void ReleasePointerCapture()
+    {
         Interlocked.Exchange(ref _releasePointerCaptureRequested, 1);
+        if (Environment.CurrentManagedThreadId == _mainThreadId)
+            ApplyPointerCaptureRequests();
+    }
 
     public void SetCursorHidden(bool hidden)
     {
@@ -415,6 +420,8 @@ internal sealed class OpenTkRenderHost : IDisposable
 
     private void NotifyFailure(Exception exception) => Failed?.Invoke(exception);
 
+    private void NotifyMenuToggleRequested() => MenuToggleRequested?.Invoke();
+
     private void NotifyPointerButton(RenderPointerButton button, bool pressed)
     {
         int mask = button switch
@@ -522,6 +529,13 @@ internal sealed class OpenTkRenderHost : IDisposable
                 e.Cancel = true;
                 _host.RequestClose();
             }
+        }
+
+        protected override void OnKeyDown(KeyboardKeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.Key == Keys.E && !e.IsRepeat)
+                _host.NotifyMenuToggleRequested();
         }
 
         protected override void OnMouseDown(MouseButtonEventArgs e)

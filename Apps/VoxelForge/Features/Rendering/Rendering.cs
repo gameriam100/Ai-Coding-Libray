@@ -128,7 +128,8 @@ public partial class MainWindow
             var frameSnapshot = new RenderFrameSnapshot(
                 delta, camera, gridAnchor, pixelWidth, pixelHeight, renderDistance,
                 verticalRenderDistance, renderScale, renderQuality, renderOptimizations,
-                diagnosticsActive, collectGpuDiagnostics);
+                diagnosticsActive, collectGpuDiagnostics,
+                _isInteractive && !_interactiveMenuOpen && IsActive);
             if (collectPhaseMetrics)
             {
                 double snapshotPreparationMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - snapshotPreparationStart) *

@@ -416,6 +416,7 @@ public partial class MainWindow : Window
         _renderHost.PointerButtonChanged += RenderHost_PointerButtonChanged;
         _renderHost.PointerMoved += RenderHost_PointerMoved;
         _renderHost.PointerWheel += RenderHost_PointerWheel;
+        _renderHost.MenuToggleRequested += RenderHost_MenuToggleRequested;
         _renderHost.FrameRendered += RenderHost_FrameRendered;
         GuiPanel.IsVisibleChanged += (_, _) => UpdateNativeRendererBounds();
         _renderHost.Failed += RenderHost_Failed;

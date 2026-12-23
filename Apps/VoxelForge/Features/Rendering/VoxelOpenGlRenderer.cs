@@ -29,7 +29,8 @@ internal readonly record struct RenderFrameSnapshot(
     RenderQualitySettings Quality,
     RenderOptimizationSettings Optimizations,
     bool CollectDiagnostics,
-    bool CollectGpuDiagnostics);
+    bool CollectGpuDiagnostics,
+    bool ShowCrosshair);
 
 /// <summary>
 /// Hardware accelerated OpenGL 3.3 renderer hosted by OpenTK native render window.
@@ -142,6 +143,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _overlayProgram, _overlayViewLoc, _overlayProjectionLoc;
     private int _overlayDistanceFadeEnabledLoc, _overlayFadeOriginLoc, _overlayFadeStartSquaredLoc, _overlayFadeEndSquaredLoc;
     private int _presentProgram, _presentTextureLoc, _presentVao;
+    private int _crosshairVao, _crosshairVbo, _crosshairVertexCount;
     private int _scaledFramebuffer, _scaledColorTexture, _scaledDepthBuffer;
     private int _scaledWidth, _scaledHeight;
     private long _scaledGpuBytes;
@@ -618,6 +620,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
                 if (collectDiagnostics)
                     presentCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - presentStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
+            if (frame.ShowCrosshair)
+                DrawCrosshair(pixelWidth, pixelHeight);
         }
         finally
         {
@@ -732,6 +736,70 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         GL.Enable(EnableCap.DepthTest);
     }
 
+    private static float[] BuildCrosshairVertices()
+    {
+        var vertices = new List<float>(144);
+
+        static void AddVertex(List<float> target, float x, float y)
+        {
+            target.Add(x);
+            target.Add(y);
+            target.Add(0f);
+        }
+
+        static void AddRectangle(List<float> target, float left, float bottom, float right, float top)
+        {
+            AddVertex(target, left, bottom);
+            AddVertex(target, right, bottom);
+            AddVertex(target, right, top);
+            AddVertex(target, left, bottom);
+            AddVertex(target, right, top);
+            AddVertex(target, left, top);
+        }
+
+        AddRectangle(vertices, -11f, -2.5f, -3f, 2.5f);
+        AddRectangle(vertices, 3f, -2.5f, 11f, 2.5f);
+        AddRectangle(vertices, -2.5f, 3f, 2.5f, 11f);
+        AddRectangle(vertices, -2.5f, -11f, 2.5f, -3f);
+        AddRectangle(vertices, -10f, -1f, -3.5f, 1f);
+        AddRectangle(vertices, 3.5f, -1f, 10f, 1f);
+        AddRectangle(vertices, -1f, 3.5f, 1f, 10f);
+        AddRectangle(vertices, -1f, -10f, 1f, -3.5f);
+        return vertices.ToArray();
+    }
+
+    private void DrawCrosshair(int pixelWidth, int pixelHeight)
+    {
+        if (_crosshairVertexCount < 48 || _crosshairVao == 0) return;
+
+        GL.Disable(EnableCap.DepthTest);
+        GL.Disable(EnableCap.CullFace);
+        GL.Enable(EnableCap.Blend);
+        GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+        GL.DepthMask(false);
+        GL.UseProgram(_lineProgram);
+
+        Matrix4 model = Matrix4.CreateScale(
+            2f / Math.Max(1, pixelWidth),
+            2f / Math.Max(1, pixelHeight),
+            1f);
+        Matrix4 identity = Matrix4.Identity;
+        GL.UniformMatrix4(_lineModelLoc, true, ref model);
+        GL.UniformMatrix4(_lineViewLoc, true, ref identity);
+        GL.UniformMatrix4(_lineProjectionLoc, true, ref identity);
+        GL.BindVertexArray(_crosshairVao);
+        GL.Uniform4(_lineColorLoc, 0.035f, 0.045f, 0.06f, 0.95f);
+        GL.DrawArrays(PrimitiveType.Triangles, 0, 24);
+        GL.Uniform4(_lineColorLoc, 1f, 1f, 1f, 0.95f);
+        GL.DrawArrays(PrimitiveType.Triangles, 24, 24);
+        GL.BindVertexArray(0);
+
+        GL.DepthMask(true);
+        GL.Disable(EnableCap.Blend);
+        GL.Enable(EnableCap.DepthTest);
+        _lastTotalDrawCalls += 2;
+    }
+
     private bool EnsureInitialized()
     {
         if (_initialized) return true;
@@ -802,6 +870,9 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     {
         _presentTextureLoc = GL.GetUniformLocation(_presentProgram, "uSource");
         _presentVao = GL.GenVertexArray();
+        _crosshairVao = GL.GenVertexArray();
+        _crosshairVbo = GL.GenBuffer();
+        _crosshairVertexCount = UploadPositionBuffer(_crosshairVao, _crosshairVbo, BuildCrosshairVertices());
         _gridColorVao = GL.GenVertexArray();
         _gridColorVbo = GL.GenBuffer();
         InitializeColorBuffer(_gridColorVao, _gridColorVbo);
@@ -2514,6 +2585,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         DeleteVertexArraySafe(ref _voidVao);
         DeleteBufferSafe(ref _voidVbo);
         DeleteVertexArraySafe(ref _presentVao);
+        DeleteVertexArraySafe(ref _crosshairVao);
+        DeleteBufferSafe(ref _crosshairVbo);
         DeleteVertexArraySafe(ref _overlayLineVao);
         DeleteBufferSafe(ref _overlayLineVbo);
         DeleteVertexArraySafe(ref _previewVao);
@@ -2540,6 +2613,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         _overlayLineVertexCount = 0;
         _previewVertexCount = 0;
         _selectionFillVertexCount = 0;
+        _crosshairVertexCount = 0;
         _particleFrameCount = 0;
         _initialized = false;
         Volatile.Write(ref _presentationFramebufferCaptured, 0);
