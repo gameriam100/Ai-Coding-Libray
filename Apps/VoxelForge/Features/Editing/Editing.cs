@@ -1183,14 +1183,16 @@ public partial class MainWindow
     private void UpdatePreview(Point point, double minimumIntervalMilliseconds = 8)
     {
         _lastPreviewPoint = point;
-        if (_strokeActive)
-        {
-            UpdateActiveStrokePreview();
-            return;
-        }
         var previewNow = DateTime.UtcNow;
         if ((previewNow - _lastPreviewBuild).TotalMilliseconds < minimumIntervalMilliseconds) return;
         _lastPreviewBuild = previewNow;
+        if (_strokeActive)
+        {
+            // Pointer events can arrive faster than a full active-stroke preview
+            // rebuild. Coalesce them to the normal hover-preview cadence.
+            UpdateActiveStrokePreview();
+            return;
+        }
         if (IsSelectionToolActive())
         {
             _lastPreviewSignature = null;
