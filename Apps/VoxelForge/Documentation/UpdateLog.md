@@ -1,3 +1,4 @@
+1.6.053 — Restored world rendering defaults and added a direct menu exit.
 1.6.052 — Moved GLFW window setup and event pumping to the main thread.
 1.6.051 — Fixed startup chunk streaming and removed unused legacy render paths.
 1.6.050 — Restored ray-only chunk drawing when legacy mesh buffers are absent.
