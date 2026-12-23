@@ -23,13 +23,22 @@ public partial class MainWindow
         if (_selectionPickMode == 1)
         {
             _selectionA = cell;
+            _selectionB = null;
             _selectionPickMode = 0;
             ShowStatus($"Pos 1 set: {cell.X}, {cell.Y}, {cell.Z}.");
         }
         else if (_selectionPickMode == 2)
         {
-            _selectionB = cell;
-            _selectionPickMode = 0;
+            if (_selectionA is null)
+            {
+                ShowStatus("Pick Position 1 before Position 2.");
+                _selectionPickMode = 0;
+            }
+            else
+            {
+                _selectionB = cell;
+                _selectionPickMode = 0;
+            }
         }
         else if (_selectionA is null || _selectionB is not null)
         {
