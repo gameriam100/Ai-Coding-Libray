@@ -1,3 +1,4 @@
+1.6.055 — Locked and hid the native cursor reliably in first-person mode.
 1.6.054 — Restored placement previews and displayed diagnostics above the native viewport.
 1.6.053 — Restored world rendering defaults and added a direct menu exit.
 1.6.052 — Moved GLFW window setup and event pumping to the main thread.

@@ -454,7 +454,11 @@ public partial class MainWindow : Window
         _rawMouseInput = new RawMouseInputService(
             this,
             () => _isInteractive && !_interactiveMenuOpen && IsActive,
-            () => { Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(UpdateCursorClip)); },
+            () => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                UpdateNativeRendererBounds();
+                UpdateCursorClip();
+            })),
             () => Interlocked.Exchange(ref _lastInteractiveInputTimestamp, System.Diagnostics.Stopwatch.GetTimestamp()),
             _pendingRawMouse);
         // Load saved rendering preferences before creating the fixed OpenGL context.
@@ -482,11 +486,15 @@ public partial class MainWindow : Window
         };
         LocationChanged += (_, _) =>
         {
+            UpdateNativeRendererBounds();
             UpdateCursorClip();
             UpdateFramePacingSettings();
-            UpdateNativeRendererBounds();
         };
-        SizeChanged += (_, _) => UpdateNativeRendererBounds();
+        SizeChanged += (_, _) =>
+        {
+            UpdateNativeRendererBounds();
+            UpdateCursorClip();
+        };
         StateChanged += (_, _) => UpdateNativeRendererVisibility();
         ContentRendered += (_, _) =>
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(InitializeEditorAfterFirstPaint));
@@ -512,6 +520,8 @@ public partial class MainWindow : Window
             _pendingRawMouse.Clear();
             _rawMouseInput.ResetAbsolutePositions();
             ReleaseCursorClip();
+            _renderHost.SetCursorHidden(false);
+            ReleaseWorldPointerCapture();
             Mouse.OverrideCursor = null;
         };
         Activated += (_, _) =>
@@ -524,9 +534,11 @@ public partial class MainWindow : Window
                 _rawMouseInput.ResetAbsolutePositions();
                 Mouse.OverrideCursor = Cursors.None;
                 OpenGlViewport.Focus();
-                Mouse.Capture(OpenGlViewport, CaptureMode.Element);
-                _lastMouse = Mouse.GetPosition(OpenGlViewport);
+                _renderHost.SetCursorHidden(true);
+                UpdateNativeRendererBounds();
                 UpdateCursorClip();
+                _renderHost.CenterCursorInClientArea();
+                _lastMouse = GetCurrentRendererPointerPosition();
                 StartMovementFrames();
             }
         };
