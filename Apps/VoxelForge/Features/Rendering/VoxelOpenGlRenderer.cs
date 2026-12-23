@@ -172,9 +172,9 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _chunkUploadsPaused;
     private int _lastChunkDrawCalls;
     private int _lastTotalDrawCalls;
-    private long _lastCustomInstanceCount;
-    private int _lastCustomInstanceBatchCount;
-    private long _lastCustomInstanceIndexReferences;
+    private long _lastRayVoxelInstanceCount;
+    private int _lastRayVoxelBatchCount;
+    private long _lastRayVoxelProxyVertexCount;
     private long _lastUploadedBytes;
     private int _lastBufferOrphanCount;
     private long _lastBufferOrphanedBytes;
@@ -224,9 +224,9 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     public int LastChunkCandidateCount => Volatile.Read(ref _lastChunkCandidateCount);
     public int LastChunkResidentTestCount => Volatile.Read(ref _lastChunkResidentTestCount);
     public int LastChunkDrawSubmissionCount => Volatile.Read(ref _lastChunkDrawSubmissionCount);
-    public long LastCustomInstanceCount => Interlocked.Read(ref _lastCustomInstanceCount);
-    public int LastCustomInstanceBatchCount => Volatile.Read(ref _lastCustomInstanceBatchCount);
-    public long LastCustomInstanceIndexReferences => Interlocked.Read(ref _lastCustomInstanceIndexReferences);
+    public long LastRayVoxelInstanceCount => Interlocked.Read(ref _lastRayVoxelInstanceCount);
+    public int LastRayVoxelBatchCount => Volatile.Read(ref _lastRayVoxelBatchCount);
+    public long LastRayVoxelProxyVertexCount => Interlocked.Read(ref _lastRayVoxelProxyVertexCount);
 
     public int PendingChunkUploadCount
     {
@@ -389,9 +389,9 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         long allocationStart = collectDiagnostics ? GC.GetAllocatedBytesForCurrentThread() : 0;
         _lastChunkDrawCalls = 0;
         _lastTotalDrawCalls = 0;
-        Interlocked.Exchange(ref _lastCustomInstanceCount, 0);
-        Volatile.Write(ref _lastCustomInstanceBatchCount, 0);
-        Interlocked.Exchange(ref _lastCustomInstanceIndexReferences, 0);
+        Interlocked.Exchange(ref _lastRayVoxelInstanceCount, 0);
+        Volatile.Write(ref _lastRayVoxelBatchCount, 0);
+        Interlocked.Exchange(ref _lastRayVoxelProxyVertexCount, 0);
         _lastUploadedBytes = 0;
         _lastBufferOrphanCount = 0;
         _lastBufferOrphanedBytes = 0;

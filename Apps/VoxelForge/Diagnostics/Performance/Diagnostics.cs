@@ -223,12 +223,12 @@ public partial class MainWindow
                     ResidentMeshesFound = _renderBackend.LastChunkResidentTestCount,
                     DrawSubmissions = _renderBackend.LastChunkDrawSubmissionCount
                 },
-                Custom3DBlockInstancing = new
+                GroupedMicrovoxelRayRendering = new
                 {
-                    VisibleInstancesSubmitted = _renderBackend.LastCustomInstanceCount,
-                    InstancedDrawBatches = _renderBackend.LastCustomInstanceBatchCount,
-                    IndexedVertexReferencesSubmitted = _renderBackend.LastCustomInstanceIndexReferences,
-                    Notes = "Counts cover custom 3D-block detail instances submitted by the last completed render callback. Indexed vertex references are index-count multiplied by instance-count, not unique triangles or post-cache GPU vertex shader invocations."
+                    ParentVolumesSubmitted = _renderBackend.LastRayVoxelInstanceCount,
+                    ShapeDrawBatches = _renderBackend.LastRayVoxelBatchCount,
+                    ProxyVerticesSubmitted = _renderBackend.LastRayVoxelProxyVertexCount,
+                    Notes = "Counts cover grouped 16³ microvoxel parent volumes drawn by the ray renderer in the last completed render callback. Proxy vertices are the shared 36-vertex box multiplied by submitted volumes; they are not unique triangles or fragment counts."
                 },
                 ChunkMeshBuffers = new
                 {

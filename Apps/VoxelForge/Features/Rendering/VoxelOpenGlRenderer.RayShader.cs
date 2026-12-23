@@ -304,7 +304,10 @@ internal sealed partial class VoxelOpenGlRenderer
             float verticalFade = 1.0 - smoothstep(
                 uEdgeFadeVerticalStart, uEdgeFadeVerticalEnd, verticalDistance);
             float lodFade = 1.0;
-            if (uLodFadeEnabled != 0 && vVoxelScale < 0.999)
+            // The grouped microvoxel volume spans one full parent block, so its
+            // proxy scale is 1.0. LOD must therefore follow the renderer setting,
+            // not the legacy per-microblock scale flag.
+            if (uLodFadeEnabled != 0)
             {
                 float distanceSquared = dot(cameraDelta, cameraDelta);
                 lodFade = 1.0 - smoothstep(
@@ -456,8 +459,10 @@ internal sealed partial class VoxelOpenGlRenderer
                     GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, RayVoxelProxyVertexCount, draw.Count);
                     chunkDrawn = true;
                     drawCalls++;
-                    Interlocked.Add(ref _lastCustomInstanceCount, draw.Count);
-                    Interlocked.Increment(ref _lastCustomInstanceBatchCount);
+                    Interlocked.Add(ref _lastRayVoxelInstanceCount, draw.Count);
+                    Interlocked.Add(ref _lastRayVoxelProxyVertexCount,
+                        (long)RayVoxelProxyVertexCount * draw.Count);
+                    Interlocked.Increment(ref _lastRayVoxelBatchCount);
                     _lastChunkDrawCalls++;
                     _lastTotalDrawCalls++;
                 }

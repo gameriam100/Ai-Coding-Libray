@@ -12,8 +12,6 @@ internal static class BakedChunkMesher
 {
     private const int Cell = 16;
     private const int Plane = 256;
-    private const int Words = Plane / 64;
-    private const int DetailQuadBudget = 60_000;
     private static readonly (int U, int V)[][] Corners =
     [
         [(0, 0), (0, 1), (1, 1), (1, 0)], [(0, 1), (0, 0), (1, 0), (1, 1)],
@@ -29,16 +27,17 @@ internal static class BakedChunkMesher
         List<PackedVoxelVertex> output, List<PackedVoxelVertex> detailOutput, CancellationToken token)
     {
         long detail = 0;
-        foreach (BakedPlacement placement in placements) detail += placement.Shape.DetailQuadCount;
-        bool asCubes = detail > DetailQuadBudget;
+        foreach (BakedPlacement placement in placements)
+            detail += placement.Shape.DetailQuadCount;
         int start = output.Count;
-        while (true)
+
+        void BuildOuterFaces(bool useCubeFallback)
         {
-            var surfaces = new Dictionary<Surface, ulong[]>();
+            var surfaces = new Dictionary<Surface, Dictionary<int, PlaneRow>>();
             foreach (BakedPlacement placement in placements)
             {
                 token.ThrowIfCancellationRequested();
-                AddOuterFaces(placement, asCubes ? BakedBlockShape.Cube : placement.Shape,
+                AddOuterFaces(placement, useCubeFallback ? BakedBlockShape.Cube : placement.Shape,
                     isSolid, shapeAt, faceLight, cullHiddenFaces, surfaces);
             }
             foreach (var pair in surfaces)
@@ -46,16 +45,26 @@ internal static class BakedChunkMesher
                 token.ThrowIfCancellationRequested();
                 Merge(pair.Key, pair.Value, regionOffsetX, regionOffsetY, regionOffsetZ, output);
             }
-            if (asCubes || output.Count / 4 <= IndexedChunkMeshBuilder.MaxQuadsPerChunk) break;
-            output.RemoveRange(start, output.Count - start);
-            asCubes = true;
         }
+
+        bool usedCubeFallback = false;
+        BuildOuterFaces(useCubeFallback: false);
+        if (output.Count / 4 > IndexedChunkMeshBuilder.MaxQuadsPerChunk)
+        {
+            output.RemoveRange(start, output.Count - start);
+            BuildOuterFaces(useCubeFallback: true);
+            usedCubeFallback = true;
+        }
+        if (output.Count / 4 > IndexedChunkMeshBuilder.MaxQuadsPerChunk)
+            throw new InvalidOperationException("Custom block outer geometry exceeds the chunk mesh limit.");
 
         // Outer faces stay in the always-visible base range. Interior microvoxel
         // faces are staged separately so the caller can append them after other
         // chunk detail and enforce the shared index-buffer limit once.
         int baseQuadCount = output.Count / 4;
-        if (asCubes || detail == 0) return baseQuadCount;
+        if (usedCubeFallback || detail == 0 ||
+            detail > IndexedChunkMeshBuilder.MaxQuadsPerChunk - baseQuadCount - detailOutput.Count / 4)
+            return baseQuadCount;
 
         foreach (BakedPlacement placement in placements)
         {
@@ -103,7 +112,8 @@ internal static class BakedChunkMesher
 
     private static void AddOuterFaces(in BakedPlacement block, BakedBlockShape shape,
         Func<int, int, int, bool> isSolid, Func<int, int, int, BakedBlockShape?> shapeAt,
-        Func<int, int, int, int, int> faceLight, bool cull, Dictionary<Surface, ulong[]> surfaces)
+        Func<int, int, int, int, int> faceLight, bool cull,
+        Dictionary<Surface, Dictionary<int, PlaneRow>> surfaces)
     {
         foreach (BakedQuad quad in shape.Quads)
         {
@@ -129,35 +139,82 @@ internal static class BakedChunkMesher
                 ? block.Layers[quad.Material] : block.LayerBase) + (face switch { 0 => 0, 1 => 1, _ => 2 });
             var key = new Surface(layer, face, axis * Cell + quad.Plane,
                 faceLight(block.X, block.Y, block.Z, face));
-            ulong[]? rows = null;
+            if (!surfaces.TryGetValue(key, out Dictionary<int, PlaneRow>? rows))
+                surfaces.Add(key, rows = new Dictionary<int, PlaneRow>());
             int mask = ((1 << quad.Width) - 1) << quad.U;
             int offset = cellU * Cell;
             for (int row = quad.V; row < quad.V + quad.Height; row++)
             {
                 int bits = neighbor is null ? mask : mask & ~neighbor.EdgeRow(face ^ 1, row);
                 if (bits == 0) continue;
-                if (rows is null && !surfaces.TryGetValue(key, out rows))
-                    surfaces[key] = rows = new ulong[Plane * Words];
-                int rowOffset = (cellV * Cell + row) * Words;
-                int word = offset >> 6;
-                int shift = offset & 63;
-                rows[rowOffset + word] |= (ulong)bits << shift;
-                if (shift > 48 && word + 1 < Words)
-                    rows[rowOffset + word + 1] |= (ulong)bits >> (64 - shift);
+                int rowIndex = cellV * Cell + row;
+                rows.TryGetValue(rowIndex, out PlaneRow rowMask);
+                rowMask.Add(offset, bits);
+                rows[rowIndex] = rowMask;
             }
         }
     }
 
-    private static void Merge(in Surface surface, ulong[] rows, int regionOffsetX, int regionOffsetY,
-        int regionOffsetZ, List<PackedVoxelVertex> output)
+    private struct PlaneRow
     {
-        bool Has(int u, int v) => (rows[v * Words + (u >> 6)] & (1UL << (u & 63))) != 0;
-        for (int v = 0; v < Plane; v++)
-        for (int word = 0; word < Words; word++)
+        private ulong _a, _b, _c, _d;
+
+        public void Add(int start, int bits)
         {
-            while (rows[v * Words + word] != 0)
+            int word = start >> 6;
+            int shift = start & 63;
+            ulong value = (ulong)(uint)bits << shift;
+            switch (word)
             {
-                int u = word * 64 + BitOperations.TrailingZeroCount(rows[v * Words + word]);
+                case 0: _a |= value; if (shift > 48) _b |= (ulong)(uint)bits >> (64 - shift); break;
+                case 1: _b |= value; if (shift > 48) _c |= (ulong)(uint)bits >> (64 - shift); break;
+                case 2: _c |= value; if (shift > 48) _d |= (ulong)(uint)bits >> (64 - shift); break;
+                case 3: _d |= value; break;
+                default: throw new ArgumentOutOfRangeException(nameof(start));
+            }
+        }
+
+        public readonly bool Contains(int column)
+        {
+            ulong word = (column >> 6) switch
+            {
+                0 => _a, 1 => _b, 2 => _c, 3 => _d, _ => 0
+            };
+            return (word & (1UL << (column & 63))) != 0;
+        }
+
+        public readonly bool TryGetFirst(out int column)
+        {
+            if (_a != 0) { column = BitOperations.TrailingZeroCount(_a); return true; }
+            if (_b != 0) { column = 64 + BitOperations.TrailingZeroCount(_b); return true; }
+            if (_c != 0) { column = 128 + BitOperations.TrailingZeroCount(_c); return true; }
+            if (_d != 0) { column = 192 + BitOperations.TrailingZeroCount(_d); return true; }
+            column = 0;
+            return false;
+        }
+
+        public void Remove(int column)
+        {
+            ulong mask = ~(1UL << (column & 63));
+            switch (column >> 6)
+            {
+                case 0: _a &= mask; break;
+                case 1: _b &= mask; break;
+                case 2: _c &= mask; break;
+                case 3: _d &= mask; break;
+            }
+        }
+    }
+
+    private static void Merge(in Surface surface, Dictionary<int, PlaneRow> rows,
+        int regionOffsetX, int regionOffsetY, int regionOffsetZ, List<PackedVoxelVertex> output)
+    {
+        bool Has(int u, int v) => rows.TryGetValue(v, out PlaneRow row) && row.Contains(u);
+        for (int v = 0; v < Plane; v++)
+        {
+            if (!rows.TryGetValue(v, out PlaneRow current)) continue;
+            while (current.TryGetFirst(out int u))
+            {
                 int width = 1;
                 while (u + width < Plane && Has(u + width, v)) width++;
                 int height = 1;
@@ -167,11 +224,17 @@ internal static class BakedChunkMesher
                     while (x < u + width && Has(x, v + height)) x++;
                     if (x < u + width) break;
                 }
+
                 for (int y = v; y < v + height; y++)
-                for (int x = u; x < u + width; x++)
-                    rows[y * Words + (x >> 6)] &= ~(1UL << (x & 63));
+                {
+                    if (!rows.TryGetValue(y, out PlaneRow row)) continue;
+                    for (int x = u; x < u + width; x++) row.Remove(x);
+                    rows[y] = row;
+                }
+
                 AddQuad(output, surface.Face, surface.Slice, u, v, width, height, surface.Layer,
                     surface.Sunlight / 7f, 0f, regionOffsetX, regionOffsetY, regionOffsetZ);
+                rows.TryGetValue(v, out current);
             }
         }
     }

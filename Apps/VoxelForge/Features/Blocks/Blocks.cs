@@ -198,9 +198,6 @@ public partial class MainWindow
                     var editItem = new MenuItem { Header = "Edit texture" };
                     editItem.Click += (_, _) => EditCustomTextureBlock(block.Id);
                     context.Items.Add(editItem);
-                    var geometryItem = new MenuItem { Header = "Edit 3D geometry" };
-                    geometryItem.Click += (_, _) => EditCustomBlockGeometry(block.Id);
-                    context.Items.Add(geometryItem);
                     var duplicateItem = new MenuItem { Header = "Duplicate" };
                     duplicateItem.Click += (_, _) => DuplicateCustomTextureBlock(block.Id);
                     context.Items.Add(duplicateItem);

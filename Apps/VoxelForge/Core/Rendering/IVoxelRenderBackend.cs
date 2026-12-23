@@ -92,9 +92,9 @@ internal interface IVoxelRenderBackend : IDisposable
     int LastChunkCandidateCount { get; }
     int LastChunkResidentTestCount { get; }
     int LastChunkDrawSubmissionCount { get; }
-    long LastCustomInstanceCount { get; }
-    int LastCustomInstanceBatchCount { get; }
-    long LastCustomInstanceIndexReferences { get; }
+    long LastRayVoxelInstanceCount { get; }
+    int LastRayVoxelBatchCount { get; }
+    long LastRayVoxelProxyVertexCount { get; }
     event Action? RenderWorkReady;
     RenderFrameMetrics LastFrameMetrics { get; }
 

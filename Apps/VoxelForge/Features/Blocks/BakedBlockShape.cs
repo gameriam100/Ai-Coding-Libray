@@ -37,13 +37,7 @@ internal sealed class BakedBlockShape
                 bucket.ResetShape(shape);
             if (bucket.Entries.TryGetValue(key, out BakedBlockShape? cached))
                 return cached;
-            // Render only a coarse 8x8x8 representation. Each coarse cell is
-            // expanded back to a 2x2x2 region so the existing 16-unit mesher,
-            // UVs, and chunk-boundary masks remain unchanged. Collision and the
-            // saved source shape continue to use the original 16x16x16 data.
-            CoarsenForRendering(shape, voxelMaterials, materials,
-                out bool[] renderShape, out byte[]? renderMaterials);
-            BakedBlockShape baked = Bake(renderShape, renderMaterials, materials);
+            BakedBlockShape baked = Bake(shape, voxelMaterials, materials);
             bucket.Entries.Add(key.Snapshot(), baked);
             return baked;
         }
@@ -104,83 +98,34 @@ internal sealed class BakedBlockShape
         }
     }
 
-    private static void CoarsenForRendering(bool[] source, byte[]? sourceMaterials,
-        string[]? materials, out bool[] coarseShape, out byte[]? coarseMaterials)
-    {
-        coarseShape = new bool[Size * Size * Size];
-        bool colored = sourceMaterials is { Length: Size * Size * Size } && materials is { Length: > 0 };
-        coarseMaterials = colored ? new byte[Size * Size * Size] : null;
-        for (int y = 0; y < Size; y += 2)
-        for (int z = 0; z < Size; z += 2)
-        for (int x = 0; x < Size; x += 2)
-        {
-            int filled = 0;
-            bool mixedMaterials = false;
-            int firstMaterial = -1;
-            for (int dy = 0; dy < 2; dy++)
-            for (int dz = 0; dz < 2; dz++)
-            for (int dx = 0; dx < 2; dx++)
-            {
-                int index = (x + dx) + Size * ((z + dz) + Size * (y + dy));
-                if (!source[index]) continue;
-                filled++;
-                if (!colored) continue;
-                int sourceMaterial = sourceMaterials![index];
-                if (firstMaterial < 0) firstMaterial = sourceMaterial;
-                else if (firstMaterial != sourceMaterial) mixedMaterials = true;
-            }
-
-            if (filled == 0) continue;
-
-            // Keep isolated voxels and mixed-color groups at source resolution.
-            // Majority-color replacement erased small details and color boundaries
-            // in the 3D block renderer. Uniform groups can still use the cheaper
-            // 8x8x8 representation.
-            if (filled == 1 || mixedMaterials)
-            {
-                for (int dy = 0; dy < 2; dy++)
-                for (int dz = 0; dz < 2; dz++)
-                for (int dx = 0; dx < 2; dx++)
-                {
-                    int index = (x + dx) + Size * ((z + dz) + Size * (y + dy));
-                    if (!source[index]) continue;
-                    coarseShape[index] = true;
-                    if (colored) coarseMaterials![index] = sourceMaterials![index];
-                }
-                continue;
-            }
-
-            byte material = colored ? (byte)firstMaterial : (byte)0;
-            for (int dy = 0; dy < 2; dy++)
-            for (int dz = 0; dz < 2; dz++)
-            for (int dx = 0; dx < 2; dx++)
-            {
-                int index = (x + dx) + Size * ((z + dz) + Size * (y + dy));
-                coarseShape[index] = true;
-                if (colored) coarseMaterials![index] = material;
-            }
-        }
-    }
-
     private static BakedBlockShape Bake(bool[] shape, byte[]? voxelMaterials, string[]? materials)
     {
         bool colored = voxelMaterials is { Length: Size * Size * Size } && materials is { Length: > 0 };
         int materialCount = colored ? materials!.Length : 1;
+        if (materialCount > byte.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(materials), "Custom shapes support at most 255 materials.");
         bool Filled(int x, int y, int z) =>
             (uint)x < Size && (uint)y < Size && (uint)z < Size && shape[x + Size * (z + Size * y)];
 
         var quads = new List<BakedQuad>();
         var edges = new ushort[6][];
-        var rows = new ushort[Size];
         for (int face = 0; face < 6; face++)
         {
             edges[face] = new ushort[Size];
             bool positive = face is 0 or 2 or 4;
             int edgeSlice = positive ? Size - 1 : 0;
+            var rowsByMaterial = new Dictionary<int, ushort[]>();
+            var activeMaterials = new List<int>();
+            var activeMaterialFlags = new bool[materialCount];
             for (int slice = 0; slice < Size; slice++)
-            for (int material = 0; material < materialCount; material++)
             {
-                Array.Clear(rows);
+                foreach (int material in activeMaterials)
+                {
+                    Array.Clear(rowsByMaterial[material]);
+                    activeMaterialFlags[colored ? material : 0] = false;
+                }
+                activeMaterials.Clear();
+
                 for (int v = 0; v < Size; v++)
                 for (int u = 0; u < Size; u++)
                 {
@@ -191,7 +136,6 @@ internal sealed class BakedBlockShape
                         _ => (u, v, slice)
                     };
                     if (!Filled(x, y, z)) continue;
-                    if (colored && voxelMaterials![x + Size * (z + Size * y)] != material) continue;
                     if (slice == edgeSlice) edges[face][v] |= (ushort)(1 << u);
                     int step = positive ? 1 : -1;
                     bool hidden = face switch
@@ -200,20 +144,39 @@ internal sealed class BakedBlockShape
                         2 or 3 => Filled(x + step, y, z),
                         _ => Filled(x, y, z + step)
                     };
-                    if (!hidden) rows[v] |= (ushort)(1 << u);
+                    if (hidden) continue;
+
+                    int voxelIndex = x + Size * (z + Size * y);
+                    int material = colored ? voxelMaterials![voxelIndex] : -1;
+                    if (colored && (uint)material >= (uint)materialCount) material = 0;
+                    if (!rowsByMaterial.TryGetValue(material, out ushort[]? rows))
+                        rowsByMaterial.Add(material, rows = new ushort[Size]);
+                    int trackingIndex = colored ? material : 0;
+                    if (!activeMaterialFlags[trackingIndex])
+                    {
+                        activeMaterialFlags[trackingIndex] = true;
+                        activeMaterials.Add(material);
+                    }
+                    rows[v] |= (ushort)(1 << u);
                 }
-                for (int v = 0; v < Size; v++)
-                for (int u = 0; u < Size; u++)
+
+                foreach (int material in activeMaterials)
                 {
-                    if ((rows[v] & (1 << u)) == 0) continue;
-                    int width = 1;
-                    while (u + width < Size && (rows[v] & (1 << (u + width))) != 0) width++;
-                    int mask = ((1 << width) - 1) << u;
-                    int height = 1;
-                    while (v + height < Size && (rows[v + height] & mask) == mask) height++;
-                    for (int row = v; row < v + height; row++) rows[row] = (ushort)(rows[row] & ~mask);
-                    quads.Add(new BakedQuad((byte)face, (byte)(positive ? slice + 1 : slice),
-                        (byte)u, (byte)v, (byte)width, (byte)height, slice == edgeSlice, colored ? (byte)material : byte.MaxValue));
+                    ushort[] rows = rowsByMaterial[material];
+                    for (int v = 0; v < Size; v++)
+                    for (int u = 0; u < Size; u++)
+                    {
+                        if ((rows[v] & (1 << u)) == 0) continue;
+                        int width = 1;
+                        while (u + width < Size && (rows[v] & (1 << (u + width))) != 0) width++;
+                        int mask = ((1 << width) - 1) << u;
+                        int height = 1;
+                        while (v + height < Size && (rows[v + height] & mask) == mask) height++;
+                        for (int row = v; row < v + height; row++) rows[row] = (ushort)(rows[row] & ~mask);
+                        quads.Add(new BakedQuad((byte)face, (byte)(positive ? slice + 1 : slice),
+                            (byte)u, (byte)v, (byte)width, (byte)height, slice == edgeSlice,
+                            colored ? (byte)material : byte.MaxValue));
+                    }
                 }
             }
         }
