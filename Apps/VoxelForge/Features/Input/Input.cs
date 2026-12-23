@@ -18,6 +18,9 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
+    private readonly List<MicroCell> _smallPlaceStrokeCells = new();
+    private readonly HashSet<MicroCell> _smallPlaceStrokeSet = new();
+
     private void Effects_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents) return;
@@ -185,10 +188,12 @@ public partial class MainWindow
             {
                 _rightDragging = true; _leftDragging = false;
                 _lastSmallPlaceCell = null; _strokeUndoCaptured = false;
+                _smallPlaceStrokeCells.Clear();
+                _smallPlaceStrokeSet.Clear();
                 MicroCell target = _brushMode == "Paint" ? microHit : ResolveAdjacentMicroCell(hit, point, out _);
-                CaptureStrokeUndo();
-                ApplySmallPlaceAt(target);
+                QueueSmallPlacePreview(target);
                 _lastSmallPlaceCell = target;
+                _editTimer.Start();
                 CaptureWorldPointer(nativeInput);
                 
                 return;
@@ -249,9 +254,63 @@ public partial class MainWindow
     
     }
 
+    private void QueueSmallPlacePreview(MicroCell target)
+    {
+        if (InMicroBounds(target) && _smallPlaceStrokeSet.Add(target))
+            _smallPlaceStrokeCells.Add(target);
+    }
+
+    private void CommitSmallPlaceStroke()
+    {
+        if (_smallPlaceStrokeCells.Count == 0)
+        {
+            _smallPlaceStrokeSet.Clear();
+            return;
+        }
+
+        MicroCell[] pending = _smallPlaceStrokeCells.ToArray();
+        _smallPlaceStrokeCells.Clear();
+        _smallPlaceStrokeSet.Clear();
+        var touched = new List<MicroCell>();
+        var changedParents = new HashSet<Cell>();
+
+        foreach (MicroCell target in pending)
+        {
+            if (!InMicroBounds(target)) continue;
+            Cell parent = ToBlockCell(target);
+            bool expandingLargeBlock = _voxels.ContainsKey(parent);
+            bool alreadySelected = _smallVoxels.TryGetValue(target, out ushort existing) &&
+                existing == _materials.GetId(SelectedBlock);
+            if (!expandingLargeBlock && alreadySelected) continue;
+            if (IsPlayerIntersectingMicroCell(target))
+            {
+                ShowStatus("Cannot place a small block inside the player.");
+                continue;
+            }
+
+            if (!_strokeUndoCaptured) CaptureStrokeUndo();
+            if (expandingLargeBlock)
+            {
+                touched.AddRange(ExpandBlockToMicroCells(parent));
+                changedParents.Add(parent);
+            }
+            if (SetSmallVoxel(target, SelectedBlock))
+            {
+                touched.Add(target);
+                changedParents.Add(parent);
+            }
+        }
+
+        if (touched.Count == 0) return;
+        RefreshChunksForMicroCells(touched);
+        EmitEditFeedback(changedParents, placing: true);
+        ScheduleAutosave();
+    }
+
     private void CaptureWorldPointer(bool nativeInput)
     {
-        if (!nativeInput) Mouse.Capture(OpenGlViewport, CaptureMode.Element);
+        if (!nativeInput && !_isInteractive)
+            Mouse.Capture(OpenGlViewport, CaptureMode.Element);
     }
 
     private void ReleaseWorldPointerCapture()
@@ -425,8 +484,7 @@ public partial class MainWindow
             if (smallHit?.SmallCell is not { } hitMicro) return;
             MicroCell targetMicro = _brushMode == "Paint" ? hitMicro : ResolveAdjacentMicroCell(smallHit, point, out _);
             if (_lastSmallPlaceCell == targetMicro) return;
-            CaptureStrokeUndo();
-            ApplySmallPlaceAt(targetMicro);
+            QueueSmallPlacePreview(targetMicro);
             _lastSmallPlaceCell = targetMicro;
             return;
         }
@@ -480,12 +538,13 @@ public partial class MainWindow
         {
             _rightDragging = false;
             _lastSmallPlaceCell = null;
-            CommitActiveVoxelStroke();
+            if (_smallBlocksMode) CommitSmallPlaceStroke();
+            else CommitActiveVoxelStroke();
             if (_placeSpeed is "normal" or "fast")
                 FlushEditQueue(_placeQueue, true);
         }
-        if (!nativeInput && ((!_isInteractive || _interactiveMenuOpen) && Mouse.Captured == OpenGlViewport ||
-            !_isOrbiting && !_rightDragging && !_leftDragging && !_isInteractive))
+        if (!nativeInput && !_isOrbiting && !_rightDragging && !_leftDragging &&
+            Mouse.Captured == OpenGlViewport)
             Mouse.Capture(null);
         if (!_rightDragging && !_leftDragging)
         {
