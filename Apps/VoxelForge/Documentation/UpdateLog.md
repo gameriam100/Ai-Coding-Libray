@@ -1,3 +1,4 @@
+1.6.075 — Stabilized mouse capture, selection priority, and saved editor modes.
 1.6.074 — Unified connected building and corrected placement targeting.
 1.6.073 — Fixed first-person multi-place input and selection dragging.
 1.6.072 — Unified build modes and improved selection tools.
