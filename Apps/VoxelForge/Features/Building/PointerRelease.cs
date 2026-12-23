@@ -20,20 +20,22 @@ public partial class MainWindow
 {
     private void WorldView_MouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (_isInteractive && !_interactiveMenuOpen && _rawMouseInput.IsRegistered)
+        if (!IsFirstPersonPointerSourceActive(PointerButtonInputSource.Wpf))
         {
             e.Handled = true;
             return;
         }
-        WorldView_MouseUpCore(e.ChangedButton, e.GetPosition(OpenGlViewport), nativeInput: false);
+        WorldView_MouseUpCore(e.ChangedButton, e.GetPosition(OpenGlViewport), nativeInput: false,
+            inputSource: PointerButtonInputSource.Wpf);
         RestoreInteractivePointerLockAfterButtonInput();
         e.Handled = true;
     }
 
-    private void WorldView_MouseUpCore(MouseButton changedButton, Point viewportPoint, bool nativeInput)
+    private void WorldView_MouseUpCore(MouseButton changedButton, Point viewportPoint, bool nativeInput,
+        PointerButtonInputSource inputSource = PointerButtonInputSource.Wpf)
     {
         if (!_editorStateInitialized) return;
-        if (!TryAcceptPointerButtonTransition(changedButton, pressed: false)) return;
+        if (!TryAcceptPointerButtonTransition(changedButton, pressed: false, inputSource)) return;
         if ((changedButton == MouseButton.Left && !_leftDragging && _rightDragging) ||
             (changedButton == MouseButton.Right && !_rightDragging && _leftDragging))
             return;
@@ -150,6 +152,37 @@ public partial class MainWindow
         // that is currently being handled. All other capture/focus losses invalidate it.
         if (!_preservePointerButtonStateOnCaptureLoss)
             _pointerButtonEventGate.Reset();
+    }
+
+    private const int VkLeftButton = 0x01;
+    private const int VkRightButton = 0x02;
+    private const int VkMiddleButton = 0x04;
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int virtualKey);
+
+    private void RecoverMissedFirstPersonPointerReleases()
+    {
+        if (!_isInteractive || _interactiveMenuOpen || !IsActive) return;
+
+        int physicalMask = 0;
+        if ((GetAsyncKeyState(VkLeftButton) & 0x8000) != 0) physicalMask |= 1;
+        if ((GetAsyncKeyState(VkRightButton) & 0x8000) != 0) physicalMask |= 2;
+        if ((GetAsyncKeyState(VkMiddleButton) & 0x8000) != 0) physicalMask |= 4;
+
+        int missingMask = _pointerButtonEventGate.GetMissingReleaseMask(physicalMask);
+        if (missingMask == 0) return;
+
+        Point center = RendererViewportCenter;
+        if ((missingMask & 1) != 0)
+            WorldView_MouseUpCore(MouseButton.Left, center, nativeInput: true,
+                inputSource: PointerButtonInputSource.PhysicalRecovery);
+        if ((missingMask & 2) != 0)
+            WorldView_MouseUpCore(MouseButton.Right, center, nativeInput: true,
+                inputSource: PointerButtonInputSource.PhysicalRecovery);
+        if ((missingMask & 4) != 0)
+            WorldView_MouseUpCore(MouseButton.Middle, center, nativeInput: true,
+                inputSource: PointerButtonInputSource.PhysicalRecovery);
     }
 
     private void WorldView_MouseWheel(object sender, MouseWheelEventArgs e)
