@@ -1,3 +1,5 @@
+1.6.085 — Cover player simulation snapshot revisions and final camera-state handoff with regression checks.
+1.6.084 — Add regression diagnostics for accumulated and concurrent player mouse input.
 1.6.083 — Detach the Raw Input window hook immediately when device registration fails.
 1.6.082 — Include shared GPU memory in compact diagnostics for integrated graphics systems.
 1.6.081 — Count rolling FPS on every native render callback instead of coalesced WPF metrics dispatches.
