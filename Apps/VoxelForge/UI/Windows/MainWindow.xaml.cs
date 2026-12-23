@@ -598,10 +598,10 @@ public partial class MainWindow : Window
         PopulateBlockPalette();
         OpenMenuSection(_activeTab);
         _editorStateInitialized = true;
-        UpdateChunkVisibility(true);
-        // The initial camera was positioned before autosave/world data finished
-        // loading. Re-center on the restored build once its voxel bounds are known.
+        // Position the camera from the loaded world before choosing the first
+        // streaming priority. This ensures the initial chunks are queued nearby.
         ResetCamera();
+        UpdateChunkVisibility(true);
         UpdateViewportHudVisibility();
         UpdateSelectionInfo();
         if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
