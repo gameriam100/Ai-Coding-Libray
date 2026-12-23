@@ -115,7 +115,9 @@ internal static class IndexedChunkMeshDiagnostics
     private static void VerifyRayOnlyChunkMesh()
     {
         var builder = new RayVoxelChunkDataBuilder();
-        builder.Add("stone", 1, 2, 3, RayVoxelShape.CreateCube().Voxels.Span);
+        var occupancy = new bool[RayVoxelShape.VoxelCount];
+        Array.Fill(occupancy, true);
+        builder.Add("stone", 1, 2, 3, occupancy);
         RayVoxelChunkData rayData = builder.Build();
         IndexedChunkMesh mesh = IndexedChunkMesh.Empty with { RayVoxelData = rayData };
 
