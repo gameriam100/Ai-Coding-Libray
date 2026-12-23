@@ -272,15 +272,27 @@ public partial class MainWindow
 
     private void WorldView_MouseMove(object sender, MouseEventArgs e)
     {
+        WorldView_MouseMoveCore(
+            e.GetPosition(OpenGlViewport),
+            e.LeftButton == MouseButtonState.Pressed,
+            e.RightButton == MouseButtonState.Pressed,
+            e.MiddleButton == MouseButtonState.Pressed,
+            nativeInput: false);
+    }
+
+    private void WorldView_MouseMoveCore(Point viewportPoint,
+        bool leftButtonPressed, bool rightButtonPressed, bool middleButtonPressed, bool nativeInput)
+    {
         if (!_editorStateInitialized) return;
         if (_interactiveMenuOpen && !_isInteractive) return;
         if (_isInteractive && _interactiveMenuOpen)
         {
-            Point menuPoint = e.GetPosition(OpenGlViewport);
-            if (menuPoint.X < 0 || menuPoint.Y < 0 ||
-                menuPoint.X >= OpenGlViewport.ActualWidth || menuPoint.Y >= OpenGlViewport.ActualHeight ||
-                IsPointerOverInteractiveMenu(menuPoint))
+            if (viewportPoint.X < _rendererViewportLeftDip ||
+                viewportPoint.X >= _rendererViewportLeftDip + RendererViewportWidthDip ||
+                viewportPoint.Y < 0 || viewportPoint.Y >= RendererViewportHeightDip ||
+                IsPointerOverInteractiveMenu(viewportPoint))
                 return;
+            Point menuPoint = ToRendererViewportPoint(viewportPoint);
             _lastPointerDeltaX = Math.Clamp(menuPoint.X - _lastMouse.X, -120.0, 120.0);
             _lastPointerDeltaY = Math.Clamp(menuPoint.Y - _lastMouse.Y, -120.0, 120.0);
             if (Math.Abs(_lastPointerDeltaX) + Math.Abs(_lastPointerDeltaY) > 0.25)
@@ -296,13 +308,13 @@ public partial class MainWindow
         {
             if (_isInteractive)
             {
-                Point now = e.GetPosition(OpenGlViewport);
+                Point now = ToRendererViewportPoint(viewportPoint);
                 Vector delta = now - _lastMouse;
                 _lastMouse = now;
                 _selectionDragTotal += delta;
                 UpdateSelectionHandleDrag(_selectionDragTotal);
             }
-            else UpdateSelectionHandleDrag(e.GetPosition(OpenGlViewport) - _selectionDrag.StartPoint);
+            else UpdateSelectionHandleDrag(ToRendererViewportPoint(viewportPoint) - _selectionDrag.StartPoint);
             return;
         }
 
@@ -312,7 +324,7 @@ public partial class MainWindow
             // forwarded to the same background simulation instead of changing the
             // camera directly inside this WPF event handler.
             if (_rawMouseInput.IsRegistered) return;
-            Point now = e.GetPosition(OpenGlViewport);
+            Point now = ToRendererViewportPoint(viewportPoint);
             double dx = Math.Clamp(now.X - _lastMouse.X, -120.0, 120.0);
             double dy = Math.Clamp(now.Y - _lastMouse.Y, -120.0, 120.0);
             _lastMouse = now;
@@ -324,14 +336,14 @@ public partial class MainWindow
                 Interlocked.Exchange(ref _lastInteractiveInputTimestamp,
                     System.Diagnostics.Stopwatch.GetTimestamp());
             }
-            Point aim = new(OpenGlViewport.ActualWidth / 2, OpenGlViewport.ActualHeight / 2);
+            Point aim = RendererViewportCenter;
             if (_leftDragging) HandleBreakMovement(aim);
             else if (_rightDragging) HandlePlaceMovement(aim);
             else UpdatePreview(aim, minimumIntervalMilliseconds: 80);
             return;
         }
 
-        Point point = e.GetPosition(OpenGlViewport);
+        Point point = ToRendererViewportPoint(viewportPoint);
         double pointerDeltaX = Math.Clamp(point.X - _lastMouse.X, -160.0, 160.0);
         double pointerDeltaY = Math.Clamp(point.Y - _lastMouse.Y, -160.0, 160.0);
         if (!_isOrbiting)
@@ -341,7 +353,7 @@ public partial class MainWindow
             if (Math.Abs(pointerDeltaX) + Math.Abs(pointerDeltaY) > 0.25)
                 _lastPointerMotionTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
         }
-        if (_isOrbiting && e.MiddleButton == MouseButtonState.Pressed)
+        if (_isOrbiting && middleButtonPressed)
         {
             double dx = Math.Clamp(point.X - _lastMouse.X, -160.0, 160.0);
             double dy = Math.Clamp(point.Y - _lastMouse.Y, -160.0, 160.0);
@@ -349,11 +361,11 @@ public partial class MainWindow
             _pitch = Math.Clamp(_pitch + dy * 0.0055 * _mouseSensitivity, -1.48, 1.48);
             ScheduleOrbitCameraUpdate();
         }
-        else if (_leftDragging && e.LeftButton == MouseButtonState.Pressed)
+        else if (_leftDragging && leftButtonPressed)
         {
             HandleBreakMovement(point);
         }
-        else if (_rightDragging && e.RightButton == MouseButtonState.Pressed)
+        else if (_rightDragging && rightButtonPressed)
         {
             HandlePlaceMovement(point);
         }
@@ -363,6 +375,7 @@ public partial class MainWindow
             UpdatePreview(point);
         }
         _lastMouse = point;
+    
     }
 
     private void HandleBreakMovement(Point point)
@@ -416,30 +429,36 @@ public partial class MainWindow
 
     private void WorldView_MouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (!_editorStateInitialized) { e.Handled = true; return; }
-        if (e.ChangedButton == MouseButton.Left && _selectionDrag is not null)
+        WorldView_MouseUpCore(e.ChangedButton, e.GetPosition(OpenGlViewport), nativeInput: false);
+        e.Handled = true;
+    }
+
+    private void WorldView_MouseUpCore(MouseButton changedButton, Point viewportPoint, bool nativeInput)
+    {
+        if (!_editorStateInitialized) {  return; }
+        if (changedButton == MouseButton.Left && _selectionDrag is not null)
         {
             _selectionDrag = null;
             _selectionDragTotal = new Vector();
-            if ((!_isInteractive || _interactiveMenuOpen) && Mouse.Captured == OpenGlViewport) Mouse.Capture(null);
+            if (!nativeInput && (!_isInteractive || _interactiveMenuOpen) && Mouse.Captured == OpenGlViewport) Mouse.Capture(null);
             UpdateSelectionVisual();
             ScheduleAutosave();
-            e.Handled = true;
+            
             return;
         }
-        if (e.ChangedButton == MouseButton.Middle)
+        if (changedButton == MouseButton.Middle)
         {
             _isOrbiting = false;
             FlushOrbitCameraUpdate();
         }
-        if (e.ChangedButton == MouseButton.Left)
+        if (changedButton == MouseButton.Left)
         {
             _leftDragging = false;
             _lastSmallBreakCell = null;
             CommitActiveVoxelStroke();
             FlushEditQueue(_breakQueue, false);
         }
-        if (e.ChangedButton == MouseButton.Right)
+        if (changedButton == MouseButton.Right)
         {
             _rightDragging = false;
             _lastSmallPlaceCell = null;
@@ -447,9 +466,8 @@ public partial class MainWindow
             if (_placeSpeed is "normal" or "fast")
                 FlushEditQueue(_placeQueue, true);
         }
-        if ((!_isInteractive || _interactiveMenuOpen) && Mouse.Captured == OpenGlViewport)
-            Mouse.Capture(null);
-        else if (!_isOrbiting && !_rightDragging && !_leftDragging && !_isInteractive)
+        if (!nativeInput && ((!_isInteractive || _interactiveMenuOpen) && Mouse.Captured == OpenGlViewport ||
+            !_isOrbiting && !_rightDragging && !_leftDragging && !_isInteractive))
             Mouse.Capture(null);
         if (!_rightDragging && !_leftDragging)
         {
@@ -466,18 +484,22 @@ public partial class MainWindow
             }
             ScheduleAutosave();
         }
-        e.Handled = true;
+        
+    
     }
 
     private void WorldView_MouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (!_editorStateInitialized) { e.Handled = true; return; }
-        if (_isInteractive || _interactiveMenuOpen) return;
-        _distance = Math.Clamp(_distance * (e.Delta > 0 ? 0.88 : 1.14), 3.5, 500);
-        // Wheel devices can emit several deltas in one display interval. Apply
-        // the newest zoom value through the same coalesced camera update path.
-        ScheduleOrbitCameraUpdate();
+        WorldView_MouseWheelCore(e.Delta);
         e.Handled = true;
+    }
+
+    private void WorldView_MouseWheelCore(double delta)
+    {
+        if (!_editorStateInitialized) return;
+        if (_isInteractive || _interactiveMenuOpen) return;
+        _distance = Math.Clamp(_distance * (delta > 0 ? 0.88 : 1.14), 3.5, 500);
+        ScheduleOrbitCameraUpdate();
     }
 
     private void WorldView_MouseLeave(object sender, MouseEventArgs e)
