@@ -19,7 +19,7 @@ namespace VoxelForge.Native;
 public partial class MainWindow
 {
     private const int MaxEditOperationsPerDispatcherPass = 8;
-    private const int StrokePreviewFramesPerSecond = 60;
+    private const int StrokePreviewFramesPerSecond = 30;
     private const int EditChunkRefreshFramesPerSecond = 30;
     private long _lastStrokePreviewBuildTimestamp;
     private long _lastEditChunkRefreshTimestamp;
@@ -73,13 +73,13 @@ public partial class MainWindow
         int steps = (int)Math.Round(Math.Clamp(Vector3D.DotProduct(moved, line) / line.LengthSquared,
             -MaximumStrokePreviewCells, MaximumStrokePreviewCells));
         Cell target = SetAxisCell(start, lineAxis, AxisCell(start, lineAxis) + steps);
-        if (_strokeLastCenter == target) return;
+        Cell previous = _strokeLastCenter ?? start;
+        if (previous == target || _strokePreviewTruncated) return;
 
-        _strokeCenterCells.Clear();
-        _strokeCenterSet.Clear();
-        _strokePreviewCells.Clear();
-        _strokePreviewTruncated = false;
-        foreach (Cell cell in TraceVoxelLine(start, target))
+        // Extend from the last accepted endpoint. Rebuilding the entire line from
+        // the original start on every mouse event made long drags increasingly
+        // expensive and caused visible pauses while flying/building.
+        foreach (Cell cell in TraceVoxelLine(previous, target))
         {
             if (!InBounds(cell) || _strokePreviewTruncated) break;
             AddStrokeCenter(cell);
