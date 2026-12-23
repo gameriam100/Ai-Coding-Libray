@@ -1,3 +1,4 @@
+1.6.044 — Added a GPU-budget preflight for ray voxel shape textures, per-chunk instance buffers, and shared proxy geometry. If the ray representation would exceed the renderer's GPU limit, the chunk keeps its existing packed-mesh fallback instead of partially allocating ray resources.
 1.6.043 — Fixed ray-rendered block face detection at cube entry so atlas selection and face lighting use the true entry normal instead of the dominant ray axis.
 1.6.042 — Added a fast incremental development build mode that launches from a separate output folder; compressed self-contained single-file publishing is now an explicit option.
 1.6.041 — Autosave and project-save UI timing now includes both the RLE world snapshot copy and project metadata DTO preparation; serialization and file writing remain measured separately on a worker.
