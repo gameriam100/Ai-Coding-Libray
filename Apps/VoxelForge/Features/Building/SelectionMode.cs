@@ -24,8 +24,8 @@ public partial class MainWindow
         {
             _selectionA = cell;
             _selectionB = null;
-            _selectionPickMode = 0;
-            ShowStatus($"Pos 1 set: {cell.X}, {cell.Y}, {cell.Z}.");
+            _selectionPickMode = 2;
+            ShowStatus($"Position 1 set: {cell.X}, {cell.Y}, {cell.Z}. Pick Position 2 next.");
         }
         else if (_selectionPickMode == 2)
         {
@@ -64,24 +64,18 @@ public partial class MainWindow
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
     }
 
-    private void PickCornerA_Click(object sender, RoutedEventArgs e)
+    private void PickSelectionArea_Click(object sender, RoutedEventArgs e)
     {
+        _selectionA = null;
+        _selectionB = null;
         _selectionPickMode = 1;
         UpdateSelectionInfo();
+        UpdateSelectionVisual();
         UpdateSelectionPickBanner();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
         FocusViewportForPointerInput();
-    }
-
-    private void PickCornerB_Click(object sender, RoutedEventArgs e)
-    {
-        _selectionPickMode = 2;
-        UpdateSelectionInfo();
-        UpdateSelectionPickBanner();
-        _lastPreviewSignature = null;
-        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
-        FocusViewportForPointerInput();
+        ShowStatus("Right-click Position 1, then Position 2.");
     }
 
     private void CancelSelectionPick_Click(object sender, RoutedEventArgs e) => CancelSelectionPick();
