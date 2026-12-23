@@ -168,10 +168,14 @@ internal static class PlayerInputBufferDiagnostics
             throw new InvalidOperationException("The native renderer must be the fallback when Raw Input is unavailable.");
         if (FirstPersonPointerInputRules.Resolve(true, false, false, false) != PointerButtonInputSource.Wpf)
             throw new InvalidOperationException("WPF must be the final fallback when the native renderer is unavailable.");
-        if (FirstPersonPointerInputRules.IsSourceActive(true, false, true, true, PointerButtonInputSource.NativeRenderer))
-            throw new InvalidOperationException("The native fallback must not compete with registered Raw Input.");
+        if (!FirstPersonPointerInputRules.IsSourceActive(true, false, true, true, PointerButtonInputSource.NativeRenderer))
+            throw new InvalidOperationException("The native renderer must remain an active backup when Raw Input is registered.");
         if (!FirstPersonPointerInputRules.IsSourceActive(true, false, false, true, PointerButtonInputSource.NativeRenderer))
             throw new InvalidOperationException("The native renderer fallback should be active when Raw Input is unavailable.");
+        if (FirstPersonPointerInputRules.IsSourceActive(true, false, true, true, PointerButtonInputSource.Wpf))
+            throw new InvalidOperationException("WPF must not compete with the visible native renderer in first-person gameplay.");
+        if (!FirstPersonPointerInputRules.IsSourceActive(true, false, true, false, PointerButtonInputSource.Wpf))
+            throw new InvalidOperationException("WPF must back up Raw Input when the native renderer is unavailable.");
         if (!FirstPersonPointerInputRules.IsSourceActive(false, false, true, true, PointerButtonInputSource.Wpf))
             throw new InvalidOperationException("Editor WPF input must remain available outside first-person gameplay.");
     }
