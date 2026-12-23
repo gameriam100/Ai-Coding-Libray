@@ -175,14 +175,23 @@ public partial class MainWindow
 
         Point center = RendererViewportCenter;
         if ((missingMask & 1) != 0)
+        {
+            _renderHost.ReconcilePointerButtonReleased(RenderPointerButton.Left);
             WorldView_MouseUpCore(MouseButton.Left, center, nativeInput: true,
                 inputSource: PointerButtonInputSource.PhysicalRecovery);
+        }
         if ((missingMask & 2) != 0)
+        {
+            _renderHost.ReconcilePointerButtonReleased(RenderPointerButton.Right);
             WorldView_MouseUpCore(MouseButton.Right, center, nativeInput: true,
                 inputSource: PointerButtonInputSource.PhysicalRecovery);
+        }
         if ((missingMask & 4) != 0)
+        {
+            _renderHost.ReconcilePointerButtonReleased(RenderPointerButton.Middle);
             WorldView_MouseUpCore(MouseButton.Middle, center, nativeInput: true,
                 inputSource: PointerButtonInputSource.PhysicalRecovery);
+        }
     }
 
     private void WorldView_MouseWheel(object sender, MouseWheelEventArgs e)
