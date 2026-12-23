@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 
@@ -25,6 +26,10 @@ internal sealed class RawMouseInputService : IDisposable
     private readonly Action _inputReceived;
     private readonly Action _recenterCursor;
     private readonly AtomicMouseDeltaBuffer _deltaBuffer;
+    private readonly Func<bool> _routePointerButtons;
+    private readonly Action<MouseButton, bool> _pointerButtonChanged;
+    private readonly Func<bool> _selectionDragActive;
+    private readonly Action<double, double> _selectionDragDelta;
     private readonly Dictionary<IntPtr, (int X, int Y)> _lastAbsolutePositions = new();
     private HwndSource? _source;
     private IntPtr _buffer;
@@ -32,7 +37,9 @@ internal sealed class RawMouseInputService : IDisposable
     private bool _disposed;
 
     public RawMouseInputService(Window owner, Func<bool> shouldProcessInput, Action dpiChanged,
-        Action inputReceived, Action recenterCursor, AtomicMouseDeltaBuffer deltaBuffer)
+        Action inputReceived, Action recenterCursor, AtomicMouseDeltaBuffer deltaBuffer,
+        Func<bool> routePointerButtons, Action<MouseButton, bool> pointerButtonChanged,
+        Func<bool> selectionDragActive, Action<double, double> selectionDragDelta)
     {
         _owner = owner;
         _shouldProcessInput = shouldProcessInput;
@@ -40,6 +47,10 @@ internal sealed class RawMouseInputService : IDisposable
         _inputReceived = inputReceived;
         _recenterCursor = recenterCursor;
         _deltaBuffer = deltaBuffer;
+        _routePointerButtons = routePointerButtons;
+        _pointerButtonChanged = pointerButtonChanged;
+        _selectionDragActive = selectionDragActive;
+        _selectionDragDelta = selectionDragDelta;
     }
 
     public bool IsRegistered => _registered;
@@ -118,9 +129,23 @@ internal sealed class RawMouseInputService : IDisposable
                 _lastAbsolutePositions[header.Device] = current;
             }
 
-            _deltaBuffer.Add(deltaX, deltaY);
+            if (_routePointerButtons())
+            {
+                ushort flags = mouse.ButtonFlags;
+                if ((flags & 0x0001) != 0) _pointerButtonChanged(MouseButton.Left, true);
+                if ((flags & 0x0002) != 0) _pointerButtonChanged(MouseButton.Left, false);
+                if ((flags & 0x0004) != 0) _pointerButtonChanged(MouseButton.Right, true);
+                if ((flags & 0x0008) != 0) _pointerButtonChanged(MouseButton.Right, false);
+                if ((flags & 0x0010) != 0) _pointerButtonChanged(MouseButton.Middle, true);
+                if ((flags & 0x0020) != 0) _pointerButtonChanged(MouseButton.Middle, false);
+            }
+
             if (Math.Abs(deltaX) + Math.Abs(deltaY) > 0.01)
             {
+                if (_selectionDragActive())
+                    _selectionDragDelta(deltaX, deltaY);
+                else
+                    _deltaBuffer.Add(deltaX, deltaY);
                 _inputReceived();
                 _recenterCursor();
             }
