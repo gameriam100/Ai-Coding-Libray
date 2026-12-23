@@ -274,6 +274,7 @@ public partial class MainWindow
             if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
             _openGlAvailable = true;
             UpdateNativeRendererBounds();
+            if (_editorStateInitialized) UpdateChunkVisibility(true);
             RequestViewportRender();
         }));
     }
@@ -423,9 +424,24 @@ public partial class MainWindow
     {
         try
         {
+            string logDirectory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoxelForge");
+            Directory.CreateDirectory(logDirectory);
+            File.AppendAllText(Path.Combine(logDirectory, "renderer-error.log"),
+                $"[{DateTimeOffset.Now:O}]{Environment.NewLine}{exception}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch { }
+
+        try
+        {
             Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
             {
                 _openGlAvailable = false;
+                if (DiagnosticsHudText is not null)
+                {
+                    DiagnosticsHudText.Text = $"RENDER ERROR · {exception.GetType().Name}: {exception.Message}";
+                    DiagnosticsHudBorder.Visibility = Visibility.Visible;
+                }
                 ShowStatus($"OpenGL renderer startup failed: {exception.Message}");
             }));
         }

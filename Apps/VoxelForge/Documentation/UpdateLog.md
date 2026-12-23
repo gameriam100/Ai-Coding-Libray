@@ -1,3 +1,4 @@
+1.6.051 — Fixed startup chunk streaming and removed unused legacy render paths.
 1.6.050 — Restored ray-only chunk drawing when legacy mesh buffers are absent.
 1.6.049 — Connected native viewport mouse input, camera picking, and editor overlays.
 1.6.048 — Build voxel chunks as ray instances; skip duplicate triangle meshes.

@@ -598,6 +598,7 @@ public partial class MainWindow : Window
         PopulateBlockPalette();
         OpenMenuSection(_activeTab);
         _editorStateInitialized = true;
+        UpdateChunkVisibility(true);
         // The initial camera was positioned before autosave/world data finished
         // loading. Re-center on the restored build once its voxel bounds are known.
         ResetCamera();
