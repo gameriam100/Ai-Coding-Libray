@@ -35,6 +35,14 @@ internal static class FirstPersonPointerInputRules
         if (!isInteractive || menuOpen)
             return source != PointerButtonInputSource.None;
 
-        return Resolve(isInteractive, menuOpen, rawInputRegistered, nativeRendererStarted) == source;
+        return source switch
+        {
+            PointerButtonInputSource.RawInput => rawInputRegistered,
+            // The native window is a release-safe backup even when Raw Input
+            // registered; transition mirrors suppress copies of the same click.
+            PointerButtonInputSource.NativeRenderer => nativeRendererStarted,
+            PointerButtonInputSource.Wpf => !nativeRendererStarted,
+            _ => false
+        };
     }
 }
