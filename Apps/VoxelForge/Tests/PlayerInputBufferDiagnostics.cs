@@ -7,6 +7,7 @@ internal static class PlayerInputBufferDiagnostics
         VerifyAccumulationAndSingleConsumption();
         VerifyClearDiscardsPendingInput();
         VerifyConcurrentHighRateAccumulation();
+        VerifyRevisionedSnapshotPublication();
     }
 
     private static void VerifyAccumulationAndSingleConsumption()
@@ -55,6 +56,36 @@ internal static class PlayerInputBufferDiagnostics
         (double x, double y) = buffer.Consume();
         AssertNear(x, updateCount * 0.25, "Concurrent horizontal mouse delta");
         AssertNear(y, updateCount * -0.5, "Concurrent vertical mouse delta");
+    }
+
+
+    private static void VerifyRevisionedSnapshotPublication()
+    {
+        var mailbox = new RevisionedLatestMailbox<string>();
+        mailbox.SetRevision(10, clearPending: true);
+
+        if (!mailbox.Publish(10, "first"))
+            throw new InvalidOperationException("The active simulation revision should publish a snapshot.");
+        if (!mailbox.Publish(10, "latest"))
+            throw new InvalidOperationException("A newer snapshot from the active revision should replace the prior one.");
+        if (mailbox.Publish(9, "stale"))
+            throw new InvalidOperationException("A stale simulation revision must not publish.");
+
+        // Stopping simulation advances the revision but intentionally retains
+        // the last completed snapshot so focus/menu transitions can restore it.
+        mailbox.SetRevision(11, clearPending: false);
+        var retained = mailbox.TakeLatest();
+        if (retained is not { Revision: 10, Value: "latest" })
+            throw new InvalidOperationException("Stopping simulation must retain its final snapshot.");
+
+        if (mailbox.Publish(10, "after-stop"))
+            throw new InvalidOperationException("A stopped simulation revision must not publish after the revision changes.");
+
+        mailbox.SetRevision(12, clearPending: true);
+        if (mailbox.TakeLatest() is not null)
+            throw new InvalidOperationException("Starting a fresh simulation must clear snapshots from the prior session.");
+        if (!mailbox.Publish(12, "new-session"))
+            throw new InvalidOperationException("The new active simulation revision should publish.");
     }
 
     private static void AssertNear(double actual, double expected, string description)
