@@ -28,8 +28,8 @@ internal static class RleVoxelStorageDiagnostics
 
     private static RleStorageDiagnosticResult RunRegressionTests(CancellationToken cancellationToken)
     {
-        long allocationStart = GC.GetAllocatedBytesForCurrentThread();
-        long start = Stopwatch.GetTimestamp();
+        long storageElapsedTicks = 0;
+        long storageAllocatedBytes = 0;
         VerifyDirtyChunkTracking();
         var storage = new RleVoxelStorage();
         var reference = new Dictionary<(int X, int Y, int Z), ushort>();
@@ -50,7 +50,11 @@ internal static class RleVoxelStorageDiagnostics
                 case 0:
                 {
                     bool expectedChanged = y >= 0 && GetExpected(reference, x, y, z) != type;
+                    long allocationStart = GC.GetAllocatedBytesForCurrentThread();
+                    long operationStart = Stopwatch.GetTimestamp();
                     bool actualChanged = storage.SetVoxelType(x, y, z, type);
+                    storageElapsedTicks += Stopwatch.GetTimestamp() - operationStart;
+                    storageAllocatedBytes += GC.GetAllocatedBytesForCurrentThread() - allocationStart;
                     if (actualChanged != expectedChanged)
                         throw new InvalidDataException("Single-voxel write returned an incorrect changed flag.");
                     if (y >= 0) SetExpected(reference, x, y, z, type);
@@ -80,7 +84,11 @@ internal static class RleVoxelStorageDiagnostics
                             expectedChanged++;
                     }
 
+                    long allocationStart = GC.GetAllocatedBytesForCurrentThread();
+                    long operationStart = Stopwatch.GetTimestamp();
                     int actualChanged = storage.SetVoxelTypes(updates);
+                    storageElapsedTicks += Stopwatch.GetTimestamp() - operationStart;
+                    storageAllocatedBytes += GC.GetAllocatedBytesForCurrentThread() - allocationStart;
                     if (actualChanged != expectedChanged)
                         throw new InvalidDataException("Batch write returned an incorrect changed count.");
                     foreach (KeyValuePair<(int X, int Y, int Z), ushort> update in finalUpdates)
@@ -99,7 +107,11 @@ internal static class RleVoxelStorageDiagnostics
                         SetExpected(reference, x, spanY, z, type);
                     }
 
+                    long allocationStart = GC.GetAllocatedBytesForCurrentThread();
+                    long operationStart = Stopwatch.GetTimestamp();
                     int actualChanged = storage.SetVoxelSpan(x, z, startY, length, type);
+                    storageElapsedTicks += Stopwatch.GetTimestamp() - operationStart;
+                    storageAllocatedBytes += GC.GetAllocatedBytesForCurrentThread() - allocationStart;
                     if (actualChanged != expectedChanged)
                         throw new InvalidDataException("Vertical span returned an incorrect changed count.");
                     break;
@@ -167,11 +179,10 @@ internal static class RleVoxelStorageDiagnostics
         if (copied.GetSurfaceHeight(cacheX, cacheZ, 1_200) != -1)
             throw new InvalidDataException("Cleared storage returned a non-empty surface height.");
 
-        double elapsed = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - allocationStart;
+        double storageMilliseconds = storageElapsedTicks * 1000.0 / Stopwatch.Frequency;
         return new RleStorageDiagnosticResult(
-            $"RLE regression: {MixedOperationCount:N0} mixed operations + cache/transition/clone checks",
-            elapsed, allocated, checked((int)storage.StoredVoxelCount), "voxels", 1);
+            $"RLE storage writes: {MixedOperationCount:N0} mixed operations (storage calls only)",
+            storageMilliseconds, storageAllocatedBytes, checked((int)storage.StoredVoxelCount), "voxels", 1);
     }
 
     private static void VerifyDirtyChunkTracking()
