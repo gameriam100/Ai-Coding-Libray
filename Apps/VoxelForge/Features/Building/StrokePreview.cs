@@ -21,6 +21,13 @@ public partial class MainWindow
     private void UpdateActiveStrokePreview()
     {
         if (!_strokeActive) return;
+        // Blocks now appear at once, so only Drawing mode still needs a placement ghost.
+        if (_strokeIsPlacement && _brushMode != "Drawing")
+        {
+            _strokePreviewRefreshPending = false;
+            SetPreviewGeometry(Array.Empty<float>());
+            return;
+        }
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
         long previewInterval = Math.Max(1, System.Diagnostics.Stopwatch.Frequency / StrokePreviewFramesPerSecond);
         if (_lastStrokePreviewBuildTimestamp != 0 &&

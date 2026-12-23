@@ -34,6 +34,14 @@ public partial class MainWindow
         if (sx.LengthSquared < 0.1) sx = new Vector(48, 0);
         if (sz.LengthSquared < 0.1) sz = new Vector(0, 48);
         double determinant = sx.X * sz.Y - sz.X * sx.Y;
+        // Looking near level squashes the ground plane; steer by camera heading instead.
+        if (sx.Length < 16 || sz.Length < 16 || Math.Abs(determinant) < 0.35 * sx.Length * sz.Length)
+        {
+            double pixels = Math.Clamp(1.0 / GetWorldUnitsPerScreenPixel(center), 16.0, 120.0);
+            sx = new Vector(Math.Cos(_yaw), Math.Sin(_yaw)) * pixels;
+            sz = new Vector(-Math.Sin(_yaw), Math.Cos(_yaw)) * pixels;
+            determinant = sx.X * sz.Y - sz.X * sx.Y;
+        }
         _selectionDrag = new SelectionDragState
         {
             Kind = hit.Kind,

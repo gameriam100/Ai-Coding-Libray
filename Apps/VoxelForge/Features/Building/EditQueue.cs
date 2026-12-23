@@ -35,7 +35,6 @@ public partial class MainWindow
             return;
         }
 
-        bool manualSingleBlock = placing && !_isInteractive && _brushMode == "Vanilla" && _brushSize == 1 && !_connectedBlocks;
         bool changed = false;
         if (placing && drawing)
         {
@@ -53,28 +52,20 @@ public partial class MainWindow
                 }
             }
         }
+        else if (placing)
+        {
+            PlaceNewStrokeCenters();
+        }
         else
         {
-            Queue<Cell> queue = placing ? _placeQueue : _breakQueue;
-            HashSet<Cell> queued = placing ? _placeQueueSet : _breakQueueSet;
-            if (placing)
-            {
-                QueueActivePlacementCenters();
-            }
-            else
-            {
-                foreach (Cell center in _strokeCenterCells)
-                    if (queued.Add(center)) queue.Enqueue(center);
-            }
+            foreach (Cell center in _strokeCenterCells)
+                if (_breakQueueSet.Add(center)) _breakQueue.Enqueue(center);
 
-            if (queue.Count > 0)
+            if (_breakQueue.Count > 0)
             {
                 _lastEditTick = DateTime.UtcNow;
                 _editTimer.Start();
-                if (placing && (!manualSingleBlock || _strokeCenterCells.Count <= 1 || _placeSpeed is "normal" or "fast"))
-                    FlushEditQueue(queue, true, immediateBuild: true);
-                else if (!placing)
-                    FlushEditQueue(queue, false, immediateBuild: true);
+                FlushEditQueue(_breakQueue, false, immediateBuild: true);
                 changed = true;
             }
         }
@@ -173,8 +164,6 @@ public partial class MainWindow
             UpdateActiveStrokePreview();
         if (_smallPlacePreviewRefreshPending && _rightDragging && _smallBlocksMode)
             UpdateSmallPlaceStrokePreview();
-        if (_rightDragging && _strokeActive && _strokeIsPlacement)
-            QueueActivePlacementCenters();
 
         bool queuesEmpty = _placeQueue.Count == 0 && _breakQueue.Count == 0;
         bool strokeHeld = _leftDragging || _rightDragging;
@@ -193,22 +182,6 @@ public partial class MainWindow
         var now = DateTime.UtcNow;
         double dt = Math.Clamp((now - _lastEditTick).TotalSeconds, 0.001, 0.05);
         _lastEditTick = now;
-        if (_placeQueue.Count > 0)
-        {
-            _placeAccumulator += dt;
-            double cadence = _placeSpeed switch { "very-slow" => 0.42, "slow" => 0.12, "fast" => 0.008, _ => 0.016 };
-            var centers = new List<Cell>(MaxEditOperationsPerDispatcherPass);
-            while (_placeAccumulator >= cadence &&
-                   centers.Count < MaxEditOperationsPerDispatcherPass && _placeQueue.Count > 0)
-            {
-                _placeAccumulator -= cadence;
-                Cell cell = _placeQueue.Dequeue();
-                _placeQueueSet.Remove(cell);
-                centers.Add(cell);
-            }
-            if (centers.Count > 0)
-                ApplyPlaceCentersBatch(centers, immediateBuild: false);
-        }
         if (_breakQueue.Count > 0)
         {
             _breakAccumulator += dt;

@@ -168,10 +168,6 @@
                                         <UniformGrid x:Name="BreakSpeedPanel" Columns="4">
                                             <Button Tag="very-slow" Content="Very slow" FontSize="9" Padding="2" Click="BuildSpeed_Click"/><Button Tag="slow" Content="Slow" FontSize="9" Padding="2" Click="BuildSpeed_Click"/><Button Tag="normal" Content="Normal" FontSize="9" Padding="2" Click="BuildSpeed_Click"/><Button Tag="fast" Content="Fast" FontSize="9" Padding="2" Click="BuildSpeed_Click"/>
                                         </UniformGrid>
-                                        <TextBlock x:Name="PlaceSpeedLabel" Text="PLACE SPEED · VANILLA / PAINT ONLY" Style="{StaticResource FieldLabel}" />
-                                        <UniformGrid x:Name="PlaceSpeedPanel" Columns="4">
-                                            <Button Tag="very-slow" Content="Very slow" FontSize="9" Padding="2" Click="PlaceSpeed_Click"/><Button Tag="slow" Content="Slow" FontSize="9" Padding="2" Click="PlaceSpeed_Click"/><Button Tag="normal" Content="Normal" FontSize="9" Padding="2" Click="PlaceSpeed_Click"/><Button Tag="fast" Content="Fast" FontSize="9" Padding="2" Click="PlaceSpeed_Click"/>
-                                        </UniformGrid>
                                         <DockPanel Margin="0,7,0,0">
                                             <TextBlock Text="BRUSH SIZE" Style="{StaticResource FieldLabel}" Margin="0" />
                                             <TextBlock x:Name="BrushSizeValue" DockPanel.Dock="Right" Text="1³" Foreground="#2563EB" FontWeight="Bold" FontFamily="Consolas" />

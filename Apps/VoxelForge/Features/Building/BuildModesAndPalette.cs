@@ -103,8 +103,6 @@ public partial class MainWindow
         SectionStructures.Visibility = _editorMode == "Structures" ? Visibility.Visible : Visibility.Collapsed;
         ThreeDBlocksModePanel.Visibility = _editorMode == "3D Blocks" ? Visibility.Visible : Visibility.Collapsed;
         DrawingOptionsPanel.Visibility = _brushMode == "Drawing" ? Visibility.Visible : Visibility.Collapsed;
-        PlaceSpeedLabel.Visibility = _brushMode == "Drawing" ? Visibility.Collapsed : Visibility.Visible;
-        PlaceSpeedPanel.Visibility = _brushMode == "Drawing" ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void SelectedBlockShortcut_Click(object sender, RoutedEventArgs e)

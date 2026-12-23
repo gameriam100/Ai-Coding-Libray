@@ -212,9 +212,6 @@ public partial class MainWindow
             Cell? initialTarget = ResolvePlaceTarget(point, hit);
             if (initialTarget is null) return;
             BeginVoxelStroke(true, hit, initialTarget.Value, point);
-            _editTimer.Start();
-            if (!_isInteractive)
-                QueueActivePlacementCenters();
             return;
         }
 
@@ -228,8 +225,7 @@ public partial class MainWindow
             target = target.Value with { Y = verticalTarget.Y };
 
         AddStrokeSegment(target.Value, placing: true);
-        if (!_isInteractive)
-            QueueActivePlacementCenters();
+        PlaceNewStrokeCenters();
     }
 
 }

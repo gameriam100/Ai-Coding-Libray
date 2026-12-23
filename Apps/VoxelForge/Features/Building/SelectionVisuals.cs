@@ -58,13 +58,13 @@ public partial class MainWindow
                         "y" => Color.FromRgb(22, 163, 74),
                         _ => Color.FromRgb(37, 99, 235)
                     };
-                    double handleSize = descriptor.Scale * 30.0;
+                    double handleSize = descriptor.Scale * 44.0;
                     AddWireCube(vertices, descriptor.Start, handleSize, color);
                     AddWireCube(vertices, descriptor.End, handleSize, color);
                 }
                 else
                 {
-                    AddWireCube(vertices, descriptor.Origin, descriptor.Scale * 28.0, Color.FromRgb(45, 212, 191));
+                    AddWireCube(vertices, descriptor.Origin, descriptor.Scale * 36.0, Color.FromRgb(45, 212, 191));
                 }
             }
             SetPreviewGeometry(BuildSelectionOutlinePreviewVertices(a, b));
@@ -98,20 +98,53 @@ public partial class MainWindow
             new(x0,y0,z1), new(x1,y0,z1), new(x1,y1,z1), new(x0,y1,z1)
         ];
         int[][] faces = [[0,1,2,3],[4,7,6,5],[0,4,5,1],[3,2,6,7],[0,3,7,4],[1,5,6,2]];
-        var output = new List<float>(6 * 6 * 7);
-        Color fill = Color.FromArgb(24, 56, 189, 248);
-        float r = fill.R / 255f, g = fill.G / 255f, bl = fill.B / 255f, alpha = fill.A / 255f;
-        foreach (var face in faces)
+        var output = new List<float>(6 * 6 * 7 * 8);
+        AddBox(p, Color.FromArgb(24, 56, 189, 248));
+
+        // Solid resize grips and centre move grip, so they are easy to see and aim at.
+        foreach (SelectionHandleDescriptor descriptor in GetSelectionHandleDescriptors())
         {
-            Add(p[face[0]]); Add(p[face[1]]); Add(p[face[2]]);
-            Add(p[face[0]]); Add(p[face[2]]); Add(p[face[3]]);
+            if (descriptor.Kind == "resize")
+            {
+                Color color = descriptor.Axis switch
+                {
+                    "x" => Color.FromArgb(210, 239, 68, 68),
+                    "y" => Color.FromArgb(210, 22, 163, 74),
+                    _ => Color.FromArgb(210, 37, 99, 235)
+                };
+                AddCube(descriptor.Start, descriptor.Scale * 44.0, color);
+                AddCube(descriptor.End, descriptor.Scale * 44.0, color);
+            }
+            else
+            {
+                AddCube(descriptor.Origin, descriptor.Scale * 36.0, Color.FromArgb(210, 45, 212, 191));
+            }
         }
         return output.ToArray();
 
-        void Add(Point3D point)
+        void AddCube(Point3D c, double size, Color color)
+        {
+            double h = size * 0.5;
+            AddBox(
+            [
+                new(c.X-h,c.Y-h,c.Z-h), new(c.X+h,c.Y-h,c.Z-h), new(c.X+h,c.Y+h,c.Z-h), new(c.X-h,c.Y+h,c.Z-h),
+                new(c.X-h,c.Y-h,c.Z+h), new(c.X+h,c.Y-h,c.Z+h), new(c.X+h,c.Y+h,c.Z+h), new(c.X-h,c.Y+h,c.Z+h)
+            ], color);
+        }
+
+        void AddBox(Point3D[] corners, Color color)
+        {
+            foreach (var face in faces)
+            {
+                Add(corners[face[0]], color); Add(corners[face[1]], color); Add(corners[face[2]], color);
+                Add(corners[face[0]], color); Add(corners[face[2]], color); Add(corners[face[3]], color);
+            }
+        }
+
+        void Add(Point3D point, Color color)
         {
             output.Add((float)point.X); output.Add((float)point.Y); output.Add((float)point.Z);
-            output.Add(r); output.Add(g); output.Add(bl); output.Add(alpha);
+            output.Add(color.R / 255f); output.Add(color.G / 255f); output.Add(color.B / 255f); output.Add(color.A / 255f);
         }
     }
 
@@ -126,7 +159,7 @@ public partial class MainWindow
         double minZ = Math.Min(a.Z, b.Z), maxZ = Math.Max(a.Z, b.Z) + 1.0;
         Point3D center = new((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
         double pixelScale = GetWorldUnitsPerScreenPixel(center);
-        double extension = pixelScale * 20.0;
+        double extension = pixelScale * 32.0;
 
         result.Add(new SelectionHandleDescriptor("resize", "x", center,
             new Point3D(minX - extension, center.Y, center.Z),
@@ -139,12 +172,6 @@ public partial class MainWindow
             new Point3D(center.X, center.Y, maxZ + extension), pixelScale));
 
         result.Add(new SelectionHandleDescriptor("move", "", center, center, center, pixelScale));
-        result.Add(new SelectionHandleDescriptor("move", "", new Point3D(minX + (maxX - minX) * 0.25, center.Y, center.Z), center, center, pixelScale));
-        result.Add(new SelectionHandleDescriptor("move", "", new Point3D(minX + (maxX - minX) * 0.75, center.Y, center.Z), center, center, pixelScale));
-        result.Add(new SelectionHandleDescriptor("move", "", new Point3D(center.X, minY + (maxY - minY) * 0.25, center.Z), center, center, pixelScale));
-        result.Add(new SelectionHandleDescriptor("move", "", new Point3D(center.X, minY + (maxY - minY) * 0.75, center.Z), center, center, pixelScale));
-        result.Add(new SelectionHandleDescriptor("move", "", new Point3D(center.X, center.Y, minZ + (maxZ - minZ) * 0.25), center, center, pixelScale));
-        result.Add(new SelectionHandleDescriptor("move", "", new Point3D(center.X, center.Y, minZ + (maxZ - minZ) * 0.75), center, center, pixelScale));
         return result;
     }
 
@@ -256,9 +283,9 @@ public partial class MainWindow
     private SelectionHandleHit? HitSelectionHandle(Point point)
     {
         SelectionHandleHit? nearestMove = null;
-        double nearestMoveDistance = 30.0;
+        double nearestMoveDistance = 36.0;
         SelectionHandleHit? nearestResize = null;
-        double nearestResizeDistance = 30.0;
+        double nearestResizeDistance = 36.0;
 
         foreach (SelectionHandleDescriptor descriptor in GetSelectionHandleDescriptors())
         {
@@ -287,6 +314,9 @@ public partial class MainWindow
             Vector axis = positiveAxis is not null
                 ? positiveAxis.Value - origin.Value
                 : end.Value - start.Value;
+            // An axis seen end-on projects to almost nothing and would jump many blocks per pixel.
+            if (axis.Length < 24.0)
+                axis = axis.Length > 1.0 ? axis * (24.0 / axis.Length) : new Vector(0, -24);
             nearestResizeDistance = distanceToGrip;
             nearestResize = new SelectionHandleHit("resize", descriptor.Axis, side, axis,
                 Math.Max(axis.LengthSquared, 0.1));

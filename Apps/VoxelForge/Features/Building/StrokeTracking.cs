@@ -69,7 +69,7 @@ public partial class MainWindow
         _strokeCenterSet.Clear();
         _strokePreviewCells.Clear();
         AddStrokeCenter(startCell);
-        QueueActivePlacementCenters();
+        PlaceNewStrokeCenters();
         UpdateActiveStrokePreview();
     }
 
@@ -124,7 +124,7 @@ public partial class MainWindow
                 Math.Max(Math.Abs(target.Y - previous.Y), Math.Abs(target.Z - previous.Z)));
             int bridgeLimit = _brushMode == "Paint" || _brushSize > 1 || _connectedBlocks
                 ? 1
-                : _placeSpeed == "fast" ? 3 : 2;
+                : 3;
             path = span <= bridgeLimit ? TraceVoxelLine(previous, target) : new[] { target };
         }
 
@@ -156,14 +156,13 @@ public partial class MainWindow
         }
     }
 
-    private void QueueActivePlacementCenters()
+    private void PlaceNewStrokeCenters()
     {
         if (!_strokeActive || !_strokeIsPlacement || _brushMode == "Drawing") return;
+        var fresh = new List<Cell>();
         foreach (Cell center in _strokeCenterCells)
-        {
-            if (!_strokePublishedCenters.Add(center)) continue;
-            if (_placeQueueSet.Add(center)) _placeQueue.Enqueue(center);
-        }
+            if (_strokePublishedCenters.Add(center)) fresh.Add(center);
+        ApplyPlaceCentersBatch(fresh);
     }
 
     private Cell ConstrainStrokeTarget(Cell target)
