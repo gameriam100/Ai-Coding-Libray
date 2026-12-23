@@ -786,7 +786,7 @@ public partial class MainWindow
 
     private static bool TrySkipUnoccupiedPickChunk(
         CollisionOccupancyMap occupancy, Point3D origin, RenderChunkKey key, Vector3D direction,
-        CollisionOccupancyMap? blockOccupancy = null,
+        CollisionOccupancyMap? blockOccupancy,
         ref int x, ref int y, ref int z,
         int stepX, int stepY, int stepZ,
         double deltaX, double deltaY, double deltaZ,
@@ -953,7 +953,7 @@ public partial class MainWindow
 
                 if (!chunkHasBlocks ||
                     TrySkipUnoccupiedPickChunk(
-                        _collisionOccupancy, origin, chunkKey, direction,
+                        _collisionOccupancy, origin, chunkKey, direction, null,
                         ref x, ref y, ref z, stepX, stepY, stepZ,
                         deltaX, deltaY, deltaZ, ref maxX, ref maxY, ref maxZ,
                         ref currentT, exit, traceReach, RenderChunkSize,
