@@ -439,7 +439,7 @@ public partial class MainWindow
             string gpu = resources.ProcessGpuPeakEnginePercent > 0
                 ? $"{resources.ProcessGpuPeakEnginePercent:0.0}%"
                 : "N/A";
-            lines.Add($"Usage: app CPU {resources.ProcessCpuPercentOfMachine:0.0}% | system CPU {resources.SystemCpuPercent:0.0}% | app GPU {gpu} | dedicated VRAM {FormatResourceBytes(resources.ProcessDedicatedGpuBytes)}");
+            lines.Add($"Usage: app CPU {resources.ProcessCpuPercentOfMachine:0.0}% | system CPU {resources.SystemCpuPercent:0.0}% | app GPU {gpu} | dedicated GPU memory {FormatResourceBytes(resources.ProcessDedicatedGpuBytes)} | shared GPU memory {FormatResourceBytes(resources.ProcessSharedGpuBytes)}");
         }
         else
             lines.Add("Usage: live CPU/GPU sample unavailable; run the benchmark to collect resource data.");
