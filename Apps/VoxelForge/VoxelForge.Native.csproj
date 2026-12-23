@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.055</Version>
-    <AssemblyVersion>1.6.055.0</AssemblyVersion>
-    <FileVersion>1.6.055.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.055 - native first-person cursor lock</InformationalVersion>
+    <Version>1.6.060</Version>
+    <AssemblyVersion>1.6.060.0</AssemblyVersion>
+    <FileVersion>1.6.060.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.060 - baked custom shape chunk meshing</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
