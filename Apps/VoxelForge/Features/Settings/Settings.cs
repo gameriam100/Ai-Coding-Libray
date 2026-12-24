@@ -69,7 +69,6 @@ public partial class MainWindow
         SetGraphicsPresetCustom();
         _renderSkyEnabled = RenderSkyBox.IsChecked == true;
         _renderVoidEnabled = RenderVoidBox.IsChecked == true;
-        _renderFloorEnabled = RenderFloorBox.IsChecked == true;
         _renderGridEnabled = RenderGridPassBox.IsChecked == true;
         bool wasChunkRenderingEnabled = _renderChunksEnabled;
         _renderChunksEnabled = RenderChunksBox.IsChecked == true;
@@ -216,7 +215,6 @@ public partial class MainWindow
             .FirstOrDefault(x => x.Tag?.ToString() == _antiAliasingSamples.ToString());
         RenderSkyBox.IsChecked = _renderSkyEnabled;
         RenderVoidBox.IsChecked = _renderVoidEnabled;
-        RenderFloorBox.IsChecked = _renderFloorEnabled;
         RenderChunksBox.IsChecked = _renderChunksEnabled;
         GreedyMeshingBox.IsChecked = _greedyMeshingEnabled;
         BlockFaceCullingBox.IsChecked = _blockFaceCullingEnabled;

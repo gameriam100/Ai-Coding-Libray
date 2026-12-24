@@ -353,14 +353,21 @@ public partial class MainWindow
                 Point panelEdge = OpenGlViewport.PointToScreen(new Point(panelEdgeDip, 0));
                 clipLeftPixels = Math.Clamp((int)Math.Round(panelEdge.X - topLeft.X), 0, width - 1);
             }
-            if (width - clipLeftPixels < 160 || height < 120)
+            int clipRightPixels = 0;
+            if (SidePanel.Visibility == Visibility.Visible)
+            {
+                double sideEdgeDip = OpenGlViewport.ActualWidth - SidePanel.Width - SidePanel.Margin.Right - 6;
+                Point sideEdge = OpenGlViewport.PointToScreen(new Point(sideEdgeDip, 0));
+                clipRightPixels = Math.Clamp((int)Math.Round(bottomRight.X - sideEdge.X), 0, width - 1);
+            }
+            if (width - clipLeftPixels - clipRightPixels < 160 || height < 120)
             {
                 _renderHost.SetVisible(false);
                 return;
             }
 
             _renderHost.SetBounds(left, top, width, height);
-            _renderHost.SetClipLeft(clipLeftPixels);
+            _renderHost.SetClip(clipLeftPixels, clipRightPixels);
             _renderHost.SetVisible(OpenGlViewport.IsVisible &&
                 WindowState != System.Windows.WindowState.Minimized && IsVisible);
             UpdateDiagnosticsHudOverlayBounds();

@@ -159,6 +159,13 @@ public partial class MainWindow
         catch (InvalidOperationException) { }
     }
 
+    private void ShiftAxisLock_Changed(object sender, RoutedEventArgs e)
+    {
+        _shiftAxisLockEnabled = ShiftAxisLockBox.IsChecked == true;
+        PlayerSimulationService.ShiftLocksWhileBuilding = _shiftAxisLockEnabled;
+        if (_editorStateInitialized && !_suppressUiEvents) SaveUserSettings();
+    }
+
     private void ToggleAxisLock()
     {
         _axisLockEnabled = !_axisLockEnabled;

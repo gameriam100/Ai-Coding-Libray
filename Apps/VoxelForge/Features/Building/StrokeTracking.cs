@@ -111,7 +111,7 @@ public partial class MainWindow
             return;
         }
         IEnumerable<Cell> path;
-        bool fullPath = _brushMode == "Drawing" || _axisLockEnabled || !placing ||
+        bool fullPath = _brushMode == "Drawing" || AxisLockActive || !placing ||
             _strokeHasVerticalPlayerMotion || (_isInteractive && placing);
         if (fullPath)
         {
@@ -164,9 +164,16 @@ public partial class MainWindow
         ApplyPlaceCentersBatch(fresh);
     }
 
+    // GetAsyncKeyState also sees Shift when the native render window has focus.
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetAsyncKeyState")]
+    private static extern short ReadStrokeKey(int virtualKey);
+
+    private bool AxisLockActive =>
+        _axisLockEnabled || (_shiftAxisLockEnabled && (ReadStrokeKey(0x10) & 0x8000) != 0);
+
     private Cell ConstrainStrokeTarget(Cell target)
     {
-        bool shift = _axisLockEnabled;
+        bool shift = AxisLockActive;
         if (!shift || _strokeStartCell is not Cell start)
         {
             _strokeShiftLockActive = false;

@@ -42,7 +42,7 @@ public partial class MainWindow
         if (!_particlesEnabled) return;
 
         const int maxParticles = 1024;
-        int burstCount = breaking ? 4 : 3;
+        int burstCount = breaking ? 18 : 10;
         Span<(int X, int Y, int Z)> openFaces = stackalloc (int, int, int)[6];
         int openFaceCount = 0;
         foreach (var normal in ParticleFaceNormals)
@@ -79,6 +79,14 @@ public partial class MainWindow
                 (byte)Math.Clamp((int)Math.Round(sampled.R * brightness), 0, 255),
                 (byte)Math.Clamp((int)Math.Round(sampled.G * brightness), 0, 255),
                 (byte)Math.Clamp((int)Math.Round(sampled.B * brightness), 0, 255));
+            // Every fourth piece is a bright spark that drifts and lingers.
+            bool spark = i % 4 == 0;
+            if (spark)
+            {
+                color = Color.FromRgb((byte)((color.R + 510) / 3), (byte)((color.G + 510) / 3), (byte)((color.B + 510) / 3));
+                size *= 0.45;
+                velocity *= 1.5;
+            }
             var particle = _particlePool.Count > 0 ? _particlePool.Pop() : new ParticleState();
             particle.Position = position;
             particle.Velocity = velocity;
@@ -87,8 +95,8 @@ public partial class MainWindow
             particle.Color = color;
             particle.Size = size;
             particle.Age = 0;
-            particle.MaxLife = breaking ? 0.38 + Random.Shared.NextDouble() * 0.30 : 0.22 + Random.Shared.NextDouble() * 0.20;
-            particle.Gravity = breaking ? 4.8 : 3.7;
+            particle.MaxLife = (breaking ? 0.55 : 0.30) + Random.Shared.NextDouble() * 0.35 + (spark ? 0.15 : 0);
+            particle.Gravity = spark ? 1.2 : breaking ? 9.0 : 6.0;
             particle.Drag = breaking ? 0.95 : 1.45;
             particle.IsEditAnimation = false;
             particle.IsFadeIn = false;
@@ -220,14 +228,27 @@ public partial class MainWindow
             particle.Age += dt;
             if (particle.Age >= particle.MaxLife)
             {
-                _particles.RemoveAt(i);
+                // Order does not matter, so swap-remove avoids shifting the list.
+                _particles[i] = _particles[^1];
+                _particles.RemoveAt(_particles.Count - 1);
                 _particlePool.Push(particle);
                 continue;
             }
             particle.Velocity = new Vector3D(particle.Velocity.X,
                 particle.Velocity.Y - particle.Gravity * dt, particle.Velocity.Z);
             particle.Velocity *= Math.Exp(-particle.Drag * dt);
-            particle.Position += particle.Velocity * dt;
+            Vector3D next = particle.Position + particle.Velocity * dt;
+            if (!particle.IsEditAnimation && particle.Velocity.Y < 0 && (next.Y < 0 ||
+                _voxels.ContainsKey(new Cell((int)Math.Floor(next.X), (int)Math.Floor(next.Y), (int)Math.Floor(next.Z)))))
+            {
+                // Bounce off the floor and block tops, losing energy.
+                particle.Velocity = new Vector3D(particle.Velocity.X * 0.65, -particle.Velocity.Y * 0.45, particle.Velocity.Z * 0.65);
+                particle.Spin *= 0.6;
+            }
+            else
+            {
+                particle.Position = next;
+            }
             particle.Rotation += particle.Spin * dt;
         }
         UploadParticlesToRenderer();

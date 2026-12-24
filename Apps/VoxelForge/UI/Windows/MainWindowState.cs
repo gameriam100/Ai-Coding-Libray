@@ -121,6 +121,7 @@ public partial class MainWindow : Window
     private int? _strokeLineAxis;
     private bool _strokeShiftLockActive;
     private bool _axisLockEnabled;
+    private bool _shiftAxisLockEnabled;
     private Cell? _strokeLineAnchorCell;
     private readonly List<Cell> _strokeCenterCells = new();
     private readonly HashSet<Cell> _strokeCenterSet = new();
@@ -272,7 +273,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _editTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     // Autosave runs at background dispatcher priority and only after the user is idle.
     private readonly DispatcherTimer _autosaveTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(5) };
-    private readonly DispatcherTimer _particleTimer = new() { Interval = TimeSpan.FromMilliseconds(30) };
+    private readonly DispatcherTimer _particleTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
     private readonly DispatcherTimer _chunkBuildDebounceTimer = new() { Interval = TimeSpan.FromMilliseconds(135) };
     private readonly DispatcherTimer _chunkStreamingTimer = new(DispatcherPriority.Background)
     {

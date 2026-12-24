@@ -189,15 +189,19 @@ internal sealed class PlayerSimulationService
         return true;
     }
 
+    internal static volatile bool ShiftLocksWhileBuilding;
+
     private static PlayerMovementKeys ReadMovementKeys() => new(
         Forward: IsVirtualKeyDown(0x57),
         Left: IsVirtualKeyDown(0x41),
         Back: IsVirtualKeyDown(0x53),
         Right: IsVirtualKeyDown(0x44),
         Up: IsVirtualKeyDown(0x20),
-        Down: PlayerMovementRules.IsDownMovementKeyPressed(
-            IsVirtualKeyDown(PlayerMovementRules.VirtualKeyLeftShift),
-            IsVirtualKeyDown(PlayerMovementRules.VirtualKeyRightShift)),
+        // With Shift axis lock on, Shift plus a held mouse button locks the line instead of descending.
+        Down: !(ShiftLocksWhileBuilding && (IsVirtualKeyDown(0x01) || IsVirtualKeyDown(0x02))) &&
+            PlayerMovementRules.IsDownMovementKeyPressed(
+                IsVirtualKeyDown(PlayerMovementRules.VirtualKeyLeftShift),
+                IsVirtualKeyDown(PlayerMovementRules.VirtualKeyRightShift)),
         Sprint: IsVirtualKeyDown(0xA2) || IsVirtualKeyDown(0xA3));
 
     [DllImport("user32.dll")]

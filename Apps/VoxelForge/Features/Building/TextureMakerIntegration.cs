@@ -353,7 +353,7 @@ public partial class MainWindow
     private void SetCustomBlockMakerButtonText(string text)
     {
         if (FindName("MainMenuBlockMakerButton") is Button mainButton) mainButton.Content = text;
-        if (FindName("BlocksMenuBlockMakerButton") is Button blocksButton) blocksButton.Content = text;
+        if (FindName("BlocksMenuBlockMakerButton") is Button blocksButton) blocksButton.ToolTip = text;
     }
 
     private BlockDefinition AddCustomTextureBlock(

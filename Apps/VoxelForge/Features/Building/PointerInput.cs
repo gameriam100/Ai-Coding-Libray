@@ -20,11 +20,15 @@ public partial class MainWindow
 {
     private bool IsPointerOverInteractiveMenu(Point viewportPoint)
     {
-        if (!_isInteractive || !_interactiveMenuOpen || GuiPanel.Visibility != Visibility.Visible ||
-            !GuiPanel.IsVisible || GuiPanel.ActualWidth <= 0 || GuiPanel.ActualHeight <= 0) return false;
-        Point panelPoint = OpenGlViewport.TranslatePoint(viewportPoint, GuiPanel);
-        return panelPoint.X >= 0 && panelPoint.Y >= 0 &&
-               panelPoint.X < GuiPanel.ActualWidth && panelPoint.Y < GuiPanel.ActualHeight;
+        if (!_isInteractive || !_interactiveMenuOpen) return false;
+        return IsOver(GuiPanel) || IsOver(SidePanel);
+
+        bool IsOver(FrameworkElement panel)
+        {
+            if (!panel.IsVisible) return false;
+            Point p = OpenGlViewport.TranslatePoint(viewportPoint, panel);
+            return p.X >= 0 && p.Y >= 0 && p.X < panel.ActualWidth && p.Y < panel.ActualHeight;
+        }
     }
 
     private void FocusViewportForPointerInput(bool restoreGameplayFocus = false)
@@ -36,7 +40,8 @@ public partial class MainWindow
             Mouse.Capture(null);
         }
         if (!restoreGameplayFocus && GuiPanel is not null &&
-            GuiPanel.Visibility == Visibility.Visible && GuiPanel.IsKeyboardFocusWithin)
+            GuiPanel.Visibility == Visibility.Visible &&
+            (GuiPanel.IsKeyboardFocusWithin || SidePanel.IsKeyboardFocusWithin))
             return;
         if (restoreGameplayFocus) Keyboard.ClearFocus();
         OpenGlViewport.Focus();
@@ -175,17 +180,19 @@ public partial class MainWindow
             ? RendererViewportCenter
             : ToRendererViewportPoint(viewportPoint);
         if (menuMouseEdit && IsPointerOverInteractiveMenu(viewportPoint)) return;
+        // Unpinned editor click: go straight to first person before any button bookkeeping,
+        // so a missed earlier release cannot swallow the click.
+        if (!_isInteractive && !_isPinned && GuiPanel.Visibility == Visibility.Visible)
+        {
+            EnterInteractiveMode();
+            return;
+        }
         if (!TryAcceptPointerButtonTransition(changedButton, pressed: true, inputSource)) return;
         if (!menuMouseEdit) ApplyPendingLookBeforePointerAction();
         if (changedButton is MouseButton.Left or MouseButton.Right)
             RecordFirstPersonBuildActionPose();
         CaptureWorldPointer(nativeInput);
 
-        if (!_isInteractive && !_isPinned && GuiPanel.Visibility == Visibility.Visible)
-        {
-            EnterInteractiveMode();
-            return;
-        }
         if (menuMouseEdit && !_isPinned)
         {
             CloseInteractiveMenu();

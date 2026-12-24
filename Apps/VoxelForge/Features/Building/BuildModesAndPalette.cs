@@ -109,6 +109,7 @@ public partial class MainWindow
         OpenMenuSection("blocks");
         if (_isBuildingCustomBlock)
         {
+            BlockTabs.Visibility = Visibility.Collapsed;
             BlockHomeScreen.Visibility = Visibility.Collapsed;
             BlockPaletteScreen.Visibility = Visibility.Collapsed;
             if (FindName("CustomBlockMakerPanel") is FrameworkElement makerPanel)
@@ -240,14 +241,18 @@ public partial class MainWindow
         }
         _activeCategory = category;
         BlockPaletteSearchBox.Clear();
-        BlockPaletteTitle.Text = category switch { "terrain" => "Nature", "wool" => "Wool", "color" => "Color Blocks", "custom" => "Custom Blocks", _ => "Concrete" };
+        BlockPaletteTitle.Text = category switch { "terrain" => "Nature", "wool" => "Wool", "color" => "Color", "custom" => "Custom", _ => "Concrete" };
         BlockHomeScreen.Visibility = Visibility.Collapsed;
         BlockPaletteScreen.Visibility = Visibility.Visible;
         PopulateBlockPalette();
     }
 
-    private void BackToCategories_Click(object sender, RoutedEventArgs e)
+    private void QuickTab_Click(object sender, RoutedEventArgs e)
     {
+        if (sender is not Button button) return;
+        bool recent = button.Tag as string == "recent";
+        FavoriteBlocksPanel.Visibility = recent ? Visibility.Collapsed : Visibility.Visible;
+        RecentBlocksPanel.Visibility = recent ? Visibility.Visible : Visibility.Collapsed;
         BlockPaletteScreen.Visibility = Visibility.Collapsed;
         BlockHomeScreen.Visibility = Visibility.Visible;
     }
