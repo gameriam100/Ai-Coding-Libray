@@ -348,6 +348,30 @@ public partial class MainWindow
         QueueInteractivePointerRestore();
     }
 
+    private void EngageFirstPersonAfterClick()
+    {
+        int attempts = 0;
+        var timer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(30) };
+        timer.Tick += (_, _) =>
+        {
+            if (!_isInteractive || _interactiveMenuOpen || Dispatcher.HasShutdownStarted)
+            {
+                timer.Stop();
+                return;
+            }
+
+            if (!IsActive) Activate();
+            UpdateNativeRendererBounds();
+            ApplyInteractivePointerState(focusViewport: true, recenterPointer: true);
+            bool locked = _pointerLockController.IsClipApplied;
+            if (!locked && ++attempts < 10) return;
+            timer.Stop();
+            if (locked) StartMovementFrames();
+            else Title = $"VoxelForge - mouse lock failed (active={IsActive}, view={_renderHost.IsVisibleRequested}, error={_pointerLockController.LastWin32ErrorCode})";
+        };
+        timer.Start();
+    }
+
     private void QueueInteractivePointerRestore()
     {
         if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;

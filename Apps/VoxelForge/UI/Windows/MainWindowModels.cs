@@ -149,7 +149,6 @@ public partial class MainWindow : Window
         public bool PlaceSounds { get; set; } = true;
         public bool BreakSounds { get; set; } = true;
         public bool Particles { get; set; } = true;
-        public bool ShiftAxisLock { get; set; }
         public double EffectsVolume { get; set; } = 0.6;
         public bool IsPinned { get; set; }
         public string ActiveTab { get; set; } = "blocks";

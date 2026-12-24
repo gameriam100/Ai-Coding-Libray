@@ -41,7 +41,7 @@ public partial class MainWindow
                 MoveSpeed = _moveSpeed, MouseSensitivity = _mouseSensitivity,
                 FieldOfView = _fieldOfView, BlockRange = _blockRange, InfiniteRange = _infiniteRange,
                 NoClip = _noClip, TwoDMode = _twoDMode, PlaceSounds = _placeSounds, BreakSounds = _breakSounds,
-                Particles = _particlesEnabled, ShiftAxisLock = _shiftAxisLockEnabled, EffectsVolume = _effectsVolume, IsPinned = _isPinned,
+                Particles = _particlesEnabled, EffectsVolume = _effectsVolume, IsPinned = _isPinned,
                 ActiveTab = _activeTab,
                 ActiveSettingsPage = _activeSettingsPage,
                 ActiveWorldId = _activeWorldId,
@@ -134,8 +134,6 @@ public partial class MainWindow
             _fieldOfView = Math.Clamp(data.FieldOfView, 50, 110); _blockRange = Math.Clamp(data.BlockRange, 1, 64);
             _infiniteRange = data.InfiniteRange; _noClip = data.NoClip; _twoDMode = data.TwoDMode; _smallBlocksMode = false;
             _placeSounds = data.PlaceSounds; _breakSounds = data.BreakSounds; _particlesEnabled = data.Particles;
-            _shiftAxisLockEnabled = data.ShiftAxisLock;
-            PlayerSimulationService.ShiftLocksWhileBuilding = _shiftAxisLockEnabled;
             _effectsVolume = Math.Clamp(data.EffectsVolume, 0, 1); _isPinned = data.IsPinned;
             _maxFrameRate = FrameRateOptions.Contains(data.MaxFrameRate) ? data.MaxFrameRate : 60;
             _antiAliasingSamples = new[] { 0, 2, 4, 8 }.Contains(data.AntiAliasingSamples) ? data.AntiAliasingSamples : 0;
@@ -249,7 +247,6 @@ public partial class MainWindow
         BlockRangeSlider.Value = _blockRange; InfiniteRangeBox.IsChecked = _infiniteRange;
         NoClipBox.IsChecked = _noClip; TwoDModeBox.IsChecked = _twoDMode;
         PlaceSoundsBox.IsChecked = _placeSounds; BreakSoundsBox.IsChecked = _breakSounds; ParticlesBox.IsChecked = _particlesEnabled;
-        ShiftAxisLockBox.IsChecked = _shiftAxisLockEnabled;
         EffectsVolumeSlider.Value = _effectsVolume * 100;
         _positionalAudio?.SetMasterVolume((float)_effectsVolume);
         SelectionVisibleBox.IsChecked = _selectionVisible;

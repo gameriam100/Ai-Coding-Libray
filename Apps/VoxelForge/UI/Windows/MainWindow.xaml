@@ -25,8 +25,8 @@
                             VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True" />
                     </controls:NineSlicePanel>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ButtonSurface" Property="Background" Value="#F0F5E9" /></Trigger>
-                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="ButtonSurface" Property="Background" Value="#DCE8D2" /></Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ButtonSurface" Property="Opacity" Value="0.82" /></Trigger>
+                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="ButtonSurface" Property="Opacity" Value="0.65" /></Trigger>
                         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="ButtonSurface" Property="Opacity" Value="0.48" /></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -120,9 +120,9 @@
                                                Foreground="#334155" MaxWidth="66" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
-                            <Button Grid.Column="3" Content="↶" ToolTip="Undo (Ctrl+Z)" FontSize="16" Padding="4,2" Width="30" Click="Undo_Click" />
-                            <Button Grid.Column="4" Content="↷" ToolTip="Redo (Ctrl+Y)" FontSize="16" Padding="4,2" Width="30" Click="Redo_Click" />
-                            <Button x:Name="PinButton" Grid.Column="5" Content="📍" FontSize="16" Padding="4,2" Width="30"
+                            <Button Grid.Column="3" Content="↶" ToolTip="Undo (Ctrl+Z)" FontSize="22" Padding="0" Width="36" MinHeight="36" Background="#2563EB" Foreground="White" Click="Undo_Click" />
+                            <Button Grid.Column="4" Content="↷" ToolTip="Redo (Ctrl+Y)" FontSize="22" Padding="0" Width="36" MinHeight="36" Background="#2563EB" Foreground="White" Click="Redo_Click" />
+                            <Button x:Name="PinButton" Grid.Column="5" Content="📍" FontSize="22" Padding="0" Width="36" MinHeight="36" Foreground="#DC2626"
                                     ToolTip="Unpinned: click the viewport to enter first-person mode" Click="TogglePin_Click" />
                         </Grid>
                     </Border>
@@ -137,13 +137,30 @@
                                 <!-- MAIN MENU -->
                             <StackPanel x:Name="SectionMenu">
                                 <UniformGrid Columns="3">
-                                    <Button Tag="settings" Content="⚙ Settings" MinHeight="44" Margin="2" FontSize="12" FontWeight="SemiBold" Click="MenuItem_Click" />
-                                    <Button Tag="worlds" Content="▣ Worlds" MinHeight="44" Margin="2" FontSize="12" FontWeight="SemiBold" Click="MenuItem_Click" />
-                                    <Button Tag="keybinds" Content="⌨ Keys" MinHeight="44" Margin="2" FontSize="12" FontWeight="SemiBold" Click="MenuItem_Click" />
-                                    <Button Tag="waypoints" Content="⌖ Points" MinHeight="44" Margin="2" FontSize="12" FontWeight="SemiBold" Click="MenuItem_Click" />
-                                    <Button Tag="attributes" Content="💡 Light" MinHeight="44" Margin="2" FontSize="12" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="settings" Content="⚙ Settings" MinHeight="54" Margin="2" FontSize="15" Background="#475569" Foreground="White" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="worlds" Content="▣ Worlds" MinHeight="54" Margin="2" FontSize="15" Background="#16A34A" Foreground="White" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="keybinds" Content="⌨ Keys" MinHeight="54" Margin="2" FontSize="15" Background="#2563EB" Foreground="White" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="waypoints" Content="⌖ Points" MinHeight="54" Margin="2" FontSize="15" Background="#D97706" Foreground="White" FontWeight="SemiBold" Click="MenuItem_Click" />
+                                    <Button Tag="attributes" Content="💡 Light" MinHeight="54" Margin="2" FontSize="15" Background="#CA8A04" Foreground="White" FontWeight="SemiBold" Click="MenuItem_Click" />
                                 </UniformGrid>
-                                <Button x:Name="MainMenuBlockMakerButton" Content="⬢ 3D Maker" MinHeight="38" Margin="2" FontSize="14" FontWeight="SemiBold" Click="OpenCustomBlockMaker_Click" />
+                                <Button x:Name="MainMenuBlockMakerButton" MinHeight="68" Margin="2,3" Padding="10,6" HorizontalContentAlignment="Left" Background="#DC2626" Foreground="White" Click="OpenCustomBlockMaker_Click">
+    <StackPanel Orientation="Horizontal">
+        <TextBlock Text="🌀" FontSize="32" Width="48" VerticalAlignment="Center"/>
+        <StackPanel VerticalAlignment="Center">
+            <TextBlock x:Name="MakerTileTitle" Text="Teleport to 3D Maker" FontSize="16" FontWeight="Bold"/>
+            <TextBlock Text="⚠ Moves you to a build room" FontSize="11"/>
+        </StackPanel>
+    </StackPanel>
+</Button>
+<Button MinHeight="68" Margin="2,3" Padding="10,6" HorizontalContentAlignment="Left" Background="#7C3AED" Foreground="White" Click="OpenTextureMaker_Click">
+    <StackPanel Orientation="Horizontal">
+        <TextBlock Text="🎨" FontSize="32" Width="48" VerticalAlignment="Center"/>
+        <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="Texture Maker" FontSize="16" FontWeight="Bold"/>
+            <TextBlock Text="Paint your own block skin" FontSize="11"/>
+        </StackPanel>
+    </StackPanel>
+</Button>
                                 <Button x:Name="EnterViewportButton" Content="▶ Play" MinHeight="38" Margin="2" FontSize="14" FontWeight="SemiBold" Background="#2563EB" Foreground="White" Click="EnterViewport_Click" />
                             </StackPanel>
                             <!-- 3D MAKER -->
@@ -473,16 +490,14 @@
                             <Grid>
                             <!-- BLOCKS -->
                             <StackPanel x:Name="SectionBlocks">
-                                <UniformGrid x:Name="BlockTabs" Columns="9" Margin="0,0,0,4">
-                                    <Button Tag="fav" Click="QuickTab_Click" Content="★" ToolTip="Favorites" Background="#D97706" Foreground="White" FontSize="16" Margin="1" Padding="0" MinHeight="34" />
-                                    <Button Tag="recent" Click="QuickTab_Click" Content="🕘" ToolTip="Recent" Background="#D97706" Foreground="White" FontSize="16" Margin="1" Padding="0" MinHeight="34" />
-                                    <Button Tag="terrain" Click="Category_Click" Content="🌿" ToolTip="Nature" Background="#16A34A" Foreground="White" FontSize="16" Margin="1" Padding="0" MinHeight="34" />
-                                    <Button Tag="wool" Click="Category_Click" Content="▧" ToolTip="Wool" Background="#DB2777" Foreground="White" FontSize="16" Margin="1" Padding="0" MinHeight="34" />
-                                    <Button Tag="concrete" Click="Category_Click" Content="▦" ToolTip="Concrete" Background="#64748B" Foreground="White" FontSize="16" Margin="1" Padding="0" MinHeight="34" />
-                                    <Button Tag="color" Click="Category_Click" Content="◉" ToolTip="Colors" Background="#7C3AED" Foreground="White" FontSize="16" Margin="1" Padding="0" MinHeight="34" />
-                                    <Button x:Name="CustomBlocksCategoryButton" Tag="custom" Click="Category_Click" Content="⬡" ToolTip="Custom blocks" Background="#0891B2" Foreground="White" FontSize="16" Margin="1" Padding="0" MinHeight="34" />
-                                    <Button Click="OpenTextureMaker_Click" Content="✎" ToolTip="Texture Maker" Background="#2563EB" Foreground="White" FontSize="16" Margin="1" Padding="0" MinHeight="34" />
-                                    <Button x:Name="BlocksMenuBlockMakerButton" Click="OpenCustomBlockMaker_Click" Content="⬢" ToolTip="3D Block Maker" Background="#DC2626" Foreground="White" FontSize="16" Margin="1" Padding="0" MinHeight="34" />
+                                <UniformGrid x:Name="BlockTabs" Columns="7" Margin="0,0,0,4">
+                                    <Button Tag="fav" Click="QuickTab_Click" Content="★" ToolTip="Favorites" Background="#D97706" Foreground="White" FontSize="24" Margin="1" Padding="0" MinHeight="46" />
+                                    <Button Tag="recent" Click="QuickTab_Click" Content="🕘" ToolTip="Recent" Background="#D97706" Foreground="White" FontSize="24" Margin="1" Padding="0" MinHeight="46" />
+                                    <Button Tag="terrain" Click="Category_Click" Content="🌿" ToolTip="Nature" Background="#16A34A" Foreground="White" FontSize="24" Margin="1" Padding="0" MinHeight="46" />
+                                    <Button Tag="wool" Click="Category_Click" Content="▧" ToolTip="Wool" Background="#DB2777" Foreground="White" FontSize="24" Margin="1" Padding="0" MinHeight="46" />
+                                    <Button Tag="concrete" Click="Category_Click" Content="▦" ToolTip="Concrete" Background="#64748B" Foreground="White" FontSize="24" Margin="1" Padding="0" MinHeight="46" />
+                                    <Button Tag="color" Click="Category_Click" Content="◉" ToolTip="Colors" Background="#7C3AED" Foreground="White" FontSize="24" Margin="1" Padding="0" MinHeight="46" />
+                                    <Button x:Name="CustomBlocksCategoryButton" Tag="custom" Click="Category_Click" Content="⬡" ToolTip="Custom blocks" Background="#0891B2" Foreground="White" FontSize="24" Margin="1" Padding="0" MinHeight="46" />
                                 </UniformGrid>
                                 <StackPanel x:Name="BlockHomeScreen">
                                     <WrapPanel x:Name="FavoriteBlocksPanel" HorizontalAlignment="Left" Margin="0,3,0,8" />
@@ -522,7 +537,6 @@
                             <Grid>
                                 <StackPanel x:Name="SectionModes" Margin="2,0,2,8">
                                     <DockPanel>
-                                        <CheckBox x:Name="ShiftAxisLockBox" DockPanel.Dock="Right" Content="⇧ Lock" ToolTip="Shift axis lock: hold Shift while building to stay straight" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0" Checked="ShiftAxisLock_Changed" Unchecked="ShiftAxisLock_Changed" />
                                         <ComboBox x:Name="EditorModeBox" SelectionChanged="EditorModeBox_SelectionChanged">
                                         <ComboBoxItem Content="Vanilla" />
                                         <ComboBoxItem Content="Drawing" />
@@ -587,7 +601,7 @@
                                     <StackPanel x:Name="ThreeDBlocksModePanel" Visibility="Collapsed">
                                         <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                             <StackPanel>
-                                                <Button Content="⬢ 3D Maker" MinHeight="40" Background="#2563EB" Foreground="White" Click="OpenCustomBlockMaker_Click" />
+                                                <TextBlock Text="◀ 3D Maker is on the left" FontWeight="Bold" />
                                             </StackPanel>
                                         </controls:NineSlicePanel>
                                     </StackPanel>

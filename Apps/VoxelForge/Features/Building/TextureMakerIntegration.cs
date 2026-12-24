@@ -135,7 +135,7 @@ public partial class MainWindow
         RebuildWorldVisuals();
         UpdateSelectionInfo();
         UpdateStats();
-        SetCustomBlockMakerButtonText("⬢ 3D Maker");
+        SetCustomBlockMakerButtonText("Teleport to 3D Maker");
         RenderCustomBlockPreview();
         ShowStatus("3D Block Maker: pick colors under Blocks and build inside the 16 × 16 × 16 chunk. Its floor becomes the block's bottom face.");
         if (_isInteractive && !_interactiveMenuOpen) StartMovementFrames();
@@ -268,7 +268,7 @@ public partial class MainWindow
             if (FindName("BlocksMenuBlockMakerButton") is Button blocksEntry) blocksEntry.Visibility = Visibility.Visible;
             CustomBlockMakerEmptyText.Visibility = Visibility.Visible;
             SetMakerColorScreen(false);
-            SetCustomBlockMakerButtonText("⬢ 3D Maker");
+            SetCustomBlockMakerButtonText("Teleport to 3D Maker");
             OpenMenuSection("blocks");
             RebuildWorldVisuals();
             UpdateSelectionInfo();
@@ -352,7 +352,7 @@ public partial class MainWindow
 
     private void SetCustomBlockMakerButtonText(string text)
     {
-        if (FindName("MainMenuBlockMakerButton") is Button mainButton) mainButton.Content = text;
+        MakerTileTitle.Text = text;
         if (FindName("BlocksMenuBlockMakerButton") is Button blocksButton) blocksButton.ToolTip = text; // icon tab keeps its icon
     }
 

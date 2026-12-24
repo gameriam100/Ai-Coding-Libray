@@ -168,8 +168,7 @@ public partial class MainWindow
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetAsyncKeyState")]
     private static extern short ReadStrokeKey(int virtualKey);
 
-    private bool AxisLockActive =>
-        _axisLockEnabled || (_shiftAxisLockEnabled && (ReadStrokeKey(0x10) & 0x8000) != 0);
+    private bool AxisLockActive => _axisLockEnabled;
 
     private Cell ConstrainStrokeTarget(Cell target)
     {

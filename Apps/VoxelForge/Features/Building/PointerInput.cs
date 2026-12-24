@@ -182,9 +182,11 @@ public partial class MainWindow
         if (menuMouseEdit && IsPointerOverInteractiveMenu(viewportPoint)) return;
         // Unpinned editor click: go straight to first person before any button bookkeeping,
         // so a missed earlier release cannot swallow the click.
-        if (!_isInteractive && !_isPinned && GuiPanel.Visibility == Visibility.Visible)
+        if (!_isPinned && (menuMouseEdit || (!_isInteractive && GuiPanel.Visibility == Visibility.Visible)))
         {
-            EnterInteractiveMode();
+            if (menuMouseEdit) CloseInteractiveMenu();
+            else EnterInteractiveMode();
+            EngageFirstPersonAfterClick();
             return;
         }
         if (!TryAcceptPointerButtonTransition(changedButton, pressed: true, inputSource)) return;
@@ -192,13 +194,6 @@ public partial class MainWindow
         if (changedButton is MouseButton.Left or MouseButton.Right)
             RecordFirstPersonBuildActionPose();
         CaptureWorldPointer(nativeInput);
-
-        if (menuMouseEdit && !_isPinned)
-        {
-            CloseInteractiveMenu();
-            menuMouseEdit = false;
-            point = RendererViewportCenter;
-        }
 
         if (_activeTab == "attributes")
         {
