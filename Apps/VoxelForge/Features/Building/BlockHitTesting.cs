@@ -110,30 +110,15 @@ public partial class MainWindow
                 // Advance through the nearest voxel boundary. This is a constant-time dictionary lookup per crossed cell,
                 // instead of asking WPF to ray-test every rendered mesh on every mouse movement.
                 double nearestBoundary = Math.Min(maxX, Math.Min(maxY, maxZ));
-                bool verticalEdgeTie = Math.Abs(maxY - nearestBoundary) <= 1e-9 && Math.Abs(direction.Y) > 0.08;
-                if (verticalEdgeTie)
-                {
-                    // Treat a near-exact edge/corner crossing as one event. Advance
-                    // every tied axis together so the ray never steps backward in T
-                    // and cannot select the side-adjacent cell before the upper cell.
-                    currentT = nearestBoundary;
-                    if (Math.Abs(maxX - nearestBoundary) <= 1e-9) { maxX += deltaX; x += stepX; }
-                    if (Math.Abs(maxY - nearestBoundary) <= 1e-9) { maxY += deltaY; y += stepY; }
-                    if (Math.Abs(maxZ - nearestBoundary) <= 1e-9) { maxZ += deltaZ; z += stepZ; }
-                    normal = new Vector3D(0, -stepY, 0);
-                }
-                else if (maxX <= maxY && maxX <= maxZ)
-                {
-                    currentT = maxX; maxX += deltaX; x += stepX; normal = new Vector3D(-stepX, 0, 0);
-                }
-                else if (maxY <= maxZ)
-                {
-                    currentT = maxY; maxY += deltaY; y += stepY; normal = new Vector3D(0, -stepY, 0);
-                }
-                else
-                {
-                    currentT = maxZ; maxZ += deltaZ; z += stepZ; normal = new Vector3D(0, 0, -stepZ);
-                }
+                const double boundaryTieEpsilon = 1e-9;
+                bool crossedX = Math.Abs(maxX - nearestBoundary) <= boundaryTieEpsilon;
+                bool crossedY = Math.Abs(maxY - nearestBoundary) <= boundaryTieEpsilon;
+                bool crossedZ = Math.Abs(maxZ - nearestBoundary) <= boundaryTieEpsilon;
+                currentT = nearestBoundary;
+                if (crossedX) { maxX += deltaX; x += stepX; }
+                if (crossedY) { maxY += deltaY; y += stepY; }
+                if (crossedZ) { maxZ += deltaZ; z += stepZ; }
+                normal = RayBoundaryRules.ResolveNormal(crossedX, crossedY, crossedZ, direction);
             }
         }
 
@@ -235,20 +220,15 @@ public partial class MainWindow
                     break;
                 }
                 double nearestBoundary = Math.Min(mx, Math.Min(my, mz));
-                bool verticalEdgeTie = Math.Abs(my - nearestBoundary) <= 1e-9 && Math.Abs(direction.Y) > 0.08;
-                if (verticalEdgeTie)
-                {
-                    // Mirror the full-size voxel DDA: consume all boundaries that
-                    // are effectively simultaneous, preferring the vertical face.
-                    currentT = nearestBoundary;
-                    if (Math.Abs(mx - nearestBoundary) <= 1e-9) { mx += dx; x += sx; }
-                    if (Math.Abs(my - nearestBoundary) <= 1e-9) { my += dy; y += sy; }
-                    if (Math.Abs(mz - nearestBoundary) <= 1e-9) { mz += dz; z += sz; }
-                    normal = new Vector3D(0, -sy, 0);
-                }
-                else if (mx <= my && mx <= mz) { currentT = mx; mx += dx; x += sx; normal = new Vector3D(-sx, 0, 0); }
-                else if (my <= mz) { currentT = my; my += dy; y += sy; normal = new Vector3D(0, -sy, 0); }
-                else { currentT = mz; mz += dz; z += sz; normal = new Vector3D(0, 0, -sz); }
+                const double boundaryTieEpsilon = 1e-9;
+                bool crossedX = Math.Abs(mx - nearestBoundary) <= boundaryTieEpsilon;
+                bool crossedY = Math.Abs(my - nearestBoundary) <= boundaryTieEpsilon;
+                bool crossedZ = Math.Abs(mz - nearestBoundary) <= boundaryTieEpsilon;
+                currentT = nearestBoundary;
+                if (crossedX) { mx += dx; x += sx; }
+                if (crossedY) { my += dy; y += sy; }
+                if (crossedZ) { mz += dz; z += sz; }
+                normal = RayBoundaryRules.ResolveNormal(crossedX, crossedY, crossedZ, direction);
             }
         }
         if (Math.Abs(direction.Y) > 1e-12)

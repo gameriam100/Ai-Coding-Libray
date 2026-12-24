@@ -16,6 +16,25 @@ using System.Windows.Threading;
 
 namespace VoxelForge.Native;
 
+internal static class RayBoundaryRules
+{
+    public static Vector3D ResolveNormal(
+        bool crossedX, bool crossedY, bool crossedZ, Vector3D direction)
+    {
+        double x = Math.Abs(direction.X);
+        double y = Math.Abs(direction.Y);
+        double z = Math.Abs(direction.Z);
+
+        if (crossedX && (!crossedY || x >= y) && (!crossedZ || x >= z))
+            return new Vector3D(-Math.Sign(direction.X), 0, 0);
+        if (crossedY && (!crossedZ || y >= z))
+            return new Vector3D(0, -Math.Sign(direction.Y), 0);
+        if (crossedZ)
+            return new Vector3D(0, 0, -Math.Sign(direction.Z));
+        return new Vector3D();
+    }
+}
+
 public partial class MainWindow
 {
     private Ray3D? GetRay(Point point)
@@ -202,16 +221,11 @@ public partial class MainWindow
             crossedZ++;
         }
 
-        bool verticalTie = Math.Abs(chunkY - chunkExit) <= tieEpsilon &&
-            Math.Abs(direction.Y) > 0.08;
-        if (verticalTie)
-            entryNormal = new Vector3D(0, -stepY, 0);
-        else if (chunkX <= chunkY && chunkX <= chunkZ)
-            entryNormal = new Vector3D(-stepX, 0, 0);
-        else if (chunkY <= chunkZ)
-            entryNormal = new Vector3D(0, -stepY, 0);
-        else
-            entryNormal = new Vector3D(0, 0, -stepZ);
+        entryNormal = RayBoundaryRules.ResolveNormal(
+            Math.Abs(chunkX - chunkExit) <= tieEpsilon,
+            Math.Abs(chunkY - chunkExit) <= tieEpsilon,
+            Math.Abs(chunkZ - chunkExit) <= tieEpsilon,
+            direction);
 
         currentT = chunkExit;
         return true;
