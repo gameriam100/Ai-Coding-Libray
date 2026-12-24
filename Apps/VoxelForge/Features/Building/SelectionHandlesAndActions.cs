@@ -249,14 +249,14 @@ public partial class MainWindow
 
         if (action is "Fill" or "Clear")
         {
-            if (changedBlockCount > 0)
+            if (clearedMicroCells.Length > 0)
+                AddMicroCellChunkKeys(
+                    clearedMicroCells, primarySelectionChunks!, dirtySelectionChunks!);
+
+            if (dirtySelectionChunks!.Count > 0)
             {
                 RefreshChunksForDirtyChunkKeys(
                     primarySelectionChunks!, dirtySelectionChunks!, lightSourceSelectionChunks!);
-            }
-            else if (clearedMicroCells.Length > 0)
-            {
-                RefreshChunksForMicroCells(clearedMicroCells);
             }
         }
         else
