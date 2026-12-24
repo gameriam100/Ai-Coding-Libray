@@ -37,12 +37,13 @@ public partial class MainWindow
                 EditorMode = _editorMode, SelectionModeEnabled = _editorMode == "Selection",
                 DrawingPlane = _drawingPlane, BrushShape = _brushShape, BrushSize = _brushSize,
                 BuildSpeed = _buildSpeed, PlaceSpeed = _placeSpeed, MirrorX = _mirrorX, MirrorY = _mirrorY,
-                ConnectedBlocks = _connectedBlocks,
+                ConnectedBlocks = BuildModeRules.IsConnectedBlocksMode(_editorMode),
                 MoveSpeed = _moveSpeed, MouseSensitivity = _mouseSensitivity,
                 FieldOfView = _fieldOfView, BlockRange = _blockRange, InfiniteRange = _infiniteRange,
                 NoClip = _noClip, TwoDMode = _twoDMode, PlaceSounds = _placeSounds, BreakSounds = _breakSounds,
                 Particles = _particlesEnabled, EffectsVolume = _effectsVolume, IsPinned = _isPinned,
                 ActiveTab = _activeTab,
+                ActiveSettingsPage = _activeSettingsPage,
                 ActiveWorldId = _activeWorldId,
                 MaxFrameRate = _maxFrameRate,
                 AntiAliasingSamples = _antiAliasingSamples,
@@ -111,11 +112,19 @@ public partial class MainWindow
             bool restorePreviewOverlayDefaults = data.VisualQualityMigrationVersion < 4;
             bool applyBalancedDefaults = data.VisualQualityMigrationVersion < 2 && data.GraphicsPreset == "Medium";
             _activeWorldId = data.ActiveWorldId ?? "";
+            _activeTab = data.ActiveTab is "menu" or "modes" or "blocks" or "maker" or
+                "waypoints" or "attributes" or "settings" or "worlds" or "export" or "keybinds"
+                ? data.ActiveTab : "menu";
+            _activeSettingsPage = data.ActiveSettingsPage is "menu" or "graphics" or "time" or
+                "controls" or "world" or "effects" or "attribution"
+                ? data.ActiveSettingsPage : "menu";
             _drawingPlane = data.DrawingPlane; _brushShape = data.BrushShape;
             _editorMode = BuildModeRules.RestoreEditorMode(
-                data.EditorMode, data.BrushMode, data.SelectionModeEnabled);
+                data.EditorMode, data.BrushMode, data.SelectionModeEnabled,
+                legacyConnectedBlocksEnabled: data.ConnectedBlocks);
             _brushMode = BuildModeRules.GetBrushMode(_editorMode);
             _selectionModeEnabled = BuildModeRules.IsSelectionMode(_editorMode);
+            _connectedBlocks = BuildModeRules.IsConnectedBlocksMode(_editorMode);
             _brushSize = Math.Clamp(data.BrushSize, 1, 16); _buildSpeed = data.BuildSpeed; _placeSpeed = data.PlaceSpeed;
             _mirrorX = data.MirrorX; _mirrorY = data.MirrorY; _connectedBlocks = data.ConnectedBlocks;
             _moveSpeed = Math.Clamp(data.MoveSpeed, 1, 10);
