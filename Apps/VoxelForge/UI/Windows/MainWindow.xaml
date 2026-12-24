@@ -542,10 +542,12 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <Button x:Name="SpectateBuildModeButton" Grid.Column="0" Content="✓ Spectate"
-                                                MinHeight="34" Margin="0,0,3,0" Click="SpectateBuildMode_Click"
-                                                ToolTip="Build with the editor camera and viewport pointer." />
+                                                MinHeight="34" Margin="0,0,3,0" Background="#DBEAFE" Foreground="#1E3A8A"
+                                                Click="SpectateBuildMode_Click"
+                                                ToolTip="Build with the editor/orbit camera and viewport pointer, without player-camera movement." />
                                         <Button x:Name="FirstPersonBuildModeButton" Grid.Column="1" Content="▶ First-Person"
-                                                MinHeight="34" Margin="3,0,0,0" Click="EnterViewport_Click"
+                                                MinHeight="34" Margin="3,0,0,0" Background="White" Foreground="#2563EB"
+                                                Click="EnterViewport_Click"
                                                 ToolTip="Build with the moving first-person camera and centered crosshair." />
                                     </Grid>
                                     <DockPanel>
