@@ -13,11 +13,11 @@ internal static class WorldPersistenceDiagnostics
             "newer binary snapshot");
         Assert(
             WorldPersistenceSourceSelector.Select(true, earlier, true, later),
-            WorldPersistenceSource.AutosaveManifest,
+            WorldPersistenceSource.Autosave,
             "newer autosave manifest");
         Assert(
             WorldPersistenceSourceSelector.Select(true, earlier, true, earlier),
-            WorldPersistenceSource.AutosaveManifest,
+            WorldPersistenceSource.Autosave,
             "equal timestamps");
         Assert(
             WorldPersistenceSourceSelector.Select(true, later, false, DateTime.MinValue),
@@ -25,7 +25,7 @@ internal static class WorldPersistenceDiagnostics
             "binary snapshot without autosave");
         Assert(
             WorldPersistenceSourceSelector.Select(false, DateTime.MinValue, true, later),
-            WorldPersistenceSource.AutosaveManifest,
+            WorldPersistenceSource.Autosave,
             "autosave without binary snapshot");
         Assert(
             WorldPersistenceSourceSelector.Select(false, DateTime.MinValue, false, DateTime.MinValue),
