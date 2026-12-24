@@ -218,7 +218,9 @@ public partial class MainWindow
             () => WriteAutosave(chunksFolder, manifestPath, chunks, files, metadata, cancellationToken),
             cancellationToken);
 
-        cancellationToken.ThrowIfCancellationRequested();
+        // Do not re-check cancellation after the writer returns: it may have
+        // atomically committed the manifest just before cancellation arrived.
+        // Publish that committed file map and acknowledge the same chunk snapshot.
         if (manifestPath != AutosaveManifestPath) return;
         _autosaveChunkFiles = files;
         _voxels.AcknowledgeAutosaveChunks(chunks);
