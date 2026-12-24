@@ -18,7 +18,8 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
-    private const double BlockEditFadeSeconds = 0.4;
+    private const double BlockEditFadeSeconds = 0.32;
+    private const int MaximumParticleCount = 384;
 
     private bool IsCellInsideCurrentView(Cell cell)
     {
@@ -41,8 +42,8 @@ public partial class MainWindow
     {
         if (!_particlesEnabled) return;
 
-        const int maxParticles = 1024;
-        int burstCount = breaking ? 4 : 3;
+        const int maxParticles = MaximumParticleCount;
+        int burstCount = breaking ? 6 : 4;
         Span<(int X, int Y, int Z)> openFaces = stackalloc (int, int, int)[6];
         int openFaceCount = 0;
         foreach (var normal in ParticleFaceNormals)
@@ -52,14 +53,9 @@ public partial class MainWindow
         }
         for (int i = 0; i < burstCount && openFaceCount > 0; i++)
         {
-            if (_particles.Count >= maxParticles)
-            {
-                var oldest = _particles[0];
-                _particles.RemoveAt(0);
-                _particlePool.Push(oldest);
-            }
+            if (_particles.Count >= maxParticles) break;
             var normal = openFaces[Random.Shared.Next(openFaceCount)];
-            double size = breaking ? 0.065 + Random.Shared.NextDouble() * 0.075 : 0.05 + Random.Shared.NextDouble() * 0.055;
+            double size = breaking ? 0.075 + Random.Shared.NextDouble() * 0.085 : 0.065 + Random.Shared.NextDouble() * 0.065;
             double halfDiagonal = size * Math.Sqrt(3.0) * 0.5;
             double faceClearance = 0.5 + halfDiagonal + 0.018;
             Vector3D tangentA = normal.X != 0 ? new Vector3D(0, 1, 0) : new Vector3D(1, 0, 0);
@@ -67,11 +63,11 @@ public partial class MainWindow
             tangentB.Normalize();
             Vector3D n = new(normal.X, normal.Y, normal.Z);
             Vector3D position = new Vector3D(cell.X + 0.5, cell.Y + 0.5, cell.Z + 0.5) + n * faceClearance
-                + tangentA * ((Random.Shared.NextDouble() - 0.5) * 0.58)
-                + tangentB * ((Random.Shared.NextDouble() - 0.5) * 0.58);
-            Vector3D tangentVelocity = tangentA * ((Random.Shared.NextDouble() - 0.5) * 1.15)
-                + tangentB * ((Random.Shared.NextDouble() - 0.5) * 1.15);
-            Vector3D velocity = n * (breaking ? 1.25 + Random.Shared.NextDouble() * 2.0 : 1.0 + Random.Shared.NextDouble() * 1.5)
+                + tangentA * ((Random.Shared.NextDouble() - 0.5) * 0.74)
+                + tangentB * ((Random.Shared.NextDouble() - 0.5) * 0.74);
+            Vector3D tangentVelocity = tangentA * ((Random.Shared.NextDouble() - 0.5) * 1.9)
+                + tangentB * ((Random.Shared.NextDouble() - 0.5) * 1.9);
+            Vector3D velocity = n * (breaking ? 2.0 + Random.Shared.NextDouble() * 2.3 : 1.4 + Random.Shared.NextDouble() * 1.8)
                 + tangentVelocity;
             Color sampled = SampleParticleTextureColor(block, normal);
             double brightness = 0.82 + Random.Shared.NextDouble() * 0.34;
@@ -83,13 +79,13 @@ public partial class MainWindow
             particle.Position = position;
             particle.Velocity = velocity;
             particle.Rotation = new Vector3D(Random.Shared.NextDouble() * Math.PI, Random.Shared.NextDouble() * Math.PI, Random.Shared.NextDouble() * Math.PI);
-            particle.Spin = new Vector3D((Random.Shared.NextDouble() - 0.5) * 11, (Random.Shared.NextDouble() - 0.5) * 11, (Random.Shared.NextDouble() - 0.5) * 11);
+            particle.Spin = new Vector3D((Random.Shared.NextDouble() - 0.5) * 18, (Random.Shared.NextDouble() - 0.5) * 18, (Random.Shared.NextDouble() - 0.5) * 18);
             particle.Color = color;
             particle.Size = size;
             particle.Age = 0;
-            particle.MaxLife = breaking ? 0.38 + Random.Shared.NextDouble() * 0.30 : 0.22 + Random.Shared.NextDouble() * 0.20;
-            particle.Gravity = breaking ? 4.8 : 3.7;
-            particle.Drag = breaking ? 0.95 : 1.45;
+            particle.MaxLife = breaking ? 0.34 + Random.Shared.NextDouble() * 0.22 : 0.28 + Random.Shared.NextDouble() * 0.18;
+            particle.Gravity = breaking ? 7.2 : 5.4;
+            particle.Drag = breaking ? 1.05 : 1.35;
             particle.IsEditAnimation = false;
             particle.IsFadeIn = false;
             _particles.Add(particle);
@@ -174,11 +170,15 @@ public partial class MainWindow
             var p = _particles[i];
             double lifeRatio = Math.Clamp(1.0 - p.Age / Math.Max(0.001, p.MaxLife), 0.0, 1.0);
             double progress = 1.0 - lifeRatio;
+            double popEase = 1.0 - Math.Pow(1.0 - progress, 3.0);
+            double popOvershoot = Math.Sin(progress * Math.PI) * 0.10;
             double scale = p.IsEditAnimation
-                ? p.IsFadeIn ? 0.18 + 0.82 * progress : 1.0 - 0.82 * progress
-                : p.Size * (lifeRatio < 0.22 ? lifeRatio / 0.22 : 1.0);
+                ? p.IsFadeIn
+                    ? 0.12 + 0.88 * popEase + popOvershoot
+                    : Math.Max(0.08, 1.0 - 0.90 * Math.Pow(progress, 0.88))
+                : p.Size * (lifeRatio < 0.30 ? lifeRatio / 0.30 : 1.0);
             float alpha = p.IsEditAnimation
-                ? (float)(p.IsFadeIn ? progress : lifeRatio)
+                ? (float)(p.IsFadeIn ? Math.Sqrt(progress) : lifeRatio)
                 : 1f;
             // Original Three.js particle material is opaque; particles fade by shrinking,
             // not by alpha blending. Keep the same solid pixel-color cubes in the native renderer.
