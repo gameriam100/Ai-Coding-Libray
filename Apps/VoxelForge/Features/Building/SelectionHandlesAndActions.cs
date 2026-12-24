@@ -369,7 +369,8 @@ public partial class MainWindow
                         cancellation.Token.ThrowIfCancellationRequested();
                         RemoveVerticalVoxelSpan(
                             span.X, span.Z, span.StartY, span.Length,
-                            primarySelectionChunks, dirtySelectionChunks, lightSourceSelectionChunks);
+                            primarySelectionChunks, dirtySelectionChunks, lightSourceSelectionChunks,
+                            knownOccupiedSpan: true);
 
                         processedColumns++;
                         await YieldToDispatcherIfNeededAsync(
