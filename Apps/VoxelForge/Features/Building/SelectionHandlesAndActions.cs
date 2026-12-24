@@ -342,31 +342,40 @@ public partial class MainWindow
                     }
                 }
 
-                UpdateProgress(
-                    $"{action}: 0 / {totalColumns:N0} columns",
-                    0, totalColumns, false);
-                for (long column = 0; column < totalColumns; column++)
+                if (action == "Fill")
                 {
-                    cancellation.Token.ThrowIfCancellationRequested();
-                    int x = minX + (int)(column / depth);
-                    int z = minZ + (int)(column % depth);
-                    if (action == "Fill")
+                    UpdateProgress($"Fill: 0 / {totalColumns:N0} columns", 0, totalColumns, false);
+                    for (long column = 0; column < totalColumns; column++)
                     {
+                        cancellation.Token.ThrowIfCancellationRequested();
+                        int x = minX + (int)(column / depth);
+                        int z = minZ + (int)(column % depth);
                         SetVerticalVoxelSpan(
                             x, z, minY, (int)height, selectedBlock,
                             primarySelectionChunks, dirtySelectionChunks, lightSourceSelectionChunks);
-                    }
-                    else
-                    {
-                        RemoveVerticalVoxelSpan(
-                            x, z, minY, (int)height,
-                            primarySelectionChunks, dirtySelectionChunks, lightSourceSelectionChunks);
-                    }
 
-                    processedColumns = column + 1;
-                    await YieldToDispatcherIfNeededAsync(
-                        $"{action}: {processedColumns:N0} / {totalColumns:N0} columns",
-                        processedColumns, totalColumns, false);
+                        processedColumns = column + 1;
+                        await YieldToDispatcherIfNeededAsync(
+                            $"Fill: {processedColumns:N0} / {totalColumns:N0} columns",
+                            processedColumns, totalColumns, false);
+                    }
+                }
+                else
+                {
+                    UpdateProgress("Clearing occupied columns: 0", 0, 1, true);
+                    foreach (RleVoxelColumnAddress column in _voxels.EnumerateOccupiedColumnsInRegion(
+                        minX, maxX, minY, maxY + 1, minZ, maxZ))
+                    {
+                        cancellation.Token.ThrowIfCancellationRequested();
+                        RemoveVerticalVoxelSpan(
+                            column.X, column.Z, minY, (int)height,
+                            primarySelectionChunks, dirtySelectionChunks, lightSourceSelectionChunks);
+
+                        processedColumns++;
+                        await YieldToDispatcherIfNeededAsync(
+                            $"Clearing occupied columns: {processedColumns:N0}",
+                            processedColumns, 1, true);
+                    }
                 }
             }
         }
