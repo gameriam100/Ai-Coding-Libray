@@ -76,14 +76,24 @@ public partial class MainWindow
         }
 
         _voxels.SetMany(pending);
+        var packedCustomShapes = new Dictionary<bool[], ReadOnlyMemory<ulong>>();
         foreach (KeyValuePair<Cell, BlockDefinition> update in pending)
         {
             Cell cell = update.Key;
             _collisionOccupancy.SetOccupied(cell);
             if (update.Value.CustomShapeVoxels is { Length: 4096 } customShape)
-                _customShapeCollision.Set(cell, customShape);
+            {
+                if (!packedCustomShapes.TryGetValue(customShape, out ReadOnlyMemory<ulong> packedShape))
+                {
+                    packedShape = _customShapeCollision.CreateSnapshot(customShape);
+                    packedCustomShapes.Add(customShape, packedShape);
+                }
+                _customShapeCollision.SetPacked(cell, packedShape);
+            }
             else
+            {
                 _customShapeCollision.Remove(cell);
+            }
             RenderChunkKey key = GetRenderChunkKey(cell);
             bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
             AddCellToChunkIndex(key, cell);
@@ -146,11 +156,11 @@ public partial class MainWindow
         if (changed.Count == 0) return changed;
 
         _voxels.SetVerticalSpan(x, z, startY, actualLength, block);
+        _collisionOccupancy.SetOccupiedVerticalSpan(x, z, startY, actualLength);
         foreach (Cell cell in changed)
         {
             if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
-            _collisionOccupancy.SetOccupied(cell);
             if (block.CustomShapeVoxels is { Length: 4096 } customShape)
                 _customShapeCollision.Set(cell, customShape);
             else
@@ -196,11 +206,11 @@ public partial class MainWindow
         if (changed.Count == 0) return changed;
 
         _voxels.SetVerticalSpan(x, z, startY, actualLength, null);
+        _collisionOccupancy.ClearOccupiedVerticalSpan(x, z, startY, actualLength);
         foreach (Cell cell in changed)
         {
             if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
-            _collisionOccupancy.ClearOccupied(cell);
             _customShapeCollision.Remove(cell);
         }
 
@@ -290,16 +300,13 @@ public partial class MainWindow
 
     private bool RemoveSmallVoxelsInBlock(Cell parent)
     {
-        // A full block owns exactly one 16³ microvoxel volume. Probe only those
-        // coordinates instead of scanning every microvoxel in the render chunk.
-        int originX = checked(parent.X * 16);
-        int originY = checked(parent.Y * 16);
-        int originZ = checked(parent.Z * 16);
+        if (_smallVoxels.Count == 0 ||
+            !_smallVoxels.ContainsBlockPage(parent.X, parent.Y, parent.Z))
+            return false;
+
         bool removed = false;
-        for (int y = 0; y < 16; y++)
-        for (int z = 0; z < 16; z++)
-        for (int x = 0; x < 16; x++)
-            removed |= RemoveSmallVoxel(new MicroCell(originX + x, originY + y, originZ + z));
+        foreach (MicroCell microCell in _smallVoxels.EnumerateBlockPage(parent.X, parent.Y, parent.Z))
+            removed |= RemoveSmallVoxel(microCell);
         return removed;
     }
 
