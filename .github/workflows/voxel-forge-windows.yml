@@ -49,3 +49,11 @@ jobs:
           if (-not (Test-Path "$env:RUNNER_TEMP/VoxelForgePublish/VoxelForge.exe")) {
             throw "Single-file publish did not produce VoxelForge.exe."
           }
+
+      - name: Upload VoxelForge executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoxelForge-windows-x64
+          path: ${{ runner.temp }}/VoxelForgePublish/VoxelForge.exe
+          if-no-files-found: error
+          retention-days: 30
