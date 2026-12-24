@@ -184,9 +184,15 @@ public partial class MainWindow
         _autosaveInProgress = true;
         try
         {
+            CancellationToken cancellationToken = _renderShutdown.Token;
             while (_autosaveDirty && !_loadingProject && !_isBuildingCustomBlock &&
-                !_renderShutdown.IsCancellationRequested)
-                await CommitAutosaveAsync();
+                !cancellationToken.IsCancellationRequested)
+                await CommitAutosaveAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (_renderShutdown.IsCancellationRequested)
+        {
+            // Shutdown interrupts an in-flight chunk write. Its manifest was not
+            // committed, so the final shutdown save can safely retry the dirty data.
         }
         catch
         {
@@ -195,8 +201,9 @@ public partial class MainWindow
         finally { _autosaveInProgress = false; }
     }
 
-    private async Task CommitAutosaveAsync()
+    private async Task CommitAutosaveAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         int revision = _autosaveRevision;
         string chunksFolder = AutosaveChunksFolder;
         string manifestPath = AutosaveManifestPath;
@@ -207,8 +214,13 @@ public partial class MainWindow
             : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
         ProjectDto metadata = CreateProjectDto(includeBlocks: false);
 
-        await Task.Run(() => WriteAutosave(chunksFolder, manifestPath, chunks, files, metadata));
+        await Task.Run(
+            () => WriteAutosave(chunksFolder, manifestPath, chunks, files, metadata, cancellationToken),
+            cancellationToken);
 
+        // Do not re-check cancellation after the writer returns: it may have
+        // atomically committed the manifest just before cancellation arrived.
+        // Publish that committed file map and acknowledge the same chunk snapshot.
         if (manifestPath != AutosaveManifestPath) return;
         _autosaveChunkFiles = files;
         _voxels.AcknowledgeAutosaveChunks(chunks);
@@ -220,35 +232,58 @@ public partial class MainWindow
     private void WriteAutosave(
         string chunksFolder, string manifestPath,
         IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks,
-        Dictionary<string, string> files, ProjectDto metadata)
+        Dictionary<string, string> files, ProjectDto metadata,
+        CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(chunksFolder);
-        foreach (RleVoxelWorld.AutosaveChunkSnapshot chunk in chunks)
+        var uncommittedChunkPaths = new List<string>();
+        string temporaryPath = manifestPath + ".tmp";
+        try
         {
-            if (chunk.Spans.Length == 0)
+            Directory.CreateDirectory(chunksFolder);
+            foreach (RleVoxelWorld.AutosaveChunkSnapshot chunk in chunks)
             {
-                files.Remove(chunk.Key);
-                continue;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (chunk.Spans.Length == 0)
+                {
+                    files.Remove(chunk.Key);
+                    continue;
+                }
+
+                string fileName = $"{chunk.Key}.{Guid.NewGuid():N}.json";
+                string chunkPath = Path.Combine(chunksFolder, fileName);
+                // Track the path before writing so a canceled/failed partial file is removed.
+                uncommittedChunkPaths.Add(chunkPath);
+                var chunkFile = new AutosaveChunkFile
+                {
+                    Spans = chunk.Spans.Select(span => new AutosaveSpanDto
+                    {
+                        X = span.X, Z = span.Z, StartY = span.StartY,
+                        Length = span.Length, BlockId = span.BlockId
+                    }).ToList()
+                };
+                File.WriteAllText(chunkPath, JsonSerializer.Serialize(chunkFile, JsonOptions));
+                files[chunk.Key] = fileName;
             }
 
-            string fileName = $"{chunk.Key}.{Guid.NewGuid():N}.json";
-            var chunkFile = new AutosaveChunkFile
-            {
-                Spans = chunk.Spans.Select(span => new AutosaveSpanDto
-                {
-                    X = span.X, Z = span.Z, StartY = span.StartY,
-                    Length = span.Length, BlockId = span.BlockId
-                }).ToList()
-            };
-            File.WriteAllText(Path.Combine(chunksFolder, fileName), JsonSerializer.Serialize(chunkFile, JsonOptions));
-            files[chunk.Key] = fileName;
-        }
+            cancellationToken.ThrowIfCancellationRequested();
+            var manifest = new AutosaveManifest { Metadata = metadata, ChunkFiles = files };
+            File.WriteAllText(temporaryPath, JsonSerializer.Serialize(manifest, JsonOptions));
+            cancellationToken.ThrowIfCancellationRequested();
 
-        var manifest = new AutosaveManifest { Metadata = metadata, ChunkFiles = files };
-        string temporaryPath = manifestPath + ".tmp";
-        File.WriteAllText(temporaryPath, JsonSerializer.Serialize(manifest, JsonOptions));
-        File.Move(temporaryPath, manifestPath, true);
-        CleanupAutosaveChunkFiles(chunksFolder, files);
+            // The manifest is the commit point. Before this move, the prior manifest
+            // remains authoritative and newly written chunks are safe to discard.
+            File.Move(temporaryPath, manifestPath, true);
+            uncommittedChunkPaths.Clear();
+            CleanupAutosaveChunkFiles(chunksFolder, files);
+        }
+        finally
+        {
+            try { if (File.Exists(temporaryPath)) File.Delete(temporaryPath); } catch { }
+            foreach (string path in uncommittedChunkPaths)
+            {
+                try { if (File.Exists(path)) File.Delete(path); } catch { }
+            }
+        }
     }
 
     private async Task FlushAutosaveAsync()
