@@ -287,8 +287,8 @@ public partial class MainWindow
 
         if (_editorStateInitialized)
         {
-            // Save the final state after queued edits are applied. Both persistence
-            // formats are committed before the window is allowed to close.
+            // Save the final state after queued edits are applied. A valid autosave
+            // is the primary restore source; keep the binary snapshot as a fallback.
             if (!_isBuildingCustomBlock)
             {
                 long snapshotStarted = System.Diagnostics.Stopwatch.GetTimestamp();
