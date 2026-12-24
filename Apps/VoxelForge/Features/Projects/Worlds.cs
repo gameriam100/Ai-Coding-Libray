@@ -145,7 +145,6 @@ public partial class MainWindow
         {
             await FlushAutosaveAsync();
             await SaveActiveWorldSnapshotAsync();
-            SaveSessionState();
 
             var world = new WorldRecord
             {
@@ -219,7 +218,6 @@ public partial class MainWindow
         await FlushAutosaveAsync();
         await SaveActiveWorldSnapshotAsync();
 
-        PauseSessionSaving();
         _activeWorldId = world.Id;
         _legacyWorldMigrationPending = false;
         _autosaveChunkFiles = null;
@@ -235,7 +233,6 @@ public partial class MainWindow
             ApplyProjectDto(project);
         }
         finally { _loadingProject = false; }
-        ResumeSessionSaving();
         if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
         ExportNameBox.Text = world.Name;
         world.UpdatedUtc = DateTime.UtcNow;

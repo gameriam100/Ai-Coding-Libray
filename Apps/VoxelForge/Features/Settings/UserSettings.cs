@@ -35,7 +35,6 @@ public partial class MainWindow
     {
         _settingsSaveTimer.Stop();
         if (!_editorStateInitialized) return;
-        SaveSessionState();
         string temporaryPath = SettingsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

@@ -78,7 +78,6 @@ public partial class MainWindow : Window
         SaveUserSettings();
         if (autosave is null) ScheduleAutosave();
         InitializePositionalAudio();
-        StartSessionSaving();
     }
 
 }
