@@ -249,13 +249,14 @@ public partial class MainWindow
         if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Unsaved changes";
     }
 
-    private async Task SaveProjectToAutosaveOnShutdownAsync(
+    private async Task<bool> SaveProjectToAutosaveOnShutdownAsync(
         RleVoxelWorld.Snapshot snapshot,
         ProjectDto metadata)
     {
-        if (_loadingProject || _isBuildingCustomBlock ||
-            !_autosaveDirty && File.Exists(AutosaveManifestPath))
-            return;
+        if (_loadingProject || _isBuildingCustomBlock)
+            return false;
+        if (!_autosaveDirty && _autosaveChunkFiles is not null && File.Exists(AutosaveManifestPath))
+            return true;
 
         while (_autosaveInProgress)
             await Task.Delay(10);
@@ -327,10 +328,12 @@ public partial class MainWindow
             _autosaveDirty = false;
             if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Saved locally";
             await Task.Run(() => CleanupAutosaveChunkFiles(updatedFiles));
+            return true;
         }
         catch
         {
             if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Auto-save unavailable";
+            return manifestCommitted;
         }
         finally
         {
