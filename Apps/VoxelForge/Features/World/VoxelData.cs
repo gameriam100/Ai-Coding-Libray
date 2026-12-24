@@ -198,7 +198,8 @@ public partial class MainWindow
         int x, int z, int startY, int length,
         HashSet<RenderChunkKey> primaryChunks,
         HashSet<RenderChunkKey> dirtyChunks,
-        HashSet<RenderChunkKey> lightSourceChunks)
+        HashSet<RenderChunkKey> lightSourceChunks,
+        bool knownOccupiedSpan = false)
     {
         if (length <= 0 || startY < 0 || startY >= WorldHeight || !InBounds(new Cell(x, startY, z)))
             return;
@@ -209,7 +210,7 @@ public partial class MainWindow
         for (int y = startY; y < startY + actualLength; y++)
         {
             var cell = new Cell(x, y, z);
-            if (!_voxels.ContainsKey(cell))
+            if (!knownOccupiedSpan && !_voxels.ContainsKey(cell))
                 continue;
 
             changedCount++;
