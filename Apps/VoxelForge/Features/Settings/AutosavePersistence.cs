@@ -18,6 +18,16 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
+    // How long after the last world change before a timer autosave may start.
+    // Previously 12s, which combined with interactive/build gates meant saves almost never ran.
+    private const double AutosaveIdleAfterChangeSeconds = 3.5;
+
+    // In first-person / interactive mode, require a short quiet window so we do not
+    // snapshot during active look or hold-to-place motion.
+    private const double AutosaveInteractiveInputIdleSeconds = 2.0;
+
+    // Soft limit: a few background mesh jobs should not block autosave forever.
+    private const int AutosaveMaxConcurrentChunkBuilds = 2;
 
     private async Task<ProjectDto?> ReadAutosaveAsync()
     {
@@ -109,16 +119,29 @@ public partial class MainWindow
             (double)System.Diagnostics.Stopwatch.Frequency;
         // A mouse-look packet may already have been consumed by the render loop,
         // so retain a short quiet window before taking the world snapshot.
-        return idleSeconds < 3.0;
+        return idleSeconds < AutosaveInteractiveInputIdleSeconds;
+    }
+
+    private bool HasBlockingEditActivity()
+    {
+        return _editTimer.IsEnabled ||
+            _placeQueue.Count > 0 ||
+            _breakQueue.Count > 0 ||
+            _strokeActive ||
+            _pendingRenderCells.Count > 0;
+    }
+
+    private bool HasExcessiveChunkBuildLoad()
+    {
+        return Volatile.Read(ref _activeChunkBuildJobs) > AutosaveMaxConcurrentChunkBuilds;
     }
 
     private async void AutosaveTimer_Tick(object? sender, EventArgs e)
     {
         if (_loadingProject || _isBuildingCustomBlock || !_autosaveDirty || _autosaveInProgress) return;
-        if (_isInteractive || Volatile.Read(ref _activeChunkBuildJobs) > 0) return;
-        if (IsPlayerRecentlyActive() || _editTimer.IsEnabled ||
-            _placeQueue.Count > 0 || _breakQueue.Count > 0 || _pendingRenderCells.Count > 0) return;
-        if ((DateTime.UtcNow - _lastChangeTime).TotalSeconds < 12.0) return;
+        if (HasBlockingEditActivity() || HasExcessiveChunkBuildLoad()) return;
+        if (IsPlayerRecentlyActive()) return;
+        if ((DateTime.UtcNow - _lastChangeTime).TotalSeconds < AutosaveIdleAfterChangeSeconds) return;
 
         _autosaveInProgress = true;
         string? manifestTemporaryPath = null;
@@ -126,6 +149,9 @@ public partial class MainWindow
         bool manifestCommitted = false;
         try
         {
+            if (AutoSaveStatus is not null)
+                AutoSaveStatus.Text = "Saving...";
+
             await Dispatcher.Yield(DispatcherPriority.Background);
             int snapshotRevision = _autosaveRevision;
             if (!CanContinueAutosave(snapshotRevision)) return;
@@ -182,6 +208,7 @@ public partial class MainWindow
             string manifestWritePath = manifestTemporaryPath;
             await Task.Run(() =>
             {
+                Directory.CreateDirectory(Path.GetDirectoryName(AutosaveManifestPath)!);
                 Directory.CreateDirectory(AppDataFolder);
                 File.WriteAllText(manifestWritePath, manifestJson);
             });
@@ -231,12 +258,11 @@ public partial class MainWindow
     private bool CanContinueAutosave(int expectedRevision)
     {
         return !_renderShutdown.IsCancellationRequested &&
-            !_loadingProject && !_isBuildingCustomBlock && !_isInteractive &&
+            !_loadingProject && !_isBuildingCustomBlock &&
             expectedRevision == _autosaveRevision &&
-            Volatile.Read(ref _activeChunkBuildJobs) == 0 &&
-            !_editTimer.IsEnabled && _placeQueue.Count == 0 &&
-            _breakQueue.Count == 0 && _pendingRenderCells.Count == 0 &&
-            (DateTime.UtcNow - _lastChangeTime).TotalSeconds >= 12.0 &&
+            !HasExcessiveChunkBuildLoad() &&
+            !HasBlockingEditActivity() &&
+            (DateTime.UtcNow - _lastChangeTime).TotalSeconds >= AutosaveIdleAfterChangeSeconds &&
             !IsPlayerRecentlyActive();
     }
 
@@ -251,7 +277,9 @@ public partial class MainWindow
 
     private void SaveProjectToAutosave()
     {
-        if (_loadingProject || _isBuildingCustomBlock || !_autosaveDirty && File.Exists(AutosaveManifestPath)) return;
+        if (_loadingProject || _isBuildingCustomBlock) return;
+        // Always flush when dirty. If nothing is dirty and a manifest already exists, skip.
+        if (!_autosaveDirty && File.Exists(AutosaveManifestPath)) return;
         try
         {
             IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks =
@@ -291,6 +319,7 @@ public partial class MainWindow
                 ChunkFiles = updatedFiles
             };
             string temporaryManifestPath = AutosaveManifestPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            Directory.CreateDirectory(Path.GetDirectoryName(AutosaveManifestPath)!);
             File.WriteAllText(temporaryManifestPath, JsonSerializer.Serialize(manifest, JsonOptions));
             File.Move(temporaryManifestPath, AutosaveManifestPath, true);
 
