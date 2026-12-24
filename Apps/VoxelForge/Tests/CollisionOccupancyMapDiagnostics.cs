@@ -57,5 +57,30 @@ internal static class CollisionOccupancyMapDiagnostics
             throw new InvalidOperationException("Collision occupancy missed a full microvoxel-chunk query.");
         if (map.IntersectsOccupiedBox(new Cell(32, 0, 0), new Cell(255, 255, 255)))
             throw new InvalidOperationException("Collision occupancy reported an empty microvoxel region as occupied.");
+
+        var spans = new CollisionOccupancyMap();
+        spans.SetOccupiedVerticalSpan(-17, -1, 14, 21);
+        for (int y = 14; y <= 34; y++)
+            if (!spans.IsOccupied(new Cell(-17, y, -1)))
+                throw new InvalidOperationException($"Bulk vertical occupancy missed cell (-17, {y}, -1).");
+
+        spans.ClearOccupiedVerticalSpan(-17, -1, 18, 5);
+        for (int y = 14; y <= 34; y++)
+        {
+            bool expected = y < 18 || y > 22;
+            if (spans.IsOccupied(new Cell(-17, y, -1)) != expected)
+                throw new InvalidOperationException($"Bulk vertical clear produced the wrong occupancy at (-17, {y}, -1).");
+        }
+
+        spans.SetOccupiedVerticalSpan(32, 15, 15, 3);
+        if (!spans.IsOccupied(new Cell(32, 15, 15)) ||
+            !spans.IsOccupied(new Cell(32, 16, 15)) ||
+            !spans.IsOccupied(new Cell(32, 17, 15)))
+            throw new InvalidOperationException("Bulk vertical occupancy failed across a chunk boundary.");
+        spans.ClearOccupiedVerticalSpan(32, 15, 15, 3);
+        if (spans.IsOccupied(new Cell(32, 15, 15)) ||
+            spans.IsOccupied(new Cell(32, 16, 15)) ||
+            spans.IsOccupied(new Cell(32, 17, 15)))
+            throw new InvalidOperationException("Bulk vertical clear failed across a chunk boundary.");
     }
 }
