@@ -245,7 +245,7 @@ public partial class MainWindow
         DateTime phaseCapturedAtUtc = _lastBenchmarkReport?.CapturedAtUtc ?? _lastPerformancePhaseWindowUtc;
         return new
         {
-            ReportSchema = "VoxelForge.PerformanceReport.v8",
+            ReportSchema = "VoxelForge.PerformanceReport.v9",
             CapturedAtUtc = DateTime.UtcNow,
             ApplicationVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "unknown",
             FirstPersonInput = CreateFirstPersonInputReport(),
