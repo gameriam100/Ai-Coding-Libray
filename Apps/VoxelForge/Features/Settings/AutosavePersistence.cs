@@ -19,6 +19,74 @@ namespace VoxelForge.Native;
 public partial class MainWindow
 {
 
+    private async Task<ProjectDto?> ReadLatestWorldStateAsync()
+    {
+        string worldFilePath = WorldFilePath(_activeWorldId);
+        bool hasWorldSnapshot = File.Exists(worldFilePath);
+        DateTime worldSnapshotWriteUtc = hasWorldSnapshot
+            ? File.GetLastWriteTimeUtc(worldFilePath)
+            : DateTime.MinValue;
+
+        bool hasAutosave = false;
+        DateTime autosaveWriteUtc = DateTime.MinValue;
+        if (File.Exists(AutosaveManifestPath))
+        {
+            hasAutosave = true;
+            autosaveWriteUtc = File.GetLastWriteTimeUtc(AutosaveManifestPath);
+        }
+        else if (_legacyWorldMigrationPending)
+        {
+            bool hasLegacyManifest = File.Exists(LegacyAutosaveManifestPath);
+            bool hasLegacyJson = File.Exists(AutosavePath);
+            DateTime legacyManifestWriteUtc = hasLegacyManifest
+                ? File.GetLastWriteTimeUtc(LegacyAutosaveManifestPath)
+                : DateTime.MinValue;
+            DateTime legacyJsonWriteUtc = hasLegacyJson
+                ? File.GetLastWriteTimeUtc(AutosavePath)
+                : DateTime.MinValue;
+
+            if (hasLegacyManifest || hasLegacyJson)
+            {
+                hasAutosave = true;
+                autosaveWriteUtc = hasLegacyManifest && (!hasLegacyJson || legacyManifestWriteUtc >= legacyJsonWriteUtc)
+                    ? legacyManifestWriteUtc
+                    : legacyJsonWriteUtc;
+            }
+        }
+
+        WorldPersistenceSource source = WorldPersistenceSourceSelector.Select(
+            hasWorldSnapshot, worldSnapshotWriteUtc, hasAutosave, autosaveWriteUtc);
+
+        if (source == WorldPersistenceSource.BinarySnapshot)
+        {
+            try
+            {
+                ProjectDto snapshot = await Task.Run(() => ReadProjectFile(worldFilePath));
+                if (_legacyWorldMigrationPending)
+                {
+                    _legacyWorldMigrationPending = false;
+                    try { if (File.Exists(LegacyMigrationMarkerPath)) File.Delete(LegacyMigrationMarkerPath); } catch { }
+                }
+                return snapshot;
+            }
+            catch
+            {
+                // A corrupt or incomplete snapshot must not hide a valid autosave.
+            }
+        }
+
+        ProjectDto? autosave = await ReadAutosaveAsync();
+        if (autosave is not null) return autosave;
+
+        if (hasWorldSnapshot)
+        {
+            try { return await Task.Run(() => ReadProjectFile(worldFilePath)); }
+            catch { }
+        }
+
+        return null;
+    }
+
     private async Task<ProjectDto?> ReadAutosaveAsync()
     {
         bool allowLegacyMigration = _legacyWorldMigrationPending;
@@ -249,19 +317,13 @@ public partial class MainWindow
         if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Unsaved changes";
     }
 
-    private async Task<bool> SaveProjectToAutosaveOnShutdownAsync(
-        RleVoxelWorld.Snapshot snapshot,
-        ProjectDto metadata)
+    private async Task<bool> SaveProjectToAutosaveOnShutdownAsync(ProjectDto metadata)
     {
-        if (_loadingProject || _isBuildingCustomBlock)
-            return false;
-        // Without a valid chunk manifest there is no incremental autosave baseline.
-        // Let the binary snapshot remain the fallback unless edits require a baseline.
-        if (!_autosaveDirty && _autosaveChunkFiles is null)
+        if (_loadingProject || _isBuildingCustomBlock || string.IsNullOrWhiteSpace(_activeWorldId))
             return false;
 
-        // Always refresh project metadata on shutdown (camera, palette, attributes,
-        // and editor settings) while only rewriting dirty voxel chunk files.
+        // Stop any earlier idle save from extending shutdown. Its cancellation check
+        // leaves the previous manifest intact; this final commit captures the latest edits.
         while (_autosaveInProgress)
             await Task.Delay(10);
 
@@ -271,8 +333,10 @@ public partial class MainWindow
         bool manifestCommitted = false;
         try
         {
+            // Capture only dirty chunk columns (or the full baseline when no manifest
+            // exists). This avoids cloning the entire RLE world just to save on exit.
             IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks =
-                snapshot.CaptureAutosaveChunkSnapshots(includeAll: _autosaveChunkFiles is null);
+                _voxels.CaptureAutosaveChunkSnapshots(includeAll: _autosaveChunkFiles is null);
             var updatedFiles = _autosaveChunkFiles is null
                 ? new Dictionary<string, string>(StringComparer.Ordinal)
                 : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
@@ -301,8 +365,8 @@ public partial class MainWindow
                 ChunkFiles = updatedFiles
             };
 
-            // Capture world/UI state on the dispatcher; serialize and write immutable
-            // snapshots in the background so closing does not block the WPF message loop.
+            // Chunk payloads and metadata are immutable before leaving the dispatcher.
+            // The manifest rename is the single commit point for the complete save.
             await Task.Run(() =>
             {
                 Directory.CreateDirectory(AutosaveChunksFolder);

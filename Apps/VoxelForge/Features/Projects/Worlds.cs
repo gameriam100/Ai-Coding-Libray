@@ -225,14 +225,8 @@ public partial class MainWindow
         _autosaveRevision++;
         SaveUserSettingsNow();
 
-        ProjectDto? project = await ReadAutosaveAsync();
-        if (project is null)
-        {
-            string worldFile = WorldFilePath(world.Id);
-            project = File.Exists(worldFile)
-                ? await Task.Run(() => ReadProjectFile(worldFile))
-                : new ProjectDto { Blocks = [], SmallBlocks = [] };
-        }
+        ProjectDto? project = await ReadLatestWorldStateAsync()
+            ?? new ProjectDto { Blocks = [], SmallBlocks = [] };
 
         ApplyProjectDto(project);
         if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
