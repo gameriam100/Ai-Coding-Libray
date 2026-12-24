@@ -261,8 +261,7 @@ internal sealed class OpenTkRenderHost : IDisposable
         if (handle == IntPtr.Zero) return;
 
         bool shouldCapture = FirstPersonPointerInputRules.ShouldCaptureNativePointer(
-            Volatile.Read(ref _pointerCaptureEnabled) != 0,
-            Volatile.Read(ref _pointerButtons));
+            Volatile.Read(ref _pointerCaptureEnabled) != 0);
         IntPtr currentCapture = GetCapture();
         if (shouldCapture)
         {
@@ -602,6 +601,9 @@ internal sealed class OpenTkRenderHost : IDisposable
         }
 
         UpdateFramebufferSize(window.FramebufferSize);
+        // Pointer lock may be requested before the native HWND exists.
+        // Reconcile capture now that the target window is available.
+        UpdateNativePointerCapture();
         ContextReady?.Invoke();
     }
 
