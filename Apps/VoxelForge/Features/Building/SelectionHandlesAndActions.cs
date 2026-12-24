@@ -235,10 +235,4 @@ public partial class MainWindow
         ShowStatus($"Applied {action.ToLowerInvariant()} to selection.");
     }
 
-    private void ClearWorld_Click(object sender, RoutedEventArgs e)
-    {
-        if (_voxels.Count == 0 && _smallVoxels.Count == 0) return;
-        PushUndo(); ClearVoxelData(); RebuildWorldVisuals(); ScheduleAutosave(); ShowStatus("Build cleared.");
-    }
-
 }

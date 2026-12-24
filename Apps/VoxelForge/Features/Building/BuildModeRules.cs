@@ -3,7 +3,7 @@ namespace VoxelForge.Native;
 internal static class BuildModeRules
 {
     public static bool IsValidEditorMode(string? mode) =>
-        mode is "Vanilla" or "Drawing" or "Painting" or "Selection" or "Structures" or "3D Blocks";
+        mode is "Vanilla" or "Drawing" or "Painting" or "Selection" or "Structures" or "3D Blocks" or "Connected Blocks";
 
     public static string NormalizeEditorMode(string? mode) =>
         IsValidEditorMode(mode) ? mode! : "Vanilla";
@@ -11,11 +11,13 @@ internal static class BuildModeRules
     public static string RestoreEditorMode(
         string? savedEditorMode,
         string? savedBrushMode,
-        bool legacySelectionModeEnabled)
+        bool legacySelectionModeEnabled,
+        bool legacyConnectedBlocksEnabled = false)
     {
-        // Older settings stored selection as an independent checkbox. Migrate that
-        // preference to the dedicated Selection editor mode.
+        // Older settings stored selection and connected-block editing as independent
+        // toggles. Promote legacy preferences into dedicated editor modes.
         if (legacySelectionModeEnabled) return "Selection";
+        if (legacyConnectedBlocksEnabled) return "Connected Blocks";
         if (IsValidEditorMode(savedEditorMode)) return savedEditorMode!;
 
         return savedBrushMode switch
@@ -36,6 +38,9 @@ internal static class BuildModeRules
 
     public static bool IsSelectionMode(string editorMode) =>
         string.Equals(editorMode, "Selection", StringComparison.Ordinal);
+
+    public static bool IsConnectedBlocksMode(string? editorMode) =>
+        string.Equals(editorMode, "Connected Blocks", StringComparison.Ordinal);
 
     public static bool UsesRegionSelection(string? editorMode) =>
         editorMode is "Selection" or "Structures";

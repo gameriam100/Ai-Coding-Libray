@@ -12,6 +12,7 @@ internal static class PlayerMovementDiagnostics
         VerifyNormalizedMovementAcrossFrameRates();
         VerifyMovementKeyReleaseAfterRestart();
         VerifyShiftAxisLockAndVerticalMovementBindings();
+        VerifyMouseWheelMovementSpeedRules();
         VerifyWorldBoundariesIncludingNoClip();
         VerifyRegularBlockCollisionAndWallSliding();
         VerifyCornerBlocking();
@@ -108,6 +109,20 @@ internal static class PlayerMovementDiagnostics
             Up: false, Down: true, Sprint: false);
         AssertNear(PlayerMovementRules.GetNormalizedDirection(0, rightShiftDescend).Y, -1,
             "Right Shift downward movement binding");
+    }
+
+    private static void VerifyMouseWheelMovementSpeedRules()
+    {
+        AssertNear(PlayerMovementRules.AdjustMoveSpeedFromWheel(4.0, 120), 4.5,
+            "Forward wheel movement speed increase");
+        AssertNear(PlayerMovementRules.AdjustMoveSpeedFromWheel(4.0, -120), 3.5,
+            "Backward wheel movement speed decrease");
+        AssertNear(PlayerMovementRules.AdjustMoveSpeedFromWheel(9.8, 120), 10.0,
+            "Wheel speed maximum clamp");
+        AssertNear(PlayerMovementRules.AdjustMoveSpeedFromWheel(1.2, -120), 1.0,
+            "Wheel speed minimum clamp");
+        AssertNear(PlayerMovementRules.AdjustMoveSpeedFromWheel(4.0, 0), 4.0,
+            "Zero wheel delta leaves movement speed unchanged");
     }
 
     private static void VerifyWorldBoundariesIncludingNoClip()

@@ -173,6 +173,18 @@ public partial class MainWindow
             RecordFirstPersonBuildActionPose();
         CaptureWorldPointer(nativeInput);
 
+        if (!_isInteractive && !_isPinned && GuiPanel.Visibility == Visibility.Visible)
+        {
+            EnterInteractiveMode();
+            return;
+        }
+        if (menuMouseEdit && !_isPinned)
+        {
+            CloseInteractiveMenu();
+            menuMouseEdit = false;
+            point = RendererViewportCenter;
+        }
+
         if (_activeTab == "attributes")
         {
             if (_attributePickMode && changedButton == MouseButton.Left)
@@ -198,13 +210,7 @@ public partial class MainWindow
             return;
         }
 
-        if (menuMouseEdit && !_isPinned && !IsSelectionToolActive())
-        {
-            CloseInteractiveMenu();
-            menuMouseEdit = false;
-            point = RendererViewportCenter;
-        }
-        else if (!menuMouseEdit && !nativeInput)
+        if (!menuMouseEdit && !nativeInput)
         {
             FocusViewportForPointerInput();
         }
@@ -259,12 +265,6 @@ public partial class MainWindow
         {
             if (changedButton == MouseButton.Right && hit is not null)
                 SetSelectionCorner(hit.Cell);
-            return;
-        }
-
-        if (!_isInteractive && !_isPinned && GuiPanel.Visibility == Visibility.Visible)
-        {
-            EnterInteractiveMode();
             return;
         }
 

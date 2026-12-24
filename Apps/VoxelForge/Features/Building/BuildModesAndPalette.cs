@@ -40,6 +40,7 @@ public partial class MainWindow
         bool selectionToolChanged = BuildModeRules.UsesRegionSelection(_editorMode) !=
             BuildModeRules.UsesRegionSelection(nextMode);
         bool leavingSelectionMode = _selectionModeEnabled && !BuildModeRules.IsSelectionMode(nextMode);
+        bool enteringSelectionMode = !_selectionModeEnabled && BuildModeRules.IsSelectionMode(nextMode);
         if ((_editorMode != nextMode || _brushMode != nextBrushMode) &&
             (_leftDragging || _rightDragging || _strokeActive || _selectionDrag is not null ||
              _smallPlaceStrokeCells.Count > 0))
@@ -48,6 +49,15 @@ public partial class MainWindow
         _editorMode = nextMode;
         _brushMode = nextBrushMode;
         _selectionModeEnabled = BuildModeRules.IsSelectionMode(nextMode);
+        _connectedBlocks = BuildModeRules.IsConnectedBlocksMode(nextMode);
+        if (enteringSelectionMode)
+        {
+            _selectionA = null;
+            _selectionB = null;
+            _selectionPickMode = 0;
+            UpdateSelectionInfo();
+            UpdateSelectionPickBanner();
+        }
         if (leavingSelectionMode && _selectionDrag is null)
         {
             _selectionPickMode = 0;
@@ -72,7 +82,7 @@ public partial class MainWindow
             if (updateEditorMode)
                 EditorModeBox.SelectedItem = EditorModeBox.Items.Cast<ComboBoxItem>()
                     .FirstOrDefault(x => string.Equals(x.Content?.ToString(), _editorMode, StringComparison.Ordinal));
-            ConnectedBlocksBox.IsChecked = _connectedBlocks;
+
         }
         finally
         {
@@ -89,7 +99,8 @@ public partial class MainWindow
         SectionBrush.Visibility = brushMode ? Visibility.Visible : Visibility.Collapsed;
         SectionStructures.Visibility = _editorMode == "Structures" ? Visibility.Visible : Visibility.Collapsed;
         ThreeDBlocksModePanel.Visibility = _editorMode == "3D Blocks" ? Visibility.Visible : Visibility.Collapsed;
-        SharedBuildToolsPanel.Visibility = _selectionModeEnabled ? Visibility.Collapsed : Visibility.Visible;
+        ConnectedBlocksModePanel.Visibility = BuildModeRules.IsConnectedBlocksMode(_editorMode)
+            ? Visibility.Visible : Visibility.Collapsed;
         DrawingOptionsPanel.Visibility = _brushMode == "Drawing" ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -111,8 +122,9 @@ public partial class MainWindow
         BuildModeRules.UsesRegionSelection(_editorMode) || _selectionDrag is not null;
 
     private bool IsConnectedBlockTarget(HitInfo? hit) =>
+        BuildModeRules.IsConnectedBlocksMode(_editorMode) &&
         BuildInteractionRules.ShouldUseConnectedBlockAction(
-            _connectedBlocks, _smallBlocksMode, hit?.IsFloor ?? true,
+            true, _smallBlocksMode, hit?.IsFloor ?? true,
             hit is not null && _voxels.ContainsKey(hit.Cell));
 
     private void OpenMenuSection(string section)
@@ -160,7 +172,10 @@ public partial class MainWindow
         if (section == "modes")
             SyncEditorModeControls(updateEditorMode: false);
         if (section == "settings")
-            ShowSettingsMenu();
+        {
+            if (_activeSettingsPage == "menu") ShowSettingsMenu();
+            else ShowSettingsPage(_activeSettingsPage);
+        }
 
         if (selectionToolWasActive != IsSelectionToolActive())
         {
@@ -173,6 +188,7 @@ public partial class MainWindow
             UpdateAttributesPanel();
             UpdateSelectionVisual();
         }
+        SaveUserSettings();
     }
 
     private void BackMenu_Click(object sender, RoutedEventArgs e)

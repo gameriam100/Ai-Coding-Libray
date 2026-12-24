@@ -209,13 +209,13 @@ public partial class MainWindow
 
     private void WorldView_MouseWheelCore(double delta)
     {
-        if (!_editorStateInitialized) return;
-        if (_interactiveMenuOpen) return;
+        if (!_editorStateInitialized || delta == 0) return;
         if (_isInteractive)
         {
-            if (delta != 0) CycleSelectedBlock(delta < 0 ? 1 : -1);
+            AdjustMovementSpeedFromWheel(delta);
             return;
         }
+        if (_interactiveMenuOpen) return;
         _distance = Math.Clamp(_distance * (delta > 0 ? 0.88 : 1.14), 3.5, 500);
         ScheduleOrbitCameraUpdate();
     }

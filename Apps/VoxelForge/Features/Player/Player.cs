@@ -67,7 +67,9 @@ public partial class MainWindow
             _strokeShiftLockActive = false;
             _strokeLineAxis = null;
             _strokeLineAnchorCell = _strokeLastCenter ?? _strokeStartCell;
-            ShowStatus(_axisLockEnabled ? "Axis lock ON." : "Axis lock OFF.");
+            ShowStatus(_axisLockEnabled
+                ? "Axis lock enabled. Building strokes stay on a straight axis; press Left Shift again to disable."
+                : "Axis lock disabled. Building strokes can move freely across the target plane.");
             _lastPreviewSignature = null;
             UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
             if (gameplayInput) { e.Handled = true; return; }
@@ -82,6 +84,15 @@ public partial class MainWindow
         }
         if (pressedKey == Key.Escape && _isInteractive && _interactiveMenuOpen) { CloseInteractiveMenu(); e.Handled = true; return; }
         if (pressedKey == Key.Escape && _isInteractive) { ExitInteractiveMode(); e.Handled = true; return; }
+        if (gameplayInput && pressedKey == Key.Enter && _editorMode == "Selection")
+        {
+            if (_selectionA is Cell && _selectionB is Cell)
+                ApplySelection_Click(this, new RoutedEventArgs());
+            else
+                ShowStatus("Right-click Position 1 and Position 2 before pressing Enter.");
+            e.Handled = true;
+            return;
+        }
         if (pressedKey == Key.E)
         {
             if (textInputFocused && !gameplayInput) return;

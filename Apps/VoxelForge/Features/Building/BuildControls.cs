@@ -175,27 +175,13 @@ public partial class MainWindow
         SaveUserSettings();
     }
 
-    private void ConnectedBlocksBox_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_suppressUiEvents) return;
-        SetConnectedBlocksEnabled(ConnectedBlocksBox.IsChecked == true, save: true);
-    }
-
     private void SetConnectedBlocksEnabled(bool enabled, bool save)
     {
-        if (_connectedBlocks != enabled &&
-            (_leftDragging || _rightDragging || _strokeActive || _selectionDrag is not null ||
-             _smallPlaceStrokeCells.Count > 0))
-            FinalizePointerInteractions(preserveDrawingAxis: true);
-
-        _connectedBlocks = enabled;
-        bool previousSuppression = _suppressUiEvents;
-        _suppressUiEvents = true;
-        try { ConnectedBlocksBox.IsChecked = enabled; }
-        finally { _suppressUiEvents = previousSuppression; }
-        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
-        ShowStatus(enabled ? "Connected block editing enabled." : "Connected block editing disabled.");
-        if (save) SaveUserSettings();
+        if (enabled == _connectedBlocks) return;
+        SetEditorMode(enabled ? "Connected Blocks" : "Vanilla", updateControl: true, save: save);
+        ShowStatus(enabled
+            ? "Connected Blocks mode enabled. Click a connected group to replace or break it."
+            : "Connected Blocks mode disabled.");
     }
 
     private void BuildSpeed_Click(object sender, RoutedEventArgs e)

@@ -219,8 +219,6 @@ public partial class MainWindow
     {
         if (_twoDMode || !_editorStateInitialized) return;
         Activate();
-        if (_activeTab != "brush")
-            OpenMenuSection("modes");
         // The interactive pose is independent from the orbit/editor camera. Entering
         // play mode captures it once; opening the inventory never swaps camera types.
         if (!_hasInteractiveCameraPose && CurrentCamera is PerspectiveCamera current)
@@ -250,6 +248,8 @@ public partial class MainWindow
         _lastPreviewSignature = null;
         UpdatePreview(RendererViewportCenter, minimumIntervalMilliseconds: 0);
         StartMovementFrames();
+        QueueInteractivePointerRestore();
+        SaveUserSettingsNow();
     }
 
     private void CaptureCurrentInteractiveCameraPose()
@@ -321,8 +321,7 @@ public partial class MainWindow
     private void CloseInteractiveMenu()
     {
         if (!_isInteractive || !_interactiveMenuOpen) return;
-        if (_activeTab != "brush")
-            OpenMenuSection("modes");
+        SaveUserSettingsNow();
         _interactiveMenuOpen = false;
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
@@ -387,6 +386,7 @@ public partial class MainWindow
         ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
         UpdateCamera();
         UpdatePreview(_lastPreviewPoint);
+        SaveUserSettingsNow();
     }
 
     private void StartMovementFrames()

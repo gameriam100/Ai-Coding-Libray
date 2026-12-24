@@ -152,6 +152,7 @@ public partial class MainWindow : Window
         public double EffectsVolume { get; set; } = 0.6;
         public bool IsPinned { get; set; }
         public string ActiveTab { get; set; } = "blocks";
+        public string ActiveSettingsPage { get; set; } = "menu";
         public string ActiveWorldId { get; set; } = "";
         public int MaxFrameRate { get; set; } = 60;
         public int AntiAliasingSamples { get; set; }

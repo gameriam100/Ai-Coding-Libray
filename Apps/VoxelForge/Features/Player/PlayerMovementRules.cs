@@ -43,6 +43,14 @@ internal static class PlayerMovementRules
     public const double SprintMultiplier = 1.3;
     public const double MaximumFrameDeltaSeconds = 0.05;
 
+    public static double AdjustMoveSpeedFromWheel(double currentSpeed, double wheelDelta)
+    {
+        double speed = double.IsFinite(currentSpeed) ? currentSpeed : 1.0;
+        speed = Math.Clamp(speed, 1.0, 10.0);
+        if (!double.IsFinite(wheelDelta) || wheelDelta == 0) return speed;
+        return Math.Clamp(speed + Math.Sign(wheelDelta) * 0.5, 1.0, 10.0);
+    }
+
     public static double ClampFrameDeltaSeconds(double frameDeltaSeconds)
     {
         if (!double.IsFinite(frameDeltaSeconds) || frameDeltaSeconds <= 0)
