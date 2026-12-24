@@ -43,6 +43,8 @@ public partial class MainWindow : Window
         if (worldSnapshotIsNewer)
         {
             try { autosave = await Task.Run(() => ReadProjectFile(worldFilePath)); } catch { }
+            if (autosave is null)
+                autosave = await ReadAutosaveAsync();
         }
         else
         {
