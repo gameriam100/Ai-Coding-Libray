@@ -159,15 +159,34 @@ public partial class MainWindow
         catch (InvalidOperationException) { }
     }
 
-    private void ToggleAxisLock()
+    private void ToggleAxisLock() => SetAxisLockEnabled(!_axisLockEnabled);
+
+    private void AxisLockEnabled_Changed(object sender, RoutedEventArgs e)
     {
-        _axisLockEnabled = !_axisLockEnabled;
+        if (_suppressUiEvents || AxisLockEnabledBox is null) return;
+        SetAxisLockEnabled(AxisLockEnabledBox.IsChecked == true);
+    }
+
+    private void SetAxisLockEnabled(bool enabled)
+    {
+        bool changed = _axisLockEnabled != enabled;
+        _axisLockEnabled = enabled;
         _strokeShiftLockActive = false;
         _strokeLineAxis = null;
         _strokeLineAnchorCell = _strokeLastCenter ?? _strokeStartCell;
-        ShowStatus(_axisLockEnabled
-            ? "Axis lock enabled. Building strokes stay on a straight axis; press L again to disable."
-            : "Axis lock disabled. Building strokes can move freely across the target plane.");
+
+        if (AxisLockEnabledBox is not null && AxisLockEnabledBox.IsChecked != enabled)
+        {
+            bool previousSuppression = _suppressUiEvents;
+            _suppressUiEvents = true;
+            try { AxisLockEnabledBox.IsChecked = enabled; }
+            finally { _suppressUiEvents = previousSuppression; }
+        }
+
+        if (changed)
+            ShowStatus(_axisLockEnabled
+                ? "Axis lock enabled. Building strokes stay on a straight axis; press L again to disable."
+                : "Axis lock disabled. Building strokes can move freely across the target plane.");
         UpdateFirstPersonInputStatusOverlay();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
