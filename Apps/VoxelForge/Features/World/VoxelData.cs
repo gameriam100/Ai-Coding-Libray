@@ -136,13 +136,15 @@ public partial class MainWindow
         return changed.ToList();
     }
 
-    private List<Cell> SetVerticalVoxelSpan(int x, int z, int startY, int length, BlockDefinition block)
+    private List<Cell> SetVerticalVoxelSpan(
+        int x, int z, int startY, int length, BlockDefinition block, List<Cell>? changedOutput = null)
     {
         if (length <= 0 || startY < 0 || startY >= WorldHeight || !InBounds(new Cell(x, startY, z)))
-            return new List<Cell>();
+            return changedOutput ?? new List<Cell>();
 
         int actualLength = Math.Min(length, WorldHeight - startY);
-        var changed = new List<Cell>(actualLength);
+        List<Cell> changed = changedOutput ?? new List<Cell>(actualLength);
+        int firstChangedIndex = changed.Count;
         for (int y = startY; y < startY + actualLength; y++)
         {
             var cell = new Cell(x, y, z);
@@ -153,12 +155,13 @@ public partial class MainWindow
             RemoveSmallVoxelsInBlock(cell);
         }
 
-        if (changed.Count == 0) return changed;
+        if (changed.Count == firstChangedIndex) return changed;
 
         _voxels.SetVerticalSpan(x, z, startY, actualLength, block);
         _collisionOccupancy.SetOccupiedVerticalSpan(x, z, startY, actualLength);
-        foreach (Cell cell in changed)
+        for (int i = firstChangedIndex; i < changed.Count; i++)
         {
+            Cell cell = changed[i];
             if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
             if (block.CustomShapeVoxels is { Length: 4096 } customShape)
@@ -189,13 +192,15 @@ public partial class MainWindow
         return changed;
     }
 
-    private List<Cell> RemoveVerticalVoxelSpan(int x, int z, int startY, int length)
+    private List<Cell> RemoveVerticalVoxelSpan(
+        int x, int z, int startY, int length, List<Cell>? changedOutput = null)
     {
         if (length <= 0 || startY < 0 || startY >= WorldHeight || !InBounds(new Cell(x, startY, z)))
-            return new List<Cell>();
+            return changedOutput ?? new List<Cell>();
 
         int actualLength = Math.Min(length, WorldHeight - startY);
-        var changed = new List<Cell>();
+        List<Cell> changed = changedOutput ?? new List<Cell>();
+        int firstChangedIndex = changed.Count;
         for (int y = startY; y < startY + actualLength; y++)
         {
             var cell = new Cell(x, y, z);
@@ -203,12 +208,13 @@ public partial class MainWindow
                 changed.Add(cell);
         }
 
-        if (changed.Count == 0) return changed;
+        if (changed.Count == firstChangedIndex) return changed;
 
         _voxels.SetVerticalSpan(x, z, startY, actualLength, null);
         _collisionOccupancy.ClearOccupiedVerticalSpan(x, z, startY, actualLength);
-        foreach (Cell cell in changed)
+        for (int i = firstChangedIndex; i < changed.Count; i++)
         {
+            Cell cell = changed[i];
             if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
             _customShapeCollision.Remove(cell);
