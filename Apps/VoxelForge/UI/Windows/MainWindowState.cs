@@ -83,7 +83,7 @@ public partial class MainWindow : Window
     private readonly HashSet<Cell> _breakQueueSet = new();
     private readonly List<ParticleState> _particles = new();
     private readonly Stack<ParticleState> _particlePool = new();
-    private readonly ParticleInstance[] _particleUploadBuffer = new ParticleInstance[1024];
+    private readonly ParticleInstance[] _particleUploadBuffer = new ParticleInstance[384];
 
     private SelectionDragState? _selectionDrag;
     private Vector _selectionDragTotal;
@@ -272,7 +272,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _editTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     // Autosave runs at background dispatcher priority and only after the user is idle.
     private readonly DispatcherTimer _autosaveTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(5) };
-    private readonly DispatcherTimer _particleTimer = new() { Interval = TimeSpan.FromMilliseconds(30) };
+    private readonly DispatcherTimer _particleTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly DispatcherTimer _chunkBuildDebounceTimer = new() { Interval = TimeSpan.FromMilliseconds(135) };
     private readonly DispatcherTimer _chunkStreamingTimer = new(DispatcherPriority.Background)
     {
