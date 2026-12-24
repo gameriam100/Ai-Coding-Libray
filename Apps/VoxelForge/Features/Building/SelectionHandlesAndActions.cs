@@ -190,6 +190,11 @@ public partial class MainWindow
             ? shape
             : null;
         bool customShapeFill = action == "Fill" && customShape is not null;
+        if (customShapeFill && _isBuildingCustomBlock)
+        {
+            ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
+            return;
+        }
         if (customShapeFill && !customShape!.Any(static occupied => occupied))
         {
             ShowStatus("The selected 3D block has no occupied voxels to fill.");
