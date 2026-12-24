@@ -219,7 +219,7 @@ internal static class PlayerInputBufferDiagnostics
 
     private static void VerifyButtonTransitionsAreDeduplicatedAcrossSources()
     {
-        var gate = new PointerButtonEventGate();
+        var gate = new PointerButtonEventGate(mirrorLifetime: TimeSpan.FromSeconds(5));
         if (!gate.TryAccept(PointerButtonKind.Right, true, PointerButtonInputSource.RawInput))
             throw new InvalidOperationException("The authoritative Raw Input press should be accepted.");
         if (gate.TryAccept(PointerButtonKind.Right, true, PointerButtonInputSource.NativeRenderer))
@@ -243,7 +243,7 @@ internal static class PlayerInputBufferDiagnostics
 
     private static void VerifyNativeFallbackWhenRawInputIsSilent()
     {
-        var gate = new PointerButtonEventGate();
+        var gate = new PointerButtonEventGate(mirrorLifetime: TimeSpan.FromSeconds(5));
         if (!gate.TryAccept(PointerButtonKind.Left, true, PointerButtonInputSource.NativeRenderer))
             throw new InvalidOperationException("The native renderer must accept a button press when Raw Input is silent.");
         if (gate.TryAccept(PointerButtonKind.Left, true, PointerButtonInputSource.RawInput))
