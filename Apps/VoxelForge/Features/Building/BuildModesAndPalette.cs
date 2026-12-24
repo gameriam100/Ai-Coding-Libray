@@ -143,10 +143,13 @@ public partial class MainWindow
             section = "modes";
         }
 
+        bool buildSidebar = section is "modes" or "blocks";
         _activeTab = section;
+        BuildSidebarSplit.Visibility = buildSidebar ? Visibility.Visible : Visibility.Collapsed;
+        OtherSectionsScrollViewer.Visibility = buildSidebar ? Visibility.Collapsed : Visibility.Visible;
         SectionMenu.Visibility = section == "menu" ? Visibility.Visible : Visibility.Collapsed;
-        SectionModes.Visibility = section == "modes" ? Visibility.Visible : Visibility.Collapsed;
-        SectionBlocks.Visibility = section == "blocks" ? Visibility.Visible : Visibility.Collapsed;
+        SectionModes.Visibility = buildSidebar ? Visibility.Visible : Visibility.Collapsed;
+        SectionBlocks.Visibility = buildSidebar ? Visibility.Visible : Visibility.Collapsed;
         SectionMaker.Visibility = section == "maker" ? Visibility.Visible : Visibility.Collapsed;
         if (section == "blocks" && _isBuildingCustomBlock) SetMakerColorScreen(true);
         SectionWaypoints.Visibility = section == "waypoints" ? Visibility.Visible : Visibility.Collapsed;
@@ -154,13 +157,12 @@ public partial class MainWindow
         SectionSettings.Visibility = section == "settings" ? Visibility.Visible : Visibility.Collapsed;
         SectionWorlds.Visibility = section == "worlds" || section == "export" ? Visibility.Visible : Visibility.Collapsed;
         SectionKeybinds.Visibility = section == "keybinds" ? Visibility.Visible : Visibility.Collapsed;
-        BackMenuButton.Visibility = section == "menu" ? Visibility.Collapsed : Visibility.Visible;
+        BackMenuButton.Visibility = buildSidebar || section == "menu" ? Visibility.Collapsed : Visibility.Visible;
         BackMenuButton.Content = "‹ Menu";
         PaneTitle.Text = section switch
         {
             "menu" => "Menu",
-            "modes" => "Build",
-            "blocks" => "Blocks",
+            "modes" or "blocks" => "Build",
             "maker" => "3D Maker",
             "waypoints" => "Waypoints",
             "attributes" => "Attributes",
@@ -169,8 +171,11 @@ public partial class MainWindow
             "keybinds" => "Keybinds",
             _ => "Menu"
         };
-        if (section == "modes")
+        if (buildSidebar)
+        {
             SyncEditorModeControls(updateEditorMode: false);
+            UpdateFirstPersonInputStatusOverlay();
+        }
         if (section == "settings")
         {
             if (_activeSettingsPage == "menu") ShowSettingsMenu();
