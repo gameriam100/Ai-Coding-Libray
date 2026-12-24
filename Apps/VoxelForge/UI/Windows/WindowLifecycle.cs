@@ -222,6 +222,7 @@ public partial class MainWindow
 
     private async Task CompleteWindowShutdownAsync()
     {
+        CancelConnectedPreviewRequest();
         ShutdownBenchmarkSuite();
         PlayerMotionSnapshot? finalMotion = StopMovementFrames(retainLatestCamera: true);
         if (finalMotion is PlayerMotionSnapshot latestMotion)
