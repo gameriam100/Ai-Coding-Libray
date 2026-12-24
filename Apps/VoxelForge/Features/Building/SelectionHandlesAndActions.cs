@@ -276,8 +276,7 @@ public partial class MainWindow
                         lastChangedChunkY = int.MinValue;
                         RecordSelectionChunkChange(
                             applied[i], primarySelectionChunks, dirtySelectionChunks,
-                            lightSourceSelectionChunks, lightSourceChanged: false,
-                            ref lastChangedChunkY);
+                            lightSourceSelectionChunks, false, ref lastChangedChunkY);
                         if (customShapeFeedbackCells.Count < 64)
                             customShapeFeedbackCells.Add(applied[i]);
                     }
