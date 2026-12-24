@@ -267,7 +267,7 @@ public partial class MainWindow
         try
         {
             IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks =
-                _voxels.CaptureAutosaveChunkSnapshots(includeAll: _autosaveChunkFiles is null);
+                snapshot.CaptureAutosaveChunkSnapshots(includeAll: _autosaveChunkFiles is null);
             var updatedFiles = _autosaveChunkFiles is null
                 ? new Dictionary<string, string>(StringComparer.Ordinal)
                 : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
@@ -292,7 +292,7 @@ public partial class MainWindow
 
             var manifest = new AutosaveManifest
             {
-                Metadata = CreateProjectDto(includeBlocks: false),
+                Metadata = metadata,
                 ChunkFiles = updatedFiles
             };
 
