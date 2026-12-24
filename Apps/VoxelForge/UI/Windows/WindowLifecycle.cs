@@ -232,14 +232,16 @@ public partial class MainWindow
             UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
         }
 
+        // Finish a Connected Blocks click that was already accepted before closing.
+        // Its result must land before pending edits are drained and the final world is captured.
+        if (_connectedActionTask is Task connectedAction)
+            await connectedAction;
         FinalizePointerInteractions();
         while (_placeQueue.Count > 0)
             FlushEditQueue(_placeQueue, place: true, immediateBuild: false);
         while (_breakQueue.Count > 0)
             FlushEditQueue(_breakQueue, place: false, immediateBuild: false);
         FlushPendingEditChunkChanges(force: true);
-        if (_connectedActionTask is Task connectedAction)
-            await connectedAction;
 
         _resourceMetricsTimer.Stop();
         _systemResourceMonitor?.Dispose();
