@@ -58,6 +58,44 @@ public partial class MainWindow
         }));
     }
 
+    private void RenderHost_KeyPressed(OpenTK.Windowing.GraphicsLibraryFramework.Keys key, bool isRepeat)
+    {
+        if (isRepeat) return;
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+            {
+                if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished ||
+                    _renderShutdown.IsCancellationRequested || !_editorStateInitialized ||
+                    _interactiveMenuOpen)
+                    return;
+
+                switch (key)
+                {
+                    case OpenTK.Windowing.GraphicsLibraryFramework.Keys.L:
+                        ToggleAxisLock();
+                        break;
+                    case OpenTK.Windowing.GraphicsLibraryFramework.Keys.Backspace:
+                    case OpenTK.Windowing.GraphicsLibraryFramework.Keys.Delete:
+                        if (BuildModeRules.UsesRegionSelection(_editorMode) &&
+                            _selectionA is not null && _selectionB is not null)
+                            DeleteSelectedArea();
+                        break;
+                    case OpenTK.Windowing.GraphicsLibraryFramework.Keys.Enter:
+                        if (_isInteractive && _editorMode == "Selection")
+                        {
+                            if (_selectionA is Cell && _selectionB is Cell)
+                                ApplySelection_Click(this, new RoutedEventArgs());
+                            else
+                                ShowStatus("Right-click Position 1 and Position 2 before pressing Enter.");
+                        }
+                        break;
+                }
+            }));
+        }
+        catch (InvalidOperationException) { }
+    }
+
     private void RenderHost_FramebufferResized(int width, int height)
     {
         Interlocked.Exchange(ref _rendererPixelWidth, Math.Max(1, width));
