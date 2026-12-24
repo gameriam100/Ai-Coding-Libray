@@ -316,7 +316,7 @@ public partial class MainWindow
         if (interactionMode == PointerInteractionMode.ConnectedGroup)
         {
             if (hit is not null)
-                ApplyConnectedGroup(hit.Cell, changedButton == MouseButton.Left);
+                _connectedActionTask = ApplyConnectedGroup(hit.Cell, changedButton == MouseButton.Left);
             return;
         }
 
