@@ -107,35 +107,32 @@ public partial class MainWindow
             startDebounceOnImmediate: false);
     }
 
-    private void AddMicroCellChunkKeys(
-        IEnumerable<MicroCell> changedCells,
+    private void AddMicroCellChunkKey(
+        MicroCell cell,
         HashSet<RenderChunkKey> primaryChunks,
         HashSet<RenderChunkKey> dirtyChunks)
     {
         int microChunkSize = RenderChunkSize * 16;
-        foreach (MicroCell cell in changedCells)
+        RenderChunkKey key = GetRenderChunkKey(cell);
+        primaryChunks.Add(key);
+        dirtyChunks.Add(key);
+
+        int localX = FloorMod(cell.X, microChunkSize);
+        int localY = FloorMod(cell.Y, microChunkSize);
+        int localZ = FloorMod(cell.Z, microChunkSize);
+        int minDx = localX == 0 ? -1 : 0;
+        int maxDx = localX == microChunkSize - 1 ? 1 : 0;
+        int minDy = localY == 0 ? -1 : 0;
+        int maxDy = localY == microChunkSize - 1 ? 1 : 0;
+        int minDz = localZ == 0 ? -1 : 0;
+        int maxDz = localZ == microChunkSize - 1 ? 1 : 0;
+
+        for (int ox = minDx; ox <= maxDx; ox++)
+        for (int oy = minDy; oy <= maxDy; oy++)
+        for (int oz = minDz; oz <= maxDz; oz++)
         {
-            RenderChunkKey key = GetRenderChunkKey(cell);
-            primaryChunks.Add(key);
-            dirtyChunks.Add(key);
-
-            int localX = FloorMod(cell.X, microChunkSize);
-            int localY = FloorMod(cell.Y, microChunkSize);
-            int localZ = FloorMod(cell.Z, microChunkSize);
-            int minDx = localX == 0 ? -1 : 0;
-            int maxDx = localX == microChunkSize - 1 ? 1 : 0;
-            int minDy = localY == 0 ? -1 : 0;
-            int maxDy = localY == microChunkSize - 1 ? 1 : 0;
-            int minDz = localZ == 0 ? -1 : 0;
-            int maxDz = localZ == microChunkSize - 1 ? 1 : 0;
-
-            for (int ox = minDx; ox <= maxDx; ox++)
-            for (int oy = minDy; oy <= maxDy; oy++)
-            for (int oz = minDz; oz <= maxDz; oz++)
-            {
-                if (ox == 0 && oy == 0 && oz == 0) continue;
-                dirtyChunks.Add(key with { X = key.X + ox, Y = key.Y + oy, Z = key.Z + oz });
-            }
+            if (ox == 0 && oy == 0 && oz == 0) continue;
+            dirtyChunks.Add(key with { X = key.X + ox, Y = key.Y + oy, Z = key.Z + oz });
         }
     }
 
