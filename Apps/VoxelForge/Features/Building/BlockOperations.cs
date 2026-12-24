@@ -312,40 +312,139 @@ public partial class MainWindow
         return true;
     }
 
-    private void ApplyConnectedGroup(Cell seed, bool breaking)
+    private readonly record struct ConnectedComponentResult(
+        HashSet<Cell> Cells,
+        int MinX, int MinY, int MinZ,
+        int MaxX, int MaxY, int MaxZ);
+
+    private static ConnectedComponentResult ResolveConnectedComponent(
+        RleVoxelWorld.Snapshot snapshot,
+        Cell seed,
+        string sourceBlockId,
+        CancellationToken cancellationToken)
     {
-        if (!_voxels.TryGetValue(seed, out var source)) return;
-        var queue = new Queue<Cell>();
-        var visited = new HashSet<Cell> { seed };
-        var result = new List<Cell>();
+        if (!snapshot.TryGetValue(seed, out BlockDefinition? first) ||
+            first is null || first.Id != sourceBlockId)
+            return new ConnectedComponentResult(new HashSet<Cell>(), 0, 0, 0, 0, 0, 0);
+
+        int initialCapacity = Math.Min(snapshot.Count, 8192);
+        var queue = new Queue<Cell>(Math.Max(1, initialCapacity));
+        var visited = new HashSet<Cell>(Math.Max(1, initialCapacity)) { seed };
+        int minX = seed.X, minY = seed.Y, minZ = seed.Z;
+        int maxX = seed.X, maxY = seed.Y, maxZ = seed.Z;
         queue.Enqueue(seed);
-        while (queue.Count > 0 && result.Count < 250000)
+
+        int processed = 0;
+        while (queue.Count > 0)
         {
-            var cell = queue.Dequeue();
-            result.Add(cell);
-            Cell[] neighbors =
-            [
-                new(cell.X + 1, cell.Y, cell.Z), new(cell.X - 1, cell.Y, cell.Z),
-                new(cell.X, cell.Y + 1, cell.Z), new(cell.X, cell.Y - 1, cell.Z),
-                new(cell.X, cell.Y, cell.Z + 1), new(cell.X, cell.Y, cell.Z - 1)
-            ];
-            foreach (var next in neighbors)
-                if (InBounds(next) && !visited.Contains(next) && _voxels.TryGetValue(next, out var neighbor) && neighbor.Id == source.Id)
-                { visited.Add(next); queue.Enqueue(next); }
+            if ((processed++ & 0x3FF) == 0)
+                cancellationToken.ThrowIfCancellationRequested();
+
+            Cell cell = queue.Dequeue();
+            minX = Math.Min(minX, cell.X);
+            minY = Math.Min(minY, cell.Y);
+            minZ = Math.Min(minZ, cell.Z);
+            maxX = Math.Max(maxX, cell.X);
+            maxY = Math.Max(maxY, cell.Y);
+            maxZ = Math.Max(maxZ, cell.Z);
+
+            TryEnqueue(cell.X + 1, cell.Y, cell.Z);
+            TryEnqueue(cell.X - 1, cell.Y, cell.Z);
+            TryEnqueue(cell.X, cell.Y + 1, cell.Z);
+            TryEnqueue(cell.X, cell.Y - 1, cell.Z);
+            TryEnqueue(cell.X, cell.Y, cell.Z + 1);
+            TryEnqueue(cell.X, cell.Y, cell.Z - 1);
         }
-        PushUndo();
-        var changedCells = breaking
-            ? RemoveVoxelsBatch(result)
-            : SetVoxelsBatch(result
-                .Where(cell => !IsPlayerIntersecting(cell))
-                .Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, SelectedBlock)));
-        if (changedCells.Count > 0)
+
+        return new ConnectedComponentResult(visited, minX, minY, minZ, maxX, maxY, maxZ);
+
+        void TryEnqueue(int x, int y, int z)
         {
-            RefreshChunksForCells(changedCells);
-            EmitEditFeedback(changedCells, !breaking, brokenBlock: breaking ? source : null);
-            ScheduleAutosave();
+            var next = new Cell(x, y, z);
+            if (visited.Contains(next) ||
+                !snapshot.TryGetValue(next, out BlockDefinition? neighbor) ||
+                neighbor is null || neighbor.Id != sourceBlockId)
+                return;
+
+            visited.Add(next);
+            queue.Enqueue(next);
         }
-        ShowStatus(breaking ? $"Broke {changedCells.Count:N0} connected blocks." : $"Replaced {changedCells.Count:N0} connected blocks.");
+    }
+
+    private bool _connectedActionInProgress;
+    private Task? _connectedActionTask;
+
+    private Task ApplyConnectedGroup(Cell seed, bool breaking)
+    {
+        if (_connectedActionInProgress)
+            return _connectedActionTask ?? Task.CompletedTask;
+        if (!_voxels.TryGetValue(seed, out BlockDefinition? source) || source is null)
+            return Task.CompletedTask;
+
+        Task operation = ApplyConnectedGroupCoreAsync(seed, source, breaking);
+        _connectedActionTask = operation;
+        return operation;
+    }
+
+    private async Task ApplyConnectedGroupCoreAsync(Cell seed, BlockDefinition source, bool breaking)
+    {
+        _connectedActionInProgress = true;
+        try
+        {
+            long revision = _voxelRevision;
+            HashSet<Cell> result;
+            if (_connectedPreviewRevision == revision &&
+                _connectedPreviewSourceId == source.Id &&
+                _connectedPreviewCells.Contains(seed))
+            {
+                // Reuse the exact complete component shown to the user.
+                result = _connectedPreviewCells;
+            }
+            else
+            {
+                CancelConnectedPreviewRequest();
+                RleVoxelWorld.Snapshot snapshot = _voxels.CaptureSnapshot();
+                ShowStatus("Resolving connected block group…");
+                ConnectedComponentResult component = await Task.Run(
+                    () => ResolveConnectedComponent(snapshot, seed, source.Id, CancellationToken.None));
+                result = component.Cells;
+            }
+
+            // Another edit may have changed the component while the worker was
+            // resolving it. Never apply a stale snapshot to the live world.
+            if (revision != _voxelRevision ||
+                !_voxels.TryGetValue(seed, out BlockDefinition? currentSource) ||
+                currentSource is null || currentSource.Id != source.Id)
+            {
+                ShowStatus("World changed while resolving the connected group. Click again to retry.");
+                _lastPreviewSignature = null;
+                UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
+                return;
+            }
+
+            if (result.Count == 0) return;
+            PushUndo();
+            var changedCells = breaking
+                ? RemoveVoxelsBatch(result)
+                : SetVoxelsBatch(result
+                    .Where(cell => !IsPlayerIntersecting(cell))
+                    .Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, SelectedBlock)));
+            if (changedCells.Count > 0)
+            {
+                RefreshChunksForCells(changedCells);
+                EmitEditFeedback(changedCells, !breaking, brokenBlock: breaking ? source : null);
+                ScheduleAutosave();
+            }
+            ShowStatus(breaking ? $"Broke {changedCells.Count:N0} connected blocks." : $"Replaced {changedCells.Count:N0} connected blocks.");
+        }
+        catch (Exception exception)
+        {
+            ShowStatus($"Connected block operation failed: {exception.Message}");
+        }
+        finally
+        {
+            _connectedActionInProgress = false;
+        }
     }
 
     private void BreakCells(IEnumerable<Cell> cells)

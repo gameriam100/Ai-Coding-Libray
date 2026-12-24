@@ -88,7 +88,6 @@ public partial class MainWindow : Window
         Deactivated += (_, _) => RefreshHotbar();
         Activated += (_, _) => RefreshHotbar();
         OpenGlViewport.SizeChanged += (_, _) => RefreshHotbar();
-        Closing += (_, _) => SaveUserSettingsNow();
         Closed += (_, _) =>
         {
             _settingsSaveTimer.Stop(); _skyTimeUiTimer.Stop(); _skyAnimationTimer.Stop();

@@ -305,6 +305,7 @@ public partial class MainWindow : Window
     private int _renderMetricsDispatchPending;
     private bool _openGlAvailable;
     private int _graphicsShutdownState; // 0=normal, 1=waiting for context callback, 2=GL released, 3=timeout fallback
+    private int _applicationShutdownState; // 0=not started, 1=running, 2=completed
     private readonly EmergencyPerformanceGuard _emergencyPerformanceGuard = new();
     private bool _emergencyQualityFallbackActive;
     private bool _renderSkyEnabled = true;

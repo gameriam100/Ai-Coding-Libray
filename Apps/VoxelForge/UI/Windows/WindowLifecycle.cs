@@ -159,15 +159,24 @@ public partial class MainWindow
         // Frame pacing is controlled only by the user's FPS setting.
     }
 
-    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        int shutdownState = Volatile.Read(ref _graphicsShutdownState);
-        if (shutdownState == 1)
+        int applicationShutdown = Volatile.Read(ref _applicationShutdownState);
+        if (applicationShutdown == 1)
         {
             e.Cancel = true;
             return;
         }
-        if (shutdownState == 0 && _openGlAvailable && _renderCoordinator.ContextOwnerThreadId != 0)
+        if (applicationShutdown == 2)
+            return;
+
+        int graphicsShutdown = Volatile.Read(ref _graphicsShutdownState);
+        if (graphicsShutdown == 1)
+        {
+            e.Cancel = true;
+            return;
+        }
+        if (graphicsShutdown == 0 && _openGlAvailable && _renderCoordinator.ContextOwnerThreadId != 0)
         {
             e.Cancel = true;
             if (Interlocked.CompareExchange(ref _graphicsShutdownState, 1, 0) == 0)
@@ -193,6 +202,27 @@ public partial class MainWindow
             return;
         }
 
+        e.Cancel = true;
+        if (Interlocked.CompareExchange(ref _applicationShutdownState, 1, 0) != 0)
+            return;
+
+        try
+        {
+            await CompleteWindowShutdownAsync();
+            Volatile.Write(ref _applicationShutdownState, 2);
+            Close();
+        }
+        catch (Exception exception)
+        {
+            ShowStatus($"Shutdown encountered an error: {exception.Message}");
+            Volatile.Write(ref _applicationShutdownState, 2);
+            Close();
+        }
+    }
+
+    private async Task CompleteWindowShutdownAsync()
+    {
+        CancelConnectedPreviewRequest();
         ShutdownBenchmarkSuite();
         PlayerMotionSnapshot? finalMotion = StopMovementFrames(retainLatestCamera: true);
         if (finalMotion is PlayerMotionSnapshot latestMotion)
@@ -202,22 +232,44 @@ public partial class MainWindow
             _pitch = latestMotion.Pitch;
             UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
         }
+
+        // Finish a Connected Blocks click that was already accepted before closing.
+        // Its result must land before pending edits are drained and the final world is captured.
+        if (_connectedActionTask is Task connectedAction)
+            await connectedAction;
         FinalizePointerInteractions();
         while (_placeQueue.Count > 0)
-            FlushEditQueue(_placeQueue, place: true, immediateBuild: true);
+        {
+            FlushEditQueue(_placeQueue, place: true, immediateBuild: false);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+        }
         while (_breakQueue.Count > 0)
-            FlushEditQueue(_breakQueue, place: false, immediateBuild: true);
+        {
+            FlushEditQueue(_breakQueue, place: false, immediateBuild: false);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+        }
         FlushPendingEditChunkChanges(force: true);
+
         _resourceMetricsTimer.Stop();
         _systemResourceMonitor?.Dispose();
         _systemResourceMonitor = null;
-        _renderShutdown.Cancel();
         _rawMouseInput.Dispose();
         _diagnosticsHudOverlay.Dispose();
         DetachWindowMessageHook();
         ApplyInteractivePointerState(focusViewport: false, recenterPointer: false, forceUnlocked: true);
         _pointerLockController.Dispose();
-        _editTimer.Stop(); _particleTimer.Stop(); _autosaveTimer.Stop(); _chunkBuildDebounceTimer.Stop(); _chunkStreamingTimer.Stop();
+        _editTimer.Stop();
+        _particleTimer.Stop();
+        _autosaveTimer.Stop();
+        _chunkBuildDebounceTimer.Stop();
+        _chunkStreamingTimer.Stop();
+
+        // Let a save already in flight finish against its captured revision before
+        // cancelling the remaining render/mesh workers.
+        while (_autosaveInProgress)
+            await Task.Delay(10);
+        _renderShutdown.Cancel();
+
         _particles.Clear();
         _renderBackend.SetParticles(Array.Empty<ParticleInstance>());
         _renderBackend.RenderWorkReady -= RenderBackend_RenderWorkReady;
@@ -232,21 +284,38 @@ public partial class MainWindow
         _performancePhases.SetEnabled(false);
         _positionalAudio?.Dispose();
         _positionalAudio = null;
+
         if (_editorStateInitialized)
         {
-            // The 3D block maker temporarily replaces the live world with a private
-            // 16³ workspace. Never serialize that workspace as the user's autosave
-            // or active-world snapshot when the application closes mid-session.
+            // Save the final state after queued edits are applied. A valid autosave
+            // is the primary restore source; keep the binary snapshot as a fallback.
             if (!_isBuildingCustomBlock)
             {
-                SaveProjectToAutosave();
-                // Keep the binary world snapshot current as a fallback if the autosave
-                // manifest could not be committed during shutdown.
-                try { SaveActiveWorldSnapshotOnShutdown(); } catch { }
+                long snapshotStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+                RleVoxelWorld.Snapshot finalSnapshot = _voxels.CaptureSnapshot();
+                ProjectDto finalMetadata = CreateProjectDto(includeBlocks: false);
+                _performancePhases.RecordAutosaveSnapshotPreparation(
+                    System.Diagnostics.Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
+
+                bool autosaveCommitted =
+                    await SaveProjectToAutosaveOnShutdownAsync(finalSnapshot, finalMetadata);
+                bool binarySnapshotExists =
+                    !string.IsNullOrWhiteSpace(_activeWorldId) &&
+                    File.Exists(WorldFilePath(_activeWorldId));
+                if (!autosaveCommitted || !binarySnapshotExists)
+                {
+                    try { await SaveActiveWorldSnapshotAsync(finalSnapshot, finalMetadata); }
+                    catch
+                    {
+                        if (AutoSaveStatus is not null)
+                            AutoSaveStatus.Text = "World snapshot save unavailable; autosave retained.";
+                    }
+                }
             }
             SaveQuickAccess();
             PersistWaypoints();
         }
+
         _settingsSaveTimer.Stop();
         _statusToastTimer.Stop();
         SaveUserSettingsNow();

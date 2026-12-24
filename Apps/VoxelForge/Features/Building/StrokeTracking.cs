@@ -27,11 +27,15 @@ public partial class MainWindow
     private long _lastSmallPlacePreviewBuildTimestamp;
     private bool _smallPlacePreviewRefreshPending;
     private const int MaximumSmallPlacePreviewCells = 512;
-    private const int MaximumConnectedPreviewCells = 8192;
-    private readonly HashSet<Cell> _connectedPreviewCells = new();
+    private HashSet<Cell> _connectedPreviewCells = new();
     private string? _connectedPreviewSourceId;
     private long _connectedPreviewRevision = -1;
-    private bool _connectedPreviewTruncated;
+    private CancellationTokenSource? _connectedPreviewCancellation;
+    private Cell? _connectedPreviewPendingSeed;
+    private long _connectedPreviewPendingRevision = -1;
+    private long _connectedPreviewGeneration;
+    private int _connectedPreviewMinX, _connectedPreviewMinY, _connectedPreviewMinZ;
+    private int _connectedPreviewMaxX, _connectedPreviewMaxY, _connectedPreviewMaxZ;
     private readonly HashSet<Cell> _strokePublishedCenters = new();
 
     private void BeginVoxelStroke(bool placing, HitInfo hit, Cell startCell, Point pointer)
