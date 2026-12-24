@@ -5,6 +5,7 @@ internal static class BuildingInteractionDiagnostics
     public static void RunAll()
     {
         VerifySelectionModeRules();
+        VerifyBuildViewModeSeparation();
         VerifyFirstPersonBuildModeCoverage();
         VerifyConnectedBlocksModeMigration();
         VerifyRayBoundaryNormalRules();
@@ -21,6 +22,31 @@ internal static class BuildingInteractionDiagnostics
 
         if (BuildInteractionRules.ShouldUseConnectedBlockAction(false, false, true))
             throw new InvalidOperationException("Connected-block editing must remain disabled when the tool is off.");
+    }
+
+    private static void VerifyBuildViewModeSeparation()
+    {
+        if (BuildViewModeRules.UsesPlayerMovement(BuildViewMode.Spectate))
+            throw new InvalidOperationException("Spectate must keep the editor camera and must not start player movement.");
+
+        if (!BuildViewModeRules.UsesPlayerMovement(BuildViewMode.FirstPerson))
+            throw new InvalidOperationException("First-Person must use player movement and the moving camera.");
+
+        if (BuildViewModeRules.UsesCrosshairTarget(BuildViewMode.Spectate, menuMouseEdit: false))
+            throw new InvalidOperationException("Spectate building must target the viewport pointer, not the crosshair.");
+
+        if (!BuildViewModeRules.UsesCrosshairTarget(BuildViewMode.FirstPerson, menuMouseEdit: false))
+            throw new InvalidOperationException("First-Person building must target the centered crosshair.");
+
+        if (BuildViewModeRules.UsesCrosshairTarget(BuildViewMode.FirstPerson, menuMouseEdit: true))
+            throw new InvalidOperationException("First-Person menu edits must use the visible menu/viewport pointer.");
+
+        // The view mode is intentionally independent of the editor tool mode.
+        foreach (string tool in new[] { "Vanilla", "Drawing", "Painting", "Connected Blocks", "Selection", "Structures", "3D Blocks" })
+        {
+            if (!BuildModeRules.IsValidEditorMode(tool))
+                throw new InvalidOperationException($"{tool} must remain a shared editor tool in both view modes.");
+        }
     }
 
     private static void VerifyFirstPersonBuildModeCoverage()
