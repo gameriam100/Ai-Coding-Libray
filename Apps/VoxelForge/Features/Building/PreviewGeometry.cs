@@ -314,8 +314,11 @@ public partial class MainWindow
 
         var output = new List<float>(Math.Min(faceEdges.Count, 4096) * 24 * 7);
         var emittedEdges = new HashSet<(int Ax, int Ay, int Az, int Bx, int By, int Bz)>();
+        int emitted = 0;
         foreach (var entry in faceEdges)
         {
+            if ((emitted++ & 0x3FF) == 0)
+                cancellationToken.ThrowIfCancellationRequested();
             if (entry.Value.Count != 1) continue;
             var key = entry.Key;
             if (!emittedEdges.Add((key.Ax, key.Ay, key.Az, key.Bx, key.By, key.Bz)))
