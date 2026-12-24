@@ -1,6 +1,6 @@
 # First-person Windows acceptance matrix
 
-**Build under test:** VoxelForge 1.6.094  
+**Build under test:** VoxelForge 1.6.095  
 **Platform:** Windows 10/11 x64, .NET 10, WPF, OpenGL 3.3  
 **Status:** automated diagnostics and CI are tracked separately from physical input tests. Every row below is **Not run** until a person performs it on a Windows desktop and records the result.
 
@@ -35,11 +35,11 @@ For each source configuration where applicable, perform these actions and inspec
 | Case | Procedure | Expected result | Status |
 |---|---|---|---|
 | Quick click | Single left break and right place click; repeat rapidly. | Exactly one accepted down/up cycle per physical click; no missing or duplicated edits. | Not run |
-| Hold to repeat | Hold left to break and right to place while moving aim across several targets. | Continuous repeat remains active while held; one release ends the action; native capture releases. | Not run |
+| Hold to repeat | Hold left to break and right to place while moving aim across several targets. | Continuous repeat remains active while held; one release ends the action; native HWND capture remains owned while first-person pointer lock stays active. | Not run |
 | Rapid repeated clicks | Perform repeated down/up cycles with short pauses and then a pause longer than the 50 ms mirror lifetime. | Every new physical click is accepted; expired mirrors do not suppress a later click. | Not run |
 | Click while turning | Move the mouse and click in the same motion. Compare the target and face to the visible aim. | The build action uses the ordered post-motion pose; the action sequence is recorded. | Not run |
 | Click immediately after recenter | Re-enter gameplay or trigger recenter, then click while moving. | No stale absolute-position delta or previous-pose raycast. | Not run |
-| Release outside viewport | Press inside, move outside the child HWND, release. | Release is accepted or physically recovered; logical and native masks return to zero. | Not run |
+| Release outside viewport | Press inside, move outside the child HWND, release. | Release is accepted or physically recovered; logical and native button masks return to zero while native HWND capture remains owned until gameplay unlocks. | Not run |
 | Open menu while held | Hold left or right and open the gameplay menu. | Active stroke finalizes, held state resets, OS clip is released, native capture clears. | Not run |
 | Close menu while a key/button is held | Close the menu without first changing the physical state. | Movement waits for all movement keys to be released; pointer state starts a clean cycle. | Not run |
 | Alt+Tab | Hold a movement key or pointer button, switch away, then return. | Movement stops on deactivation; pointer unlocks; held state does not persist; a fresh press works after release. | Not run |
