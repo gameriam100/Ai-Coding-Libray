@@ -234,20 +234,9 @@ public partial class MainWindow
         _positionalAudio = null;
         if (_editorStateInitialized)
         {
-            // The 3D block maker temporarily replaces the live world with a private
-            // 16³ workspace. Never serialize that workspace as the user's autosave
-            // or active-world snapshot when the application closes mid-session.
-            if (!_isBuildingCustomBlock)
-            {
-                bool neededFullWorldFlush = _autosaveDirty || !File.Exists(AutosaveManifestPath);
-                SaveProjectToAutosave();
-                // Full binary world.vxf is the durable fallback. Skip it when the
-                // incremental autosave was already current so closing stays responsive.
-                if (neededFullWorldFlush || !File.Exists(WorldFilePath(_activeWorldId)))
-                {
-                    try { SaveActiveWorldSnapshotOnShutdown(); } catch { }
-                }
-            }
+            // World/block persistence is handled by the background autosave timer
+            // while the editor is running. Do not serialize world data during close:
+            // shutdown must not wait for a full-world snapshot or chunk-file flush.
             SaveQuickAccess();
             PersistWaypoints();
         }
