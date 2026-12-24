@@ -305,6 +305,26 @@ public partial class MainWindow
         }
     }
 
+    private void SaveActiveWorldSnapshotOnShutdown()
+    {
+        if (_isBuildingCustomBlock || string.IsNullOrWhiteSpace(_activeWorldId)) return;
+        string destination = WorldFilePath(_activeWorldId);
+        string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            var snapshot = _voxels.CaptureSnapshot();
+            var metadata = CreateProjectDto(includeBlocks: false);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                WriteBinaryProject(stream, metadata, snapshot);
+            File.Move(temporary, destination, true);
+        }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
+        }
+    }
+
     private async void ExportWorldZip_Click(object sender, RoutedEventArgs e)
     {
         if (WorldsListBox.SelectedItem is not WorldRecord world) return;

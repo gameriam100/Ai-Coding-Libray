@@ -234,9 +234,16 @@ public partial class MainWindow
         _positionalAudio = null;
         if (_editorStateInitialized)
         {
-            // World/block persistence is handled by the background autosave timer
-            // while the editor is running. Do not serialize world data during close:
-            // shutdown must not wait for a full-world snapshot or chunk-file flush.
+            // The 3D block maker temporarily replaces the live world with a private
+            // 16³ workspace. Never serialize that workspace as the user's autosave
+            // or active-world snapshot when the application closes mid-session.
+            if (!_isBuildingCustomBlock)
+            {
+                SaveProjectToAutosave();
+                // Keep the binary world snapshot current as a fallback if the autosave
+                // manifest could not be committed during shutdown.
+                try { SaveActiveWorldSnapshotOnShutdown(); } catch { }
+            }
             SaveQuickAccess();
             PersistWaypoints();
         }
