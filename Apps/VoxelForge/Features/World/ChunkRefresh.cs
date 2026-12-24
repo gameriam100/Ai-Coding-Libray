@@ -107,6 +107,32 @@ public partial class MainWindow
             startDebounceOnImmediate: false);
     }
 
+    // Span edits record only chunks that actually received a changed voxel,
+    // along with the exact face/edge/corner neighbors touched during the scan.
+    // Light-source removals retain their wider one-chunk refresh requirement.
+    private void RefreshChunksForDirtyChunkKeys(
+        HashSet<RenderChunkKey> primaryChunks,
+        HashSet<RenderChunkKey> dirtyChunks,
+        HashSet<RenderChunkKey> lightSourceChunks)
+    {
+        foreach (RenderChunkKey key in lightSourceChunks)
+        {
+            for (int ox = -1; ox <= 1; ox++)
+            for (int oy = -1; oy <= 1; oy++)
+            for (int oz = -1; oz <= 1; oz++)
+            {
+                if (ox == 0 && oy == 0 && oz == 0) continue;
+                dirtyChunks.Add(key with { X = key.X + ox, Y = key.Y + oy, Z = key.Z + oz });
+            }
+        }
+
+        dirtyChunks.RemoveWhere(key => key.Y < 0 || key.Y * RenderChunkSize >= WorldHeight);
+        RefreshDirtyChunkSet(
+            dirtyChunks, primaryChunks.ToArray(), immediateBuild: true,
+            updatePreview: !_isInteractive,
+            startDebounceOnImmediate: false);
+    }
+
     private void RefreshDirtyChunkSet(
         HashSet<RenderChunkKey> dirty,
         RenderChunkKey[] primaryChunks,
