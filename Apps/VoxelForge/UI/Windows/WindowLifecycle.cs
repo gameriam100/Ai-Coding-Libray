@@ -281,7 +281,12 @@ public partial class MainWindow
             if (!_isBuildingCustomBlock)
             {
                 await SaveProjectToAutosaveOnShutdownAsync();
-                await SaveActiveWorldSnapshotAsync();
+                try { await SaveActiveWorldSnapshotAsync(); }
+                catch
+                {
+                    if (AutoSaveStatus is not null)
+                        AutoSaveStatus.Text = "World snapshot save unavailable; autosave retained.";
+                }
             }
             SaveQuickAccess();
             PersistWaypoints();
