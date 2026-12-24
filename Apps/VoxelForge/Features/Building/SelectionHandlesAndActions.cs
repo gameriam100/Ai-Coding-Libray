@@ -362,18 +362,18 @@ public partial class MainWindow
                 }
                 else
                 {
-                    UpdateProgress("Clearing occupied columns: 0", 0, 1, true);
-                    foreach (RleVoxelColumnAddress column in _voxels.EnumerateOccupiedColumnsInRegion(
+                    UpdateProgress("Clearing occupied vertical spans: 0", 0, 1, true);
+                    foreach (RleVoxelSpan span in _voxels.EnumerateOccupiedSpansInRegion(
                         minX, maxX, minY, maxY + 1, minZ, maxZ))
                     {
                         cancellation.Token.ThrowIfCancellationRequested();
                         RemoveVerticalVoxelSpan(
-                            column.X, column.Z, minY, (int)height,
+                            span.X, span.Z, span.StartY, span.Length,
                             primarySelectionChunks, dirtySelectionChunks, lightSourceSelectionChunks);
 
                         processedColumns++;
                         await YieldToDispatcherIfNeededAsync(
-                            $"Clearing occupied columns: {processedColumns:N0}",
+                            $"Clearing occupied spans: {processedColumns:N0}",
                             processedColumns, 1, true);
                     }
                 }
