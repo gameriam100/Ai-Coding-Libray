@@ -153,19 +153,16 @@ public partial class MainWindow
         PushUndo();
         var changedCells = new List<Cell>();
         MicroCell[] clearedMicroCells = Array.Empty<MicroCell>();
-        if (action == "Clear")
+        if (action == "Clear" && _smallVoxels.Count > 0)
         {
-            clearedMicroCells = _smallVoxels.Keys
-                .Where(cell =>
-                {
-                    Cell parent = ToBlockCell(cell);
-                    return parent.X >= minX && parent.X <= maxX &&
-                           parent.Y >= minY && parent.Y <= maxY &&
-                           parent.Z >= minZ && parent.Z <= maxZ;
-                })
-                .ToArray();
-            foreach (MicroCell cell in clearedMicroCells)
-                RemoveSmallVoxel(cell);
+            var removedMicroCells = new List<MicroCell>();
+            foreach (MicroCell cell in _smallVoxels.EnumerateBlockRegion(
+                new Cell(minX, minY, minZ), new Cell(maxX, maxY, maxZ)))
+            {
+                if (RemoveSmallVoxel(cell))
+                    removedMicroCells.Add(cell);
+            }
+            clearedMicroCells = removedMicroCells.ToArray();
         }
         if (action == "Fill" && SelectedBlock.CustomShapeVoxels is { Length: 4096 } customShape)
         {
