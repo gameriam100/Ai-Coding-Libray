@@ -34,6 +34,8 @@ public partial class MainWindow
     private Cell? _connectedPreviewPendingSeed;
     private long _connectedPreviewPendingRevision = -1;
     private long _connectedPreviewGeneration;
+    private int _connectedPreviewMinX, _connectedPreviewMinY, _connectedPreviewMinZ;
+    private int _connectedPreviewMaxX, _connectedPreviewMaxY, _connectedPreviewMaxZ;
     private readonly HashSet<Cell> _strokePublishedCenters = new();
 
     private void BeginVoxelStroke(bool placing, HitInfo hit, Cell startCell, Point pointer)
