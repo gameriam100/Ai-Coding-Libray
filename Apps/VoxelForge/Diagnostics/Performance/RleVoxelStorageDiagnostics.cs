@@ -138,6 +138,7 @@ internal static class RleVoxelStorageDiagnostics
 
         VerifyEnumeration(storage, reference);
         VerifySpanEnumeration(storage, reference);
+        VerifySparseRegionQueries(storage, reference, random, cancellationToken);
         VerifyHeightsAndTransitions(storage, reference, random, cancellationToken);
 
         const int cacheX = -41;
@@ -158,10 +159,14 @@ internal static class RleVoxelStorageDiagnostics
             throw new InvalidDataException("Cloning did not preserve column biome metadata.");
         if (clone.StoredVoxelCount != storage.StoredVoxelCount)
             throw new InvalidDataException("Cloning did not preserve the stored voxel count.");
+        VerifySparseRegionQueries(clone, reference, new Random(0xC10E), cancellationToken);
 
         clone.SetVoxelType(cacheX, 1_101, cacheZ, 21);
         if (storage.GetVoxelType(cacheX, 1_101, cacheZ) != 0)
             throw new InvalidDataException("Cloned storage shares mutable voxel data with its source.");
+        var cloneReference = new Dictionary<(int X, int Y, int Z), ushort>(reference);
+        SetExpected(cloneReference, cacheX, 1_101, cacheZ, 21);
+        VerifySparseRegionQueries(clone, cloneReference, new Random(0xC10F), cancellationToken);
 
         var copied = new RleVoxelStorage();
         copied.CopyFrom(clone);
@@ -171,6 +176,7 @@ internal static class RleVoxelStorageDiagnostics
             throw new InvalidDataException("CopyFrom did not preserve valid voxel data: " + copyError);
         if (copied.GetVoxelType(cacheX, 1_101, cacheZ) != 21)
             throw new InvalidDataException("CopyFrom lost a voxel in a higher section.");
+        VerifySparseRegionQueries(copied, cloneReference, new Random(0xC0F1), cancellationToken);
 
         copied.Clear();
         if (copied.StoredVoxelCount != 0 || copied.AllocatedChunkColumnCount != 0)
@@ -179,6 +185,8 @@ internal static class RleVoxelStorageDiagnostics
             throw new InvalidDataException("Clear left invalid RLE storage: " + clearError);
         if (copied.GetSurfaceHeight(cacheX, cacheZ, 1_200) != -1)
             throw new InvalidDataException("Cleared storage returned a non-empty surface height.");
+        if (copied.EnumerateOccupiedColumnsInRegion(-100, 100, 0, 1_200, -100, 100).Any())
+            throw new InvalidDataException("Clearing copied storage left stale horizontal-index entries.");
 
         double storageMilliseconds = storageElapsedTicks * 1000.0 / Stopwatch.Frequency;
         return new RleStorageDiagnosticResult(
@@ -235,6 +243,37 @@ internal static class RleVoxelStorageDiagnostics
         {
             if (!enumerated.TryGetValue(pair.Key, out ushort type) || type != pair.Value)
                 throw new InvalidDataException("RLE enumeration differs from the reference model.");
+        }
+    }
+
+    private static void VerifySparseRegionQueries(
+        RleVoxelStorage storage,
+        Dictionary<(int X, int Y, int Z), ushort> reference,
+        Random random,
+        CancellationToken cancellationToken)
+    {
+        for (int sample = 0; sample < 96; sample++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int minX = random.Next(-48, 40);
+            int maxX = minX + random.Next(0, 18);
+            int minZ = random.Next(-48, 40);
+            int maxZ = minZ + random.Next(0, 18);
+            int minY = random.Next(-10, 860);
+            int maxYExclusive = minY + random.Next(1, 180);
+
+            var expected = reference.Keys
+                .Where(cell => cell.X >= minX && cell.X <= maxX &&
+                               cell.Z >= minZ && cell.Z <= maxZ &&
+                               cell.Y >= minY && cell.Y < maxYExclusive)
+                .Select(cell => new RleVoxelColumnAddress(cell.X, cell.Z))
+                .ToHashSet();
+            var actual = storage.EnumerateOccupiedColumnsInRegion(
+                    minX, maxX, minY, maxYExclusive, minZ, maxZ)
+                .ToHashSet();
+
+            if (!expected.SetEquals(actual))
+                throw new InvalidDataException("Sparse RLE region query differs from the reference model for a randomized X/Y/Z selection.");
         }
     }
 
