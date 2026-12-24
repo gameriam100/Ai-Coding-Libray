@@ -44,7 +44,7 @@ public partial class MainWindow
             (changedButton == MouseButton.Right && !_rightDragging && _leftDragging))
             return;
 
-        if (changedButton == MouseButton.Right && _rightDragging && !UsesHoldRepeat)
+        if (changedButton == MouseButton.Right && _rightDragging)
         {
             Point finalPoint = _isInteractive && !_interactiveMenuOpen
                 ? RendererViewportCenter
@@ -115,7 +115,7 @@ public partial class MainWindow
             Point finalPoint = _isInteractive && !_interactiveMenuOpen
                 ? RendererViewportCenter
                 : _lastPreviewPoint;
-            if (!UsesHoldRepeat) HandlePlaceMovement(finalPoint);
+            HandlePlaceMovement(finalPoint);
             _rightDragging = false;
             _lastSmallPlaceCell = null;
             if (_smallBlocksMode || _smallPlaceStrokeCells.Count > 0)

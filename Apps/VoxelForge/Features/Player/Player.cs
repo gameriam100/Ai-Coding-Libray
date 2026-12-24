@@ -57,7 +57,8 @@ public partial class MainWindow
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (!_editorStateInitialized) { e.Handled = true; return; }
-        if (!_isInteractive && (e.Key == Key.LeftShift || e.Key == Key.RightShift) && !e.IsRepeat &&
+        bool axisLockKey = e.Key == Key.LeftShift || (!_isInteractive && e.Key == Key.RightShift);
+        if (axisLockKey && !_interactiveMenuOpen && !e.IsRepeat &&
             Keyboard.FocusedElement is not TextBox && Keyboard.FocusedElement is not ComboBox)
         {
             _axisLockEnabled = !_axisLockEnabled;
@@ -67,6 +68,11 @@ public partial class MainWindow
             ShowStatus(_axisLockEnabled ? "Axis lock ON." : "Axis lock OFF.");
             _lastPreviewSignature = null;
             UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
+            if (_isInteractive)
+            {
+                e.Handled = true;
+                return;
+            }
         }
         if (e.Key == Key.Z && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { Undo(); e.Handled = true; return; }
         if ((e.Key == Key.Y && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) || (e.Key == Key.Z && Keyboard.Modifiers.HasFlag(ModifierKeys.Control | ModifierKeys.Shift))) { Redo(); e.Handled = true; return; }

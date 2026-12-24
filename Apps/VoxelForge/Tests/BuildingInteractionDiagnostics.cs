@@ -25,20 +25,17 @@ internal static class BuildingInteractionDiagnostics
 
     private static void VerifyFirstPersonHoldRepeatRules()
     {
-        if (!FirstPersonActionRules.UsesHoldRepeat(true, false, false, "Vanilla", false))
-            throw new InvalidOperationException("First-person vanilla building must use hold-repeat actions.");
-        if (!FirstPersonActionRules.UsesHoldRepeat(true, false, false, "Paint", false))
-            throw new InvalidOperationException("First-person painting must use hold-repeat actions.");
-        if (FirstPersonActionRules.UsesHoldRepeat(false, false, false, "Vanilla", false))
-            throw new InvalidOperationException("Orbit/editor mode must not use first-person hold-repeat.");
-        if (FirstPersonActionRules.UsesHoldRepeat(true, true, false, "Vanilla", false))
-            throw new InvalidOperationException("The open gameplay menu must disable hold-repeat.");
-        if (FirstPersonActionRules.UsesHoldRepeat(true, false, true, "Vanilla", false))
-            throw new InvalidOperationException("Small-block editing must retain its dedicated stroke handling.");
-        if (FirstPersonActionRules.UsesHoldRepeat(true, false, false, "Drawing", false))
-            throw new InvalidOperationException("Drawing mode must retain its plane stroke behavior.");
-        if (FirstPersonActionRules.UsesHoldRepeat(true, false, false, "Vanilla", true))
-            throw new InvalidOperationException("Selection mode must not repeat block edits.");
+        foreach (bool interactive in new[] { false, true })
+        foreach (bool menuOpen in new[] { false, true })
+        foreach (bool smallBlocks in new[] { false, true })
+        foreach (string brushMode in new[] { "Vanilla", "Paint", "Drawing" })
+        foreach (bool selection in new[] { false, true })
+        {
+            if (FirstPersonActionRules.UsesHoldRepeat(
+                interactive, menuOpen, smallBlocks, brushMode, selection))
+                throw new InvalidOperationException(
+                    "Build input must extend a drag stroke and commit once on release, never use periodic hold-repeat.");
+        }
     }
 
     private static void VerifySelectionModeRules()
@@ -47,6 +44,11 @@ internal static class BuildingInteractionDiagnostics
             throw new InvalidOperationException("Selection must be a supported editor mode.");
         if (BuildModeRules.NormalizeEditorMode("Selection") != "Selection")
             throw new InvalidOperationException("Selection mode must survive editor-mode normalization.");
+        if (!BuildModeRules.UsesRegionSelection("Selection") ||
+            !BuildModeRules.UsesRegionSelection("Structures"))
+            throw new InvalidOperationException("Selection and Structures modes must both support first-person region picking.");
+        if (BuildModeRules.UsesRegionSelection("Vanilla"))
+            throw new InvalidOperationException("Regular brush modes must not intercept pointer input as region selection.");
         if (BuildModeRules.GetBrushMode("Selection") != "Vanilla")
             throw new InvalidOperationException("Selection mode must not inherit a drawing or painting brush.");
         if (BuildModeRules.RestoreEditorMode("Painting", "Paint", legacySelectionModeEnabled: true) != "Selection")

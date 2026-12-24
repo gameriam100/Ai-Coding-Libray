@@ -169,12 +169,6 @@ public partial class MainWindow
             return;
         }
 
-        if (UsesHoldRepeat)
-        {
-            RepeatHeldAction(placing: false);
-            return;
-        }
-
         _lastPreviewPoint = point;
         HitInfo? hit = GetHit(point);
         if (!_strokeActive)
@@ -206,12 +200,6 @@ public partial class MainWindow
         }
         if (_isInteractive && !_interactiveMenuOpen)
             point = RendererViewportCenter;
-
-        if (UsesHoldRepeat)
-        {
-            RepeatHeldAction(placing: true);
-            return;
-        }
 
         if (_smallBlocksMode || _smallPlaceStrokeCells.Count > 0)
         {
@@ -247,7 +235,6 @@ public partial class MainWindow
             target = target.Value with { Y = verticalTarget.Y };
 
         AddStrokeSegment(target.Value, placing: true);
-        PlaceNewStrokeCenters();
     }
 
 }

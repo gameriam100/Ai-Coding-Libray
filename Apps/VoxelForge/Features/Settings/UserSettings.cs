@@ -197,7 +197,9 @@ public partial class MainWindow
         BrushShapeBox.SelectedItem = BrushShapeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Content?.ToString() == _brushShape);
         BrushSizeSlider.Value = _brushSize;
         MirrorXBox.IsChecked = _mirrorX; MirrorYBox.IsChecked = _mirrorY;
-        MoveSpeedSlider.Value = _moveSpeed; SensitivitySlider.Value = _mouseSensitivity; FovSlider.Value = _fieldOfView;
+        MoveSpeedSlider.Value = _moveSpeed;
+        MoveSpeedValue.Text = $"{_moveSpeed:0.0}×";
+        SensitivitySlider.Value = _mouseSensitivity; FovSlider.Value = _fieldOfView;
         int fpsIndex = Array.IndexOf(FrameRateOptions, _maxFrameRate);
         FrameRateSlider.Value = fpsIndex >= 0 ? fpsIndex : 3;
         HorizontalRenderDistanceSlider.Value = HorizontalRenderDistanceChunks;

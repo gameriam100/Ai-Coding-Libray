@@ -327,6 +327,16 @@ public partial class MainWindow
         MoveSpeedValue.Text = $"{_moveSpeed:0.0}×";
         SaveUserSettings();
     }
+
+    private void MoveSpeedSlider_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is not Slider slider || e.Delta == 0) return;
+        double step = slider.TickFrequency > 0 ? slider.TickFrequency : 0.1;
+        slider.Value = Math.Clamp(
+            slider.Value + Math.Sign(e.Delta) * step,
+            slider.Minimum, slider.Maximum);
+        e.Handled = true;
+    }
     private void SensitivitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_suppressUiEvents) return;
