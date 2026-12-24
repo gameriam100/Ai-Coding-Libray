@@ -18,7 +18,7 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
-    private const int MaxEditOperationsPerDispatcherPass = 8;
+    private const int MaxEditOperationsPerDispatcherPass = 512;
     private const int StrokePreviewFramesPerSecond = 30;
     private const int EditChunkRefreshFramesPerSecond = 30;
     private long _lastStrokePreviewBuildTimestamp;

@@ -233,6 +233,8 @@ public partial class MainWindow
         Cell verticalTarget = ApplyVerticalPlayerMovementToStrokeTarget(target.Value);
         if (_strokeHasVerticalPlayerMotion)
             target = target.Value with { Y = verticalTarget.Y };
+        else if (_brushMode == "Vanilla" && _strokeStartCell is Cell first)
+            target = target.Value with { Y = first.Y };
 
         AddStrokeSegment(target.Value, placing: true);
     }

@@ -210,6 +210,7 @@ public partial class MainWindow
 
     private void UpdateViewportHudVisibility()
     {
+        RefreshHotbar();
         if (ViewportInfo is not null)
             ViewportInfo.Visibility = GuiPanel.Visibility == Visibility.Visible
                 ? Visibility.Collapsed : Visibility.Visible;

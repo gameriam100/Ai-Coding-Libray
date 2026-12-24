@@ -116,6 +116,18 @@ public partial class MainWindow
             return;
         }
 
+        if (_brushMode == "Vanilla" && !_strokeActive && !hit.IsFloor && _voxels.ContainsKey(hit.Cell))
+        {
+            _lastPreviewSignature = null;
+            SetPreviewGeometry(BuildPreviewSurfaceVertices(
+                new HashSet<Cell> { hit.Cell }, PreviewValidColor,
+                new HashSet<Cell>(), PreviewInvalidColor,
+                new HashSet<Cell>(), PreviewWarningColor,
+                includeInternalCellEdges: true));
+            CoordinatesLabel.Text = $"X {hit.Cell.X}  Y {hit.Cell.Y}  Z {hit.Cell.Z}";
+            return;
+        }
+
         Cell? target = _brushMode == "Paint" ? hit.Cell : ResolvePlaceTarget(point, hit);
         if (_brushMode == "Drawing" && _drawingAxis is not null) target = GetDrawingPlaneTarget(point);
         if (target is null)

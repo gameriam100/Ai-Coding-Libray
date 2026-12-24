@@ -59,6 +59,7 @@ public partial class MainWindow : Window
         _renderHost.KeyPressed += RenderHost_KeyPressed;
         _renderHost.FrameRendered += RenderHost_FrameRendered;
         GuiPanel.IsVisibleChanged += (_, _) => UpdateNativeRendererBounds();
+        SidePanel.SizeChanged += (_, _) => UpdateNativeRendererBounds();
         OpenGlViewport.IsVisibleChanged += (_, _) =>
         {
             UpdateNativeRendererBounds();
@@ -84,6 +85,9 @@ public partial class MainWindow : Window
         _skyTimeUiTimer.Start();
         _skyAnimationTimer.Tick += (_, _) => RequestViewportRender();
         Deactivated += (_, _) => SaveUserSettingsNow();
+        Deactivated += (_, _) => RefreshHotbar();
+        Activated += (_, _) => RefreshHotbar();
+        OpenGlViewport.SizeChanged += (_, _) => RefreshHotbar();
         Closing += (_, _) => SaveUserSettingsNow();
         Closed += (_, _) =>
         {
@@ -138,7 +142,10 @@ public partial class MainWindow : Window
         OpenGlViewport.SizeChanged += (_, _) =>
         {
             if (GuiPanel is not null)
-                GuiPanel.Width = Math.Clamp(ActualWidth <= 700 ? ActualWidth - 24 : 437, 280, 437);
+            {
+                GuiPanel.Width = ActualWidth <= 950 ? 290 : 380;
+                SidePanel.Width = Math.Clamp(ActualWidth * 0.2875, 288, 359);
+            }
             _renderBackend.NotifyViewportResized();
             UpdateNativeRendererBounds();
             UpdateCamera();

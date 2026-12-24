@@ -111,9 +111,12 @@ public partial class MainWindow
             }));
             return;
         }
-        if (pressedKey == Key.D1 || pressedKey == Key.NumPad1)
+        int slot = pressedKey is >= Key.D1 and <= Key.D9 ? pressedKey - Key.D1
+            : pressedKey is >= Key.NumPad1 and <= Key.NumPad9 ? pressedKey - Key.NumPad1 : -1;
+        if (slot >= 0)
         {
-            SetConnectedBlocksEnabled(!_connectedBlocks, save: true);
+            SelectHotbarSlot(slot);
+            e.Handled = true;
             return;
         }
         if (pressedKey == Key.Home) { ResetCamera(); e.Handled = true; return; }

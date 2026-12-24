@@ -29,6 +29,7 @@ public partial class MainWindow
         if (block is null) return;
         if (_isBuildingCustomBlock && block.ColorSourceId != SolidColorSource) return;
         SelectedBlock = block;
+        AssignHotbarSlot(block.Id);
         if (block.Category == _activeCategory)
         {
             var palette = GetActivePaletteBlocks();

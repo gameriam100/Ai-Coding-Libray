@@ -70,6 +70,13 @@ public partial class MainWindow
                     _interactiveMenuOpen)
                     return;
 
+                if (key is >= OpenTK.Windowing.GraphicsLibraryFramework.Keys.D1
+                    and <= OpenTK.Windowing.GraphicsLibraryFramework.Keys.D9)
+                {
+                    SelectHotbarSlot(key - OpenTK.Windowing.GraphicsLibraryFramework.Keys.D1);
+                    return;
+                }
+
                 switch (key)
                 {
                     case OpenTK.Windowing.GraphicsLibraryFramework.Keys.L:

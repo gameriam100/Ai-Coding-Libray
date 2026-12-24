@@ -179,18 +179,12 @@ public partial class MainWindow
             return;
         }
 
-        var now = DateTime.UtcNow;
-        double dt = Math.Clamp((now - _lastEditTick).TotalSeconds, 0.001, 0.05);
-        _lastEditTick = now;
+        _lastEditTick = DateTime.UtcNow;
         if (_breakQueue.Count > 0)
         {
-            _breakAccumulator += dt;
-            const double cadence = 0.016;
             int processed = 0;
-            while (_breakAccumulator >= cadence &&
-                   processed < MaxEditOperationsPerDispatcherPass && _breakQueue.Count > 0)
+            while (processed < MaxEditOperationsPerDispatcherPass && _breakQueue.Count > 0)
             {
-                _breakAccumulator -= cadence;
                 var cell = _breakQueue.Dequeue();
                 _breakQueueSet.Remove(cell);
                 ApplyBreakAt(cell, rebuild: false);
