@@ -195,7 +195,9 @@ internal sealed class PlayerSimulationService
         Back: IsVirtualKeyDown(0x53),
         Right: IsVirtualKeyDown(0x44),
         Up: IsVirtualKeyDown(0x20),
-        Down: IsVirtualKeyDown(0xA1),
+        Down: PlayerMovementRules.IsDownMovementKeyPressed(
+            IsVirtualKeyDown(PlayerMovementRules.VirtualKeyLeftShift),
+            IsVirtualKeyDown(PlayerMovementRules.VirtualKeyRightShift)),
         Sprint: IsVirtualKeyDown(0xA2) || IsVirtualKeyDown(0xA3));
 
     [DllImport("user32.dll")]
