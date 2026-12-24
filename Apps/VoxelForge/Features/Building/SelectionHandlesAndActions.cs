@@ -143,7 +143,7 @@ public partial class MainWindow
     private CancellationTokenSource? _selectionOperationCancellation;
     private bool _selectionOperationInProgress;
 
-    private sealed class SelectionOperationInterruptedException : Exception;
+    private sealed class SelectionOperationInterruptedException : Exception { }
 
     private void ApplySelection_Click(object sender, RoutedEventArgs e) =>
         StartSelectionOperation(
