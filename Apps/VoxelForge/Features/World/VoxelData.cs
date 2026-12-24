@@ -136,32 +136,21 @@ public partial class MainWindow
         return changed.ToList();
     }
 
-    private List<Cell> SetVerticalVoxelSpan(
-        int x, int z, int startY, int length, BlockDefinition block, List<Cell>? changedOutput = null)
+    private int SetVerticalVoxelSpan(int x, int z, int startY, int length, BlockDefinition block)
     {
         if (length <= 0 || startY < 0 || startY >= WorldHeight || !InBounds(new Cell(x, startY, z)))
-            return changedOutput ?? new List<Cell>();
+            return 0;
 
         int actualLength = Math.Min(length, WorldHeight - startY);
-        List<Cell> changed = changedOutput ?? new List<Cell>(actualLength);
-        int firstChangedIndex = changed.Count;
+        int changedCount = 0;
         for (int y = startY; y < startY + actualLength; y++)
         {
             var cell = new Cell(x, y, z);
             if (_voxels.TryGetValue(cell, out BlockDefinition? existing) && existing.Id == block.Id)
                 continue;
 
-            changed.Add(cell);
+            changedCount++;
             RemoveSmallVoxelsInBlock(cell);
-        }
-
-        if (changed.Count == firstChangedIndex) return changed;
-
-        _voxels.SetVerticalSpan(x, z, startY, actualLength, block);
-        _collisionOccupancy.SetOccupiedVerticalSpan(x, z, startY, actualLength);
-        for (int i = firstChangedIndex; i < changed.Count; i++)
-        {
-            Cell cell = changed[i];
             if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
             if (block.CustomShapeVoxels is { Length: 4096 } customShape)
@@ -169,6 +158,11 @@ public partial class MainWindow
             else
                 _customShapeCollision.Remove(cell);
         }
+
+        if (changedCount == 0) return 0;
+
+        _voxels.SetVerticalSpan(x, z, startY, actualLength, block);
+        _collisionOccupancy.SetOccupiedVerticalSpan(x, z, startY, actualLength);
 
         int firstChunkY = FloorDiv16(startY);
         int lastChunkY = FloorDiv16(startY + actualLength - 1);
@@ -189,36 +183,32 @@ public partial class MainWindow
 
         _voxelRevision++;
         _lastPreviewSignature = null;
-        return changed;
+        return changedCount;
     }
 
-    private List<Cell> RemoveVerticalVoxelSpan(
-        int x, int z, int startY, int length, List<Cell>? changedOutput = null)
+    private int RemoveVerticalVoxelSpan(int x, int z, int startY, int length)
     {
         if (length <= 0 || startY < 0 || startY >= WorldHeight || !InBounds(new Cell(x, startY, z)))
-            return changedOutput ?? new List<Cell>();
+            return 0;
 
         int actualLength = Math.Min(length, WorldHeight - startY);
-        List<Cell> changed = changedOutput ?? new List<Cell>();
-        int firstChangedIndex = changed.Count;
+        int changedCount = 0;
         for (int y = startY; y < startY + actualLength; y++)
         {
             var cell = new Cell(x, y, z);
-            if (_voxels.ContainsKey(cell))
-                changed.Add(cell);
-        }
+            if (!_voxels.ContainsKey(cell))
+                continue;
 
-        if (changed.Count == firstChangedIndex) return changed;
-
-        _voxels.SetVerticalSpan(x, z, startY, actualLength, null);
-        _collisionOccupancy.ClearOccupiedVerticalSpan(x, z, startY, actualLength);
-        for (int i = firstChangedIndex; i < changed.Count; i++)
-        {
-            Cell cell = changed[i];
+            changedCount++;
             if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
             _customShapeCollision.Remove(cell);
         }
+
+        if (changedCount == 0) return 0;
+
+        _voxels.SetVerticalSpan(x, z, startY, actualLength, null);
+        _collisionOccupancy.ClearOccupiedVerticalSpan(x, z, startY, actualLength);
 
         int firstChunkY = FloorDiv16(startY);
         int lastChunkY = FloorDiv16(startY + actualLength - 1);
@@ -240,7 +230,7 @@ public partial class MainWindow
 
         _voxelRevision++;
         _lastPreviewSignature = null;
-        return changed;
+        return changedCount;
     }
 
     private bool RemoveVoxel(Cell cell)
