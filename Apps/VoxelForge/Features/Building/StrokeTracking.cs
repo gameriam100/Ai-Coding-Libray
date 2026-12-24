@@ -27,7 +27,7 @@ public partial class MainWindow
     private long _lastSmallPlacePreviewBuildTimestamp;
     private bool _smallPlacePreviewRefreshPending;
     private const int MaximumSmallPlacePreviewCells = 512;
-    private readonly HashSet<Cell> _connectedPreviewCells = new();
+    private HashSet<Cell> _connectedPreviewCells = new();
     private string? _connectedPreviewSourceId;
     private long _connectedPreviewRevision = -1;
     private CancellationTokenSource? _connectedPreviewCancellation;
