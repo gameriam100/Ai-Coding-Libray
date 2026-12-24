@@ -16,6 +16,7 @@ internal static class Program
             }
 
             CollisionOccupancyMapDiagnostics.RunAll();
+            ChunkRangeMathDiagnostics.RunAll();
             CustomShapeCollisionMapDiagnostics.RunAll();
             IndexedChunkMeshDiagnostics.RunAll();
             BakedChunkMesherDiagnostics.RunAll();
