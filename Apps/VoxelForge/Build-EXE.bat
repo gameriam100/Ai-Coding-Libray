@@ -59,6 +59,20 @@ if not exist "%RELEASE_EXE%" (
   goto :failed
 )
 
+rem The renderer loads these files from beside the executable at runtime.
+if not exist "%RELEASE_DIR%\Sky\sky.config.json" (
+  echo ERROR: Publish output is missing Sky\sky.config.json.
+  goto :failed
+)
+if not exist "%RELEASE_DIR%\Sky\Shaders\skybox.vert" (
+  echo ERROR: Publish output is missing Sky\Shaders\skybox.vert.
+  goto :failed
+)
+if not exist "%RELEASE_DIR%\Sky\Shaders\skybox.frag" (
+  echo ERROR: Publish output is missing Sky\Shaders\skybox.frag.
+  goto :failed
+)
+
 rem Remove the old, confusing executable locations after the new build succeeds.
 if exist "%~dp0VoxelForge_exe" rmdir /s /q "%~dp0VoxelForge_exe"
 if exist "%~dp0bin\VoxelForge.exe" del /q "%~dp0bin\VoxelForge.exe"
@@ -71,13 +85,16 @@ echo.
 if "%BUILD_ONLY%"=="1" exit /b 0
 if "%PUBLISH_ONLY%"=="1" exit /b 0
 
-echo Launching VoxelForge...
-start "" "%RELEASE_EXE%"
+echo Launching VoxelForge from the published Release folder...
+start "" /D "%RELEASE_DIR%" "%RELEASE_EXE%"
 if errorlevel 1 goto :launch_failed
+echo VoxelForge launch request was sent to Windows.
 exit /b 0
 
 :launch_failed
 echo ERROR: The build succeeded, but Windows could not launch the executable.
+echo If VoxelForge reached managed startup, check:
+echo %LOCALAPPDATA%\VoxelForge\Logs\startup.log
 exit /b 1
 
 :failed
