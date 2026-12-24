@@ -1,3 +1,4 @@
+1.6.100 — Keep world/block autosave in the running editor, shorten the idle save delay, and remove synchronous world serialization from shutdown.
 1.6.099 — Stabilize published executable startup, recover when the RAM-limited relaunch exits early, use the Release folder as the working directory, and log startup exceptions.
 1.6.098 — Publish the current self-contained executable to the single easy-to-find Release folder and remove obsolete duplicate executable outputs.
 1.6.097 — Persist the active world snapshot at shutdown and restore it when it is newer than the autosave manifest.
