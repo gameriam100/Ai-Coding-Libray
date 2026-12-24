@@ -133,7 +133,7 @@ public partial class MainWindow
             // Only dirty RLE chunk columns are copied. The first chunked save
             // creates a complete baseline; subsequent saves touch changed chunks only.
             IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks =
-                _voxels.CaptureAutosaveChunkSnapshots(includeAll: _autosaveChunkFiles is null);
+                snapshot.CaptureAutosaveChunkSnapshots(includeAll: _autosaveChunkFiles is null);
             var updatedFiles = _autosaveChunkFiles is null
                 ? new Dictionary<string, string>(StringComparer.Ordinal)
                 : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
@@ -172,7 +172,7 @@ public partial class MainWindow
 
             var manifest = new AutosaveManifest
             {
-                Metadata = CreateProjectDto(includeBlocks: false),
+                Metadata = metadata,
                 ChunkFiles = updatedFiles
             };
             string manifestJson = await Task.Run(() => JsonSerializer.Serialize(manifest, JsonOptions));
@@ -249,7 +249,9 @@ public partial class MainWindow
         if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Unsaved changes";
     }
 
-    private async Task SaveProjectToAutosaveOnShutdownAsync()
+    private async Task SaveProjectToAutosaveOnShutdownAsync(
+        RleVoxelWorld.Snapshot snapshot,
+        ProjectDto metadata)
     {
         if (_loadingProject || _isBuildingCustomBlock ||
             !_autosaveDirty && File.Exists(AutosaveManifestPath))
