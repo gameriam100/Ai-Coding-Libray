@@ -176,6 +176,20 @@ public partial class MainWindow
             QueueAutosaveCommit();
     }
 
+    private void BeginPointerAutosaveBatch()
+    {
+        if (_pointerAutosaveBatchActive) return;
+        BeginAutosaveBatch();
+        _pointerAutosaveBatchActive = true;
+    }
+
+    private void EndPointerAutosaveBatch()
+    {
+        if (!_pointerAutosaveBatchActive) return;
+        _pointerAutosaveBatchActive = false;
+        EndAutosaveBatch();
+    }
+
     private void ScheduleAutosave()
     {
         if (_exitPersistenceDisabled || _loadingProject || _isBuildingCustomBlock || !_editorStateInitialized)
