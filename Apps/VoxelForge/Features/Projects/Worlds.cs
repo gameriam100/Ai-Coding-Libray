@@ -143,7 +143,7 @@ public partial class MainWindow
         name = name.Length > 64 ? name[..64] : name;
         try
         {
-            SaveProjectToAutosave();
+            await FlushAutosaveAsync();
             await SaveActiveWorldSnapshotAsync();
 
             var world = new WorldRecord
@@ -215,7 +215,7 @@ public partial class MainWindow
     {
         if (world.Id == _activeWorldId) return;
 
-        SaveProjectToAutosave();
+        await FlushAutosaveAsync();
         await SaveActiveWorldSnapshotAsync();
 
         _activeWorldId = world.Id;
@@ -225,16 +225,14 @@ public partial class MainWindow
         _autosaveRevision++;
         SaveUserSettingsNow();
 
-        ProjectDto? project = await ReadAutosaveAsync();
-        if (project is null)
+        _loadingProject = true;
+        try
         {
-            string worldFile = WorldFilePath(world.Id);
-            project = File.Exists(worldFile)
-                ? await Task.Run(() => ReadProjectFile(worldFile))
-                : new ProjectDto { Blocks = [], SmallBlocks = [] };
+            ProjectDto project = await ReadLatestWorldStateAsync()
+                ?? new ProjectDto { Blocks = [], SmallBlocks = [] };
+            ApplyProjectDto(project);
         }
-
-        ApplyProjectDto(project);
+        finally { _loadingProject = false; }
         if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
         ExportNameBox.Text = world.Name;
         world.UpdatedUtc = DateTime.UtcNow;

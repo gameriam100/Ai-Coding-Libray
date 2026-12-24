@@ -19,6 +19,74 @@ namespace VoxelForge.Native;
 public partial class MainWindow
 {
 
+    private async Task<ProjectDto?> ReadLatestWorldStateAsync()
+    {
+        string worldFilePath = WorldFilePath(_activeWorldId);
+        bool hasWorldSnapshot = File.Exists(worldFilePath);
+        DateTime worldSnapshotWriteUtc = hasWorldSnapshot
+            ? File.GetLastWriteTimeUtc(worldFilePath)
+            : DateTime.MinValue;
+
+        bool hasAutosave = false;
+        DateTime autosaveWriteUtc = DateTime.MinValue;
+        if (File.Exists(AutosaveManifestPath))
+        {
+            hasAutosave = true;
+            autosaveWriteUtc = File.GetLastWriteTimeUtc(AutosaveManifestPath);
+        }
+        else if (_legacyWorldMigrationPending)
+        {
+            bool hasLegacyManifest = File.Exists(LegacyAutosaveManifestPath);
+            bool hasLegacyJson = File.Exists(AutosavePath);
+            DateTime legacyManifestWriteUtc = hasLegacyManifest
+                ? File.GetLastWriteTimeUtc(LegacyAutosaveManifestPath)
+                : DateTime.MinValue;
+            DateTime legacyJsonWriteUtc = hasLegacyJson
+                ? File.GetLastWriteTimeUtc(AutosavePath)
+                : DateTime.MinValue;
+
+            if (hasLegacyManifest || hasLegacyJson)
+            {
+                hasAutosave = true;
+                autosaveWriteUtc = hasLegacyManifest && (!hasLegacyJson || legacyManifestWriteUtc >= legacyJsonWriteUtc)
+                    ? legacyManifestWriteUtc
+                    : legacyJsonWriteUtc;
+            }
+        }
+
+        WorldPersistenceSource source = WorldPersistenceSourceSelector.Select(
+            hasWorldSnapshot, worldSnapshotWriteUtc, hasAutosave, autosaveWriteUtc);
+
+        if (source == WorldPersistenceSource.BinarySnapshot)
+        {
+            try
+            {
+                ProjectDto snapshot = await Task.Run(() => ReadProjectFile(worldFilePath));
+                if (_legacyWorldMigrationPending)
+                {
+                    _legacyWorldMigrationPending = false;
+                    try { if (File.Exists(LegacyMigrationMarkerPath)) File.Delete(LegacyMigrationMarkerPath); } catch { }
+                }
+                return snapshot;
+            }
+            catch
+            {
+                // A corrupt or incomplete snapshot must not hide a valid autosave.
+            }
+        }
+
+        ProjectDto? autosave = await ReadAutosaveAsync();
+        if (autosave is not null) return autosave;
+
+        if (hasWorldSnapshot)
+        {
+            try { return await Task.Run(() => ReadProjectFile(worldFilePath)); }
+            catch { }
+        }
+
+        return null;
+    }
+
     private async Task<ProjectDto?> ReadAutosaveAsync()
     {
         bool allowLegacyMigration = _legacyWorldMigrationPending;
@@ -98,324 +166,104 @@ public partial class MainWindow
         return loaded.Dto;
     }
 
-    private bool IsPlayerRecentlyActive()
-    {
-        if (!_isInteractive || _interactiveMenuOpen) return false;
-        if (_leftDragging || _rightDragging || _pendingRawMouse.Magnitude > 0.05)
-            return true;
-        long lastInput = Interlocked.Read(ref _lastInteractiveInputTimestamp);
-        if (lastInput <= 0) return false;
-        double idleSeconds = (System.Diagnostics.Stopwatch.GetTimestamp() - lastInput) /
-            (double)System.Diagnostics.Stopwatch.Frequency;
-        // A mouse-look packet may already have been consumed by the render loop,
-        // so retain a short quiet window before taking the world snapshot.
-        return idleSeconds < 3.0;
-    }
-
-    private async void AutosaveTimer_Tick(object? sender, EventArgs e)
-    {
-        if (_loadingProject || _isBuildingCustomBlock || !_autosaveDirty || _autosaveInProgress) return;
-        if (_isInteractive || Volatile.Read(ref _activeChunkBuildJobs) > 0) return;
-        if (IsPlayerRecentlyActive() || _editTimer.IsEnabled ||
-            _placeQueue.Count > 0 || _breakQueue.Count > 0 || _pendingRenderCells.Count > 0) return;
-        if ((DateTime.UtcNow - _lastChangeTime).TotalSeconds < 12.0) return;
-
-        _autosaveInProgress = true;
-        string? manifestTemporaryPath = null;
-        var newlyWrittenFiles = new List<string>();
-        bool manifestCommitted = false;
-        try
-        {
-            await Dispatcher.Yield(DispatcherPriority.Background);
-            int snapshotRevision = _autosaveRevision;
-            if (!CanContinueAutosave(snapshotRevision)) return;
-
-            // Only dirty RLE chunk columns are copied. The first chunked save
-            // creates a complete baseline; subsequent saves touch changed chunks only.
-            IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks =
-                _voxels.CaptureAutosaveChunkSnapshots(includeAll: _autosaveChunkFiles is null);
-            var updatedFiles = _autosaveChunkFiles is null
-                ? new Dictionary<string, string>(StringComparer.Ordinal)
-                : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
-
-            foreach (var chunk in chunks)
-            {
-                if (chunk.Spans.Length == 0)
-                {
-                    updatedFiles.Remove(chunk.Key);
-                    continue;
-                }
-
-                string fileName = $"{chunk.Key}.{Guid.NewGuid():N}.json";
-                string finalPath = Path.Combine(AutosaveChunksFolder, fileName);
-                string tempPath = finalPath + ".tmp";
-                newlyWrittenFiles.Add(finalPath);
-                newlyWrittenFiles.Add(tempPath);
-                var chunkFile = new AutosaveChunkFile
-                {
-                    Spans = chunk.Spans.Select(span => new AutosaveSpanDto
-                    {
-                        X = span.X, Z = span.Z, StartY = span.StartY,
-                        Length = span.Length, BlockId = span.BlockId
-                    }).ToList()
-                };
-                string chunkJson = JsonSerializer.Serialize(chunkFile, JsonOptions);
-                await Task.Run(() =>
-                {
-                    Directory.CreateDirectory(AutosaveChunksFolder);
-                    File.WriteAllText(tempPath, chunkJson);
-                    File.Move(tempPath, finalPath, true);
-                });
-                updatedFiles[chunk.Key] = fileName;
-                if (!CanContinueAutosave(snapshotRevision)) return;
-            }
-
-            var manifest = new AutosaveManifest
-            {
-                Metadata = CreateProjectDto(includeBlocks: false),
-                ChunkFiles = updatedFiles
-            };
-            string manifestJson = await Task.Run(() => JsonSerializer.Serialize(manifest, JsonOptions));
-            if (!CanContinueAutosave(snapshotRevision)) return;
-
-            manifestTemporaryPath = AutosaveManifestPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            string manifestWritePath = manifestTemporaryPath;
-            await Task.Run(() =>
-            {
-                Directory.CreateDirectory(AppDataFolder);
-                File.WriteAllText(manifestWritePath, manifestJson);
-            });
-
-            // The manifest is the commit point. Until this atomic rename, the
-            // previous manifest continues to reference the previous complete chunks.
-            if (CanContinueAutosave(snapshotRevision))
-            {
-                File.Move(manifestTemporaryPath, AutosaveManifestPath, true);
-                manifestTemporaryPath = null;
-                manifestCommitted = true;
-                _autosaveChunkFiles = updatedFiles;
-                _voxels.AcknowledgeAutosaveChunks(chunks);
-                if (_autosaveRevision == snapshotRevision)
-                    _autosaveDirty = false;
-
-                CleanupAutosaveChunkFiles(updatedFiles);
-            }
-
-            if (AutoSaveStatus is not null)
-                AutoSaveStatus.Text = _autosaveDirty ? "Unsaved changes" : "Saved locally";
-        }
-        catch (OperationCanceledException)
-        {
-            if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Unsaved changes";
-        }
-        catch (InvalidOperationException)
-        {
-            if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Unsaved changes";
-        }
-        catch
-        {
-            if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Auto-save unavailable";
-        }
-        finally
-        {
-            if (!manifestCommitted)
-                foreach (string path in newlyWrittenFiles) { try { if (File.Exists(path)) File.Delete(path); } catch { } }
-            if (manifestTemporaryPath is not null)
-            {
-                try { File.Delete(manifestTemporaryPath); } catch { }
-            }
-            _autosaveInProgress = false;
-        }
-    }
-
-    private bool CanContinueAutosave(int expectedRevision)
-    {
-        return !_renderShutdown.IsCancellationRequested &&
-            !_loadingProject && !_isBuildingCustomBlock && !_isInteractive &&
-            expectedRevision == _autosaveRevision &&
-            Volatile.Read(ref _activeChunkBuildJobs) == 0 &&
-            !_editTimer.IsEnabled && _placeQueue.Count == 0 &&
-            _breakQueue.Count == 0 && _pendingRenderCells.Count == 0 &&
-            (DateTime.UtcNow - _lastChangeTime).TotalSeconds >= 12.0 &&
-            !IsPlayerRecentlyActive();
-    }
+    private async void AutosaveTimer_Tick(object? sender, EventArgs e) => await RunAutosaveAsync();
 
     private void ScheduleAutosave()
     {
-        if (_loadingProject || _isBuildingCustomBlock) return;
+        if (_loadingProject || _isBuildingCustomBlock || !_editorStateInitialized) return;
         _autosaveDirty = true;
         _autosaveRevision++;
         _lastChangeTime = DateTime.UtcNow;
         if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Unsaved changes";
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(async () => await RunAutosaveAsync()));
     }
 
-    private async Task<bool> SaveProjectToAutosaveOnShutdownAsync(
-        RleVoxelWorld.Snapshot snapshot,
-        ProjectDto metadata)
+    private async Task RunAutosaveAsync()
     {
-        if (_loadingProject || _isBuildingCustomBlock)
-            return false;
-        // Without a valid chunk manifest there is no incremental autosave baseline.
-        // Let the binary snapshot remain the fallback unless edits require a baseline.
-        if (!_autosaveDirty && _autosaveChunkFiles is null)
-            return false;
-
-        // Always refresh project metadata on shutdown (camera, palette, attributes,
-        // and editor settings) while only rewriting dirty voxel chunk files.
-        while (_autosaveInProgress)
-            await Task.Delay(10);
-
+        if (_autosaveInProgress) return;
         _autosaveInProgress = true;
-        var newFiles = new List<string>();
-        string manifestTemporaryPath = AutosaveManifestPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        bool manifestCommitted = false;
         try
         {
-            IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks =
-                snapshot.CaptureAutosaveChunkSnapshots(includeAll: _autosaveChunkFiles is null);
-            var updatedFiles = _autosaveChunkFiles is null
-                ? new Dictionary<string, string>(StringComparer.Ordinal)
-                : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
-            var writes = new List<(RleVoxelWorld.AutosaveChunkSnapshot Chunk, string FinalPath, string TemporaryPath)>();
-
-            foreach (RleVoxelWorld.AutosaveChunkSnapshot chunk in chunks)
-            {
-                if (chunk.Spans.Length == 0)
-                {
-                    updatedFiles.Remove(chunk.Key);
-                    continue;
-                }
-
-                string fileName = $"{chunk.Key}.{Guid.NewGuid():N}.json";
-                string finalPath = Path.Combine(AutosaveChunksFolder, fileName);
-                string temporaryPath = finalPath + ".tmp";
-                newFiles.Add(finalPath);
-                newFiles.Add(temporaryPath);
-                writes.Add((chunk, finalPath, temporaryPath));
-                updatedFiles[chunk.Key] = fileName;
-            }
-
-            var manifest = new AutosaveManifest
-            {
-                Metadata = metadata,
-                ChunkFiles = updatedFiles
-            };
-
-            // Capture world/UI state on the dispatcher; serialize and write immutable
-            // snapshots in the background so closing does not block the WPF message loop.
-            await Task.Run(() =>
-            {
-                Directory.CreateDirectory(AutosaveChunksFolder);
-                foreach (var write in writes)
-                {
-                    var chunkFile = new AutosaveChunkFile
-                    {
-                        Spans = write.Chunk.Spans.Select(span => new AutosaveSpanDto
-                        {
-                            X = span.X, Z = span.Z, StartY = span.StartY,
-                            Length = span.Length, BlockId = span.BlockId
-                        }).ToList()
-                    };
-                    File.WriteAllText(write.TemporaryPath, JsonSerializer.Serialize(chunkFile, JsonOptions));
-                    File.Move(write.TemporaryPath, write.FinalPath, true);
-                }
-
-                string manifestJson = JsonSerializer.Serialize(manifest, JsonOptions);
-                Directory.CreateDirectory(AppDataFolder);
-                File.WriteAllText(manifestTemporaryPath, manifestJson);
-                File.Move(manifestTemporaryPath, AutosaveManifestPath, true);
-            });
-
-            manifestCommitted = true;
-            _autosaveChunkFiles = updatedFiles;
-            _voxels.AcknowledgeAutosaveChunks(chunks);
-            _autosaveDirty = false;
-            if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Saved locally";
-            await Task.Run(() => CleanupAutosaveChunkFiles(updatedFiles));
-            return true;
+            while (_autosaveDirty && !_loadingProject && !_isBuildingCustomBlock &&
+                !_renderShutdown.IsCancellationRequested)
+                await CommitAutosaveAsync();
         }
         catch
         {
             if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Auto-save unavailable";
-            return manifestCommitted;
         }
-        finally
-        {
-            if (!manifestCommitted)
-            {
-                await Task.Run(() =>
-                {
-                    foreach (string path in newFiles.Append(manifestTemporaryPath))
-                    {
-                        try { if (File.Exists(path)) File.Delete(path); } catch { }
-                    }
-                });
-            }
-            _autosaveInProgress = false;
-        }
+        finally { _autosaveInProgress = false; }
     }
 
-    private void SaveProjectToAutosave()
+    private async Task CommitAutosaveAsync()
     {
-        if (_loadingProject || _isBuildingCustomBlock || !_autosaveDirty && File.Exists(AutosaveManifestPath)) return;
-        try
+        int revision = _autosaveRevision;
+        string chunksFolder = AutosaveChunksFolder;
+        string manifestPath = AutosaveManifestPath;
+        IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks =
+            _voxels.CaptureAutosaveChunkSnapshots(includeAll: _autosaveChunkFiles is null);
+        var files = _autosaveChunkFiles is null
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
+        ProjectDto metadata = CreateProjectDto(includeBlocks: false);
+
+        await Task.Run(() => WriteAutosave(chunksFolder, manifestPath, chunks, files, metadata));
+
+        if (manifestPath != AutosaveManifestPath) return;
+        _autosaveChunkFiles = files;
+        _voxels.AcknowledgeAutosaveChunks(chunks);
+        if (revision != _autosaveRevision) return;
+        _autosaveDirty = false;
+        if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Saved locally";
+    }
+
+    private void WriteAutosave(
+        string chunksFolder, string manifestPath,
+        IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks,
+        Dictionary<string, string> files, ProjectDto metadata)
+    {
+        Directory.CreateDirectory(chunksFolder);
+        foreach (RleVoxelWorld.AutosaveChunkSnapshot chunk in chunks)
         {
-            IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks =
-                _voxels.CaptureAutosaveChunkSnapshots(includeAll: _autosaveChunkFiles is null);
-            var updatedFiles = _autosaveChunkFiles is null
-                ? new Dictionary<string, string>(StringComparer.Ordinal)
-                : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
-
-            Directory.CreateDirectory(AutosaveChunksFolder);
-            foreach (var chunk in chunks)
+            if (chunk.Spans.Length == 0)
             {
-                if (chunk.Spans.Length == 0)
-                {
-                    updatedFiles.Remove(chunk.Key);
-                    continue;
-                }
-
-                string fileName = $"{chunk.Key}.{Guid.NewGuid():N}.json";
-                string finalPath = Path.Combine(AutosaveChunksFolder, fileName);
-                string temporaryChunkPath = finalPath + ".tmp";
-                var chunkFile = new AutosaveChunkFile
-                {
-                    Spans = chunk.Spans.Select(span => new AutosaveSpanDto
-                    {
-                        X = span.X, Z = span.Z, StartY = span.StartY,
-                        Length = span.Length, BlockId = span.BlockId
-                    }).ToList()
-                };
-                File.WriteAllText(temporaryChunkPath, JsonSerializer.Serialize(chunkFile, JsonOptions));
-                File.Move(temporaryChunkPath, finalPath, true);
-                updatedFiles[chunk.Key] = fileName;
+                files.Remove(chunk.Key);
+                continue;
             }
 
-            var manifest = new AutosaveManifest
+            string fileName = $"{chunk.Key}.{Guid.NewGuid():N}.json";
+            var chunkFile = new AutosaveChunkFile
             {
-                Metadata = CreateProjectDto(includeBlocks: false),
-                ChunkFiles = updatedFiles
+                Spans = chunk.Spans.Select(span => new AutosaveSpanDto
+                {
+                    X = span.X, Z = span.Z, StartY = span.StartY,
+                    Length = span.Length, BlockId = span.BlockId
+                }).ToList()
             };
-            string temporaryManifestPath = AutosaveManifestPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            File.WriteAllText(temporaryManifestPath, JsonSerializer.Serialize(manifest, JsonOptions));
-            File.Move(temporaryManifestPath, AutosaveManifestPath, true);
-
-            _autosaveChunkFiles = updatedFiles;
-            _voxels.AcknowledgeAutosaveChunks(chunks);
-            _autosaveDirty = false;
-            CleanupAutosaveChunkFiles(updatedFiles);
-            if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Saved locally";
+            File.WriteAllText(Path.Combine(chunksFolder, fileName), JsonSerializer.Serialize(chunkFile, JsonOptions));
+            files[chunk.Key] = fileName;
         }
-        catch { if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Auto-save unavailable"; }
+
+        var manifest = new AutosaveManifest { Metadata = metadata, ChunkFiles = files };
+        string temporaryPath = manifestPath + ".tmp";
+        File.WriteAllText(temporaryPath, JsonSerializer.Serialize(manifest, JsonOptions));
+        File.Move(temporaryPath, manifestPath, true);
+        CleanupAutosaveChunkFiles(chunksFolder, files);
     }
 
-    private void CleanupAutosaveChunkFiles(IReadOnlyDictionary<string, string> retainedFiles)
+    private async Task FlushAutosaveAsync()
+    {
+        while (_autosaveInProgress) await Task.Delay(10);
+        await RunAutosaveAsync();
+    }
+
+    private void CleanupAutosaveChunkFiles(string chunksFolder, IReadOnlyDictionary<string, string> retainedFiles)
     {
         try
         {
-            if (!Directory.Exists(AutosaveChunksFolder)) return;
+            if (!Directory.Exists(chunksFolder)) return;
             var retained = retainedFiles.Values.ToHashSet(StringComparer.Ordinal);
-            foreach (string path in Directory.EnumerateFiles(AutosaveChunksFolder))
+            foreach (string path in Directory.EnumerateFiles(chunksFolder))
             {
                 string name = Path.GetFileName(path);
                 if (!name.EndsWith(".tmp", StringComparison.Ordinal) && retained.Contains(name)) continue;

@@ -20,13 +20,21 @@ public partial class MainWindow
 {
     private void SaveUserSettings()
     {
-        _settingsSaveTimer.Stop();
-        _settingsSaveTimer.Start();
+        if (_settingsSavePending) return;
+        _settingsSavePending = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            _settingsSavePending = false;
+            SaveUserSettingsNow();
+        }));
     }
+
+    private bool _settingsSavePending;
 
     private void SaveUserSettingsNow()
     {
         _settingsSaveTimer.Stop();
+        if (!_editorStateInitialized) return;
         string temporaryPath = SettingsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

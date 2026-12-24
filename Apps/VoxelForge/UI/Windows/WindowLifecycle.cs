@@ -264,11 +264,11 @@ public partial class MainWindow
         _chunkBuildDebounceTimer.Stop();
         _chunkStreamingTimer.Stop();
 
-        // Let a save already in flight finish against its captured revision before
-        // cancelling the remaining render/mesh workers.
+        // Cancel an idle autosave at its next checkpoint so shutdown can write one
+        // final, current manifest instead of waiting for a potentially large save.
+        _renderShutdown.Cancel();
         while (_autosaveInProgress)
             await Task.Delay(10);
-        _renderShutdown.Cancel();
 
         _particles.Clear();
         _renderBackend.SetParticles(Array.Empty<ParticleInstance>());
@@ -285,40 +285,8 @@ public partial class MainWindow
         _positionalAudio?.Dispose();
         _positionalAudio = null;
 
-        if (_editorStateInitialized)
-        {
-            // Save the final state after queued edits are applied. A valid autosave
-            // is the primary restore source; keep the binary snapshot as a fallback.
-            if (!_isBuildingCustomBlock)
-            {
-                long snapshotStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-                RleVoxelWorld.Snapshot finalSnapshot = _voxels.CaptureSnapshot();
-                ProjectDto finalMetadata = CreateProjectDto(includeBlocks: false);
-                _performancePhases.RecordAutosaveSnapshotPreparation(
-                    System.Diagnostics.Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
-
-                bool autosaveCommitted =
-                    await SaveProjectToAutosaveOnShutdownAsync(finalSnapshot, finalMetadata);
-                bool binarySnapshotExists =
-                    !string.IsNullOrWhiteSpace(_activeWorldId) &&
-                    File.Exists(WorldFilePath(_activeWorldId));
-                if (!autosaveCommitted || !binarySnapshotExists)
-                {
-                    try { await SaveActiveWorldSnapshotAsync(finalSnapshot, finalMetadata); }
-                    catch
-                    {
-                        if (AutoSaveStatus is not null)
-                            AutoSaveStatus.Text = "World snapshot save unavailable; autosave retained.";
-                    }
-                }
-            }
-            SaveQuickAccess();
-            PersistWaypoints();
-        }
-
         _settingsSaveTimer.Stop();
         _statusToastTimer.Stop();
-        SaveUserSettingsNow();
         if (_isInteractive) ExitInteractiveMode();
     }
 
