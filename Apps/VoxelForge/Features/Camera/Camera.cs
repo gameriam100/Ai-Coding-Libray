@@ -235,8 +235,9 @@ public partial class MainWindow
         }
         ClampCameraToWorld();
         _hasInteractiveCameraPose = true;
-        _isInteractive = true;
+        _buildViewMode = BuildViewMode.FirstPerson;
         _interactiveMenuOpen = false;
+        UpdateBuildViewModeControls();
         UpdateFirstPersonInputStatusOverlay();
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
@@ -312,6 +313,7 @@ public partial class MainWindow
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
         GuiPanel.Visibility = Visibility.Visible;
+        UpdateBuildViewModeControls();
         UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Collapsed;
@@ -403,12 +405,13 @@ public partial class MainWindow
             UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
         }
         FinalizePointerInteractions();
-        _isInteractive = false;
+        _buildViewMode = BuildViewMode.Spectate;
         _interactiveMenuOpen = false;
         UpdateFirstPersonInputStatusOverlay();
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
         GuiPanel.Visibility = Visibility.Visible;
+        UpdateBuildViewModeControls();
         UpdateNativeRendererBounds();
         UpdateViewportHudVisibility();
         AimCrosshair.Visibility = Visibility.Collapsed;
