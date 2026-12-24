@@ -224,19 +224,14 @@ public partial class MainWindow
     {
         var ray = GetRay(point);
         if (ray is null || _drawingAxis is null) return null;
-        double origin = _drawingAxis switch { "x" => ray.Value.Origin.X, "y" => ray.Value.Origin.Y, _ => ray.Value.Origin.Z };
-        double direction = _drawingAxis switch { "x" => ray.Value.Direction.X, "y" => ray.Value.Direction.Y, _ => ray.Value.Direction.Z };
-        if (Math.Abs(direction) < 1e-7) return null;
-        double t = (_drawingPlaneCoordinate - origin) / direction;
-        if (t <= 0 || !double.IsFinite(t)) return null;
-        var hit = ray.Value.Origin + ray.Value.Direction * t;
-        int x = (int)Math.Floor(hit.X);
-        int y = (int)Math.Floor(hit.Y);
-        int z = (int)Math.Floor(hit.Z);
-        if (_drawingAxis == "x") x = (int)Math.Floor(_drawingPlaneCoordinate);
-        if (_drawingAxis == "y") y = (int)Math.Floor(_drawingPlaneCoordinate);
-        if (_drawingAxis == "z") z = (int)Math.Floor(_drawingPlaneCoordinate);
-        var cell = new Cell(x, y, z);
+        if (!BuildInteractionRules.TryResolveDrawingCell(
+            ray.Value.Origin.X, ray.Value.Origin.Y, ray.Value.Origin.Z,
+            ray.Value.Direction.X, ray.Value.Direction.Y, ray.Value.Direction.Z,
+            _drawingAxis, _drawingPlaneCoordinate,
+            out var resolved))
+            return null;
+
+        var cell = new Cell(resolved.X, resolved.Y, resolved.Z);
         return InBounds(cell) ? cell : null;
     }
 
