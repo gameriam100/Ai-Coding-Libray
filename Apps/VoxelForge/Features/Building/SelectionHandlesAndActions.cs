@@ -136,107 +136,368 @@ public partial class MainWindow
         _ => cell with { Z = value }
     };
 
+    private const int SelectionOperationSliceBudgetMilliseconds = 5;
+    private const int SelectionOperationProgressIntervalMilliseconds = 80;
+    private const int CustomShapeSelectionBatchSize = 256;
+
+    private CancellationTokenSource? _selectionOperationCancellation;
+    private Task? _selectionOperationTask;
+    private bool _selectionShutdownWaitInProgress;
+    private bool _selectionOperationInProgress;
+
+    private sealed class SelectionOperationInterruptedException : Exception { }
+
     private void ApplySelection_Click(object sender, RoutedEventArgs e) =>
-        RunBuildAction("Selection", () =>
-            ApplySelectionOperation((SelectionActionBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Fill"));
+        StartSelectionOperation(
+            (SelectionActionBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Fill");
 
-    private void DeleteSelectedArea() =>
-        RunBuildAction("Selection", () => ApplySelectionOperation("Clear"));
+    private void DeleteSelectedArea() => StartSelectionOperation("Clear");
 
-    private void ApplySelectionOperation(string action)
+    private void StartSelectionOperation(string action)
     {
-        if (_selectionA is null || _selectionB is null) { ShowStatus("Pick both selection corners first."); return; }
-        var a = _selectionA.Value; var b = _selectionB.Value;
+        if (_selectionOperationInProgress) return;
+        if (action is "Fill" or "Clear")
+        {
+            _selectionOperationTask = ApplySelectionOperationAsync(action);
+            return;
+        }
+
+        RunBuildAction("Selection", () => ApplySelectionPattern(action));
+    }
+
+    private async Task ApplySelectionOperationAsync(string action)
+    {
+        if (_selectionOperationInProgress) return;
+        if (_selectionA is null || _selectionB is null)
+        {
+            ShowStatus("Pick both selection corners first.");
+            return;
+        }
+
+        Cell a = _selectionA.Value;
+        Cell b = _selectionB.Value;
+        int minX = Math.Min(a.X, b.X), maxX = Math.Max(a.X, b.X);
+        int minY = Math.Min(a.Y, b.Y), maxY = Math.Max(a.Y, b.Y);
+        int minZ = Math.Min(a.Z, b.Z), maxZ = Math.Max(a.Z, b.Z);
+        long width = (long)maxX - minX + 1;
+        long height = (long)maxY - minY + 1;
+        long depth = (long)maxZ - minZ + 1;
+        long totalColumns = width * depth;
+        long totalCustomCells = totalColumns * height;
+
+        BlockDefinition selectedBlock = SelectedBlock;
+        bool[]? customShape = selectedBlock.CustomShapeVoxels is { Length: 4096 } shape
+            ? shape
+            : null;
+        bool customShapeFill = action == "Fill" && customShape is not null;
+        if (customShapeFill && _isBuildingCustomBlock)
+        {
+            ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
+            return;
+        }
+        if (customShapeFill && !customShape!.Any(static occupied => occupied))
+        {
+            ShowStatus("The selected 3D block has no occupied voxels to fill.");
+            return;
+        }
+
+        var cancellation = new CancellationTokenSource();
+        _selectionOperationCancellation = cancellation;
+        _selectionOperationInProgress = true;
+        SelectionApplyButton.IsEnabled = false;
+        SelectionOperationProgressPanel.Visibility = Visibility.Visible;
+        CancelSelectionOperationButton.IsEnabled = true;
+        SelectionOperationProgressText.Text = $"Preparing {action.ToLowerInvariant()}…";
+        SelectionOperationProgressBar.IsIndeterminate = true;
+        SelectionOperationProgressBar.Minimum = 0;
+        SelectionOperationProgressBar.Maximum = Math.Max(1, customShapeFill ? totalCustomCells : totalColumns);
+        SelectionOperationProgressBar.Value = 0;
+
+        var primarySelectionChunks = new HashSet<RenderChunkKey>();
+        var dirtySelectionChunks = new HashSet<RenderChunkKey>();
+        var lightSourceSelectionChunks = new HashSet<RenderChunkKey>();
+        var customShapeBatch = new List<Cell>(CustomShapeSelectionBatchSize);
+        var customShapeFeedbackCells = new List<Cell>(64);
+        long customShapePlacedCount = 0;
+        long processedCustomCells = 0;
+        long processedColumns = 0;
+        int removedMicroCells = 0;
+        bool canceled = false;
+        bool interruptedByWorldEdit = false;
+        Exception? failure = null;
+        long sliceStartedAt = Environment.TickCount64;
+        long lastProgressUpdateAt = sliceStartedAt;
+
+        void UpdateProgress(string message, long completed, long total, bool indeterminate)
+        {
+            SelectionOperationProgressText.Text = message;
+            SelectionOperationProgressBar.IsIndeterminate = indeterminate;
+            if (!indeterminate)
+            {
+                SelectionOperationProgressBar.Maximum = Math.Max(1, total);
+                SelectionOperationProgressBar.Value = Math.Clamp((double)completed, 0, SelectionOperationProgressBar.Maximum);
+            }
+        }
+
+        async Task YieldToDispatcherIfNeededAsync(
+            string message, long completed, long total, bool indeterminate)
+        {
+            long now = Environment.TickCount64;
+            if (now - sliceStartedAt < SelectionOperationSliceBudgetMilliseconds)
+                return;
+
+            if (now - lastProgressUpdateAt >= SelectionOperationProgressIntervalMilliseconds)
+            {
+                UpdateProgress(message, completed, total, indeterminate);
+                lastProgressUpdateAt = now;
+            }
+
+            long revisionBeforeYield = _voxelRevision;
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            cancellation.Token.ThrowIfCancellationRequested();
+            if (_voxelRevision != revisionBeforeYield)
+                throw new SelectionOperationInterruptedException();
+
+            sliceStartedAt = Environment.TickCount64;
+        }
+
+        void FlushCustomShapeBatch()
+        {
+            if (customShapeBatch.Count == 0) return;
+
+            ApplyPlaceCentersBatch(
+                customShapeBatch,
+                immediateBuild: false,
+                captureUndo: false,
+                selectedOverride: selectedBlock,
+                deferSideEffects: true,
+                onApplied: applied =>
+                {
+                    customShapePlacedCount += applied.Count;
+                    int lastChangedChunkY = int.MinValue;
+                    for (int i = 0; i < applied.Count; i++)
+                    {
+                        // A custom-shape batch can span many X/Z columns, so reset
+                        // the vertical-span optimization for each independently placed cell.
+                        lastChangedChunkY = int.MinValue;
+                        RecordSelectionChunkChange(
+                            applied[i], primarySelectionChunks, dirtySelectionChunks,
+                            lightSourceSelectionChunks, false, ref lastChangedChunkY);
+                        if (customShapeFeedbackCells.Count < 64)
+                            customShapeFeedbackCells.Add(applied[i]);
+                    }
+                });
+            customShapeBatch.Clear();
+        }
+
+        try
+        {
+            // Let WPF paint the progress/cancel controls before the undo snapshot
+            // and the first storage batch begin.
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            cancellation.Token.ThrowIfCancellationRequested();
+            PushUndo();
+
+            if (customShapeFill)
+            {
+                UpdateProgress("Filling custom 3D blocks: 0%", 0, totalCustomCells, false);
+                for (long x = minX; x <= maxX; x++)
+                for (long y = minY; y <= maxY; y++)
+                for (long z = minZ; z <= maxZ; z++)
+                {
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    var cell = new Cell((int)x, (int)y, (int)z);
+                    if (InBounds(cell))
+                        customShapeBatch.Add(cell);
+
+                    processedCustomCells++;
+                    if (customShapeBatch.Count >= CustomShapeSelectionBatchSize)
+                        FlushCustomShapeBatch();
+
+                    await YieldToDispatcherIfNeededAsync(
+                        $"Filling custom 3D blocks: {processedCustomCells:N0} / {totalCustomCells:N0}",
+                        processedCustomCells, totalCustomCells, false);
+                }
+
+                FlushCustomShapeBatch();
+            }
+            else
+            {
+                if (action == "Clear" && _smallVoxels.Count > 0)
+                {
+                    UpdateProgress("Clearing small blocks…", 0, 1, true);
+                    foreach (MicroCell cell in _smallVoxels.EnumerateBlockRegion(
+                        new Cell(minX, minY, minZ), new Cell(maxX, maxY, maxZ)))
+                    {
+                        cancellation.Token.ThrowIfCancellationRequested();
+                        if (RemoveSmallVoxel(cell))
+                        {
+                            AddMicroCellChunkKey(cell, primarySelectionChunks, dirtySelectionChunks);
+                            removedMicroCells++;
+                        }
+
+                        await YieldToDispatcherIfNeededAsync(
+                            $"Clearing small blocks: {removedMicroCells:N0} removed",
+                            removedMicroCells, 1, true);
+                    }
+                }
+
+                if (action == "Fill")
+                {
+                    UpdateProgress($"Fill: 0 / {totalColumns:N0} columns", 0, totalColumns, false);
+                    for (long column = 0; column < totalColumns; column++)
+                    {
+                        cancellation.Token.ThrowIfCancellationRequested();
+                        int x = minX + (int)(column / depth);
+                        int z = minZ + (int)(column % depth);
+                        SetVerticalVoxelSpan(
+                            x, z, minY, (int)height, selectedBlock,
+                            primarySelectionChunks, dirtySelectionChunks, lightSourceSelectionChunks);
+
+                        processedColumns = column + 1;
+                        await YieldToDispatcherIfNeededAsync(
+                            $"Fill: {processedColumns:N0} / {totalColumns:N0} columns",
+                            processedColumns, totalColumns, false);
+                    }
+                }
+                else
+                {
+                    UpdateProgress("Clearing occupied vertical spans: 0", 0, 1, true);
+                    foreach (RleVoxelSpan span in _voxels.EnumerateOccupiedSpansInRegion(
+                        minX, maxX, minY, maxY + 1, minZ, maxZ))
+                    {
+                        cancellation.Token.ThrowIfCancellationRequested();
+                        RemoveVerticalVoxelSpan(
+                            span.X, span.Z, span.StartY, span.Length,
+                            primarySelectionChunks, dirtySelectionChunks, lightSourceSelectionChunks,
+                            knownOccupiedSpan: true);
+
+                        processedColumns++;
+                        await YieldToDispatcherIfNeededAsync(
+                            $"Clearing occupied spans: {processedColumns:N0}",
+                            processedColumns, 1, true);
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            canceled = true;
+        }
+        catch (SelectionOperationInterruptedException)
+        {
+            interruptedByWorldEdit = true;
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+            System.Diagnostics.Trace.WriteLine($"Selection {action} failed: {exception}");
+        }
+        finally
+        {
+            bool changed = customShapeFill
+                ? customShapePlacedCount > 0
+                : dirtySelectionChunks.Count > 0;
+
+            try
+            {
+                if (customShapeFill && customShapePlacedCount > 0)
+                {
+                    RefreshChunksForDirtyChunkKeys(
+                        primarySelectionChunks, dirtySelectionChunks, lightSourceSelectionChunks);
+                    if (customShapeFeedbackCells.Count > 0)
+                        EmitEditFeedback(customShapeFeedbackCells, placing: true);
+                }
+                else if (!customShapeFill && dirtySelectionChunks.Count > 0)
+                {
+                    RefreshChunksForDirtyChunkKeys(
+                        primarySelectionChunks, dirtySelectionChunks, lightSourceSelectionChunks);
+                }
+
+                if (changed) ScheduleAutosave();
+                UpdateSelectionInfo();
+                UpdateSelectionVisual();
+                UpdateStats();
+            }
+            catch (Exception exception)
+            {
+                failure ??= exception;
+                System.Diagnostics.Trace.WriteLine($"Selection {action} finalization failed: {exception}");
+            }
+
+            _selectionOperationCancellation = null;
+            _selectionOperationTask = null;
+            _selectionOperationInProgress = false;
+            SelectionApplyButton.IsEnabled = true;
+            SelectionOperationProgressPanel.Visibility = Visibility.Collapsed;
+            SelectionOperationProgressBar.IsIndeterminate = false;
+            CancelSelectionOperationButton.IsEnabled = true;
+            cancellation.Dispose();
+
+            if (failure is not null)
+                ShowStatus($"Selection {action.ToLowerInvariant()} failed: {failure.Message}");
+            else if (interruptedByWorldEdit)
+                ShowStatus($"Stopped {action.ToLowerInvariant()} because the world changed. Completed changes were kept and can be undone.");
+            else if (canceled && changed)
+                ShowStatus($"Canceled {action.ToLowerInvariant()} after partial changes. Use Undo to revert them.");
+            else if (canceled)
+                ShowStatus("Selection operation canceled.");
+            else
+                ShowStatus($"Applied {action.ToLowerInvariant()} to selection.");
+        }
+    }
+
+    private void CancelSelectionOperation_Click(object sender, RoutedEventArgs e)
+    {
+        _selectionOperationCancellation?.Cancel();
+        CancelSelectionOperationButton.IsEnabled = false;
+        SelectionOperationProgressText.Text = "Canceling after the current batch…";
+    }
+
+    private void ApplySelectionPattern(string action)
+    {
+        if (_selectionA is null || _selectionB is null)
+        {
+            ShowStatus("Pick both selection corners first.");
+            return;
+        }
+
+        var a = _selectionA.Value;
+        var b = _selectionB.Value;
         int minX = Math.Min(a.X, b.X), maxX = Math.Max(a.X, b.X);
         int minY = Math.Min(a.Y, b.Y), maxY = Math.Max(a.Y, b.Y);
         int minZ = Math.Min(a.Z, b.Z), maxZ = Math.Max(a.Z, b.Z);
         PushUndo();
         var changedCells = new List<Cell>();
-        MicroCell[] clearedMicroCells = Array.Empty<MicroCell>();
-        if (action == "Clear")
-        {
-            clearedMicroCells = _smallVoxels.Keys
-                .Where(cell =>
-                {
-                    Cell parent = ToBlockCell(cell);
-                    return parent.X >= minX && parent.X <= maxX &&
-                           parent.Y >= minY && parent.Y <= maxY &&
-                           parent.Z >= minZ && parent.Z <= maxZ;
-                })
-                .ToArray();
-            foreach (MicroCell cell in clearedMicroCells)
-                RemoveSmallVoxel(cell);
-        }
-        if (action == "Fill" && SelectedBlock.CustomShapeVoxels is { Length: 4096 } customShape)
-        {
-            if (!customShape.Any(static occupied => occupied))
-            {
-                ShowStatus("The selected 3D block has no occupied voxels to fill.");
-                return;
-            }
 
-            var fillCenters = new List<Cell>();
-            for (int x = minX; x <= maxX; x++)
-            for (int y = minY; y <= maxY; y++)
-            for (int z = minZ; z <= maxZ; z++)
+        for (int x = minX; x <= maxX; x++)
+        for (int y = minY; y <= maxY; y++)
+        for (int z = minZ; z <= maxZ; z++)
+        {
+            bool ex = x == minX || x == maxX;
+            bool ey = y == minY || y == maxY;
+            bool ez = z == minZ || z == maxZ;
+            bool shell = ex || ey || ez;
+            bool edge = (ex && ey) || (ex && ez) || (ey && ez);
+            bool checker = ((x - minX) + (y - minY) + (z - minZ)) % 2 == 0;
+            var cell = new Cell(x, y, z);
+            bool occupied = _voxels.ContainsKey(cell);
+            bool write = action switch
             {
-                var cell = new Cell(x, y, z);
-                if (InBounds(cell)) fillCenters.Add(cell);
-            }
+                "Replace" => occupied,
+                "Hollow" => shell,
+                "Walls" => ex || ez,
+                "Ceiling" => y == maxY,
+                "Frame" => edge,
+                "Pillars" => ex && ez,
+                "Checkerboard" => checker,
+                _ => false
+            };
+            if (!write || (action == "Replace" && !occupied)) continue;
+            if (SetVoxelChanged(cell, SelectedBlock)) changedCells.Add(cell);
+        }
 
-            bool placed = ApplyPlaceCentersBatch(fillCenters, captureUndo: false);
-            UpdateSelectionInfo();
-            UpdateSelectionVisual();
-            UpdateStats();
-            if (!placed)
-                ShowStatus("No valid cells in the selected area for this 3D block.");
-            else
-                ShowStatus($"Filled selection with {fillCenters.Count:N0} custom 3D block position(s).");
-            return;
-        }
-        else if (action is "Fill" or "Clear")
-        {
-            for (int x = minX; x <= maxX; x++)
-            for (int z = minZ; z <= maxZ; z++)
-            {
-                var columnChanges = action == "Fill"
-                    ? SetVerticalVoxelSpan(x, z, minY, maxY - minY + 1, SelectedBlock)
-                    : RemoveVerticalVoxelSpan(x, z, minY, maxY - minY + 1);
-                changedCells.AddRange(columnChanges);
-            }
-        }
-        else
-        {
-            for (int x = minX; x <= maxX; x++)
-            for (int y = minY; y <= maxY; y++)
-            for (int z = minZ; z <= maxZ; z++)
-            {
-                bool ex = x == minX || x == maxX;
-                bool ey = y == minY || y == maxY;
-                bool ez = z == minZ || z == maxZ;
-                bool shell = ex || ey || ez;
-                bool edge = (ex && ey) || (ex && ez) || (ey && ez);
-                bool checker = ((x - minX) + (y - minY) + (z - minZ)) % 2 == 0;
-                var cell = new Cell(x, y, z);
-                bool occupied = _voxels.ContainsKey(cell);
-                bool write = action switch
-                {
-                    "Replace" => occupied,
-                    "Hollow" => shell,
-                    "Walls" => ex || ez,
-                    "Ceiling" => y == maxY,
-                    "Frame" => edge,
-                    "Pillars" => ex && ez,
-                    "Checkerboard" => checker,
-                    _ => false
-                };
-                if (!write || (action == "Replace" && !occupied)) continue;
-                if (SetVoxelChanged(cell, SelectedBlock)) changedCells.Add(cell);
-            }
-        }
         RefreshChunksForCells(changedCells);
-        if (clearedMicroCells.Length > 0)
-            RefreshChunksForMicroCells(clearedMicroCells);
         ScheduleAutosave();
         ShowStatus($"Applied {action.ToLowerInvariant()} to selection.");
     }

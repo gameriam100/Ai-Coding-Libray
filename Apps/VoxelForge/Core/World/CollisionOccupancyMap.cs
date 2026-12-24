@@ -38,6 +38,61 @@ internal sealed class CollisionOccupancyMap
         Interlocked.And(ref words[wordIndex], ~mask);
     }
 
+    // Update a vertical run while looking up the packed chunk storage once per
+    // 16-cell Y section instead of once for every voxel in the span.
+    public void SetOccupiedVerticalSpan(int x, int z, int startY, int length)
+    {
+        if (length <= 0) return;
+
+        long endExclusive = (long)startY + length;
+        long currentY = Math.Max(0L, startY);
+        while (currentY < endExclusive)
+        {
+            int y = (int)currentY;
+            var key = new ChunkKey(x >> ChunkShift, y >> ChunkShift, z >> ChunkShift);
+            long sectionEnd = ((long)key.Y + 1) << ChunkShift;
+            long segmentEnd = Math.Min(endExclusive, sectionEnd);
+            long[] words = _chunks.GetOrAdd(key, static _ => new long[WordsPerChunk]);
+            int localX = x & ChunkMask;
+            int localZ = z & ChunkMask;
+
+            for (long row = currentY; row < segmentEnd; row++)
+            {
+                int localIndex = (((int)row & ChunkMask) << 8) | (localZ << 4) | localX;
+                Interlocked.Or(ref words[localIndex >> 6], 1L << (localIndex & 63));
+            }
+
+            currentY = segmentEnd;
+        }
+    }
+
+    public void ClearOccupiedVerticalSpan(int x, int z, int startY, int length)
+    {
+        if (length <= 0) return;
+
+        long endExclusive = (long)startY + length;
+        long currentY = Math.Max(0L, startY);
+        while (currentY < endExclusive)
+        {
+            int y = (int)currentY;
+            var key = new ChunkKey(x >> ChunkShift, y >> ChunkShift, z >> ChunkShift);
+            long sectionEnd = ((long)key.Y + 1) << ChunkShift;
+            long segmentEnd = Math.Min(endExclusive, sectionEnd);
+            if (_chunks.TryGetValue(key, out long[]? words))
+            {
+                int localX = x & ChunkMask;
+                int localZ = z & ChunkMask;
+                for (long row = currentY; row < segmentEnd; row++)
+                {
+                    int localIndex = (((int)row & ChunkMask) << 8) | (localZ << 4) | localX;
+                    Interlocked.And(ref words[localIndex >> 6], ~(1L << (localIndex & 63)));
+                }
+            }
+
+            currentY = segmentEnd;
+        }
+    }
+
     public bool IsOccupied(Cell cell)
     {
         if (cell.Y < 0) return false;

@@ -14,7 +14,13 @@ internal sealed class CustomShapeCollisionMap
 
     public int Count => _shapes.Count;
 
-    public void Set(Cell cell, bool[] shape)
+    public void Set(Cell cell, bool[] shape) =>
+        SetPacked(cell, CreateSnapshot(shape));
+
+    // A bulk placement can reuse one immutable packed mask for every instance
+    // of the same custom block definition instead of allocating 512 bytes and
+    // repacking 4,096 occupancy values for each placed block.
+    public ReadOnlyMemory<ulong> CreateSnapshot(bool[] shape)
     {
         ArgumentNullException.ThrowIfNull(shape);
         if (shape.Length != ShapeCellCount)
@@ -24,6 +30,13 @@ internal sealed class CustomShapeCollisionMap
         for (int index = 0; index < shape.Length; index++)
             if (shape[index])
                 packed[index >> 6] |= 1UL << (index & 63);
+        return packed;
+    }
+
+    public void SetPacked(Cell cell, ReadOnlyMemory<ulong> packed)
+    {
+        if (packed.Length != WordCount)
+            throw new ArgumentException("Packed custom collision masks must contain exactly 64 words.", nameof(packed));
         _shapes[cell] = packed;
     }
 

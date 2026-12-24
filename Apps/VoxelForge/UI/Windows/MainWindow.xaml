@@ -625,7 +625,12 @@
                                         <ComboBox x:Name="SelectionActionBox" SelectedIndex="0" SelectionChanged="SelectionActionBox_SelectionChanged">
                                             <ComboBoxItem Content="Fill"/><ComboBoxItem Content="Hollow"/><ComboBoxItem Content="Replace"/><ComboBoxItem Content="Walls"/><ComboBoxItem Content="Ceiling"/><ComboBoxItem Content="Frame"/><ComboBoxItem Content="Pillars"/><ComboBoxItem Content="Checkerboard"/><ComboBoxItem Content="Clear"/>
                                         </ComboBox>
-                                        <Button Content="✔ Apply ⏎" Background="#2563EB" Foreground="White" Click="ApplySelection_Click" />
+                                        <Button x:Name="SelectionApplyButton" Content="✔ Apply ⏎" Background="#2563EB" Foreground="White" Click="ApplySelection_Click" />
+                                        <StackPanel x:Name="SelectionOperationProgressPanel" Visibility="Collapsed" Margin="0,7,0,0">
+                                            <TextBlock x:Name="SelectionOperationProgressText" Text="Preparing selection…" FontSize="10" Foreground="#334155" Margin="0,0,0,4" />
+                                            <ProgressBar x:Name="SelectionOperationProgressBar" Height="6" Minimum="0" Maximum="1" Value="0" />
+                                            <Button x:Name="CancelSelectionOperationButton" Content="Cancel operation" Margin="0,6,0,0" Padding="7,3" Click="CancelSelectionOperation_Click" />
+                                        </StackPanel>
                                     </StackPanel>
                                 </controls:NineSlicePanel>
                             </StackPanel>
