@@ -25,11 +25,30 @@ public partial class MainWindow
 
     private void Window_SourceInitialized(object? sender, EventArgs e)
     {
-        InitializeRawMouseInput();
-        IntPtr handle = new WindowInteropHelper(this).Handle;
-        _windowMessageSource = HwndSource.FromHwnd(handle);
-        _windowMessageHook = WindowMessageHook;
-        _windowMessageSource?.AddHook(_windowMessageHook);
+        try
+        {
+            if (!IsLoaded && !IsInitialized) return;
+            InitializeRawMouseInput();
+            IntPtr handle = new WindowInteropHelper(this).Handle;
+            if (handle == IntPtr.Zero) return;
+            HwndSource? source = HwndSource.FromHwnd(handle);
+            if (source is null || source.IsDisposed) return;
+            _windowMessageSource = source;
+            _windowMessageHook = WindowMessageHook;
+            source.AddHook(_windowMessageHook);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The native window may already be tearing down; DPI/display hooks are
+            // optional and must not abort editor startup.
+            _windowMessageSource = null;
+            _windowMessageHook = null;
+        }
+        catch (InvalidOperationException)
+        {
+            _windowMessageSource = null;
+            _windowMessageHook = null;
+        }
     }
 
     private IntPtr WindowMessageHook(
@@ -55,7 +74,15 @@ public partial class MainWindow
     private void DetachWindowMessageHook()
     {
         if (_windowMessageSource is not null && _windowMessageHook is not null)
-            _windowMessageSource.RemoveHook(_windowMessageHook);
+        {
+            try
+            {
+                if (!_windowMessageSource.IsDisposed)
+                    _windowMessageSource.RemoveHook(_windowMessageHook);
+            }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) { }
+        }
         _windowMessageHook = null;
         _windowMessageSource = null;
     }
