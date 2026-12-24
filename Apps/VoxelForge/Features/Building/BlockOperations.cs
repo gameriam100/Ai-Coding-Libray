@@ -371,38 +371,70 @@ public partial class MainWindow
         }
     }
 
-    private void ApplyConnectedGroup(Cell seed, bool breaking)
+    private bool _connectedActionInProgress;
+
+    private async void ApplyConnectedGroup(Cell seed, bool breaking)
     {
+        if (_connectedActionInProgress)
+            return;
         if (!_voxels.TryGetValue(seed, out BlockDefinition? source) || source is null) return;
 
-        HashSet<Cell> result;
-        if (_connectedPreviewRevision == _voxelRevision &&
-            _connectedPreviewSourceId == source.Id &&
-            _connectedPreviewCells.Contains(seed))
+        _connectedActionInProgress = true;
+        try
         {
-            // Reuse the exact complete component shown to the user.
-            result = _connectedPreviewCells;
-        }
-        else
-        {
-            RleVoxelWorld.Snapshot snapshot = _voxels.CaptureSnapshot();
-            result = ResolveConnectedComponent(snapshot, seed, source.Id, CancellationToken.None).Cells;
-        }
+            long revision = _voxelRevision;
+            HashSet<Cell> result;
+            if (_connectedPreviewRevision == revision &&
+                _connectedPreviewSourceId == source.Id &&
+                _connectedPreviewCells.Contains(seed))
+            {
+                // Reuse the exact complete component shown to the user.
+                result = _connectedPreviewCells;
+            }
+            else
+            {
+                RleVoxelWorld.Snapshot snapshot = _voxels.CaptureSnapshot();
+                ShowStatus("Resolving connected block group…");
+                ConnectedComponentResult component = await Task.Run(
+                    () => ResolveConnectedComponent(snapshot, seed, source.Id, CancellationToken.None));
+                result = component.Cells;
+            }
 
-        if (result.Count == 0) return;
-        PushUndo();
-        var changedCells = breaking
-            ? RemoveVoxelsBatch(result)
-            : SetVoxelsBatch(result
-                .Where(cell => !IsPlayerIntersecting(cell))
-                .Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, SelectedBlock)));
-        if (changedCells.Count > 0)
-        {
-            RefreshChunksForCells(changedCells);
-            EmitEditFeedback(changedCells, !breaking, brokenBlock: breaking ? source : null);
-            ScheduleAutosave();
+            // Another edit may have changed the component while the worker was
+            // resolving it. Never apply a stale snapshot to the live world.
+            if (revision != _voxelRevision ||
+                !_voxels.TryGetValue(seed, out BlockDefinition? currentSource) ||
+                currentSource is null || currentSource.Id != source.Id)
+            {
+                ShowStatus("World changed while resolving the connected group. Click again to retry.");
+                _lastPreviewSignature = null;
+                UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
+                return;
+            }
+
+            if (result.Count == 0) return;
+            PushUndo();
+            var changedCells = breaking
+                ? RemoveVoxelsBatch(result)
+                : SetVoxelsBatch(result
+                    .Where(cell => !IsPlayerIntersecting(cell))
+                    .Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, SelectedBlock)));
+            if (changedCells.Count > 0)
+            {
+                RefreshChunksForCells(changedCells);
+                EmitEditFeedback(changedCells, !breaking, brokenBlock: breaking ? source : null);
+                ScheduleAutosave();
+            }
+            ShowStatus(breaking ? $"Broke {changedCells.Count:N0} connected blocks." : $"Replaced {changedCells.Count:N0} connected blocks.");
         }
-        ShowStatus(breaking ? $"Broke {changedCells.Count:N0} connected blocks." : $"Replaced {changedCells.Count:N0} connected blocks.");
+        catch (Exception exception)
+        {
+            ShowStatus($"Connected block operation failed: {exception.Message}");
+        }
+        finally
+        {
+            _connectedActionInProgress = false;
+        }
     }
 
     private void BreakCells(IEnumerable<Cell> cells)
