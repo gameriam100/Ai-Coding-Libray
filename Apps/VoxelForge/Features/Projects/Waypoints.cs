@@ -93,6 +93,7 @@ public partial class MainWindow
 
     private void PersistWaypoints()
     {
+        if (_exitPersistenceDisabled) return;
         try
         {
             Directory.CreateDirectory(AppDataFolder);
