@@ -54,6 +54,7 @@ public partial class MainWindow
         if (dirty.Count == 0) return;
 
         _voxelRevision++;
+        CancelConnectedPreviewRequest();
         _lastPreviewSignature = null;
         DateTime dirtyAt = DateTime.UtcNow;
         foreach (var key in dirty)
@@ -123,6 +124,7 @@ public partial class MainWindow
         }
         if (dirty.Count == 0) return;
         _voxelRevision++;
+        CancelConnectedPreviewRequest();
         _lastPreviewSignature = null;
         DateTime dirtyAt = DateTime.UtcNow;
         foreach (var key in dirty)
