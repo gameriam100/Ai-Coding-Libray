@@ -276,15 +276,19 @@ public partial class MainWindow
         }
     }
 
-    private async Task SaveActiveWorldSnapshotAsync()
+    private async Task SaveActiveWorldSnapshotAsync(
+        RleVoxelWorld.Snapshot? preparedSnapshot = null,
+        ProjectDto? preparedMetadata = null)
     {
         if (_isBuildingCustomBlock || string.IsNullOrWhiteSpace(_activeWorldId)) return;
         long snapshotStarted = Stopwatch.GetTimestamp();
-        RleVoxelWorld.Snapshot snapshot = _voxels.CaptureSnapshot();
-        ProjectDto metadata = CreateProjectDto(includeBlocks: false);
-        // Include both the safe RLE copy and DTO metadata capture in the UI-thread
-        // preparation measurement; only serialization and file I/O run in background.
-        _performancePhases.RecordAutosaveSnapshotPreparation(Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
+        bool capturedHere = preparedSnapshot is null || preparedMetadata is null;
+        RleVoxelWorld.Snapshot snapshot = preparedSnapshot ?? _voxels.CaptureSnapshot();
+        ProjectDto metadata = preparedMetadata ?? CreateProjectDto(includeBlocks: false);
+        // Shutdown supplies one immutable snapshot/metadata pair to both persistence
+        // formats. Other callers still capture their own pair here.
+        if (capturedHere)
+            _performancePhases.RecordAutosaveSnapshotPreparation(Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
         string destination = WorldFilePath(_activeWorldId);
         string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
