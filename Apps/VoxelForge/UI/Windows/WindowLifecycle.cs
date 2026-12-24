@@ -297,12 +297,19 @@ public partial class MainWindow
                 _performancePhases.RecordAutosaveSnapshotPreparation(
                     System.Diagnostics.Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
 
-                await SaveProjectToAutosaveOnShutdownAsync(finalSnapshot, finalMetadata);
-                try { await SaveActiveWorldSnapshotAsync(finalSnapshot, finalMetadata); }
-                catch
+                bool autosaveCommitted =
+                    await SaveProjectToAutosaveOnShutdownAsync(finalSnapshot, finalMetadata);
+                bool binarySnapshotExists =
+                    !string.IsNullOrWhiteSpace(_activeWorldId) &&
+                    File.Exists(WorldFilePath(_activeWorldId));
+                if (!autosaveCommitted || !binarySnapshotExists)
                 {
-                    if (AutoSaveStatus is not null)
-                        AutoSaveStatus.Text = "World snapshot save unavailable; autosave retained.";
+                    try { await SaveActiveWorldSnapshotAsync(finalSnapshot, finalMetadata); }
+                    catch
+                    {
+                        if (AutoSaveStatus is not null)
+                            AutoSaveStatus.Text = "World snapshot save unavailable; autosave retained.";
+                    }
                 }
             }
             SaveQuickAccess();
