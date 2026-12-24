@@ -96,10 +96,12 @@ internal static class BakedChunkMesher
             int x = block.X + (face is 2 or 3 ? step : 0);
             int y = block.Y + (face is 0 or 1 ? step : 0);
             int z = block.Z + (face is 4 or 5 ? step : 0);
-            if (isSolid(x, y, z)) continue;
-
+            bool neighborOccupied = isSolid(x, y, z);
             BakedBlockShape? neighbor = shapeAt(x, y, z);
-            if (neighbor is null) return false;
+            if (!neighborOccupied && neighbor is null) return false;
+            // A regular voxel covers the complete neighboring face. A custom
+            // voxel only covers the microvoxels present on its touching edge.
+            if (neighbor is null) continue;
             // A custom neighbor covers this side only when its complete
             // touching boundary is occupied, not merely when it has voxels
             // somewhere on that face.
@@ -126,8 +128,11 @@ internal static class BakedChunkMesher
                 int x = block.X + (face is 2 or 3 ? step : 0);
                 int y = block.Y + (face is 0 or 1 ? step : 0);
                 int z = block.Z + (face is 4 or 5 ? step : 0);
-                if (isSolid(x, y, z)) continue;
+                bool neighborOccupied = isSolid(x, y, z);
                 neighbor = shapeAt(x, y, z);
+                // Full cubes hide the complete face; custom blocks hide only
+                // the portions their edge mask actually occupies.
+                if (neighborOccupied && neighbor is null) continue;
             }
             (int axis, int cellU, int cellV) = face switch
             {
