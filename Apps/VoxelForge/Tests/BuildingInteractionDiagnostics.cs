@@ -6,6 +6,7 @@ internal static class BuildingInteractionDiagnostics
     {
         VerifySelectionModeRules();
         VerifyBuildViewModeSeparation();
+        VerifyDrawingPlanePreviewRules();
         VerifyFirstPersonBuildModeCoverage();
         VerifyConnectedBlocksModeMigration();
         VerifyRayBoundaryNormalRules();
@@ -47,6 +48,44 @@ internal static class BuildingInteractionDiagnostics
             if (!BuildModeRules.IsValidEditorMode(tool))
                 throw new InvalidOperationException($"{tool} must remain a shared editor tool in both view modes.");
         }
+    }
+
+    private static void VerifyDrawingPlanePreviewRules()
+    {
+        if (!BuildInteractionRules.ShouldUseDrawingPlanePreview(
+                drawingMode: true, smallBlocksMode: false, drawingPlaneActive: true))
+            throw new InvalidOperationException("An active full-block Drawing plane must drive previews without requiring a world hit.");
+
+        if (BuildInteractionRules.ShouldUseDrawingPlanePreview(
+                drawingMode: false, smallBlocksMode: false, drawingPlaneActive: true) ||
+            BuildInteractionRules.ShouldUseDrawingPlanePreview(
+                drawingMode: true, smallBlocksMode: true, drawingPlaneActive: true) ||
+            BuildInteractionRules.ShouldUseDrawingPlanePreview(
+                drawingMode: true, smallBlocksMode: false, drawingPlaneActive: false))
+            throw new InvalidOperationException("Drawing-plane previews must be limited to Drawing mode with an active plane and full-size blocks.");
+
+        if (!BuildInteractionRules.TryResolveDrawingCell(
+                0, 0, 0, 1, 1, 2, "x", 1.5, out var xPlane) ||
+            xPlane != (1, 1, 3))
+            throw new InvalidOperationException("X-plane drawing targets must use the ray-plane intersection and floor cell coordinates.");
+
+        if (!BuildInteractionRules.TryResolveDrawingCell(
+                0, 0, 0, 1, -1, 0, "y", -1.5, out var negativeYPlane) ||
+            negativeYPlane != (1, -2, 0))
+            throw new InvalidOperationException("Negative Y-plane drawing coordinates must floor toward negative infinity.");
+
+        if (!BuildInteractionRules.TryResolveDrawingCell(
+                0, 0, 0, 0, 0, -1, "z", -1.5, out var negativeZPlane) ||
+            negativeZPlane != (0, 0, -2))
+            throw new InvalidOperationException("Negative Z-plane drawing coordinates must preserve the selected plane cell.");
+
+        if (BuildInteractionRules.TryResolveDrawingCell(
+                0, 0, 0, 0, 1, 1, "x", 1.0, out _) ||
+            BuildInteractionRules.TryResolveDrawingCell(
+                0, 0, 0, 1, 1, 1, "x", -1.0, out _) ||
+            BuildInteractionRules.TryResolveDrawingCell(
+                0, 0, 0, 1, 1, 1, "invalid", 1.0, out _))
+            throw new InvalidOperationException("Parallel, behind-camera, and invalid-axis drawing plane intersections must be rejected.");
     }
 
     private static void VerifyFirstPersonBuildModeCoverage()
