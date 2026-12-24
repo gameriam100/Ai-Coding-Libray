@@ -151,7 +151,8 @@ public partial class MainWindow
         int minY = Math.Min(a.Y, b.Y), maxY = Math.Max(a.Y, b.Y);
         int minZ = Math.Min(a.Z, b.Z), maxZ = Math.Max(a.Z, b.Z);
         PushUndo();
-        var changedCells = new List<Cell>();
+        List<Cell>? changedCells = action is "Fill" or "Clear" ? null : new List<Cell>();
+        int changedBlockCount = 0;
         MicroCell[] clearedMicroCells = Array.Empty<MicroCell>();
         if (action == "Clear" && _smallVoxels.Count > 0)
         {
@@ -181,7 +182,11 @@ public partial class MainWindow
                 if (InBounds(cell)) fillCenters.Add(cell);
             }
 
-            bool placed = ApplyPlaceCentersBatch(fillCenters, captureUndo: false);
+            bool placed = ApplyPlaceCentersBatch(
+                fillCenters,
+                captureUndo: false,
+                refreshBoundsMin: new Cell(minX, minY, minZ),
+                refreshBoundsMax: new Cell(maxX, maxY, maxZ));
             UpdateSelectionInfo();
             UpdateSelectionVisual();
             UpdateStats();
@@ -197,9 +202,11 @@ public partial class MainWindow
             for (int z = minZ; z <= maxZ; z++)
             {
                 if (action == "Fill")
-                    SetVerticalVoxelSpan(x, z, minY, maxY - minY + 1, SelectedBlock, changedCells);
+                    changedBlockCount += SetVerticalVoxelSpan(
+                        x, z, minY, maxY - minY + 1, SelectedBlock);
                 else
-                    RemoveVerticalVoxelSpan(x, z, minY, maxY - minY + 1, changedCells);
+                    changedBlockCount += RemoveVerticalVoxelSpan(
+                        x, z, minY, maxY - minY + 1);
             }
         }
         else
@@ -228,12 +235,27 @@ public partial class MainWindow
                     _ => false
                 };
                 if (!write || (action == "Replace" && !occupied)) continue;
-                if (SetVoxelChanged(cell, SelectedBlock)) changedCells.Add(cell);
+                if (SetVoxelChanged(cell, SelectedBlock)) changedCells!.Add(cell);
             }
         }
-        RefreshChunksForCells(changedCells);
-        if (clearedMicroCells.Length > 0)
-            RefreshChunksForMicroCells(clearedMicroCells);
+
+        if (action is "Fill" or "Clear")
+        {
+            if (changedBlockCount > 0)
+            {
+                RefreshChunksForBounds(
+                    new Cell(minX, minY, minZ),
+                    new Cell(maxX, maxY, maxZ));
+            }
+            else if (clearedMicroCells.Length > 0)
+            {
+                RefreshChunksForMicroCells(clearedMicroCells);
+            }
+        }
+        else
+        {
+            RefreshChunksForCells(changedCells!);
+        }
         ScheduleAutosave();
         ShowStatus($"Applied {action.ToLowerInvariant()} to selection.");
     }
