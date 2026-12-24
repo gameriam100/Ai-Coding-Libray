@@ -54,8 +54,9 @@ For a feature request, identify the owning folder and trace only the relevant ca
 
 - Target framework: `net10.0-windows`; runtime: `win-x64`.
 - Use `Build-EXE.bat` for the supported Windows single-file Release publish workflow.
-- The current script intentionally retains existing intermediate/publish caches to support incremental compilation. **Do not delete `bin/`, `obj/`, or `VoxelForge_exe/` as a routine step.** Do not add clean steps unless explicitly required to resolve a demonstrated stale-output issue.
-- The script runs incremental NuGet restore and `dotnet publish` with `--no-restore`.
+- The canonical executable is `Release/VoxelForge.exe` under the VoxelForge project folder. Every successful script run refreshes it; the default run then launches it.
+- The script retains intermediate build caches. It removes the obsolete `VoxelForge_exe/` folder and legacy `bin/VoxelForge.exe` only after a successful publish, so stale duplicate executables do not remain.
+- The script runs NuGet restore followed by `dotnet publish` with `--no-restore`.
 - Standalone tests can be run from the repository root:
   ```powershell
   dotnet run --project Apps/VoxelForge/Tests/RleStorage.Tests.csproj -c Release
