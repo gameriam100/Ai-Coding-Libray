@@ -84,32 +84,49 @@ internal sealed class RawMouseInputService : IDisposable
         if (_disposed) throw new ObjectDisposedException(nameof(RawMouseInputService));
         _initializationAttempted = true;
         if (_registered) return true;
-        _source = PresentationSource.FromVisual(_owner) as HwndSource;
-        if (_source is null) return false;
-
-        _source.AddHook(WindowMessageHook);
-        var device = new RawInputDevice
+        try
         {
-            UsagePage = 0x01,
-            Usage = 0x02,
-            Flags = RidevInputSink,
-            Target = _source.Handle
-        };
-        _registered = RegisterRawInputDevices(new[] { device }, 1, (uint)Marshal.SizeOf<RawInputDevice>());
-        if (!_registered)
-        {
-            LastErrorCode = Marshal.GetLastWin32Error();
+            // A WPF visual can briefly outlive its native source during teardown or
+            // a failed window initialization. Raw input is optional; never let a
+            // stale/disposed HwndSource prevent the editor from starting.
+            _source = PresentationSource.FromVisual(_owner) as HwndSource;
+            if (_source is null || _source.IsDisposed) return false;
 
-            // Registration failed, so Raw Input will not deliver WM_INPUT packets.
-            // Detach the hook now rather than retaining an inert window callback
-            // until application shutdown; standard WPF/native input remains available.
-            _source.RemoveHook(WindowMessageHook);
+            IntPtr target = _source.Handle;
+            if (target == IntPtr.Zero) return false;
+            _source.AddHook(WindowMessageHook);
+            var device = new RawInputDevice
+            {
+                UsagePage = 0x01,
+                Usage = 0x02,
+                Flags = RidevInputSink,
+                Target = target
+            };
+            _registered = RegisterRawInputDevices(new[] { device }, 1, (uint)Marshal.SizeOf<RawInputDevice>());
+            if (!_registered)
+            {
+                LastErrorCode = Marshal.GetLastWin32Error();
+                _source.RemoveHook(WindowMessageHook);
+                _source = null;
+                return false;
+            }
+
+            _buffer = Marshal.AllocHGlobal(BufferCapacity);
+            return true;
+        }
+        catch (ObjectDisposedException)
+        {
+            // Fall back to standard WPF/native input if the HWND was torn down.
             _source = null;
+            _registered = false;
             return false;
         }
-
-        _buffer = Marshal.AllocHGlobal(BufferCapacity);
-        return true;
+        catch (InvalidOperationException)
+        {
+            _source = null;
+            _registered = false;
+            return false;
+        }
     }
 
     public void ResetAbsolutePositions() => _lastAbsolutePositions.Clear();
@@ -215,7 +232,13 @@ internal sealed class RawMouseInputService : IDisposable
         _disposed = true;
         if (_source is not null)
         {
-            _source.RemoveHook(WindowMessageHook);
+            try
+            {
+                if (!_source.IsDisposed)
+                    _source.RemoveHook(WindowMessageHook);
+            }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) { }
             _source = null;
         }
         if (_registered)
