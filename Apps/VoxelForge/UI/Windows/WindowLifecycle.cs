@@ -168,6 +168,12 @@ public partial class MainWindow
             e.Cancel = true;
             return;
         }
+        if (_selectionOperationTask is Task completedSelectionTask && completedSelectionTask.IsCompleted)
+        {
+            try { await completedSelectionTask; }
+            catch (Exception exception) { System.Diagnostics.Trace.WriteLine($"Selection operation exited before starting: {exception}"); }
+            _selectionOperationTask = null;
+        }
         if (_selectionOperationTask is Task selectionTask)
         {
             e.Cancel = true;
