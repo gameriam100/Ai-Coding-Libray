@@ -509,6 +509,63 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
         }
     }
 
+    public RleVoxelSpan[] CaptureOccupiedSpansInColumn(int x, int z, int minY, int maxYExclusive)
+    {
+        if (maxYExclusive <= 0 || maxYExclusive <= minY)
+            return Array.Empty<RleVoxelSpan>();
+
+        int selectedMinY = Math.Max(0, minY);
+        if (maxYExclusive <= selectedMinY)
+            return Array.Empty<RleVoxelSpan>();
+
+        int chunkX = FloorDiv(x, ColumnWidth);
+        int chunkZ = FloorDiv(z, ColumnDepth);
+        if (!_indexedSectionsByHorizontal.TryGetValue((chunkX, chunkZ), out SortedSet<int>? indexedSections))
+            return Array.Empty<RleVoxelSpan>();
+
+        int firstSection = selectedMinY / ColumnHeight;
+        int lastSection = (maxYExclusive - 1) / ColumnHeight;
+        int[] sections = indexedSections.GetViewBetween(firstSection, lastSection).ToArray();
+        if (sections.Length == 0)
+            return Array.Empty<RleVoxelSpan>();
+
+        int localX = FloorMod(x, ColumnWidth);
+        int localZ = FloorMod(z, ColumnDepth);
+        var spans = new List<RleVoxelSpan>();
+        foreach (int section in sections)
+        {
+            if (!_columns.TryGetValue(new RleChunkKey(chunkX, section, chunkZ), out RleChunkColumn? column))
+                continue;
+
+            int sectionOriginY = section * ColumnHeight;
+            int localMinY = Math.Max(0, selectedMinY - sectionOriginY);
+            int localMaxY = Math.Min(ColumnHeight, maxYExclusive - sectionOriginY);
+            if (localMaxY <= localMinY)
+                continue;
+
+            column.AppendOccupiedSpans(
+                localX, localZ, x, z, sectionOriginY,
+                localMinY, localMaxY, spans);
+        }
+
+        return spans.ToArray();
+    }
+
+    public IEnumerable<RleVoxelSpan> EnumerateOccupiedSpansInRegion(
+        int minX, int maxX, int minY, int maxYExclusive, int minZ, int maxZ)
+    {
+        foreach (RleVoxelColumnAddress column in EnumerateOccupiedColumnsInRegion(
+            minX, maxX, minY, maxYExclusive, minZ, maxZ))
+        {
+            // Capture each column's runs before yielding so the caller can clear
+            // them without invalidating the underlying RLE/index enumerators.
+            RleVoxelSpan[] spans = CaptureOccupiedSpansInColumn(
+                column.X, column.Z, minY, maxYExclusive);
+            foreach (RleVoxelSpan span in spans)
+                yield return span;
+        }
+    }
+
     public IEnumerable<RleVoxelSpan> EnumerateSpans()
     {
         foreach (KeyValuePair<RleChunkKey, RleChunkColumn> entry in _columns)
@@ -1029,6 +1086,42 @@ internal sealed class RleChunkColumn
         }
 
         return occupiedColumns.ToArray();
+    }
+
+    public void AppendOccupiedSpans(
+        int localX,
+        int localZ,
+        int worldX,
+        int worldZ,
+        int originY,
+        int minLocalY,
+        int maxLocalYExclusive,
+        List<RleVoxelSpan> target)
+    {
+        if (!_runs.TryGetValue(GetColumnIndex(localX, localZ), out List<RleVoxelRun>? runs))
+            return;
+
+        int cursor = 0;
+        foreach (RleVoxelRun run in runs)
+        {
+            if (cursor >= maxLocalYExclusive)
+                break;
+
+            int runEnd = cursor + run.RunLength;
+            if (run.VoxelType != 0 && runEnd > minLocalY && cursor < maxLocalYExclusive)
+            {
+                int clippedStart = Math.Max(cursor, minLocalY);
+                int clippedEnd = Math.Min(runEnd, maxLocalYExclusive);
+                if (clippedEnd > clippedStart)
+                {
+                    target.Add(new RleVoxelSpan(
+                        worldX, worldZ, originY + clippedStart,
+                        clippedEnd - clippedStart, run.VoxelType));
+                }
+            }
+
+            cursor = runEnd;
+        }
     }
 
     public IEnumerable<RleVoxelSpan> EnumerateSpans(int originX, int originY, int originZ)
