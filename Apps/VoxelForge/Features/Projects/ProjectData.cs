@@ -41,7 +41,7 @@ public partial class MainWindow
             }).ToList(),
             SelectedBlockId = SelectedBlock.Id,
             BrushMode = _brushMode, DrawingPlane = _drawingPlane, BrushShape = _brushShape, BrushSize = _brushSize,
-            BuildSpeed = _buildSpeed, PlaceSpeed = _placeSpeed, MirrorX = _mirrorX, MirrorY = _mirrorY,
+            MirrorX = _mirrorX, MirrorY = _mirrorY,
             ConnectedBlocks = _connectedBlocks, SelectionA = _selectionA, SelectionB = _selectionB, SelectionVisible = _selectionVisible,
             MoveSpeed = _moveSpeed, MouseSensitivity = _mouseSensitivity, MouseSensitivityScaleVersion = 1, FieldOfView = _fieldOfView,
             BlockRange = _blockRange, InfiniteRange = _infiniteRange, NoClip = _noClip, TwoDMode = _twoDMode,
@@ -160,7 +160,6 @@ public partial class MainWindow
             _drawingPlane = dto.DrawingPlane == "Wall" ? "Wall" : "Floor";
             _brushShape = dto.BrushShape;
             _brushSize = Math.Clamp(dto.BrushSize, 1, 16);
-            _buildSpeed = dto.BuildSpeed; _placeSpeed = dto.PlaceSpeed;
             _mirrorX = dto.MirrorX; _mirrorY = dto.MirrorY; _connectedBlocks = dto.ConnectedBlocks;
             _selectionA = dto.SelectionA; _selectionB = dto.SelectionB; _selectionVisible = dto.SelectionVisible;
             _selectionPickMode = _selectionA is not null && _selectionB is not null ? 2 : 0;

@@ -185,7 +185,7 @@ public partial class MainWindow
         if (_breakQueue.Count > 0)
         {
             _breakAccumulator += dt;
-            double cadence = _buildSpeed switch { "very-slow" => 0.24, "slow" => 0.12, "fast" => 0.008, _ => 0.016 };
+            const double cadence = 0.016;
             int processed = 0;
             while (_breakAccumulator >= cadence &&
                    processed < MaxEditOperationsPerDispatcherPass && _breakQueue.Count > 0)

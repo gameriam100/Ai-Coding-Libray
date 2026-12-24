@@ -36,7 +36,7 @@ public partial class MainWindow
                 ChunkCount = 1, SelectedBlockId = SelectedBlock.Id, BrushMode = _brushMode,
                 EditorMode = _editorMode, SelectionModeEnabled = _editorMode == "Selection",
                 DrawingPlane = _drawingPlane, BrushShape = _brushShape, BrushSize = _brushSize,
-                BuildSpeed = _buildSpeed, PlaceSpeed = _placeSpeed, MirrorX = _mirrorX, MirrorY = _mirrorY,
+                MirrorX = _mirrorX, MirrorY = _mirrorY,
                 ConnectedBlocks = BuildModeRules.IsConnectedBlocksMode(_editorMode),
                 MoveSpeed = _moveSpeed, MouseSensitivity = _mouseSensitivity,
                 FieldOfView = _fieldOfView, BlockRange = _blockRange, InfiniteRange = _infiniteRange,
@@ -125,7 +125,7 @@ public partial class MainWindow
             _brushMode = BuildModeRules.GetBrushMode(_editorMode);
             _selectionModeEnabled = BuildModeRules.IsSelectionMode(_editorMode);
             _connectedBlocks = BuildModeRules.IsConnectedBlocksMode(_editorMode);
-            _brushSize = Math.Clamp(data.BrushSize, 1, 16); _buildSpeed = data.BuildSpeed; _placeSpeed = data.PlaceSpeed;
+            _brushSize = Math.Clamp(data.BrushSize, 1, 16);
             _mirrorX = data.MirrorX; _mirrorY = data.MirrorY;
             _moveSpeed = Math.Clamp(data.MoveSpeed, 1, 10);
             _mouseSensitivity = data.MouseSensitivityScaleVersion >= 1
@@ -269,7 +269,6 @@ public partial class MainWindow
         BlockRangeSlider.IsEnabled = !_infiniteRange;
         bool drawingMode = _brushMode == "Drawing";
         DrawingOptionsPanel.Visibility = drawingMode ? Visibility.Visible : Visibility.Collapsed;
-        UpdateSpeedButtonStyles();
     }
 
 }

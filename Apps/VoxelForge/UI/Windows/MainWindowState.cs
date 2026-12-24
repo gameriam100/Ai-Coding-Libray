@@ -104,8 +104,6 @@ public partial class MainWindow : Window
     private string _brushMode = "Vanilla";
     private string _drawingPlane = "Floor";
     private string _brushShape = "Cube";
-    private string _buildSpeed = "normal";
-    private string _placeSpeed = "normal";
     private bool _strokeActive;
     private bool _strokeIsPlacement;
     private bool _strokeFaceLockActive;

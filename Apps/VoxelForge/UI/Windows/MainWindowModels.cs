@@ -95,8 +95,6 @@ public partial class MainWindow : Window
         public string DrawingPlane { get; set; } = "Floor";
         public string BrushShape { get; set; } = "Cube";
         public int BrushSize { get; set; } = 1;
-        public string BuildSpeed { get; set; } = "normal";
-        public string PlaceSpeed { get; set; } = "normal";
         public bool MirrorX { get; set; }
         public bool MirrorY { get; set; }
         public bool ConnectedBlocks { get; set; }
@@ -133,8 +131,6 @@ public partial class MainWindow : Window
         public string DrawingPlane { get; set; } = "Floor";
         public string BrushShape { get; set; } = "Cube";
         public int BrushSize { get; set; } = 1;
-        public string BuildSpeed { get; set; } = "normal";
-        public string PlaceSpeed { get; set; } = "normal";
         public bool MirrorX { get; set; }
         public bool MirrorY { get; set; }
         public bool ConnectedBlocks { get; set; }

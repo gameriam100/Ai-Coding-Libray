@@ -560,10 +560,6 @@
                                             <ComboBoxItem Content="Cube"/><ComboBoxItem Content="Sphere"/><ComboBoxItem Content="Cylinder"/><ComboBoxItem Content="Pyramid"/><ComboBoxItem Content="Plane"/><ComboBoxItem Content="Cone"/><ComboBoxItem Content="Diamond"/><ComboBoxItem Content="Hollow cube"/><ComboBoxItem Content="Ring"/><ComboBoxItem Content="Dome"/>
                                         </ComboBox>
                                         </DockPanel>
-                                        <TextBlock Text="SPEED" Style="{StaticResource FieldLabel}" />
-                                        <UniformGrid x:Name="BreakSpeedPanel" Columns="4">
-                                            <Button Tag="very-slow" Content="🐌" FontSize="9" Padding="2" Click="BuildSpeed_Click"/><Button Tag="slow" Content="🐢" FontSize="9" Padding="2" Click="BuildSpeed_Click"/><Button Tag="normal" Content="🚶" FontSize="9" Padding="2" Click="BuildSpeed_Click"/><Button Tag="fast" Content="⚡" FontSize="9" Padding="2" Click="BuildSpeed_Click"/>
-                                        </UniformGrid>
                                         <DockPanel Margin="0,7,0,0">
                                             <TextBlock Text="SIZE" Style="{StaticResource FieldLabel}" Margin="0" />
                                             <TextBlock x:Name="BrushSizeValue" DockPanel.Dock="Right" Text="1³" Foreground="#2563EB" FontWeight="Bold" FontFamily="Consolas" />

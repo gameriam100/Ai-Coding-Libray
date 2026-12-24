@@ -184,33 +184,6 @@ public partial class MainWindow
             : "Connected Blocks mode disabled.");
     }
 
-    private void BuildSpeed_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button button && button.Tag is string speed)
-        {
-            _buildSpeed = speed;
-            UpdateSpeedButtonStyles();
-            SaveUserSettings();
-        }
-    }
-
-    private void UpdateSpeedButtonStyles()
-    {
-        StyleSpeedRow(BreakSpeedPanel, _buildSpeed);
-    }
-
-    private static void StyleSpeedRow(Panel panel, string selected)
-    {
-        foreach (var button in panel.Children.OfType<Button>())
-        {
-            bool active = string.Equals(button.Tag as string, selected, StringComparison.OrdinalIgnoreCase);
-            button.Background = active ? new SolidColorBrush(Color.FromRgb(239, 246, 255)) : Brushes.White;
-            button.Foreground = active ? new SolidColorBrush(Color.FromRgb(29, 78, 216)) : new SolidColorBrush(Color.FromRgb(71, 85, 105));
-            button.BorderBrush = active ? new SolidColorBrush(Color.FromRgb(147, 197, 253)) : new SolidColorBrush(Color.FromRgb(219, 227, 236));
-            button.BorderThickness = new Thickness(1);
-        }
-    }
-
     private static IEnumerable<T> FindVisualChildren<T>(DependencyObject parent) where T : DependencyObject
     {
         int count = VisualTreeHelper.GetChildrenCount(parent);
