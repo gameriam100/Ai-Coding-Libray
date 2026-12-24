@@ -269,6 +269,7 @@ public partial class MainWindow
         {
             if (selectionHandle is not null)
             {
+                BeginPointerAutosaveBatch();
                 BeginSelectionHandleDrag(selectionHandle, point);
                 CaptureWorldPointer(nativeInput);
             }
@@ -287,6 +288,7 @@ public partial class MainWindow
             if (changedButton == MouseButton.Left)
             {
                 _leftDragging = true;
+                BeginPointerAutosaveBatch();
                 _rightDragging = false;
                 _lastSmallBreakCell = null;
                 _strokeUndoCaptured = false;
@@ -299,6 +301,7 @@ public partial class MainWindow
             if (changedButton == MouseButton.Right)
             {
                 _rightDragging = true;
+                BeginPointerAutosaveBatch();
                 _leftDragging = false;
                 _lastSmallPlaceCell = null;
                 _strokeUndoCaptured = false;
@@ -328,6 +331,7 @@ public partial class MainWindow
             if (!IsSelectionToolActive() && changedButton == MouseButton.Right)
             {
                 _rightDragging = true;
+                BeginPointerAutosaveBatch();
                 _leftDragging = false;
                 _lastSmallPlaceCell = null;
                 if (_breakQueue.Count == 0) _strokeUndoCaptured = false;
@@ -336,6 +340,7 @@ public partial class MainWindow
             else if (!IsSelectionToolActive() && changedButton == MouseButton.Left)
             {
                 _leftDragging = true;
+                BeginPointerAutosaveBatch();
                 _rightDragging = false;
                 _lastSmallBreakCell = null;
                 if (_placeQueue.Count == 0 && _breakQueue.Count == 0) _strokeUndoCaptured = false;
@@ -350,6 +355,7 @@ public partial class MainWindow
         {
             bool pendingEdits = _placeQueue.Count > 0 || _breakQueue.Count > 0;
             _leftDragging = true;
+            BeginPointerAutosaveBatch();
             _rightDragging = false;
             if (_breakQueue.Count == 0) _breakAccumulator = 0;
             if (!pendingEdits) _strokeUndoCaptured = false;
@@ -373,6 +379,7 @@ public partial class MainWindow
         {
             bool pendingEdits = _placeQueue.Count > 0 || _breakQueue.Count > 0;
             _rightDragging = true;
+            BeginPointerAutosaveBatch();
             _leftDragging = false;
             if (!pendingEdits) _strokeUndoCaptured = false;
             _lastEditTick = DateTime.UtcNow;

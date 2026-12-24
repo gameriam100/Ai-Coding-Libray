@@ -290,6 +290,7 @@ public partial class MainWindow
             customShapeBatch.Clear();
         }
 
+        BeginAutosaveBatch();
         try
         {
             // Let WPF paint the progress/cancel controls before the undo snapshot
@@ -433,6 +434,7 @@ public partial class MainWindow
             SelectionOperationProgressBar.IsIndeterminate = false;
             CancelSelectionOperationButton.IsEnabled = true;
             cancellation.Dispose();
+            EndAutosaveBatch();
 
             if (failure is not null)
                 ShowStatus($"Selection {action.ToLowerInvariant()} failed: {failure.Message}");

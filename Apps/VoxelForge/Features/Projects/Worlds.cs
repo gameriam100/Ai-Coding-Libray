@@ -83,6 +83,7 @@ public partial class MainWindow
 
     private void SaveWorldMetadata(WorldRecord world)
     {
+        if (_exitPersistenceDisabled) return;
         Directory.CreateDirectory(WorldFolder(world.Id));
         string path = WorldMetadataPath(world.Id);
         string temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -278,13 +279,14 @@ public partial class MainWindow
         RleVoxelWorld.Snapshot? preparedSnapshot = null,
         ProjectDto? preparedMetadata = null)
     {
-        if (_isBuildingCustomBlock || string.IsNullOrWhiteSpace(_activeWorldId)) return;
+        if (_exitPersistenceDisabled || _isBuildingCustomBlock || string.IsNullOrWhiteSpace(_activeWorldId))
+            return;
         long snapshotStarted = Stopwatch.GetTimestamp();
         bool capturedHere = preparedSnapshot is null || preparedMetadata is null;
         RleVoxelWorld.Snapshot snapshot = preparedSnapshot ?? _voxels.CaptureSnapshot();
         ProjectDto metadata = preparedMetadata ?? CreateProjectDto(includeBlocks: false);
-        // Shutdown supplies one immutable snapshot/metadata pair to both persistence
-        // formats. Other callers still capture their own pair here.
+        // World switching and export supply an immutable snapshot/metadata pair.
+        // Ordinary autosaves use the incremental chunk manifest instead.
         if (capturedHere)
             _performancePhases.RecordAutosaveSnapshotPreparation(Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
         string destination = WorldFilePath(_activeWorldId);
@@ -300,26 +302,6 @@ public partial class MainWindow
                 File.Move(temporary, destination, true);
                 _performancePhases.RecordAutosaveBackgroundWrite(Stopwatch.GetElapsedTime(writeStarted).TotalMilliseconds);
             });
-        }
-        finally
-        {
-            try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
-        }
-    }
-
-    private void SaveActiveWorldSnapshotOnShutdown()
-    {
-        if (_isBuildingCustomBlock || string.IsNullOrWhiteSpace(_activeWorldId)) return;
-        string destination = WorldFilePath(_activeWorldId);
-        string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            var snapshot = _voxels.CaptureSnapshot();
-            var metadata = CreateProjectDto(includeBlocks: false);
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                WriteBinaryProject(stream, metadata, snapshot);
-            File.Move(temporary, destination, true);
         }
         finally
         {

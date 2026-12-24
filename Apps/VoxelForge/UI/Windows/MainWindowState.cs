@@ -267,6 +267,11 @@ public partial class MainWindow : Window
     private bool _autosaveDirty;
     private bool _autosaveInProgress;
     private int _autosaveRevision;
+    private readonly AutosaveBatchGate _autosaveBatchGate = new();
+    private readonly CancellationTokenSource _autosaveShutdown = new();
+    private bool _autosaveDispatchPending;
+    private bool _pointerAutosaveBatchActive;
+    private bool _exitPersistenceDisabled;
     private Dictionary<string, string>? _autosaveChunkFiles;
     private string? _currentProjectPath;
     private ProjectDto? _worldBeforeBlockMaker;
@@ -276,7 +281,7 @@ public partial class MainWindow : Window
     private bool _strokeHasVerticalPlayerMotion;
 
     private readonly DispatcherTimer _editTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
-    // Autosave runs at background dispatcher priority and only after the user is idle.
+    // Periodic fallback retries dirty world data; edits also enqueue a save immediately.
     private readonly DispatcherTimer _autosaveTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer _particleTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
     private readonly DispatcherTimer _chunkBuildDebounceTimer = new() { Interval = TimeSpan.FromMilliseconds(135) };

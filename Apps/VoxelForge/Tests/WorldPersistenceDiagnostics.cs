@@ -32,7 +32,37 @@ internal static class WorldPersistenceDiagnostics
             WorldPersistenceSource.None,
             "no available save source");
 
+        VerifyAutosaveBatchGate();
         Console.WriteLine("PASS: world restore chooses the newest available save source and handles missing sources.");
+        Console.WriteLine("PASS: nested bulk-edit save batches coalesce to one commit request.");
+    }
+
+    private static void VerifyAutosaveBatchGate()
+    {
+        var gate = new AutosaveBatchGate();
+        AssertCondition(gate.RequestSave(), "a normal world action requests an immediate save");
+
+        gate.Begin();
+        AssertCondition(!gate.RequestSave(), "the first save request is deferred during a bulk operation");
+        AssertCondition(!gate.RequestSave(), "repeated cell edits do not trigger separate saves");
+
+        gate.Begin();
+        AssertCondition(!gate.RequestSave(), "nested edits remain deferred");
+        AssertCondition(!gate.End(), "ending an inner batch does not commit");
+        AssertCondition(gate.IsBatchActive, "the outer batch remains active");
+
+        AssertCondition(gate.End(), "ending the outer batch releases one coalesced save request");
+        AssertCondition(!gate.IsBatchActive, "the batch gate returns to idle");
+        AssertCondition(gate.RequestSave(), "the next ordinary action can save immediately");
+
+        gate.Begin();
+        AssertCondition(!gate.End(), "an unchanged batch does not request a commit");
+    }
+
+    private static void AssertCondition(bool condition, string scenario)
+    {
+        if (!condition)
+            throw new InvalidOperationException($"Autosave batch gate failed: {scenario}.");
     }
 
     private static void Assert(

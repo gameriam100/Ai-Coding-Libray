@@ -52,6 +52,7 @@ public partial class MainWindow
 
     private void AssignHotbarSlot(string id)
     {
+        if (_exitPersistenceDisabled) return;
         if (HotbarSlots[_hotbarIndex] == id) return;
         HotbarSlots[_hotbarIndex] = id;
         try

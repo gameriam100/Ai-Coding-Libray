@@ -20,13 +20,24 @@ public partial class MainWindow
 {
     private void SaveUserSettings()
     {
-        if (_settingsSavePending) return;
+        if (_exitPersistenceDisabled || _settingsSavePending ||
+            Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+            return;
+
         _settingsSavePending = true;
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                _settingsSavePending = false;
+                if (!_exitPersistenceDisabled)
+                    SaveUserSettingsNow();
+            }));
+        }
+        catch (InvalidOperationException)
         {
             _settingsSavePending = false;
-            SaveUserSettingsNow();
-        }));
+        }
     }
 
     private bool _settingsSavePending;
@@ -34,7 +45,7 @@ public partial class MainWindow
     private void SaveUserSettingsNow()
     {
         _settingsSaveTimer.Stop();
-        if (!_editorStateInitialized) return;
+        if (_exitPersistenceDisabled || !_editorStateInitialized) return;
         string temporaryPath = SettingsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

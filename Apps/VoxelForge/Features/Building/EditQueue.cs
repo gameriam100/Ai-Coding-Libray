@@ -170,6 +170,7 @@ public partial class MainWindow
         if (queuesEmpty && !strokeHeld && !(_smallBlocksMode && _rightDragging))
         {
             FlushPendingEditChunkChanges(force: true);
+            EndPointerAutosaveBatch();
             _editTimer.Stop();
             if (!_rightDragging && !_leftDragging)
             {
@@ -201,6 +202,7 @@ public partial class MainWindow
             _editTimer.Stop();
             _strokeUndoCaptured = false;
             _drawingAxis = null;
+            EndPointerAutosaveBatch();
         }
     }
 
