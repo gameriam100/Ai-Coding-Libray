@@ -42,6 +42,11 @@ internal static class PlayerMovementRules
     public const double WalkSpeedBlocksPerSecond = 4.3;
     public const double SprintMultiplier = 1.3;
     public const double MaximumFrameDeltaSeconds = 0.05;
+    public const int VirtualKeyLeftShift = 0xA0;
+    public const int VirtualKeyRightShift = 0xA1;
+
+    public static bool IsDownMovementKeyPressed(bool leftShiftDown, bool rightShiftDown) =>
+        leftShiftDown || rightShiftDown;
 
     public static double AdjustMoveSpeedFromWheel(double currentSpeed, double wheelDelta)
     {
