@@ -61,7 +61,13 @@ public partial class MainWindow
         {
             try
             {
-                return await Task.Run(() => ReadProjectFile(worldFilePath));
+                ProjectDto snapshot = await Task.Run(() => ReadProjectFile(worldFilePath));
+                if (_legacyWorldMigrationPending)
+                {
+                    _legacyWorldMigrationPending = false;
+                    try { if (File.Exists(LegacyMigrationMarkerPath)) File.Delete(LegacyMigrationMarkerPath); } catch { }
+                }
+                return snapshot;
             }
             catch
             {
