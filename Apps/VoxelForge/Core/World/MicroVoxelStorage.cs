@@ -40,6 +40,35 @@ public partial class MainWindow
 
         public bool IsOccupied(MicroCell cell) => ContainsKey(cell);
 
+        // A whole block maps to exactly one 16³ microvoxel page. Querying the
+        // page avoids probing all 4,096 coordinates when replacing a full block.
+        public bool ContainsBlockPage(int blockX, int blockY, int blockZ) =>
+            _pages.ContainsKey(new MicroPageKey(blockX, blockY, blockZ));
+
+        public IEnumerable<MicroCell> EnumerateBlockPage(int blockX, int blockY, int blockZ)
+        {
+            var key = new MicroPageKey(blockX, blockY, blockZ);
+            if (!_pages.TryGetValue(key, out MicroPage? page))
+                yield break;
+
+            foreach (KeyValuePair<MicroCell, ushort> entry in EnumeratePageCells(key, page))
+                yield return entry.Key;
+        }
+
+        // Enumerate only allocated pages and occupied bits inside an inclusive
+        // block-space selection; do not scan unrelated microvoxels in the world.
+        public IEnumerable<MicroCell> EnumerateBlockRegion(Cell min, Cell max)
+        {
+            if (min.X > max.X || min.Y > max.Y || min.Z > max.Z)
+                yield break;
+
+            for (int y = min.Y; y <= max.Y; y++)
+            for (int z = min.Z; z <= max.Z; z++)
+            for (int x = min.X; x <= max.X; x++)
+                foreach (MicroCell cell in EnumerateBlockPage(x, y, z))
+                    yield return cell;
+        }
+
         public IReadOnlyList<VoxelRegionSnapshot<KeyValuePair<MicroCell, ushort>>> CaptureDirtyRegionSnapshots(bool includeAll)
         {
             IEnumerable<MicroPageKey> keys = includeAll
