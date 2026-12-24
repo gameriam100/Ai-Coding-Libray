@@ -8,6 +8,8 @@ internal readonly record struct RleVoxelAddress(int X, int Y, int Z);
 
 internal readonly record struct RleVoxelSpan(int X, int Z, int StartY, int Length, ushort VoxelType);
 
+internal readonly record struct RleVoxelColumnAddress(int X, int Z);
+
 internal readonly record struct RleSurfaceTransition(int Y, ushort BelowType, ushort AboveType);
 
 internal sealed record RleChunkSnapshot(string Key, int X, int Section, int Z, long Version, RleVoxelSpan[] Spans);
@@ -19,6 +21,9 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
     public const int ColumnDepth = 32;
 
     private readonly Dictionary<RleChunkKey, RleChunkColumn> _columns = new();
+    private readonly SortedSet<int> _indexedChunkXs = new();
+    private readonly Dictionary<int, SortedSet<int>> _indexedChunkZsByX = new();
+    private readonly Dictionary<(int X, int Z), SortedSet<int>> _indexedSectionsByHorizontal = new();
     private readonly Dictionary<RleWorldColumnKey, RleColumnMetadata> _columnMetadata = new();
     private readonly VoxelRegionChangeTracker _regionChanges = new();
     private long _storedVoxelCount;
@@ -71,6 +76,7 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
             if (voxelType == 0) return false;
             column = new RleChunkColumn();
             _columns.Add(key, column);
+            AddChunkColumnIndex(key);
         }
 
         ushort previousType = column.GetVoxelType(localX, localY, localZ);
@@ -83,7 +89,10 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
             _storedVoxelCount--;
 
         if (column.IsEmpty)
+        {
             _columns.Remove(key);
+            RemoveChunkColumnIndex(key);
+        }
 
         MarkChunkDirty(key);
         InvalidateHeightCache(x, z);
@@ -122,6 +131,7 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
 
                 column = new RleChunkColumn();
                 _columns.Add(key.Chunk, column);
+                AddChunkColumnIndex(key.Chunk);
             }
 
             int columnChanges = column.SetVoxelTypes(key.LocalX, key.LocalZ, entry.Value, out int occupancyDelta);
@@ -129,7 +139,10 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
             _storedVoxelCount += occupancyDelta;
 
             if (column.IsEmpty)
+            {
                 _columns.Remove(key.Chunk);
+                RemoveChunkColumnIndex(key.Chunk);
+            }
             if (columnChanges > 0)
             {
                 MarkChunkDirty(key.Chunk);
@@ -165,6 +178,7 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
 
                 column = new RleChunkColumn();
                 _columns.Add(key, column);
+                AddChunkColumnIndex(key);
             }
 
             int sectionChanges = column.SetVoxelSpan(
@@ -178,7 +192,10 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
             _storedVoxelCount += occupancyDelta;
 
             if (column.IsEmpty)
+            {
                 _columns.Remove(key);
+                RemoveChunkColumnIndex(key);
+            }
             if (sectionChanges > 0)
                 MarkChunkDirty(key);
 
@@ -287,6 +304,44 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
         return false;
     }
 
+    private void AddChunkColumnIndex(RleChunkKey key)
+    {
+        if (!_indexedChunkXs.Contains(key.X))
+            _indexedChunkXs.Add(key.X);
+
+        if (!_indexedChunkZsByX.TryGetValue(key.X, out SortedSet<int>? chunkZs))
+            _indexedChunkZsByX.Add(key.X, chunkZs = new SortedSet<int>());
+        chunkZs.Add(key.Z);
+
+        var horizontalKey = (key.X, key.Z);
+        if (!_indexedSectionsByHorizontal.TryGetValue(horizontalKey, out SortedSet<int>? sections))
+            _indexedSectionsByHorizontal.Add(horizontalKey, sections = new SortedSet<int>());
+        sections.Add(key.Section);
+    }
+
+    private void RemoveChunkColumnIndex(RleChunkKey key)
+    {
+        var horizontalKey = (key.X, key.Z);
+        if (!_indexedSectionsByHorizontal.TryGetValue(horizontalKey, out SortedSet<int>? sections) ||
+            !sections.Remove(key.Section) || sections.Count > 0)
+            return;
+
+        _indexedSectionsByHorizontal.Remove(horizontalKey);
+        if (!_indexedChunkZsByX.TryGetValue(key.X, out SortedSet<int>? chunkZs) ||
+            !chunkZs.Remove(key.Z) || chunkZs.Count > 0)
+            return;
+
+        _indexedChunkZsByX.Remove(key.X);
+        _indexedChunkXs.Remove(key.X);
+    }
+
+    private void ClearChunkColumnIndex()
+    {
+        _indexedChunkXs.Clear();
+        _indexedChunkZsByX.Clear();
+        _indexedSectionsByHorizontal.Clear();
+    }
+
     private void InvalidateHeightCache(int x, int z)
     {
         if (_columnMetadata.TryGetValue(new RleWorldColumnKey(x, z), out RleColumnMetadata? metadata))
@@ -361,7 +416,10 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
         };
 
         foreach (KeyValuePair<RleChunkKey, RleChunkColumn> entry in _columns)
+        {
             clone._columns.Add(entry.Key, entry.Value.Clone());
+            clone.AddChunkColumnIndex(entry.Key);
+        }
         foreach (KeyValuePair<RleWorldColumnKey, RleColumnMetadata> entry in _columnMetadata)
             clone._columnMetadata.Add(entry.Key, entry.Value.Clone());
         clone._regionChanges.CopyFrom(_regionChanges);
@@ -376,13 +434,79 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
 
         foreach (RleChunkKey key in _columns.Keys.Concat(source._columns.Keys).Distinct()) MarkChunkDirty(key);
         _columns.Clear();
+        ClearChunkColumnIndex();
         foreach (KeyValuePair<RleChunkKey, RleChunkColumn> entry in source._columns)
+        {
             _columns.Add(entry.Key, entry.Value.Clone());
+            AddChunkColumnIndex(entry.Key);
+        }
         _columnMetadata.Clear();
         foreach (KeyValuePair<RleWorldColumnKey, RleColumnMetadata> entry in source._columnMetadata)
             _columnMetadata.Add(entry.Key, entry.Value.Clone());
 
         _storedVoxelCount = source._storedVoxelCount;
+    }
+
+    public IEnumerable<RleVoxelColumnAddress> EnumerateOccupiedColumnsInRegion(
+        int minX, int maxX, int minY, int maxYExclusive, int minZ, int maxZ)
+    {
+        if (minX > maxX || minZ > maxZ || maxYExclusive <= 0)
+            yield break;
+
+        int selectedMinY = Math.Max(0, minY);
+        if (maxYExclusive <= selectedMinY)
+            yield break;
+
+        int minChunkX = FloorDiv(minX, ColumnWidth);
+        int maxChunkX = FloorDiv(maxX, ColumnWidth);
+        int minChunkZ = FloorDiv(minZ, ColumnDepth);
+        int maxChunkZ = FloorDiv(maxZ, ColumnDepth);
+        int firstSection = selectedMinY / ColumnHeight;
+        int lastSection = (maxYExclusive - 1) / ColumnHeight;
+
+        // Snapshot each level before yielding. A caller can remove the returned
+        // columns between yields without invalidating any live index enumerator.
+        int[] chunkXs = _indexedChunkXs.GetViewBetween(minChunkX, maxChunkX).ToArray();
+        foreach (int chunkX in chunkXs)
+        {
+            if (!_indexedChunkZsByX.TryGetValue(chunkX, out SortedSet<int>? indexedChunkZs))
+                continue;
+
+            int[] chunkZs = indexedChunkZs.GetViewBetween(minChunkZ, maxChunkZ).ToArray();
+            foreach (int chunkZ in chunkZs)
+            {
+                if (!_indexedSectionsByHorizontal.TryGetValue((chunkX, chunkZ), out SortedSet<int>? indexedSections))
+                    continue;
+
+                int[] sections = indexedSections.GetViewBetween(firstSection, lastSection).ToArray();
+                var occupiedLocalColumns = new HashSet<int>();
+                foreach (int section in sections)
+                {
+                    var chunkKey = new RleChunkKey(chunkX, section, chunkZ);
+                    if (!_columns.TryGetValue(chunkKey, out RleChunkColumn? column))
+                        continue;
+
+                    int sectionOriginY = section * ColumnHeight;
+                    int localMinY = Math.Max(0, selectedMinY - sectionOriginY);
+                    int localMaxY = Math.Min(ColumnHeight, maxYExclusive - sectionOriginY);
+                    if (localMaxY <= localMinY)
+                        continue;
+
+                    foreach (int localColumn in column.CaptureOccupiedLocalColumnIndices(localMinY, localMaxY))
+                        occupiedLocalColumns.Add(localColumn);
+                }
+
+                int[] orderedLocalColumns = occupiedLocalColumns.ToArray();
+                Array.Sort(orderedLocalColumns);
+                foreach (int localColumn in orderedLocalColumns)
+                {
+                    int x = chunkX * ColumnWidth + localColumn % ColumnWidth;
+                    int z = chunkZ * ColumnDepth + localColumn / ColumnWidth;
+                    if (x >= minX && x <= maxX && z >= minZ && z <= maxZ)
+                        yield return new RleVoxelColumnAddress(x, z);
+                }
+            }
+        }
     }
 
     public IEnumerable<RleVoxelSpan> EnumerateSpans()
@@ -408,6 +532,7 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
     {
         foreach (RleChunkKey key in _columns.Keys.ToArray()) MarkChunkDirty(key);
         _columns.Clear();
+        ClearChunkColumnIndex();
         _columnMetadata.Clear();
         _storedVoxelCount = 0;
     }
@@ -437,6 +562,52 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
         {
             error = "The stored voxel count does not match the chunk data.";
             return false;
+        }
+
+        int indexedChunkCount = 0;
+        foreach (KeyValuePair<(int X, int Z), SortedSet<int>> entry in _indexedSectionsByHorizontal)
+        {
+            if (entry.Value.Count == 0 ||
+                !_indexedChunkZsByX.TryGetValue(entry.Key.X, out SortedSet<int>? chunkZs) ||
+                !chunkZs.Contains(entry.Key.Z))
+            {
+                error = "The horizontal chunk index contains an invalid X/Z entry.";
+                return false;
+            }
+
+            foreach (int section in entry.Value)
+            {
+                indexedChunkCount++;
+                if (!_columns.ContainsKey(new RleChunkKey(entry.Key.X, section, entry.Key.Z)))
+                {
+                    error = "The horizontal chunk index references a missing chunk section.";
+                    return false;
+                }
+            }
+        }
+
+        if (indexedChunkCount != _columns.Count || _indexedChunkXs.Count != _indexedChunkZsByX.Count)
+        {
+            error = "The horizontal chunk index does not cover the allocated chunk sections exactly.";
+            return false;
+        }
+
+        foreach (KeyValuePair<int, SortedSet<int>> entry in _indexedChunkZsByX)
+        {
+            if (!_indexedChunkXs.Contains(entry.Key) || entry.Value.Count == 0)
+            {
+                error = "The horizontal chunk index contains an empty X entry.";
+                return false;
+            }
+
+            foreach (int chunkZ in entry.Value)
+            {
+                if (!_indexedSectionsByHorizontal.ContainsKey((entry.Key, chunkZ)))
+                {
+                    error = "The horizontal chunk index contains a Z entry without sections.";
+                    return false;
+                }
+            }
         }
 
         error = string.Empty;
@@ -831,6 +1002,33 @@ internal sealed class RleChunkColumn
             clone._runs.Add(entry.Key, new List<RleVoxelRun>(entry.Value));
 
         return clone;
+    }
+
+    public int[] CaptureOccupiedLocalColumnIndices(int minLocalY, int maxLocalYExclusive)
+    {
+        if (minLocalY < 0 || maxLocalYExclusive > RleVoxelStorage.ColumnHeight || maxLocalYExclusive <= minLocalY)
+            return Array.Empty<int>();
+
+        var occupiedColumns = new List<int>();
+        foreach (KeyValuePair<int, List<RleVoxelRun>> entry in _runs)
+        {
+            int cursor = 0;
+            foreach (RleVoxelRun run in entry.Value)
+            {
+                int runEnd = cursor + run.RunLength;
+                if (run.VoxelType != 0 && runEnd > minLocalY && cursor < maxLocalYExclusive)
+                {
+                    occupiedColumns.Add(entry.Key);
+                    break;
+                }
+
+                cursor = runEnd;
+                if (cursor >= maxLocalYExclusive)
+                    break;
+            }
+        }
+
+        return occupiedColumns.ToArray();
     }
 
     public IEnumerable<RleVoxelSpan> EnumerateSpans(int originX, int originY, int originZ)
