@@ -188,6 +188,87 @@ public partial class MainWindow
                 !_renderShutdown.IsCancellationRequested)
                 await CommitAutosaveAsync();
         }
+        finally { _autosaveInProgress = false; }
+    }
+
+    private async Task<bool> SaveProjectToAutosaveOnShutdownAsync(ProjectDto metadata)
+    {
+        if (_loadingProject || _isBuildingCustomBlock || string.IsNullOrWhiteSpace(_activeWorldId))
+            return false;
+
+        // Stop any earlier idle save from extending shutdown. Its cancellation check
+        // leaves the previous manifest intact; this final commit captures the latest edits.
+        while (_autosaveInProgress)
+            await Task.Delay(10);
+
+        _autosaveInProgress = true;
+        try
+        {
+            // Capture only dirty chunk columns (or the full baseline when no manifest
+            // exists). This avoids cloning the entire RLE world just to save on exit.
+            IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks =
+                _voxels.CaptureAutosaveChunkSnapshots(includeAll: _autosaveChunkFiles is null);
+            var updatedFiles = _autosaveChunkFiles is null
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
+            var writes = new List<(RleVoxelWorld.AutosaveChunkSnapshot Chunk, string FinalPath, string TemporaryPath)>();
+
+            foreach (RleVoxelWorld.AutosaveChunkSnapshot chunk in chunks)
+            {
+                if (chunk.Spans.Length == 0)
+                {
+                    updatedFiles.Remove(chunk.Key);
+                    continue;
+                }
+
+                string fileName = $"{chunk.Key}.{Guid.NewGuid():N}.json";
+                string finalPath = Path.Combine(AutosaveChunksFolder, fileName);
+                string temporaryPath = finalPath + ".tmp";
+                newFiles.Add(finalPath);
+                newFiles.Add(temporaryPath);
+                writes.Add((chunk, finalPath, temporaryPath));
+                updatedFiles[chunk.Key] = fileName;
+            }
+
+            var manifest = new AutosaveManifest
+            {
+                Metadata = metadata,
+                ChunkFiles = updatedFiles
+            };
+
+            // Chunk payloads and metadata are immutable before leaving the dispatcher.
+            // The manifest rename is the single commit point for the complete save.
+            await Task.Run(() =>
+            {
+                Directory.CreateDirectory(AutosaveChunksFolder);
+                foreach (var write in writes)
+                {
+                    var chunkFile = new AutosaveChunkFile
+                    {
+                        Spans = write.Chunk.Spans.Select(span => new AutosaveSpanDto
+                        {
+                            X = span.X, Z = span.Z, StartY = span.StartY,
+                            Length = span.Length, BlockId = span.BlockId
+                        }).ToList()
+                    };
+                    File.WriteAllText(write.TemporaryPath, JsonSerializer.Serialize(chunkFile, JsonOptions));
+                    File.Move(write.TemporaryPath, write.FinalPath, true);
+                }
+
+                string manifestJson = JsonSerializer.Serialize(manifest, JsonOptions);
+                Directory.CreateDirectory(AppDataFolder);
+                File.WriteAllText(manifestTemporaryPath, manifestJson);
+                File.Move(manifestTemporaryPath, AutosaveManifestPath, true);
+            });
+
+            manifestCommitted = true;
+            _autosaveChunkFiles = updatedFiles;
+            _voxels.AcknowledgeAutosaveChunks(chunks);
+            _autosaveDirty = false;
+            if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Saved locally";
+            await Task.Run(() => CleanupAutosaveChunkFiles(updatedFiles));
+            return true;
+        }
         catch
         {
             if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Auto-save unavailable";

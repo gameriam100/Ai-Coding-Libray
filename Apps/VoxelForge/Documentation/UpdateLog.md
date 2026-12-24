@@ -1,3 +1,4 @@
+1.6.100 — Restore the newest world save source on startup and world switching; commit only dirty chunks on shutdown and avoid redundant startup snapshots.
 1.6.099 — Unify complete Connected Blocks traversal, generate merged exterior previews off-thread, and move shutdown persistence off the WPF dispatcher.
 1.6.097 — Persist the active world snapshot at shutdown and restore it when it is newer than the autosave manifest.
 1.6.096 — Unify first-person drag placement with editor strokes and release-to-commit previews; fix face-aligned previews, custom 3D-block selection fills, Structures region picking, Shift axis lock, and move-speed wheel adjustment.

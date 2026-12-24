@@ -285,6 +285,29 @@ public partial class MainWindow
         _positionalAudio?.Dispose();
         _positionalAudio = null;
 
+        if (_editorStateInitialized)
+        {
+            if (!_isBuildingCustomBlock)
+            {
+                // The chunk manifest is the primary restore source. Persist only dirty
+                // RLE chunk columns; write a full binary snapshot only if that commit fails.
+                ProjectDto finalMetadata = CreateProjectDto(includeBlocks: false);
+                bool autosaveCommitted =
+                    await SaveProjectToAutosaveOnShutdownAsync(finalMetadata);
+                if (!autosaveCommitted)
+                {
+                    try { await SaveActiveWorldSnapshotAsync(); }
+                    catch
+                    {
+                        if (AutoSaveStatus is not null)
+                            AutoSaveStatus.Text = "World snapshot save unavailable; autosave retained.";
+                    }
+                }
+            }
+            SaveQuickAccess();
+            PersistWaypoints();
+        }
+
         _settingsSaveTimer.Stop();
         _statusToastTimer.Stop();
         if (_isInteractive) ExitInteractiveMode();

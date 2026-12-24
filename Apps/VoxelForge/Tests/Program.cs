@@ -24,6 +24,7 @@ internal static class Program
             GpuRangeAllocatorDiagnostics.RunAll();
             ChunkVisibilityCandidateDiagnostics.RunAll();
             VoxelRegionTrackingDiagnostics.RunAll();
+            WorldPersistenceDiagnostics.RunAll();
             BinaryProjectArchiveDiagnostics.RunAll();
             RleChunkIndexDiagnostics.RunAll();
             VoxelShapeGeometryCacheDiagnostics.RunAll();
