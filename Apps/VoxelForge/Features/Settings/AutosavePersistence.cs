@@ -255,9 +255,9 @@ public partial class MainWindow
     {
         if (_loadingProject || _isBuildingCustomBlock)
             return false;
-        if (!_autosaveDirty && _autosaveChunkFiles is not null && File.Exists(AutosaveManifestPath))
-            return true;
 
+        // Always refresh project metadata on shutdown (camera, palette, attributes,
+        // and editor settings) while only rewriting dirty voxel chunk files.
         while (_autosaveInProgress)
             await Task.Delay(10);
 
