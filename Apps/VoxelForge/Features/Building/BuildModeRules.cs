@@ -36,4 +36,7 @@ internal static class BuildModeRules
 
     public static bool IsSelectionMode(string editorMode) =>
         string.Equals(editorMode, "Selection", StringComparison.Ordinal);
+
+    public static bool UsesRegionSelection(string? editorMode) =>
+        editorMode is "Selection" or "Structures";
 }

@@ -11,6 +11,7 @@ internal static class PlayerMovementDiagnostics
         VerifyFixedTickAndFrameDeltaClamp();
         VerifyNormalizedMovementAcrossFrameRates();
         VerifyMovementKeyReleaseAfterRestart();
+        VerifyShiftAxisLockAndVerticalMovementBindings();
         VerifyWorldBoundariesIncludingNoClip();
         VerifyRegularBlockCollisionAndWallSliding();
         VerifyCornerBlocking();
@@ -92,6 +93,21 @@ internal static class PlayerMovementDiagnostics
         gate.Reset(anyMovementKeyDown: false);
         if (!gate.IsMovementInputEnabled(anyMovementKeyDown: true))
             throw new InvalidOperationException("A simulation started with no held keys must accept input immediately.");
+    }
+
+    private static void VerifyShiftAxisLockAndVerticalMovementBindings()
+    {
+        var leftShiftAxisLock = new PlayerMovementKeys(
+            Forward: false, Left: false, Back: false, Right: false,
+            Up: false, Down: false, Sprint: false);
+        if (PlayerMovementRules.GetNormalizedDirection(0, leftShiftAxisLock).LengthSquared > 1e-8)
+            throw new InvalidOperationException("Left Shift must toggle axis lock without moving the first-person player.");
+
+        var rightShiftDescend = new PlayerMovementKeys(
+            Forward: false, Left: false, Back: false, Right: false,
+            Up: false, Down: true, Sprint: false);
+        AssertNear(PlayerMovementRules.GetNormalizedDirection(0, rightShiftDescend).Y, -1,
+            "Right Shift downward movement binding");
     }
 
     private static void VerifyWorldBoundariesIncludingNoClip()

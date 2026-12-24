@@ -44,7 +44,7 @@ public partial class MainWindow
             (changedButton == MouseButton.Right && !_rightDragging && _leftDragging))
             return;
 
-        if (changedButton == MouseButton.Right && _rightDragging && !UsesHoldRepeat)
+        if (changedButton == MouseButton.Right && _rightDragging)
         {
             Point finalPoint = _isInteractive && !_interactiveMenuOpen
                 ? RendererViewportCenter

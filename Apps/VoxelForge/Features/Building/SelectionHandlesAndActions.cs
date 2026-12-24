@@ -161,7 +161,27 @@ public partial class MainWindow
             foreach (MicroCell cell in clearedMicroCells)
                 RemoveSmallVoxel(cell);
         }
-        if (action is "Fill" or "Clear")
+        if (action == "Fill" && SelectedBlock.CustomShapeVoxels is { Length: 4096 } customShape)
+        {
+            if (customShape.Any(static occupied => occupied))
+            {
+                var fillUpdates = new List<KeyValuePair<Cell, BlockDefinition>>();
+                for (int x = minX; x <= maxX; x++)
+                for (int y = minY; y <= maxY; y++)
+                for (int z = minZ; z <= maxZ; z++)
+                {
+                    var cell = new Cell(x, y, z);
+                    if (InBounds(cell))
+                        fillUpdates.Add(new KeyValuePair<Cell, BlockDefinition>(cell, SelectedBlock));
+                }
+                changedCells.AddRange(SetVoxelsBatch(fillUpdates));
+            }
+            else
+            {
+                ShowStatus("The selected 3D block has no occupied voxels to fill.");
+            }
+        }
+        else if (action is "Fill" or "Clear")
         {
             for (int x = minX; x <= maxX; x++)
             for (int z = minZ; z <= maxZ; z++)

@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:VoxelForge.Native"
-        Title="VoxelForge 1.6.095"
+        Title="VoxelForge 1.6.096"
         Width="1280" Height="780" MinWidth="520" MinHeight="520"
         WindowStartupLocation="CenterScreen" Background="#EEF2F7"
         Loaded="Window_Loaded" Closing="Window_Closing" LocationChanged="Window_LocationChanged"
@@ -183,6 +183,9 @@
                                 </controls:NineSlicePanel>
                             </StackPanel>
                                     <StackPanel x:Name="SectionStructures" Visibility="Collapsed">
+                                <TextBlock Text="FIRST-PERSON REGION PICKING" Style="{StaticResource FieldLabel}" />
+                                <TextBlock Text="Enter the world and right-click two blocks to set the structure corners. Press E to return here to save or replace the selected structure." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="2,2,2,8" />
+                                <Button Content="Clear picked region" Margin="0,0,0,8" Click="ResetSelection_Click" />
                                 <TextBlock Text="SAVE SELECTION" Style="{StaticResource FieldLabel}" />
                                 <TextBox x:Name="StructureNameBox" Text="My Structure" />
                                 <Button x:Name="SaveStructureButton" Content="Save selected structure" Background="#2563EB" Foreground="White" Click="SaveStructure_Click" />
@@ -208,6 +211,7 @@
                                             <StackPanel>
                                                 <TextBlock Text="CUSTOM 3D BLOCKS" Style="{StaticResource FieldLabel}" />
                                                 <TextBlock Text="Create a block from a 16 × 16 × 16 voxel workspace, then place it like any other block." FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                                <TextBlock Text="The maker uses first-person movement and drag-to-preview placement. Release the mouse button to commit a stroke; finished custom blocks can be drag-placed from the custom palette." FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,8" />
                                                 <Button Content="Open 3D Block Maker" MinHeight="40" Background="#2563EB" Foreground="White" Click="OpenCustomBlockMaker_Click" />
                                             </StackPanel>
                                         </controls:NineSlicePanel>
@@ -246,7 +250,7 @@
                             </StackPanel>
                                 </StackPanel>
                             <StackPanel x:Name="SectionMenu">
-                                <TextBlock Text="VoxelForge 1.6.095" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="2,0,0,3" />
+                                <TextBlock Text="VoxelForge 1.6.096" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="2,0,0,3" />
                                 <TextBlock Text="EDITOR MENU" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="2,2,0,8" />
                                 <UniformGrid Columns="2">
                                     <Button Tag="modes" Content="▦  Build" MinHeight="60" Margin="4" FontSize="14" FontWeight="SemiBold" Click="MenuItem_Click" />
@@ -487,7 +491,7 @@
                                         <StackPanel>
 <TextBlock Text="Controls" FontSize="12" FontWeight="Bold" Foreground="#334155" Margin="0,2,0,8" />
                                             <DockPanel><TextBlock Text="Move speed" Style="{StaticResource FieldLabel}" Margin="0"/><TextBlock x:Name="MoveSpeedValue" Text="1.0×" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" /></DockPanel>
-                                            <Slider x:Name="MoveSpeedSlider" Minimum="1" Maximum="10" Value="1" TickFrequency="0.1" ValueChanged="MoveSpeedSlider_ValueChanged" />
+                                            <Slider x:Name="MoveSpeedSlider" Minimum="1" Maximum="10" Value="1" TickFrequency="0.1" ValueChanged="MoveSpeedSlider_ValueChanged" PreviewMouseWheel="MoveSpeedSlider_PreviewMouseWheel" />
                                             <DockPanel><TextBlock Text="Sensitivity" Style="{StaticResource FieldLabel}" Margin="0"/><TextBlock x:Name="SensitivityValue" Text="100%" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" /></DockPanel>
                                             <Slider x:Name="SensitivitySlider" Minimum="0" Maximum="1" Value="0.5" TickFrequency="0.01" ValueChanged="SensitivitySlider_ValueChanged" />
                                             <DockPanel><TextBlock Text="Field of view" Style="{StaticResource FieldLabel}" Margin="0"/><TextBlock x:Name="FovValue" Text="70°" DockPanel.Dock="Right" Foreground="#2563EB" FontSize="10" /></DockPanel>
@@ -613,10 +617,11 @@
                                         <DockPanel Margin="0,3"><TextBlock DockPanel.Dock="Right" Text="Pick block" Foreground="#334155" VerticalAlignment="Center" /><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="7,3"><TextBlock Text="MMB" FontSize="10" FontWeight="Bold" Foreground="#315D39" /></Border></DockPanel>
                                         <DockPanel Margin="0,3"><TextBlock DockPanel.Dock="Right" Text="Toggle connected blocks" Foreground="#334155" VerticalAlignment="Center" /><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="9,3"><TextBlock Text="1" FontWeight="Bold" Foreground="#315D39" /></Border></DockPanel>
                                         <TextBlock Text="Drag axis handles — Resize / move selection" TextWrapping="Wrap" Margin="0,5,0,2" Foreground="#334155" />
+                                        <DockPanel Margin="0,3"><TextBlock DockPanel.Dock="Right" Text="Toggle axis lock" Foreground="#334155" VerticalAlignment="Center" /><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="7,3"><TextBlock Text="LEFT SHIFT" FontSize="9" FontWeight="Bold" Foreground="#315D39" /></Border></DockPanel>
                                         <Separator Margin="0,9" />
                                         <TextBlock Text="NAVIGATION" FontWeight="Bold" Foreground="#334155" Margin="0,0,0,5" />
                                         <DockPanel Margin="0,3"><TextBlock DockPanel.Dock="Right" Text="Move" Foreground="#334155" VerticalAlignment="Center" /><StackPanel Orientation="Horizontal"><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="8,3" Margin="0,0,3,0"><TextBlock Text="W" FontWeight="Bold" Foreground="#315D39" /></Border><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="8,3" Margin="0,0,3,0"><TextBlock Text="A" FontWeight="Bold" Foreground="#315D39" /></Border><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="8,3" Margin="0,0,3,0"><TextBlock Text="S" FontWeight="Bold" Foreground="#315D39" /></Border><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="8,3"><TextBlock Text="D" FontWeight="Bold" Foreground="#315D39" /></Border></StackPanel></DockPanel>
-                                        <DockPanel Margin="0,3"><TextBlock DockPanel.Dock="Right" Text="Up / down" Foreground="#334155" VerticalAlignment="Center" /><StackPanel Orientation="Horizontal"><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="8,3"><TextBlock Text="SPACE" FontSize="9" FontWeight="Bold" Foreground="#315D39" /></Border><TextBlock Text="/" VerticalAlignment="Center" Margin="5,0" Foreground="#64748B" /><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="8,3"><TextBlock Text="SHIFT" FontSize="9" FontWeight="Bold" Foreground="#315D39" /></Border></StackPanel></DockPanel>
+                                        <DockPanel Margin="0,3"><TextBlock DockPanel.Dock="Right" Text="Up / down" Foreground="#334155" VerticalAlignment="Center" /><StackPanel Orientation="Horizontal"><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="8,3"><TextBlock Text="SPACE" FontSize="9" FontWeight="Bold" Foreground="#315D39" /></Border><TextBlock Text="/" VerticalAlignment="Center" Margin="5,0" Foreground="#64748B" /><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="8,3"><TextBlock Text="RIGHT SHIFT" FontSize="8" FontWeight="Bold" Foreground="#315D39" /></Border></StackPanel></DockPanel>
                                         <DockPanel Margin="0,3"><TextBlock DockPanel.Dock="Right" Text="Sprint" Foreground="#334155" VerticalAlignment="Center" /><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="7,3"><TextBlock Text="CTRL" FontSize="10" FontWeight="Bold" Foreground="#315D39" /></Border></DockPanel>
                                         <DockPanel Margin="0,3"><TextBlock DockPanel.Dock="Right" Text="Look around" Foreground="#334155" VerticalAlignment="Center" /><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="7,3"><TextBlock Text="MOUSE" FontSize="9" FontWeight="Bold" Foreground="#315D39" /></Border></DockPanel>
                                         <DockPanel Margin="0,3"><TextBlock DockPanel.Dock="Right" Text="Release mouse / return" Foreground="#334155" VerticalAlignment="Center" /><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="8,3"><TextBlock Text="ESC" FontSize="10" FontWeight="Bold" Foreground="#315D39" /></Border></DockPanel>

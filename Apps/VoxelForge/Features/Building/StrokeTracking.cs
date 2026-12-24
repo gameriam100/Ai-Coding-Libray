@@ -45,8 +45,7 @@ public partial class MainWindow
         _strokeVerticalMotionRemainder = 0;
         _strokeHasVerticalPlayerMotion = false;
         _lastPreviewPoint = pointer;
-        _strokeFaceLockActive = _brushMode != "Drawing" && !UsesHoldRepeat;
-        _lastHoldActionTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        _strokeFaceLockActive = _brushMode != "Drawing";
         _strokeFaceNormal = placing && _lastPlacementResolution is SmartPlacementResolver.Result initialResolution
             ? initialResolution.FaceNormal
             : hit.Normal;
@@ -70,7 +69,6 @@ public partial class MainWindow
         _strokeCenterSet.Clear();
         _strokePreviewCells.Clear();
         AddStrokeCenter(startCell);
-        PlaceNewStrokeCenters();
         UpdateActiveStrokePreview();
     }
 

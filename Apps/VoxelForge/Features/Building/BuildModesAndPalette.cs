@@ -37,6 +37,8 @@ public partial class MainWindow
         string nextMode = BuildModeRules.NormalizeEditorMode(mode);
         string nextBrushMode = BuildModeRules.GetBrushMode(nextMode);
         bool selectionModeChanged = _selectionModeEnabled != BuildModeRules.IsSelectionMode(nextMode);
+        bool selectionToolChanged = BuildModeRules.UsesRegionSelection(_editorMode) !=
+            BuildModeRules.UsesRegionSelection(nextMode);
         bool leavingSelectionMode = _selectionModeEnabled && !BuildModeRules.IsSelectionMode(nextMode);
         if ((_editorMode != nextMode || _brushMode != nextBrushMode) &&
             (_leftDragging || _rightDragging || _strokeActive || _selectionDrag is not null ||
@@ -53,7 +55,7 @@ public partial class MainWindow
         }
 
         SyncEditorModeControls(updateEditorMode: updateControl);
-        if (selectionModeChanged && _editorStateInitialized)
+        if ((selectionModeChanged || selectionToolChanged) && _editorStateInitialized)
             UpdateSelectionVisual();
         UpdateBrushSizeLabel();
         _lastPreviewSignature = null;
@@ -105,7 +107,8 @@ public partial class MainWindow
         }
     }
 
-    private bool IsSelectionToolActive() => _selectionModeEnabled || _selectionDrag is not null;
+    private bool IsSelectionToolActive() =>
+        BuildModeRules.UsesRegionSelection(_editorMode) || _selectionDrag is not null;
 
     private bool IsConnectedBlockTarget(HitInfo? hit) =>
         BuildInteractionRules.ShouldUseConnectedBlockAction(

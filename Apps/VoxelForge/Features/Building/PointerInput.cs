@@ -358,6 +358,7 @@ public partial class MainWindow
             if (target is not null)
             {
                 BeginVoxelStroke(true, hit, target.Value, point);
+                _editTimer.Start();
             }
             else
             {
