@@ -257,6 +257,102 @@ public partial class MainWindow
 
     }
 
+    private double GetConnectedComponentOutlineWidth(ConnectedComponentResult component)
+    {
+        Point3D center = new(
+            (component.MinX + component.MaxX + 1.0) * 0.5,
+            (component.MinY + component.MaxY + 1.0) * 0.5,
+            (component.MinZ + component.MaxZ + 1.0) * 0.5);
+        return Math.Clamp(GetWorldUnitsPerScreenPixel(center) * 3.0, 0.06, 8.0);
+    }
+
+    private static float[] BuildConnectedGroupOutlinePreviewVertices(
+        HashSet<Cell> cells,
+        double width,
+        CancellationToken cancellationToken)
+    {
+        if (cells.Count == 0) return Array.Empty<float>();
+
+        // An edge is counted within its face plane. Shared edges between adjacent
+        // coplanar exterior faces cancel; edges at real corners/creases remain.
+        var faceEdges = new Dictionary<
+            (int Axis, int Plane, int Ax, int Ay, int Az, int Bx, int By, int Bz),
+            (Cell A, Cell B, int Count)>();
+        int processed = 0;
+
+        foreach (Cell cell in cells)
+        {
+            if ((processed++ & 0x3FF) == 0)
+                cancellationToken.ThrowIfCancellationRequested();
+
+            int x = cell.X, y = cell.Y, z = cell.Z;
+            if (!cells.Contains(cell with { X = x + 1 }))
+                AddFace(0, x + 1,
+                    new Cell(x + 1, y, z), new Cell(x + 1, y + 1, z),
+                    new Cell(x + 1, y + 1, z + 1), new Cell(x + 1, y, z + 1));
+            if (!cells.Contains(cell with { X = x - 1 }))
+                AddFace(0, x,
+                    new Cell(x, y, z), new Cell(x, y, z + 1),
+                    new Cell(x, y + 1, z + 1), new Cell(x, y + 1, z));
+            if (!cells.Contains(cell with { Y = y + 1 }))
+                AddFace(1, y + 1,
+                    new Cell(x, y + 1, z), new Cell(x + 1, y + 1, z),
+                    new Cell(x + 1, y + 1, z + 1), new Cell(x, y + 1, z + 1));
+            if (!cells.Contains(cell with { Y = y - 1 }))
+                AddFace(1, y,
+                    new Cell(x, y, z), new Cell(x, y, z + 1),
+                    new Cell(x + 1, y, z + 1), new Cell(x + 1, y, z));
+            if (!cells.Contains(cell with { Z = z + 1 }))
+                AddFace(2, z + 1,
+                    new Cell(x, y, z + 1), new Cell(x + 1, y, z + 1),
+                    new Cell(x + 1, y + 1, z + 1), new Cell(x, y + 1, z + 1));
+            if (!cells.Contains(cell with { Z = z - 1 }))
+                AddFace(2, z,
+                    new Cell(x, y, z), new Cell(x, y + 1, z),
+                    new Cell(x + 1, y + 1, z), new Cell(x + 1, y, z));
+        }
+
+        var output = new List<float>(faceEdges.Count * 24 * 7);
+        var emittedEdges = new HashSet<(int Ax, int Ay, int Az, int Bx, int By, int Bz)>();
+        foreach (var entry in faceEdges)
+        {
+            if (entry.Value.Count != 1) continue;
+            var key = entry.Key;
+            if (!emittedEdges.Add((key.Ax, key.Ay, key.Az, key.Bx, key.By, key.Bz)))
+                continue;
+
+            AppendThickPreviewEdge(
+                output,
+                new Point3D(key.Ax, key.Ay, key.Az),
+                new Point3D(key.Bx, key.By, key.Bz),
+                PreviewValidColor,
+                width);
+        }
+        return output.ToArray();
+
+        void AddFace(int axis, int plane, Cell a, Cell b, Cell c, Cell d)
+        {
+            AddEdge(axis, plane, a, b);
+            AddEdge(axis, plane, b, c);
+            AddEdge(axis, plane, c, d);
+            AddEdge(axis, plane, d, a);
+        }
+
+        void AddEdge(int axis, int plane, Cell a, Cell b)
+        {
+            if (a.X > b.X ||
+                (a.X == b.X && (a.Y > b.Y ||
+                (a.Y == b.Y && a.Z > b.Z))))
+                (a, b) = (b, a);
+
+            var key = (axis, plane, a.X, a.Y, a.Z, b.X, b.Y, b.Z);
+            if (faceEdges.TryGetValue(key, out var current))
+                faceEdges[key] = (current.A, current.B, current.Count + 1);
+            else
+                faceEdges[key] = (a, b, 1);
+        }
+    }
+
     private static void AppendThickPreviewEdge(List<float> output, Point3D start, Point3D end, Color color, double width)
     {
         Vector3D delta = end - start;
