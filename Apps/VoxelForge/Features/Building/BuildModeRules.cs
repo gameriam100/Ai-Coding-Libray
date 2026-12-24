@@ -1,5 +1,20 @@
 namespace VoxelForge.Native;
 
+internal enum BuildViewMode
+{
+    Spectate,
+    FirstPerson
+}
+
+internal static class BuildViewModeRules
+{
+    public static bool UsesPlayerMovement(BuildViewMode mode) =>
+        mode == BuildViewMode.FirstPerson;
+
+    public static bool UsesCrosshairTarget(BuildViewMode mode, bool menuMouseEdit) =>
+        mode == BuildViewMode.FirstPerson && !menuMouseEdit;
+}
+
 internal static class BuildModeRules
 {
     public static bool IsValidEditorMode(string? mode) =>

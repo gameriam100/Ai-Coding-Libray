@@ -203,6 +203,35 @@ public partial class MainWindow
         OpenMenuSection("menu");
     }
 
+    private void UpdateBuildViewModeControls()
+    {
+        bool firstPerson = _buildViewMode == BuildViewMode.FirstPerson;
+        if (SpectateBuildModeButton is not null)
+        {
+            SpectateBuildModeButton.Content = firstPerson ? "◉ Spectate" : "✓ Spectate";
+            SpectateBuildModeButton.Background = firstPerson
+                ? Brushes.White
+                : new SolidColorBrush(Color.FromRgb(219, 234, 254));
+        }
+
+        if (FirstPersonBuildModeButton is not null)
+        {
+            FirstPersonBuildModeButton.Content = firstPerson
+                ? "▶ Resume First-Person"
+                : "▶ First-Person";
+            FirstPersonBuildModeButton.Background = firstPerson
+                ? new SolidColorBrush(Color.FromRgb(37, 99, 235))
+                : Brushes.White;
+            FirstPersonBuildModeButton.Foreground = firstPerson ? Brushes.White : new SolidColorBrush(Color.FromRgb(37, 99, 235));
+        }
+    }
+
+    private void SpectateBuildMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (_buildViewMode == BuildViewMode.FirstPerson)
+            ExitInteractiveMode();
+    }
+
     private void EnterViewport_Click(object sender, RoutedEventArgs e)
     {
         if (_isInteractive && _interactiveMenuOpen)

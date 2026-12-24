@@ -40,6 +40,8 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 
 ## In progress
 
+- Shared build view modes (requested build update 1/8): separate Spectate/editor-camera controls from First-Person/player-camera controls while retaining one shared editor tool selection, placement/break pipeline, world, and undo history. Spectate resolves build actions from the viewport pointer and does not start player movement; First-Person resolves actions from the centered crosshair and uses player movement. Initial implementation is on `feature/voxel-forge-shared-build-context`; Windows UI/runtime verification remains pending.
+
 - Ray-renderer migration: completed as a hybrid pipeline. Ordinary blocks and custom 3D shapes are chunk-owned indexed meshes; only grouped 16³ microvoxel volumes use the DDA ray pass. Chunk snapshots, per-shape GPU sharing, instance batching, frustum culling, and context-thread resource release remain in place for microvoxels. Windows visual and large-world performance verification remains outstanding.
 
 - Custom 3D-block lighting: implemented simplified directional shading with neutral baked sunlight and no per-block light propagation; regular terrain retains its normal sunlight and ambient-occlusion path.

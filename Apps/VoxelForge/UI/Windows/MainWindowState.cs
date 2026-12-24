@@ -131,7 +131,15 @@ public partial class MainWindow : Window
     private bool _connectedBlocks;
     private bool _selectionVisible = true;
     private bool _isPinned;
-    private bool _isInteractive;
+    // The view mode selects camera and input controls only. Both views share the
+    // same editor mode, block selection, placement queues, world, and undo history.
+    private BuildViewMode _buildViewMode = BuildViewMode.Spectate;
+    private bool _isInteractive
+    {
+        get => BuildViewModeRules.UsesPlayerMovement(_buildViewMode);
+        set => _buildViewMode = value ? BuildViewMode.FirstPerson : BuildViewMode.Spectate;
+    }
+    // This is the first-person inventory/menu substate, not a third build mode.
     private bool _interactiveMenuOpen;
     private bool _movementTimerRunning;
     private CancellationTokenSource? _playerSimulationCts;
