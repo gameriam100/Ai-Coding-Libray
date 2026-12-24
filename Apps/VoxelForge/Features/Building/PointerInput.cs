@@ -18,6 +18,11 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
+    private Point ResolveBuildPointerPosition(Point viewportPoint, bool menuMouseEdit) =>
+        BuildViewModeRules.UsesCrosshairTarget(_buildViewMode, menuMouseEdit)
+            ? RendererViewportCenter
+            : ToRendererViewportPoint(viewportPoint);
+
     private bool IsPointerOverInteractiveMenu(Point viewportPoint)
     {
         if (!_isInteractive || !_interactiveMenuOpen) return false;
@@ -176,9 +181,7 @@ public partial class MainWindow
         if (!_editorStateInitialized) return;
         bool menuMouseEdit = _isInteractive && _interactiveMenuOpen;
         if (_interactiveMenuOpen && !menuMouseEdit) return;
-        Point point = _isInteractive && !menuMouseEdit
-            ? RendererViewportCenter
-            : ToRendererViewportPoint(viewportPoint);
+        Point point = ResolveBuildPointerPosition(viewportPoint, menuMouseEdit);
         if (menuMouseEdit && IsPointerOverInteractiveMenu(viewportPoint)) return;
         // Unpinned editor click: go straight to first person before any button bookkeeping,
         // so a missed earlier release cannot swallow the click.
