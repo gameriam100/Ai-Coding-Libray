@@ -129,25 +129,6 @@ public partial class MainWindow
             return;
         }
 
-        if (_connectedPreviewRevision == _voxelRevision &&
-            _connectedPreviewSourceId == source.Id &&
-            _connectedPreviewCells.Contains(seed))
-        {
-            CancelConnectedPreviewRequest();
-            string cachedSignature = $"connected-group:{source.Id}|{SelectedBlock.Id}|{_voxelRevision}";
-            if (cachedSignature != _lastPreviewSignature)
-            {
-                _lastPreviewSignature = cachedSignature;
-                SetPreviewGeometry(BuildPreviewSurfaceVertices(
-                    _connectedPreviewCells, PreviewValidColor,
-                    new HashSet<Cell>(), PreviewInvalidColor,
-                    includeInternalCellEdges: false));
-            }
-            CoordinatesLabel.Text = $"CONNECTED · {_connectedPreviewCells.Count:N0} BLOCKS · LMB BREAK · RMB REPLACE";
-            ModeLabelText(_connectedPreviewCells.Count > 0);
-            return;
-        }
-
         if (_connectedPreviewPendingSeed == seed &&
             _connectedPreviewPendingRevision == _voxelRevision &&
             _connectedPreviewCancellation is not null)
@@ -157,42 +138,86 @@ public partial class MainWindow
             return;
         }
 
-        CancelConnectedPreviewRequest();
+        string signature = $"connected-group:{source.Id}|{_voxelRevision}";
+        if (_connectedPreviewRevision == _voxelRevision &&
+            _connectedPreviewSourceId == source.Id &&
+            _connectedPreviewCells.Contains(seed))
+        {
+            if (signature != _lastPreviewSignature)
+            {
+                var cached = new ConnectedComponentResult(
+                    _connectedPreviewCells,
+                    _connectedPreviewMinX, _connectedPreviewMinY, _connectedPreviewMinZ,
+                    _connectedPreviewMaxX, _connectedPreviewMaxY, _connectedPreviewMaxZ);
+                StartConnectedGroupPreviewBuild(seed, source.Id, _voxelRevision, null, cached, clearCurrentGeometry: false);
+            }
+            CoordinatesLabel.Text = $"CONNECTED · {_connectedPreviewCells.Count:N0} BLOCKS · LMB BREAK · RMB REPLACE";
+            ModeLabelText(_connectedPreviewCells.Count > 0);
+            return;
+        }
+
         RleVoxelWorld.Snapshot snapshot = _voxels.CaptureSnapshot();
         if (!snapshot.TryGetValue(seed, out BlockDefinition? snapshotSource) ||
             snapshotSource is null || snapshotSource.Id != source.Id)
         {
+            CancelConnectedPreviewRequest();
             _lastPreviewSignature = null;
             ClearPreviewGeometry();
             return;
         }
 
+        StartConnectedGroupPreviewBuild(seed, source.Id, _voxelRevision, snapshot, null, clearCurrentGeometry: true);
+        CoordinatesLabel.Text = "CONNECTED · SCANNING";
+        ModeLabelText(false);
+    }
+
+    private void StartConnectedGroupPreviewBuild(
+        Cell seed,
+        string sourceId,
+        long revision,
+        RleVoxelWorld.Snapshot? snapshot,
+        ConnectedComponentResult? cachedComponent,
+        bool clearCurrentGeometry)
+    {
+        CancelConnectedPreviewRequest();
         var cancellation = new CancellationTokenSource();
         long generation = ++_connectedPreviewGeneration;
-        long revision = _voxelRevision;
         _connectedPreviewCancellation = cancellation;
         _connectedPreviewPendingSeed = seed;
         _connectedPreviewPendingRevision = revision;
-        _lastPreviewSignature = null;
-        ClearPreviewGeometry();
-        CoordinatesLabel.Text = "CONNECTED · SCANNING";
-        ModeLabelText(false);
-        _ = ResolveConnectedGroupPreviewAsync(snapshot, seed, source.Id, revision, generation, cancellation);
+        if (clearCurrentGeometry)
+        {
+            _lastPreviewSignature = null;
+            ClearPreviewGeometry();
+        }
+        _ = BuildConnectedGroupPreviewAsync(
+            seed, sourceId, revision, generation, snapshot, cachedComponent, cancellation);
     }
 
-    private async Task ResolveConnectedGroupPreviewAsync(
-        RleVoxelWorld.Snapshot snapshot,
+    private async Task BuildConnectedGroupPreviewAsync(
         Cell seed,
         string sourceId,
         long revision,
         long generation,
+        RleVoxelWorld.Snapshot? snapshot,
+        ConnectedComponentResult? cachedComponent,
         CancellationTokenSource cancellation)
     {
         CancellationToken token = cancellation.Token;
         try
         {
-            Cell[] cells = await Task.Run(
-                () => ResolveConnectedComponent(snapshot, seed, sourceId, token), token).ConfigureAwait(false);
+            ConnectedComponentResult component = cachedComponent ??
+                await Task.Run(
+                    () => ResolveConnectedComponent(snapshot!, seed, sourceId, token), token)
+                    .ConfigureAwait(false);
+
+            double width = await Dispatcher.InvokeAsync(
+                () => GetConnectedComponentOutlineWidth(component),
+                DispatcherPriority.Render).Task.ConfigureAwait(false);
+
+            float[] vertices = await Task.Run(
+                () => BuildConnectedGroupOutlinePreviewVertices(component.Cells, width, token), token)
+                .ConfigureAwait(false);
 
             await Dispatcher.InvokeAsync(() =>
             {
@@ -202,17 +227,19 @@ public partial class MainWindow
                     _connectedPreviewPendingSeed != seed)
                     return;
 
-                _connectedPreviewCells.Clear();
-                _connectedPreviewCells.UnionWith(cells);
+                _connectedPreviewCells = component.Cells;
+                _connectedPreviewMinX = component.MinX;
+                _connectedPreviewMinY = component.MinY;
+                _connectedPreviewMinZ = component.MinZ;
+                _connectedPreviewMaxX = component.MaxX;
+                _connectedPreviewMaxY = component.MaxY;
+                _connectedPreviewMaxZ = component.MaxZ;
                 _connectedPreviewSourceId = sourceId;
                 _connectedPreviewRevision = revision;
                 _connectedPreviewPendingSeed = null;
                 _connectedPreviewPendingRevision = -1;
-                _lastPreviewSignature = $"connected-group:{sourceId}|{SelectedBlock.Id}|{revision}";
-                SetPreviewGeometry(BuildPreviewSurfaceVertices(
-                    _connectedPreviewCells, PreviewValidColor,
-                    new HashSet<Cell>(), PreviewInvalidColor,
-                    includeInternalCellEdges: false));
+                _lastPreviewSignature = $"connected-group:{sourceId}|{revision}";
+                SetPreviewGeometry(vertices);
                 CoordinatesLabel.Text = $"CONNECTED · {_connectedPreviewCells.Count:N0} BLOCKS · LMB BREAK · RMB REPLACE";
                 ModeLabelText(_connectedPreviewCells.Count > 0);
             }, DispatcherPriority.Render).Task.ConfigureAwait(false);
@@ -247,5 +274,4 @@ public partial class MainWindow
             cancellation.Dispose();
         }
     }
-
 }
