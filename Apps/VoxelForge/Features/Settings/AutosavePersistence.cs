@@ -249,6 +249,103 @@ public partial class MainWindow
         if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Unsaved changes";
     }
 
+    private async Task SaveProjectToAutosaveOnShutdownAsync()
+    {
+        if (_loadingProject || _isBuildingCustomBlock ||
+            !_autosaveDirty && File.Exists(AutosaveManifestPath))
+            return;
+
+        while (_autosaveInProgress)
+            await Task.Delay(10);
+
+        _autosaveInProgress = true;
+        var newFiles = new List<string>();
+        string manifestTemporaryPath = AutosaveManifestPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        bool manifestCommitted = false;
+        try
+        {
+            IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks =
+                _voxels.CaptureAutosaveChunkSnapshots(includeAll: _autosaveChunkFiles is null);
+            var updatedFiles = _autosaveChunkFiles is null
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
+            var writes = new List<(RleVoxelWorld.AutosaveChunkSnapshot Chunk, string FinalPath, string TemporaryPath)>();
+
+            foreach (RleVoxelWorld.AutosaveChunkSnapshot chunk in chunks)
+            {
+                if (chunk.Spans.Length == 0)
+                {
+                    updatedFiles.Remove(chunk.Key);
+                    continue;
+                }
+
+                string fileName = $"{chunk.Key}.{Guid.NewGuid():N}.json";
+                string finalPath = Path.Combine(AutosaveChunksFolder, fileName);
+                string temporaryPath = finalPath + ".tmp";
+                newFiles.Add(finalPath);
+                newFiles.Add(temporaryPath);
+                writes.Add((chunk, finalPath, temporaryPath));
+                updatedFiles[chunk.Key] = fileName;
+            }
+
+            var manifest = new AutosaveManifest
+            {
+                Metadata = CreateProjectDto(includeBlocks: false),
+                ChunkFiles = updatedFiles
+            };
+
+            // Capture world/UI state on the dispatcher; serialize and write immutable
+            // snapshots in the background so closing does not block the WPF message loop.
+            await Task.Run(() =>
+            {
+                Directory.CreateDirectory(AutosaveChunksFolder);
+                foreach (var write in writes)
+                {
+                    var chunkFile = new AutosaveChunkFile
+                    {
+                        Spans = write.Chunk.Spans.Select(span => new AutosaveSpanDto
+                        {
+                            X = span.X, Z = span.Z, StartY = span.StartY,
+                            Length = span.Length, BlockId = span.BlockId
+                        }).ToList()
+                    };
+                    File.WriteAllText(write.TemporaryPath, JsonSerializer.Serialize(chunkFile, JsonOptions));
+                    File.Move(write.TemporaryPath, write.FinalPath, true);
+                }
+
+                string manifestJson = JsonSerializer.Serialize(manifest, JsonOptions);
+                Directory.CreateDirectory(AppDataFolder);
+                File.WriteAllText(manifestTemporaryPath, manifestJson);
+                File.Move(manifestTemporaryPath, AutosaveManifestPath, true);
+            });
+
+            manifestCommitted = true;
+            _autosaveChunkFiles = updatedFiles;
+            _voxels.AcknowledgeAutosaveChunks(chunks);
+            _autosaveDirty = false;
+            if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Saved locally";
+            await Task.Run(() => CleanupAutosaveChunkFiles(updatedFiles));
+        }
+        catch
+        {
+            if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Auto-save unavailable";
+        }
+        finally
+        {
+            if (!manifestCommitted)
+            {
+                await Task.Run(() =>
+                {
+                    foreach (string path in newFiles.Append(manifestTemporaryPath))
+                    {
+                        try { if (File.Exists(path)) File.Delete(path); } catch { }
+                    }
+                });
+            }
+            _autosaveInProgress = false;
+        }
+    }
+
     private void SaveProjectToAutosave()
     {
         if (_loadingProject || _isBuildingCustomBlock || !_autosaveDirty && File.Exists(AutosaveManifestPath)) return;
