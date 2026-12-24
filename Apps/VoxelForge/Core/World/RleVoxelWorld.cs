@@ -81,6 +81,10 @@ public partial class MainWindow
 
         public IEnumerable<RleVoxelSpan> EnumerateSpans() => _storage.EnumerateSpans();
 
+        public IEnumerable<RleVoxelColumnAddress> EnumerateOccupiedColumnsInRegion(
+            int minX, int maxX, int minY, int maxYExclusive, int minZ, int maxZ) =>
+            _storage.EnumerateOccupiedColumnsInRegion(minX, maxX, minY, maxYExclusive, minZ, maxZ);
+
         public ushort GetVoxelType(Cell cell) => _storage.GetVoxelType(cell.X, cell.Y, cell.Z);
 
         public void SetBiomeValue(int x, int z, ushort biomeId) =>
