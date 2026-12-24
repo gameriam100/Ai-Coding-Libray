@@ -288,13 +288,18 @@ internal static class RleVoxelStorageDiagnostics
         Random random,
         CancellationToken cancellationToken)
     {
+        var occupiedCells = reference.Keys.ToArray();
+        if (occupiedCells.Length == 0)
+            return;
+
         for (int sample = 0; sample < 96; sample++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            int x = random.Next(-44, 45);
-            int z = random.Next(-44, 45);
-            int minY = random.Next(-10, 860);
-            int maxYExclusive = minY + random.Next(1, 180);
+            var selected = occupiedCells[random.Next(occupiedCells.Length)];
+            int x = selected.X;
+            int z = selected.Z;
+            int minY = Math.Max(-10, selected.Y - random.Next(0, 90));
+            int maxYExclusive = selected.Y + random.Next(1, 90);
 
             var expected = reference
                 .Where(pair => pair.Key.X == x && pair.Key.Z == z &&
