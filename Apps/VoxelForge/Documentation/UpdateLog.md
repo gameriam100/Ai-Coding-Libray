@@ -1,3 +1,4 @@
+Phase 2 — Refresh rectangular selection edits from chunk bounds, remove per-voxel changed-cell lists for fill/clear, and add negative-coordinate/chunk-boundary range diagnostics.
 Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages instead of probing all 4,096 positions per block, using vertical collision-span updates, and sharing packed custom-shape collision masks across bulk placements.
 1.6.100 — Restore the newest world save source on startup and world switching; commit only dirty chunks on shutdown and avoid redundant startup snapshots.
 1.6.099 — Unify complete Connected Blocks traversal, generate merged exterior previews off-thread, and move shutdown persistence off the WPF dispatcher.
