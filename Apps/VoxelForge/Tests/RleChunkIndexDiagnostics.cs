@@ -9,7 +9,8 @@ internal static class RleChunkIndexDiagnostics
         VerifyChunkBoundaryEdits();
         VerifyChunkRemovalAndReplacement();
         VerifySparseRegionColumnEnumeration();
-        Console.WriteLine("PASS: RLE span splitting/merging, negative chunk indexing, boundary edits, sparse region queries, and chunk removal/replacement.");
+        VerifyOccupiedSpanCaptureAndMutation();
+        Console.WriteLine("PASS: RLE span splitting/merging, negative chunk indexing, sparse region queries, occupied vertical spans, and mutation-safe clearing.");
     }
 
     private static void VerifySpanSplittingAndMerging()
@@ -173,6 +174,48 @@ internal static class RleChunkIndexDiagnostics
             throw new InvalidDataException("Sparse region enumeration was not stable while its caller removed the returned columns.");
         if (!mutable.Validate(out string mutationError))
             throw new InvalidDataException("Sparse region removal left invalid RLE storage: " + mutationError);
+    }
+
+    private static void VerifyOccupiedSpanCaptureAndMutation()
+    {
+        var storage = new RleVoxelStorage();
+        storage.SetVoxelSpan(-1, 4, 250, 10, 1);
+        storage.SetVoxelSpan(-1, 4, 280, 3, 2);
+        storage.SetVoxelSpan(-1, 4, 600, 4, 3);
+
+        RleVoxelSpan[] clipped = storage.CaptureOccupiedSpansInColumn(-1, 4, 252, 284);
+        var expected = new[]
+        {
+            new RleVoxelSpan(-1, 4, 252, 4, 1),
+            new RleVoxelSpan(-1, 4, 256, 4, 1),
+            new RleVoxelSpan(-1, 4, 280, 3, 2)
+        };
+        if (!clipped.SequenceEqual(expected))
+            throw new InvalidDataException("Occupied vertical span capture returned incorrect clipping, material, or section-boundary spans.");
+
+        var mutable = new RleVoxelStorage();
+        mutable.SetVoxelSpan(-33, -33, 252, 3, 1);
+        mutable.SetVoxelSpan(-33, -33, 270, 2, 2);
+        mutable.SetVoxelType(-1, 260, -1, 3);
+        mutable.SetVoxelType(0, 260, 0, 4);
+
+        int removedSpans = 0;
+        foreach (RleVoxelSpan span in mutable.EnumerateOccupiedSpansInRegion(
+            -33, 0, 240, 280, -33, 0))
+        {
+            if (mutable.SetVoxelSpan(span.X, span.Z, span.StartY, span.Length, 0) != span.Length)
+                throw new InvalidDataException("An occupied-span snapshot could not be removed during region enumeration.");
+            removedSpans++;
+        }
+
+        if (removedSpans != 4 || mutable.StoredVoxelCount != 0 || mutable.AllocatedChunkColumnCount != 0)
+            throw new InvalidDataException("Mutation-safe occupied-span enumeration skipped spans or left stored voxels behind.");
+        if (!mutable.EnumerateOccupiedSpansInRegion(-40, 5, 0, 512, -40, 5).Any())
+            ;
+        else
+            throw new InvalidDataException("Occupied-span enumeration returned data after the selected region was cleared.");
+        if (!mutable.Validate(out string error))
+            throw new InvalidDataException("Occupied-span clearing left invalid RLE index state: " + error);
     }
 
     private static RleChunkSnapshot FindSnapshot(
