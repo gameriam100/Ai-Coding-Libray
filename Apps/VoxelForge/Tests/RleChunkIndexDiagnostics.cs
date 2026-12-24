@@ -210,9 +210,7 @@ internal static class RleChunkIndexDiagnostics
 
         if (removedSpans != 4 || mutable.StoredVoxelCount != 0 || mutable.AllocatedChunkColumnCount != 0)
             throw new InvalidDataException("Mutation-safe occupied-span enumeration skipped spans or left stored voxels behind.");
-        if (!mutable.EnumerateOccupiedSpansInRegion(-40, 5, 0, 512, -40, 5).Any())
-            ;
-        else
+        if (mutable.EnumerateOccupiedSpansInRegion(-40, 5, 0, 512, -40, 5).Any())
             throw new InvalidDataException("Occupied-span enumeration returned data after the selected region was cleared.");
         if (!mutable.Validate(out string error))
             throw new InvalidDataException("Occupied-span clearing left invalid RLE index state: " + error);
