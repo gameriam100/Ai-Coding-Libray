@@ -157,7 +157,6 @@ public partial class MainWindow
             changedCount++;
             RemoveSmallVoxelsInBlock(cell);
             bool lightSourceChanged = _blockAttributes.Remove(cell);
-            if (lightSourceChanged) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
             if (block.CustomShapeVoxels is { Length: 4096 } customShape)
                 _customShapeCollision.Set(cell, customShape);
