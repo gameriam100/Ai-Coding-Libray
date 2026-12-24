@@ -20,7 +20,7 @@ public partial class MainWindow
 {
     // How long after the last world change before a timer autosave may start.
     // Previously 12s, which combined with interactive/build gates meant saves almost never ran.
-    private const double AutosaveIdleAfterChangeSeconds = 3.5;
+    private const double AutosaveIdleAfterChangeSeconds = 1.5;
 
     // In first-person / interactive mode, require a short quiet window so we do not
     // snapshot during active look or hold-to-place motion.
