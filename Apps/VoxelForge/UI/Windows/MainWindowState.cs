@@ -267,6 +267,10 @@ public partial class MainWindow : Window
     private bool _autosaveDirty;
     private bool _autosaveInProgress;
     private int _autosaveRevision;
+    private readonly AutosaveBatchGate _autosaveBatchGate = new();
+    private readonly CancellationTokenSource _autosaveShutdown = new();
+    private bool _autosaveDispatchPending;
+    private bool _exitPersistenceDisabled;
     private Dictionary<string, string>? _autosaveChunkFiles;
     private string? _currentProjectPath;
     private ProjectDto? _worldBeforeBlockMaker;
