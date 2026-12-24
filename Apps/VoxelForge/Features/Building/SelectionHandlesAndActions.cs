@@ -158,17 +158,14 @@ public partial class MainWindow
             action is "Fill" or "Clear" ? new HashSet<RenderChunkKey>() : null;
         HashSet<RenderChunkKey>? lightSourceSelectionChunks =
             action is "Fill" or "Clear" ? new HashSet<RenderChunkKey>() : null;
-        MicroCell[] clearedMicroCells = Array.Empty<MicroCell>();
         if (action == "Clear" && _smallVoxels.Count > 0)
         {
-            var removedMicroCells = new List<MicroCell>();
             foreach (MicroCell cell in _smallVoxels.EnumerateBlockRegion(
                 new Cell(minX, minY, minZ), new Cell(maxX, maxY, maxZ)))
             {
                 if (RemoveSmallVoxel(cell))
-                    removedMicroCells.Add(cell);
+                    AddMicroCellChunkKey(cell, primarySelectionChunks!, dirtySelectionChunks!);
             }
-            clearedMicroCells = removedMicroCells.ToArray();
         }
         if (action == "Fill" && SelectedBlock.CustomShapeVoxels is { Length: 4096 } customShape)
         {
@@ -248,10 +245,6 @@ public partial class MainWindow
 
         if (action is "Fill" or "Clear")
         {
-            if (clearedMicroCells.Length > 0)
-                AddMicroCellChunkKeys(
-                    clearedMicroCells, primarySelectionChunks!, dirtySelectionChunks!);
-
             if (dirtySelectionChunks!.Count > 0)
             {
                 RefreshChunksForDirtyChunkKeys(
