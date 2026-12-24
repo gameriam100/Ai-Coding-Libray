@@ -136,7 +136,7 @@ public partial class MainWindow
         return changed.ToList();
     }
 
-    private int SetVerticalVoxelSpan(
+    private void SetVerticalVoxelSpan(
         int x, int z, int startY, int length, BlockDefinition block,
         HashSet<RenderChunkKey> primaryChunks,
         HashSet<RenderChunkKey> dirtyChunks,
@@ -168,7 +168,7 @@ public partial class MainWindow
                 lightSourceChanged, ref lastChangedChunkY);
         }
 
-        if (changedCount == 0) return 0;
+        if (changedCount == 0) return;
 
         _voxels.SetVerticalSpan(x, z, startY, actualLength, block);
         _collisionOccupancy.SetOccupiedVerticalSpan(x, z, startY, actualLength);
@@ -192,10 +192,9 @@ public partial class MainWindow
 
         _voxelRevision++;
         _lastPreviewSignature = null;
-        return changedCount;
     }
 
-    private int RemoveVerticalVoxelSpan(
+    private void RemoveVerticalVoxelSpan(
         int x, int z, int startY, int length,
         HashSet<RenderChunkKey> primaryChunks,
         HashSet<RenderChunkKey> dirtyChunks,
@@ -223,7 +222,7 @@ public partial class MainWindow
                 lightSourceChanged, ref lastChangedChunkY);
         }
 
-        if (changedCount == 0) return 0;
+        if (changedCount == 0) return;
 
         _voxels.SetVerticalSpan(x, z, startY, actualLength, null);
         _collisionOccupancy.ClearOccupiedVerticalSpan(x, z, startY, actualLength);
@@ -248,7 +247,6 @@ public partial class MainWindow
 
         _voxelRevision++;
         _lastPreviewSignature = null;
-        return changedCount;
     }
 
     private bool RemoveVoxel(Cell cell)
