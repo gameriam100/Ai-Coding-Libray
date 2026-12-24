@@ -161,6 +161,8 @@ public partial class MainWindow
 
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        DisablePersistenceForExit();
+
         // Finish/cancel the world edit before tearing down the render context;
         // its final chunk invalidation still needs the normal renderer lifecycle.
         if (_selectionShutdownWaitInProgress)
@@ -290,11 +292,12 @@ public partial class MainWindow
         _chunkBuildDebounceTimer.Stop();
         _chunkStreamingTimer.Stop();
 
-        // Cancel an idle autosave at its next checkpoint so shutdown can write one
-        // final, current manifest instead of waiting for a potentially large save.
+        // Persistence was disabled at the first close request. Wait only for the
+        // canceled writer to remove any uncommitted files; never create an exit save.
         _renderShutdown.Cancel();
         while (_autosaveInProgress)
             await Task.Delay(10);
+        _autosaveShutdown.Dispose();
 
         _particles.Clear();
         _renderBackend.SetParticles(Array.Empty<ParticleInstance>());
