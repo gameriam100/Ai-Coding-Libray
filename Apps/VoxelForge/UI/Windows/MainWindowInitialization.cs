@@ -56,6 +56,7 @@ public partial class MainWindow : Window
         _renderHost.PointerMoved += RenderHost_PointerMoved;
         _renderHost.PointerWheel += RenderHost_PointerWheel;
         _renderHost.MenuToggleRequested += RenderHost_MenuToggleRequested;
+        _renderHost.KeyPressed += RenderHost_KeyPressed;
         _renderHost.FrameRendered += RenderHost_FrameRendered;
         GuiPanel.IsVisibleChanged += (_, _) => UpdateNativeRendererBounds();
         OpenGlViewport.IsVisibleChanged += (_, _) =>
