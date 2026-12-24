@@ -56,6 +56,14 @@ public partial class MainWindow
             return;
         }
 
+        if (BuildInteractionRules.ShouldUseDrawingPlanePreview(
+            _brushMode == "Drawing", _smallBlocksMode, _drawingAxis is not null))
+        {
+            CancelConnectedPreviewRequest();
+            UpdateDrawingPlanePreview(point);
+            return;
+        }
+
         var hit = GetHit(point);
         if (_smallBlocksMode && _rightDragging && _smallPlaceStrokeCells.Count > 0)
         {
@@ -210,6 +218,47 @@ public partial class MainWindow
         }
 
         CoordinatesLabel.Text = $"X {hit.Cell.X}  Y {hit.Cell.Y}  Z {hit.Cell.Z}";
+        ModeLabelText(previewValid);
+    }
+
+    private void UpdateDrawingPlanePreview(Point point)
+    {
+        Cell? target = GetDrawingPlaneTarget(point);
+        if (target is not Cell drawingTarget)
+        {
+            _lastPreviewSignature = null;
+            ClearPreviewGeometry();
+            CoordinatesLabel.Text = "—";
+            return;
+        }
+
+        string signature =
+            $"drawing:{drawingTarget.X},{drawingTarget.Y},{drawingTarget.Z}|{_drawingAxis}|{_drawingPlaneCoordinate:0.###}|{_brushShape}|{_brushSize}|{SelectedBlock.Id}|{_voxelRevision}|{_buildViewMode}";
+        if (signature == _lastPreviewSignature)
+        {
+            CoordinatesLabel.Text = $"DRAW · X {drawingTarget.X}  Y {drawingTarget.Y}  Z {drawingTarget.Z}";
+            return;
+        }
+        _lastPreviewSignature = signature;
+
+        var validCells = new HashSet<Cell>();
+        var invalidCells = new HashSet<Cell>();
+        foreach (Cell cell in GetBrushCells(drawingTarget).Distinct())
+        {
+            if (InBounds(cell) && CanPlaceCell(cell))
+                validCells.Add(cell);
+            else
+                invalidCells.Add(cell);
+        }
+
+        SetPreviewGeometry(BuildPreviewSurfaceVertices(
+            validCells, PreviewValidColor,
+            invalidCells, PreviewInvalidColor,
+            null, PreviewWarningColor,
+            includeInternalCellEdges: true));
+
+        bool previewValid = invalidCells.Count == 0 && validCells.Count > 0;
+        CoordinatesLabel.Text = $"DRAW · X {drawingTarget.X}  Y {drawingTarget.Y}  Z {drawingTarget.Z}";
         ModeLabelText(previewValid);
     }
 
