@@ -40,6 +40,8 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 
 ## In progress
 
+- Fast exit/autosave responsiveness: in-flight incremental autosave writes now receive the shutdown cancellation token, check it between chunk files, and remove newly written but uncommitted chunk files on cancellation. The prior manifest remains authoritative until the new manifest is atomically replaced. Shutdown still performs the final autosave commit; Windows close-time validation remains pending.
+
 - Ray-renderer migration: completed as a hybrid pipeline. Ordinary blocks and custom 3D shapes are chunk-owned indexed meshes; only grouped 16³ microvoxel volumes use the DDA ray pass. Chunk snapshots, per-shape GPU sharing, instance batching, frustum culling, and context-thread resource release remain in place for microvoxels. Windows visual and large-world performance verification remains outstanding.
 
 - Custom 3D-block lighting: implemented simplified directional shading with neutral baked sunlight and no per-block light propagation; regular terrain retains its normal sunlight and ambient-occlusion path.
