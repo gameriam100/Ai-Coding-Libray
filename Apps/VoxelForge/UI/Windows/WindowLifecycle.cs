@@ -161,6 +161,32 @@ public partial class MainWindow
 
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        // Finish/cancel the world edit before tearing down the render context;
+        // its final chunk invalidation still needs the normal renderer lifecycle.
+        if (_selectionShutdownWaitInProgress)
+        {
+            e.Cancel = true;
+            return;
+        }
+        if (_selectionOperationTask is Task completedSelectionTask && completedSelectionTask.IsCompleted)
+        {
+            try { await completedSelectionTask; }
+            catch (Exception exception) { System.Diagnostics.Trace.WriteLine($"Selection operation exited before starting: {exception}"); }
+            _selectionOperationTask = null;
+        }
+        if (_selectionOperationTask is Task selectionTask)
+        {
+            e.Cancel = true;
+            _selectionShutdownWaitInProgress = true;
+            _selectionOperationCancellation?.Cancel();
+            try { await selectionTask; }
+            catch (Exception exception) { System.Diagnostics.Trace.WriteLine($"Selection shutdown wait failed: {exception}"); }
+            finally { _selectionShutdownWaitInProgress = false; }
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+                Close();
+            return;
+        }
+
         int applicationShutdown = Volatile.Read(ref _applicationShutdownState);
         if (applicationShutdown == 1)
         {

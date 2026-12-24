@@ -1,3 +1,8 @@
+Phase 5 — Clear selected regions by enumerating clipped occupied RLE vertical spans, skipping empty Y gaps and redundant voxel-presence probes; add randomized span-query validation and mutation-safe section-boundary regression coverage.
+Phase 4 — Accelerate large sparse selection clears by enumerating only occupied RLE columns within the selected X/Y/Z range, with a mutation-safe horizontal chunk index and large-region diagnostics.
+Phase 3 — Process large selection Fill/Clear operations in short dispatcher slices, report progress, allow cancellation, and batch custom 3D-block fills without queuing per-cell render work.
+Phase 2 — Refresh rectangular selection edits from chunk bounds, remove per-voxel changed-cell lists for fill/clear, and add negative-coordinate/chunk-boundary range diagnostics.
+Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages instead of probing all 4,096 positions per block, using vertical collision-span updates, and sharing packed custom-shape collision masks across bulk placements.
 1.6.100 — Restore the newest world save source on startup and world switching; commit only dirty chunks on shutdown and avoid redundant startup snapshots.
 1.6.099 — Unify complete Connected Blocks traversal, generate merged exterior previews off-thread, and move shutdown persistence off the WPF dispatcher.
 1.6.097 — Persist the active world snapshot at shutdown and restore it when it is newer than the autosave manifest.

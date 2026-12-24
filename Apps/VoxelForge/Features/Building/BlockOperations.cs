@@ -110,10 +110,17 @@ public partial class MainWindow
     }
 
     private bool ApplyPlaceCentersBatch(
-        IReadOnlyList<Cell> centers, bool immediateBuild = true, bool captureUndo = true)
+        IReadOnlyList<Cell> centers,
+        bool immediateBuild = true,
+        bool captureUndo = true,
+        Cell? refreshBoundsMin = null,
+        Cell? refreshBoundsMax = null,
+        BlockDefinition? selectedOverride = null,
+        bool deferSideEffects = false,
+        Action<IReadOnlyList<Cell>>? onApplied = null)
     {
         if (centers.Count == 0) return false;
-        BlockDefinition selected = SelectedBlock;
+        BlockDefinition selected = selectedOverride ?? SelectedBlock;
         bool customShape = selected.CustomShapeVoxels is { Length: 4096 };
         if (selected.CustomShapeVoxels is { Length: 4096 } shapeData &&
             !shapeData.Any(static occupied => occupied))
@@ -127,14 +134,11 @@ public partial class MainWindow
         var candidates = new HashSet<Cell>();
         if (customShape)
         {
-            HashSet<Cell> parentsContainingSmallBlocks = _smallVoxels.Keys
-                .Select(ToBlockCell)
-                .ToHashSet();
             for (int i = 0; i < centers.Count; i++)
             {
                 Cell parent = centers[i];
                 if (!CanPlaceCell(parent)) continue;
-                if (parentsContainingSmallBlocks.Contains(parent)) continue;
+                if (_smallVoxels.ContainsBlockPage(parent.X, parent.Y, parent.Z)) continue;
                 candidates.Add(parent);
             }
         }
@@ -164,11 +168,23 @@ public partial class MainWindow
             new KeyValuePair<Cell, BlockDefinition>(cell, selected)));
         if (applied.Count == 0) return false;
         if (immediateBuild)
-            RefreshChunksForCells(applied, immediateBuild: true);
-        else
+        {
+            if (refreshBoundsMin is Cell min && refreshBoundsMax is Cell max)
+                RefreshChunksForBounds(min, max, immediateBuild: true);
+            else
+                RefreshChunksForCells(applied, immediateBuild: true);
+        }
+        else if (!deferSideEffects)
+        {
             foreach (Cell cell in applied) _pendingRenderCells.Add(cell);
-        EmitEditFeedback(applied, placing: true);
-        ScheduleAutosave();
+        }
+
+        if (!deferSideEffects)
+        {
+            EmitEditFeedback(applied, placing: true);
+            ScheduleAutosave();
+        }
+        onApplied?.Invoke(applied);
         return true;
     }
 
