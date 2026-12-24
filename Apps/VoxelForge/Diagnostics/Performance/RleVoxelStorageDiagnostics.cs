@@ -21,6 +21,7 @@ internal static class RleVoxelStorageDiagnostics
         return
         [
             RunRegressionTests(cancellationToken),
+            MeasureSparseRegionColumnEnumeration(cancellationToken),
             MeasureRleVerticalFill(cancellationToken),
             MeasureDictionaryVerticalFill(cancellationToken)
         ];
@@ -326,6 +327,50 @@ internal static class RleVoxelStorageDiagnostics
         var key = (x, y, z);
         if (type == 0) reference.Remove(key);
         else reference[key] = type;
+    }
+
+    private static RleStorageDiagnosticResult MeasureSparseRegionColumnEnumeration(CancellationToken cancellationToken)
+    {
+        const int occupiedColumns = 2_000;
+        const int minCoordinate = -100_000;
+        const int maxCoordinate = 100_000;
+        const int iterations = 3;
+        var storage = new RleVoxelStorage();
+        for (int index = 0; index < occupiedColumns; index++)
+        {
+            if ((index & 127) == 0)
+                cancellationToken.ThrowIfCancellationRequested();
+            int x = -50_000 + index * 50;
+            int z = 40_000 - index * 37;
+            storage.SetVoxelType(x, 64, z, 1);
+        }
+
+        long ticks = 0;
+        long allocated = 0;
+        for (int iteration = 0; iteration <= iterations; iteration++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int found = 0;
+            long allocationStart = GC.GetAllocatedBytesForCurrentThread();
+            long start = Stopwatch.GetTimestamp();
+            foreach (RleVoxelColumnAddress _ in storage.EnumerateOccupiedColumnsInRegion(
+                minCoordinate, maxCoordinate, 0, 128, minCoordinate, maxCoordinate))
+                found++;
+            long elapsed = Stopwatch.GetTimestamp() - start;
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - allocationStart;
+            if (found != occupiedColumns)
+                throw new InvalidDataException("Sparse region query omitted or duplicated occupied columns.");
+            if (iteration > 0)
+            {
+                ticks += elapsed;
+                allocated += bytes;
+            }
+        }
+
+        return new RleStorageDiagnosticResult(
+            "Sparse clear query: 2,000 occupied columns in a 200,001 × 200,001 selection",
+            ticks * 1_000.0 / Stopwatch.Frequency / iterations,
+            allocated / iterations, occupiedColumns, "occupied columns", iterations);
     }
 
     private static RleStorageDiagnosticResult MeasureRleVerticalFill(CancellationToken cancellationToken)
