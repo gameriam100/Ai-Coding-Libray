@@ -161,6 +161,26 @@ public partial class MainWindow
 
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        // Finish/cancel the world edit before tearing down the render context;
+        // its final chunk invalidation still needs the normal renderer lifecycle.
+        if (_selectionShutdownWaitInProgress)
+        {
+            e.Cancel = true;
+            return;
+        }
+        if (_selectionOperationTask is Task selectionTask)
+        {
+            e.Cancel = true;
+            _selectionShutdownWaitInProgress = true;
+            _selectionOperationCancellation?.Cancel();
+            try { await selectionTask; }
+            catch (Exception exception) { Trace.WriteLine($"Selection shutdown wait failed: {exception}"); }
+            finally { _selectionShutdownWaitInProgress = false; }
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+                Close();
+            return;
+        }
+
         int applicationShutdown = Volatile.Read(ref _applicationShutdownState);
         if (applicationShutdown == 1)
         {
@@ -222,10 +242,6 @@ public partial class MainWindow
 
     private async Task CompleteWindowShutdownAsync()
     {
-        _selectionOperationCancellation?.Cancel();
-        if (_selectionOperationTask is Task selectionTask)
-            await selectionTask;
-
         CancelConnectedPreviewRequest();
         ShutdownBenchmarkSuite();
         PlayerMotionSnapshot? finalMotion = StopMovementFrames(retainLatestCamera: true);
