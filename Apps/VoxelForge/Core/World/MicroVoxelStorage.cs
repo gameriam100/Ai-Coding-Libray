@@ -59,14 +59,38 @@ public partial class MainWindow
         // block-space selection; do not scan unrelated microvoxels in the world.
         public IEnumerable<MicroCell> EnumerateBlockRegion(Cell min, Cell max)
         {
-            if (min.X > max.X || min.Y > max.Y || min.Z > max.Z)
+            if (min.X > max.X || min.Y > max.Y || min.Z > max.Z || _pages.Count == 0)
                 yield break;
 
-            for (int y = min.Y; y <= max.Y; y++)
-            for (int z = min.Z; z <= max.Z; z++)
-            for (int x = min.X; x <= max.X; x++)
-                foreach (MicroCell cell in EnumerateBlockPage(x, y, z))
-                    yield return cell;
+            // Choose the smaller index walk: probe selected page coordinates for
+            // small regions, or snapshot only matching allocated page keys when
+            // the selection covers more pages than the world currently stores.
+            double selectionPageCount =
+                ((double)max.X - min.X + 1) *
+                ((double)max.Y - min.Y + 1) *
+                ((double)max.Z - min.Z + 1);
+            if (selectionPageCount <= _pages.Count)
+            {
+                for (int y = min.Y; y <= max.Y; y++)
+                for (int z = min.Z; z <= max.Z; z++)
+                for (int x = min.X; x <= max.X; x++)
+                    foreach (MicroCell cell in EnumerateBlockPage(x, y, z))
+                        yield return cell;
+                yield break;
+            }
+
+            MicroPageKey[] matchingPages = _pages.Keys
+                .Where(key => key.X >= min.X && key.X <= max.X &&
+                              key.Y >= min.Y && key.Y <= max.Y &&
+                              key.Z >= min.Z && key.Z <= max.Z)
+                .ToArray();
+            foreach (MicroPageKey key in matchingPages)
+            {
+                if (!_pages.TryGetValue(key, out MicroPage? page))
+                    continue;
+                foreach (KeyValuePair<MicroCell, ushort> entry in EnumeratePageCells(key, page))
+                    yield return entry.Key;
+            }
         }
 
         public IReadOnlyList<VoxelRegionSnapshot<KeyValuePair<MicroCell, ushort>>> CaptureDirtyRegionSnapshots(bool includeAll)
