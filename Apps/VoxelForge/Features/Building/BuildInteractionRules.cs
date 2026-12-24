@@ -3,9 +3,11 @@ namespace VoxelForge.Native;
 internal static class BuildInteractionRules
 {
     public static bool ShouldUseConnectedBlockAction(
-        bool connectedBlocksEnabled, bool smallBlocksMode, bool isFloor, bool hasVoxel)
+        bool connectedBlocksEnabled, bool isFloor, bool hasVoxel)
     {
-        return connectedBlocksEnabled && !smallBlocksMode && !isFloor && hasVoxel;
+        // Connected Blocks is a dedicated full-size editing mode, so the legacy
+        // small-block preference must not suppress its group actions.
+        return connectedBlocksEnabled && !isFloor && hasVoxel;
     }
 
     public static (double X, double Y, double Z) ResolveRayBoundaryNormal(

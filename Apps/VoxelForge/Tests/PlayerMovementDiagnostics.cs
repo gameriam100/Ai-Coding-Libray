@@ -11,7 +11,7 @@ internal static class PlayerMovementDiagnostics
         VerifyFixedTickAndFrameDeltaClamp();
         VerifyNormalizedMovementAcrossFrameRates();
         VerifyMovementKeyReleaseAfterRestart();
-        VerifyShiftAxisLockAndVerticalMovementBindings();
+        VerifyShiftDownwardMovementBindings();
         VerifyMouseWheelMovementSpeedRules();
         VerifyWorldBoundariesIncludingNoClip();
         VerifyRegularBlockCollisionAndWallSliding();
@@ -96,19 +96,27 @@ internal static class PlayerMovementDiagnostics
             throw new InvalidOperationException("A simulation started with no held keys must accept input immediately.");
     }
 
-    private static void VerifyShiftAxisLockAndVerticalMovementBindings()
+    private static void VerifyShiftDownwardMovementBindings()
     {
-        var leftShiftAxisLock = new PlayerMovementKeys(
-            Forward: false, Left: false, Back: false, Right: false,
-            Up: false, Down: false, Sprint: false);
-        if (PlayerMovementRules.GetNormalizedDirection(0, leftShiftAxisLock).LengthSquared > 1e-8)
-            throw new InvalidOperationException("Left Shift must toggle axis lock without moving the first-person player.");
+        foreach ((bool leftShift, bool rightShift, string label) in new[]
+        {
+            (true, false, "Left Shift"),
+            (false, true, "Right Shift")
+        })
+        {
+            if (!PlayerMovementRules.IsDownMovementKeyPressed(leftShift, rightShift))
+                throw new InvalidOperationException($"{label} must be recognized as a downward movement key.");
+            var descend = new PlayerMovementKeys(
+                Forward: false, Left: false, Back: false, Right: false,
+                Up: false,
+                Down: PlayerMovementRules.IsDownMovementKeyPressed(leftShift, rightShift),
+                Sprint: false);
+            AssertNear(PlayerMovementRules.GetNormalizedDirection(0, descend).Y, -1,
+                $"{label} downward movement binding");
+        }
 
-        var rightShiftDescend = new PlayerMovementKeys(
-            Forward: false, Left: false, Back: false, Right: false,
-            Up: false, Down: true, Sprint: false);
-        AssertNear(PlayerMovementRules.GetNormalizedDirection(0, rightShiftDescend).Y, -1,
-            "Right Shift downward movement binding");
+        if (PlayerMovementRules.IsDownMovementKeyPressed(false, false))
+            throw new InvalidOperationException("Downward movement must stop when neither Shift key is held.");
     }
 
     private static void VerifyMouseWheelMovementSpeedRules()

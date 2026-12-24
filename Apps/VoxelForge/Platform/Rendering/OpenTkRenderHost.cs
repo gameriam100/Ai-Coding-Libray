@@ -78,6 +78,7 @@ internal sealed class OpenTkRenderHost : IDisposable
     public event Action<double, double, bool, bool, bool>? PointerMoved;
     public event Action<double>? PointerWheel;
     public event Action? MenuToggleRequested;
+    public event Action<Keys, bool>? KeyPressed;
     public event Action<int, int>? FramebufferResized;
     public event Action<RenderFrameMetrics>? FrameRendered;
     public event Action<Exception>? Failed;
@@ -681,6 +682,8 @@ internal sealed class OpenTkRenderHost : IDisposable
 
     private void NotifyMenuToggleRequested() => MenuToggleRequested?.Invoke();
 
+    private void NotifyKeyPressed(Keys key, bool isRepeat) => KeyPressed?.Invoke(key, isRepeat);
+
     private void NotifyPointerButton(RenderPointerButton button, bool pressed)
     {
         int mask = button switch
@@ -842,6 +845,7 @@ internal sealed class OpenTkRenderHost : IDisposable
         protected override void OnKeyDown(KeyboardKeyEventArgs e)
         {
             base.OnKeyDown(e);
+            _host.NotifyKeyPressed(e.Key, e.IsRepeat);
             if (e.Key == Keys.E && !e.IsRepeat)
                 _host.NotifyMenuToggleRequested();
         }

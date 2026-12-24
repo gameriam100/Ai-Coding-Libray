@@ -60,18 +60,10 @@ public partial class MainWindow
         Key pressedKey = e.Key == Key.System ? e.SystemKey : e.Key;
         bool gameplayInput = _isInteractive && !_interactiveMenuOpen;
         bool textInputFocused = Keyboard.FocusedElement is TextBox or ComboBox;
-        bool axisLockKey = pressedKey == Key.LeftShift || (!_isInteractive && pressedKey == Key.RightShift);
+        bool axisLockKey = pressedKey == Key.L;
         if (axisLockKey && !_interactiveMenuOpen && !e.IsRepeat && (!textInputFocused || gameplayInput))
         {
-            _axisLockEnabled = !_axisLockEnabled;
-            _strokeShiftLockActive = false;
-            _strokeLineAxis = null;
-            _strokeLineAnchorCell = _strokeLastCenter ?? _strokeStartCell;
-            ShowStatus(_axisLockEnabled
-                ? "Axis lock enabled. Building strokes stay on a straight axis; press Left Shift again to disable."
-                : "Axis lock disabled. Building strokes can move freely across the target plane.");
-            _lastPreviewSignature = null;
-            UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
+            ToggleAxisLock();
             if (gameplayInput) { e.Handled = true; return; }
         }
         if (pressedKey == Key.Z && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { Undo(); e.Handled = true; return; }
@@ -84,6 +76,15 @@ public partial class MainWindow
         }
         if (pressedKey == Key.Escape && _isInteractive && _interactiveMenuOpen) { CloseInteractiveMenu(); e.Handled = true; return; }
         if (pressedKey == Key.Escape && _isInteractive) { ExitInteractiveMode(); e.Handled = true; return; }
+        bool selectionDeleteKey = pressedKey is Key.Back or Key.Delete;
+        if (!textInputFocused && selectionDeleteKey &&
+            BuildModeRules.UsesRegionSelection(_editorMode) &&
+            _selectionA is Cell && _selectionB is Cell)
+        {
+            DeleteSelectedArea();
+            e.Handled = true;
+            return;
+        }
         if (gameplayInput && pressedKey == Key.Enter && _editorMode == "Selection")
         {
             if (_selectionA is Cell && _selectionB is Cell)
@@ -156,6 +157,29 @@ public partial class MainWindow
             }));
         }
         catch (InvalidOperationException) { }
+    }
+
+    private void ToggleAxisLock()
+    {
+        _axisLockEnabled = !_axisLockEnabled;
+        _strokeShiftLockActive = false;
+        _strokeLineAxis = null;
+        _strokeLineAnchorCell = _strokeLastCenter ?? _strokeStartCell;
+        ShowStatus(_axisLockEnabled
+            ? "Axis lock enabled. Building strokes stay on a straight axis; press L again to disable."
+            : "Axis lock disabled. Building strokes can move freely across the target plane.");
+        UpdateFirstPersonInputStatusOverlay();
+        _lastPreviewSignature = null;
+        UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
+    }
+
+    private void UpdateFirstPersonInputStatusOverlay()
+    {
+        if (_diagnosticsHudOverlay is null) return;
+        _diagnosticsHudOverlay.FirstPersonInputText.Text =
+            _isInteractive && !_interactiveMenuOpen
+                ? $"Axis lock {(_axisLockEnabled ? "ON" : "OFF")} · Press L to toggle · Hold either Shift key to descend"
+                : "First-person input: idle";
     }
 
     private static bool IsAltKeyEvent(KeyEventArgs e)

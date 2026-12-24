@@ -124,7 +124,7 @@ public partial class MainWindow
     private bool IsConnectedBlockTarget(HitInfo? hit) =>
         BuildModeRules.IsConnectedBlocksMode(_editorMode) &&
         BuildInteractionRules.ShouldUseConnectedBlockAction(
-            true, _smallBlocksMode, hit?.IsFloor ?? true,
+            true, hit?.IsFloor ?? true,
             hit is not null && _voxels.ContainsKey(hit.Cell));
 
     private void OpenMenuSection(string section)

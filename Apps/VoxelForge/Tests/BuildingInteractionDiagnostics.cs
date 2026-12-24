@@ -10,19 +10,16 @@ internal static class BuildingInteractionDiagnostics
         VerifyRayBoundaryNormalRules();
         VerifyFirstPersonHoldRepeatRules();
 
-        if (BuildInteractionRules.ShouldUseConnectedBlockAction(true, false, true, false))
+        if (BuildInteractionRules.ShouldUseConnectedBlockAction(true, true, false))
             throw new InvalidOperationException("Connected-block editing must not intercept the empty floor.");
 
-        if (BuildInteractionRules.ShouldUseConnectedBlockAction(true, false, false, false))
+        if (BuildInteractionRules.ShouldUseConnectedBlockAction(true, false, false))
             throw new InvalidOperationException("Connected-block editing must not intercept an unoccupied cell.");
 
-        if (BuildInteractionRules.ShouldUseConnectedBlockAction(true, true, false, true))
-            throw new InvalidOperationException("Connected-block editing must not override small-block editing.");
+        if (!BuildInteractionRules.ShouldUseConnectedBlockAction(true, false, true))
+            throw new InvalidOperationException("A connected-block mode must act on occupied full-size voxels, even when the legacy small-block preference is enabled.");
 
-        if (!BuildInteractionRules.ShouldUseConnectedBlockAction(true, false, false, true))
-            throw new InvalidOperationException("An occupied full-size voxel should activate connected-block editing.");
-
-        if (BuildInteractionRules.ShouldUseConnectedBlockAction(false, false, false, true))
+        if (BuildInteractionRules.ShouldUseConnectedBlockAction(false, false, true))
             throw new InvalidOperationException("Connected-block editing must remain disabled when the tool is off.");
     }
 

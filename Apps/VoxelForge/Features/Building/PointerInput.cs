@@ -69,7 +69,12 @@ public partial class MainWindow
         // Repair the OS clip immediately after the click. A background keep-alive
         // also verifies it after the native event pump has finished processing input.
         if (_isInteractive && !_interactiveMenuOpen && IsActive)
+        {
             ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
+            // Apply the final lock after the current WPF/GLFW mouse event has
+            // completed; menu capture changes can otherwise immediately undo it.
+            QueueInteractivePointerRestore();
+        }
     }
 
     private void RawSelectionDragDelta(double deltaX, double deltaY)
@@ -146,12 +151,15 @@ public partial class MainWindow
             return PointerInteractionMode.SelectionIdle;
         }
 
-        if ((button == MouseButton.Left || button == MouseButton.Right) && _smallBlocksMode)
-            return PointerInteractionMode.SmallBlockEdit;
+        // The dedicated Connected Blocks editor mode always targets full-size
+        // voxels, even when the legacy small-block preference is enabled.
         if ((button == MouseButton.Left || button == MouseButton.Right) &&
             IsConnectedBlockTarget(hit) && _smallPlaceStrokeCells.Count == 0 &&
             _selectionDrag is null && _selectionPickMode == 0)
             return PointerInteractionMode.ConnectedGroup;
+        if ((button == MouseButton.Left || button == MouseButton.Right) &&
+            _smallBlocksMode && !BuildModeRules.IsConnectedBlocksMode(_editorMode))
+            return PointerInteractionMode.SmallBlockEdit;
         return BuildModeRules.SupportsFirstPersonInput(_editorMode)
             ? PointerInteractionMode.BrushStroke
             : PointerInteractionMode.SelectionIdle;
