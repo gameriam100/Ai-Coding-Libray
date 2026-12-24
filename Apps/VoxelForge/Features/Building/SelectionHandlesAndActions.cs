@@ -136,14 +136,18 @@ public partial class MainWindow
         _ => cell with { Z = value }
     };
 
-    private void ApplySelection_Click(object sender, RoutedEventArgs e)
+    private void ApplySelection_Click(object sender, RoutedEventArgs e) =>
+        ApplySelectionOperation((SelectionActionBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Fill");
+
+    private void DeleteSelectedArea() => ApplySelectionOperation("Clear");
+
+    private void ApplySelectionOperation(string action)
     {
         if (_selectionA is null || _selectionB is null) { ShowStatus("Pick both selection corners first."); return; }
         var a = _selectionA.Value; var b = _selectionB.Value;
         int minX = Math.Min(a.X, b.X), maxX = Math.Max(a.X, b.X);
         int minY = Math.Min(a.Y, b.Y), maxY = Math.Max(a.Y, b.Y);
         int minZ = Math.Min(a.Z, b.Z), maxZ = Math.Max(a.Z, b.Z);
-        string action = (SelectionActionBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Fill";
         PushUndo();
         var changedCells = new List<Cell>();
         MicroCell[] clearedMicroCells = Array.Empty<MicroCell>();
