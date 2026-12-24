@@ -161,7 +161,6 @@
         </StackPanel>
     </StackPanel>
 </Button>
-                                <Button x:Name="EnterViewportButton" Content="▶ Play" MinHeight="38" Margin="2" FontSize="14" FontWeight="SemiBold" Background="#2563EB" Foreground="White" Click="EnterViewport_Click" />
                             </StackPanel>
                             <!-- 3D MAKER -->
                             <StackPanel x:Name="SectionMaker" Visibility="Collapsed">
@@ -536,6 +535,19 @@
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="4">
                             <Grid>
                                 <StackPanel x:Name="SectionModes" Margin="2,0,2,8">
+                                    <TextBlock Text="BUILD VIEW" Style="{StaticResource FieldLabel}" Margin="0,0,0,4" />
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="SpectateBuildModeButton" Grid.Column="0" Content="✓ Spectate"
+                                                MinHeight="34" Margin="0,0,3,0" Click="SpectateBuildMode_Click"
+                                                ToolTip="Build with the editor camera and viewport pointer." />
+                                        <Button x:Name="FirstPersonBuildModeButton" Grid.Column="1" Content="▶ First-Person"
+                                                MinHeight="34" Margin="3,0,0,0" Click="EnterViewport_Click"
+                                                ToolTip="Build with the moving first-person camera and centered crosshair." />
+                                    </Grid>
                                     <DockPanel>
                                         <ComboBox x:Name="EditorModeBox" SelectionChanged="EditorModeBox_SelectionChanged">
                                         <ComboBoxItem Content="Vanilla" />
