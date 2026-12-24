@@ -28,32 +28,7 @@ public partial class MainWindow : Window
         LoadWaypoints();
         InitializeWorldView();
 
-        string worldFilePath = WorldFilePath(_activeWorldId);
-        DateTime autosaveWriteTime = File.Exists(AutosaveManifestPath)
-            ? File.GetLastWriteTimeUtc(AutosaveManifestPath)
-            : File.Exists(LegacyAutosaveManifestPath)
-                ? File.GetLastWriteTimeUtc(LegacyAutosaveManifestPath)
-                : File.Exists(AutosavePath)
-                    ? File.GetLastWriteTimeUtc(AutosavePath)
-                    : DateTime.MinValue;
-        bool worldSnapshotIsNewer = File.Exists(worldFilePath) &&
-            File.GetLastWriteTimeUtc(worldFilePath) > autosaveWriteTime;
-
-        ProjectDto? autosave = null;
-        if (worldSnapshotIsNewer)
-        {
-            try { autosave = await Task.Run(() => ReadProjectFile(worldFilePath)); } catch { }
-            if (autosave is null)
-                autosave = await ReadAutosaveAsync();
-        }
-        else
-        {
-            autosave = await ReadAutosaveAsync();
-            if (autosave is null && File.Exists(worldFilePath))
-            {
-                try { autosave = await Task.Run(() => ReadProjectFile(worldFilePath)); } catch { }
-            }
-        }
+        ProjectDto? autosave = await ReadLatestWorldStateAsync();
         if (_renderShutdown.IsCancellationRequested) return;
         bool restored = false;
         if (autosave is not null)
@@ -96,7 +71,6 @@ public partial class MainWindow : Window
         UpdateViewportHudVisibility();
         UpdateSelectionInfo();
         if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
-        try { await SaveActiveWorldSnapshotAsync(); } catch { }
         _autosaveTimer.Start();
         InitializePositionalAudio();
     }
