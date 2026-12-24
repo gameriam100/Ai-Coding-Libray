@@ -16,8 +16,8 @@ internal sealed class PointerButtonEventGate
     private const int MaxPendingMirrorsPerSource = 64;
     // GLFW input is pumped every 8 ms; a short window covers cross-source delivery
     // without letting an unpaired old click mask a later physical click.
-    private static readonly long MirrorLifetimeTicks =
-        Math.Max(1, System.Diagnostics.Stopwatch.Frequency / 20);
+    private readonly Func<long> _getTimestamp;
+    private readonly long _mirrorLifetimeTicks;
     private static readonly PointerButtonInputSource[] MirrorSources =
     {
         PointerButtonInputSource.RawInput,
@@ -30,13 +30,44 @@ internal sealed class PointerButtonEventGate
     private int _pressedMask;
     private int _acceptedTransitions;
     private int _duplicateTransitions;
+    private int _matchedMirrors;
+    private int _expiredMirrors;
+    private int _recoveredReleases;
     private int _lastAcceptedSource = (int)PointerButtonInputSource.None;
+    private int _lastAcceptedButton = -1;
+    private int _lastAcceptedPressed;
+    private long _lastAcceptedTimestamp;
 
     private readonly record struct TransitionMirror(PointerButtonKind Button, bool Pressed, long Timestamp);
+
+    public PointerButtonEventGate(Func<long>? timestampProvider = null, TimeSpan? mirrorLifetime = null)
+    {
+        _getTimestamp = timestampProvider ?? System.Diagnostics.Stopwatch.GetTimestamp;
+        TimeSpan lifetime = mirrorLifetime ?? TimeSpan.FromMilliseconds(50);
+        if (lifetime <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(mirrorLifetime));
+        _mirrorLifetimeTicks = Math.Max(1, (long)Math.Ceiling(
+            System.Diagnostics.Stopwatch.Frequency * lifetime.TotalSeconds));
+    }
 
     public int PressedMask => Volatile.Read(ref _pressedMask);
     public int AcceptedTransitions => Volatile.Read(ref _acceptedTransitions);
     public int DuplicateTransitions => Volatile.Read(ref _duplicateTransitions);
+    public int MatchedMirrors => Volatile.Read(ref _matchedMirrors);
+    public int ExpiredMirrors => Volatile.Read(ref _expiredMirrors);
+    public int RecoveredReleases => Volatile.Read(ref _recoveredReleases);
+    public int LastAcceptedButton => Volatile.Read(ref _lastAcceptedButton);
+    public bool LastAcceptedPressed => Volatile.Read(ref _lastAcceptedPressed) != 0;
+    public long LastAcceptedTimestamp => Interlocked.Read(ref _lastAcceptedTimestamp);
+    public int PendingMirrors
+    {
+        get
+        {
+            lock (_mirrorSync)
+                return _pendingMirrors.Values.Sum(queue => queue.Count);
+        }
+    }
+
     public PointerButtonInputSource LastAcceptedSource =>
         (PointerButtonInputSource)Volatile.Read(ref _lastAcceptedSource);
 
@@ -77,6 +108,11 @@ internal sealed class PointerButtonEventGate
             {
                 Interlocked.Increment(ref _acceptedTransitions);
                 Volatile.Write(ref _lastAcceptedSource, (int)source);
+                Volatile.Write(ref _lastAcceptedButton, (int)button);
+                Volatile.Write(ref _lastAcceptedPressed, pressed ? 1 : 0);
+                Interlocked.Exchange(ref _lastAcceptedTimestamp, _getTimestamp());
+                if (source == PointerButtonInputSource.PhysicalRecovery && !pressed)
+                    Interlocked.Increment(ref _recoveredReleases);
                 if (source != PointerButtonInputSource.PhysicalRecovery)
                     RecordSourceMirrors(button, pressed, source);
                 return true;
@@ -95,14 +131,17 @@ internal sealed class PointerButtonEventGate
     private bool TryConsumeSourceMirror(
         PointerButtonKind button, bool pressed, PointerButtonInputSource source)
     {
-        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        long now = _getTimestamp();
         lock (_mirrorSync)
         {
             if (!_pendingMirrors.TryGetValue(source, out Queue<TransitionMirror>? queue))
                 return false;
 
-            while (queue.Count > 0 && now - queue.Peek().Timestamp > MirrorLifetimeTicks)
+            while (queue.Count > 0 && now - queue.Peek().Timestamp > _mirrorLifetimeTicks)
+            {
                 queue.Dequeue();
+                Interlocked.Increment(ref _expiredMirrors);
+            }
 
             bool matched = false;
             int remaining = queue.Count;
@@ -114,6 +153,8 @@ internal sealed class PointerButtonEventGate
                 else
                     queue.Enqueue(mirror);
             }
+            if (matched)
+                Interlocked.Increment(ref _matchedMirrors);
             return matched;
         }
     }
@@ -121,7 +162,7 @@ internal sealed class PointerButtonEventGate
     private void RecordSourceMirrors(
         PointerButtonKind button, bool pressed, PointerButtonInputSource acceptedSource)
     {
-        long timestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        long timestamp = _getTimestamp();
         lock (_mirrorSync)
         {
             foreach (PointerButtonInputSource source in MirrorSources)

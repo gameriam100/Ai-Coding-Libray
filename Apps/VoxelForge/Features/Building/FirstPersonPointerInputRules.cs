@@ -11,6 +11,9 @@ internal enum PointerButtonInputSource
 
 internal static class FirstPersonPointerInputRules
 {
+    public static bool ShouldCaptureNativePointer(bool captureEnabled, int pressedButtonMask) =>
+        captureEnabled && (pressedButtonMask & 0b111) != 0;
+
     public static PointerButtonInputSource Resolve(
         bool isInteractive, bool menuOpen, bool rawInputRegistered, bool nativeRendererStarted)
     {

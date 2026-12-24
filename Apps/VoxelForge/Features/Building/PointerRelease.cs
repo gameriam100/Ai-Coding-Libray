@@ -174,8 +174,11 @@ public partial class MainWindow
         if ((GetAsyncKeyState(VkRightButton) & 0x8000) != 0) physicalMask |= 2;
         if ((GetAsyncKeyState(VkMiddleButton) & 0x8000) != 0) physicalMask |= 4;
 
+        Volatile.Write(ref _lastPhysicalPointerPressedMask, physicalMask);
         int missingMask = _pointerButtonEventGate.GetMissingReleaseMask(physicalMask);
+        Volatile.Write(ref _lastMissingPointerReleaseMask, missingMask);
         if (missingMask == 0) return;
+        Interlocked.Exchange(ref _lastPointerRecoveryTimestamp, System.Diagnostics.Stopwatch.GetTimestamp());
 
         Point center = RendererViewportCenter;
         if ((missingMask & 1) != 0)

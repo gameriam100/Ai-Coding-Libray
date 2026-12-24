@@ -92,6 +92,17 @@ internal sealed class OpenTkRenderHost : IDisposable
     public int FramebufferHeight => Math.Max(1, Volatile.Read(ref _framebufferHeight));
     public bool IsStarted => Volatile.Read(ref _started) != 0;
     public bool IsVisibleRequested => Volatile.Read(ref _visibleRequested) != 0;
+    public int PointerButtonMask => Volatile.Read(ref _pointerButtons) & 0b111;
+    public bool PointerCaptureEnabled => Volatile.Read(ref _pointerCaptureEnabled) != 0;
+    public bool IsNativePointerCaptured
+    {
+        get
+        {
+            if (Environment.CurrentManagedThreadId != _mainThreadId) return false;
+            IntPtr handle = NativeHandle;
+            return handle != IntPtr.Zero && GetCapture() == handle;
+        }
+    }
     public bool IsRenderThreadStopped
     {
         get
@@ -249,8 +260,9 @@ internal sealed class OpenTkRenderHost : IDisposable
         IntPtr handle = NativeHandle;
         if (handle == IntPtr.Zero) return;
 
-        bool shouldCapture = Volatile.Read(ref _pointerCaptureEnabled) != 0 &&
-            Volatile.Read(ref _pointerButtons) != 0;
+        bool shouldCapture = FirstPersonPointerInputRules.ShouldCaptureNativePointer(
+            Volatile.Read(ref _pointerCaptureEnabled) != 0,
+            Volatile.Read(ref _pointerButtons));
         IntPtr currentCapture = GetCapture();
         if (shouldCapture)
         {

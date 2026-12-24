@@ -30,11 +30,11 @@ Audit baseline: VoxelForge 1.6.089 on `main`. The recent first-person fixes span
    - Verify key state does not continue after focus loss, menu opening, or gameplay exit, and that returning to gameplay starts from the latest camera snapshot.
    - **Acceptance:** movement is deterministic across frame rates, cannot pass through supported collision shapes, has predictable corner/edge behavior, and follows the documented control model.
 
-5. **Update 5 — add end-to-end first-person diagnostics and a Windows acceptance matrix.**
+5. **Update 5 — add end-to-end first-person diagnostics and a Windows acceptance matrix (implemented in PR #222; physical Windows runs pending).**
    - Extend diagnostics beyond isolated mouse-delta accumulation, transition-gate rules, and lock-condition predicates. Expose the preferred and last accepted button sources, Raw Input registration/last-packet state, native capture state, last Win32 registration/clip error, current lock state, held-button mask, mirror matches/expired mirrors, recovered releases, and the camera sequence used for the last build action.
    - Add regression checks for Raw Input present/silent/unavailable cases, cross-source complete-cycle pairing, expired mirrors, native capture/release, physical-state recovery, focus/menu reset, ordered move-plus-click packets, and repeat placement/breaking.
    - Run a Windows matrix with Raw Input enabled, Raw Input button packets suppressed while mouse movement continues, forced registration failure, and the native renderer unavailable. Include quick click, hold, rapid repeated clicks, click while turning, release outside the viewport, open/close menu while held, Alt+Tab, minimize/restore, resize, DPI scaling, multi-monitor, and viewport hide/show. Keep a manual in-game check because CI compilation cannot prove physical mouse behavior.
-   - **Acceptance:** all standalone diagnostics and Windows build/publish checks pass, the manual matrix has no lost/duplicated edits, stuck buttons, or cursor escapes, and each result states whether it was automated or physically verified.
+   - **Automated acceptance:** expose the live first-person routing/lock/button/camera state, exercise source pairing, expiry, reset, ordering, capture rules, release recovery, and hold-repeat gating in standalone diagnostics, and pass the Windows build/publish checks. **Manual acceptance remains pending:** record each physical Windows matrix result separately; CI cannot mark those cases passed.
 
 Implementation order: Updates 1–3 address input/cursor/build reliability; Update 4 is isolated movement/collision work; Update 5 supplies the regression and release gate for the preceding updates. Keep each update in its own focused branch and PR.
 

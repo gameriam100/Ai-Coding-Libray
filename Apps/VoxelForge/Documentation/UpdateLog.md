@@ -1,3 +1,4 @@
+1.6.094 — Expose first-person routing, Raw Input activity, native capture, clip failures, button recovery, mirror metrics, and build-action camera sequences; add an executable Windows acceptance matrix.
 1.6.093 — Sweep first-person collision against thin 16³ cells, preserve wall sliding, clamp noclip to world bounds, and gate held keys after focus/menu restart.
 1.6.092 — Apply ordered mouse look before first-person build actions and bind raycasts to sequenced camera poses.
 1.6.091 — Centralize first-person cursor lock, move clip recovery off the WPF dispatcher, and handle DPI/display/window visibility transitions.

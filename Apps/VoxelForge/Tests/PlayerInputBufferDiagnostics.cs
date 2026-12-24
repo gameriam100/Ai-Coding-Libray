@@ -18,6 +18,10 @@ internal static class PlayerInputBufferDiagnostics
         VerifyButtonTransitionsAreDeduplicatedAcrossSources();
         VerifyNativeFallbackWhenRawInputIsSilent();
         VerifyMissingPointerReleasesAreDetected();
+        VerifyMirrorExpiryAndPendingCounts();
+        VerifyFocusResetClearsMirrorsAndHeldState();
+        VerifySamePacketMotionPrecedesButtonAction();
+        VerifyNativePointerCaptureRules();
     }
 
     private static void VerifyAccumulationAndSingleConsumption()
@@ -233,6 +237,8 @@ internal static class PlayerInputBufferDiagnostics
             throw new InvalidOperationException("Cross-source diagnostics must count two accepted transitions and four mirrored duplicates.");
         if (gate.LastAcceptedSource != PointerButtonInputSource.RawInput || gate.PressedMask != 0)
             throw new InvalidOperationException("The accepted source and final button state must match the input sequence.");
+        if (gate.MatchedMirrors != 4 || gate.ExpiredMirrors != 0 || gate.PendingMirrors != 0)
+            throw new InvalidOperationException("Cross-source click-cycle diagnostics must count matched and fully consumed mirrors.");
     }
 
     private static void VerifyNativeFallbackWhenRawInputIsSilent()
@@ -248,6 +254,8 @@ internal static class PlayerInputBufferDiagnostics
             throw new InvalidOperationException("A later Raw Input copy must not replay a native fallback release.");
         if (gate.PressedMask != 0 || gate.AcceptedTransitions != 2 || gate.DuplicateTransitions != 2)
             throw new InvalidOperationException("Silent Raw Input fallback must complete one press/release cycle exactly once.");
+        if (gate.MatchedMirrors != 2 || gate.LastAcceptedSource != PointerButtonInputSource.NativeRenderer)
+            throw new InvalidOperationException("Native fallback telemetry must report Raw Input mirror matches and the native accepted source.");
     }
 
     private static void VerifyMissingPointerReleasesAreDetected()
@@ -270,6 +278,83 @@ internal static class PlayerInputBufferDiagnostics
         gate.Reset();
         if (gate.GetMissingReleaseMask(0) != 0)
             throw new InvalidOperationException("Focus-loss reset must clear all pending button recovery state.");
+        if (gate.RecoveredReleases != 1 ||
+            gate.LastAcceptedSource != PointerButtonInputSource.PhysicalRecovery)
+            throw new InvalidOperationException("Physical recovery must be counted and expose its accepted source.");
+    }
+
+    private static void VerifyMirrorExpiryAndPendingCounts()
+    {
+        long now = 0;
+        var gate = new PointerButtonEventGate(
+            timestampProvider: () => now,
+            mirrorLifetime: TimeSpan.FromMilliseconds(50));
+
+        if (!gate.TryAccept(PointerButtonKind.Left, true, PointerButtonInputSource.RawInput))
+            throw new InvalidOperationException("The initial Raw Input press should be accepted.");
+        if (gate.PendingMirrors != 2)
+            throw new InvalidOperationException("An accepted transition should create one mirror for each alternate input source.");
+
+        now = System.Diagnostics.Stopwatch.Frequency / 10;
+        if (gate.TryAccept(PointerButtonKind.Left, true, PointerButtonInputSource.NativeRenderer))
+            throw new InvalidOperationException("An expired duplicate press must not re-press a held button.");
+        if (gate.ExpiredMirrors != 1 || gate.MatchedMirrors != 0)
+            throw new InvalidOperationException("Mirror expiry must be counted separately from a matched duplicate.");
+        if (gate.PendingMirrors != 1)
+            throw new InvalidOperationException("Expiring one source mirror must retain the still-pending mirror for the other source.");
+    }
+
+    private static void VerifyFocusResetClearsMirrorsAndHeldState()
+    {
+        var gate = new PointerButtonEventGate();
+        if (!gate.TryAccept(PointerButtonKind.Right, true, PointerButtonInputSource.RawInput))
+            throw new InvalidOperationException("The pre-focus-loss press should be accepted.");
+        if (gate.PressedMask != 0b010 || gate.PendingMirrors == 0)
+            throw new InvalidOperationException("The setup must leave a held button and outstanding mirrors.");
+
+        gate.Reset();
+        if (gate.PressedMask != 0 || gate.PendingMirrors != 0)
+            throw new InvalidOperationException("Focus/menu reset must clear held buttons and outstanding source mirrors.");
+
+        if (!gate.TryAccept(PointerButtonKind.Right, true, PointerButtonInputSource.NativeRenderer))
+            throw new InvalidOperationException("A fresh press after focus returns must not be suppressed by an old source mirror.");
+    }
+
+    private static void VerifySamePacketMotionPrecedesButtonAction()
+    {
+        var buffer = new AtomicMouseDeltaBuffer();
+        var gate = new PointerButtonEventGate();
+        bool buttonAccepted = false;
+        OrderedPointerPacketRouter.Dispatch(
+            hasMotion: true,
+            deltaX: 7,
+            deltaY: -4,
+            enqueueMotion: (x, y) => buffer.Add(x, y),
+            dispatchButtons: () =>
+            {
+                OrderedMouseDeltaSnapshot poseInput = buffer.ConsumeOrdered();
+                if (poseInput.Sequence != 1 || poseInput.X != 7 || poseInput.Y != -4)
+                    throw new InvalidOperationException("A same-packet click must observe its look delta before dispatch.");
+                buttonAccepted = gate.TryAccept(
+                    PointerButtonKind.Right, true, PointerButtonInputSource.RawInput);
+            });
+
+        if (!buttonAccepted || gate.PressedMask != 0b010)
+            throw new InvalidOperationException("The ordered same-packet right-button action should be accepted once.");
+    }
+
+    private static void VerifyNativePointerCaptureRules()
+    {
+        if (FirstPersonPointerInputRules.ShouldCaptureNativePointer(false, 0b001))
+            throw new InvalidOperationException("The native renderer must not capture a button when pointer capture is disabled.");
+        if (FirstPersonPointerInputRules.ShouldCaptureNativePointer(true, 0))
+            throw new InvalidOperationException("The native renderer must release capture when no physical button remains held.");
+        if (!FirstPersonPointerInputRules.ShouldCaptureNativePointer(true, 0b001) ||
+            !FirstPersonPointerInputRules.ShouldCaptureNativePointer(true, 0b010) ||
+            !FirstPersonPointerInputRules.ShouldCaptureNativePointer(true, 0b100))
+            throw new InvalidOperationException("Any held left, right, or middle button must retain native capture while enabled.");
+        if (FirstPersonPointerInputRules.ShouldCaptureNativePointer(true, 0b1000))
+            throw new InvalidOperationException("Unknown button bits must not trigger native pointer capture.");
     }
 
     private static void VerifyFirstPersonPointerLockLifecycle()
