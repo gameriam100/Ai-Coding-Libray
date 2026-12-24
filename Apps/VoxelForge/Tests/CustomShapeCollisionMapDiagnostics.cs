@@ -15,6 +15,19 @@ internal static class CustomShapeCollisionMapDiagnostics
             firstSnapshot.Length != 64 || (firstSnapshot.Span[123 >> 6] & (1UL << (123 & 63))) == 0)
             throw new InvalidOperationException("Custom collision map did not retain an immutable copy of the shape.");
 
+        var sharedShape = new bool[16 * 16 * 16];
+        sharedShape[31] = true;
+        ReadOnlyMemory<ulong> sharedSnapshot = map.CreateSnapshot(sharedShape);
+        var secondCell = new Cell(-18, 4, 23);
+        map.SetPacked(cell, sharedSnapshot);
+        map.SetPacked(secondCell, sharedSnapshot);
+        sharedShape[31] = false;
+        if (!map.TryGetValue(cell, out ReadOnlyMemory<ulong> firstShared) ||
+            !map.TryGetValue(secondCell, out ReadOnlyMemory<ulong> secondShared) ||
+            !firstShared.Equals(secondShared) ||
+            (firstShared.Span[31 >> 6] & (1UL << (31 & 63))) == 0)
+            throw new InvalidOperationException("Custom collision instances did not safely share one immutable packed shape.");
+
         var replacement = new bool[16 * 16 * 16];
         replacement[456] = true;
         map.Set(cell, replacement);
