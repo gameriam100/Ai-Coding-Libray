@@ -316,7 +316,11 @@ public partial class MainWindow
         var expanded = expandingLargeBlock ? ExpandBlockToMicroCells(parent) : new List<MicroCell>();
         if (!_smallVoxels.TryGetValue(target, out ushort brokenMaterialId))
         {
-            if (expanded.Count > 0) RefreshChunksForMicroCells(expanded);
+            if (expanded.Count > 0)
+            {
+                RefreshChunksForMicroCells(expanded);
+                ScheduleAutosave();
+            }
             return expanded.Count > 0;
         }
         BlockDefinition brokenBlock = _materials.GetBlock(brokenMaterialId);
