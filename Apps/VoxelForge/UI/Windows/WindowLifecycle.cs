@@ -174,7 +174,7 @@ public partial class MainWindow
             _selectionShutdownWaitInProgress = true;
             _selectionOperationCancellation?.Cancel();
             try { await selectionTask; }
-            catch (Exception exception) { Trace.WriteLine($"Selection shutdown wait failed: {exception}"); }
+            catch (Exception exception) { System.Diagnostics.Trace.WriteLine($"Selection shutdown wait failed: {exception}"); }
             finally { _selectionShutdownWaitInProgress = false; }
             if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
                 Close();
