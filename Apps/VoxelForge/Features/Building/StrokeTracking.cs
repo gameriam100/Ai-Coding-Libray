@@ -166,7 +166,7 @@ public partial class MainWindow
 
     private Cell ConstrainStrokeTarget(Cell target)
     {
-        bool shift = _axisLockEnabled || _brushMode == "Drawing";
+        bool shift = _axisLockEnabled;
         if (!shift || _strokeStartCell is not Cell start)
         {
             _strokeShiftLockActive = false;
