@@ -110,7 +110,11 @@ public partial class MainWindow
     }
 
     private bool ApplyPlaceCentersBatch(
-        IReadOnlyList<Cell> centers, bool immediateBuild = true, bool captureUndo = true)
+        IReadOnlyList<Cell> centers,
+        bool immediateBuild = true,
+        bool captureUndo = true,
+        Cell? refreshBoundsMin = null,
+        Cell? refreshBoundsMax = null)
     {
         if (centers.Count == 0) return false;
         BlockDefinition selected = SelectedBlock;
@@ -161,9 +165,16 @@ public partial class MainWindow
             new KeyValuePair<Cell, BlockDefinition>(cell, selected)));
         if (applied.Count == 0) return false;
         if (immediateBuild)
-            RefreshChunksForCells(applied, immediateBuild: true);
+        {
+            if (refreshBoundsMin is Cell min && refreshBoundsMax is Cell max)
+                RefreshChunksForBounds(min, max, immediateBuild: true);
+            else
+                RefreshChunksForCells(applied, immediateBuild: true);
+        }
         else
+        {
             foreach (Cell cell in applied) _pendingRenderCells.Add(cell);
+        }
         EmitEditFeedback(applied, placing: true);
         ScheduleAutosave();
         return true;
