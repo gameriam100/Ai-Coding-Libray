@@ -51,6 +51,69 @@ public partial class MainWindow
                     dirty.Add(key with { X = key.X + ox, Y = key.Y + oy, Z = key.Z + oz });
         }
         dirty.RemoveWhere(key => key.Y < 0 || key.Y * RenderChunkSize >= WorldHeight);
+        RefreshDirtyChunkSet(
+            dirty, primaryChunks, immediateBuild,
+            updatePreview: !_isInteractive,
+            startDebounceOnImmediate: false);
+    }
+
+    // Rectangular selection fills/clears already know their inclusive bounds.
+    // Derive the complete set of touched render chunks and their boundary halo
+    // directly from those bounds instead of re-walking every changed voxel.
+    private void RefreshChunksForBounds(
+        Cell min, Cell max, bool immediateBuild = true, int chunkPadding = 0)
+    {
+        if (min.X > max.X || min.Y > max.Y || min.Z > max.Z)
+            return;
+
+        int lightCells = _lightSourceCellsPendingRefresh.RemoveWhere(cell =>
+            cell.X >= min.X && cell.X <= max.X &&
+            cell.Y >= min.Y && cell.Y <= max.Y &&
+            cell.Z >= min.Z && cell.Z <= max.Z);
+        if (lightCells > 0)
+            chunkPadding = Math.Max(chunkPadding, 1);
+
+        ChunkKeyBounds affected = ChunkRangeMath.GetAffectedChunkBounds(
+            min, max, RenderChunkSize, chunkPadding);
+        int primaryMinX = FloorDiv16(min.X);
+        int primaryMinY = FloorDiv16(min.Y);
+        int primaryMinZ = FloorDiv16(min.Z);
+        int primaryMaxX = FloorDiv16(max.X);
+        int primaryMaxY = FloorDiv16(max.Y);
+        int primaryMaxZ = FloorDiv16(max.Z);
+
+        var dirty = new HashSet<RenderChunkKey>();
+        var primary = new List<RenderChunkKey>();
+        for (int y = affected.MinY; y <= affected.MaxY; y++)
+        {
+            if (y < 0 || y * RenderChunkSize >= WorldHeight)
+                continue;
+
+            for (int z = affected.MinZ; z <= affected.MaxZ; z++)
+            for (int x = affected.MinX; x <= affected.MaxX; x++)
+            {
+                var key = new RenderChunkKey(x, y, z);
+                dirty.Add(key);
+                if (x >= primaryMinX && x <= primaryMaxX &&
+                    y >= primaryMinY && y <= primaryMaxY &&
+                    z >= primaryMinZ && z <= primaryMaxZ)
+                    primary.Add(key);
+            }
+        }
+
+        RefreshDirtyChunkSet(
+            dirty, primary.ToArray(), immediateBuild,
+            updatePreview: !_isInteractive,
+            startDebounceOnImmediate: false);
+    }
+
+    private void RefreshDirtyChunkSet(
+        HashSet<RenderChunkKey> dirty,
+        RenderChunkKey[] primaryChunks,
+        bool immediateBuild,
+        bool updatePreview,
+        bool startDebounceOnImmediate)
+    {
         if (dirty.Count == 0) return;
 
         _voxelRevision++;
@@ -60,8 +123,7 @@ public partial class MainWindow
         foreach (var key in dirty)
         {
             // Invalidate stale CPU results and cancel work that can no longer be
-            // published. Debouncing/coalescing keeps rapid edit strokes to the newest
-            // snapshot instead of allowing obsolete meshes to consume CPU.
+            // published. Each render chunk is visited exactly once per operation.
             _chunkBuildVersions.Advance(key);
             _chunkMeshesKnown.Remove(key);
             _renderBackend.CancelPendingChunkUpload(key.X, key.Y, key.Z);
@@ -79,14 +141,14 @@ public partial class MainWindow
 
         _chunkBuildQueueDirty = true;
         UpdateStats();
-        // Avoid rebuilding brush previews during first-person movement/edit strokes.
-        if (!_isInteractive) UpdatePreview(_lastPreviewPoint);
+        if (updatePreview) UpdatePreview(_lastPreviewPoint);
 
         if (immediateBuild)
         {
             QueueEditedChunkBuilds(dirty, primaryChunks);
-            // This publishes the chunk list only if an occupied chunk was added/removed.
             UpdateChunkVisibility();
+            if (startDebounceOnImmediate && !_chunkBuildDebounceTimer.IsEnabled)
+                _chunkBuildDebounceTimer.Start();
         }
         else
         {
