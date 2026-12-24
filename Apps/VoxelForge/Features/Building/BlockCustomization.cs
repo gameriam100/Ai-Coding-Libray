@@ -161,7 +161,6 @@ public partial class MainWindow
     private void SetMakerColorScreen(bool active)
     {
         Visibility others = active ? Visibility.Collapsed : Visibility.Visible;
-        BlockTabs.Visibility = others;
         BlockPaletteSearchBox.Visibility = others;
         BlockPaletteGrid.Visibility = others;
         BlockHomeScreen.Visibility = others;

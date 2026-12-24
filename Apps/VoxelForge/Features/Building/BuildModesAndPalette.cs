@@ -109,7 +109,6 @@ public partial class MainWindow
         OpenMenuSection("blocks");
         if (_isBuildingCustomBlock)
         {
-            BlockTabs.Visibility = Visibility.Collapsed;
             BlockHomeScreen.Visibility = Visibility.Collapsed;
             BlockPaletteScreen.Visibility = Visibility.Collapsed;
             if (FindName("CustomBlockMakerPanel") is FrameworkElement makerPanel)
@@ -144,24 +143,27 @@ public partial class MainWindow
             section = "modes";
         }
 
+        // Blocks and Build live in the right sidebar, so they never replace the left page.
+        if (section is "blocks" or "modes")
+        {
+            if (section == "blocks" && _isBuildingCustomBlock) SetMakerColorScreen(true);
+            section = _isBuildingCustomBlock ? "maker" : "menu";
+        }
+
         _activeTab = section;
+        SyncEditorModeControls(updateEditorMode: true); // the Build sidebar is always visible
         SectionMenu.Visibility = section == "menu" ? Visibility.Visible : Visibility.Collapsed;
-        SectionModes.Visibility = section == "modes" ? Visibility.Visible : Visibility.Collapsed;
-        SectionBlocks.Visibility = section == "blocks" ? Visibility.Visible : Visibility.Collapsed;
         SectionMaker.Visibility = section == "maker" ? Visibility.Visible : Visibility.Collapsed;
-        if (section == "blocks" && _isBuildingCustomBlock) SetMakerColorScreen(true);
         SectionWaypoints.Visibility = section == "waypoints" ? Visibility.Visible : Visibility.Collapsed;
         SectionAttributes.Visibility = section == "attributes" ? Visibility.Visible : Visibility.Collapsed;
         SectionSettings.Visibility = section == "settings" ? Visibility.Visible : Visibility.Collapsed;
         SectionWorlds.Visibility = section == "worlds" || section == "export" ? Visibility.Visible : Visibility.Collapsed;
         SectionKeybinds.Visibility = section == "keybinds" ? Visibility.Visible : Visibility.Collapsed;
         BackMenuButton.Visibility = section == "menu" ? Visibility.Collapsed : Visibility.Visible;
-        BackMenuButton.Content = "‹ Menu";
+        BackMenuButton.Content = "‹";
         PaneTitle.Text = section switch
         {
             "menu" => "Menu",
-            "modes" => "Build",
-            "blocks" => "Blocks",
             "maker" => "3D Maker",
             "waypoints" => "Waypoints",
             "attributes" => "Attributes",
@@ -170,8 +172,6 @@ public partial class MainWindow
             "keybinds" => "Keybinds",
             _ => "Menu"
         };
-        if (section == "modes")
-            SyncEditorModeControls(updateEditorMode: false);
         if (section == "settings")
         {
             if (_activeSettingsPage == "menu") ShowSettingsMenu();
@@ -241,7 +241,7 @@ public partial class MainWindow
         }
         _activeCategory = category;
         BlockPaletteSearchBox.Clear();
-        BlockPaletteTitle.Text = category switch { "terrain" => "Nature", "wool" => "Wool", "color" => "Color", "custom" => "Custom", _ => "Concrete" };
+        BlockPaletteTitle.Text = category switch { "terrain" => "Nature", "wool" => "Wool", "color" => "Color Blocks", "custom" => "Custom Blocks", _ => "Concrete" };
         BlockHomeScreen.Visibility = Visibility.Collapsed;
         BlockPaletteScreen.Visibility = Visibility.Visible;
         PopulateBlockPalette();
@@ -253,6 +253,11 @@ public partial class MainWindow
         bool recent = button.Tag as string == "recent";
         FavoriteBlocksPanel.Visibility = recent ? Visibility.Collapsed : Visibility.Visible;
         RecentBlocksPanel.Visibility = recent ? Visibility.Visible : Visibility.Collapsed;
+        BackToCategories_Click(sender, e);
+    }
+
+    private void BackToCategories_Click(object sender, RoutedEventArgs e)
+    {
         BlockPaletteScreen.Visibility = Visibility.Collapsed;
         BlockHomeScreen.Visibility = Visibility.Visible;
     }
@@ -273,7 +278,7 @@ public partial class MainWindow
             elements = new List<UIElement>();
             foreach (var block in GetActivePaletteBlocks())
             {
-                var wrapper = new Grid { Width = 56, Height = 58, Margin = new Thickness(2), Tag = block.Name };
+                var wrapper = new Grid { Width = 58, Height = 60, Margin = new Thickness(2), Tag = block.Name };
                 var select = new Button
                 {
                     Tag = block.Id,

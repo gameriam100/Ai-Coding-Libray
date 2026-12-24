@@ -64,7 +64,7 @@ public partial class MainWindow
 
         _attributeSelectedBlocks.RemoveWhere(cell => !_voxels.ContainsKey(cell));
         Cell[] selected = _attributeSelectedBlocks.ToArray();
-        AttributePickBlocksButton.Content = _attributePickMode ? "Stop selecting blocks" : "Select blocks in viewport";
+        AttributePickBlocksButton.Content = _attributePickMode ? "✔ Done" : "⬚ Pick";
         AttributeSelectionSummary.Text = selected.Length switch
         {
             0 => "No blocks selected",
