@@ -204,9 +204,9 @@ public partial class MainWindow
         }
         FinalizePointerInteractions();
         while (_placeQueue.Count > 0)
-            FlushEditQueue(_placeQueue, place: true, immediateBuild: true);
+            FlushEditQueue(_placeQueue, place: true, immediateBuild: false);
         while (_breakQueue.Count > 0)
-            FlushEditQueue(_breakQueue, place: false, immediateBuild: true);
+            FlushEditQueue(_breakQueue, place: false, immediateBuild: false);
         FlushPendingEditChunkChanges(force: true);
         _resourceMetricsTimer.Stop();
         _systemResourceMonitor?.Dispose();
