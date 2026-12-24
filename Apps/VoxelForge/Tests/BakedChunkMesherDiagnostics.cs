@@ -61,10 +61,80 @@ internal static class BakedChunkMesherDiagnostics
             throw new InvalidOperationException("Disabling block face culling did not restore shared internal faces.");
     }
 
+    private static void VerifyPartialCustomNeighborsPreserveExposedGeometry()
+    {
+        var leftData = new bool[16 * 16 * 16];
+        var rightData = new bool[16 * 16 * 16];
+        leftData[15] = true;   // +X boundary, row 0, column 0
+        rightData[16] = true; // -X boundary, row 0, column 1
+        BakedBlockShape left = BakedBlockShape.For(leftData, null, null);
+        BakedBlockShape right = BakedBlockShape.For(rightData, null, null);
+        BakedPlacement[] placements =
+        [
+            new BakedPlacement(0, 0, 0, 0, left, null),
+            new BakedPlacement(1, 0, 0, 0, right, null)
+        ];
+        BakedBlockShape? ShapeAt(int x, int y, int z) => (x, y, z) switch
+        {
+            (0, 0, 0) => left,
+            (1, 0, 0) => right,
+            _ => null
+        };
+
+        var culledOuter = new List<PackedVoxelVertex>();
+        var culledDetail = new List<PackedVoxelVertex>();
+        BakedChunkMesher.Build(placements, (x, y, z) => ShapeAt(x, y, z) is not null,
+            ShapeAt, static (_, _, _, _) => 7, true, 0, 0, 0,
+            culledOuter, culledDetail, CancellationToken.None);
+
+        var fullOuter = new List<PackedVoxelVertex>();
+        var fullDetail = new List<PackedVoxelVertex>();
+        BakedChunkMesher.Build(placements, (x, y, z) => ShapeAt(x, y, z) is not null,
+            ShapeAt, static (_, _, _, _) => 7, false, 0, 0, 0,
+            fullOuter, fullDetail, CancellationToken.None);
+
+        if (culledOuter.Count != fullOuter.Count || culledDetail.Count != fullDetail.Count)
+            throw new InvalidOperationException(
+                "Adjacent partial custom blocks must keep boundary faces that the neighboring shape does not cover.");
+    }
+
+    private static void VerifyPartialNeighborsDoNotHideCustomBlockDetail()
+    {
+        var centerData = new bool[16 * 16 * 16];
+        centerData[8 + 16 * (8 + 16 * 8)] = true;
+        var neighborData = new bool[16 * 16 * 16];
+        neighborData[0] = true;
+        BakedBlockShape center = BakedBlockShape.For(centerData, null, null);
+        BakedBlockShape partialNeighbor = BakedBlockShape.For(neighborData, null, null);
+
+        BakedBlockShape? ShapeAt(int x, int y, int z) => (x, y, z) switch
+        {
+            (1, 1, 1) => center,
+            (2, 1, 1) or (0, 1, 1) or
+            (1, 2, 1) or (1, 0, 1) or
+            (1, 1, 2) or (1, 1, 0) => partialNeighbor,
+            _ => null
+        };
+
+        var outer = new List<PackedVoxelVertex>();
+        var detail = new List<PackedVoxelVertex>();
+        BakedChunkMesher.Build(
+            [new BakedPlacement(1, 1, 1, 0, center, null)],
+            (x, y, z) => ShapeAt(x, y, z) is not null,
+            ShapeAt, static (_, _, _, _) => 7, true, 0, 0, 0,
+            outer, detail, CancellationToken.None);
+
+        if (detail.Count != center.DetailQuadCount * 4)
+            throw new InvalidOperationException(
+                "Interior geometry must remain visible when neighboring custom blocks only partially cover their faces.");
+    }
+
     public static void RunAll()
     {
         VerifyShapePreservesGeometryAndMaterials();
         VerifyFaceCullingSetting();
+        VerifyPartialCustomNeighborsPreserveExposedGeometry();
+        VerifyPartialNeighborsDoNotHideCustomBlockDetail();
 
         var shapeData = new bool[16 * 16 * 16];
         shapeData[0] = true;
