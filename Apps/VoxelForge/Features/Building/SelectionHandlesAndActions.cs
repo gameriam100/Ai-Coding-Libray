@@ -152,7 +152,6 @@ public partial class MainWindow
         int minZ = Math.Min(a.Z, b.Z), maxZ = Math.Max(a.Z, b.Z);
         PushUndo();
         List<Cell>? changedCells = action is "Fill" or "Clear" ? null : new List<Cell>();
-        int changedBlockCount = 0;
         HashSet<RenderChunkKey>? primarySelectionChunks =
             action is "Fill" or "Clear" ? new HashSet<RenderChunkKey>() : null;
         HashSet<RenderChunkKey>? dirtySelectionChunks =
@@ -208,11 +207,11 @@ public partial class MainWindow
             for (int z = minZ; z <= maxZ; z++)
             {
                 if (action == "Fill")
-                    changedBlockCount += SetVerticalVoxelSpan(
+                    SetVerticalVoxelSpan(
                         x, z, minY, maxY - minY + 1, SelectedBlock,
                         primarySelectionChunks!, dirtySelectionChunks!, lightSourceSelectionChunks!);
                 else
-                    changedBlockCount += RemoveVerticalVoxelSpan(
+                    RemoveVerticalVoxelSpan(
                         x, z, minY, maxY - minY + 1,
                         primarySelectionChunks!, dirtySelectionChunks!, lightSourceSelectionChunks!);
             }
