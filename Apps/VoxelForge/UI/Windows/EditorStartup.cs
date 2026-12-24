@@ -28,10 +28,31 @@ public partial class MainWindow : Window
         LoadWaypoints();
         InitializeWorldView();
 
-        ProjectDto? autosave = await ReadAutosaveAsync();
-        if (autosave is null && File.Exists(WorldFilePath(_activeWorldId)))
+        string worldFilePath = WorldFilePath(_activeWorldId);
+        DateTime autosaveWriteTime = File.Exists(AutosaveManifestPath)
+            ? File.GetLastWriteTimeUtc(AutosaveManifestPath)
+            : File.Exists(LegacyAutosaveManifestPath)
+                ? File.GetLastWriteTimeUtc(LegacyAutosaveManifestPath)
+                : File.Exists(AutosavePath)
+                    ? File.GetLastWriteTimeUtc(AutosavePath)
+                    : DateTime.MinValue;
+        bool worldSnapshotIsNewer = File.Exists(worldFilePath) &&
+            File.GetLastWriteTimeUtc(worldFilePath) > autosaveWriteTime;
+
+        ProjectDto? autosave = null;
+        if (worldSnapshotIsNewer)
         {
-            try { autosave = await Task.Run(() => ReadProjectFile(WorldFilePath(_activeWorldId))); } catch { }
+            try { autosave = await Task.Run(() => ReadProjectFile(worldFilePath)); } catch { }
+            if (autosave is null)
+                autosave = await ReadAutosaveAsync();
+        }
+        else
+        {
+            autosave = await ReadAutosaveAsync();
+            if (autosave is null && File.Exists(worldFilePath))
+            {
+                try { autosave = await Task.Run(() => ReadProjectFile(worldFilePath)); } catch { }
+            }
         }
         if (_renderShutdown.IsCancellationRequested) return;
         bool restored = false;

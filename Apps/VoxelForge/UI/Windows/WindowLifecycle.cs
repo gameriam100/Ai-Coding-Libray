@@ -240,6 +240,9 @@ public partial class MainWindow
             if (!_isBuildingCustomBlock)
             {
                 SaveProjectToAutosave();
+                // Keep the binary world snapshot current as a fallback if the autosave
+                // manifest could not be committed during shutdown.
+                try { SaveActiveWorldSnapshotOnShutdown(); } catch { }
             }
             SaveQuickAccess();
             PersistWaypoints();
