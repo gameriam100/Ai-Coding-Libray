@@ -236,6 +236,7 @@ public partial class MainWindow
         _hasInteractiveCameraPose = true;
         _isInteractive = true;
         _interactiveMenuOpen = false;
+        UpdateFirstPersonInputStatusOverlay();
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
         GuiPanel.Visibility = Visibility.Collapsed;
@@ -306,6 +307,7 @@ public partial class MainWindow
         }
         CancelActiveEditStroke();
         _interactiveMenuOpen = true;
+        UpdateFirstPersonInputStatusOverlay();
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
         GuiPanel.Visibility = Visibility.Visible;
@@ -323,6 +325,7 @@ public partial class MainWindow
         if (!_isInteractive || !_interactiveMenuOpen) return;
         SaveUserSettingsNow();
         _interactiveMenuOpen = false;
+        UpdateFirstPersonInputStatusOverlay();
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
         if (Mouse.Captured is not null)
@@ -350,7 +353,7 @@ public partial class MainWindow
         if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
         try
         {
-            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
             {
                 if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished ||
                     !_isInteractive || _interactiveMenuOpen || !IsActive)
@@ -377,6 +380,7 @@ public partial class MainWindow
         FinalizePointerInteractions();
         _isInteractive = false;
         _interactiveMenuOpen = false;
+        UpdateFirstPersonInputStatusOverlay();
         _pendingRawMouse.Clear();
         _rawMouseInput.ResetAbsolutePositions();
         GuiPanel.Visibility = Visibility.Visible;
