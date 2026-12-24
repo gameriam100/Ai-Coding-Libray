@@ -84,7 +84,7 @@ public partial class MainWindow : Window
         _skyTimeUiTimer.Tick += SkyTimeUiTimer_Tick;
         _skyTimeUiTimer.Start();
         _skyAnimationTimer.Tick += (_, _) => RequestViewportRender();
-        Deactivated += (_, _) => SaveUserSettingsNow();
+        Deactivated += (_, _) => { if (!_exitPersistenceDisabled) SaveUserSettingsNow(); };
         Deactivated += (_, _) => RefreshHotbar();
         Activated += (_, _) => RefreshHotbar();
         OpenGlViewport.SizeChanged += (_, _) => RefreshHotbar();
