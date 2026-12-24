@@ -268,8 +268,19 @@ public partial class MainWindow
                 onApplied: applied =>
                 {
                     customShapePlacedCount += applied.Count;
-                    for (int i = 0; i < applied.Count && customShapeFeedbackCells.Count < 64; i++)
-                        customShapeFeedbackCells.Add(applied[i]);
+                    int lastChangedChunkY = int.MinValue;
+                    for (int i = 0; i < applied.Count; i++)
+                    {
+                        // A custom-shape batch can span many X/Z columns, so reset
+                        // the vertical-span optimization for each independently placed cell.
+                        lastChangedChunkY = int.MinValue;
+                        RecordSelectionChunkChange(
+                            applied[i], primarySelectionChunks, dirtySelectionChunks,
+                            lightSourceSelectionChunks, lightSourceChanged: false,
+                            ref lastChangedChunkY);
+                        if (customShapeFeedbackCells.Count < 64)
+                            customShapeFeedbackCells.Add(applied[i]);
+                    }
                 });
             customShapeBatch.Clear();
         }
@@ -377,10 +388,8 @@ public partial class MainWindow
             {
                 if (customShapeFill && customShapePlacedCount > 0)
                 {
-                    RefreshChunksForBounds(
-                        new Cell(minX, minY, minZ),
-                        new Cell(maxX, maxY, maxZ),
-                        immediateBuild: true);
+                    RefreshChunksForDirtyChunkKeys(
+                        primarySelectionChunks, dirtySelectionChunks, lightSourceSelectionChunks);
                     if (customShapeFeedbackCells.Count > 0)
                         EmitEditFeedback(customShapeFeedbackCells, placing: true);
                 }
