@@ -23,6 +23,8 @@ public partial class MainWindow : Window
         if (_editorInitializationStarted || _renderShutdown.IsCancellationRequested) return;
         _editorInitializationStarted = true;
         LoadQuickAccess();
+        // Restore the active world id from settings before world/autosave paths are resolved.
+        TryPeekActiveWorldIdFromSettings();
         InitializeWorldLibrary();
         LoadStructures();
         LoadWaypoints();
@@ -74,6 +76,14 @@ public partial class MainWindow : Window
             _collisionOccupancy.Clear();
             CreateStarterBuild();
             RebuildWorldVisuals();
+            ScheduleAutosave();
+        }
+        else
+        {
+            // Restored content is already durable; do not treat load as a pending edit.
+            _voxels.AcknowledgeAllChanges();
+            _autosaveDirty = false;
+            if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Saved locally";
         }
 
         // World autosaves carry legacy UI preferences; the user-level settings file
@@ -95,10 +105,29 @@ public partial class MainWindow : Window
         UpdatePreview(GetCurrentRendererPointerPosition(), minimumIntervalMilliseconds: 0);
         UpdateViewportHudVisibility();
         UpdateSelectionInfo();
-        if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
+        // Keep the binary world snapshot aligned with the restored world so a
+        // later load can fall back to world.vxf if the chunked autosave is missing.
         try { await SaveActiveWorldSnapshotAsync(); } catch { }
         _autosaveTimer.Start();
         InitializePositionalAudio();
+    }
+
+    private void TryPeekActiveWorldIdFromSettings()
+    {
+        try
+        {
+            if (!File.Exists(SettingsPath)) return;
+            using var document = JsonDocument.Parse(File.ReadAllText(SettingsPath));
+            foreach (JsonProperty property in document.RootElement.EnumerateObject())
+            {
+                if (!string.Equals(property.Name, "ActiveWorldId", StringComparison.OrdinalIgnoreCase)) continue;
+                string? id = property.Value.GetString();
+                if (!string.IsNullOrWhiteSpace(id) && Guid.TryParseExact(id, "N", out _))
+                    _activeWorldId = id;
+                break;
+            }
+        }
+        catch { }
     }
 
 }
