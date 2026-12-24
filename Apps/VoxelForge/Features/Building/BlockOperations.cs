@@ -312,7 +312,12 @@ public partial class MainWindow
         return true;
     }
 
-    private static Cell[] ResolveConnectedComponent(
+    private readonly record struct ConnectedComponentResult(
+        HashSet<Cell> Cells,
+        int MinX, int MinY, int MinZ,
+        int MaxX, int MaxY, int MaxZ);
+
+    private static ConnectedComponentResult ResolveConnectedComponent(
         RleVoxelWorld.Snapshot snapshot,
         Cell seed,
         string sourceBlockId,
@@ -320,22 +325,29 @@ public partial class MainWindow
     {
         if (!snapshot.TryGetValue(seed, out BlockDefinition? first) ||
             first is null || first.Id != sourceBlockId)
-            return Array.Empty<Cell>();
+            return new ConnectedComponentResult(new HashSet<Cell>(), 0, 0, 0, 0, 0, 0);
 
         int initialCapacity = Math.Min(snapshot.Count, 8192);
         var queue = new Queue<Cell>(Math.Max(1, initialCapacity));
-        var visited = new HashSet<Cell>(Math.Max(1, initialCapacity));
-        var result = new List<Cell>(Math.Max(1, initialCapacity));
-        visited.Add(seed);
+        var visited = new HashSet<Cell>(Math.Max(1, initialCapacity)) { seed };
+        int minX = seed.X, minY = seed.Y, minZ = seed.Z;
+        int maxX = seed.X, maxY = seed.Y, maxZ = seed.Z;
         queue.Enqueue(seed);
 
+        int processed = 0;
         while (queue.Count > 0)
         {
-            if ((result.Count & 0x3FF) == 0)
+            if ((processed++ & 0x3FF) == 0)
                 cancellationToken.ThrowIfCancellationRequested();
 
             Cell cell = queue.Dequeue();
-            result.Add(cell);
+            minX = Math.Min(minX, cell.X);
+            minY = Math.Min(minY, cell.Y);
+            minZ = Math.Min(minZ, cell.Z);
+            maxX = Math.Max(maxX, cell.X);
+            maxY = Math.Max(maxY, cell.Y);
+            maxZ = Math.Max(maxZ, cell.Z);
+
             TryEnqueue(cell.X + 1, cell.Y, cell.Z);
             TryEnqueue(cell.X - 1, cell.Y, cell.Z);
             TryEnqueue(cell.X, cell.Y + 1, cell.Z);
@@ -344,7 +356,7 @@ public partial class MainWindow
             TryEnqueue(cell.X, cell.Y, cell.Z - 1);
         }
 
-        return result.ToArray();
+        return new ConnectedComponentResult(visited, minX, minY, minZ, maxX, maxY, maxZ);
 
         void TryEnqueue(int x, int y, int z)
         {
@@ -363,21 +375,21 @@ public partial class MainWindow
     {
         if (!_voxels.TryGetValue(seed, out BlockDefinition? source) || source is null) return;
 
-        Cell[] result;
+        HashSet<Cell> result;
         if (_connectedPreviewRevision == _voxelRevision &&
             _connectedPreviewSourceId == source.Id &&
             _connectedPreviewCells.Contains(seed))
         {
             // Reuse the exact complete component shown to the user.
-            result = _connectedPreviewCells.ToArray();
+            result = _connectedPreviewCells;
         }
         else
         {
             RleVoxelWorld.Snapshot snapshot = _voxels.CaptureSnapshot();
-            result = ResolveConnectedComponent(snapshot, seed, source.Id, CancellationToken.None);
+            result = ResolveConnectedComponent(snapshot, seed, source.Id, CancellationToken.None).Cells;
         }
 
-        if (result.Length == 0) return;
+        if (result.Count == 0) return;
         PushUndo();
         var changedCells = breaking
             ? RemoveVoxelsBatch(result)
