@@ -346,21 +346,26 @@ public partial class MainWindow
             int top = (int)Math.Round(topLeft.Y);
             int width = Math.Max(1, (int)Math.Round(bottomRight.X - topLeft.X));
             int height = Math.Max(1, (int)Math.Round(bottomRight.Y - topLeft.Y));
-            int clipLeftPixels = 0;
+            int clipRightPixels = 0;
             if (GuiPanel.Visibility == Visibility.Visible && GuiPanel.ActualWidth > 0)
             {
-                double panelEdgeDip = GuiPanel.Margin.Left + GuiPanel.ActualWidth + 18;
-                Point panelEdge = OpenGlViewport.PointToScreen(new Point(panelEdgeDip, 0));
-                clipLeftPixels = Math.Clamp((int)Math.Round(panelEdge.X - topLeft.X), 0, width - 1);
+                // The build sidebar occupies the right edge. Clip the native child
+                // window before that edge so grid clicks remain available on the left.
+                double panelLeftDip = OpenGlViewport.ActualWidth -
+                    GuiPanel.Margin.Right - GuiPanel.ActualWidth - 18;
+                Point panelLeft = OpenGlViewport.PointToScreen(new Point(panelLeftDip, 0));
+                clipRightPixels = Math.Clamp(
+                    (int)Math.Round(bottomRight.X - panelLeft.X), 0, width - 1);
             }
-            if (width - clipLeftPixels < 160 || height < 120)
+            if (width - clipRightPixels < 160 || height < 120)
             {
                 _renderHost.SetVisible(false);
                 return;
             }
 
             _renderHost.SetBounds(left, top, width, height);
-            _renderHost.SetClipLeft(clipLeftPixels);
+            _renderHost.SetClipLeft(0);
+            _renderHost.SetClipRight(clipRightPixels);
             _renderHost.SetVisible(OpenGlViewport.IsVisible &&
                 WindowState != System.Windows.WindowState.Minimized && IsVisible);
             UpdateDiagnosticsHudOverlayBounds();
