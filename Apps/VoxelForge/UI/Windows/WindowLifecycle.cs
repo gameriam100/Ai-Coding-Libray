@@ -222,6 +222,10 @@ public partial class MainWindow
 
     private async Task CompleteWindowShutdownAsync()
     {
+        _selectionOperationCancellation?.Cancel();
+        if (_selectionOperationTask is Task selectionTask)
+            await selectionTask;
+
         CancelConnectedPreviewRequest();
         ShutdownBenchmarkSuite();
         PlayerMotionSnapshot? finalMotion = StopMovementFrames(retainLatestCamera: true);
