@@ -1,4 +1,4 @@
-1.6.097 — Persist the active world snapshot at shutdown and restore it when it is newer than the autosave manifest.
+1.6.098 — Publish the current self-contained executable to the single easy-to-find Release folder and remove obsolete duplicate executable outputs.\n1.6.097 — Persist the active world snapshot at shutdown and restore it when it is newer than the autosave manifest.
 1.6.096 — Unify first-person drag placement with editor strokes and release-to-commit previews; fix face-aligned previews, custom 3D-block selection fills, Structures region picking, Shift axis lock, and move-speed wheel adjustment.
 1.6.095 — Keep native mouse capture for the full first-person pointer-lock session instead of releasing it on every button-up; right-click placement no longer drops the native input capture.
 1.6.094 — Expose first-person routing, Raw Input activity, native capture, clip failures, button recovery, mirror metrics, and build-action camera sequences; add an executable Windows acceptance matrix.
