@@ -11,8 +11,10 @@ internal enum PointerButtonInputSource
 
 internal static class FirstPersonPointerInputRules
 {
-    public static bool ShouldCaptureNativePointer(bool captureEnabled, int pressedButtonMask) =>
-        captureEnabled && (pressedButtonMask & 0b111) != 0;
+    // Native HWND capture follows the persistent first-person pointer lock,
+    // not an individual button hold. Button-up ends the build stroke without
+    // handing mouse routing back to the WPF viewport.
+    public static bool ShouldCaptureNativePointer(bool captureEnabled) => captureEnabled;
 
     public static PointerButtonInputSource Resolve(
         bool isInteractive, bool menuOpen, bool rawInputRegistered, bool nativeRendererStarted)

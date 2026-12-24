@@ -345,16 +345,17 @@ internal static class PlayerInputBufferDiagnostics
 
     private static void VerifyNativePointerCaptureRules()
     {
-        if (FirstPersonPointerInputRules.ShouldCaptureNativePointer(false, 0b001))
-            throw new InvalidOperationException("The native renderer must not capture a button when pointer capture is disabled.");
-        if (FirstPersonPointerInputRules.ShouldCaptureNativePointer(true, 0))
-            throw new InvalidOperationException("The native renderer must release capture when no physical button remains held.");
-        if (!FirstPersonPointerInputRules.ShouldCaptureNativePointer(true, 0b001) ||
-            !FirstPersonPointerInputRules.ShouldCaptureNativePointer(true, 0b010) ||
-            !FirstPersonPointerInputRules.ShouldCaptureNativePointer(true, 0b100))
-            throw new InvalidOperationException("Any held left, right, or middle button must retain native capture while enabled.");
-        if (FirstPersonPointerInputRules.ShouldCaptureNativePointer(true, 0b1000))
-            throw new InvalidOperationException("Unknown button bits must not trigger native pointer capture.");
+        if (FirstPersonPointerInputRules.ShouldCaptureNativePointer(false))
+            throw new InvalidOperationException("The native renderer must release capture when first-person pointer lock is disabled.");
+        if (!FirstPersonPointerInputRules.ShouldCaptureNativePointer(true))
+            throw new InvalidOperationException("The native renderer must retain capture throughout first-person gameplay, including with no button held.");
+
+        // Right-button down/up changes the build stroke, not the pointer-lock
+        // lifetime. Native capture remains enabled between placement clicks.
+        bool capturedDuringPlace = FirstPersonPointerInputRules.ShouldCaptureNativePointer(true);
+        bool capturedAfterRightRelease = FirstPersonPointerInputRules.ShouldCaptureNativePointer(true);
+        if (!capturedDuringPlace || !capturedAfterRightRelease)
+            throw new InvalidOperationException("Right-button release must not release native mouse capture while first-person gameplay remains locked.");
     }
 
     private static void VerifyFirstPersonPointerLockLifecycle()
