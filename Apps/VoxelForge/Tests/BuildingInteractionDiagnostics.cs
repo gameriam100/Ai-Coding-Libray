@@ -6,6 +6,7 @@ internal static class BuildingInteractionDiagnostics
     {
         VerifySelectionModeRules();
         VerifyFirstPersonBuildModeCoverage();
+        VerifyConnectedBlocksModeMigration();
         VerifyRayBoundaryNormalRules();
         VerifyFirstPersonHoldRepeatRules();
 
@@ -38,6 +39,21 @@ internal static class BuildingInteractionDiagnostics
         }
         if (BuildModeRules.SupportsFirstPersonInput("Unknown"))
             throw new InvalidOperationException("Unknown build modes must not accept first-person edits.");
+    }
+
+    private static void VerifyConnectedBlocksModeMigration()
+    {
+        if (!BuildModeRules.IsValidEditorMode("Connected Blocks") ||
+            !BuildModeRules.IsConnectedBlocksMode("Connected Blocks"))
+            throw new InvalidOperationException("Connected Blocks must be a supported dedicated editor mode.");
+        if (BuildModeRules.RestoreEditorMode("Vanilla", "Vanilla", false, legacyConnectedBlocksEnabled: true) != "Connected Blocks")
+            throw new InvalidOperationException("Legacy connected-block preference must migrate to the dedicated mode.");
+        if (BuildModeRules.RestoreEditorMode("Selection", "Vanilla", true, legacyConnectedBlocksEnabled: true) != "Selection")
+            throw new InvalidOperationException("Selection mode must retain priority over legacy connected-block settings.");
+        if (BuildModeRules.GetBrushMode("Connected Blocks") != "Vanilla")
+            throw new InvalidOperationException("Connected Blocks mode must use standard full-size block operations.");
+        if (BuildModeRules.UsesRegionSelection("Connected Blocks"))
+            throw new InvalidOperationException("Connected Blocks must not route input through region selection.");
     }
 
     private static void VerifyRayBoundaryNormalRules()
