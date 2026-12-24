@@ -107,6 +107,38 @@ public partial class MainWindow
             startDebounceOnImmediate: false);
     }
 
+    private void AddMicroCellChunkKeys(
+        IEnumerable<MicroCell> changedCells,
+        HashSet<RenderChunkKey> primaryChunks,
+        HashSet<RenderChunkKey> dirtyChunks)
+    {
+        int microChunkSize = RenderChunkSize * 16;
+        foreach (MicroCell cell in changedCells)
+        {
+            RenderChunkKey key = GetRenderChunkKey(cell);
+            primaryChunks.Add(key);
+            dirtyChunks.Add(key);
+
+            int localX = FloorMod(cell.X, microChunkSize);
+            int localY = FloorMod(cell.Y, microChunkSize);
+            int localZ = FloorMod(cell.Z, microChunkSize);
+            int minDx = localX == 0 ? -1 : 0;
+            int maxDx = localX == microChunkSize - 1 ? 1 : 0;
+            int minDy = localY == 0 ? -1 : 0;
+            int maxDy = localY == microChunkSize - 1 ? 1 : 0;
+            int minDz = localZ == 0 ? -1 : 0;
+            int maxDz = localZ == microChunkSize - 1 ? 1 : 0;
+
+            for (int ox = minDx; ox <= maxDx; ox++)
+            for (int oy = minDy; oy <= maxDy; oy++)
+            for (int oz = minDz; oz <= maxDz; oz++)
+            {
+                if (ox == 0 && oy == 0 && oz == 0) continue;
+                dirtyChunks.Add(key with { X = key.X + ox, Y = key.Y + oy, Z = key.Z + oz });
+            }
+        }
+    }
+
     // Span edits record only chunks that actually received a changed voxel,
     // along with the exact face/edge/corner neighbors touched during the scan.
     // Light-source removals retain their wider one-chunk refresh requirement.
