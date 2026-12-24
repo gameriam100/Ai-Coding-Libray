@@ -11,7 +11,7 @@ internal static class PlayerMovementDiagnostics
         VerifyFixedTickAndFrameDeltaClamp();
         VerifyNormalizedMovementAcrossFrameRates();
         VerifyMovementKeyReleaseAfterRestart();
-        VerifyShiftAxisLockAndVerticalMovementBindings();
+        VerifyShiftDownwardMovementBindings();
         VerifyMouseWheelMovementSpeedRules();
         VerifyWorldBoundariesIncludingNoClip();
         VerifyRegularBlockCollisionAndWallSliding();
@@ -96,7 +96,7 @@ internal static class PlayerMovementDiagnostics
             throw new InvalidOperationException("A simulation started with no held keys must accept input immediately.");
     }
 
-    private static void VerifyShiftAxisLockAndVerticalMovementBindings()
+    private static void VerifyShiftDownwardMovementBindings()
     {
         foreach ((bool leftShift, bool rightShift, string label) in new[]
         {
