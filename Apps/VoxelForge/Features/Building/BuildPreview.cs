@@ -26,6 +26,7 @@ public partial class MainWindow
         _lastPreviewBuild = previewNow;
         if (_strokeActive)
         {
+            CancelConnectedPreviewRequest();
             // Pointer events can arrive faster than a full active-stroke preview
             // rebuild. Coalesce them to the normal hover-preview cadence.
             UpdateActiveStrokePreview();
@@ -33,6 +34,7 @@ public partial class MainWindow
         }
         if (IsSelectionToolActive())
         {
+            CancelConnectedPreviewRequest();
             var selectionHit = GetHit(point);
             if (_selectionModeEnabled)
                 UpdateSelectionOperationPreview(selectionHit?.Cell);
@@ -46,6 +48,7 @@ public partial class MainWindow
         }
         if (_activeTab == "attributes")
         {
+            CancelConnectedPreviewRequest();
             _lastPreviewSignature = null;
             ClearPreviewGeometry();
             var attributeHit = GetHit(point);
@@ -56,11 +59,13 @@ public partial class MainWindow
         var hit = GetHit(point);
         if (_smallBlocksMode && _rightDragging && _smallPlaceStrokeCells.Count > 0)
         {
+            CancelConnectedPreviewRequest();
             UpdateSmallPlaceStrokePreview();
             return;
         }
         if (hit is null)
         {
+            CancelConnectedPreviewRequest();
             _lastPreviewSignature = null;
             ClearPreviewGeometry();
             CoordinatesLabel.Text = "—";
@@ -69,6 +74,7 @@ public partial class MainWindow
 
         if (_smallBlocksMode)
         {
+            CancelConnectedPreviewRequest();
             if (hit.SmallCell is not { } hitMicro)
             {
                 _lastPreviewSignature = null;
@@ -115,6 +121,8 @@ public partial class MainWindow
             UpdateConnectedGroupPreview(hit!.Cell);
             return;
         }
+
+        CancelConnectedPreviewRequest();
 
         if (_brushMode == "Vanilla" && !_strokeActive && !hit.IsFloor && _voxels.ContainsKey(hit.Cell))
         {
