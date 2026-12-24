@@ -255,6 +255,10 @@ public partial class MainWindow
     {
         if (_loadingProject || _isBuildingCustomBlock)
             return false;
+        // Without a valid chunk manifest there is no incremental autosave baseline.
+        // Let the binary snapshot remain the fallback unless edits require a baseline.
+        if (!_autosaveDirty && _autosaveChunkFiles is null)
+            return false;
 
         // Always refresh project metadata on shutdown (camera, palette, attributes,
         // and editor settings) while only rewriting dirty voxel chunk files.
