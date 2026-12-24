@@ -65,6 +65,7 @@ internal sealed class OpenTkRenderHost : IDisposable
     private int _width = 1280;
     private int _height = 720;
     private int _clipLeftPixels;
+    private int _clipRightPixels;
     private int _disposed;
     private int _pointerButtons;
     private int _pointerCaptureEnabled;
@@ -210,6 +211,15 @@ internal sealed class OpenTkRenderHost : IDisposable
         lock (_sync)
         {
             _clipLeftPixels = Math.Clamp(clipLeftPixels, 0, Math.Max(0, _width - 1));
+            ApplyClipRegionLocked();
+        }
+    }
+
+    public void SetClipRight(int clipRightPixels)
+    {
+        lock (_sync)
+        {
+            _clipRightPixels = Math.Clamp(clipRightPixels, 0, Math.Max(0, _width - 1));
             ApplyClipRegionLocked();
         }
     }
@@ -664,13 +674,14 @@ internal sealed class OpenTkRenderHost : IDisposable
     private void ApplyClipRegionLocked()
     {
         if (_nativeHandle == IntPtr.Zero) return;
-        if (_clipLeftPixels <= 0)
+        if (_clipLeftPixels <= 0 && _clipRightPixels <= 0)
         {
             SetWindowRgn(_nativeHandle, IntPtr.Zero, true);
             return;
         }
 
-        IntPtr region = CreateRectRgn(_clipLeftPixels, 0, _width, _height);
+        int rightEdge = Math.Max(_clipLeftPixels + 1, _width - _clipRightPixels);
+        IntPtr region = CreateRectRgn(_clipLeftPixels, 0, rightEdge, _height);
         if (region == IntPtr.Zero) return;
         if (SetWindowRgn(_nativeHandle, region, true) == 0)
             DeleteObject(region);
