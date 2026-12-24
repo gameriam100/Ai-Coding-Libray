@@ -197,15 +197,22 @@ public partial class MainWindow
             return;
 
         _autosaveDispatchPending = true;
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(async () =>
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(async () =>
+            {
+                _autosaveDispatchPending = false;
+                if (_exitPersistenceDisabled || _autosaveShutdown.IsCancellationRequested ||
+                    _autosaveBatchGate.IsBatchActive)
+                    return;
+
+                await RunAutosaveAsync();
+            }));
+        }
+        catch (InvalidOperationException)
         {
             _autosaveDispatchPending = false;
-            if (_exitPersistenceDisabled || _autosaveShutdown.IsCancellationRequested ||
-                _autosaveBatchGate.IsBatchActive)
-                return;
-
-            await RunAutosaveAsync();
-        }));
+        }
     }
 
     private void DisablePersistenceForExit()
