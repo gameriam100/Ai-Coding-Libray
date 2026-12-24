@@ -10,11 +10,11 @@
 
 1. Install the **.NET 10 SDK**.
 2. Open the `Apps/VoxelForge` folder.
-3. Run `Build-EXE.bat` for the fast incremental development build. It compiles into `bin/dev` and launches that build without repacking a compressed single-file executable.
-4. Run `Build-EXE.bat --publish` only when you need the distributable, self-contained single-file executable at `bin/VoxelForge.exe`.
-5. Run `Build-EXE.bat --build-only` to compile the development build without launching it.
+3. Run `Build-EXE.bat` to build/update and launch the current self-contained executable.
+4. Run `Build-EXE.bat --build-only` to build/update the executable without launching it.
+5. Run `Build-EXE.bat --publish` to build/update the executable without launching it.
 
-The development and publish outputs are kept separate. Intermediate build caches are retained for subsequent incremental builds.
+**Current executable:** `Apps/VoxelForge/Release/VoxelForge.exe`. Every successful run of `Build-EXE.bat` refreshes this single easy-to-find distributable location. The obsolete `VoxelForge_exe` output folder and legacy `bin/VoxelForge.exe` are removed after a successful publish. Intermediate build caches are retained.
 
 VoxelForge is x64-only. It does not support 32-bit Windows.
 
