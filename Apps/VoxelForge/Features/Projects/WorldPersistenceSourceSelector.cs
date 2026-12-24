@@ -3,7 +3,7 @@ namespace VoxelForge.Native;
 internal enum WorldPersistenceSource
 {
     None,
-    AutosaveManifest,
+    Autosave,
     BinarySnapshot
 }
 
@@ -19,7 +19,7 @@ internal static class WorldPersistenceSourceSelector
             return WorldPersistenceSource.BinarySnapshot;
 
         return hasAutosave
-            ? WorldPersistenceSource.AutosaveManifest
+            ? WorldPersistenceSource.Autosave
             : WorldPersistenceSource.None;
     }
 }
