@@ -153,6 +153,12 @@ public partial class MainWindow
         PushUndo();
         List<Cell>? changedCells = action is "Fill" or "Clear" ? null : new List<Cell>();
         int changedBlockCount = 0;
+        HashSet<RenderChunkKey>? primarySelectionChunks =
+            action is "Fill" or "Clear" ? new HashSet<RenderChunkKey>() : null;
+        HashSet<RenderChunkKey>? dirtySelectionChunks =
+            action is "Fill" or "Clear" ? new HashSet<RenderChunkKey>() : null;
+        HashSet<RenderChunkKey>? lightSourceSelectionChunks =
+            action is "Fill" or "Clear" ? new HashSet<RenderChunkKey>() : null;
         MicroCell[] clearedMicroCells = Array.Empty<MicroCell>();
         if (action == "Clear" && _smallVoxels.Count > 0)
         {
@@ -203,10 +209,12 @@ public partial class MainWindow
             {
                 if (action == "Fill")
                     changedBlockCount += SetVerticalVoxelSpan(
-                        x, z, minY, maxY - minY + 1, SelectedBlock);
+                        x, z, minY, maxY - minY + 1, SelectedBlock,
+                        primarySelectionChunks!, dirtySelectionChunks!, lightSourceSelectionChunks!);
                 else
                     changedBlockCount += RemoveVerticalVoxelSpan(
-                        x, z, minY, maxY - minY + 1);
+                        x, z, minY, maxY - minY + 1,
+                        primarySelectionChunks!, dirtySelectionChunks!, lightSourceSelectionChunks!);
             }
         }
         else
@@ -243,9 +251,8 @@ public partial class MainWindow
         {
             if (changedBlockCount > 0)
             {
-                RefreshChunksForBounds(
-                    new Cell(minX, minY, minZ),
-                    new Cell(maxX, maxY, maxZ));
+                RefreshChunksForDirtyChunkKeys(
+                    primarySelectionChunks!, dirtySelectionChunks!, lightSourceSelectionChunks!);
             }
             else if (clearedMicroCells.Length > 0)
             {
