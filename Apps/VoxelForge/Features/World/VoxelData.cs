@@ -136,13 +136,18 @@ public partial class MainWindow
         return changed.ToList();
     }
 
-    private int SetVerticalVoxelSpan(int x, int z, int startY, int length, BlockDefinition block)
+    private int SetVerticalVoxelSpan(
+        int x, int z, int startY, int length, BlockDefinition block,
+        HashSet<RenderChunkKey> primaryChunks,
+        HashSet<RenderChunkKey> dirtyChunks,
+        HashSet<RenderChunkKey> lightSourceChunks)
     {
         if (length <= 0 || startY < 0 || startY >= WorldHeight || !InBounds(new Cell(x, startY, z)))
             return 0;
 
         int actualLength = Math.Min(length, WorldHeight - startY);
         int changedCount = 0;
+        int lastChangedChunkY = int.MinValue;
         for (int y = startY; y < startY + actualLength; y++)
         {
             var cell = new Cell(x, y, z);
@@ -151,12 +156,17 @@ public partial class MainWindow
 
             changedCount++;
             RemoveSmallVoxelsInBlock(cell);
-            if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
+            bool lightSourceChanged = _blockAttributes.Remove(cell);
+            if (lightSourceChanged) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
             if (block.CustomShapeVoxels is { Length: 4096 } customShape)
                 _customShapeCollision.Set(cell, customShape);
             else
                 _customShapeCollision.Remove(cell);
+
+            RecordSelectionChunkChange(
+                cell, primaryChunks, dirtyChunks, lightSourceChunks,
+                lightSourceChanged, ref lastChangedChunkY);
         }
 
         if (changedCount == 0) return 0;
@@ -186,13 +196,18 @@ public partial class MainWindow
         return changedCount;
     }
 
-    private int RemoveVerticalVoxelSpan(int x, int z, int startY, int length)
+    private int RemoveVerticalVoxelSpan(
+        int x, int z, int startY, int length,
+        HashSet<RenderChunkKey> primaryChunks,
+        HashSet<RenderChunkKey> dirtyChunks,
+        HashSet<RenderChunkKey> lightSourceChunks)
     {
         if (length <= 0 || startY < 0 || startY >= WorldHeight || !InBounds(new Cell(x, startY, z)))
             return 0;
 
         int actualLength = Math.Min(length, WorldHeight - startY);
         int changedCount = 0;
+        int lastChangedChunkY = int.MinValue;
         for (int y = startY; y < startY + actualLength; y++)
         {
             var cell = new Cell(x, y, z);
@@ -200,9 +215,14 @@ public partial class MainWindow
                 continue;
 
             changedCount++;
-            if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
+            bool lightSourceChanged = _blockAttributes.Remove(cell);
+            if (lightSourceChanged) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
             _customShapeCollision.Remove(cell);
+
+            RecordSelectionChunkChange(
+                cell, primaryChunks, dirtyChunks, lightSourceChunks,
+                lightSourceChanged, ref lastChangedChunkY);
         }
 
         if (changedCount == 0) return 0;
@@ -292,6 +312,68 @@ public partial class MainWindow
         _voxelRevision++;
         _lastPreviewSignature = null;
         return true;
+    }
+
+    private static void RecordSelectionChunkChange(
+        Cell cell,
+        HashSet<RenderChunkKey> primaryChunks,
+        HashSet<RenderChunkKey> dirtyChunks,
+        HashSet<RenderChunkKey> lightSourceChunks,
+        bool lightSourceChanged,
+        ref int lastChangedChunkY)
+    {
+        RenderChunkKey key = GetRenderChunkKey(cell);
+        int localX = FloorMod(cell.X, RenderChunkSize);
+        int localY = FloorMod(cell.Y, RenderChunkSize);
+        int localZ = FloorMod(cell.Z, RenderChunkSize);
+
+        // Selection spans are processed in ascending Y for one X/Z column.
+        // Record the primary chunk and X/Z boundary neighbors once per touched
+        // render-chunk section rather than once per changed voxel.
+        if (key.Y != lastChangedChunkY)
+        {
+            primaryChunks.Add(key);
+            dirtyChunks.Add(key);
+            lastChangedChunkY = key.Y;
+
+            int minDx = localX == 0 ? -1 : 0;
+            int maxDx = localX == RenderChunkSize - 1 ? 1 : 0;
+            int minDz = localZ == 0 ? -1 : 0;
+            int maxDz = localZ == RenderChunkSize - 1 ? 1 : 0;
+            AddChunkNeighbors(dirtyChunks, key, minDx, maxDx, 0, 0, minDz, maxDz);
+        }
+
+        // A changed voxel on a Y chunk face can affect neighboring face, edge,
+        // and corner AO samples, including diagonal chunks at the same X/Z edge.
+        if (localY == 0 || localY == RenderChunkSize - 1)
+        {
+            int minDx = localX == 0 ? -1 : 0;
+            int maxDx = localX == RenderChunkSize - 1 ? 1 : 0;
+            int minDy = localY == 0 ? -1 : 0;
+            int maxDy = localY == RenderChunkSize - 1 ? 1 : 0;
+            int minDz = localZ == 0 ? -1 : 0;
+            int maxDz = localZ == RenderChunkSize - 1 ? 1 : 0;
+            AddChunkNeighbors(dirtyChunks, key, minDx, maxDx, minDy, maxDy, minDz, maxDz);
+        }
+
+        if (lightSourceChanged)
+            lightSourceChunks.Add(key);
+    }
+
+    private static void AddChunkNeighbors(
+        HashSet<RenderChunkKey> dirtyChunks,
+        RenderChunkKey key,
+        int minDx, int maxDx,
+        int minDy, int maxDy,
+        int minDz, int maxDz)
+    {
+        for (int ox = minDx; ox <= maxDx; ox++)
+        for (int oy = minDy; oy <= maxDy; oy++)
+        for (int oz = minDz; oz <= maxDz; oz++)
+        {
+            if (ox == 0 && oy == 0 && oz == 0) continue;
+            dirtyChunks.Add(key with { X = key.X + ox, Y = key.Y + oy, Z = key.Z + oz });
+        }
     }
 
     private bool RemoveSmallVoxelsInBlock(Cell parent)
