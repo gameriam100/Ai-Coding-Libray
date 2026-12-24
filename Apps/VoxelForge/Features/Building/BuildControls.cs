@@ -131,6 +131,7 @@ public partial class MainWindow
 
     private void SaveQuickAccess()
     {
+        if (_exitPersistenceDisabled) return;
         try
         {
             Directory.CreateDirectory(AppDataFolder);
