@@ -196,10 +196,10 @@ public partial class MainWindow
             for (int x = minX; x <= maxX; x++)
             for (int z = minZ; z <= maxZ; z++)
             {
-                var columnChanges = action == "Fill"
-                    ? SetVerticalVoxelSpan(x, z, minY, maxY - minY + 1, SelectedBlock)
-                    : RemoveVerticalVoxelSpan(x, z, minY, maxY - minY + 1);
-                changedCells.AddRange(columnChanges);
+                if (action == "Fill")
+                    SetVerticalVoxelSpan(x, z, minY, maxY - minY + 1, SelectedBlock, changedCells);
+                else
+                    RemoveVerticalVoxelSpan(x, z, minY, maxY - minY + 1, changedCells);
             }
         }
         else
