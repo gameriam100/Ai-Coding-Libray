@@ -142,6 +142,7 @@ public partial class MainWindow
 
     private CancellationTokenSource? _selectionOperationCancellation;
     private Task? _selectionOperationTask;
+    private bool _selectionShutdownWaitInProgress;
     private bool _selectionOperationInProgress;
 
     private sealed class SelectionOperationInterruptedException : Exception { }
