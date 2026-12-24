@@ -141,6 +141,7 @@ public partial class MainWindow
     private const int CustomShapeSelectionBatchSize = 256;
 
     private CancellationTokenSource? _selectionOperationCancellation;
+    private Task? _selectionOperationTask;
     private bool _selectionOperationInProgress;
 
     private sealed class SelectionOperationInterruptedException : Exception { }
@@ -156,7 +157,7 @@ public partial class MainWindow
         if (_selectionOperationInProgress) return;
         if (action is "Fill" or "Clear")
         {
-            _ = ApplySelectionOperationAsync(action);
+            _selectionOperationTask = ApplySelectionOperationAsync(action);
             return;
         }
 
@@ -401,6 +402,7 @@ public partial class MainWindow
             }
 
             _selectionOperationCancellation = null;
+            _selectionOperationTask = null;
             _selectionOperationInProgress = false;
             SelectionApplyButton.IsEnabled = true;
             SelectionOperationProgressPanel.Visibility = Visibility.Collapsed;
