@@ -197,7 +197,8 @@ public partial class MainWindow
             UpdateCamera();
         }
         finally { _loadingProject = false; }
-        ScheduleAutosave();
+        // Do not mark dirty after a load/restore. Callers that mutate the world
+        // after ApplyProjectDto must call ScheduleAutosave themselves.
     }
 
 }
