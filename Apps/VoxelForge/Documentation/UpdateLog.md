@@ -1,3 +1,4 @@
+Phase 4 — Accelerate large sparse selection clears by enumerating only occupied RLE columns within the selected X/Y/Z range, with a mutation-safe horizontal chunk index and large-region diagnostics.
 Phase 3 — Process large selection Fill/Clear operations in short dispatcher slices, report progress, allow cancellation, and batch custom 3D-block fills without queuing per-cell render work.
 Phase 2 — Refresh rectangular selection edits from chunk bounds, remove per-voxel changed-cell lists for fill/clear, and add negative-coordinate/chunk-boundary range diagnostics.
 Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages instead of probing all 4,096 positions per block, using vertical collision-span updates, and sharing packed custom-shape collision masks across bulk placements.
