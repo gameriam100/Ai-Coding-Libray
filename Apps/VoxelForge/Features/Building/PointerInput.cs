@@ -27,16 +27,24 @@ public partial class MainWindow
                panelPoint.X < GuiPanel.ActualWidth && panelPoint.Y < GuiPanel.ActualHeight;
     }
 
-    private void FocusViewportForPointerInput()
+    private void FocusViewportForPointerInput(bool restoreGameplayFocus = false)
     {
         if (_interactiveMenuOpen) return;
-        if (Mouse.Captured is not null && Mouse.Captured != OpenGlViewport) return;
-        if (GuiPanel is not null && GuiPanel.Visibility == Visibility.Visible &&
-            GuiPanel.IsKeyboardFocusWithin) return;
+        if (Mouse.Captured is not null && Mouse.Captured != OpenGlViewport)
+        {
+            if (!restoreGameplayFocus) return;
+            Mouse.Capture(null);
+        }
+        if (!restoreGameplayFocus && GuiPanel is not null &&
+            GuiPanel.Visibility == Visibility.Visible && GuiPanel.IsKeyboardFocusWithin)
+            return;
+        if (restoreGameplayFocus) Keyboard.ClearFocus();
         OpenGlViewport.Focus();
+        if (restoreGameplayFocus) Keyboard.Focus(OpenGlViewport);
     }
 
     private bool IsFirstPersonPointerSourceActive(PointerButtonInputSource source) =>
+        BuildModeRules.SupportsFirstPersonInput(_editorMode) &&
         FirstPersonPointerInputRules.IsSourceActive(
             _isInteractive, _interactiveMenuOpen, _rawMouseInput.IsRegistered,
             _renderHost.IsStarted, source);
@@ -144,7 +152,9 @@ public partial class MainWindow
             IsConnectedBlockTarget(hit) && _smallPlaceStrokeCells.Count == 0 &&
             _selectionDrag is null && _selectionPickMode == 0)
             return PointerInteractionMode.ConnectedGroup;
-        return PointerInteractionMode.BrushStroke;
+        return BuildModeRules.SupportsFirstPersonInput(_editorMode)
+            ? PointerInteractionMode.BrushStroke
+            : PointerInteractionMode.SelectionIdle;
     }
 
     private void WorldView_MouseDownCore(MouseButton changedButton, Point viewportPoint, bool nativeInput,
