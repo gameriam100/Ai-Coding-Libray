@@ -127,14 +127,11 @@ public partial class MainWindow
         var candidates = new HashSet<Cell>();
         if (customShape)
         {
-            HashSet<Cell> parentsContainingSmallBlocks = _smallVoxels.Keys
-                .Select(ToBlockCell)
-                .ToHashSet();
             for (int i = 0; i < centers.Count; i++)
             {
                 Cell parent = centers[i];
                 if (!CanPlaceCell(parent)) continue;
-                if (parentsContainingSmallBlocks.Contains(parent)) continue;
+                if (_smallVoxels.ContainsBlockPage(parent.X, parent.Y, parent.Z)) continue;
                 candidates.Add(parent);
             }
         }
