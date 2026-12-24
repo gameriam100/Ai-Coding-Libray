@@ -201,7 +201,7 @@ public partial class MainWindow
         HashSet<RenderChunkKey> lightSourceChunks)
     {
         if (length <= 0 || startY < 0 || startY >= WorldHeight || !InBounds(new Cell(x, startY, z)))
-            return 0;
+            return;
 
         int actualLength = Math.Min(length, WorldHeight - startY);
         int changedCount = 0;
