@@ -30,7 +30,7 @@ internal static class BuildingInteractionDiagnostics
     {
         string[] supportedModes =
         [
-            "Vanilla", "Drawing", "Painting", "Selection", "Structures", "3D Blocks"
+            "Vanilla", "Drawing", "Painting", "Connected Blocks", "Selection", "Structures", "3D Blocks"
         ];
         foreach (string mode in supportedModes)
         {

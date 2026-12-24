@@ -199,6 +199,8 @@ internal static class PlayerInputBufferDiagnostics
             throw new InvalidOperationException("Editor mode must not select a first-person button source.");
         if (FirstPersonPointerInputRules.Resolve(true, true, true, true) != PointerButtonInputSource.None)
             throw new InvalidOperationException("The open gameplay menu must not select a gameplay button source.");
+        if (!FirstPersonPointerInputRules.IsSourceActive(true, true, true, true, PointerButtonInputSource.Wpf))
+            throw new InvalidOperationException("The WPF viewport must still receive unpinned grid clicks while the gameplay menu is open.");
         if (FirstPersonPointerInputRules.Resolve(true, false, true, true) != PointerButtonInputSource.RawInput)
             throw new InvalidOperationException("Registered Raw Input must be the authoritative first-person button source.");
         if (FirstPersonPointerInputRules.Resolve(true, false, false, true) != PointerButtonInputSource.NativeRenderer)

@@ -126,7 +126,7 @@ public partial class MainWindow
             _selectionModeEnabled = BuildModeRules.IsSelectionMode(_editorMode);
             _connectedBlocks = BuildModeRules.IsConnectedBlocksMode(_editorMode);
             _brushSize = Math.Clamp(data.BrushSize, 1, 16); _buildSpeed = data.BuildSpeed; _placeSpeed = data.PlaceSpeed;
-            _mirrorX = data.MirrorX; _mirrorY = data.MirrorY; _connectedBlocks = data.ConnectedBlocks;
+            _mirrorX = data.MirrorX; _mirrorY = data.MirrorY;
             _moveSpeed = Math.Clamp(data.MoveSpeed, 1, 10);
             _mouseSensitivity = data.MouseSensitivityScaleVersion >= 1
                 ? Math.Clamp(data.MouseSensitivity, 0, 1)
