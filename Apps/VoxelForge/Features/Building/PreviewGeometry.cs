@@ -312,7 +312,7 @@ public partial class MainWindow
                     new Cell(x + 1, y + 1, z), new Cell(x + 1, y, z));
         }
 
-        var output = new List<float>(faceEdges.Count * 24 * 7);
+        var output = new List<float>(Math.Min(faceEdges.Count, 4096) * 24 * 7);
         var emittedEdges = new HashSet<(int Ax, int Ay, int Az, int Bx, int By, int Bz)>();
         foreach (var entry in faceEdges)
         {
