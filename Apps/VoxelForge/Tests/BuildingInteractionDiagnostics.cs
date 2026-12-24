@@ -42,21 +42,18 @@ internal static class BuildingInteractionDiagnostics
 
     private static void VerifyRayBoundaryNormalRules()
     {
-        var xDominant = RayBoundaryRules.ResolveNormal(
-            crossedX: true, crossedY: true, crossedZ: true,
-            new System.Windows.Media.Media3D.Vector3D(0.8, -0.2, 0.6));
+        var xDominant = BuildInteractionRules.ResolveRayBoundaryNormal(
+            true, true, true, 0.8, -0.2, 0.6);
         if (xDominant.X != -1 || xDominant.Y != 0 || xDominant.Z != 0)
             throw new InvalidOperationException("An edge hit must select the crossed face most aligned with the ray.");
 
-        var yDominant = RayBoundaryRules.ResolveNormal(
-            crossedX: false, crossedY: true, crossedZ: true,
-            new System.Windows.Media.Media3D.Vector3D(0.2, -0.9, 0.4));
+        var yDominant = BuildInteractionRules.ResolveRayBoundaryNormal(
+            false, true, true, 0.2, -0.9, 0.4);
         if (yDominant.X != 0 || yDominant.Y != 1 || yDominant.Z != 0)
             throw new InvalidOperationException("A dominant downward ray component must select the top face.");
 
-        var sideFace = RayBoundaryRules.ResolveNormal(
-            crossedX: true, crossedY: false, crossedZ: false,
-            new System.Windows.Media.Media3D.Vector3D(0.1, -0.99, 0.0));
+        var sideFace = BuildInteractionRules.ResolveRayBoundaryNormal(
+            true, false, false, 0.1, -0.99, 0.0);
         if (sideFace.X != -1 || sideFace.Y != 0 || sideFace.Z != 0)
             throw new InvalidOperationException("An unambiguous side-face crossing must remain a side face.");
     }

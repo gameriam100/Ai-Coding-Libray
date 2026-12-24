@@ -118,7 +118,9 @@ public partial class MainWindow
                 if (crossedX) { maxX += deltaX; x += stepX; }
                 if (crossedY) { maxY += deltaY; y += stepY; }
                 if (crossedZ) { maxZ += deltaZ; z += stepZ; }
-                normal = RayBoundaryRules.ResolveNormal(crossedX, crossedY, crossedZ, direction);
+                var boundaryNormal = BuildInteractionRules.ResolveRayBoundaryNormal(
+                    crossedX, crossedY, crossedZ, direction.X, direction.Y, direction.Z);
+                normal = new Vector3D(boundaryNormal.X, boundaryNormal.Y, boundaryNormal.Z);
             }
         }
 
@@ -228,7 +230,9 @@ public partial class MainWindow
                 if (crossedX) { mx += dx; x += sx; }
                 if (crossedY) { my += dy; y += sy; }
                 if (crossedZ) { mz += dz; z += sz; }
-                normal = RayBoundaryRules.ResolveNormal(crossedX, crossedY, crossedZ, direction);
+                var boundaryNormal = BuildInteractionRules.ResolveRayBoundaryNormal(
+                    crossedX, crossedY, crossedZ, direction.X, direction.Y, direction.Z);
+                normal = new Vector3D(boundaryNormal.X, boundaryNormal.Y, boundaryNormal.Z);
             }
         }
         if (Math.Abs(direction.Y) > 1e-12)
