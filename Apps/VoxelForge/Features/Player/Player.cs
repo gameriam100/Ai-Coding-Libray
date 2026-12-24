@@ -208,37 +208,65 @@ public partial class MainWindow
     private void Undo_Click(object sender, RoutedEventArgs e) => Undo();
     private void Redo_Click(object sender, RoutedEventArgs e) => Redo();
 
-    private void Undo()
-    {
-        if (_undo.Count == 0) return;
-        _redo.Push(_voxels.CaptureSnapshot());
-        _smallRedo.Push(_smallVoxels.ToDictionary(p => p.Key, p => _materials.GetBlock(p.Value).Id));
-        RestoreSnapshot(_undo.Pop(), _smallUndo.Pop());
-        ShowStatus("Undo.");
-        ScheduleAutosave();
-    }
+    private void Undo() => StepHistory(_undo, _smallUndo, _redo, _smallRedo, "Undo.");
 
-    private void Redo()
-    {
-        if (_redo.Count == 0) return;
-        _undo.Push(_voxels.CaptureSnapshot());
-        _smallUndo.Push(_smallVoxels.ToDictionary(p => p.Key, p => _materials.GetBlock(p.Value).Id));
-        RestoreSnapshot(_redo.Pop(), _smallRedo.Pop());
-        ShowStatus("Redo.");
-        ScheduleAutosave();
-    }
+    private void Redo() => StepHistory(_redo, _smallRedo, _undo, _smallUndo, "Redo.");
 
-    private void PushUndo()
+    private void StepHistory(
+        Stack<UndoEntry> from, Stack<Dictionary<MicroCell, string>> fromSmall,
+        Stack<UndoEntry> to, Stack<Dictionary<MicroCell, string>> toSmall, string message)
     {
-        _undo.Push(_voxels.CaptureSnapshot());
-        _smallUndo.Push(_smallVoxels.ToDictionary(p => p.Key, p => _materials.GetBlock(p.Value).Id));
-        while (_undo.Count > 40)
+        if (from.Count == 0) return;
+        UndoEntry entry = from.Pop();
+        Dictionary<MicroCell, string> small = fromSmall.Pop();
+        if (entry.Region is { } region)
         {
-            var keep = _undo.Reverse().Take(40).Reverse().ToList();
-            _undo.Clear();
+            to.Push(new UndoEntry(null, CaptureRegion(region.Min, region.Max)));
+            toSmall.Push(CaptureRegionSmall(region.Min, region.Max));
+            RestoreRegion(region, small);
+        }
+        else
+        {
+            to.Push(new UndoEntry(_voxels.CaptureSnapshot(), null));
+            toSmall.Push(_smallVoxels.ToDictionary(p => p.Key, p => _materials.GetBlock(p.Value).Id));
+            RestoreSnapshot(entry.World!, small);
+        }
+        ShowStatus(message);
+        ScheduleAutosave();
+    }
+
+    private void RestoreRegion(UndoRegion region, Dictionary<MicroCell, string> small)
+    {
+        int height = region.Max.Y - region.Min.Y + 1;
+        int depth = region.Max.Z - region.Min.Z + 1;
+        WriteRegion(region.Min, region.Max, c =>
+        {
+            int index = ((c.X - region.Min.X) * depth + (c.Z - region.Min.Z)) * height + (c.Y - region.Min.Y);
+            return (true, _materials.TryGetBlock(region.Types[index], out BlockDefinition? block) ? block : null);
+        });
+        foreach (var pair in small)
+            if (_blocks.FirstOrDefault(b => b.Id == pair.Value) is { } block)
+                SetSmallVoxel(pair.Key, block);
+        RefreshRegion(region.Min, region.Max);
+    }
+
+    private void PushUndo() => PushHistory(
+        new UndoEntry(_voxels.CaptureSnapshot(), null),
+        _smallVoxels.ToDictionary(p => p.Key, p => _materials.GetBlock(p.Value).Id));
+
+    private void PushRegionUndo(Cell min, Cell max) => PushHistory(
+        new UndoEntry(null, CaptureRegion(min, max)), CaptureRegionSmall(min, max));
+
+    private void PushHistory(UndoEntry entry, Dictionary<MicroCell, string> small)
+    {
+        _undo.Push(entry);
+        _smallUndo.Push(small);
+        if (_undo.Count > 40)
+        {
+            var keep = _undo.Take(40).Reverse().ToList();
+            var smallKeep = _smallUndo.Take(40).Reverse().ToList();
+            _undo.Clear(); _smallUndo.Clear();
             foreach (var item in keep) _undo.Push(item);
-            var smallKeep = _smallUndo.Reverse().Take(40).Reverse().ToList();
-            _smallUndo.Clear();
             foreach (var item in smallKeep) _smallUndo.Push(item);
         }
         _redo.Clear();

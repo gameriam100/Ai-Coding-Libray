@@ -159,6 +159,33 @@ public partial class MainWindow
         // Frame pacing is controlled only by the user's FPS setting.
     }
 
+    private readonly System.Diagnostics.Stopwatch _shutdownClock = new();
+    private readonly StringBuilder _shutdownTimings = new();
+
+    private void BeginCloseFeedback()
+    {
+        if (_shutdownClock.IsRunning) return;
+        _shutdownClock.Start();
+        // WPF does not allow Hide() while the Closing event is still running.
+        Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
+        {
+            if (Volatile.Read(ref _applicationShutdownState) != 2) Hide();
+        }));
+    }
+
+    private void MarkShutdownStep(string step) =>
+        _shutdownTimings.AppendLine($"{_shutdownClock.ElapsedMilliseconds,6} ms  {step}");
+
+    private void WriteShutdownTimings()
+    {
+        try
+        {
+            Directory.CreateDirectory(AppDataFolder);
+            File.WriteAllText(Path.Combine(AppDataFolder, "shutdown-timing.log"), _shutdownTimings.ToString());
+        }
+        catch { }
+    }
+
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         int applicationShutdown = Volatile.Read(ref _applicationShutdownState);
@@ -169,6 +196,8 @@ public partial class MainWindow
         }
         if (applicationShutdown == 2)
             return;
+
+        BeginCloseFeedback();
 
         int graphicsShutdown = Volatile.Read(ref _graphicsShutdownState);
         if (graphicsShutdown == 1)
@@ -205,6 +234,7 @@ public partial class MainWindow
         e.Cancel = true;
         if (Interlocked.CompareExchange(ref _applicationShutdownState, 1, 0) != 0)
             return;
+        MarkShutdownStep("graphics wait finished");
 
         try
         {
@@ -249,6 +279,7 @@ public partial class MainWindow
             await Dispatcher.Yield(DispatcherPriority.Background);
         }
         FlushPendingEditChunkChanges(force: true);
+        MarkShutdownStep("pending edits finished");
 
         _resourceMetricsTimer.Stop();
         _systemResourceMonitor?.Dispose();
@@ -269,6 +300,7 @@ public partial class MainWindow
         _renderShutdown.Cancel();
         while (_autosaveInProgress)
             await Task.Delay(10);
+        MarkShutdownStep("monitoring, input and autosave wait finished");
 
         _particles.Clear();
         _renderBackend.SetParticles(Array.Empty<ParticleInstance>());
@@ -276,6 +308,7 @@ public partial class MainWindow
         _renderHost.Dispose();
         if (_renderHost.IsRenderThreadStopped)
             _renderBackend.Dispose();
+        MarkShutdownStep("renderer disposed");
         _orbitCameraUpdateTimer.Stop();
         _orbitCameraUpdatePending = false;
         StopDispatcherLatencyProbe();
@@ -284,10 +317,13 @@ public partial class MainWindow
         _performancePhases.SetEnabled(false);
         _positionalAudio?.Dispose();
         _positionalAudio = null;
+        MarkShutdownStep("audio disposed");
 
         _settingsSaveTimer.Stop();
         _statusToastTimer.Stop();
         if (_isInteractive) ExitInteractiveMode();
+        MarkShutdownStep("shutdown complete");
+        WriteShutdownTimings();
     }
 
     private void ShowStatus(string message)
