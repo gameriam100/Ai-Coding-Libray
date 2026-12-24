@@ -280,8 +280,14 @@ public partial class MainWindow
             // formats are committed before the window is allowed to close.
             if (!_isBuildingCustomBlock)
             {
-                await SaveProjectToAutosaveOnShutdownAsync();
-                try { await SaveActiveWorldSnapshotAsync(); }
+                long snapshotStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+                RleVoxelWorld.Snapshot finalSnapshot = _voxels.CaptureSnapshot();
+                ProjectDto finalMetadata = CreateProjectDto(includeBlocks: false);
+                _performancePhases.RecordAutosaveSnapshotPreparation(
+                    System.Diagnostics.Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
+
+                await SaveProjectToAutosaveOnShutdownAsync(finalSnapshot, finalMetadata);
+                try { await SaveActiveWorldSnapshotAsync(finalSnapshot, finalMetadata); }
                 catch
                 {
                     if (AutoSaveStatus is not null)
