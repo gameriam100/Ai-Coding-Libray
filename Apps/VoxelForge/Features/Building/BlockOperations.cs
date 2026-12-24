@@ -372,13 +372,22 @@ public partial class MainWindow
     }
 
     private bool _connectedActionInProgress;
+    private Task? _connectedActionTask;
 
-    private async void ApplyConnectedGroup(Cell seed, bool breaking)
+    private Task ApplyConnectedGroup(Cell seed, bool breaking)
     {
         if (_connectedActionInProgress)
-            return;
-        if (!_voxels.TryGetValue(seed, out BlockDefinition? source) || source is null) return;
+            return _connectedActionTask ?? Task.CompletedTask;
+        if (!_voxels.TryGetValue(seed, out BlockDefinition? source) || source is null)
+            return Task.CompletedTask;
 
+        Task operation = ApplyConnectedGroupCoreAsync(seed, source, breaking);
+        _connectedActionTask = operation;
+        return operation;
+    }
+
+    private async Task ApplyConnectedGroupCoreAsync(Cell seed, BlockDefinition source, bool breaking)
+    {
         _connectedActionInProgress = true;
         try
         {
