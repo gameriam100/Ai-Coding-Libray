@@ -239,14 +239,11 @@ public partial class MainWindow
             // or active-world snapshot when the application closes mid-session.
             if (!_isBuildingCustomBlock)
             {
-                bool neededFullWorldFlush = _autosaveDirty || !File.Exists(AutosaveManifestPath);
-                SaveProjectToAutosave();
-                // Full binary world.vxf is the durable fallback. Skip it when the
-                // incremental autosave was already current so closing stays responsive.
-                if (neededFullWorldFlush || !File.Exists(WorldFilePath(_activeWorldId)))
-                {
-                    try { SaveActiveWorldSnapshotOnShutdown(); } catch { }
-                }
+                // Force a full chunk capture on shutdown so close never depends on
+                // incremental dirty tracking alone. Also always write world.vxf so
+                // the next launch has a durable fallback even if the manifest fails.
+                SaveProjectToAutosave(forceFull: true);
+                try { SaveActiveWorldSnapshotOnShutdown(); } catch { }
             }
             SaveQuickAccess();
             PersistWaypoints();
