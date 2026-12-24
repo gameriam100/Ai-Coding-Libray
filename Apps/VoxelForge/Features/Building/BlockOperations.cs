@@ -312,27 +312,72 @@ public partial class MainWindow
         return true;
     }
 
+    private static Cell[] ResolveConnectedComponent(
+        RleVoxelWorld.Snapshot snapshot,
+        Cell seed,
+        string sourceBlockId,
+        CancellationToken cancellationToken)
+    {
+        if (!snapshot.TryGetValue(seed, out BlockDefinition? first) ||
+            first is null || first.Id != sourceBlockId)
+            return Array.Empty<Cell>();
+
+        int initialCapacity = Math.Min(snapshot.Count, 8192);
+        var queue = new Queue<Cell>(Math.Max(1, initialCapacity));
+        var visited = new HashSet<Cell>(Math.Max(1, initialCapacity));
+        var result = new List<Cell>(Math.Max(1, initialCapacity));
+        visited.Add(seed);
+        queue.Enqueue(seed);
+
+        while (queue.Count > 0)
+        {
+            if ((result.Count & 0x3FF) == 0)
+                cancellationToken.ThrowIfCancellationRequested();
+
+            Cell cell = queue.Dequeue();
+            result.Add(cell);
+            TryEnqueue(cell.X + 1, cell.Y, cell.Z);
+            TryEnqueue(cell.X - 1, cell.Y, cell.Z);
+            TryEnqueue(cell.X, cell.Y + 1, cell.Z);
+            TryEnqueue(cell.X, cell.Y - 1, cell.Z);
+            TryEnqueue(cell.X, cell.Y, cell.Z + 1);
+            TryEnqueue(cell.X, cell.Y, cell.Z - 1);
+        }
+
+        return result.ToArray();
+
+        void TryEnqueue(int x, int y, int z)
+        {
+            var next = new Cell(x, y, z);
+            if (visited.Contains(next) ||
+                !snapshot.TryGetValue(next, out BlockDefinition? neighbor) ||
+                neighbor is null || neighbor.Id != sourceBlockId)
+                return;
+
+            visited.Add(next);
+            queue.Enqueue(next);
+        }
+    }
+
     private void ApplyConnectedGroup(Cell seed, bool breaking)
     {
-        if (!_voxels.TryGetValue(seed, out var source)) return;
-        var queue = new Queue<Cell>();
-        var visited = new HashSet<Cell> { seed };
-        var result = new List<Cell>();
-        queue.Enqueue(seed);
-        while (queue.Count > 0 && result.Count < 250000)
+        if (!_voxels.TryGetValue(seed, out BlockDefinition? source) || source is null) return;
+
+        Cell[] result;
+        if (_connectedPreviewRevision == _voxelRevision &&
+            _connectedPreviewSourceId == source.Id &&
+            _connectedPreviewCells.Contains(seed))
         {
-            var cell = queue.Dequeue();
-            result.Add(cell);
-            Cell[] neighbors =
-            [
-                new(cell.X + 1, cell.Y, cell.Z), new(cell.X - 1, cell.Y, cell.Z),
-                new(cell.X, cell.Y + 1, cell.Z), new(cell.X, cell.Y - 1, cell.Z),
-                new(cell.X, cell.Y, cell.Z + 1), new(cell.X, cell.Y, cell.Z - 1)
-            ];
-            foreach (var next in neighbors)
-                if (InBounds(next) && !visited.Contains(next) && _voxels.TryGetValue(next, out var neighbor) && neighbor.Id == source.Id)
-                { visited.Add(next); queue.Enqueue(next); }
+            // Reuse the exact complete component shown to the user.
+            result = _connectedPreviewCells.ToArray();
         }
+        else
+        {
+            RleVoxelWorld.Snapshot snapshot = _voxels.CaptureSnapshot();
+            result = ResolveConnectedComponent(snapshot, seed, source.Id, CancellationToken.None);
+        }
+
+        if (result.Length == 0) return;
         PushUndo();
         var changedCells = breaking
             ? RemoveVoxelsBatch(result)
