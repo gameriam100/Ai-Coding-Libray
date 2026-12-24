@@ -62,15 +62,20 @@ internal static class BakedChunkMesher
         // faces are staged separately so the caller can append them after other
         // chunk detail and enforce the shared index-buffer limit once.
         int baseQuadCount = output.Count / 4;
-        if (usedCubeFallback || detail == 0 ||
-            detail > IndexedChunkMeshBuilder.MaxQuadsPerChunk - baseQuadCount - detailOutput.Count / 4)
+        if (usedCubeFallback || detail == 0)
             return baseQuadCount;
 
-        foreach (BakedPlacement placement in placements)
+        // Each block gets its detail while room remains. Blocks touching open air
+        // go first, so a large fill never strips detail from every block at once.
+        long budget = IndexedChunkMeshBuilder.MaxQuadsPerChunk - baseQuadCount - detailOutput.Count / 4;
+        foreach (BakedPlacement placement in (IEnumerable<BakedPlacement>)(detail <= budget
+            ? placements
+            : placements.OrderByDescending(p => TouchesAir(p, isSolid, shapeAt))))
         {
             token.ThrowIfCancellationRequested();
-            if (placement.Shape.DetailQuadCount == 0 ||
+            if (placement.Shape.DetailQuadCount == 0 || placement.Shape.DetailQuadCount > budget ||
                 (cullHiddenFaces && IsBuried(placement, isSolid, shapeAt))) continue;
+            budget -= placement.Shape.DetailQuadCount;
 
             foreach (BakedQuad quad in placement.Shape.Quads)
             {
@@ -85,6 +90,20 @@ internal static class BakedChunkMesher
         }
 
         return baseQuadCount;
+    }
+
+    private static bool TouchesAir(in BakedPlacement block,
+        Func<int, int, int, bool> isSolid, Func<int, int, int, BakedBlockShape?> shapeAt)
+    {
+        for (int face = 0; face < 6; face++)
+        {
+            int step = face % 2 == 0 ? 1 : -1;
+            int x = block.X + (face is 2 or 3 ? step : 0);
+            int y = block.Y + (face is 0 or 1 ? step : 0);
+            int z = block.Z + (face is 4 or 5 ? step : 0);
+            if (!isSolid(x, y, z) && shapeAt(x, y, z) is null) return true;
+        }
+        return false;
     }
 
     private static bool IsBuried(in BakedPlacement block,

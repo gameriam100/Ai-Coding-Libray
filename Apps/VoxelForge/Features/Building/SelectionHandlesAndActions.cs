@@ -137,9 +137,11 @@ public partial class MainWindow
     };
 
     private void ApplySelection_Click(object sender, RoutedEventArgs e) =>
-        ApplySelectionOperation((SelectionActionBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Fill");
+        RunBuildAction("Selection", () =>
+            ApplySelectionOperation((SelectionActionBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Fill"));
 
-    private void DeleteSelectedArea() => ApplySelectionOperation("Clear");
+    private void DeleteSelectedArea() =>
+        RunBuildAction("Selection", () => ApplySelectionOperation("Clear"));
 
     private void ApplySelectionOperation(string action)
     {

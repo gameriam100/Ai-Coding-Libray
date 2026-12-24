@@ -60,11 +60,11 @@ public partial class MainWindow
             !IsFirstPersonPointerSourceActive(PointerButtonInputSource.RawInput)) return;
         Point center = RendererViewportCenter;
         if (pressed)
-            WorldView_MouseDownCore(button, center, nativeInput: true,
-                inputSource: PointerButtonInputSource.RawInput);
+            RunBuildAction("Click", () => WorldView_MouseDownCore(button, center, nativeInput: true,
+                inputSource: PointerButtonInputSource.RawInput));
         else
-            WorldView_MouseUpCore(button, center, nativeInput: true,
-                inputSource: PointerButtonInputSource.RawInput);
+            RunBuildAction("Release", () => WorldView_MouseUpCore(button, center, nativeInput: true,
+                inputSource: PointerButtonInputSource.RawInput));
 
         RestoreInteractivePointerLockAfterButtonInput();
     }
@@ -114,8 +114,8 @@ public partial class MainWindow
             e.Handled = true;
             return;
         }
-        WorldView_MouseDownCore(e.ChangedButton, e.GetPosition(OpenGlViewport), nativeInput: false,
-            inputSource: PointerButtonInputSource.Wpf);
+        RunBuildAction("Click", () => WorldView_MouseDownCore(e.ChangedButton, e.GetPosition(OpenGlViewport),
+            nativeInput: false, inputSource: PointerButtonInputSource.Wpf));
         RestoreInteractivePointerLockAfterButtonInput();
         e.Handled = true;
     }
@@ -160,7 +160,7 @@ public partial class MainWindow
         // voxels, even when the legacy small-block preference is enabled.
         if ((button == MouseButton.Left || button == MouseButton.Right) &&
             IsConnectedBlockTarget(hit) && _smallPlaceStrokeCells.Count == 0 &&
-            _selectionDrag is null && _selectionPickMode == 0)
+            _selectionDrag is null)
             return PointerInteractionMode.ConnectedGroup;
         if ((button == MouseButton.Left || button == MouseButton.Right) &&
             _smallBlocksMode && !BuildModeRules.IsConnectedBlocksMode(_editorMode))

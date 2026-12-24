@@ -134,7 +134,7 @@ public partial class MainWindow
     private void EditTimer_Tick(object? sender, EventArgs e)
     {
         long started = _benchmarkRunning ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-        try { EditTimer_TickCore(sender, e); }
+        try { RunBuildAction("Hold edit", () => EditTimer_TickCore(sender, e)); }
         finally
         {
             if (started > 0)

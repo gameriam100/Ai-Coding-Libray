@@ -151,6 +151,7 @@ public partial class MainWindow
             _connectedPreviewTruncated |= queue.Count > 0;
             _connectedPreviewSourceId = source.Id;
             _connectedPreviewRevision = _voxelRevision;
+            _lastPreviewSignature = null; // a different group must redraw its highlight
         }
 
         string signature = $"connected-group:{source.Id}|{SelectedBlock.Id}|{_voxelRevision}";

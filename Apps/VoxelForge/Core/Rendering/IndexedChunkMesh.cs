@@ -24,7 +24,7 @@ internal sealed record IndexedChunkMesh(PackedVoxelVertex[] Vertices, int QuadCo
 internal static class IndexedChunkMeshBuilder
 {
     public const int FloatsPerVertex = 11;
-    public const int MaxQuadsPerChunk = 65_536;
+    public const int MaxQuadsPerChunk = 262_144;
     private const int VerticesPerQuad = 4;
     private const int TriangleVerticesPerQuad = 6;
     private const int TriangleFloatsPerQuad = TriangleVerticesPerQuad * FloatsPerVertex;
