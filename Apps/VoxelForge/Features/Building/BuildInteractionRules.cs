@@ -24,7 +24,8 @@ internal static class BuildInteractionRules
         if (crossedZ)
             return (0, 0, -Math.Sign(directionZ));
         return (0, 0, 0);
-    
+    }
+
     public static bool ShouldUseDrawingPlanePreview(
         bool drawingMode, bool smallBlocksMode, bool drawingPlaneActive) =>
         drawingMode && !smallBlocksMode && drawingPlaneActive;
@@ -87,5 +88,4 @@ internal static class BuildInteractionRules
         coordinate = (int)floored;
         return true;
     }
-}
 }
