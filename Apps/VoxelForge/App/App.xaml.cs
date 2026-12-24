@@ -62,10 +62,11 @@ public partial class App : Application
                         {
                             relaunchedProcess.WaitForInputIdle(8000);
                         }
-                        catch (InvalidOperationException)
+                        catch (Exception waitException)
                         {
                             // A process that exits before creating its message queue is
-                            // checked below and handled by the fallback path.
+                            // checked below; other wait errors are diagnostic only.
+                            WriteStartupLog("Could not confirm the replacement process message queue.", waitException);
                         }
 
                         if (!relaunchedProcess.HasExited)
