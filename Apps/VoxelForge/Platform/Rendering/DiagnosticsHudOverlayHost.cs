@@ -25,6 +25,7 @@ internal sealed class DiagnosticsHudOverlayHost : IDisposable
 
     public Border Border { get; }
     public TextBlock DiagnosticsText { get; }
+    public TextBlock FirstPersonInputText { get; }
     public Button RunButton { get; }
     public Button StopButton { get; }
     public TextBlock StatusText { get; }
@@ -43,6 +44,16 @@ internal sealed class DiagnosticsHudOverlayHost : IDisposable
             FontWeight = FontWeights.SemiBold,
             TextWrapping = TextWrapping.Wrap,
             MaxWidth = 400
+        };
+
+        FirstPersonInputText = new TextBlock
+        {
+            Text = "First-person input: idle",
+            Foreground = new SolidColorBrush(Color.FromRgb(191, 219, 254)),
+            FontSize = 9,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 410,
+            Margin = new Thickness(0, 4, 0, 0)
         };
 
         RunButton = CreateButton("Run Full Tests", Color.FromRgb(37, 99, 235), Color.FromRgb(59, 130, 246));
@@ -88,6 +99,7 @@ internal sealed class DiagnosticsHudOverlayHost : IDisposable
         };
         var content = new StackPanel();
         content.Children.Add(DiagnosticsText);
+        content.Children.Add(FirstPersonInputText);
         content.Children.Add(buttonRow);
         content.Children.Add(StatusText);
         content.Children.Add(resultsScroll);

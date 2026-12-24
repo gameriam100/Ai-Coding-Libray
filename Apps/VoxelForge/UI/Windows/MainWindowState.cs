@@ -194,6 +194,9 @@ public partial class MainWindow : Window
     private long _lastAppliedInputSequence;
     private long _lastBuildActionCameraSequence;
     internal long LastBuildActionCameraSequence => Volatile.Read(ref _lastBuildActionCameraSequence);
+    private int _lastPhysicalPointerPressedMask;
+    private int _lastMissingPointerReleaseMask;
+    private long _lastPointerRecoveryTimestamp;
     private readonly PerformancePhaseCollector _performancePhases = new();
     private readonly PerformanceDiagnosticsTracker _performanceDiagnostics;
     private readonly System.Threading.Timer _dispatcherLatencyProbe;

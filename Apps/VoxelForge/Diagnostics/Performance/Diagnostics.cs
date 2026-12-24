@@ -112,6 +112,9 @@ public partial class MainWindow
             : $"{fpsText}  ·  {cpu}  ·  {gpu}  ·  {ram}";
         if (!string.Equals(DiagnosticsHudText.Text, nextText, StringComparison.Ordinal))
             DiagnosticsHudText.Text = nextText;
+        string firstPersonText = BuildFirstPersonInputHudText();
+        if (!string.Equals(_diagnosticsHudOverlay.FirstPersonInputText.Text, firstPersonText, StringComparison.Ordinal))
+            _diagnosticsHudOverlay.FirstPersonInputText.Text = firstPersonText;
         UpdateDiagnosticsHudOverlayBounds();
     }
 
@@ -137,6 +140,101 @@ public partial class MainWindow
         return $"{FormatResourceBytes(bytes)}/s";
     }
 
+    private string BuildFirstPersonInputHudText()
+    {
+        PointerButtonInputSource preferred = FirstPersonPointerInputRules.Resolve(
+            _isInteractive, _interactiveMenuOpen, _rawMouseInput.IsRegistered, _renderHost.IsStarted);
+        PointerLockFailure failure = _pointerLockController.LastFailure;
+        long packetAge = _rawMouseInput.LastPacketAgeMilliseconds;
+        string packetAgeText = packetAge < 0 ? "no packets" : $"{packetAge} ms";
+        string lockState = _pointerLockController.IsLocked
+            ? (_pointerLockController.IsClipApplied ? "locked/clip" : "locked/no-clip")
+            : "unlocked";
+        string failureText = failure.Operation == PointerLockFailureOperation.None
+            ? "none" : $"{failure.Operation}:{failure.Win32ErrorCode}";
+        return $"FP route {preferred} → last {_pointerButtonEventGate.LastAcceptedSource} · Raw {(_rawMouseInput.IsRegistered ? "ON" : "OFF")} {_rawMouseInput.PacketCount:N0} pkts ({packetAgeText}, err {_rawMouseInput.LastErrorCode})\n" +
+               $"Lock {lockState} · clip error {failureText} · native capture {(_renderHost.IsNativePointerCaptured ? "YES" : "no")} " +
+               $"({_renderHost.PointerCaptureEnabled}, buttons 0x{_renderHost.PointerButtonMask:X}) · held 0x{_pointerButtonEventGate.PressedMask:X}\n" +
+               $"Transitions {_pointerButtonEventGate.AcceptedTransitions:N0} accepted / {_pointerButtonEventGate.DuplicateTransitions:N0} dup · mirrors " +
+               $"{_pointerButtonEventGate.MatchedMirrors:N0}/{_pointerButtonEventGate.ExpiredMirrors:N0} match/expired · " +
+               $"recovered {_pointerButtonEventGate.RecoveredReleases:N0} · pose/input/build " +
+               $"{Interlocked.Read(ref _lastAppliedCameraPoseSequence)}/{Interlocked.Read(ref _lastAppliedInputSequence)}/{LastBuildActionCameraSequence}";
+    }
+
+    private object CreateFirstPersonInputReport()
+    {
+        PointerButtonInputSource preferred = FirstPersonPointerInputRules.Resolve(
+            _isInteractive, _interactiveMenuOpen, _rawMouseInput.IsRegistered, _renderHost.IsStarted);
+        PointerLockFailure failure = _pointerLockController.LastFailure;
+        long recoveryTimestamp = Interlocked.Read(ref _lastPointerRecoveryTimestamp);
+        long recoveryAgeMilliseconds = recoveryTimestamp <= 0 ? -1 :
+            Math.Max(0, (long)((System.Diagnostics.Stopwatch.GetTimestamp() - recoveryTimestamp) *
+                1000.0 / System.Diagnostics.Stopwatch.Frequency));
+
+        return new
+        {
+            PreferredButtonSource = preferred.ToString(),
+            LastAcceptedButtonSource = _pointerButtonEventGate.LastAcceptedSource.ToString(),
+            LastAcceptedButton = _pointerButtonEventGate.LastAcceptedButton < 0
+                ? "None" : ((PointerButtonKind)_pointerButtonEventGate.LastAcceptedButton).ToString(),
+            LastAcceptedPressed = _pointerButtonEventGate.LastAcceptedPressed,
+            LastAcceptedTimestampStopwatchTicks = _pointerButtonEventGate.LastAcceptedTimestamp,
+            RawInput = new
+            {
+                InitializationAttempted = _rawMouseInput.InitializationAttempted,
+                Registered = _rawMouseInput.IsRegistered,
+                RegistrationWin32Error = _rawMouseInput.LastErrorCode,
+                Packets = _rawMouseInput.PacketCount,
+                MotionPackets = _rawMouseInput.MotionPacketCount,
+                ButtonPackets = _rawMouseInput.ButtonPacketCount,
+                LastPacketAgeMilliseconds = _rawMouseInput.LastPacketAgeMilliseconds,
+                LastButtonPacketAgeMilliseconds = _rawMouseInput.LastButtonPacketAgeMilliseconds,
+                LastDeviceHandle = $"0x{_rawMouseInput.LastPacketDevice:X}"
+            },
+            NativeRenderer = new
+            {
+                Started = _renderHost.IsStarted,
+                PointerCaptureEnabled = _renderHost.PointerCaptureEnabled,
+                ActualCaptureOwned = _renderHost.IsNativePointerCaptured,
+                PointerButtonMask = _renderHost.PointerButtonMask
+            },
+            PointerLock = new
+            {
+                DesiredLocked = _pointerLockController.IsLocked,
+                ClipApplied = _pointerLockController.IsClipApplied,
+                LastFailureOperation = failure.Operation.ToString(),
+                LastWin32ErrorCode = failure.Win32ErrorCode,
+                FailureRevision = failure.Revision
+            },
+            Buttons = new
+            {
+                HeldMask = _pointerButtonEventGate.PressedMask,
+                PhysicalPressedMask = Volatile.Read(ref _lastPhysicalPointerPressedMask),
+                MissingReleaseMask = Volatile.Read(ref _lastMissingPointerReleaseMask),
+                AcceptedTransitions = _pointerButtonEventGate.AcceptedTransitions,
+                DuplicateTransitions = _pointerButtonEventGate.DuplicateTransitions,
+                MirrorMatches = _pointerButtonEventGate.MatchedMirrors,
+                ExpiredMirrors = _pointerButtonEventGate.ExpiredMirrors,
+                PendingMirrors = _pointerButtonEventGate.PendingMirrors,
+                RecoveredReleases = _pointerButtonEventGate.RecoveredReleases,
+                LastRecoveryAgeMilliseconds = recoveryAgeMilliseconds
+            },
+            CameraSequence = new
+            {
+                LastAppliedPoseSequence = Interlocked.Read(ref _lastAppliedCameraPoseSequence),
+                LastAppliedInputSequence = Interlocked.Read(ref _lastAppliedInputSequence),
+                LastBuildActionPoseSequence = LastBuildActionCameraSequence
+            },
+            Notes = new[]
+            {
+                "Masks: left=1, right=2, middle=4.",
+                "Raw Input packet counters count valid mouse packets handled by the active first-person window hook.",
+                "ActualCaptureOwned is sampled on the WPF/native-window owner thread.",
+                "A nonzero clip error is the last recorded Win32 failure; later successful retries do not erase its history."
+            }
+        };
+    }
+
     private object CreatePerformanceReport()
     {
         using var process = System.Diagnostics.Process.GetCurrentProcess();
@@ -147,9 +245,10 @@ public partial class MainWindow
         DateTime phaseCapturedAtUtc = _lastBenchmarkReport?.CapturedAtUtc ?? _lastPerformancePhaseWindowUtc;
         return new
         {
-            ReportSchema = "VoxelForge.PerformanceReport.v8",
+            ReportSchema = "VoxelForge.PerformanceReport.v9",
             CapturedAtUtc = DateTime.UtcNow,
             ApplicationVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "unknown",
+            FirstPersonInput = CreateFirstPersonInputReport(),
             Build = new
             {
                 Configuration = "Release",
@@ -431,6 +530,11 @@ public partial class MainWindow
             $"Viewport: {OpenGlViewport.ActualWidth:0} x {OpenGlViewport.ActualHeight:0} | native rolling FPS {Volatile.Read(ref _measuredFps):0} | last frame interval {frame.FrameCallbackIntervalMilliseconds:0.00} ms | render CPU {frame.CpuMilliseconds:0.00} ms",
             $"Settings: FPS cap={(_maxFrameRate <= 0 ? "Uncapped" : _maxFrameRate.ToString())} | scale={_renderResolutionScale:0.00} | greedy={_greedyMeshingEnabled} | face-cull={_blockFaceCullingEnabled} | AO={_blockAmbientOcclusionEnabled} | sunlight={_blockSunlightShadingEnabled}",
             $"Chunk meshes: {_renderBackend.ResidentChunkMeshCount:N0} | packed vertices {PackedVoxelVertexBuilder.Stride} B (44 B float) | chunk batches: candidates {_renderBackend.LastChunkCandidateCount:N0} | resident meshes {_renderBackend.LastChunkResidentTestCount:N0} | draw submissions {_renderBackend.LastChunkDrawSubmissionCount:N0}",
+            $"First-person route: preferred {FirstPersonPointerInputRules.Resolve(_isInteractive, _interactiveMenuOpen, _rawMouseInput.IsRegistered, _renderHost.IsStarted)} | last accepted {_pointerButtonEventGate.LastAcceptedSource} {_pointerButtonEventGate.LastAcceptedButton} {(_pointerButtonEventGate.LastAcceptedPressed ? "down" : "up")}",
+            $"Raw Input: registered {_rawMouseInput.IsRegistered} (attempted {_rawMouseInput.InitializationAttempted}), Win32 error {_rawMouseInput.LastErrorCode} | packets {_rawMouseInput.PacketCount:N0}, motion {_rawMouseInput.MotionPacketCount:N0}, buttons {_rawMouseInput.ButtonPacketCount:N0}, last packet age {_rawMouseInput.LastPacketAgeMilliseconds} ms, last button age {_rawMouseInput.LastButtonPacketAgeMilliseconds} ms",
+            $"Pointer lock: desired {_pointerLockController.IsLocked}, clip applied {_pointerLockController.IsClipApplied}, last failure {_pointerLockController.LastFailure.Operation} Win32 {_pointerLockController.LastWin32ErrorCode} | native started {_renderHost.IsStarted}, capture enabled {_renderHost.PointerCaptureEnabled}, HWND owns capture {_renderHost.IsNativePointerCaptured}, native mask 0x{_renderHost.PointerButtonMask:X}",
+            $"Buttons: logical 0x{_pointerButtonEventGate.PressedMask:X}, physical 0x{Volatile.Read(ref _lastPhysicalPointerPressedMask):X}, missing 0x{Volatile.Read(ref _lastMissingPointerReleaseMask):X} | accepted {_pointerButtonEventGate.AcceptedTransitions:N0}, duplicate {_pointerButtonEventGate.DuplicateTransitions:N0}, mirror match/expired/pending {_pointerButtonEventGate.MatchedMirrors:N0}/{_pointerButtonEventGate.ExpiredMirrors:N0}/{_pointerButtonEventGate.PendingMirrors:N0}, recovered {_pointerButtonEventGate.RecoveredReleases:N0}",
+            $"Camera sequences: applied pose {Interlocked.Read(ref _lastAppliedCameraPoseSequence)}, applied input {Interlocked.Read(ref _lastAppliedInputSequence)}, last build action {LastBuildActionCameraSequence}",
             $"Memory: working set {FormatResourceBytes(process.WorkingSet64)} | private {FormatResourceBytes(process.PrivateMemorySize64)} | managed {FormatResourceBytes(GC.GetTotalMemory(false))} | threads {process.Threads.Count}"
         };
 

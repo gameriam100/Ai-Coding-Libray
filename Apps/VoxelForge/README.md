@@ -2,7 +2,7 @@
 
 > **For AI coding assistants:** Read [AI_START_HERE.md](AI_START_HERE.md) before inspecting or changing code. It contains the project map, architecture guardrails, and resource-efficient workflow.
 
-**Version:** 1.6.093  
+**Version:** 1.6.094  
 **Platform:** 64-bit Windows 10 or later  
 **Built with:** C#, .NET 10, WPF, and OpenGL 3.3
 
@@ -48,5 +48,6 @@ Use **Run Full Tests** in the in-game diagnostics panel for the performance benc
 - [AI start guide](AI_START_HERE.md)
 - [Complete update log](Documentation/UpdateLog.md)
 - [Update plans](Documentation/UpdatePlans.md)
+- [First-person Windows acceptance matrix](Documentation/FirstPersonWindowsAcceptance.md)
 
 Keep changes small and focused. Build and run tests after code changes.

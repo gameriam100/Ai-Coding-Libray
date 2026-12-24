@@ -35,6 +35,13 @@ internal sealed class RawMouseInputService : IDisposable
     private IntPtr _buffer;
     private bool _registered;
     private bool _disposed;
+    private bool _initializationAttempted;
+    private long _packetCount;
+    private long _motionPacketCount;
+    private long _buttonPacketCount;
+    private long _lastPacketTimestamp;
+    private long _lastButtonPacketTimestamp;
+    private long _lastPacketDevice;
 
     public RawMouseInputService(Window owner, Func<bool> shouldProcessInput, Action dpiChanged,
         Action inputReceived, Action recenterCursor, AtomicMouseDeltaBuffer deltaBuffer,
@@ -54,11 +61,28 @@ internal sealed class RawMouseInputService : IDisposable
     }
 
     public bool IsRegistered => _registered;
+    public bool InitializationAttempted => _initializationAttempted;
     public int LastErrorCode { get; private set; }
+    public long PacketCount => Interlocked.Read(ref _packetCount);
+    public long MotionPacketCount => Interlocked.Read(ref _motionPacketCount);
+    public long ButtonPacketCount => Interlocked.Read(ref _buttonPacketCount);
+    public long LastPacketDevice => Interlocked.Read(ref _lastPacketDevice);
+    public long LastPacketAgeMilliseconds => GetPacketAgeMilliseconds(
+        Interlocked.Read(ref _lastPacketTimestamp));
+    public long LastButtonPacketAgeMilliseconds => GetPacketAgeMilliseconds(
+        Interlocked.Read(ref _lastButtonPacketTimestamp));
+
+    private static long GetPacketAgeMilliseconds(long timestamp)
+    {
+        if (timestamp <= 0) return -1;
+        return Math.Max(0, (long)((System.Diagnostics.Stopwatch.GetTimestamp() - timestamp) *
+            1000.0 / System.Diagnostics.Stopwatch.Frequency));
+    }
 
     public bool Initialize()
     {
         if (_disposed) throw new ObjectDisposedException(nameof(RawMouseInputService));
+        _initializationAttempted = true;
         if (_registered) return true;
         _source = PresentationSource.FromVisual(_owner) as HwndSource;
         if (_source is null) return false;
@@ -111,6 +135,15 @@ internal sealed class RawMouseInputService : IDisposable
             RawInputHeader header = Marshal.PtrToStructure<RawInputHeader>(_buffer);
             if (header.Type != 0) return IntPtr.Zero;
             RawMouse mouse = Marshal.PtrToStructure<RawMouse>(IntPtr.Add(_buffer, (int)headerSize));
+            long packetTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            Interlocked.Increment(ref _packetCount);
+            Interlocked.Exchange(ref _lastPacketTimestamp, packetTimestamp);
+            Interlocked.Exchange(ref _lastPacketDevice, header.Device.ToInt64());
+            if (mouse.ButtonFlags != 0)
+            {
+                Interlocked.Increment(ref _buttonPacketCount);
+                Interlocked.Exchange(ref _lastButtonPacketTimestamp, packetTimestamp);
+            }
             double deltaX = mouse.LastX;
             double deltaY = mouse.LastY;
             if ((mouse.Flags & MouseMoveAbsolute) != 0)
@@ -137,26 +170,33 @@ internal sealed class RawMouseInputService : IDisposable
 
             bool hasMotion = Math.Abs(deltaX) + Math.Abs(deltaY) > 0.01;
             if (hasMotion)
-            {
-                // Queue this packet's look delta before dispatching its button flags.
-                // The button handler can now synchronously apply the matching pose.
-                if (_selectionDragActive())
-                    _selectionDragDelta(deltaX, deltaY);
-                else
-                    _deltaBuffer.Add(deltaX, deltaY);
-                _inputReceived();
-            }
+                Interlocked.Increment(ref _motionPacketCount);
 
-            if (_routePointerButtons())
-            {
-                ushort flags = mouse.ButtonFlags;
-                if ((flags & 0x0001) != 0) _pointerButtonChanged(MouseButton.Left, true);
-                if ((flags & 0x0002) != 0) _pointerButtonChanged(MouseButton.Left, false);
-                if ((flags & 0x0004) != 0) _pointerButtonChanged(MouseButton.Right, true);
-                if ((flags & 0x0008) != 0) _pointerButtonChanged(MouseButton.Right, false);
-                if ((flags & 0x0010) != 0) _pointerButtonChanged(MouseButton.Middle, true);
-                if ((flags & 0x0020) != 0) _pointerButtonChanged(MouseButton.Middle, false);
-            }
+            OrderedPointerPacketRouter.Dispatch(
+                hasMotion,
+                deltaX,
+                deltaY,
+                hasMotion
+                    ? (x, y) =>
+                    {
+                        if (_selectionDragActive())
+                            _selectionDragDelta(x, y);
+                        else
+                            _deltaBuffer.Add(x, y);
+                        _inputReceived();
+                    }
+                    : null,
+                () =>
+                {
+                    if (!_routePointerButtons()) return;
+                    ushort flags = mouse.ButtonFlags;
+                    if ((flags & 0x0001) != 0) _pointerButtonChanged(MouseButton.Left, true);
+                    if ((flags & 0x0002) != 0) _pointerButtonChanged(MouseButton.Left, false);
+                    if ((flags & 0x0004) != 0) _pointerButtonChanged(MouseButton.Right, true);
+                    if ((flags & 0x0008) != 0) _pointerButtonChanged(MouseButton.Right, false);
+                    if ((flags & 0x0010) != 0) _pointerButtonChanged(MouseButton.Middle, true);
+                    if ((flags & 0x0020) != 0) _pointerButtonChanged(MouseButton.Middle, false);
+                });
 
             // Recenter only after same-packet button actions have used its delta.
             if (hasMotion)

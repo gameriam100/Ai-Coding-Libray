@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.093</Version>
-    <AssemblyVersion>1.6.093.0</AssemblyVersion>
-    <FileVersion>1.6.093.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.093 - first-person movement and collision reliability</InformationalVersion>
+    <Version>1.6.094</Version>
+    <AssemblyVersion>1.6.094.0</AssemblyVersion>
+    <FileVersion>1.6.094.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.094 - first-person diagnostics and Windows acceptance</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>

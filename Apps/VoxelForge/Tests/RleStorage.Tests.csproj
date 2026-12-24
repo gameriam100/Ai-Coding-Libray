@@ -19,6 +19,7 @@
     <Compile Include="../Core/Concurrency/AtomicMouseDeltaBuffer.cs" Link="Source/AtomicMouseDeltaBuffer.cs" />
     <Compile Include="../Core/Concurrency/RevisionedLatestMailbox.cs" Link="Source/RevisionedLatestMailbox.cs" />
     <Compile Include="../Core/Concurrency/PointerButtonEventGate.cs" Link="Source/PointerButtonEventGate.cs" />
+    <Compile Include="../Core/Concurrency/OrderedPointerPacketRouter.cs" Link="Source/OrderedPointerPacketRouter.cs" />
     <Compile Include="../Features/Building/FirstPersonPointerInputRules.cs" Link="Source/FirstPersonPointerInputRules.cs" />
     <Compile Include="../Core/Concurrency/PointerLockRules.cs" Link="Source/PointerLockRules.cs" />
     <Compile Include="../Core/Concurrency/FirstPersonPointerLockController.cs" Link="Source/FirstPersonPointerLockController.cs" />
