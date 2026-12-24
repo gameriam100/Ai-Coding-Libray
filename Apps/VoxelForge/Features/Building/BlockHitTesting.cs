@@ -20,7 +20,8 @@ public partial class MainWindow
 {
     private HitInfo? GetHit(Point point)
     {
-        if (_smallBlocksMode) return GetSmallBlockHit(point);
+        if (_smallBlocksMode && !BuildModeRules.IsConnectedBlocksMode(_editorMode))
+            return GetSmallBlockHit(point);
         var ray = GetRay(point);
         if (ray is null) return null;
 
