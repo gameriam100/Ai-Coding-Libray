@@ -64,7 +64,10 @@ internal sealed class PointerButtonEventGate
         get
         {
             lock (_mirrorSync)
+            {
+                PruneExpiredMirrorsLocked(_getTimestamp());
                 return _pendingMirrors.Values.Sum(queue => queue.Count);
+            }
         }
     }
 
@@ -134,14 +137,9 @@ internal sealed class PointerButtonEventGate
         long now = _getTimestamp();
         lock (_mirrorSync)
         {
+            PruneExpiredMirrorsLocked(now);
             if (!_pendingMirrors.TryGetValue(source, out Queue<TransitionMirror>? queue))
                 return false;
-
-            while (queue.Count > 0 && now - queue.Peek().Timestamp > _mirrorLifetimeTicks)
-            {
-                queue.Dequeue();
-                Interlocked.Increment(ref _expiredMirrors);
-            }
 
             bool matched = false;
             int remaining = queue.Count;
@@ -159,12 +157,25 @@ internal sealed class PointerButtonEventGate
         }
     }
 
+    private void PruneExpiredMirrorsLocked(long now)
+    {
+        foreach (Queue<TransitionMirror> queue in _pendingMirrors.Values)
+        {
+            while (queue.Count > 0 && now - queue.Peek().Timestamp > _mirrorLifetimeTicks)
+            {
+                queue.Dequeue();
+                Interlocked.Increment(ref _expiredMirrors);
+            }
+        }
+    }
+
     private void RecordSourceMirrors(
         PointerButtonKind button, bool pressed, PointerButtonInputSource acceptedSource)
     {
         long timestamp = _getTimestamp();
         lock (_mirrorSync)
         {
+            PruneExpiredMirrorsLocked(timestamp);
             foreach (PointerButtonInputSource source in MirrorSources)
             {
                 if (source == acceptedSource) continue;

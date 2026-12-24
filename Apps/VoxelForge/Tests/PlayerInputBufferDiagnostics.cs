@@ -296,12 +296,12 @@ internal static class PlayerInputBufferDiagnostics
             throw new InvalidOperationException("An accepted transition should create one mirror for each alternate input source.");
 
         now = System.Diagnostics.Stopwatch.Frequency / 10;
+        if (gate.PendingMirrors != 0 || gate.ExpiredMirrors != 2)
+            throw new InvalidOperationException("Reading pending mirrors must expire stale entries for every alternate source.");
         if (gate.TryAccept(PointerButtonKind.Left, true, PointerButtonInputSource.NativeRenderer))
             throw new InvalidOperationException("An expired duplicate press must not re-press a held button.");
-        if (gate.ExpiredMirrors != 1 || gate.MatchedMirrors != 0)
+        if (gate.ExpiredMirrors != 2 || gate.MatchedMirrors != 0)
             throw new InvalidOperationException("Mirror expiry must be counted separately from a matched duplicate.");
-        if (gate.PendingMirrors != 1)
-            throw new InvalidOperationException("Expiring one source mirror must retain the still-pending mirror for the other source.");
     }
 
     private static void VerifyFocusResetClearsMirrorsAndHeldState()
