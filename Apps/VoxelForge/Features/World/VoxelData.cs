@@ -215,7 +215,6 @@ public partial class MainWindow
 
             changedCount++;
             bool lightSourceChanged = _blockAttributes.Remove(cell);
-            if (lightSourceChanged) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
             _customShapeCollision.Remove(cell);
 
