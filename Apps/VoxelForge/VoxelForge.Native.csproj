@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.092</Version>
-    <AssemblyVersion>1.6.092.0</AssemblyVersion>
-    <FileVersion>1.6.092.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.092 - ordered first-person camera actions</InformationalVersion>
+    <Version>1.6.093</Version>
+    <AssemblyVersion>1.6.093.0</AssemblyVersion>
+    <FileVersion>1.6.093.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.093 - first-person movement and collision reliability</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>
