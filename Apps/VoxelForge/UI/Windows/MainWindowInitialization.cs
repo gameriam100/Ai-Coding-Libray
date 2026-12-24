@@ -138,7 +138,7 @@ public partial class MainWindow : Window
         OpenGlViewport.SizeChanged += (_, _) =>
         {
             if (GuiPanel is not null)
-                GuiPanel.Width = Math.Clamp(ActualWidth <= 700 ? ActualWidth - 24 : 380, 280, 420);
+                GuiPanel.Width = Math.Clamp(ActualWidth <= 700 ? ActualWidth * 0.50 : 380, 300, 420);
             _renderBackend.NotifyViewportResized();
             UpdateNativeRendererBounds();
             UpdateCamera();
