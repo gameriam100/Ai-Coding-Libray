@@ -343,6 +343,26 @@ public partial class MainWindow
         _lastPreviewPoint = RendererViewportCenter;
         _lastPreviewSignature = null;
         UpdatePreview(RendererViewportCenter, minimumIntervalMilliseconds: 0);
+        QueueInteractivePointerRestore();
+    }
+
+    private void QueueInteractivePointerRestore()
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished ||
+                    !_isInteractive || _interactiveMenuOpen || !IsActive)
+                    return;
+                _pendingRawMouse.Clear();
+                _rawMouseInput.ResetAbsolutePositions();
+                UpdateNativeRendererBounds();
+                ApplyInteractivePointerState(focusViewport: true, recenterPointer: true);
+            }));
+        }
+        catch (InvalidOperationException) { }
     }
 
     private void ExitInteractiveMode()
@@ -482,8 +502,9 @@ public partial class MainWindow
             return;
         }
 
+        if (focusViewport)
+            FocusViewportForPointerInput(restoreGameplayFocus: _isInteractive && !_interactiveMenuOpen);
         _pointerLockController.SetLocked(true);
-        if (focusViewport) FocusViewportForPointerInput();
         if (!_pointerButtonRecoveryTimer.IsEnabled)
             _pointerButtonRecoveryTimer.Start();
         if (recenterPointer)

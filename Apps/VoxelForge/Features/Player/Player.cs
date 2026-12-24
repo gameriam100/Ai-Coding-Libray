@@ -57,9 +57,11 @@ public partial class MainWindow
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (!_editorStateInitialized) { e.Handled = true; return; }
-        bool axisLockKey = e.Key == Key.LeftShift || (!_isInteractive && e.Key == Key.RightShift);
-        if (axisLockKey && !_interactiveMenuOpen && !e.IsRepeat &&
-            Keyboard.FocusedElement is not TextBox && Keyboard.FocusedElement is not ComboBox)
+        Key pressedKey = e.Key == Key.System ? e.SystemKey : e.Key;
+        bool gameplayInput = _isInteractive && !_interactiveMenuOpen;
+        bool textInputFocused = Keyboard.FocusedElement is TextBox or ComboBox;
+        bool axisLockKey = pressedKey == Key.LeftShift || (!_isInteractive && pressedKey == Key.RightShift);
+        if (axisLockKey && !_interactiveMenuOpen && !e.IsRepeat && (!textInputFocused || gameplayInput))
         {
             _axisLockEnabled = !_axisLockEnabled;
             _strokeShiftLockActive = false;
@@ -68,30 +70,26 @@ public partial class MainWindow
             ShowStatus(_axisLockEnabled ? "Axis lock ON." : "Axis lock OFF.");
             _lastPreviewSignature = null;
             UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
-            if (_isInteractive)
-            {
-                e.Handled = true;
-                return;
-            }
+            if (gameplayInput) { e.Handled = true; return; }
         }
-        if (e.Key == Key.Z && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { Undo(); e.Handled = true; return; }
-        if ((e.Key == Key.Y && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) || (e.Key == Key.Z && Keyboard.Modifiers.HasFlag(ModifierKeys.Control | ModifierKeys.Shift))) { Redo(); e.Handled = true; return; }
-        if (e.Key == Key.Escape && _selectionPickMode != 0)
+        if (pressedKey == Key.Z && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { Undo(); e.Handled = true; return; }
+        if ((pressedKey == Key.Y && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) || (pressedKey == Key.Z && Keyboard.Modifiers.HasFlag(ModifierKeys.Control | ModifierKeys.Shift))) { Redo(); e.Handled = true; return; }
+        if (pressedKey == Key.Escape && _selectionPickMode != 0)
         {
             CancelSelectionPick();
             e.Handled = true;
             return;
         }
-        if (e.Key == Key.Escape && _isInteractive && _interactiveMenuOpen) { CloseInteractiveMenu(); e.Handled = true; return; }
-        if (e.Key == Key.Escape && _isInteractive) { ExitInteractiveMode(); e.Handled = true; return; }
-        if (e.Key == Key.E)
+        if (pressedKey == Key.Escape && _isInteractive && _interactiveMenuOpen) { CloseInteractiveMenu(); e.Handled = true; return; }
+        if (pressedKey == Key.Escape && _isInteractive) { ExitInteractiveMode(); e.Handled = true; return; }
+        if (pressedKey == Key.E)
         {
-            if (Keyboard.FocusedElement is TextBox or ComboBox) return;
+            if (textInputFocused && !gameplayInput) return;
             if (!e.IsRepeat) TogglePlayerMenu();
             e.Handled = true;
             return;
         }
-        if (Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBox) return;
+        if (textInputFocused && !gameplayInput) return;
         if (IsAltKeyEvent(e))
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
@@ -101,13 +99,13 @@ public partial class MainWindow
             }));
             return;
         }
-        if (e.Key == Key.D1 || e.Key == Key.NumPad1)
+        if (pressedKey == Key.D1 || pressedKey == Key.NumPad1)
         {
             SetConnectedBlocksEnabled(!_connectedBlocks, save: true);
             return;
         }
-        if (e.Key == Key.Home) { ResetCamera(); e.Handled = true; return; }
-        if (_isInteractive && !_interactiveMenuOpen && IsMovementKey(e.Key) && !e.IsRepeat)
+        if (pressedKey == Key.Home) { ResetCamera(); e.Handled = true; return; }
+        if (gameplayInput && IsMovementKey(pressedKey) && !e.IsRepeat)
         {
             StartMovementFrames();
             OpenGlViewport.InvalidateVisual();
@@ -141,7 +139,8 @@ public partial class MainWindow
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
             {
-                if (Keyboard.FocusedElement is TextBox or ComboBox) return;
+                if ((!_isInteractive || _interactiveMenuOpen) &&
+                    Keyboard.FocusedElement is TextBox or ComboBox) return;
                 TogglePlayerMenu();
             }));
         }

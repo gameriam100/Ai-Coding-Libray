@@ -39,4 +39,7 @@ internal static class BuildModeRules
 
     public static bool UsesRegionSelection(string? editorMode) =>
         editorMode is "Selection" or "Structures";
+
+    public static bool SupportsFirstPersonInput(string? editorMode) =>
+        IsValidEditorMode(editorMode);
 }

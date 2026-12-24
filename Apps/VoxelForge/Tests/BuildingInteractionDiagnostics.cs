@@ -5,6 +5,8 @@ internal static class BuildingInteractionDiagnostics
     public static void RunAll()
     {
         VerifySelectionModeRules();
+        VerifyFirstPersonBuildModeCoverage();
+        VerifyRayBoundaryNormalRules();
         VerifyFirstPersonHoldRepeatRules();
 
         if (BuildInteractionRules.ShouldUseConnectedBlockAction(true, false, true, false))
@@ -21,6 +23,39 @@ internal static class BuildingInteractionDiagnostics
 
         if (BuildInteractionRules.ShouldUseConnectedBlockAction(false, false, false, true))
             throw new InvalidOperationException("Connected-block editing must remain disabled when the tool is off.");
+    }
+
+    private static void VerifyFirstPersonBuildModeCoverage()
+    {
+        string[] supportedModes =
+        [
+            "Vanilla", "Drawing", "Painting", "Selection", "Structures", "3D Blocks"
+        ];
+        foreach (string mode in supportedModes)
+        {
+            if (!BuildModeRules.SupportsFirstPersonInput(mode))
+                throw new InvalidOperationException($"{mode} mode must accept first-person input.");
+        }
+        if (BuildModeRules.SupportsFirstPersonInput("Unknown"))
+            throw new InvalidOperationException("Unknown build modes must not accept first-person edits.");
+    }
+
+    private static void VerifyRayBoundaryNormalRules()
+    {
+        var xDominant = BuildInteractionRules.ResolveRayBoundaryNormal(
+            true, true, true, 0.8, -0.2, 0.6);
+        if (xDominant.X != -1 || xDominant.Y != 0 || xDominant.Z != 0)
+            throw new InvalidOperationException("An edge hit must select the crossed face most aligned with the ray.");
+
+        var yDominant = BuildInteractionRules.ResolveRayBoundaryNormal(
+            false, true, true, 0.2, -0.9, 0.4);
+        if (yDominant.X != 0 || yDominant.Y != 1 || yDominant.Z != 0)
+            throw new InvalidOperationException("A dominant downward ray component must select the top face.");
+
+        var sideFace = BuildInteractionRules.ResolveRayBoundaryNormal(
+            true, false, false, 0.1, -0.99, 0.0);
+        if (sideFace.X != -1 || sideFace.Y != 0 || sideFace.Z != 0)
+            throw new InvalidOperationException("An unambiguous side-face crossing must remain a side face.");
     }
 
     private static void VerifyFirstPersonHoldRepeatRules()

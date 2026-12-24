@@ -202,16 +202,12 @@ public partial class MainWindow
             crossedZ++;
         }
 
-        bool verticalTie = Math.Abs(chunkY - chunkExit) <= tieEpsilon &&
-            Math.Abs(direction.Y) > 0.08;
-        if (verticalTie)
-            entryNormal = new Vector3D(0, -stepY, 0);
-        else if (chunkX <= chunkY && chunkX <= chunkZ)
-            entryNormal = new Vector3D(-stepX, 0, 0);
-        else if (chunkY <= chunkZ)
-            entryNormal = new Vector3D(0, -stepY, 0);
-        else
-            entryNormal = new Vector3D(0, 0, -stepZ);
+        var boundaryNormal = BuildInteractionRules.ResolveRayBoundaryNormal(
+            Math.Abs(chunkX - chunkExit) <= tieEpsilon,
+            Math.Abs(chunkY - chunkExit) <= tieEpsilon,
+            Math.Abs(chunkZ - chunkExit) <= tieEpsilon,
+            direction.X, direction.Y, direction.Z);
+        entryNormal = new Vector3D(boundaryNormal.X, boundaryNormal.Y, boundaryNormal.Z);
 
         currentT = chunkExit;
         return true;

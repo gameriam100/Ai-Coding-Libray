@@ -109,7 +109,8 @@ public partial class MainWindow
         _strokeUndoCaptured = true;
     }
 
-    private bool ApplyPlaceCentersBatch(IReadOnlyList<Cell> centers, bool immediateBuild = true)
+    private bool ApplyPlaceCentersBatch(
+        IReadOnlyList<Cell> centers, bool immediateBuild = true, bool captureUndo = true)
     {
         if (centers.Count == 0) return false;
         BlockDefinition selected = SelectedBlock;
@@ -126,11 +127,14 @@ public partial class MainWindow
         var candidates = new HashSet<Cell>();
         if (customShape)
         {
+            HashSet<Cell> parentsContainingSmallBlocks = _smallVoxels.Keys
+                .Select(ToBlockCell)
+                .ToHashSet();
             for (int i = 0; i < centers.Count; i++)
             {
                 Cell parent = centers[i];
                 if (!CanPlaceCell(parent)) continue;
-                if (_smallVoxels.Keys.Any(micro => ToBlockCell(micro) == parent)) continue;
+                if (parentsContainingSmallBlocks.Contains(parent)) continue;
                 candidates.Add(parent);
             }
         }
@@ -155,7 +159,7 @@ public partial class MainWindow
         }
 
         if (candidates.Count == 0) return false;
-        CaptureStrokeUndo();
+        if (captureUndo) CaptureStrokeUndo();
         List<Cell> applied = SetVoxelsBatch(candidates.Select(cell =>
             new KeyValuePair<Cell, BlockDefinition>(cell, selected)));
         if (applied.Count == 0) return false;

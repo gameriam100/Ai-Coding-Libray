@@ -163,23 +163,30 @@ public partial class MainWindow
         }
         if (action == "Fill" && SelectedBlock.CustomShapeVoxels is { Length: 4096 } customShape)
         {
-            if (customShape.Any(static occupied => occupied))
-            {
-                var fillUpdates = new List<KeyValuePair<Cell, BlockDefinition>>();
-                for (int x = minX; x <= maxX; x++)
-                for (int y = minY; y <= maxY; y++)
-                for (int z = minZ; z <= maxZ; z++)
-                {
-                    var cell = new Cell(x, y, z);
-                    if (InBounds(cell))
-                        fillUpdates.Add(new KeyValuePair<Cell, BlockDefinition>(cell, SelectedBlock));
-                }
-                changedCells.AddRange(SetVoxelsBatch(fillUpdates));
-            }
-            else
+            if (!customShape.Any(static occupied => occupied))
             {
                 ShowStatus("The selected 3D block has no occupied voxels to fill.");
+                return;
             }
+
+            var fillCenters = new List<Cell>();
+            for (int x = minX; x <= maxX; x++)
+            for (int y = minY; y <= maxY; y++)
+            for (int z = minZ; z <= maxZ; z++)
+            {
+                var cell = new Cell(x, y, z);
+                if (InBounds(cell)) fillCenters.Add(cell);
+            }
+
+            bool placed = ApplyPlaceCentersBatch(fillCenters, captureUndo: false);
+            UpdateSelectionInfo();
+            UpdateSelectionVisual();
+            UpdateStats();
+            if (!placed)
+                ShowStatus("No valid cells in the selected area for this 3D block.");
+            else
+                ShowStatus($"Filled selection with {fillCenters.Count:N0} custom 3D block position(s).");
+            return;
         }
         else if (action is "Fill" or "Clear")
         {

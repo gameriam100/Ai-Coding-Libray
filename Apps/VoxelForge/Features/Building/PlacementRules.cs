@@ -163,11 +163,9 @@ public partial class MainWindow
         // Match Minecraft placement: the target is exactly one cell beyond the
         // face under the cursor. A top-face hit therefore places directly above.
         Vector3D rayDirection = GetRay(point)?.Direction ?? hit.Normal;
-        Vector3D normal = hit.Normal;
-        if (normal.LengthSquared < 1e-10)
-            normal = ResolveHitFaceNormal(hit, rayDirection);
-        else
-            normal.Normalize();
+        // Resolve edge/corner ties from the actual hit point. The initial DDA
+        // normal can be biased toward Y and make side placements preview above.
+        Vector3D normal = ResolveHitFaceNormal(hit, rayDirection);
 
         Cell target = hit.Cell;
         if (!hit.IsFloor)
