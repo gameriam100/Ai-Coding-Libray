@@ -129,6 +129,10 @@ public partial class MainWindow : Window
         SourceInitialized += Window_SourceInitialized;
         StructuresListBox.ItemsSource = _structures;
         BlockPaletteGrid.PreviewMouseWheel += BlockPalette_PreviewMouseWheel;
+        MoveSpeedSlider.AddHandler(
+            UIElement.PreviewMouseWheelEvent,
+            new MouseWheelEventHandler(MoveSpeedSlider_PreviewMouseWheel),
+            handledEventsToo: true);
         WaypointsListBox.ItemsSource = _waypoints;
         OpenGlViewport.SizeChanged += (_, _) =>
         {
