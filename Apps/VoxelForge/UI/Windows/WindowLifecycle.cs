@@ -239,9 +239,15 @@ public partial class MainWindow
             await connectedAction;
         FinalizePointerInteractions();
         while (_placeQueue.Count > 0)
+        {
             FlushEditQueue(_placeQueue, place: true, immediateBuild: false);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+        }
         while (_breakQueue.Count > 0)
+        {
             FlushEditQueue(_breakQueue, place: false, immediateBuild: false);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+        }
         FlushPendingEditChunkChanges(force: true);
 
         _resourceMetricsTimer.Stop();
