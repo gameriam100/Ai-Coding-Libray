@@ -25,12 +25,19 @@ public partial class MainWindow
             return;
 
         _settingsSavePending = true;
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                _settingsSavePending = false;
+                if (!_exitPersistenceDisabled)
+                    SaveUserSettingsNow();
+            }));
+        }
+        catch (InvalidOperationException)
         {
             _settingsSavePending = false;
-            if (!_exitPersistenceDisabled)
-                SaveUserSettingsNow();
-        }));
+        }
     }
 
     private bool _settingsSavePending;
