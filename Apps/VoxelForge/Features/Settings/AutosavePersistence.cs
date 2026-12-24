@@ -168,35 +168,78 @@ public partial class MainWindow
 
     private async void AutosaveTimer_Tick(object? sender, EventArgs e) => await RunAutosaveAsync();
 
+    private void BeginAutosaveBatch() => _autosaveBatchGate.Begin();
+
+    private void EndAutosaveBatch()
+    {
+        if (_autosaveBatchGate.End())
+            QueueAutosaveCommit();
+    }
+
     private void ScheduleAutosave()
     {
-        if (_loadingProject || _isBuildingCustomBlock || !_editorStateInitialized) return;
+        if (_exitPersistenceDisabled || _loadingProject || _isBuildingCustomBlock || !_editorStateInitialized)
+            return;
+
         _autosaveDirty = true;
         _autosaveRevision++;
         _lastChangeTime = DateTime.UtcNow;
         if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Unsaved changes";
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(async () => await RunAutosaveAsync()));
+
+        if (_autosaveBatchGate.RequestSave())
+            QueueAutosaveCommit();
+    }
+
+    private void QueueAutosaveCommit()
+    {
+        if (_exitPersistenceDisabled || _autosaveShutdown.IsCancellationRequested ||
+            _autosaveDispatchPending || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+            return;
+
+        _autosaveDispatchPending = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(async () =>
+        {
+            _autosaveDispatchPending = false;
+            if (_exitPersistenceDisabled || _autosaveShutdown.IsCancellationRequested ||
+                _autosaveBatchGate.IsBatchActive)
+                return;
+
+            await RunAutosaveAsync();
+        }));
+    }
+
+    private void DisablePersistenceForExit()
+    {
+        if (_exitPersistenceDisabled) return;
+        _exitPersistenceDisabled = true;
+        _autosaveTimer.Stop();
+        _settingsSaveTimer.Stop();
+        _autosaveShutdown.Cancel();
     }
 
     private async Task RunAutosaveAsync()
     {
-        if (_autosaveInProgress) return;
+        if (_exitPersistenceDisabled || _autosaveShutdown.IsCancellationRequested ||
+            _autosaveBatchGate.IsBatchActive || _autosaveInProgress)
+            return;
+
         _autosaveInProgress = true;
         try
         {
-            CancellationToken cancellationToken = _renderShutdown.Token;
+            CancellationToken cancellationToken = _autosaveShutdown.Token;
             while (_autosaveDirty && !_loadingProject && !_isBuildingCustomBlock &&
+                !_exitPersistenceDisabled && !_autosaveBatchGate.IsBatchActive &&
                 !cancellationToken.IsCancellationRequested)
                 await CommitAutosaveAsync(cancellationToken);
         }
-        catch (OperationCanceledException) when (_renderShutdown.IsCancellationRequested)
+        catch (OperationCanceledException) when (_autosaveShutdown.IsCancellationRequested)
         {
-            // Shutdown interrupts an in-flight chunk write. Its manifest was not
-            // committed, so the final shutdown save can safely retry the dirty data.
+            // Exit cancels uncommitted writes. No replacement save is started during shutdown.
         }
         catch
         {
-            if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Auto-save unavailable";
+            if (!_exitPersistenceDisabled && AutoSaveStatus is not null)
+                AutoSaveStatus.Text = "Auto-save unavailable";
         }
         finally { _autosaveInProgress = false; }
     }
@@ -288,8 +331,13 @@ public partial class MainWindow
 
     private async Task FlushAutosaveAsync()
     {
-        while (_autosaveInProgress) await Task.Delay(10);
-        await RunAutosaveAsync();
+        if (_exitPersistenceDisabled) return;
+        while (_autosaveBatchGate.IsBatchActive && !_exitPersistenceDisabled)
+            await Task.Delay(10);
+        while (_autosaveInProgress && !_exitPersistenceDisabled)
+            await Task.Delay(10);
+        if (!_exitPersistenceDisabled)
+            await RunAutosaveAsync();
     }
 
     private void CleanupAutosaveChunkFiles(string chunksFolder, IReadOnlyDictionary<string, string> retainedFiles)
