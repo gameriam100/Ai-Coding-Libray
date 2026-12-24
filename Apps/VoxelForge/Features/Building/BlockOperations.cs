@@ -402,6 +402,7 @@ public partial class MainWindow
             }
             else
             {
+                CancelConnectedPreviewRequest();
                 RleVoxelWorld.Snapshot snapshot = _voxels.CaptureSnapshot();
                 ShowStatus("Resolving connected block group…");
                 ConnectedComponentResult component = await Task.Run(
