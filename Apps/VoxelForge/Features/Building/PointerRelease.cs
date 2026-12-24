@@ -54,6 +54,7 @@ public partial class MainWindow
         if (changedButton == MouseButton.Left && _selectionDrag is not null)
         {
             EndSelectionHandleDrag();
+            EndPointerAutosaveBatch();
             if (!nativeInput && (!_isInteractive || _interactiveMenuOpen) && Mouse.Captured == OpenGlViewport)
                 Mouse.Capture(null);
             return;
@@ -94,6 +95,8 @@ public partial class MainWindow
                 _editTimer.Start();
             }
             ScheduleAutosave();
+            if (_placeQueue.Count == 0 && _breakQueue.Count == 0)
+                EndPointerAutosaveBatch();
         }
         
     
@@ -145,6 +148,7 @@ public partial class MainWindow
             _strokeUndoCaptured = false;
             if (!preserveDrawingAxis) _drawingAxis = null;
             _editTimer.Stop();
+            EndPointerAutosaveBatch();
         }
         else
         {
