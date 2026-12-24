@@ -238,6 +238,8 @@ public partial class MainWindow
         while (_breakQueue.Count > 0)
             FlushEditQueue(_breakQueue, place: false, immediateBuild: false);
         FlushPendingEditChunkChanges(force: true);
+        if (_connectedActionTask is Task connectedAction)
+            await connectedAction;
 
         _resourceMetricsTimer.Stop();
         _systemResourceMonitor?.Dispose();
