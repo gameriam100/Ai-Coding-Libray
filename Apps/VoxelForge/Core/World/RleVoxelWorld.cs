@@ -186,6 +186,20 @@ public partial class MainWindow
 
             public int Count => checked((int)Storage.StoredVoxelCount);
 
+            public IReadOnlyList<AutosaveChunkSnapshot> CaptureAutosaveChunkSnapshots(bool includeAll)
+            {
+                return Storage.CaptureDirtyChunkSnapshots(includeAll)
+                    .Select(chunk => new AutosaveChunkSnapshot(
+                        chunk.Key, chunk.X, chunk.Section, chunk.Z, chunk.Version,
+                        chunk.Spans.Select(span => new AutosaveVoxelSpan(
+                            span.X, span.Z, span.StartY, span.Length,
+                            _materials.TryGetBlock(span.VoxelType, out BlockDefinition? block) && block is not null
+                                ? block.Id
+                                : throw new InvalidDataException($"Unknown runtime voxel type: {span.VoxelType}")))
+                        .ToArray()))
+                    .ToArray();
+            }
+
             public bool ContainsKey(Cell key) => Storage.GetVoxelType(key.X, key.Y, key.Z) != 0;
 
             public IEnumerable<BlockSpan> EnumerateSpans()
