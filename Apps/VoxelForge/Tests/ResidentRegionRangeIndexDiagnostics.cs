@@ -26,13 +26,16 @@ internal static class ResidentRegionRangeIndexDiagnostics
         Insert(residents, ranges, new TestChunk(4, 39)); // front of an existing range
         Insert(residents, ranges, new TestChunk(4, 42)); // end of an existing range
         Insert(residents, ranges, new TestChunk(1, 10)); // before all regions
+        Insert(residents, ranges, new TestChunk(5, 50)); // between existing regions
         Insert(residents, ranges, new TestChunk(8, 80)); // after all regions
         AssertMatchesRebuild(residents, ranges, "insert at front, middle, and end");
 
         RemoveAt(residents, ranges, FindChunk(residents, 4, 39)); // first chunk in a region
         RemoveAt(residents, ranges, FindChunk(residents, 4, 41)); // middle chunk in a region
-        RemoveAt(residents, ranges, FindChunk(residents, 4, 42)); // final chunk in a region
-        RemoveAt(residents, ranges, FindChunk(residents, 1, 10)); // remove single-chunk region
+        RemoveAt(residents, ranges, FindChunk(residents, 4, 42)); // final key in a region
+        RemoveAt(residents, ranges, FindChunk(residents, 4, 40)); // remove the region's last chunk
+        RemoveAt(residents, ranges, FindChunk(residents, 1, 10)); // remove single-chunk first region
+        RemoveAt(residents, ranges, FindChunk(residents, 5, 50)); // remove single-chunk middle region
         RemoveAt(residents, ranges, FindChunk(residents, 8, 80)); // remove final region
         AssertMatchesRebuild(residents, ranges, "remove first/middle/last chunks and singleton regions");
     }
@@ -46,7 +49,7 @@ internal static class ResidentRegionRangeIndexDiagnostics
             static range => range.FirstChunkIndex,
             static range => range.ChunkCount,
             static (range, first, count) => range with { FirstChunkIndex = first, ChunkCount = count });
-        if (removed || !ranges.SequenceEqual([new TestRange(1, 0, 2), new TestRange(3, 2, 1)]))
+        if (removed || !ranges.SequenceEqual(new[] { new TestRange(1, 0, 2), new TestRange(3, 2, 1) }))
             throw new InvalidOperationException("Removing an unknown region must leave the index unchanged.");
     }
 
@@ -87,8 +90,8 @@ internal static class ResidentRegionRangeIndexDiagnostics
             static range => range.Region,
             static range => range.FirstChunkIndex,
             static range => range.ChunkCount,
-            static (range, first, count) => range with { FirstChunkIndex = first, ChunkCount = count },
-            static (region, first, count) => new TestRange(region, first, count));
+            new TestRange(chunk.Region, index, 1),
+            static (range, first, count) => range with { FirstChunkIndex = first, ChunkCount = count });
     }
 
     private static void RemoveAt(List<TestChunk> residents, List<TestRange> ranges, int index)
