@@ -59,9 +59,9 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             bool microVoxel = mod(floor(iFlags + 0.5), 2.0) > 0.5;
             bool hierarchicalRegion = mod(floor(iFlags / 2.0), 2.0) > 0.5;
-            // Instance positions are parent-block coordinates. A 16³ tiny-voxel
+            // Instance positions are parent-block coordinates. A 16-cubed tiny-voxel
             // shape spans one complete parent block; do not scale it by 1/16 a
-            // second time. The 64³ shape spans four parent blocks per axis.
+            // second time. The 64-cubed shape spans four parent blocks per axis.
             float voxelScale = hierarchicalRegion ? 4.0 : 1.0;
             vec3 blockOrigin = uBlockOrigin + iBlockPosition * voxelScale;
             vec3 worldPosition = blockOrigin + aProxyPosition * voxelScale;
@@ -202,7 +202,7 @@ internal sealed partial class VoxelOpenGlRenderer
             float hitT = startT;
             bool hit = false;
             // At most three cell-boundary crossings are possible per grid
-            // axis. A size-dependent bound covers 16³ and 64³ shapes while
+            // axis. A size-dependent bound covers 16-cubed and 64-cubed shapes while
             // keeping the driver from statically unrolling 256 loop iterations
             // during renderer initialization.
             int maxTraversalSteps = uVoxelSize * 3;
@@ -230,7 +230,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 }
 
                 // Fine material is sampled only when both occupancy ancestors
-                // contain at least one voxel. The 16³ legacy path sets no hierarchy
+                // contain at least one voxel. The 16-cubed legacy path sets no hierarchy
                 // flag and therefore retains single-cell traversal.
                 if (stepCells == 1)
                 {
@@ -316,7 +316,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 atlasUv = hitNormal.z > 0.0 ? hitLocal.xy : vec2(1.0 - hitLocal.x, hitLocal.y);
             if (vMicroVoxel > 0.5)
             {
-                // A 16³ tiny-voxel page fills its complete parent-block proxy.
+                // A 16-cubed tiny-voxel page fills its complete parent-block proxy.
                 vec3 microOrigin = floor(vBlockOrigin * 16.0);
                 vec2 tileOffset = abs(hitNormal.y) > 0.5
                     ? mod(microOrigin.xz, 16.0)
@@ -329,7 +329,7 @@ internal sealed partial class VoxelOpenGlRenderer
             }
             else if (vHierarchicalRegion > 0.5)
             {
-                // One 64³ proxy covers four parent blocks on each axis. Repeat
+                // One 64-cubed proxy covers four parent blocks on each axis. Repeat
                 // the same tiny-voxel atlas tile inside each parent block.
                 vec3 parentPosition = hitLocal * 4.0;
                 vec3 parentIndex = floor(parentPosition);
@@ -410,7 +410,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private void InitializeRayVoxelShader()
     {
-        _rayVoxelProgram = CreateProgram(RayVoxelVertexShader, RayVoxelFragmentShader);
+        _rayVoxelProgram = CreateProgram("unified ray-voxel world", RayVoxelVertexShader, RayVoxelFragmentShader);
         _rayVoxelMvpLoc = GL.GetUniformLocation(_rayVoxelProgram, "uModelViewProjection");
         _rayVoxelNearProxyLoc = GL.GetUniformLocation(_rayVoxelProgram, "uNearProxy");
         _rayVoxelCameraLoc = GL.GetUniformLocation(_rayVoxelProgram, "uCameraPosition");

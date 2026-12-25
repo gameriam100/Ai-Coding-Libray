@@ -150,88 +150,90 @@ internal sealed partial class VoxelOpenGlRenderer
         float verticalFadeStart = Math.Max(0f, verticalFadeEnd - ChunkEdgeFadeWidth);
         Matrix4 viewProjection = view * projection;
 
-        GL.ActiveTexture(TextureUnit.Texture0);
-        GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
-        GL.Disable(EnableCap.Blend);
-        GL.DepthMask(true);
-        GL.BindVertexArray(_chunkVao);
-
-        // Regions fully inside both fade starts use a shader with no discard,
-        // preserving early-Z for the majority of opaque terrain.
-        SetBlockLightingUniforms(_blockOpaqueProgram, _opaqueSunLoc, _opaqueAmbientLoc,
-            _opaqueDirectLoc, _opaqueSunColorLoc, _opaqueCameraLoc, _opaqueAtlasLoc,
-            _opaqueAtmosphereLoc, camera, skyLighting);
-        int visibleChunkCount = 0;
-        int drawSubmissionCount = 0;
-        for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
+        if (!VoxelRenderingMode.UseUnifiedHierarchicalRayVoxelRendering)
         {
-            RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
-            if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
-            if (!IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
-                horizontalFadeStart, verticalFadeStart)) continue;
-            int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, detailFadeEndSquared, false, microvoxelLodEnabled,
-                _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc, _opaqueSimpleDetailLightingLoc);
-            if (drawn == 0) continue;
-            visibleChunkCount += drawn;
-            drawSubmissionCount++;
-            _lastChunkDrawCalls++;
-            _lastTotalDrawCalls++;
+            GL.ActiveTexture(TextureUnit.Texture0);
+            GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
+            GL.Disable(EnableCap.Blend);
+            GL.DepthMask(true);
+            GL.BindVertexArray(_chunkVao);
+    
+            // Regions fully inside both fade starts use a shader with no discard,
+            // preserving early-Z for the majority of opaque terrain.
+            SetBlockLightingUniforms(_blockOpaqueProgram, _opaqueSunLoc, _opaqueAmbientLoc,
+                _opaqueDirectLoc, _opaqueSunColorLoc, _opaqueCameraLoc, _opaqueAtlasLoc,
+                _opaqueAtmosphereLoc, camera, skyLighting);
+            int visibleChunkCount = 0;
+            int drawSubmissionCount = 0;
+            for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
+            {
+                RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
+                if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
+                if (!IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
+                    horizontalFadeStart, verticalFadeStart)) continue;
+                int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
+                    camera.Position, detailFadeEndSquared, false, microvoxelLodEnabled,
+                    _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc, _opaqueSimpleDetailLightingLoc);
+                if (drawn == 0) continue;
+                visibleChunkCount += drawn;
+                drawSubmissionCount++;
+                _lastChunkDrawCalls++;
+                _lastTotalDrawCalls++;
+            }
+    
+            // Edge regions use a horizon-color fade; interior regions stay on the opaque shader.
+            SetBlockLightingUniforms(_blockProgram, _blockSunLoc, _blockAmbientLoc,
+                _blockDirectLoc, _blockSunColorLoc, _blockCameraLoc, _blockAtlasLoc,
+                _blockAtmosphereLoc, camera, skyLighting);
+            GL.Uniform1(_blockEdgeFadeHorizontalStartLoc, horizontalFadeStart);
+            GL.Uniform1(_blockEdgeFadeHorizontalEndLoc, horizontalFadeEnd);
+            GL.Uniform1(_blockEdgeFadeVerticalStartLoc, verticalFadeStart);
+            GL.Uniform1(_blockEdgeFadeVerticalEndLoc, verticalFadeEnd);
+            GL.Uniform1(_blockLodFadeEnabledLoc, 0);
+            GL.Uniform1(_blockLodFadeStartSquaredLoc, detailFadeStartSquared);
+            GL.Uniform1(_blockLodFadeEndSquaredLoc, detailFadeEndSquared);
+            for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
+            {
+                RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
+                if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
+                if (IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
+                    horizontalFadeStart, verticalFadeStart)) continue;
+                int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
+                    camera.Position, detailFadeEndSquared, false, microvoxelLodEnabled,
+                    _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSimpleDetailLightingLoc);
+                if (drawn == 0) continue;
+                visibleChunkCount += drawn;
+                drawSubmissionCount++;
+                _lastChunkDrawCalls++;
+                _lastTotalDrawCalls++;
+            }
+    
+            // Microvoxel detail uses the original ordered-dither dissolve in the
+            // fragment shader; opaque base blocks remain on their separate solid pass.
+            GL.Uniform1(_blockLodFadeEnabledLoc, microvoxelLodEnabled ? 1 : 0);
+            for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
+            {
+                RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
+                if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
+                int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
+                    camera.Position, detailFadeEndSquared, true, microvoxelLodEnabled,
+                    _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSimpleDetailLightingLoc);
+                if (drawn == 0) continue;
+                drawSubmissionCount++;
+                _lastChunkDrawCalls++;
+                _lastTotalDrawCalls++;
+            }
+    
+            DrawDetailInstances(frustum, viewProjection, camera.Position,
+                detailFadeEndSquared, microvoxelLodEnabled);
+    
+    
         }
 
-        // Edge regions use a horizon-color fade; interior regions stay on the opaque shader.
-        SetBlockLightingUniforms(_blockProgram, _blockSunLoc, _blockAmbientLoc,
-            _blockDirectLoc, _blockSunColorLoc, _blockCameraLoc, _blockAtlasLoc,
-            _blockAtmosphereLoc, camera, skyLighting);
-        GL.Uniform1(_blockEdgeFadeHorizontalStartLoc, horizontalFadeStart);
-        GL.Uniform1(_blockEdgeFadeHorizontalEndLoc, horizontalFadeEnd);
-        GL.Uniform1(_blockEdgeFadeVerticalStartLoc, verticalFadeStart);
-        GL.Uniform1(_blockEdgeFadeVerticalEndLoc, verticalFadeEnd);
-        GL.Uniform1(_blockLodFadeEnabledLoc, 0);
-        GL.Uniform1(_blockLodFadeStartSquaredLoc, detailFadeStartSquared);
-        GL.Uniform1(_blockLodFadeEndSquaredLoc, detailFadeEndSquared);
-        for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
-        {
-            RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
-            if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
-            if (IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
-                horizontalFadeStart, verticalFadeStart)) continue;
-            int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, detailFadeEndSquared, false, microvoxelLodEnabled,
-                _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSimpleDetailLightingLoc);
-            if (drawn == 0) continue;
-            visibleChunkCount += drawn;
-            drawSubmissionCount++;
-            _lastChunkDrawCalls++;
-            _lastTotalDrawCalls++;
-        }
-
-        // Microvoxel detail uses the original ordered-dither dissolve in the
-        // fragment shader; opaque base blocks remain on their separate solid pass.
-        GL.Uniform1(_blockLodFadeEnabledLoc, microvoxelLodEnabled ? 1 : 0);
-        for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
-        {
-            RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
-            if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
-            int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, detailFadeEndSquared, true, microvoxelLodEnabled,
-                _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSimpleDetailLightingLoc);
-            if (drawn == 0) continue;
-            drawSubmissionCount++;
-            _lastChunkDrawCalls++;
-            _lastTotalDrawCalls++;
-        }
-
-        DrawDetailInstances(frustum, viewProjection, camera.Position,
-            detailFadeEndSquared, microvoxelLodEnabled);
-
-        // The retained hybrid renderer submits indexed base geometry and
-        // grouped 16³ microvoxel DDA proxies. Full-block/custom-shape DDA remains
-        // behind the Step 3 developer toggle until GPU runtime parity is accepted.
+        // All active voxel classes are submitted through the unified ray-DDA path.
         (int rayDrawCalls, int rayChunkCount) =
             DrawRayVoxelInstances(viewProjection, camera, frustum, residentChunks, microvoxelLodEnabled, lodFadeStartSquared, lodFadeEndSquared, horizontalFadeStart, horizontalFadeEnd, verticalFadeStart, verticalFadeEnd, skyLighting.Item1, skyLighting.Item2, skyLighting.Item3, skyLighting.Item4);
-        PublishChunkSubmissionMetrics(residentChunkCount,
-            visibleChunkCount + rayChunkCount, drawSubmissionCount + rayDrawCalls);
+        PublishChunkSubmissionMetrics(residentChunkCount, rayChunkCount, rayDrawCalls);
         GL.BindVertexArray(0);
     }
 

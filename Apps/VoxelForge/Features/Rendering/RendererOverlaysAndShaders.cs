@@ -245,25 +245,58 @@ internal sealed partial class VoxelOpenGlRenderer
         return vertices.Length / 3;
     }
 
-    private static int CreateProgram(string vertexSource, string fragmentSource)
+    private static int CreateProgram(string programName, string vertexSource, string fragmentSource)
     {
-        int vertex = CompileShader(ShaderType.VertexShader, vertexSource);
-        int fragment = CompileShader(ShaderType.FragmentShader, fragmentSource);
+        int vertex = CompileShader(programName, ShaderType.VertexShader, vertexSource);
+        int fragment;
+        try
+        {
+            fragment = CompileShader(programName, ShaderType.FragmentShader, fragmentSource);
+        }
+        catch
+        {
+            GL.DeleteShader(vertex);
+            throw;
+        }
+
         int program = GL.CreateProgram();
         GL.AttachShader(program, vertex);
         GL.AttachShader(program, fragment);
         GL.LinkProgram(program);
         GL.GetProgram(program, GetProgramParameterName.LinkStatus, out int linked);
         string log = GL.GetProgramInfoLog(program);
-        GL.DetachShader(program, vertex); GL.DetachShader(program, fragment);
-        GL.DeleteShader(vertex); GL.DeleteShader(fragment);
-        if (linked == 0) throw new InvalidOperationException($"OpenGL shader link failed: {log}");
+        GL.DetachShader(program, vertex);
+        GL.DetachShader(program, fragment);
+        GL.DeleteShader(vertex);
+        GL.DeleteShader(fragment);
+        if (linked == 0)
+        {
+            GL.DeleteProgram(program);
+            throw new InvalidOperationException($"OpenGL program '{programName}' link failed: {log}");
+        }
         return program;
     }
 
-    private static int CompileShader(ShaderType type, string source)
+    private static int CompileShader(string programName, ShaderType type, string source)
     {
+        // Raw GLSL strings and external shader files can carry leading newlines or
+        // a UTF-8 BOM. Keep #version at the first source line for strict drivers.
+        source = source.TrimStart('\uFEFF', '\u200B', '\r', '\n', ' ', '\t');
+        if (string.IsNullOrWhiteSpace(source))
+            throw new InvalidOperationException($"OpenGL program '{programName}' supplied an empty {type} source.");
+
+        int nonAsciiIndex = source.IndexOfAny(source.Where(character => character > 0x7F).Take(1).ToArray());
+        if (nonAsciiIndex >= 0)
+        {
+            char unexpected = source[nonAsciiIndex];
+            throw new InvalidOperationException(
+                $"OpenGL program '{programName}' {type} source contains non-ASCII character U+{(int)unexpected:X4} at character {nonAsciiIndex + 1}. GLSL source must remain ASCII for driver compatibility.");
+        }
+
         int shader = GL.CreateShader(type);
+        if (shader == 0)
+            throw new InvalidOperationException($"OpenGL could not allocate the {type} for program '{programName}'.");
+
         GL.ShaderSource(shader, source);
         GL.CompileShader(shader);
         GL.GetShader(shader, ShaderParameter.CompileStatus, out int compiled);
@@ -271,9 +304,25 @@ internal sealed partial class VoxelOpenGlRenderer
         if (compiled == 0)
         {
             GL.DeleteShader(shader);
-            throw new InvalidOperationException($"OpenGL {type} compilation failed: {log}");
+            var exception = new InvalidOperationException(
+                $"OpenGL program '{programName}' {type} compilation failed: {log} (source length: {source.Length} characters).");
+            exception.Data["VoxelForge.ShaderProgram"] = programName;
+            exception.Data["VoxelForge.ShaderType"] = type.ToString();
+            exception.Data["VoxelForge.ShaderInfoLog"] = log;
+            exception.Data["VoxelForge.ShaderSource"] = NumberShaderSource(source);
+            exception.Data["VoxelForge.OpenGLVersion"] = GL.GetString(StringName.Version) ?? "Unknown";
+            exception.Data["VoxelForge.GLSLVersion"] = GL.GetString((StringName)0x8B8C) ?? "Unknown";
+            exception.Data["VoxelForge.Renderer"] = GL.GetString(StringName.Renderer) ?? "Unknown";
+            throw exception;
         }
         return shader;
+    }
+
+    private static string NumberShaderSource(string source)
+    {
+        string[] lines = source.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        return string.Join(Environment.NewLine,
+            lines.Select((line, index) => $"{index + 1:D4}: {line}"));
     }
 
 }

@@ -50,7 +50,6 @@ public partial class MainWindow
     // Every voxel class now goes through the same ray-traced voxel backend.
     // The legacy indexed mesh generator remains compiled only as an emergency
     // rollback while Windows GPU visual parity is being accepted.
-    private const bool UseUnifiedHierarchicalRayVoxelRendering = true;
 
     private static RayVoxelChunkData BuildRayVoxelChunkData(
         RenderChunkKey key,
@@ -77,7 +76,7 @@ public partial class MainWindow
         int microOriginY = key.Y * microChunkSize;
         int microOriginZ = key.Z * microChunkSize;
 
-        if (UseUnifiedHierarchicalRayVoxelRendering)
+        if (VoxelRenderingMode.UseUnifiedHierarchicalRayVoxelRendering)
         {
             // Ordinary cubes share one full 16³ occupancy template. Their block
             // identity remains in the palette layer, not duplicated in the shape.

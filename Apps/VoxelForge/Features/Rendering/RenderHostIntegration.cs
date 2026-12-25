@@ -284,8 +284,23 @@ public partial class MainWindow
             string logDirectory = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoxelForge");
             Directory.CreateDirectory(logDirectory);
+            string shaderMetadata = string.Join(Environment.NewLine,
+                new[]
+                {
+                    "Program: " + exception.Data["VoxelForge.ShaderProgram"],
+                    "Stage: " + exception.Data["VoxelForge.ShaderType"],
+                    "OpenGL: " + exception.Data["VoxelForge.OpenGLVersion"],
+                    "GLSL: " + exception.Data["VoxelForge.GLSLVersion"],
+                    "Renderer: " + exception.Data["VoxelForge.Renderer"],
+                    "Shader info log: " + exception.Data["VoxelForge.ShaderInfoLog"]
+                }.Where(value => !value.EndsWith(": ", StringComparison.Ordinal)));
+
+            string shaderSource = exception.Data["VoxelForge.ShaderSource"] as string ?? string.Empty;
             File.AppendAllText(Path.Combine(logDirectory, "renderer-error.log"),
-                $"[{DateTimeOffset.Now:O}]{Environment.NewLine}{exception}{Environment.NewLine}{Environment.NewLine}");
+                $"[{DateTimeOffset.Now:O}]{Environment.NewLine}{exception}{Environment.NewLine}" +
+                (shaderMetadata.Length > 0 ? shaderMetadata + Environment.NewLine : string.Empty) +
+                (shaderSource.Length > 0 ? "Numbered shader source:" + Environment.NewLine + shaderSource + Environment.NewLine : string.Empty) +
+                Environment.NewLine);
         }
         catch { }
 

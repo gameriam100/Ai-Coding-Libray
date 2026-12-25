@@ -294,7 +294,7 @@ public partial class MainWindow
                     // The indexed-mesh generator is retained only as an emergency
                     // rollback. The default path returns a ray-only chunk for every
                     // regular block, custom 3D shape, and tiny-voxel representation.
-                    if (!UseUnifiedHierarchicalRayVoxelRendering)
+                    if (!VoxelRenderingMode.UseUnifiedHierarchicalRayVoxelRendering)
                     {
                         BlockCellSnapshot[] plainCells = Array.FindAll(cells,
                             entry => !customShapes.ContainsKey(entry.BlockId));
