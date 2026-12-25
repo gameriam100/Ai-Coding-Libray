@@ -220,9 +220,10 @@ public partial class MainWindow
         var cells = GetBrushCells(center).Where(InBounds).Distinct().Where(_voxels.ContainsKey).ToList();
         if (cells.Count == 0)
         {
-            var microCells = _smallVoxels.Keys
-                .Where(micro => ToBlockCell(micro) == center)
-                .ToList();
+            // A block-space parent maps to one 16³ microvoxel page. Ask storage
+            // directly so a compressed page is materialized only for this bounded
+            // page-level break operation rather than enumerating the whole region.
+            var microCells = _smallVoxels.EnumerateBlockPage(center.X, center.Y, center.Z).ToList();
             if (microCells.Count == 0) return false;
             CaptureStrokeUndo();
             foreach (MicroCell micro in microCells) RemoveSmallVoxel(micro);
@@ -245,7 +246,7 @@ public partial class MainWindow
     private bool ApplyCustomShapeAt(Cell parent, bool[] shape)
     {
         if (!shape.Any(occupied => occupied) || !CanPlaceCell(parent)) return false;
-        if (_smallVoxels.Keys.Any(micro => ToBlockCell(micro) == parent))
+        if (_smallVoxels.ContainsBlockPage(parent.X, parent.Y, parent.Z))
         {
             ShowStatus("That block space already contains small blocks.");
             return false;
