@@ -53,7 +53,7 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 
 - Custom 3D-block chunk meshing: implemented. Baked 16³ occupancy and per-voxel materials into cached shape quads, merged outer surfaces into the base indexed range, and staged interior surfaces in the detail range. Sparse plane rows cap temporary mask memory; detail is omitted when it exceeds the shared 65,536-quad limit. Collision and saved source data remain unchanged.
 
-- Renderer stability: resident region ranges are reconstructed from the sorted chunk list after GPU upload/removal batches. Draw submission validates every region range before indexing the resident list, so stale metadata skips the affected region instead of terminating the render callback. Verify rapid chunk-boundary traversal and grid persistence on target hardware.
+- Renderer stability: resident region ranges are reconstructed from the sorted chunk list after GPU upload/removal batches. Draw submission now validates both range bounds and the identity of every resident chunk in the range, so stale in-bounds metadata that crosses into a neighboring region skips only the affected region. Standalone regressions cover invalid bounds and remove/reinsert traversal; rapid chunk-boundary traversal and grid persistence still need target-hardware verification.
 
 - Camera/frame pacing follow-up: orbit, sky animation, and first-person simulation now use an 8 ms cadence. FPS-limited render callbacks that arrive before their deadline schedule one retry at the remaining interval, preserving the cap without dropping the next redraw.
 
