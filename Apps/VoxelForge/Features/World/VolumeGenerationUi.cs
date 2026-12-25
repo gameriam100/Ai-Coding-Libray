@@ -516,7 +516,8 @@ public partial class MainWindow
         VolumeGenerationMetricsSnapshot? metrics = _activeVolumeGenerationMetrics?.Snapshot;
         bool descriptorOnly = _volumeGenerationTotalPages == 0;
         if (descriptorOnly)
-            GenerateProgressBar.Value = metrics?.EmittedBatches > 0 ? 1 : 0;
+            GenerateProgressBar.Value =
+                metrics.HasValue && metrics.Value.EmittedBatches > 0 ? 1 : 0;
         else
             GenerateProgressBar.Value = Math.Min(_volumeGenerationProcessedPages, _volumeGenerationTotalPages);
 
