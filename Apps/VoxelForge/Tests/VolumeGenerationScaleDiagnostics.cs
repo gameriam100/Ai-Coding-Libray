@@ -64,14 +64,15 @@ internal static class VolumeGenerationScaleDiagnostics
             solidRequest, solidGate.BeginGeneration(), CreateScheduler(), metrics: solidMetrics))
             solidBatch = batch;
 
-        Require(solidBatch is not null &&
-                solidBatch.Regions.Count == 1 &&
-                solidBatch.Pages.Count == 0 &&
-                solidBatch.Regions[0].Bounds.CellCount == StressLogicalPositions &&
+        VolumeGenerationBatch completedSolidBatch = solidBatch ??
+            throw new InvalidOperationException("A solid request must publish its compressed descriptor.");
+        Require(completedSolidBatch.Regions.Count == 1 &&
+                completedSolidBatch.Pages.Count == 0 &&
+                completedSolidBatch.Regions[0].Bounds.CellCount == StressLogicalPositions &&
                 solidMetrics.Snapshot.ProcessedPages == 0 &&
                 solidMetrics.Snapshot.CurrentInFlightBytes == 0,
             "A solid 400-million-position request must remain one compressed descriptor, not allocate pages.");
-        Require(solidBatch.Regions[0].TryGetMaterial(3_999, 99_999, 0, out ushort solidMaterial) &&
+        Require(completedSolidBatch.Regions[0].TryGetMaterial(3_999, 99_999, 0, out ushort solidMaterial) &&
                 solidMaterial == 17,
             "The final coordinate of a large solid descriptor must retain its material.");
 
@@ -98,15 +99,16 @@ internal static class VolumeGenerationScaleDiagnostics
             sparseBatch = batch;
 
         const long sparseExpectedOccupied = 3_125_000L;
-        Require(sparseBatch is not null &&
-                sparseBatch.Regions.Count == 1 &&
-                sparseBatch.Pages.Count == 0 &&
-                sparseBatch.Regions[0].Bounds.CellCount == StressLogicalPositions &&
-                sparseBatch.Regions[0].CountOccupied(StressBounds) == sparseExpectedOccupied,
+        VolumeGenerationBatch completedSparseBatch = sparseBatch ??
+            throw new InvalidOperationException("The sparse repeated request must publish its descriptor.");
+        Require(completedSparseBatch.Regions.Count == 1 &&
+                completedSparseBatch.Pages.Count == 0 &&
+                completedSparseBatch.Regions[0].Bounds.CellCount == StressLogicalPositions &&
+                completedSparseBatch.Regions[0].CountOccupied(StressBounds) == sparseExpectedOccupied,
             "A sparse 400-million-position repeated pattern must retain exact occupancy in one descriptor.");
-        Require(sparseBatch.Regions[0].TryGetMaterial(160, 160, 0, out ushort sparseA) && sparseA == 3 &&
-                sparseBatch.Regions[0].TryGetMaterial(168, 169, 0, out ushort sparseB) && sparseB == 4 &&
-                !sparseBatch.Regions[0].TryGetMaterial(161, 160, 0, out _),
+        Require(completedSparseBatch.Regions[0].TryGetMaterial(160, 160, 0, out ushort sparseA) && sparseA == 3 &&
+                completedSparseBatch.Regions[0].TryGetMaterial(168, 169, 0, out ushort sparseB) && sparseB == 4 &&
+                !completedSparseBatch.Regions[0].TryGetMaterial(161, 160, 0, out _),
             "Large repeated patterns must preserve occupied/empty sample positions and their material identities.");
 
         StoreMeasurement sparseStore = MeasureStore(store =>
@@ -153,10 +155,11 @@ internal static class VolumeGenerationScaleDiagnostics
         await foreach (VolumeGenerationBatch batch in new VolumeGenerationCoordinator().GenerateAsync(
             diverseRequest, diverseGate.BeginGeneration(), CreateScheduler(), repeatedPattern: diverseTemplate))
             diverseBatch = batch;
-        Require(diverseBatch is not null &&
-                diverseBatch.Regions.Count == 1 &&
-                diverseBatch.Pages.Count == 0 &&
-                diverseBatch.Regions[0].CountOccupied(StressBounds) == StressLogicalPositions,
+        VolumeGenerationBatch completedDiverseBatch = diverseBatch ??
+            throw new InvalidOperationException("The high-diversity repeated request must publish its descriptor.");
+        Require(completedDiverseBatch.Regions.Count == 1 &&
+                completedDiverseBatch.Pages.Count == 0 &&
+                completedDiverseBatch.Regions[0].CountOccupied(StressBounds) == StressLogicalPositions,
             "High-diversity repeated generation must stay compressed and must not materialize 400 million cells.");
 
         AssertBoundedStoreMemory("empty", emptyStore);
@@ -165,11 +168,11 @@ internal static class VolumeGenerationScaleDiagnostics
         AssertBoundedStoreMemory("256-material repeated", diverseStore);
 
         Console.WriteLine(
-            $"SCALE 400M: empty {emptyStore.AllocatedBytes:N0} B allocated/{emptyStore.RetainedHeapDeltaBytes:N0} B retained; " +
-            $"uniform {solidStore.AllocatedBytes:N0}/{solidStore.RetainedHeapDeltaBytes:N0} B; " +
-            $"sparse repeated {sparseStore.AllocatedBytes:N0}/{sparseStore.RetainedHeapDeltaBytes:N0} B; " +
-            $"256-material repeated {diverseStore.AllocatedBytes:N0}/{diverseStore.RetainedHeapDeltaBytes:N0} B " +
-            "(allocated/retained).");
+            $"SCALE 400M: empty {emptyStore.AllocatedBytes:N0} B allocated/{emptyStore.RetainedHeapDeltaBytes:N0} B retained/{emptyStore.ElapsedMilliseconds:N2} ms; " +
+            $"uniform {solidStore.AllocatedBytes:N0}/{solidStore.RetainedHeapDeltaBytes:N0} B/{solidStore.ElapsedMilliseconds:N2} ms; " +
+            $"sparse repeated {sparseStore.AllocatedBytes:N0}/{sparseStore.RetainedHeapDeltaBytes:N0} B/{sparseStore.ElapsedMilliseconds:N2} ms; " +
+            $"256-material repeated {diverseStore.AllocatedBytes:N0}/{diverseStore.RetainedHeapDeltaBytes:N0} B/{diverseStore.ElapsedMilliseconds:N2} ms " +
+            "(allocated/retained/descriptor insertion).");
     }
 
     private static void Verify400MillionPositionCopyOnWrite()
