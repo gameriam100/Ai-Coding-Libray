@@ -452,8 +452,11 @@ internal sealed class MicroVoxelRegionStore
     public const int PageCellCount = PageEdge * PageEdge * PageEdge;
     public const int OccupancyWordCount = PageCellCount / 64;
 
+    private const int SnapshotSegmentCapacity = 4_096;
     private readonly List<MicroVoxelRegionDescriptor> _regions = new();
-    private MicroVoxelRegionDescriptor[] _snapshot = Array.Empty<MicroVoxelRegionDescriptor>();
+    private readonly Dictionary<(int X, int Y, int Z), List<MicroVoxelRegionDescriptor>> _singlePageBuckets = new();
+    private readonly List<MicroVoxelRegionDescriptor> _multiPageRegions = new();
+    private DescriptorSnapshotState _snapshot = DescriptorSnapshotState.Empty;
     private long _occupiedCount;
 
     public int RegionCount => _regions.Count;
@@ -464,13 +467,15 @@ internal sealed class MicroVoxelRegionStore
 
     public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureDescriptors(MicroVoxelRegionBounds bounds)
     {
-        MicroVoxelRegionDescriptor[] snapshot = Volatile.Read(ref _snapshot);
+        DescriptorSnapshotState snapshot = Volatile.Read(ref _snapshot);
         return snapshot.Where(region => region.IntersectsOccupied(bounds)).ToArray();
     }
 
     public void Clear()
     {
         _regions.Clear();
+        _singlePageBuckets.Clear();
+        _multiPageRegions.Clear();
         _occupiedCount = 0;
         PublishSnapshot();
     }
@@ -498,24 +503,82 @@ internal sealed class MicroVoxelRegionStore
             occupiedCount = checked(occupiedCount + count);
         }
 
+
         _regions.Clear();
         _regions.AddRange(candidate);
         _occupiedCount = occupiedCount;
+        RebuildIndexes(candidate);
         PublishSnapshot();
     }
 
-    public void AddDescriptor(MicroVoxelRegionDescriptor descriptor)
+    /// <summary>
+    /// Appends a prevalidated batch without copying or rechecking all earlier
+    /// page descriptors. Generated full 16³ pages are bucketed by signed page
+    /// coordinate; immutable readers share all complete snapshot segments.
+    /// </summary>
+    public void AppendRange(IReadOnlyList<MicroVoxelRegionDescriptor> descriptors)
     {
-        ArgumentNullException.ThrowIfNull(descriptor);
-        EnsureNoOverlap(descriptor.Bounds);
-        long count = descriptor.CountOccupied(descriptor.Bounds);
-        if (count == 0)
-            throw new ArgumentException("An empty descriptor cannot be stored.", nameof(descriptor));
-        long nextOccupiedCount = checked(_occupiedCount + count);
-        _regions.Add(descriptor);
+        ArgumentNullException.ThrowIfNull(descriptors);
+        if (descriptors.Count == 0) return;
+
+        var addedSinglePage = new Dictionary<(int X, int Y, int Z), List<MicroVoxelRegionDescriptor>>();
+        var addedMultiPage = new List<MicroVoxelRegionDescriptor>();
+        long nextOccupiedCount = _occupiedCount;
+
+        foreach (MicroVoxelRegionDescriptor descriptor in descriptors)
+        {
+            ArgumentNullException.ThrowIfNull(descriptor);
+            MicroVoxelRegionBounds bounds = descriptor.Bounds;
+            bounds.Validate();
+            long count = descriptor.CountOccupied(bounds);
+            if (count == 0)
+                throw new ArgumentException("An empty descriptor cannot be stored.", nameof(descriptors));
+            nextOccupiedCount = checked(nextOccupiedCount + count);
+
+            if (TryGetSinglePageKey(bounds, out var pageKey))
+            {
+                ThrowIfOverlaps(_multiPageRegions, bounds, nameof(descriptors));
+                ThrowIfOverlaps(addedMultiPage, bounds, nameof(descriptors));
+                if (_singlePageBuckets.TryGetValue(pageKey, out List<MicroVoxelRegionDescriptor>? existingBucket))
+                    ThrowIfOverlaps(existingBucket, bounds, nameof(descriptors));
+                if (!addedSinglePage.TryGetValue(pageKey, out List<MicroVoxelRegionDescriptor>? addedBucket))
+                    addedSinglePage.Add(pageKey, addedBucket = new List<MicroVoxelRegionDescriptor>());
+                ThrowIfOverlaps(addedBucket, bounds, nameof(descriptors));
+                addedBucket.Add(descriptor);
+            }
+            else
+            {
+                ThrowIfOverlaps(_multiPageRegions, bounds, nameof(descriptors));
+                ThrowIfOverlaps(addedMultiPage, bounds, nameof(descriptors));
+
+                foreach (KeyValuePair<(int X, int Y, int Z), List<MicroVoxelRegionDescriptor>> entry in _singlePageBuckets)
+                {
+                    if (bounds.Intersects(GetPageBounds(entry.Key.X, entry.Key.Y, entry.Key.Z)))
+                        ThrowIfOverlaps(entry.Value, bounds, nameof(descriptors));
+                }
+                foreach (KeyValuePair<(int X, int Y, int Z), List<MicroVoxelRegionDescriptor>> entry in addedSinglePage)
+                {
+                    if (bounds.Intersects(GetPageBounds(entry.Key.X, entry.Key.Y, entry.Key.Z)))
+                        ThrowIfOverlaps(entry.Value, bounds, nameof(descriptors));
+                }
+                addedMultiPage.Add(descriptor);
+            }
+        }
+
+        _regions.AddRange(descriptors);
+        foreach (KeyValuePair<(int X, int Y, int Z), List<MicroVoxelRegionDescriptor>> entry in addedSinglePage)
+        {
+            if (!_singlePageBuckets.TryGetValue(entry.Key, out List<MicroVoxelRegionDescriptor>? bucket))
+                _singlePageBuckets.Add(entry.Key, bucket = new List<MicroVoxelRegionDescriptor>());
+            bucket.AddRange(entry.Value);
+        }
+        _multiPageRegions.AddRange(addedMultiPage);
         _occupiedCount = nextOccupiedCount;
-        PublishSnapshot();
+        PublishAppendedSnapshot(descriptors);
     }
+
+    public void AddDescriptor(MicroVoxelRegionDescriptor descriptor) =>
+        AppendRange([descriptor]);
 
     public bool Intersects(MicroVoxelRegionBounds bounds)
     {
@@ -545,13 +608,7 @@ internal sealed class MicroVoxelRegionStore
     public void AddUniform(MicroVoxelRegionBounds bounds, ushort materialId)
     {
         bounds.Validate();
-        EnsureNoOverlap(bounds);
-        var descriptor = MicroVoxelRegionDescriptor.Uniform(bounds, materialId);
-        long count = descriptor.CountOccupied(bounds);
-        long nextOccupiedCount = checked(_occupiedCount + count);
-        _regions.Add(descriptor);
-        _occupiedCount = nextOccupiedCount;
-        PublishSnapshot();
+        AppendRange([MicroVoxelRegionDescriptor.Uniform(bounds, materialId)]);
     }
 
     public void AddRepeated(
@@ -563,15 +620,10 @@ internal sealed class MicroVoxelRegionStore
         ReadOnlySpan<ushort> materials)
     {
         bounds.Validate();
-        EnsureNoOverlap(bounds);
         var descriptor = MicroVoxelRegionDescriptor.Repeated(
             bounds, patternOriginX, patternOriginY, patternOriginZ, occupancy, materials);
-        long count = descriptor.CountOccupied(bounds);
-        if (count == 0) return;
-        long nextOccupiedCount = checked(_occupiedCount + count);
-        _regions.Add(descriptor);
-        _occupiedCount = nextOccupiedCount;
-        PublishSnapshot();
+        if (descriptor.CountOccupied(bounds) == 0) return;
+        AppendRange([descriptor]);
     }
 
     /// <summary>
@@ -638,6 +690,7 @@ internal sealed class MicroVoxelRegionStore
             throw new InvalidOperationException(
                 $"Compressed region count mismatch while materializing a page. Expected {removedOccupied}, copied {count}.");
 
+        RebuildIndexes(_regions);
         PublishSnapshot();
         return new MicroVoxelPageMaterialization(occupancy, materials, count);
     }
@@ -701,15 +754,135 @@ internal sealed class MicroVoxelRegionStore
         return remainder < 0 ? quotient - 1 : quotient;
     }
 
-    // Readers on the player simulation and render workers use this immutable
-    // publication rather than enumerating the UI-owned mutable region list.
-    private void PublishSnapshot() =>
-        Volatile.Write(ref _snapshot, _regions.ToArray());
-
-    private void EnsureNoOverlap(MicroVoxelRegionBounds bounds)
+    private sealed class DescriptorSnapshotState : IReadOnlyList<MicroVoxelRegionDescriptor>
     {
-        if (_regions.Any(region => region.Bounds.Intersects(bounds)))
-            throw new ArgumentException("Compressed microvoxel regions cannot overlap.", nameof(bounds));
+        public static readonly DescriptorSnapshotState Empty = new([], 0);
+        private readonly MicroVoxelRegionDescriptor[][] _segments;
+        public int Count { get; }
+
+        public DescriptorSnapshotState(MicroVoxelRegionDescriptor[][] segments, int count)
+        {
+            _segments = segments;
+            Count = count;
+        }
+
+        public MicroVoxelRegionDescriptor this[int index]
+        {
+            get
+            {
+                if ((uint)index >= (uint)Count) throw new ArgumentOutOfRangeException(nameof(index));
+                return _segments[index / SnapshotSegmentCapacity][index % SnapshotSegmentCapacity];
+            }
+        }
+
+        public IEnumerator<MicroVoxelRegionDescriptor> GetEnumerator()
+        {
+            foreach (MicroVoxelRegionDescriptor[] segment in _segments)
+                foreach (MicroVoxelRegionDescriptor descriptor in segment)
+                    yield return descriptor;
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        public static DescriptorSnapshotState FromList(IReadOnlyList<MicroVoxelRegionDescriptor> descriptors)
+        {
+            if (descriptors.Count == 0) return Empty;
+            int segmentCount = checked((descriptors.Count + SnapshotSegmentCapacity - 1) / SnapshotSegmentCapacity);
+            var segments = new MicroVoxelRegionDescriptor[segmentCount][];
+            for (int segmentIndex = 0; segmentIndex < segmentCount; segmentIndex++)
+            {
+                int start = segmentIndex * SnapshotSegmentCapacity;
+                int length = Math.Min(SnapshotSegmentCapacity, descriptors.Count - start);
+                var segment = new MicroVoxelRegionDescriptor[length];
+                for (int i = 0; i < length; i++) segment[i] = descriptors[start + i];
+                segments[segmentIndex] = segment;
+            }
+            return new DescriptorSnapshotState(segments, descriptors.Count);
+        }
+
+        public DescriptorSnapshotState Append(IReadOnlyList<MicroVoxelRegionDescriptor> additions)
+        {
+            if (additions.Count == 0) return this;
+            int segmentCount = _segments.Length;
+            int tailCount = Count % SnapshotSegmentCapacity;
+            int tailRoom = segmentCount == 0 ? 0 : SnapshotSegmentCapacity - tailCount;
+            int firstTake = Math.Min(tailRoom, additions.Count);
+            int extra = additions.Count - firstTake;
+            int extraSegments = (extra + SnapshotSegmentCapacity - 1) / SnapshotSegmentCapacity;
+            var segments = new MicroVoxelRegionDescriptor[segmentCount + extraSegments][];
+
+            for (int i = 0; i < segmentCount; i++)
+                segments[i] = _segments[i];
+
+            int offset = 0;
+            if (firstTake > 0)
+            {
+                var tail = new MicroVoxelRegionDescriptor[tailCount + firstTake];
+                Array.Copy(_segments[^1], tail, tailCount);
+                for (int i = 0; i < firstTake; i++)
+                    tail[tailCount + i] = additions[i];
+                segments[segmentCount - 1] = tail;
+                offset = firstTake;
+            }
+
+            int nextSegment = segmentCount;
+            while (offset < additions.Count)
+            {
+                int take = Math.Min(SnapshotSegmentCapacity, additions.Count - offset);
+                var segment = new MicroVoxelRegionDescriptor[take];
+                for (int i = 0; i < take; i++) segment[i] = additions[offset + i];
+                segments[nextSegment++] = segment;
+                offset += take;
+            }
+
+            return new DescriptorSnapshotState(segments, checked(Count + additions.Count));
+        }
+    }
+
+    // Published snapshots share immutable full segments. Only a partially filled
+    // tail segment is copied when appending, bounding commit-time snapshot copying.
+    private void PublishSnapshot() =>
+        Volatile.Write(ref _snapshot, DescriptorSnapshotState.FromList(_regions));
+
+    private void PublishAppendedSnapshot(IReadOnlyList<MicroVoxelRegionDescriptor> additions) =>
+        Volatile.Write(ref _snapshot, Volatile.Read(ref _snapshot).Append(additions));
+
+    private void RebuildIndexes(IEnumerable<MicroVoxelRegionDescriptor> descriptors)
+    {
+        _singlePageBuckets.Clear();
+        _multiPageRegions.Clear();
+        foreach (MicroVoxelRegionDescriptor descriptor in descriptors)
+        {
+            if (TryGetSinglePageKey(descriptor.Bounds, out var key))
+            {
+                if (!_singlePageBuckets.TryGetValue(key, out List<MicroVoxelRegionDescriptor>? bucket))
+                    _singlePageBuckets.Add(key, bucket = new List<MicroVoxelRegionDescriptor>());
+                bucket.Add(descriptor);
+            }
+            else
+            {
+                _multiPageRegions.Add(descriptor);
+            }
+        }
+    }
+
+    private static bool TryGetSinglePageKey(MicroVoxelRegionBounds bounds, out (int X, int Y, int Z) key)
+    {
+        int minX = FloorDiv16(bounds.MinX), maxX = FloorDiv16(bounds.MaxX);
+        int minY = FloorDiv16(bounds.MinY), maxY = FloorDiv16(bounds.MaxY);
+        int minZ = FloorDiv16(bounds.MinZ), maxZ = FloorDiv16(bounds.MaxZ);
+        key = (minX, minY, minZ);
+        return minX == maxX && minY == maxY && minZ == maxZ;
+    }
+
+    private static void ThrowIfOverlaps(
+        IEnumerable<MicroVoxelRegionDescriptor> candidates,
+        MicroVoxelRegionBounds bounds,
+        string parameterName)
+    {
+        foreach (MicroVoxelRegionDescriptor candidate in candidates)
+            if (candidate.Bounds.Intersects(bounds))
+                throw new ArgumentException("Compressed microvoxel regions cannot overlap.", parameterName);
     }
 
     private void AddRemainder(
