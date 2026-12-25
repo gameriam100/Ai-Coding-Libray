@@ -23,6 +23,7 @@ internal static class Program
             VoxelFaceWindingDiagnostics.RunAll();
             PackedVoxelVertexDiagnostics.RunAll();
             GpuRangeAllocatorDiagnostics.RunAll();
+            ResidentRegionRangeDiagnostics.RunAll();
             ChunkVisibilityCandidateDiagnostics.RunAll();
             VoxelRegionTrackingDiagnostics.RunAll();
             WorldPersistenceDiagnostics.RunAll();
