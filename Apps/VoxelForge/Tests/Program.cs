@@ -26,6 +26,8 @@ internal static class Program
             PackedVoxelVertexDiagnostics.RunAll();
             GpuRangeAllocatorDiagnostics.RunAll();
             ResidentRegionRangeDiagnostics.RunAll();
+            ResidentRegionRangeIndexDiagnostics.RunAll();
+            Console.WriteLine("PASS: incremental resident-region insert/remove index matches full rebuilds.");
             Console.WriteLine("PASS: resident-region range bounds, identity, and remove/reinsert checks completed.");
             ChunkVisibilityCandidateDiagnostics.RunAll();
             VoxelRegionTrackingDiagnostics.RunAll();
