@@ -170,26 +170,49 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private void EnsureRayVoxelProxyMesh()
     {
-        if (_rayVoxelProxyVao != 0) return;
-        _rayVoxelProxyVao = GL.GenVertexArray();
-        _rayVoxelProxyVbo = GL.GenBuffer();
-        if (_rayVoxelProxyVao == 0 || _rayVoxelProxyVbo == 0)
-            throw new InvalidOperationException("OpenGL could not allocate the shared ray voxel proxy mesh.");
+        if (_rayVoxelProxyVao != 0 && _rayVoxelProxyVbo != 0) return;
+        if (_rayVoxelProxyVao != 0 || _rayVoxelProxyVbo != 0)
+            throw new InvalidOperationException("The shared ray voxel proxy mesh has an incomplete published handle pair.");
 
-        GL.BindVertexArray(_rayVoxelProxyVao);
-        GL.BindBuffer(BufferTarget.ArrayBuffer, _rayVoxelProxyVbo);
-        GL.BufferData(BufferTarget.ArrayBuffer, RayVoxelProxyVertices.Length * sizeof(float),
-            RayVoxelProxyVertices, BufferUsageHint.StaticDraw);
-        GL.EnableVertexAttribArray(0);
-        GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, RayVoxelProxyVertexStride, 0);
-        for (int attribute = 1; attribute <= 6; attribute++)
+        // Keep both handles local until allocation and vertex-layout initialization
+        // have completed. A partial GL failure must not leave a nonzero VAO that
+        // causes the next upload to mistake an uninitialized proxy for a valid one.
+        int vao = 0;
+        int vbo = 0;
+        try
         {
-            GL.EnableVertexAttribArray(attribute);
-            GL.VertexAttribDivisor(attribute, 1);
+            vao = GL.GenVertexArray();
+            vbo = GL.GenBuffer();
+            if (vao == 0 || vbo == 0)
+                throw new InvalidOperationException("OpenGL could not allocate the shared ray voxel proxy mesh.");
+
+            GL.BindVertexArray(vao);
+            GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
+            GL.BufferData(BufferTarget.ArrayBuffer, RayVoxelProxyVertices.Length * sizeof(float),
+                RayVoxelProxyVertices, BufferUsageHint.StaticDraw);
+            GL.EnableVertexAttribArray(0);
+            GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, RayVoxelProxyVertexStride, 0);
+            for (int attribute = 1; attribute <= 6; attribute++)
+            {
+                GL.EnableVertexAttribArray(attribute);
+                GL.VertexAttribDivisor(attribute, 1);
+            }
+
+            // Publish only a fully initialized pair; the memory budget is updated
+            // only after ownership transfers to the renderer fields.
+            _rayVoxelProxyVao = vao;
+            _rayVoxelProxyVbo = vbo;
+            MemoryBudget.AddGpu((long)RayVoxelProxyVertices.Length * sizeof(float));
+            vao = 0;
+            vbo = 0;
         }
-        GL.BindVertexArray(0);
-        GL.BindBuffer(BufferTarget.ArrayBuffer, 0);
-        MemoryBudget.AddGpu((long)RayVoxelProxyVertices.Length * sizeof(float));
+        finally
+        {
+            if (vbo != 0) GL.DeleteBuffer(vbo);
+            if (vao != 0) GL.DeleteVertexArray(vao);
+            GL.BindVertexArray(0);
+            GL.BindBuffer(BufferTarget.ArrayBuffer, 0);
+        }
     }
 
     private void BindRayVoxelProxyInstances(int instanceBuffer, int byteOffset)
