@@ -70,6 +70,7 @@ internal sealed class MicroVoxelRegionDescriptor
 
     private readonly ulong[]? _occupancy;
     private readonly ushort[]? _materials;
+    private readonly ushort[]? _fullPageMaterialTemplate;
 
     public MicroVoxelRegionBounds Bounds { get; }
     public MicroVoxelRegionKind Kind { get; }
@@ -154,6 +155,21 @@ internal sealed class MicroVoxelRegionDescriptor
         // these arrays because the template is immutable after construction.
         _occupancy = occupancy;
         _materials = materials;
+        _fullPageMaterialTemplate = new ushort[PatternCellCount];
+        int phaseX = FloorMod(-(long)patternOriginX, PatternEdge);
+        int phaseY = FloorMod(-(long)patternOriginY, PatternEdge);
+        int phaseZ = FloorMod(-(long)patternOriginZ, PatternEdge);
+        for (int y = 0; y < PatternEdge; y++)
+        for (int z = 0; z < PatternEdge; z++)
+        for (int x = 0; x < PatternEdge; x++)
+        {
+            int patternX = (phaseX + x) & 15;
+            int patternY = (phaseY + y) & 15;
+            int patternZ = (phaseZ + z) & 15;
+            int patternIndex = (patternY * PatternEdge + patternZ) * PatternEdge + patternX;
+            if ((occupancy[patternIndex >> 6] & (1UL << (patternIndex & 63))) != 0)
+                _fullPageMaterialTemplate[(y * PatternEdge + z) * PatternEdge + x] = materials[patternIndex];
+        }
     }
 
     public static MicroVoxelRegionDescriptor Uniform(
@@ -196,6 +212,83 @@ internal sealed class MicroVoxelRegionDescriptor
 
         materialId = _materials![index];
         return true;
+    }
+
+    /// <summary>
+    /// Copies one globally aligned 16³ microvoxel page into caller-owned storage.
+    /// Full repeated pages reuse the descriptor's precomputed translated template;
+    /// only boundary pages need clipping work.
+    /// </summary>
+    internal int CopyPageMaterials(int pageX, int pageY, int pageZ, Span<ushort> destination)
+    {
+        if (destination.Length != PatternCellCount)
+            throw new ArgumentException($"A page buffer must contain exactly {PatternCellCount} material entries.", nameof(destination));
+
+        MicroVoxelRegionBounds page = GetPageBounds(pageX, pageY, pageZ);
+        if (!Bounds.TryIntersect(page, out MicroVoxelRegionBounds clipped))
+        {
+            destination.Clear();
+            return 0;
+        }
+
+        if (Kind == MicroVoxelRegionKind.UniformMaterial)
+        {
+            destination.Clear();
+            for (int y = clipped.MinY; ; y++)
+            for (int z = clipped.MinZ; ; z++)
+            {
+                int localY = (int)((long)y - (long)pageY * PatternEdge);
+                int localZ = (int)((long)z - (long)pageZ * PatternEdge);
+                int startX = (int)((long)clipped.MinX - (long)pageX * PatternEdge);
+                int endX = (int)((long)clipped.MaxX - (long)pageX * PatternEdge);
+                int row = (localY * PatternEdge + localZ) * PatternEdge;
+                destination.Slice(row + startX, endX - startX + 1).Fill(UniformMaterialId);
+                if (z == clipped.MaxZ) break;
+            }
+            return checked((int)clipped.CellCount);
+        }
+
+        _fullPageMaterialTemplate!.AsSpan().CopyTo(destination);
+        if (Bounds.Contains(page.MinX, page.MinY, page.MinZ) &&
+            Bounds.Contains(page.MaxX, page.MaxY, page.MaxZ))
+            return PatternOccupiedCount;
+
+        int occupied = 0;
+        long pageMinX = (long)pageX * PatternEdge;
+        long pageMinY = (long)pageY * PatternEdge;
+        long pageMinZ = (long)pageZ * PatternEdge;
+        for (int y = 0; y < PatternEdge; y++)
+        for (int z = 0; z < PatternEdge; z++)
+        for (int x = 0; x < PatternEdge; x++)
+        {
+            long globalX = pageMinX + x;
+            long globalY = pageMinY + y;
+            long globalZ = pageMinZ + z;
+            int index = (y * PatternEdge + z) * PatternEdge + x;
+            if (globalX < int.MinValue || globalX > int.MaxValue ||
+                globalY < int.MinValue || globalY > int.MaxValue ||
+                globalZ < int.MinValue || globalZ > int.MaxValue ||
+                !Bounds.Contains((int)globalX, (int)globalY, (int)globalZ))
+            {
+                destination[index] = 0;
+            }
+            else if (destination[index] != 0)
+            {
+                occupied++;
+            }
+        }
+        return occupied;
+    }
+
+    /// <summary>Copies the immutable contents of any fully covered 16³ page.</summary>
+    internal void CopyFullPageMaterialTemplate(Span<ushort> destination)
+    {
+        if (destination.Length != PatternCellCount)
+            throw new ArgumentException($"A page buffer must contain exactly {PatternCellCount} material entries.", nameof(destination));
+        if (Kind == MicroVoxelRegionKind.UniformMaterial)
+            destination.Fill(UniformMaterialId);
+        else
+            _fullPageMaterialTemplate!.AsSpan().CopyTo(destination);
     }
 
     public long CountOccupied(MicroVoxelRegionBounds bounds)
@@ -246,6 +339,21 @@ internal sealed class MicroVoxelRegionDescriptor
             : new MicroVoxelRegionDescriptor(
                 bounds, PatternOriginX, PatternOriginY, PatternOriginZ,
                 _occupancy!, _materials!, validateTemplate: false, patternOccupiedCount: PatternOccupiedCount);
+
+    private static MicroVoxelRegionBounds GetPageBounds(int pageX, int pageY, int pageZ)
+    {
+        long minX = (long)pageX * PatternEdge;
+        long minY = (long)pageY * PatternEdge;
+        long minZ = (long)pageZ * PatternEdge;
+        if (minX < int.MinValue || minY < int.MinValue || minZ < int.MinValue ||
+            minX > int.MaxValue || minY > int.MaxValue || minZ > int.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(pageX), "Page coordinates must map to the signed microvoxel coordinate range.");
+        return new MicroVoxelRegionBounds(
+            (int)minX, (int)minY, (int)minZ,
+            (int)Math.Min(int.MaxValue, minX + PatternEdge - 1L),
+            (int)Math.Min(int.MaxValue, minY + PatternEdge - 1L),
+            (int)Math.Min(int.MaxValue, minZ + PatternEdge - 1L));
+    }
 
     private static long CountOccurrences(int min, int max, int origin, int local)
     {
@@ -303,6 +411,9 @@ internal sealed class MicroVoxelRegionStore
 
     public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureDescriptors() =>
         _regions.ToArray();
+
+    public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureDescriptors(MicroVoxelRegionBounds bounds) =>
+        _regions.Where(region => region.Bounds.Intersects(bounds) && region.CountOccupied(bounds) != 0).ToArray();
 
     public void Clear()
     {
