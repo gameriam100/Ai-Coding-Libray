@@ -240,6 +240,27 @@ internal static class MicroVoxelRegionStoreDiagnostics
             Require(!remainders[i].Bounds.Intersects(remainders[j].Bounds),
                 "Bounded descriptor removal must leave pairwise-disjoint remainder bounds.");
 
+        // Undo/redo and project reload persist the immutable remainder descriptors,
+        // rather than materializing all cells. Restoring the post-clear snapshot
+        // must preserve both the removed hole and the untouched material phases.
+        var uniformRestored = new MicroVoxelRegionStore();
+        uniformRestored.ReplaceAll(uniformStore.CaptureDescriptors());
+        Require(uniformRestored.OccupiedCount == uniformStore.OccupiedCount &&
+                !uniformRestored.TryGetMaterial(0, 0, 0, out _) &&
+                uniformRestored.TryGetMaterial(-32, 0, 0, out ushort restoredUniform) &&
+                restoredUniform == 17,
+            "A bounded-clear uniform descriptor snapshot must round-trip without filling the removed hole.");
+
+        var patternRestored = new MicroVoxelRegionStore();
+        patternRestored.ReplaceAll(remainders);
+        Require(patternRestored.OccupiedCount == patternStore.OccupiedCount &&
+                !patternRestored.TryGetMaterial(0, 0, 0, out _) &&
+                patternRestored.TryGetMaterial(-16, 0, 0, out ushort restoredFirst) &&
+                restoredFirst == 4 &&
+                patternRestored.TryGetMaterial(-15, 0, 0, out ushort restoredSecond) &&
+                restoredSecond == 9,
+            "A bounded-clear repeated-pattern descriptor snapshot must round-trip exact occupancy and material phases.");
+
         Require(uniformStore.RemoveOccupied(cut) == 0 &&
                 patternStore.RemoveOccupied(cut) == 0,
             "Removing the same selection twice must be an idempotent no-op.");
