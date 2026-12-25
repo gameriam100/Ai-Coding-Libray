@@ -222,6 +222,7 @@ public partial class MainWindow
         long processedCustomCells = 0;
         long processedColumns = 0;
         long removedMicroCells = 0;
+        bool compressedManifestChanged = false;
         bool canceled = false;
         bool interruptedByWorldEdit = false;
         UndoHistoryReservation? undoReservation = null;
@@ -306,6 +307,7 @@ public partial class MainWindow
                 // bookkeeping can fail. The finalizer must still commit the snapshot
                 // and autosave if a later derived-state update throws.
                 removedMicroCells += removedCompressed;
+                compressedManifestChanged = true;
                 _chunkManifestRevision++;
 
                 foreach (MicroVoxelRegionBounds bounds in removedCompressedBounds)
@@ -483,6 +485,9 @@ public partial class MainWindow
 
             try
             {
+                if (compressedManifestChanged)
+                    UpdateChunkVisibility();
+
                 if (customShapeFill && changed)
                 {
                     RefreshChunksForDirtyChunkKeys(
