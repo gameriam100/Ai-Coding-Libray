@@ -444,7 +444,7 @@ public partial class MainWindow
             }
 
             if (result.Count == 0) return;
-            PushUndo();
+            WorldEditHistorySnapshot undoSnapshot = CaptureWorldEditHistorySnapshot();
             var changedCells = breaking
                 ? RemoveVoxelsBatch(result)
                 : SetVoxelsBatch(result
@@ -452,11 +452,16 @@ public partial class MainWindow
                     .Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, SelectedBlock)));
             if (changedCells.Count > 0)
             {
+                _editHistory.PushUndo(undoSnapshot);
                 RefreshChunksForCells(changedCells);
                 EmitEditFeedback(changedCells, !breaking, brokenBlock: breaking ? source : null);
                 ScheduleAutosave();
             }
-            ShowStatus(breaking ? $"Broke {changedCells.Count:N0} connected blocks." : $"Replaced {changedCells.Count:N0} connected blocks.");
+            ShowStatus(changedCells.Count == 0
+                ? "The connected group produced no world changes."
+                : breaking
+                    ? $"Broke {changedCells.Count:N0} connected blocks."
+                    : $"Replaced {changedCells.Count:N0} connected blocks.");
         }
         catch (Exception exception)
         {
