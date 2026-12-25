@@ -76,8 +76,9 @@ internal static class MicroVoxelRayPayloadDiagnostics
         Equal(2, data.Instances.Length, "two repeated-pattern pages");
         Equal(1, data.Shapes.Length, "identical repeated-page shape sharing");
         Equal((ushort)6, data.Instances[0].Palette, "relative material palette");
-        Equal((byte)1, data.Shapes[0].GetVoxel(localX, localY, localZ), "translated repeated occupancy");
-        Equal(1, data.Shapes[0].GetVoxel(localX, localY, localZ), "second page reuses translated template");
+        Equal((byte)1, data.Shapes[0].GetVoxel(0, 0, 0), "translated occupancy at page-local origin");
+        Equal(data.Instances[0].ShapeIndex, data.Instances[1].ShapeIndex,
+            "second page reuses the translated template shape");
     }
 
     private static void NegativeCoordinatesUseFloorDivision()
