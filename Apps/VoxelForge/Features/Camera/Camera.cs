@@ -162,6 +162,20 @@ public partial class MainWindow
 
     private void ResetCamera()
     {
+        if (Demo7EngineMode.Active)
+        {
+            _focus = new Point3D(Demo7VoxelWorld.Width * 0.5,
+                12.0, Demo7VoxelWorld.Depth * 0.5);
+            _yaw = 0.78;
+            _pitch = 0.42;
+            _distance = 118.0;
+            _cameraEye = new Point3D(64, 26, 112);
+            _hasInteractiveCameraPose = false;
+            _noClip = true;
+            UpdateCamera();
+            return;
+        }
+
         _focus = GetBuildFocusPoint();
         _yaw = 0.78;
         _pitch = 0.48;
