@@ -86,11 +86,11 @@ internal static class ResidentRegionRangeIndexDiagnostics
         residents.Insert(index, chunk);
 
         ResidentRegionRangeIndex.InsertChunk(
-            ranges, chunk.Region, index, CompareRegions,
+            ranges, chunk.Region, index, new TestRange(chunk.Region, index, 1),
+            CompareRegions,
             static range => range.Region,
             static range => range.FirstChunkIndex,
             static range => range.ChunkCount,
-            new TestRange(chunk.Region, index, 1),
             static (range, first, count) => range with { FirstChunkIndex = first, ChunkCount = count });
     }
 
