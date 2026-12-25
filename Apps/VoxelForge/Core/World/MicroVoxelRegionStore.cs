@@ -334,8 +334,9 @@ internal sealed class MicroVoxelRegionStore
         EnsureNoOverlap(bounds);
         var descriptor = MicroVoxelRegionDescriptor.Uniform(bounds, materialId);
         long count = descriptor.CountOccupied(bounds);
+        long nextOccupiedCount = checked(_occupiedCount + count);
         _regions.Add(descriptor);
-        _occupiedCount = checked(_occupiedCount + count);
+        _occupiedCount = nextOccupiedCount;
     }
 
     public void AddRepeated(
@@ -352,8 +353,9 @@ internal sealed class MicroVoxelRegionStore
             bounds, patternOriginX, patternOriginY, patternOriginZ, occupancy, materials);
         long count = descriptor.CountOccupied(bounds);
         if (count == 0) return;
+        long nextOccupiedCount = checked(_occupiedCount + count);
         _regions.Add(descriptor);
-        _occupiedCount = checked(_occupiedCount + count);
+        _occupiedCount = nextOccupiedCount;
     }
 
     /// <summary>
