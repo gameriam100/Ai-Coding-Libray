@@ -17,32 +17,40 @@ internal sealed class RayVoxelShape
     private readonly byte[] _voxels;
     private readonly byte[] _coarseOccupancy;
     private readonly byte[] _fineOccupancy;
+    private readonly byte[] _blockLighting;
 
     public ReadOnlyMemory<byte> Voxels => _voxels;
     public ReadOnlyMemory<byte> CoarseOccupancy => _coarseOccupancy;
     public ReadOnlyMemory<byte> FineOccupancy => _fineOccupancy;
+    public ReadOnlyMemory<byte> BlockLighting => _blockLighting;
+    public bool HasBlockLighting => _blockLighting.Length != 0;
     public int Dimension { get; }
     public int MaterialBits { get; }
     public int VoxelsPerByte => 8 / MaterialBits;
     public int StorageWidth => Dimension / VoxelsPerByte;
     public bool IsHierarchical => Dimension == HierarchicalSize;
-    public long UploadBytes => (long)_voxels.Length + _coarseOccupancy.Length + _fineOccupancy.Length;
+    public long UploadBytes => (long)_voxels.Length + _coarseOccupancy.Length +
+        _fineOccupancy.Length + _blockLighting.Length;
     public bool IsEmpty { get; }
     public int OccupiedVoxelCount { get; }
     public string[] MaterialIds { get; }
 
-    public RayVoxelShape(ReadOnlySpan<bool> occupancy, ReadOnlySpan<byte> materials = default, string[]? materialIds = null)
+    public RayVoxelShape(ReadOnlySpan<bool> occupancy, ReadOnlySpan<byte> materials = default,
+        string[]? materialIds = null, ReadOnlySpan<byte> blockLighting = default)
     {
         if (occupancy.Length != VoxelCount)
             throw new ArgumentException($"Ray voxel shapes must contain exactly {VoxelCount} occupancy values.", nameof(occupancy));
         if (!materials.IsEmpty && materials.Length != VoxelCount)
             throw new ArgumentException($"Material data must contain exactly {VoxelCount} values.", nameof(materials));
+        if (!blockLighting.IsEmpty && blockLighting.Length != VoxelCount * 4)
+            throw new ArgumentException($"Chunk-block lighting must contain exactly {VoxelCount * 4} RGBA bytes.", nameof(blockLighting));
 
         Dimension = Size;
         MaterialBits = 8;
         _voxels = new byte[VoxelCount];
         _coarseOccupancy = Array.Empty<byte>();
         _fineOccupancy = Array.Empty<byte>();
+        _blockLighting = blockLighting.ToArray();
         int occupied = 0;
         for (int i = 0; i < VoxelCount; i++)
         {
@@ -70,6 +78,7 @@ internal sealed class RayVoxelShape
         _voxels = packedMaterials;
         _coarseOccupancy = coarseOccupancy;
         _fineOccupancy = fineOccupancy;
+        _blockLighting = Array.Empty<byte>();
         OccupiedVoxelCount = occupiedVoxelCount;
         IsEmpty = occupiedVoxelCount == 0;
         MaterialIds = Array.Empty<string>();
@@ -170,6 +179,7 @@ internal static class RayVoxelInstanceFlags
 {
     public const byte MicroVoxel = 1;
     public const byte HierarchicalMicroVoxelRegion = 2;
+    public const byte ChunkBlockVolume = 4;
 }
 
 internal readonly record struct RayVoxelInstance(byte X, byte Y, byte Z, ushort Palette,
@@ -244,7 +254,8 @@ internal sealed class RayVoxelChunkDataBuilder
         string? shapeKey = null, string[]? materialIds = null,
         byte sunlightTop = 255, byte sunlightBottom = 255,
         byte sunlightPositiveX = 255, byte sunlightNegativeX = 255,
-        byte sunlightPositiveZ = 255, byte sunlightNegativeZ = 255)
+        byte sunlightPositiveZ = 255, byte sunlightNegativeZ = 255,
+        ReadOnlySpan<byte> blockLighting = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(blockId);
         string cacheKey = shapeKey ?? blockId;
@@ -257,7 +268,7 @@ internal sealed class RayVoxelChunkDataBuilder
                 throw new InvalidOperationException("A chunk contains more than 65,536 unique ray voxel shapes.");
             shapeIndex = (ushort)_shapes.Count;
             _shapeIndices.Add(cacheKey, shapeIndex);
-            _shapes.Add(new RayVoxelShape(occupancy, materials, materialIds));
+            _shapes.Add(new RayVoxelShape(occupancy, materials, materialIds, blockLighting));
         }
 
         _instances.Add(new RayVoxelInstance((byte)x, (byte)y, (byte)z,
