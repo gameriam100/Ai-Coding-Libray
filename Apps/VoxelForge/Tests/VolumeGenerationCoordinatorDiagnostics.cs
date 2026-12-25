@@ -207,9 +207,10 @@ internal static class VolumeGenerationCoordinatorDiagnostics
         var options = new VolumeGenerationOptions(pagesPerBatch: 1, maxInFlightBytes: 8_704);
         var gate = new VolumeGenerationGate();
         VolumeGenerationLease lease = gate.BeginGeneration();
+        var metrics = new VolumeGenerationMetrics();
 
         await foreach (VolumeGenerationBatch _ in new VolumeGenerationCoordinator().GenerateAsync(
-            request, lease, scheduler, options))
+            request, lease, scheduler, options, metrics: metrics))
         {
         }
 
@@ -217,6 +218,11 @@ internal static class VolumeGenerationCoordinatorDiagnostics
             "Generation workers must obey the shared adaptive CPU worker limit.");
         Require(scheduler.ActiveWorkers == 0,
             "Generation workers must always release their shared scheduler slots.");
+        Require(metrics.Snapshot.WorkerBatches > 0 &&
+                metrics.Snapshot.WorkerInputCells == metrics.Snapshot.ProcessedPages * MicroVoxelRegionStore.PageCellCount &&
+                metrics.Snapshot.WorkerAllocatedBytes > 0 &&
+                metrics.Snapshot.PeakWorkerConcurrency <= 1,
+            "Generation timing, allocation, input-cell, and concurrency metrics must be recorded separately.");
     }
 
     private static async Task VerifySupersededGenerationCannotPublishAsync()
