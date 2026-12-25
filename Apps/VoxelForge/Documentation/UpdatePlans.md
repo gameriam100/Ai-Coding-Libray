@@ -60,6 +60,7 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 - Step 6 UI-thread snapshot preparation: custom baked shapes are now resolved once per block definition per chunk snapshot, rather than revalidating 4,096 occupancy bytes and material inputs for every placed instance. A regression diagnostic exercises 4,096 repeated lookups and verifies one retained entry per block type.
 
 - Custom shape visibility: baked custom geometry now uses the standard chunk-level frustum and region submission path. Per-shape instance culling is retired with the old custom-shape instancing renderer; measure chunk visibility and dense mixed-scene frame times on target hardware.
+- Large-world visibility candidate math: reject out-of-radius signed chunk offsets before squaring, so extreme differences between 32-bit chunk coordinates cannot overflow the 64-bit distance check and admit distant candidates. Diagnostics cover positive/negative extremes and exact radius boundaries; target-hardware traversal timing remains separate.
 
 - Grouped microvoxel ray profiling: diagnostics now report parent volumes, ray shape batches, and proxy-vertex submissions. Capture CPU/GPU timings on target hardware; these counters describe submission work, not frame-rate improvement.
 

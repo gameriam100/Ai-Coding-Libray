@@ -8,6 +8,7 @@ internal static class ChunkVisibilityCandidateDiagnostics
 
     public static void RunAll()
     {
+        VerifySignedAndExtremeOffsets();
         for (int renderRadius = 2; renderRadius <= 31; renderRadius++)
         {
             int candidateRadius = ChunkVisibilityCandidateFilter.GetCandidateRadius(renderRadius);
@@ -46,5 +47,31 @@ internal static class ChunkVisibilityCandidateDiagnostics
                         $"Candidate filter omitted an axial chunk at radius {renderRadius}, offset {dx}.");
             }
         }
+    }
+
+    private static void VerifySignedAndExtremeOffsets()
+    {
+        const int radius = 33;
+        long intCoordinateDifference = (long)int.MaxValue - int.MinValue;
+
+        if (ChunkVisibilityCandidateFilter.ContainsOffset(intCoordinateDifference, 0, 0, radius) ||
+            ChunkVisibilityCandidateFilter.ContainsOffset(-intCoordinateDifference, 0, 0, radius))
+            throw new InvalidOperationException(
+                "Offsets between opposite signed chunk-coordinate extremes must not overflow into visible candidates.");
+
+        if (ChunkVisibilityCandidateFilter.ContainsOffset(long.MinValue, 0, 0, radius) ||
+            ChunkVisibilityCandidateFilter.ContainsOffset(long.MaxValue, 0, 0, radius))
+            throw new InvalidOperationException(
+                "Extreme 64-bit offsets must be rejected before squaring.");
+
+        if (!ChunkVisibilityCandidateFilter.ContainsOffset(3, 4, 0, 5) ||
+            ChunkVisibilityCandidateFilter.ContainsOffset(3, 4, 1, 5))
+            throw new InvalidOperationException(
+                "The bounded squared-distance test must preserve inclusive sphere boundaries.");
+
+        if (!ChunkVisibilityCandidateFilter.ContainsOffset(0, 0, 0, -1) ||
+            ChunkVisibilityCandidateFilter.ContainsOffset(1, 0, 0, -1))
+            throw new InvalidOperationException(
+                "A negative candidate radius must behave as a zero-radius origin-only filter.");
     }
 }
