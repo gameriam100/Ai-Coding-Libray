@@ -87,12 +87,29 @@ public partial class MainWindow
                     BlockDefinition hitBlock = _materials.GetBlock(materialId);
                     double hitTime = currentT;
                     Vector3D hitNormal = normal;
-                    bool occupiedSurface =
-                        hitBlock.CustomShapeVoxels is not { Length: RayVoxelShape.VoxelCount } customShape ||
-                        TryHitCustomBlockShape(
+                    bool occupiedSurface;
+                    if (hitBlock.CustomShapeVoxels is { Length: RayVoxelShape.VoxelCount } customShape)
+                    {
+                        occupiedSurface = TryHitCustomBlockShape(
                             customShape, cell, origin, direction, currentT,
                             Math.Min(maxX, Math.Min(maxY, maxZ)), normal,
                             out hitTime, out hitNormal);
+                    }
+                    else
+                    {
+                        occupiedSurface = true;
+                        if (hitNormal.LengthSquared < 1e-8)
+                        {
+                            if (Math.Abs(direction.Y) >= Math.Abs(direction.X) &&
+                                Math.Abs(direction.Y) >= Math.Abs(direction.Z))
+                                hitNormal = new Vector3D(0, -Math.Sign(direction.Y), 0);
+                            else if (Math.Abs(direction.X) >= Math.Abs(direction.Z))
+                                hitNormal = new Vector3D(-Math.Sign(direction.X), 0, 0);
+                            else
+                                hitNormal = new Vector3D(0, 0, -Math.Sign(direction.Z));
+                        }
+                    }
+
                     if (occupiedSurface)
                     {
                         blockHit = new HitInfo(
