@@ -49,9 +49,26 @@ For each source configuration where applicable, perform these actions and inspec
 | Multi-monitor transition | Move the window across monitor boundaries and repeat clicks near each edge. | Cursor confinement and input routing remain stable on both monitors. | Not run |
 | Viewport hide / show | Hide the viewport or leave gameplay, then restore it. | Pointer unlocks while unavailable and relocks only when gameplay, window and viewport are active. | Not run |
 
+## Movement and collision cases
+
+Record these separately from the pointer-routing tests. Every case remains **Not run** until exercised in the Windows application.
+
+| Case | Procedure | Expected result | Status |
+|---|---|---|---|
+| Yaw-relative controls | Face north, east, south, and west; press W and D separately. | WASD follows the camera yaw plane; Space ascends; either Shift descends; Ctrl sprints. There is no gravity, jumping, stepping, or crouching. | Not run |
+| Diagonal speed | Hold W+D for a timed interval at 30, 60, 120, and 240 FPS caps. | Diagonal horizontal travel distance matches straight travel distance for the same duration; no diagonal speed boost. | Not run |
+| Frame stall recovery | Move while dragging/resizing or while the scene is busy, then resume normal frame cadence. | A delayed frame cannot produce a displacement larger than the 50 ms simulation delta clamp; no catch-up burst. | Not run |
+| Full-block wall slide | Move diagonally into a long regular-block wall, then move parallel to it. | The player stops at the contact face and keeps moving along the free axis without sticking or penetrating. | Not run |
+| Microvoxel wall | Repeat against a thin 16³ microvoxel surface, including a chunk/page boundary. | No tunneling through thin occupied cells; parallel movement remains available. | Not run |
+| Custom-shape face | Approach occupied and unoccupied faces of the same custom 3D block. | Only the baked occupied cells collide; empty faces remain traversable. | Not run |
+| Solid corner | Move diagonally into a corner formed by two perpendicular walls, then back away along each axis. | Both blocked components stop at contact; backing away and moving along an open face works predictably. | Not run |
+| World bounds | Fly into all six world bounds, with noclip both off and on. | The camera stays inside configured bounds; noclip changes collision only, not boundary enforcement. | Not run |
+| Focus/menu/exit key reset | Hold W, D, Space, Shift, or Ctrl while Alt+Tabbing, opening the menu, or exiting gameplay; return without releasing first. | Movement stays stopped until every movement key is released; a fresh press then works normally. | Not run |
+| Camera pose continuity | Move and turn, open the menu or leave gameplay, then resume first-person mode. | Re-entry starts from the latest eye position, yaw, pitch, and pose/input sequence; it does not jump to an older queued camera pose. | Not run |
+
 ## Automated coverage
 
-The standalone test project covers ordered mouse snapshots and same-packet move-before-button dispatch, cross-source complete click-cycle pairing, native fallback when Raw Input is silent/unavailable, mirror match and expiry counters, focus/menu reset, physical release recovery, native capture rules, and first-person hold-repeat gating. The Windows CI workflow additionally builds the WPF application and publishes the x64 single-file output.
+The standalone test project covers ordered mouse snapshots and same-packet move-before-button dispatch, cross-source complete click-cycle pairing, native fallback when Raw Input is silent/unavailable, mirror match and expiry counters, focus/menu reset, physical release recovery, native capture rules, and first-person hold-repeat gating. Player movement diagnostics also cover the 8 ms simulation cadence, normalized movement at 30–240 Hz, frame-delta clamping, all world bounds, signed full-block collision, microvoxel and custom-shape occupancy, wall sliding, solid corners, maximum-speed sweeps, movement-key re-arming, and stopped-revision camera-pose handoff. The Windows CI workflow additionally builds the WPF application and publishes the x64 single-file output.
 
 Run the automated diagnostics from the repository root:
 
