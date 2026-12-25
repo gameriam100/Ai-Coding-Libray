@@ -233,9 +233,14 @@ public partial class MainWindow
                     // Apply the canonical microvoxel hierarchy to both compressed
                     // descriptor and materialized-page picking. The parent whole-
                     // block AABB guard keeps ordinary/custom blocks on fine traversal.
-                    int microStep = _hierarchicalVoxelWorld.GetTraversalStepSize(
+                    int hierarchyStep = _hierarchicalVoxelWorld.GetTraversalStepSize(
                         VoxelResolution.MicroVoxel, x, y, z, out _);
-                    if (microStep > 1 &&
+                    // A proven-empty 64³ micro group can be divided into aligned
+                    // 8³ subgroups. This bounds each parent-block check to one
+                    // block, so an occupied neighbor elsewhere in the 64³ group
+                    // does not disable skipping across the other empty parents.
+                    int microStep = Math.Min(hierarchyStep, 8);
+                    if (hierarchyStep > 1 &&
                         HierarchicalRayTraversal.IsWholeBlockParentGroupEmpty(
                             _hierarchicalVoxelWorld, x, y, z, microStep) &&
                         TrySkipEmptyHierarchyCell(
