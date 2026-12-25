@@ -281,12 +281,13 @@ Transfer only the ideas that fit VoxelForge's data and runtime contracts: bit-pa
     - Bulk descriptor restore validates bounds, non-overlap, and checked occupancy counts before publication. Single-page descriptors are validated in page buckets to avoid quadratic full-list scans for large batches.
     - **Automated coverage:** stable-ID project record round trips; binary sidecar round trips; 400-million-position uniform region retained as one descriptor; repeated material palette and signed-origin round trips; version-1 project compatibility; malformed/overlapping archive rejection; bulk page restore; multi-batch one-undo/one-autosave, stale-batch rejection, partial/no-op cancellation, and apply-failure semantics. Full in-app recovery/undo interaction with the Generate UI remains Step 6/Windows runtime acceptance.
 
-6. **Step 6 — Generate interface and diagnostics.**
-   - Add pattern/source selection, dimensions, resolution, material/palette, seed, occupancy estimate, preflight memory estimate, Start, Cancel, and progress.
-   - Show logical positions separately from estimated occupied cells, materialized pages, and resident/rendered regions. Clearly explain when a request is limited by memory or upload budgets.
-   - Report queue high-water bytes, worker duration/allocations, dispatcher apply time, GPU pending/refused bytes, completed batches, and stale/cancelled batches.
-   - Distinguish generation complete, world-data commit complete, and render residency complete.
-   - **Acceptance:** users can inspect the estimate before starting, cancel safely, and see honest progress through generation, commit, and rendering.
+6. **Step 6 — Generate interface and diagnostics (implemented).**
+   - Add pattern/source selection, microvoxel dimensions and origin, fixed 1/16-block resolution, seed, procedural occupancy estimate, preflight estimate, bounded batch controls, Start, Cancel, and three progress stages.
+   - Show logical positions, estimated occupied positions, page payload bounds, generated target chunks, renderer residency, and explicit world-coordinate/render-chunk caps.
+   - Report producer queue high-water bytes, worker duration/allocations/input/concurrency, dispatcher apply time, pending GPU upload count/bytes, budget-rejected GPU allocation bytes, memory pressure, completed batches, and stale/cancelled batches.
+   - Stream immutable batches through the existing dispatcher-owned one-undo/one-autosave commit scope. Cancellation and failures close the scope while retaining accepted batches as one partial undo operation.
+   - Distinguish producer completion, world-data commit completion, and render-residency completion; a timed-out render phase remains pending and continues to update as uploads become resident.
+   - **Acceptance implemented:** users can inspect estimates before starting, cancel safely, and track generation, commit, and rendering without moving WPF or OpenGL work onto generation workers.
 
 7. **Step 7 — scale verification and performance tuning.**
    - Add deterministic tests for dimensions, negative coordinates, page seams, uniform-to-materialized conversion, compressed storage round trips, material identity, persistence compatibility, one-step undo/redo, cancellation, and stale-result rejection.
