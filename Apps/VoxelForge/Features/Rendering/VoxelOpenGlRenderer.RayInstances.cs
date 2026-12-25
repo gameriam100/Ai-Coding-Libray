@@ -181,7 +181,7 @@ internal sealed partial class VoxelOpenGlRenderer
             (int vao, int vbo) = GpuObjectPairTransaction.Create(
                 static () => GL.GenVertexArray(),
                 static () => GL.GenBuffer(),
-                (createdVao, createdVbo) =>
+                static (createdVao, createdVbo) =>
                 {
                     GL.BindVertexArray(createdVao);
                     GL.BindBuffer(BufferTarget.ArrayBuffer, createdVbo);
