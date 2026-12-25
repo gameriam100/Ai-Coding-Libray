@@ -178,13 +178,19 @@ public partial class MainWindow
                     chunkHasBlocks = HasPickableCellsInChunk(chunkKey, includeSmallBlocks: true);
                 }
 
-                if (!chunkHasBlocks ||
-                    TrySkipUnoccupiedPickChunk(
+                bool hasCompressedRegion =
+                    _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(chunkKey));
+                // Descriptor-only microvoxel regions are not in the atomic page
+                // bitset until materialized. Never use that projection to skip a
+                // chunk that still has a compressed source region.
+                if (!hasCompressedRegion &&
+                    (!chunkHasBlocks ||
+                     TrySkipUnoccupiedPickChunk(
                         _microCollisionOccupancy, origin, chunkKey, direction, _collisionOccupancy,
                         ref x, ref y, ref z, sx, sy, sz,
                         dx, dy, dz, ref mx, ref my, ref mz,
                         ref currentT, exit, traceReach, microChunkSize,
-                        out Vector3D skippedNormal))
+                        out Vector3D skippedNormal)))
                 {
                     if (TrySkipEmptyPickChunk(
                         ref x, ref y, ref z, sx, sy, sz,
@@ -196,7 +202,8 @@ public partial class MainWindow
                         continue;
                     }
                 }
-                else if (InMicroBounds(micro) && (_smallVoxels.ContainsKey(micro) || _collisionOccupancy.IsOccupied(blockCell)))
+
+                if (IsCanonicalMicrocellOccupied(micro, blockCell))
                 {
                     if (normal.LengthSquared < 1e-8)
                     {
