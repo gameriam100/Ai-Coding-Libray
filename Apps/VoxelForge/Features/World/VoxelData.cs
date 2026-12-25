@@ -218,11 +218,6 @@ public partial class MainWindow
             RemoveSmallVoxelsInBlock(cell);
             bool lightSourceChanged = _blockAttributes.Remove(cell);
             _attributeSelectedBlocks.Remove(cell);
-            if (block.CustomShapeVoxels is { Length: 4096 } customShape)
-                _customShapeCollision.Set(cell, customShape);
-            else
-                _customShapeCollision.Remove(cell);
-
             RecordSelectionChunkChange(
                 cell, primaryChunks, dirtyChunks, lightSourceChunks,
                 lightSourceChanged, ref lastChangedChunkY);
@@ -234,8 +229,9 @@ public partial class MainWindow
         _hierarchicalVoxelWorld.ApplyBatch(Enumerable.Range(startY, actualLength).Select(y =>
             new HierarchicalVoxelMutation(VoxelResolution.WholeBlock, x, y, z, materialId)),
             () => _voxels.SetVerticalSpan(x, z, startY, actualLength, block));
+        var packedCustomShapes = new Dictionary<bool[], ReadOnlyMemory<ulong>>();
         for (int y = startY; y < startY + actualLength; y++)
-            SyncWholeBlockCollisionProjection(new Cell(x, y, z));
+            SyncWholeBlockCollisionProjection(new Cell(x, y, z), packedCustomShapes);
 
         int firstChunkY = FloorDiv16(startY);
         int lastChunkY = FloorDiv16(startY + actualLength - 1);
@@ -280,8 +276,6 @@ public partial class MainWindow
             changedCount++;
             bool lightSourceChanged = _blockAttributes.Remove(cell);
             _attributeSelectedBlocks.Remove(cell);
-            _customShapeCollision.Remove(cell);
-
             RecordSelectionChunkChange(
                 cell, primaryChunks, dirtyChunks, lightSourceChunks,
                 lightSourceChanged, ref lastChangedChunkY);
