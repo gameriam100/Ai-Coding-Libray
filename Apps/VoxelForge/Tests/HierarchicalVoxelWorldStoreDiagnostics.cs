@@ -13,6 +13,7 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
         VerifyBackingMutationOrdering();
         VerifyInvalidationRehydratesBackingStores();
         VerifyWorldReplacementClearsBothResolutions();
+        VerifyCachedHierarchyTracksCompressedPageMaterialization();
         VerifySignedCoordinates();
         VerifyRandomizedMutationsAgainstOracle();
     }
@@ -343,6 +344,78 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
             hydrationCount != 4 ||
             store.MaterializedRegionCount != 2)
             throw new InvalidOperationException("The first post-replacement query must hydrate both layers from the new project data.");
+    }
+
+
+    private static void VerifyCachedHierarchyTracksCompressedPageMaterialization()
+    {
+        var backing = new MicroVoxelRegionStore();
+        backing.AddUniform(new MicroVoxelRegionBounds(0, 0, 0, 31, 15, 15), materialId: 7);
+        MicroVoxelPageMaterialization? materializedPage = null;
+
+        var store = new HierarchicalVoxelWorldStore((resolution, key, chunk) =>
+        {
+            if (resolution != VoxelResolution.MicroVoxel ||
+                key != new HierarchicalVoxelChunkKey(0, 0, 0))
+                return;
+
+            for (int y = 0; y < 16; y++)
+            for (int z = 0; z < 16; z++)
+            for (int x = 0; x < 32; x++)
+            {
+                ushort materialId = 0;
+                if (x < 16 && materializedPage is not null)
+                {
+                    int index = (y * 16 + z) * 16 + x;
+                    if ((materializedPage.Occupancy[index >> 6] &
+                        (1UL << (index & 63))) != 0)
+                        materialId = materializedPage.Materials[index];
+                }
+                else
+                {
+                    backing.TryGetMaterial(x, y, z, out materialId);
+                }
+
+                if (materialId != 0)
+                    chunk.SetVoxel(x, y, z, materialId);
+            }
+        });
+
+        if (!store.TryGetMaterial(VoxelResolution.MicroVoxel, 4, 3, 2, out ushort before) ||
+            before != 7 || store.MaterializedRegionCount != 1)
+            throw new InvalidOperationException(
+                "The hierarchy did not hydrate the compressed microvoxel region before page materialization.");
+
+        int editedIndex = (3 * 16 + 2) * 16 + 4;
+        if (!store.SetVoxel(
+            VoxelResolution.MicroVoxel, 4, 3, 2, 9,
+            applyBackingMutation: () =>
+            {
+                materializedPage = backing.MaterializePage(0, 0, 0)
+                    ?? throw new InvalidOperationException("The compressed page did not materialize.");
+                materializedPage.Materials[editedIndex] = 9;
+            }))
+            throw new InvalidOperationException("The canonical edit did not update the cached hierarchy.");
+
+        if (!store.TryGetMaterial(VoxelResolution.MicroVoxel, 4, 3, 2, out ushort edited) ||
+            edited != 9)
+            throw new InvalidOperationException(
+                "A warm hierarchy cache did not receive the edited material after compressed-page copy-on-write.");
+
+        if (!store.TryGetMaterial(VoxelResolution.MicroVoxel, 5, 3, 2, out ushort samePageNeighbor) ||
+            samePageNeighbor != 7 ||
+            !store.TryGetMaterial(VoxelResolution.MicroVoxel, 20, 3, 2, out ushort compressedNeighbor) ||
+            compressedNeighbor != 7)
+            throw new InvalidOperationException(
+                "Materializing and editing one compressed page changed untouched cells in that page or the remaining descriptor.");
+
+        if (backing.TryGetMaterial(4, 3, 2, out _) ||
+            !backing.TryGetMaterial(20, 3, 2, out ushort remainingDescriptorMaterial) ||
+            remainingDescriptorMaterial != 7 ||
+            materializedPage is null || materializedPage.Count != MicroVoxelRegionStore.PageCellCount ||
+            store.MaterializedRegionCount != 1)
+            throw new InvalidOperationException(
+                "Compressed-page copy-on-write did not preserve the expected materialized-page and descriptor split.");
     }
 
     private static void VerifySignedCoordinates()
