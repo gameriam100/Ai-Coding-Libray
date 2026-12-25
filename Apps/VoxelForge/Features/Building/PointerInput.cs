@@ -210,7 +210,7 @@ public partial class MainWindow
         if (menuMouseEdit && IsPointerOverInteractiveMenu(viewportPoint)) return;
         // Unpinned editor click: go straight to first person before any button bookkeeping,
         // so a missed earlier release cannot swallow the click.
-        if (BuildViewModeRules.ShouldEnterFirstPersonFromViewportClick(
+        if (!Demo7EngineMode.Active && BuildViewModeRules.ShouldEnterFirstPersonFromViewportClick(
             _isPinned, _buildViewMode, menuMouseEdit, GuiPanel.Visibility == Visibility.Visible))
         {
             if (menuMouseEdit) CloseInteractiveMenu();
@@ -222,6 +222,32 @@ public partial class MainWindow
         if (!menuMouseEdit) ApplyPendingLookBeforePointerAction();
         if (changedButton is MouseButton.Left or MouseButton.Right)
             RecordFirstPersonBuildActionPose();
+
+        // Demo 7 owns the authoritative voxel world and edit ray. Do not route
+        // these clicks through the retired WPF hit-test, stroke queue, or RLE store.
+        if (Demo7EngineMode.Active)
+        {
+            if (!menuMouseEdit && !nativeInput)
+                FocusViewportForPointerInput();
+
+            _lastMouse = point;
+            _lastPreviewPoint = point;
+            if (changedButton is MouseButton.Left or MouseButton.Right)
+            {
+                HandleDemo7BlockEdit(changedButton, point);
+            }
+            else if (changedButton == MouseButton.Middle)
+            {
+                PickDemo7Block(point);
+                if (!_isInteractive)
+                {
+                    _isOrbiting = true;
+                    CaptureWorldPointer(nativeInput);
+                }
+            }
+            return;
+        }
+
         CaptureWorldPointer(nativeInput);
 
         if (_activeTab == "attributes")
