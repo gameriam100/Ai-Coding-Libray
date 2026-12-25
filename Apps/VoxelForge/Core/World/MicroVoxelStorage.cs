@@ -25,6 +25,7 @@ public partial class MainWindow
         // Enumeration intentionally yields only materialized cells; it never expands a
         // large descriptor into millions of temporary MicroCell values.
         public event Action<MicroVoxelRegionBounds>? CompressedRegionAdded;
+        public event Action? DataReplaced;
 
         public long Count => checked(_count + _compressedRegions.OccupiedCount);
         public bool HasAny => _count != 0 || _compressedRegions.OccupiedCount != 0;
@@ -36,6 +37,7 @@ public partial class MainWindow
         {
             EnsureNoMaterializedPageOverlap(bounds);
             _compressedRegions.AddUniform(bounds, materialId);
+            DataReplaced?.Invoke();
             CompressedRegionAdded?.Invoke(bounds);
         }
 
@@ -50,6 +52,7 @@ public partial class MainWindow
             EnsureNoMaterializedPageOverlap(bounds);
             _compressedRegions.AddRepeated(
                 bounds, patternOriginX, patternOriginY, patternOriginZ, occupancy, materials);
+            DataReplaced?.Invoke();
             if (_compressedRegions.HasOccupiedIn(bounds))
                 CompressedRegionAdded?.Invoke(bounds);
         }
@@ -65,11 +68,45 @@ public partial class MainWindow
             return cells;
         }
 
+        /// <summary>
+        /// Captures occupied materialized cells intersecting a bounded microvoxel
+        /// region by visiting only the 16³ pages that overlap the query.
+        /// Compressed descriptors are intentionally returned through their own API.
+        /// </summary>
+        public IReadOnlyList<KeyValuePair<MicroCell, ushort>> CaptureMaterializedCells(
+            MicroVoxelRegionBounds bounds)
+        {
+            bounds.Validate();
+            var cells = new List<KeyValuePair<MicroCell, ushort>>();
+            int minPageX = FloorDiv(bounds.MinX, PageEdge);
+            int minPageY = FloorDiv(bounds.MinY, PageEdge);
+            int minPageZ = FloorDiv(bounds.MinZ, PageEdge);
+            int maxPageX = FloorDiv(bounds.MaxX, PageEdge);
+            int maxPageY = FloorDiv(bounds.MaxY, PageEdge);
+            int maxPageZ = FloorDiv(bounds.MaxZ, PageEdge);
+
+            for (long pageY = minPageY; pageY <= maxPageY; pageY++)
+            for (long pageZ = minPageZ; pageZ <= maxPageZ; pageZ++)
+            for (long pageX = minPageX; pageX <= maxPageX; pageX++)
+            {
+                var key = new MicroPageKey((int)pageX, (int)pageY, (int)pageZ);
+                if (!_pages.TryGetValue(key, out MicroPage? page))
+                    continue;
+
+                foreach (KeyValuePair<MicroCell, ushort> entry in EnumeratePageCells(key, page))
+                    if (bounds.Contains(entry.Key.X, entry.Key.Y, entry.Key.Z))
+                        cells.Add(entry);
+            }
+
+            return cells;
+        }
+
         public void AddCompressedRegion(MicroVoxelRegionDescriptor descriptor)
         {
             ArgumentNullException.ThrowIfNull(descriptor);
             EnsureNoMaterializedPageOverlap(descriptor.Bounds);
             _compressedRegions.AddDescriptor(descriptor);
+            DataReplaced?.Invoke();
             CompressedRegionAdded?.Invoke(descriptor.Bounds);
         }
 
@@ -89,6 +126,7 @@ public partial class MainWindow
             // ReplaceAll validates every overlap and checked occupancy count before
             // publishing the new immutable region snapshot to background readers.
             _compressedRegions.ReplaceAll(combined);
+            DataReplaced?.Invoke();
         }
 
         public void RestoreCompressedRegions(
@@ -102,6 +140,7 @@ public partial class MainWindow
                 EnsureNoMaterializedPageOverlap(descriptor.Bounds);
             }
             _compressedRegions.ReplaceAll(descriptors);
+            DataReplaced?.Invoke();
             if (notifyRenderChunks)
             {
                 foreach (MicroVoxelRegionDescriptor descriptor in descriptors)
@@ -109,7 +148,11 @@ public partial class MainWindow
             }
         }
 
-        public void ClearCompressedRegions() => _compressedRegions.Clear();
+        public void ClearCompressedRegions()
+        {
+            _compressedRegions.Clear();
+            DataReplaced?.Invoke();
+        }
 
         public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureCompressedRegions(MicroVoxelRegionBounds bounds) =>
             _compressedRegions.CaptureDescriptors(bounds);
@@ -273,6 +316,7 @@ public partial class MainWindow
             _pages.Clear();
             _compressedRegions.Clear();
             _count = 0;
+            DataReplaced?.Invoke();
         }
 
         public bool Contains(KeyValuePair<MicroCell, ushort> item) =>
