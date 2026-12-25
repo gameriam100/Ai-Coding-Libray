@@ -63,49 +63,59 @@ public partial class MainWindow
             Vector3D normal = enterNormal;
             double traceReach = reach;
             int maxSteps = (int)Math.Clamp(Math.Ceiling(traceReach * 3.0) + 32.0, 64.0, 8192.0);
-            RenderChunkKey lastChunkKey = default;
-            bool hasLastChunkKey = false;
-            bool chunkHasBlocks = false;
-
             for (int step = 0; step < maxSteps && currentT <= exit + 1e-7 && currentT <= traceReach; step++)
             {
                 var cell = new Cell(x, y, z);
-                RenderChunkKey chunkKey = GetRenderChunkKey(cell);
-                if (!hasLastChunkKey || chunkKey != lastChunkKey)
+                // The canonical CPU hierarchy determines whether this ray can
+                // skip a complete 64³, 8³, or 2³ cell. Fine material is fetched
+                // only when the containing 2³ group is known to be occupied.
+                int hierarchyStep = _hierarchicalVoxelWorld.GetTraversalStepSize(
+                    VoxelResolution.WholeBlock, x, y, z, out ushort materialId);
+                if (hierarchyStep > 1 &&
+                    TrySkipEmptyHierarchyCell(
+                        hierarchyStep, origin, direction,
+                        ref x, ref y, ref z, stepX, stepY, stepZ,
+                        ref maxX, ref maxY, ref maxZ, exit, traceReach,
+                        ref currentT, out Vector3D skippedNormal))
                 {
-                    lastChunkKey = chunkKey;
-                    hasLastChunkKey = true;
-                    chunkHasBlocks = HasPickableCellsInChunk(chunkKey, includeSmallBlocks: false);
+                    normal = skippedNormal;
+                    continue;
                 }
 
-                if (!chunkHasBlocks ||
-                    TrySkipUnoccupiedPickChunk(
-                        _collisionOccupancy, origin, chunkKey, direction, null,
-                        ref x, ref y, ref z, stepX, stepY, stepZ,
-                        deltaX, deltaY, deltaZ, ref maxX, ref maxY, ref maxZ,
-                        ref currentT, exit, traceReach, RenderChunkSize,
-                        out Vector3D skippedNormal))
+                if (hierarchyStep == 1 && materialId != 0)
                 {
-                    if (TrySkipEmptyPickChunk(
-                        ref x, ref y, ref z, stepX, stepY, stepZ,
-                        deltaX, deltaY, deltaZ, ref maxX, ref maxY, ref maxZ,
-                        ref currentT, exit, traceReach, RenderChunkSize, direction,
-                        out skippedNormal))
+                    BlockDefinition hitBlock = _materials.GetBlock(materialId);
+                    double hitTime = currentT;
+                    Vector3D hitNormal = normal;
+                    bool occupiedSurface;
+                    if (hitBlock.CustomShapeVoxels is { Length: RayVoxelShape.VoxelCount } customShape)
                     {
-                        normal = skippedNormal;
-                        continue;
+                        occupiedSurface = TryHitCustomBlockShape(
+                            customShape, cell, origin, direction, currentT,
+                            Math.Min(maxX, Math.Min(maxY, maxZ)), normal,
+                            out hitTime, out hitNormal);
                     }
-                }
-                else if (_collisionOccupancy.IsOccupied(cell))
-                {
-                    if (normal.LengthSquared < 1e-8)
+                    else
                     {
-                        if (Math.Abs(direction.Y) >= Math.Abs(direction.X) && Math.Abs(direction.Y) >= Math.Abs(direction.Z)) normal = new Vector3D(0, -Math.Sign(direction.Y), 0);
-                        else if (Math.Abs(direction.X) >= Math.Abs(direction.Z)) normal = new Vector3D(-Math.Sign(direction.X), 0, 0);
-                        else normal = new Vector3D(0, 0, -Math.Sign(direction.Z));
+                        occupiedSurface = true;
+                        if (hitNormal.LengthSquared < 1e-8)
+                        {
+                            if (Math.Abs(direction.Y) >= Math.Abs(direction.X) &&
+                                Math.Abs(direction.Y) >= Math.Abs(direction.Z))
+                                hitNormal = new Vector3D(0, -Math.Sign(direction.Y), 0);
+                            else if (Math.Abs(direction.X) >= Math.Abs(direction.Z))
+                                hitNormal = new Vector3D(-Math.Sign(direction.X), 0, 0);
+                            else
+                                hitNormal = new Vector3D(0, 0, -Math.Sign(direction.Z));
+                        }
                     }
-                    blockHit = new HitInfo(cell, normal, origin + direction * currentT, false, currentT);
-                    break;
+
+                    if (occupiedSurface)
+                    {
+                        blockHit = new HitInfo(
+                            cell, hitNormal, origin + direction * hitTime, false, hitTime);
+                        break;
+                    }
                 }
 
                 // Advance through the nearest voxel boundary. This is a constant-time dictionary lookup per crossed cell,
@@ -192,13 +202,19 @@ public partial class MainWindow
                     chunkHasBlocks = HasPickableCellsInChunk(chunkKey, includeSmallBlocks: true);
                 }
 
-                if (!chunkHasBlocks ||
-                    TrySkipUnoccupiedPickChunk(
+                bool hasCompressedRegion =
+                    _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(chunkKey));
+                // Descriptor-only microvoxel regions are not in the atomic page
+                // bitset until materialized. Never use that projection to skip a
+                // chunk that still has a compressed source region.
+                if (!hasCompressedRegion &&
+                    (!chunkHasBlocks ||
+                     TrySkipUnoccupiedPickChunk(
                         _microCollisionOccupancy, origin, chunkKey, direction, _collisionOccupancy,
                         ref x, ref y, ref z, sx, sy, sz,
                         dx, dy, dz, ref mx, ref my, ref mz,
                         ref currentT, exit, traceReach, microChunkSize,
-                        out Vector3D skippedNormal))
+                        out Vector3D skippedNormal)))
                 {
                     if (TrySkipEmptyPickChunk(
                         ref x, ref y, ref z, sx, sy, sz,
@@ -210,7 +226,8 @@ public partial class MainWindow
                         continue;
                     }
                 }
-                else if (InMicroBounds(micro) && (_smallVoxels.ContainsKey(micro) || _collisionOccupancy.IsOccupied(blockCell)))
+
+                if (IsCanonicalMicrocellOccupied(micro, blockCell))
                 {
                     if (normal.LengthSquared < 1e-8)
                     {

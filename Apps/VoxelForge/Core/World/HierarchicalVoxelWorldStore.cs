@@ -135,6 +135,100 @@ internal sealed class HierarchicalVoxelWorldStore
         TryGetMaterial(resolution, x, y, z, out _);
 
     /// <summary>
+    /// Checks a sparse set of indexed voxel candidates against canonical
+    /// occupancy. Unlike a render-chunk AABB query, this hydrates only regions
+    /// that actually contain candidates and stops at the first occupied cell.
+    /// Call on the owning/editor thread because a candidate may hydrate a region.
+    /// </summary>
+    public bool IntersectsOccupiedCells(
+        VoxelResolution resolution,
+        IEnumerable<(int X, int Y, int Z)> candidates)
+    {
+        ValidateResolution(resolution);
+        ArgumentNullException.ThrowIfNull(candidates);
+
+        lock (_sync)
+        {
+            foreach ((int x, int y, int z) in candidates)
+            {
+                HierarchicalVoxelAddress address =
+                    HierarchicalVoxelChunkKey.FromWorld(x, y, z);
+                HierarchicalVoxelChunk chunk =
+                    GetOrCreateRegionLocked((resolution, address.Chunk));
+                if (chunk.IsVoxelOccupied(
+                    address.LocalX, address.LocalY, address.LocalZ))
+                    return true;
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Tests an inclusive world-space box against the canonical occupancy
+    /// hierarchy. The query visits only intersected 64³ regions and lets each
+    /// region skip empty 8³ and 2³ parents before fine voxel reads.
+    /// </summary>
+    public bool IntersectsOccupiedBox(
+        VoxelResolution resolution,
+        int minX, int minY, int minZ,
+        int maxX, int maxY, int maxZ)
+    {
+        ValidateResolution(resolution);
+        if (minX > maxX || minY > maxY || minZ > maxZ)
+            throw new ArgumentException("World occupancy bounds must be ordered.");
+
+        HierarchicalVoxelChunkKey first = HierarchicalVoxelChunkKey.FromWorld(minX, minY, minZ).Chunk;
+        HierarchicalVoxelChunkKey last = HierarchicalVoxelChunkKey.FromWorld(maxX, maxY, maxZ).Chunk;
+        lock (_sync)
+        {
+            for (long chunkY = first.Y; chunkY <= last.Y; chunkY++)
+            for (long chunkZ = first.Z; chunkZ <= last.Z; chunkZ++)
+            for (long chunkX = first.X; chunkX <= last.X; chunkX++)
+            {
+                var key = new HierarchicalVoxelChunkKey((int)chunkX, (int)chunkY, (int)chunkZ);
+                long originX = key.WorldOriginX;
+                long originY = key.WorldOriginY;
+                long originZ = key.WorldOriginZ;
+                int localMinX = (int)Math.Max(0L, (long)minX - originX);
+                int localMinY = (int)Math.Max(0L, (long)minY - originY);
+                int localMinZ = (int)Math.Max(0L, (long)minZ - originZ);
+                int localMaxX = (int)Math.Min(HierarchicalVoxelChunk.Edge - 1L, (long)maxX - originX);
+                int localMaxY = (int)Math.Min(HierarchicalVoxelChunk.Edge - 1L, (long)maxY - originY);
+                int localMaxZ = (int)Math.Min(HierarchicalVoxelChunk.Edge - 1L, (long)maxZ - originZ);
+                if (localMinX > localMaxX || localMinY > localMaxY || localMinZ > localMaxZ)
+                    continue;
+
+                HierarchicalVoxelChunk chunk = GetOrCreateRegionLocked((resolution, key));
+                if (chunk.IntersectsOccupiedBox(
+                    localMinX, localMinY, localMinZ,
+                    localMaxX, localMaxY, localMaxZ))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Reads the hierarchical empty-space step and fine material in one store
+    /// operation. The first query for a region hydrates it through the backing
+    /// adapter; callers must use this on the owning/editor thread.
+    /// </summary>
+    public int GetTraversalStepSize(
+        VoxelResolution resolution, int x, int y, int z, out ushort materialId)
+    {
+        ValidateResolution(resolution);
+        HierarchicalVoxelAddress address = HierarchicalVoxelChunkKey.FromWorld(x, y, z);
+        lock (_sync)
+        {
+            HierarchicalVoxelChunk chunk = GetOrCreateRegionLocked((resolution, address.Chunk));
+            return chunk.GetTraversalStepSize(
+                address.LocalX, address.LocalY, address.LocalZ, out materialId);
+        }
+    }
+
+    /// <summary>
     /// Captures and consumes only regions with pending edits. Each snapshot owns
     /// copies of its occupancy and material data and can safely cross worker threads.
     /// </summary>

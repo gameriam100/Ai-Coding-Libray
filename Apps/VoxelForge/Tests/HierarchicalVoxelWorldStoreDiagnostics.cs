@@ -5,6 +5,9 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
     public static void RunAll()
     {
         VerifyResolutionSeparatedLazyHydration();
+        VerifyHierarchicalTraversalSteps();
+        VerifyHierarchicalOccupiedBoxQueries();
+        VerifySparseCanonicalOccupancyCandidates();
         VerifyBatchCoalescingAndDirtySnapshots();
         VerifyBackingMutationOrdering();
         VerifyInvalidationRehydratesBackingStores();
@@ -41,6 +44,104 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
         if (!store.TryGetMaterial(VoxelResolution.MicroVoxel, 1, 2, 3, out microMaterial) ||
             microMaterial != 29)
             throw new InvalidOperationException("A whole-block edit leaked into the microvoxel coordinate layer.");
+    }
+
+    private static void VerifyHierarchicalTraversalSteps()
+    {
+        var store = new HierarchicalVoxelWorldStore((_, _, _) => { });
+        int step = store.GetTraversalStepSize(
+            VoxelResolution.WholeBlock, 0, 0, 0, out ushort material);
+        if (step != 64 || material != 0)
+            throw new InvalidOperationException("An empty 64³ region must be skipped as one hierarchy cell.");
+
+        store.SetVoxel(VoxelResolution.WholeBlock, 0, 0, 0, 17);
+        step = store.GetTraversalStepSize(
+            VoxelResolution.WholeBlock, 63, 63, 63, out material);
+        if (step != 8 || material != 0)
+            throw new InvalidOperationException("An empty 8³ parent inside an occupied 64³ region must be skipped.");
+
+        step = store.GetTraversalStepSize(
+            VoxelResolution.WholeBlock, 2, 0, 0, out material);
+        if (step != 2 || material != 0)
+            throw new InvalidOperationException("An empty 2³ parent inside an occupied 8³ group must be skipped.");
+
+        step = store.GetTraversalStepSize(
+            VoxelResolution.WholeBlock, 1, 0, 0, out material);
+        if (step != 1 || material != 0)
+            throw new InvalidOperationException("An occupied 2³ parent must fall through to an empty fine voxel.");
+
+        step = store.GetTraversalStepSize(
+            VoxelResolution.WholeBlock, 0, 0, 0, out material);
+        if (step != 1 || material != 17)
+            throw new InvalidOperationException("A fine occupied voxel must return its canonical material.");
+
+        store.SetVoxel(VoxelResolution.MicroVoxel, -1, -1, -1, 29);
+        step = store.GetTraversalStepSize(
+            VoxelResolution.MicroVoxel, -1, -1, -1, out material);
+        if (step != 1 || material != 29)
+            throw new InvalidOperationException("Hierarchical traversal must preserve signed microvoxel addressing.");
+    }
+
+    private static void VerifyHierarchicalOccupiedBoxQueries()
+    {
+        var store = new HierarchicalVoxelWorldStore((_, _, _) => { });
+        if (store.IntersectsOccupiedBox(
+            VoxelResolution.WholeBlock, 0, 0, 0, 15, 15, 15))
+            throw new InvalidOperationException("An empty render-chunk AABB must not be considered occupied.");
+
+        store.SetVoxel(VoxelResolution.WholeBlock, 3, 4, 5, 11);
+        if (!store.IntersectsOccupiedBox(
+            VoxelResolution.WholeBlock, 0, 0, 0, 15, 15, 15))
+            throw new InvalidOperationException("The hierarchy missed an occupied voxel inside a render-chunk AABB.");
+        if (store.IntersectsOccupiedBox(
+            VoxelResolution.WholeBlock, 16, 0, 0, 31, 15, 15))
+            throw new InvalidOperationException("The hierarchy reported an adjacent empty render-chunk AABB as occupied.");
+
+        store.SetVoxel(VoxelResolution.WholeBlock, 64, 7, 9, 12);
+        if (!store.IntersectsOccupiedBox(
+            VoxelResolution.WholeBlock, 60, 0, 0, 70, 15, 15))
+            throw new InvalidOperationException("A world AABB spanning a 64³ region boundary missed its occupied cell.");
+
+        store.SetVoxel(VoxelResolution.WholeBlock, -1, 3, -1, 13);
+        if (!store.IntersectsOccupiedBox(
+            VoxelResolution.WholeBlock, -16, 0, -16, -1, 15, -1))
+            throw new InvalidOperationException("Signed negative render-chunk bounds failed hierarchical occupancy lookup.");
+
+        store.SetVoxel(VoxelResolution.MicroVoxel, 8, 8, 8, 21);
+        if (store.IntersectsOccupiedBox(
+            VoxelResolution.WholeBlock, 8, 8, 8, 8, 8, 8) ||
+            !store.IntersectsOccupiedBox(
+                VoxelResolution.MicroVoxel, 8, 8, 8, 8, 8, 8))
+            throw new InvalidOperationException("Occupied-box queries leaked between whole-block and microvoxel layers.");
+    }
+
+    private static void VerifySparseCanonicalOccupancyCandidates()
+    {
+        var store = new HierarchicalVoxelWorldStore((_, _, _) => { });
+        var emptyCandidates = new[]
+        {
+            (-65, 17, 64),
+            (63, 63, -64)
+        };
+        if (store.IntersectsOccupiedCells(VoxelResolution.MicroVoxel, emptyCandidates))
+            throw new InvalidOperationException("An empty sparse candidate set was reported as occupied.");
+
+        store.SetVoxel(VoxelResolution.MicroVoxel, -65, 17, 64, 29);
+        if (!store.IntersectsOccupiedCells(
+            VoxelResolution.MicroVoxel,
+            [(63, 63, -64), (-65, 17, 64)]))
+            throw new InvalidOperationException("Sparse candidate validation missed a signed microvoxel in a neighboring 64³ region.");
+
+        if (store.IntersectsOccupiedCells(
+            VoxelResolution.WholeBlock,
+            [(-65, 17, 64)]))
+            throw new InvalidOperationException("Sparse candidate validation leaked occupancy between resolution layers.");
+
+        store.SetVoxel(VoxelResolution.MicroVoxel, -65, 17, 64, 0);
+        if (store.IntersectsOccupiedCells(
+            VoxelResolution.MicroVoxel,
+            [(-65, 17, 64)]))
+            throw new InvalidOperationException("Sparse candidate validation retained a removed microvoxel.");
     }
 
     private static void VerifyBatchCoalescingAndDirtySnapshots()

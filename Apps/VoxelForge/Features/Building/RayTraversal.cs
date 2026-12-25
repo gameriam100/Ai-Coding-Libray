@@ -98,9 +98,149 @@ public partial class MainWindow
         if (_cellsByChunk.TryGetValue(key, out List<RleVoxelSpan>? fullSpans) &&
             fullSpans.Any(span => span.Length > 0))
             return true;
-        return includeSmallBlocks &&
-            _smallCellsByChunk.TryGetValue(key, out HashSet<MicroCell>? microCells) &&
-            microCells.Count > 0;
+        if (!includeSmallBlocks) return false;
+        if (_smallCellsByChunk.TryGetValue(key, out HashSet<MicroCell>? microCells) &&
+            microCells.Count > 0 &&
+            _hierarchicalVoxelWorld.IntersectsOccupiedCells(
+                VoxelResolution.MicroVoxel,
+                microCells.Select(static cell => (cell.X, cell.Y, cell.Z))))
+            return true;
+
+        // Compressed descriptor-only pages are pickable even before copy-on-write
+        // materialization creates entries in the per-render-chunk cell index.
+        // Keep the descriptor bounds as candidates without expanding them.
+        return _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key));
+    }
+
+    /// <summary>
+    /// Traces only the segment inside one parent block against its custom 16³
+    /// occupancy. This makes regular block-mode picking respect custom cut-outs
+    /// without changing the block-sized placement coordinate returned to tools.
+    /// </summary>
+    private static bool TryHitCustomBlockShape(
+        bool[] occupancy,
+        Cell blockCell,
+        Point3D rayOrigin,
+        Vector3D rayDirection,
+        double segmentEnter,
+        double segmentExit,
+        Vector3D entryNormal,
+        out double hitTime,
+        out Vector3D hitNormal)
+    {
+        hitTime = 0;
+        hitNormal = new Vector3D();
+        if (occupancy.Length != RayVoxelShape.VoxelCount)
+            return false;
+
+        const double startEpsilon = 1e-7;
+        Point3D start = rayOrigin + rayDirection * (segmentEnter + startEpsilon);
+        int x = Math.Clamp((int)Math.Floor((start.X - blockCell.X) * 16.0), 0, 15);
+        int y = Math.Clamp((int)Math.Floor((start.Y - blockCell.Y) * 16.0), 0, 15);
+        int z = Math.Clamp((int)Math.Floor((start.Z - blockCell.Z) * 16.0), 0, 15);
+        int stepX = Math.Sign(rayDirection.X);
+        int stepY = Math.Sign(rayDirection.Y);
+        int stepZ = Math.Sign(rayDirection.Z);
+        double deltaX = stepX == 0 ? double.PositiveInfinity : Math.Abs(1.0 / (rayDirection.X * 16.0));
+        double deltaY = stepY == 0 ? double.PositiveInfinity : Math.Abs(1.0 / (rayDirection.Y * 16.0));
+        double deltaZ = stepZ == 0 ? double.PositiveInfinity : Math.Abs(1.0 / (rayDirection.Z * 16.0));
+        double maxX = stepX > 0
+            ? (blockCell.X + (x + 1) / 16.0 - rayOrigin.X) / rayDirection.X
+            : stepX < 0
+                ? (blockCell.X + x / 16.0 - rayOrigin.X) / rayDirection.X
+                : double.PositiveInfinity;
+        double maxY = stepY > 0
+            ? (blockCell.Y + (y + 1) / 16.0 - rayOrigin.Y) / rayDirection.Y
+            : stepY < 0
+                ? (blockCell.Y + y / 16.0 - rayOrigin.Y) / rayDirection.Y
+                : double.PositiveInfinity;
+        double maxZ = stepZ > 0
+            ? (blockCell.Z + (z + 1) / 16.0 - rayOrigin.Z) / rayDirection.Z
+            : stepZ < 0
+                ? (blockCell.Z + z / 16.0 - rayOrigin.Z) / rayDirection.Z
+                : double.PositiveInfinity;
+
+        double currentT = segmentEnter;
+        Vector3D normal = entryNormal;
+        for (int step = 0; step < 48; step++)
+        {
+            if ((uint)x >= 16 || (uint)y >= 16 || (uint)z >= 16 ||
+                currentT > segmentExit + 1e-7)
+                break;
+
+            int index = x + 16 * (z + 16 * y);
+            if (occupancy[index])
+            {
+                if (normal.LengthSquared < 1e-8)
+                {
+                    if (Math.Abs(rayDirection.Y) >= Math.Abs(rayDirection.X) &&
+                        Math.Abs(rayDirection.Y) >= Math.Abs(rayDirection.Z))
+                        normal = new Vector3D(0, -Math.Sign(rayDirection.Y), 0);
+                    else if (Math.Abs(rayDirection.X) >= Math.Abs(rayDirection.Z))
+                        normal = new Vector3D(-Math.Sign(rayDirection.X), 0, 0);
+                    else
+                        normal = new Vector3D(0, 0, -Math.Sign(rayDirection.Z));
+                }
+
+                hitTime = currentT;
+                hitNormal = normal;
+                return true;
+            }
+
+            double nextT = Math.Min(maxX, Math.Min(maxY, maxZ));
+            if (!double.IsFinite(nextT) ||
+                nextT >= segmentExit - 1e-9)
+                break;
+
+            const double tieEpsilon = 1e-9;
+            bool crossedX = Math.Abs(maxX - nextT) <= tieEpsilon;
+            bool crossedY = Math.Abs(maxY - nextT) <= tieEpsilon;
+            bool crossedZ = Math.Abs(maxZ - nextT) <= tieEpsilon;
+            if (!crossedX && !crossedY && !crossedZ)
+                break;
+
+            if (crossedX) { x += stepX; maxX += deltaX; }
+            if (crossedY) { y += stepY; maxY += deltaY; }
+            if (crossedZ) { z += stepZ; maxZ += deltaZ; }
+            var boundaryNormal = BuildInteractionRules.ResolveRayBoundaryNormal(
+                crossedX, crossedY, crossedZ,
+                rayDirection.X, rayDirection.Y, rayDirection.Z);
+            normal = new Vector3D(boundaryNormal.X, boundaryNormal.Y, boundaryNormal.Z);
+            currentT = nextT;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Resolves one 1/16-block picking cell through the canonical whole-block
+    /// and microvoxel layers. Custom block occupancy is tested at the matching
+    /// local 16³ coordinate, so a custom shape does not behave like a solid cube.
+    /// </summary>
+    private bool IsCanonicalMicrocellOccupied(MicroCell micro, Cell parentBlock)
+    {
+        if (!InMicroBounds(micro))
+            return false;
+
+        if (_hierarchicalVoxelWorld.IsOccupied(
+            VoxelResolution.MicroVoxel, micro.X, micro.Y, micro.Z))
+            return true;
+
+        if (!_hierarchicalVoxelWorld.TryGetMaterial(
+            VoxelResolution.WholeBlock,
+            parentBlock.X, parentBlock.Y, parentBlock.Z,
+            out ushort blockMaterial))
+            return false;
+
+        BlockDefinition block = _materials.GetBlock(blockMaterial);
+        if (block.CustomShapeVoxels is not { Length: RayVoxelShape.VoxelCount } shape)
+            return true;
+
+        int localX = micro.X & 15;
+        int localY = micro.Y & 15;
+        int localZ = micro.Z & 15;
+        int index = localX + 16 * (localZ + 16 * localY);
+        return shape[index];
     }
 
     private static double GetNextChunkBoundaryTime(
@@ -110,6 +250,73 @@ public partial class MainWindow
         int local = coordinate & (chunkSize - 1);
         int crossings = step > 0 ? chunkSize - local : local + 1;
         return firstBoundaryTime + (crossings - 1) * boundaryDelta;
+    }
+
+    /// <summary>
+    /// Advances through an empty 64³, 8³, or 2³ hierarchy cell in one DDA step.
+    /// The caller only supplies a level after the canonical hierarchy has proven
+    /// that the entire aligned cell is empty.
+    /// </summary>
+    private static bool TrySkipEmptyHierarchyCell(
+        int stepCells,
+        Point3D origin,
+        Vector3D direction,
+        ref int x, ref int y, ref int z,
+        int stepX, int stepY, int stepZ,
+        ref double maxX, ref double maxY, ref double maxZ,
+        double exit, double traceReach,
+        ref double currentT,
+        out Vector3D entryNormal)
+    {
+        entryNormal = new Vector3D();
+        if (stepCells is not (2 or 8 or 64))
+            return false;
+
+        int groupX = x & ~(stepCells - 1);
+        int groupY = y & ~(stepCells - 1);
+        int groupZ = z & ~(stepCells - 1);
+        double boundaryX = stepX > 0 ? groupX + stepCells
+            : stepX < 0 ? groupX : double.NaN;
+        double boundaryY = stepY > 0 ? groupY + stepCells
+            : stepY < 0 ? groupY : double.NaN;
+        double boundaryZ = stepZ > 0 ? groupZ + stepCells
+            : stepZ < 0 ? groupZ : double.NaN;
+        double tX = double.IsNaN(boundaryX) ? double.PositiveInfinity
+            : (boundaryX - origin.X) / direction.X;
+        double tY = double.IsNaN(boundaryY) ? double.PositiveInfinity
+            : (boundaryY - origin.Y) / direction.Y;
+        double tZ = double.IsNaN(boundaryZ) ? double.PositiveInfinity
+            : (boundaryZ - origin.Z) / direction.Z;
+        double groupExit = Math.Min(tX, Math.Min(tY, tZ));
+        if (!double.IsFinite(groupExit) ||
+            groupExit <= currentT + 1e-10 ||
+            groupExit > exit + 1e-7 ||
+            groupExit > traceReach + 1e-7)
+            return false;
+
+        const double tieEpsilon = 1e-9;
+        bool crossedX = Math.Abs(tX - groupExit) <= tieEpsilon;
+        bool crossedY = Math.Abs(tY - groupExit) <= tieEpsilon;
+        bool crossedZ = Math.Abs(tZ - groupExit) <= tieEpsilon;
+        if (!crossedX && !crossedY && !crossedZ)
+            return false;
+
+        Point3D nextPoint = origin + direction * (groupExit + 1e-7);
+        x = (int)Math.Floor(nextPoint.X);
+        y = (int)Math.Floor(nextPoint.Y);
+        z = (int)Math.Floor(nextPoint.Z);
+        maxX = stepX > 0 ? (x + 1 - origin.X) / direction.X
+            : stepX < 0 ? (x - origin.X) / direction.X : double.PositiveInfinity;
+        maxY = stepY > 0 ? (y + 1 - origin.Y) / direction.Y
+            : stepY < 0 ? (y - origin.Y) / direction.Y : double.PositiveInfinity;
+        maxZ = stepZ > 0 ? (z + 1 - origin.Z) / direction.Z
+            : stepZ < 0 ? (z - origin.Z) / direction.Z : double.PositiveInfinity;
+
+        var normal = BuildInteractionRules.ResolveRayBoundaryNormal(
+            crossedX, crossedY, crossedZ, direction.X, direction.Y, direction.Z);
+        entryNormal = new Vector3D(normal.X, normal.Y, normal.Z);
+        currentT = groupExit;
+        return true;
     }
 
     private static bool TrySkipUnoccupiedPickChunk(
