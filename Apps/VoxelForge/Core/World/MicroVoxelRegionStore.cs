@@ -582,19 +582,19 @@ internal sealed class MicroVoxelRegionStore
 
     public bool Intersects(MicroVoxelRegionBounds bounds)
     {
-        MicroVoxelRegionDescriptor[] snapshot = Volatile.Read(ref _snapshot);
+        DescriptorSnapshotState snapshot = Volatile.Read(ref _snapshot);
         return snapshot.Any(region => region.Bounds.Intersects(bounds));
     }
 
     public bool HasOccupiedIn(MicroVoxelRegionBounds bounds)
     {
-        MicroVoxelRegionDescriptor[] snapshot = Volatile.Read(ref _snapshot);
+        DescriptorSnapshotState snapshot = Volatile.Read(ref _snapshot);
         return snapshot.Any(region => region.IntersectsOccupied(bounds));
     }
 
     public bool TryGetMaterial(int x, int y, int z, out ushort materialId)
     {
-        MicroVoxelRegionDescriptor[] snapshot = Volatile.Read(ref _snapshot);
+        DescriptorSnapshotState snapshot = Volatile.Read(ref _snapshot);
         foreach (MicroVoxelRegionDescriptor region in snapshot)
         {
             if (region.TryGetMaterial(x, y, z, out materialId))
