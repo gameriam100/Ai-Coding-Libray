@@ -10,14 +10,21 @@ internal static class PlayerMovementDiagnostics
     {
         VerifyFixedTickAndFrameDeltaClamp();
         VerifyNormalizedMovementAcrossFrameRates();
+        VerifyYawRelativeCreativeControls();
         VerifyMovementKeyReleaseAfterRestart();
+        VerifyLatestCameraPoseHandoff();
         VerifyShiftDownwardMovementBindings();
         VerifyMouseWheelMovementSpeedRules();
         VerifyWorldBoundariesIncludingNoClip();
         VerifyRegularBlockCollisionAndWallSliding();
+        VerifyMirroredWallSliding();
         VerifyCornerBlocking();
+        VerifyNegativeCoordinateCollision();
         VerifyThinMicroVoxelSweep();
+        VerifyMicroVoxelWallSliding();
+        VerifyHighSpeedCollision();
         VerifyCustomShapeOccupancy();
+        VerifyCustomShapeWallSliding();
     }
 
     private static void VerifyFixedTickAndFrameDeltaClamp()
@@ -78,22 +85,112 @@ internal static class PlayerMovementDiagnostics
         return total;
     }
 
+    private static void VerifyYawRelativeCreativeControls()
+    {
+        var forward = new PlayerMovementKeys(
+            Forward: true, Left: false, Back: false, Right: false,
+            Up: false, Down: false, Sprint: false);
+        var right = new PlayerMovementKeys(
+            Forward: false, Left: false, Back: false, Right: true,
+            Up: false, Down: false, Sprint: false);
+
+        PlayerMovementVector north = PlayerMovementRules.GetNormalizedDirection(0, forward);
+        AssertNear(north.X, 0, "Yaw-zero forward X");
+        AssertNear(north.Z, -1, "Yaw-zero forward Z");
+
+        PlayerMovementVector east = PlayerMovementRules.GetNormalizedDirection(0, right);
+        AssertNear(east.X, 1, "Yaw-zero right X");
+        AssertNear(east.Z, 0, "Yaw-zero right Z");
+
+        PlayerMovementVector rotatedForward =
+            PlayerMovementRules.GetNormalizedDirection(Math.PI / 2, forward);
+        AssertNear(rotatedForward.X, -1, "Quarter-turn forward X");
+        AssertNear(rotatedForward.Z, 0, "Quarter-turn forward Z");
+
+        var forwardAndAscend = forward with { Up = true };
+        PlayerMovementVector verticalDiagonal =
+            PlayerMovementRules.GetNormalizedDirection(0, forwardAndAscend);
+        AssertNear(verticalDiagonal.LengthSquared, 1, "Forward-plus-ascend normalized direction");
+        AssertNear(verticalDiagonal.Y, Math.Sqrt(0.5), "Forward-plus-ascend vertical component");
+        AssertNear(verticalDiagonal.Z, -Math.Sqrt(0.5), "Forward-plus-ascend horizontal component");
+
+        var opposed = forward with { Back = true };
+        AssertNear(PlayerMovementRules.GetNormalizedDirection(0, opposed).LengthSquared, 0,
+            "Opposing forward/back inputs cancel");
+        AssertNear(PlayerMovementRules.CalculateDisplacement(
+            0, default, 0.008, 1).LengthSquared, 0,
+            "Creative movement has no gravity or idle drift");
+
+        PlayerMovementVector walk = PlayerMovementRules.CalculateDisplacement(
+            0, right, 0.016, 1);
+        PlayerMovementVector sprint = PlayerMovementRules.CalculateDisplacement(
+            0, right with { Sprint = true }, 0.016, 1);
+        AssertNear(Math.Sqrt(sprint.LengthSquared) / Math.Sqrt(walk.LengthSquared),
+            PlayerMovementRules.SprintMultiplier,
+            "Ctrl sprint multiplier");
+    }
+
     private static void VerifyMovementKeyReleaseAfterRestart()
     {
-        var gate = new MovementKeyReleaseGate();
-        gate.Reset(anyMovementKeyDown: true);
-        if (gate.IsMovementInputEnabled(anyMovementKeyDown: true))
-            throw new InvalidOperationException("A key held across focus/menu restart must not resume movement.");
-        if (gate.IsMovementInputEnabled(anyMovementKeyDown: true))
-            throw new InvalidOperationException("Movement must remain suppressed until every movement key is released.");
-        if (!gate.IsMovementInputEnabled(anyMovementKeyDown: false))
-            throw new InvalidOperationException("Releasing all movement keys must re-arm fresh movement input.");
-        if (!gate.IsMovementInputEnabled(anyMovementKeyDown: true))
-            throw new InvalidOperationException("A fresh key press after re-arming must move normally.");
+        foreach (string transition in new[] { "focus loss", "gameplay menu opening", "gameplay exit" })
+        {
+            var gate = new MovementKeyReleaseGate();
+            gate.Reset(anyMovementKeyDown: true);
 
-        gate.Reset(anyMovementKeyDown: false);
-        if (!gate.IsMovementInputEnabled(anyMovementKeyDown: true))
-            throw new InvalidOperationException("A simulation started with no held keys must accept input immediately.");
+            if (gate.IsMovementInputEnabled(anyMovementKeyDown: true))
+                throw new InvalidOperationException(
+                    $"A movement key held across {transition} must not resume movement.");
+
+            // Releasing only one of several held controls is not enough to re-arm.
+            if (gate.IsMovementInputEnabled(anyMovementKeyDown: true))
+                throw new InvalidOperationException(
+                    $"Movement remained enabled after {transition} while another key was held.");
+
+            if (!gate.IsMovementInputEnabled(anyMovementKeyDown: false))
+                throw new InvalidOperationException(
+                    $"Releasing every movement key after {transition} must re-arm input.");
+
+            if (!gate.IsMovementInputEnabled(anyMovementKeyDown: true))
+                throw new InvalidOperationException(
+                    $"A fresh movement key press after {transition} must move normally.");
+        }
+
+        var idleGate = new MovementKeyReleaseGate();
+        idleGate.Reset(anyMovementKeyDown: false);
+        if (!idleGate.IsMovementInputEnabled(anyMovementKeyDown: true))
+            throw new InvalidOperationException(
+                "A simulation started with no held keys must accept input immediately.");
+    }
+
+    private static void VerifyLatestCameraPoseHandoff()
+    {
+        const int stoppedRevision = 42;
+        var canonical = new PlayerMovementPoseSnapshot(
+            stoppedRevision, new PlayerPosition(4.25, 5.5, 6.75),
+            1.25, -0.35, PoseSequence: 108, InputSequence: 93);
+        var pending = new PlayerMovementPoseSnapshot(
+            stoppedRevision, new PlayerPosition(1, 2, 3),
+            0.25, 0.15, PoseSequence: 107, InputSequence: 92);
+
+        PlayerMovementPoseSnapshot? selected =
+            PlayerMovementPoseSelector.SelectForRestart(stoppedRevision, canonical, pending);
+        if (selected != canonical)
+            throw new InvalidOperationException(
+                "Gameplay restart must prefer the latest canonical simulation pose over an older queued snapshot.");
+
+        var staleCanonical = canonical with { Revision = stoppedRevision - 1 };
+        selected = PlayerMovementPoseSelector.SelectForRestart(
+            stoppedRevision, staleCanonical, pending);
+        if (selected != pending)
+            throw new InvalidOperationException(
+                "A queued camera snapshot for the stopped revision must be used when the canonical pose is stale.");
+
+        var stalePending = pending with { Revision = stoppedRevision - 1 };
+        selected = PlayerMovementPoseSelector.SelectForRestart(
+            stoppedRevision, staleCanonical, stalePending);
+        if (selected is not null)
+            throw new InvalidOperationException(
+                "A snapshot from an older gameplay revision must never seed the next movement session.");
     }
 
     private static void VerifyShiftDownwardMovementBindings()
