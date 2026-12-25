@@ -60,6 +60,13 @@ public partial class MainWindow
     {
         if (!_editorStateInitialized) { e.Handled = true; return; }
         Key pressedKey = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (_isGeneratingVolume)
+        {
+            if (pressedKey == Key.Escape)
+                GenerateCancel_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
         bool gameplayInput = _isInteractive && !_interactiveMenuOpen;
         bool textInputFocused = Keyboard.FocusedElement is TextBox or ComboBox;
         bool axisLockKey = pressedKey == Key.L;
@@ -230,7 +237,7 @@ public partial class MainWindow
 
     private void Undo()
     {
-        if (_undo.Count == 0) return;
+        if (_isGeneratingVolume || _undo.Count == 0) return;
         _redo.Push(_voxels.CaptureSnapshot());
         _smallRedo.Push(CaptureMaterializedSmallSnapshot());
         _compressedRedo.Push(_smallVoxels.CaptureCompressedRegions().ToArray());
@@ -241,7 +248,7 @@ public partial class MainWindow
 
     private void Redo()
     {
-        if (_redo.Count == 0) return;
+        if (_isGeneratingVolume || _redo.Count == 0) return;
         _undo.Push(_voxels.CaptureSnapshot());
         _smallUndo.Push(CaptureMaterializedSmallSnapshot());
         _compressedUndo.Push(_smallVoxels.CaptureCompressedRegions().ToArray());
