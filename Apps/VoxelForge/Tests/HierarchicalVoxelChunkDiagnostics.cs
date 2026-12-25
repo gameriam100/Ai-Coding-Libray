@@ -122,6 +122,7 @@ internal static class HierarchicalVoxelChunkDiagnostics
             throw new InvalidOperationException("Dirty-bound consumption was not atomic or did not clear the pending bounds.");
 
         chunk.SetVoxel(2, 4, 6, 201);
+        chunk.SetVoxel(40, 41, 42, 103);
         chunk.SetVoxel(40, 41, 42, 0);
         HierarchicalVoxelChunkSnapshot updated = chunk.CaptureSnapshot();
 
@@ -129,8 +130,8 @@ internal static class HierarchicalVoxelChunkDiagnostics
             retained.GetMaterialId(9, 12, 15) != 102 ||
             !retained.IsVoxelOccupied(2, 4, 6) ||
             updated.GetMaterialId(2, 4, 6) != 201 ||
-            updated.Revision != 4 ||
-            updated.DirtyBounds != HierarchicalVoxelBounds.Single(2, 4, 6))
+            updated.Revision != 5 ||
+            updated.DirtyBounds != new HierarchicalVoxelBounds(2, 4, 6, 40, 41, 42))
             throw new InvalidOperationException("An immutable snapshot changed after the source region was edited.");
     }
 
