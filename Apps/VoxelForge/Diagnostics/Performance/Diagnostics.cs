@@ -338,6 +338,18 @@ public partial class MainWindow
                     ProxyVerticesSubmitted = _renderBackend.LastRayVoxelProxyVertexCount,
                     Notes = "Counts cover grouped 16³ microvoxel parent volumes drawn by the ray renderer in the last completed render callback. Proxy vertices are the shared 36-vertex box multiplied by submitted volumes; they are not unique triangles or fragment counts."
                 },
+                RayVoxelGpuResidency = new
+                {
+                    ResidentChunks = _renderBackend.RayVoxelGpuChunkCount,
+                    UniqueShapeTextures = _renderBackend.RayVoxelGpuShapeCount,
+                    ShapeTextureBytes = _renderBackend.RayVoxelGpuTextureBytes,
+                    InstanceBufferBytes = _renderBackend.RayVoxelGpuInstanceBufferBytes,
+                    NormalAndCustomBlockInstances = _renderBackend.RayVoxelGpuBlockInstanceCount,
+                    MicroVoxelInstances = _renderBackend.RayVoxelGpuMicroVoxelInstanceCount,
+                    EngineTrackedGpuBytes = MemoryBudget.GpuBytes,
+                    EngineGpuBudgetBytes = MemoryBudget.GpuLimitBytes,
+                    Notes = "Persistent ray allocations are separate from per-frame draw counts. Engine-tracked GPU bytes include the renderer baseline reserve and are not the same as Windows-reported process VRAM. Shape and instance bytes exclude the shared 36-vertex proxy."
+                },
                 CustomShapeGeometryCache = new
                 {
                     geometryCacheStats.CacheHits,
@@ -365,7 +377,8 @@ public partial class MainWindow
                     VertexStrideBytes = PackedVoxelVertexBuilder.Stride,
                     PreviousFloatVertexStrideBytes = IndexedChunkMeshBuilder.FloatsPerVertex * sizeof(float),
                     UnindexedEquivalentVertexDataBytes =
-                        _renderBackend.ResidentChunkIndexCount * IndexedChunkMeshBuilder.FloatsPerVertex * sizeof(float)
+                        _renderBackend.ResidentChunkIndexCount * IndexedChunkMeshBuilder.FloatsPerVertex * sizeof(float),
+                    Notes = "Allocated ranges are suballocations of shared VBO/EBO capacity; do not add allocated range bytes to shared capacity."
                 },
                 ChunkStreaming = new
                 {
@@ -545,6 +558,7 @@ public partial class MainWindow
             $"Viewport: {OpenGlViewport.ActualWidth:0} x {OpenGlViewport.ActualHeight:0} | native rolling FPS {Volatile.Read(ref _measuredFps):0} | last frame interval {frame.FrameCallbackIntervalMilliseconds:0.00} ms | render CPU {frame.CpuMilliseconds:0.00} ms",
             $"Settings: FPS cap={(_maxFrameRate <= 0 ? "Uncapped" : _maxFrameRate.ToString())} | scale={_renderResolutionScale:0.00} | greedy={_greedyMeshingEnabled} | face-cull={_blockFaceCullingEnabled} | AO={_blockAmbientOcclusionEnabled} | sunlight={_blockSunlightShadingEnabled}",
             $"Chunk meshes: {_renderBackend.ResidentChunkMeshCount:N0} | packed vertices {PackedVoxelVertexBuilder.Stride} B (44 B float) | chunk batches: candidates {_renderBackend.LastChunkCandidateCount:N0} | resident meshes {_renderBackend.LastChunkResidentTestCount:N0} | draw submissions {_renderBackend.LastChunkDrawSubmissionCount:N0}",
+            $"Renderer GPU storage: engine tracked {FormatResourceBytes(MemoryBudget.GpuBytes)} / {FormatResourceBytes(MemoryBudget.GpuLimitBytes)} (includes baseline reserve) | mesh ranges {_renderBackend.ResidentChunkVertexBufferBytes:N0} B vertex + {_renderBackend.ResidentChunkIndexBufferBytes:N0} B index; shared VBO/EBO {_renderBackend.SharedChunkVertexBufferCapacityBytes + _renderBackend.SharedChunkIndexBufferCapacityBytes:N0} B | ray textures {_renderBackend.RayVoxelGpuTextureBytes:N0} B / {_renderBackend.RayVoxelGpuShapeCount:N0} shapes | ray instances {_renderBackend.RayVoxelGpuInstanceBufferBytes:N0} B | block/custom instances {_renderBackend.RayVoxelGpuBlockInstanceCount:N0} | microvoxel instances {_renderBackend.RayVoxelGpuMicroVoxelInstanceCount:N0}",
             $"Custom-shape cache (process lifetime): hits {geometryCache.CacheHits:N0} · misses {geometryCache.CacheMisses:N0} · coalesced {geometryCache.CoalescedRequests:N0} · builds {geometryCache.GeometryBuilds:N0} · failures {geometryCache.FailedBuilds:N0} · evictions {geometryCache.Evictions:N0} · bypassed {geometryCache.BypassedEntries:N0} · retained {FormatResourceBytes(geometryCache.CachedBytes)} / {geometryCache.EntryCount:N0} entries",
             $"First-person route: preferred {FirstPersonPointerInputRules.Resolve(_isInteractive, _interactiveMenuOpen, _rawMouseInput.IsRegistered, _renderHost.IsStarted)} | last accepted {_pointerButtonEventGate.LastAcceptedSource} {_pointerButtonEventGate.LastAcceptedButton} {(_pointerButtonEventGate.LastAcceptedPressed ? "down" : "up")}",
             $"Raw Input: registered {_rawMouseInput.IsRegistered} (attempted {_rawMouseInput.InitializationAttempted}), Win32 error {_rawMouseInput.LastErrorCode} | packets {_rawMouseInput.PacketCount:N0}, motion {_rawMouseInput.MotionPacketCount:N0}, buttons {_rawMouseInput.ButtonPacketCount:N0}, last packet age {_rawMouseInput.LastPacketAgeMilliseconds} ms, last button age {_rawMouseInput.LastButtonPacketAgeMilliseconds} ms",

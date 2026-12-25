@@ -84,6 +84,8 @@ internal sealed class RayVoxelChunkData
 
     public RayVoxelShape[] Shapes { get; }
     public RayVoxelInstance[] Instances { get; }
+    public int BlockInstanceCount { get; }
+    public int MicroVoxelInstanceCount { get; }
     public bool IsEmpty => Instances.Length == 0;
     public long UploadBytes => checked((long)Instances.Length * 15L +
         (long)Shapes.Length * RayVoxelShape.VoxelCount);
@@ -95,9 +97,21 @@ internal sealed class RayVoxelChunkData
         if (shapes.Length > ushort.MaxValue + 1)
             throw new ArgumentOutOfRangeException(nameof(shapes), "A chunk cannot reference more than 65,536 unique ray voxel shapes.");
 
+        int blockInstanceCount = 0;
+        int microVoxelInstanceCount = 0;
         foreach (RayVoxelInstance instance in instances)
+        {
             if (instance.ShapeIndex >= shapes.Length)
                 throw new ArgumentException("An instance references a shape index that is not present in the shape table.", nameof(instances));
+
+            if ((instance.Flags & RayVoxelInstanceFlags.MicroVoxel) != 0)
+                microVoxelInstanceCount++;
+            else
+                blockInstanceCount++;
+        }
+
+        BlockInstanceCount = blockInstanceCount;
+        MicroVoxelInstanceCount = microVoxelInstanceCount;
     }
 }
 

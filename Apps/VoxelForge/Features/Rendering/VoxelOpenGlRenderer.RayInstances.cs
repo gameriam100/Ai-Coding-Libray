@@ -50,22 +50,15 @@ internal sealed partial class VoxelOpenGlRenderer
     private int _rayVoxelProxyVao;
     private int _rayVoxelProxyVbo;
     private readonly Dictionary<(int X, int Y, int Z), RayVoxelGpuInstanceChunk> _rayVoxelInstanceChunks = new();
+    private long _rayVoxelGpuInstanceBufferBytes;
 
     private readonly record struct RayVoxelInstanceDraw(int Texture, int Offset, int Count);
 
     private sealed record RayVoxelGpuInstanceChunk(int Buffer, int Bytes, RayVoxelInstanceDraw[] Draws);
 
     public int RayVoxelGpuInstanceChunkCount => _rayVoxelInstanceChunks.Count;
-    public long RayVoxelGpuInstanceBufferBytes
-    {
-        get
-        {
-            long bytes = 0;
-            foreach (RayVoxelGpuInstanceChunk chunk in _rayVoxelInstanceChunks.Values)
-                bytes += chunk.Bytes;
-            return bytes;
-        }
-    }
+    public long RayVoxelGpuInstanceBufferBytes =>
+        Interlocked.Read(ref _rayVoxelGpuInstanceBufferBytes);
 
     private void SetChunkRayVoxelInstances((int X, int Y, int Z) key,
         RayVoxelChunkData data, int[] shapeTextures)
@@ -138,6 +131,7 @@ internal sealed partial class VoxelOpenGlRenderer
             GL.BufferData(BufferTarget.ArrayBuffer, bytes, packed, BufferUsageHint.StaticDraw);
             _rayVoxelInstanceChunks[key] = new RayVoxelGpuInstanceChunk(buffer, bytes, draws.ToArray());
             MemoryBudget.AddGpu(bytes);
+            Interlocked.Add(ref _rayVoxelGpuInstanceBufferBytes, bytes);
             _lastUploadedBytes += bytes;
         }
         catch
@@ -156,6 +150,7 @@ internal sealed partial class VoxelOpenGlRenderer
         if (!_rayVoxelInstanceChunks.Remove(key, out RayVoxelGpuInstanceChunk? old)) return;
         GL.DeleteBuffer(old.Buffer);
         MemoryBudget.AddGpu(-old.Bytes);
+        Interlocked.Add(ref _rayVoxelGpuInstanceBufferBytes, -old.Bytes);
     }
 
     private void ClearChunkRayVoxelInstances()
@@ -164,6 +159,7 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             GL.DeleteBuffer(chunk.Buffer);
             MemoryBudget.AddGpu(-chunk.Bytes);
+            Interlocked.Add(ref _rayVoxelGpuInstanceBufferBytes, -chunk.Bytes);
         }
         _rayVoxelInstanceChunks.Clear();
     }
