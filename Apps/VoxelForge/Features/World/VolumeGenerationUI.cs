@@ -445,12 +445,13 @@ public partial class MainWindow
             {
                 commitScope?.Complete();
                 _volumeGenerationProducerComplete = true;
+                CancelVolumeGenerationButton.IsEnabled = false;
                 _volumeGenerationGenerationCompleted = true;
                 _volumeGenerationPhase = "Generation complete; world-data commit complete. Waiting for render residency…";
                 UpdateVolumeGenerationProgress();
             }).ConfigureAwait(false);
 
-            await WaitForVolumeGenerationRenderResidencyAsync();
+            await WaitForVolumeGenerationRenderResidencyAsync(lease);
         }
         catch (OperationCanceledException) when (
             lease.CancellationToken.IsCancellationRequested || _renderShutdown.IsCancellationRequested)
@@ -527,7 +528,7 @@ public partial class MainWindow
         }
     }
 
-    private async Task WaitForVolumeGenerationRenderResidencyAsync()
+    private async Task WaitForVolumeGenerationRenderResidencyAsync(VolumeGenerationLease lease)
     {
         if (_volumeGenerationRenderTargets.Count == 0)
         {
@@ -547,6 +548,7 @@ public partial class MainWindow
 
         var timeout = Stopwatch.StartNew();
         while (timeout.Elapsed < TimeSpan.FromSeconds(12) &&
+               !lease.CancellationToken.IsCancellationRequested &&
                !_renderShutdown.IsCancellationRequested &&
                !IsVolumeGenerationRenderComplete())
         {
@@ -556,7 +558,12 @@ public partial class MainWindow
 
         await InvokeVolumeGenerationUiAsync(() =>
         {
-            if (IsVolumeGenerationRenderComplete())
+            if (lease.CancellationToken.IsCancellationRequested || _renderShutdown.IsCancellationRequested)
+            {
+                _volumeGenerationAwaitingRenderResidency = false;
+                _volumeGenerationPhase = "World-data commit complete. Render-residency wait stopped during shutdown.";
+            }
+            else if (IsVolumeGenerationRenderComplete())
             {
                 _volumeGenerationRenderComplete = true;
                 _volumeGenerationAwaitingRenderResidency = false;
