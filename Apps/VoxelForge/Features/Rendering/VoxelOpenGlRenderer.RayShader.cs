@@ -377,16 +377,18 @@ internal sealed partial class VoxelOpenGlRenderer
             float blockLightValue = max(vLight.y, 0.0);
             if (uHasShapeLighting != 0 && vBlockVolume > 0.5)
             {
-                // RGBA8UI stores exact 4-bit face-sunlight pairs and one byte
-                // of block light for each parent block in the chunk volume.
+                // RGBA8UI stores six exact 3-bit sunlight buckets in RGB
+                // and one byte of block light in alpha for each parent block.
                 uvec4 packedLighting = texelFetch(
                     uShapeLighting, ivec3(cell.x, cell.z, cell.y), 0);
-                if (hitNormal.y > 0.5) faceSunlight = float(packedLighting.r & 15u) / 15.0;
-                else if (hitNormal.y < -0.5) faceSunlight = float(packedLighting.r >> 4u) / 15.0;
-                else if (hitNormal.x > 0.5) faceSunlight = float(packedLighting.g & 15u) / 15.0;
-                else if (hitNormal.x < -0.5) faceSunlight = float(packedLighting.g >> 4u) / 15.0;
-                else if (hitNormal.z > 0.5) faceSunlight = float(packedLighting.b & 15u) / 15.0;
-                else faceSunlight = float(packedLighting.b >> 4u) / 15.0;
+                uint faceBits = packedLighting.r |
+                    (packedLighting.g << 8u) | (packedLighting.b << 16u);
+                uint faceShift = hitNormal.y > 0.5 ? 0u
+                    : (hitNormal.y < -0.5 ? 3u
+                    : (hitNormal.x > 0.5 ? 6u
+                    : (hitNormal.x < -0.5 ? 9u
+                    : (hitNormal.z > 0.5 ? 12u : 15u))));
+                faceSunlight = float((faceBits >> faceShift) & 7u) / 7.0;
                 blockLightValue = float(packedLighting.a) / 255.0;
             }
             float ambientExposure = mix(0.04, 1.0, clamp(faceSunlight, 0.0, 1.0));
