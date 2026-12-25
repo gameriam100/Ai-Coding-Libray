@@ -51,7 +51,8 @@ internal sealed partial class VoxelOpenGlRenderer
     private int _rayVoxelProxyVbo;
     private readonly Dictionary<(int X, int Y, int Z), RayVoxelGpuInstanceChunk> _rayVoxelInstanceChunks = new();
 
-    private readonly record struct RayVoxelInstanceDraw(int Texture, int Offset, int Count);
+    private readonly record struct RayVoxelInstanceDraw(
+        int FineTexture, int TwoCellTexture, int EightCellTexture, int Offset, int Count);
 
     private sealed record RayVoxelGpuInstanceChunk(int Buffer, int Bytes, RayVoxelInstanceDraw[] Draws);
 
@@ -68,12 +69,14 @@ internal sealed partial class VoxelOpenGlRenderer
     }
 
     private void SetChunkRayVoxelInstances((int X, int Y, int Z) key,
-        RayVoxelChunkData data, int[] shapeTextures)
+        RayVoxelChunkData data, int[] fineTextures, int[] twoCellTextures, int[] eightCellTextures)
     {
         RemoveChunkRayVoxelInstances(key);
         if (data.IsEmpty) return;
-        if (shapeTextures.Length != data.Shapes.Length)
-            throw new ArgumentException("Ray shape texture table does not match the chunk shape table.", nameof(shapeTextures));
+        if (fineTextures.Length != data.Shapes.Length ||
+            twoCellTextures.Length != data.Shapes.Length ||
+            eightCellTextures.Length != data.Shapes.Length)
+            throw new ArgumentException("Hierarchical ray texture tables do not match the chunk shape table.", nameof(fineTextures));
 
         int shapeCount = data.Shapes.Length;
         var counts = new int[shapeCount];
@@ -123,7 +126,8 @@ internal sealed partial class VoxelOpenGlRenderer
         for (int i = 0; i < shapeCount; i++)
         {
             if (counts[i] == 0) continue;
-            draws.Add(new RayVoxelInstanceDraw(shapeTextures[i],
+            draws.Add(new RayVoxelInstanceDraw(
+                fineTextures[i], twoCellTextures[i], eightCellTextures[i],
                 offsets[i] * RayVoxelGpuInstanceStride, counts[i]));
         }
 
