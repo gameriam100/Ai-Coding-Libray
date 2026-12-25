@@ -76,8 +76,8 @@ public partial class MainWindow
                 long rightX = (long)right.X - cameraChunkX;
                 long rightY = (long)right.Y - cameraChunkY;
                 long rightZ = (long)right.Z - cameraChunkZ;
-                long leftDistance = leftX * leftX + leftY * leftY + leftZ * leftZ;
-                long rightDistance = rightX * rightX + rightY * rightY + rightZ * rightZ;
+                UInt128 leftDistance = ChunkDistanceMath.GetSquaredDistance3D(leftX, leftY, leftZ);
+                UInt128 rightDistance = ChunkDistanceMath.GetSquaredDistance3D(rightX, rightY, rightZ);
                 int comparison = leftDistance.CompareTo(rightDistance);
                 if (comparison != 0) return comparison;
                 comparison = left.Y.CompareTo(right.Y);
@@ -185,7 +185,7 @@ public partial class MainWindow
         long sortDz = (long)cameraChunkZ - _lastChunkPrioritySortZ;
         bool prioritySortDue = _cachedRenderChunkKeys.Length == 0 ||
             manifestChanged || rangeChanged || force ||
-            sortDx * sortDx + sortDy * sortDy + sortDz * sortDz >= 16;
+            ChunkDistanceMath.GetSquaredDistance3D(sortDx, sortDy, sortDz) >= (UInt128)16;
 
         // Streaming retention still updates at every 16-block boundary, but the
         // full all-chunk priority sort only refreshes after four chunks of travel
