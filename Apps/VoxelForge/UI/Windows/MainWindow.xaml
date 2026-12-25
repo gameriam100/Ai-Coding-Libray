@@ -235,12 +235,14 @@
                                         <UniformGrid Columns="2">
                                             <StackPanel Margin="2">
                                                 <TextBlock Text="Pages per batch" FontSize="10" Foreground="#64748B" />
-                                                <ComboBox x:Name="GeneratePagesPerBatchBox" SelectedIndex="1">
+                                                <ComboBox x:Name="GeneratePagesPerBatchBox" SelectedIndex="4">
                                                     <ComboBoxItem Content="1 page" Tag="1" />
                                                     <ComboBoxItem Content="2 pages" Tag="2" />
                                                     <ComboBoxItem Content="4 pages" Tag="4" />
                                                     <ComboBoxItem Content="8 pages" Tag="8" />
                                                     <ComboBoxItem Content="16 pages" Tag="16" />
+                                                    <ComboBoxItem Content="32 pages" Tag="32" />
+                                                    <ComboBoxItem Content="64 pages" Tag="64" />
                                                 </ComboBox>
                                             </StackPanel>
                                             <StackPanel Margin="2">
