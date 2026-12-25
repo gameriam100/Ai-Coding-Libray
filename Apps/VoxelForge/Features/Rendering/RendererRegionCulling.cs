@@ -255,9 +255,15 @@ internal sealed partial class VoxelOpenGlRenderer
 
         // Treat stale or malformed region metadata as an empty region rather than
         // allowing an index exception to abort the entire GL frame (including grid
-        // and editor overlays).
-        if (regionEntry.FirstChunkIndex < 0 || regionEntry.FirstChunkIndex >= residentChunks.Count ||
-            regionEntry.ChunkCount <= 0 || regionEntry.ChunkCount > residentChunks.Count - regionEntry.FirstChunkIndex)
+        // and editor overlays). Validate both bounds and the identity of every
+        // chunk in the range: a stale in-bounds count can otherwise bleed into
+        // the next region after a rapid remove/reinsert batch.
+        if (!ResidentRegionRangeRules.IsValid(
+            regionEntry.FirstChunkIndex,
+            regionEntry.ChunkCount,
+            residentChunks,
+            regionEntry.Region,
+            static chunk => chunk.Region))
             return 0;
 
         int drawCount = 0;
