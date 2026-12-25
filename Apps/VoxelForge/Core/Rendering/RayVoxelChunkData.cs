@@ -4,10 +4,11 @@ using System.Collections.Generic;
 namespace VoxelForge.Native;
 
 /// <summary>
-/// Compact CPU-side payload for the GPU voxel-ray renderer.
-/// A shape is stored as one byte per voxel: zero is empty, one selects the
-/// instance palette, and higher values select relative material layers. The layout matches the ray shader's X-fastest
-/// 3D texture addressing: x + Size * (z + Size * y).
+/// Compact CPU-side payload for the unified GPU voxel-ray renderer.
+/// The fine 16³ texture stores one byte per voxel: zero is empty, one selects
+/// the instance palette, and higher values select relative material layers.
+/// Two additional occupancy-only textures summarize 2³ and 8³ parent cells.
+/// All three textures use X-fastest, then Z, then Y layout.
 /// </summary>
 internal sealed class RayVoxelShape
 {
@@ -93,7 +94,7 @@ internal readonly record struct RayVoxelInstance(byte X, byte Y, byte Z, ushort 
     byte SunlightNegativeX = 255, byte SunlightPositiveZ = 255, byte SunlightNegativeZ = 255);
 
 /// <summary>
-/// Immutable worker-thread output for one chunk's ray-renderable blocks.
+/// Immutable worker-thread output for one render chunk's DDA proxies.
 /// Shape indices address Shapes; instance positions are local to the chunk.
 /// </summary>
 internal sealed class RayVoxelChunkData
@@ -121,8 +122,8 @@ internal sealed class RayVoxelChunkData
 }
 
 /// <summary>
-/// Reusable builder for chunk snapshots. Repeated placements of the same
-/// block definition share one shape-table entry rather than duplicating payloads.
+/// Reusable builder for render-chunk snapshots. Repeated placements of the same
+/// shape share one fine texture and its two derived occupancy summaries.
 /// </summary>
 internal sealed class RayVoxelChunkDataBuilder
 {
