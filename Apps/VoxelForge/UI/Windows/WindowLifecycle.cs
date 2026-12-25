@@ -146,6 +146,7 @@ public partial class MainWindow
         Top = workArea.Top + (workArea.Height - Height) / 2;
         WindowState = WindowState.Normal;
 
+        InitializeVolumeGenerationPanel();
         UpdateStats();
         UpdateCamera();
         if (_editorStateInitialized) UpdateChunkVisibility(true);
@@ -161,6 +162,7 @@ public partial class MainWindow
 
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        CancelActiveVolumeGenerationForShutdown();
         DisablePersistenceForExit();
 
         // Finish/cancel the world edit before tearing down the render context;
