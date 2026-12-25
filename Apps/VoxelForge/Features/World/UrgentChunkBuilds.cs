@@ -47,27 +47,131 @@ public partial class MainWindow
     }
 
 
+    // Set to false to return to the pre-migration mesh + microvoxel-only ray path.
+    private const bool UseUnifiedHierarchicalRayVoxelRendering = true;
+
     private static RayVoxelChunkData BuildRayVoxelChunkData(
         RenderChunkKey key,
+        BlockCellSnapshot[] blockCells,
+        IReadOnlyDictionary<string, (bool[] Occupancy, byte[]? Materials, string[]? MaterialIds)> blockShapes,
         SmallBlockSnapshot[] smallCells,
         IReadOnlyList<MicroVoxelRegionDescriptor> compressedRegions,
         IReadOnlyDictionary<string, int> layerBases,
         IReadOnlyDictionary<ushort, int> materialLayerBases,
         byte[] occupancy,
+        byte[] ambientLightLevels,
         BlockLightSource[] lightSources,
         CancellationToken token)
     {
-        if (smallCells.Length == 0 && compressedRegions.Count == 0)
+        if (blockCells.Length == 0 && smallCells.Length == 0 && compressedRegions.Count == 0)
             return RayVoxelChunkData.Empty;
 
         const int microChunkSize = RenderChunkSize * 16;
         var builder = new RayVoxelChunkDataBuilder();
-        int originX = key.X * microChunkSize;
-        int originY = key.Y * microChunkSize;
-        int originZ = key.Z * microChunkSize;
+        int originX = key.X * RenderChunkSize;
+        int originY = key.Y * RenderChunkSize;
+        int originZ = key.Z * RenderChunkSize;
+        int microOriginX = key.X * microChunkSize;
+        int microOriginY = key.Y * microChunkSize;
+        int microOriginZ = key.Z * microChunkSize;
+
+        if (UseUnifiedHierarchicalRayVoxelRendering)
+        {
+            // Ordinary cubes share one full 16³ occupancy template. Their block
+            // identity remains in the palette layer, not duplicated in the shape.
+            var cubeOccupancy = new bool[RayVoxelShape.VoxelCount];
+            Array.Fill(cubeOccupancy, true);
+
+            foreach (BlockCellSnapshot entry in blockCells)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!layerBases.TryGetValue(entry.BlockId, out int defaultLayer))
+                    continue;
+
+                int x = entry.Cell.X - originX;
+                int y = entry.Cell.Y - originY;
+                int z = entry.Cell.Z - originZ;
+                if ((uint)x >= RenderChunkSize || (uint)y >= RenderChunkSize || (uint)z >= RenderChunkSize)
+                    continue;
+
+                byte blockLight = ComputeBlockLightBucket(entry.Cell, lightSources);
+                byte SunlightByte(int face)
+                {
+                    int bucket = GetFaceAmbientLightLevel(ambientLightLevels, x, y, z, face);
+                    return (byte)((Math.Clamp(bucket, 0, 7) * 255 + 3) / 7);
+                }
+
+                if (!blockShapes.TryGetValue(entry.BlockId, out var shape))
+                {
+                    builder.Add("block:cube", x, y, z, cubeOccupancy,
+                        palette: checked((ushort)Math.Clamp(defaultLayer, 0, ushort.MaxValue)),
+                        blockLight: blockLight,
+                        shapeKey: "block:full-cube",
+                        sunlightTop: SunlightByte(0),
+                        sunlightBottom: SunlightByte(1),
+                        sunlightPositiveX: SunlightByte(2),
+                        sunlightNegativeX: SunlightByte(3),
+                        sunlightPositiveZ: SunlightByte(4),
+                        sunlightNegativeZ: SunlightByte(5));
+                    continue;
+                }
+
+                int palette = defaultLayer;
+                int[] materialLayers = Array.Empty<int>();
+                if (shape.Materials is { Length: RayVoxelShape.VoxelCount } voxelMaterials &&
+                    shape.MaterialIds is { Length: > 0 } materialIds)
+                {
+                    materialLayers = new int[materialIds.Length];
+                    for (int i = 0; i < materialIds.Length; i++)
+                        materialLayers[i] = layerBases.TryGetValue(materialIds[i], out int materialLayer)
+                            ? materialLayer
+                            : defaultLayer;
+                    foreach (int materialLayer in materialLayers)
+                        palette = Math.Min(palette, materialLayer);
+
+                    var relativeMaterials = new byte[RayVoxelShape.VoxelCount];
+                    for (int i = 0; i < relativeMaterials.Length; i++)
+                    {
+                        if (!shape.Occupancy[i]) continue;
+                        int materialIndex = voxelMaterials[i];
+                        int materialLayer = (uint)materialIndex < (uint)materialLayers.Length
+                            ? materialLayers[materialIndex]
+                            : defaultLayer;
+                        int relative = Math.Clamp((materialLayer - palette) / 3 + 1, 1, 255);
+                        relativeMaterials[i] = (byte)relative;
+                    }
+
+                    builder.Add(entry.BlockId, x, y, z, shape.Occupancy, relativeMaterials,
+                        palette: checked((ushort)Math.Clamp(palette, 0, ushort.MaxValue)),
+                        blockLight: blockLight,
+                        shapeKey: "block:shape:" + entry.BlockId,
+                        materialIds: materialIds,
+                        sunlightTop: SunlightByte(0),
+                        sunlightBottom: SunlightByte(1),
+                        sunlightPositiveX: SunlightByte(2),
+                        sunlightNegativeX: SunlightByte(3),
+                        sunlightPositiveZ: SunlightByte(4),
+                        sunlightNegativeZ: SunlightByte(5));
+                }
+                else
+                {
+                    builder.Add(entry.BlockId, x, y, z, shape.Occupancy,
+                        palette: checked((ushort)Math.Clamp(defaultLayer, 0, ushort.MaxValue)),
+                        blockLight: blockLight,
+                        shapeKey: "block:shape:" + entry.BlockId,
+                        sunlightTop: SunlightByte(0),
+                        sunlightBottom: SunlightByte(1),
+                        sunlightPositiveX: SunlightByte(2),
+                        sunlightNegativeX: SunlightByte(3),
+                        sunlightPositiveZ: SunlightByte(4),
+                        sunlightNegativeZ: SunlightByte(5));
+                }
+            }
+        }
 
         // Each parent block's 16³ microvoxel grid becomes one shared ray volume.
-        // Normal and custom block geometry no longer passes through this shader.
+        // Normal and custom blocks now use the same ray shader when the unified
+        // renderer is enabled; the microvoxel pass remains a separate scale layer.
         var microGroups = new Dictionary<(int X, int Y, int Z), int[]>();
         foreach (SmallBlockSnapshot entry in smallCells)
         {
@@ -75,9 +179,9 @@ public partial class MainWindow
             if (!layerBases.TryGetValue(entry.BlockId, out int layerBase))
                 continue;
 
-            int x = entry.Cell.X - originX;
-            int y = entry.Cell.Y - originY;
-            int z = entry.Cell.Z - originZ;
+            int x = entry.Cell.X - microOriginX;
+            int y = entry.Cell.Y - microOriginY;
+            int z = entry.Cell.Z - microOriginZ;
             var group = (x >> 4, y >> 4, z >> 4);
             if (!microGroups.TryGetValue(group, out int[]? layers))
                 microGroups.Add(group, layers = new int[RayVoxelShape.VoxelCount]);
@@ -88,7 +192,8 @@ public partial class MainWindow
         {
             token.ThrowIfCancellationRequested();
             var (x, y, z) = group;
-            if (ChunkOccupancyRules.IsParentVolumeFullyOccluded(occupancy, x, y, z)) continue;
+            if (ChunkOccupancyRules.IsParentVolumeFullyOccluded(occupancy, x, y, z))
+                continue;
 
             int palette = int.MaxValue;
             foreach (int layer in layers)
@@ -118,7 +223,7 @@ public partial class MainWindow
             token);
 
         return builder.Build();
-
     }
+
 
 }
