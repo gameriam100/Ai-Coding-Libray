@@ -137,6 +137,7 @@
                                 <!-- MAIN MENU -->
                             <StackPanel x:Name="SectionMenu">
                                 <UniformGrid Columns="3">
+                                    <Button Tag="generate" Content="▦ Generate" MinHeight="54" Margin="2" FontSize="15" Background="#0F766E" Foreground="White" FontWeight="SemiBold" Click="MenuItem_Click" />
                                     <Button Tag="settings" Content="⚙ Settings" MinHeight="54" Margin="2" FontSize="15" Background="#475569" Foreground="White" FontWeight="SemiBold" Click="MenuItem_Click" />
                                     <Button Tag="worlds" Content="▣ Worlds" MinHeight="54" Margin="2" FontSize="15" Background="#16A34A" Foreground="White" FontWeight="SemiBold" Click="MenuItem_Click" />
                                     <Button Tag="keybinds" Content="⌨ Keys" MinHeight="54" Margin="2" FontSize="15" Background="#2563EB" Foreground="White" FontWeight="SemiBold" Click="MenuItem_Click" />
@@ -162,6 +163,119 @@
     </StackPanel>
 </Button>
                             </StackPanel>
+                            <!-- VOLUME GENERATION -->
+                            <StackPanel x:Name="SectionGenerate" Visibility="Collapsed">
+                                <controls:NineSlicePanel Style="{StaticResource SectionCard}">
+                                    <StackPanel>
+                                        <TextBlock Text="VOLUME GENERATION" FontWeight="Bold" Foreground="#334155" />
+                                        <TextBlock Text="Generate compressed microvoxel volumes. Dimensions and origins are in 1/16-block microvoxel units."
+                                                   FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="0,3,0,8" />
+
+                                        <TextBlock Text="ORIGIN (MICROVOXELS)" Style="{StaticResource FieldLabel}" />
+                                        <UniformGrid Columns="3">
+                                            <StackPanel Margin="2">
+                                                <TextBlock Text="X" FontSize="10" Foreground="#64748B" />
+                                                <TextBox x:Name="GenerateOriginXBox" Text="128" />
+                                            </StackPanel>
+                                            <StackPanel Margin="2">
+                                                <TextBlock Text="Y" FontSize="10" Foreground="#64748B" />
+                                                <TextBox x:Name="GenerateOriginYBox" Text="256" />
+                                            </StackPanel>
+                                            <StackPanel Margin="2">
+                                                <TextBlock Text="Z" FontSize="10" Foreground="#64748B" />
+                                                <TextBox x:Name="GenerateOriginZBox" Text="128" />
+                                            </StackPanel>
+                                        </UniformGrid>
+
+                                        <TextBlock Text="DIMENSIONS (MICROVOXELS)" Style="{StaticResource FieldLabel}" />
+                                        <UniformGrid Columns="3">
+                                            <StackPanel Margin="2">
+                                                <TextBlock Text="Width" FontSize="10" Foreground="#64748B" />
+                                                <TextBox x:Name="GenerateWidthBox" Text="16" />
+                                            </StackPanel>
+                                            <StackPanel Margin="2">
+                                                <TextBlock Text="Height" FontSize="10" Foreground="#64748B" />
+                                                <TextBox x:Name="GenerateHeightBox" Text="16" />
+                                            </StackPanel>
+                                            <StackPanel Margin="2">
+                                                <TextBlock Text="Depth" FontSize="10" Foreground="#64748B" />
+                                                <TextBox x:Name="GenerateDepthBox" Text="16" />
+                                            </StackPanel>
+                                        </UniformGrid>
+
+                                        <TextBlock Text="PATTERN" Style="{StaticResource FieldLabel}" />
+                                        <ComboBox x:Name="GeneratePatternBox" SelectedIndex="0" SelectionChanged="GenerateOptions_Changed">
+                                            <ComboBoxItem Content="Solid volume" Tag="solid" />
+                                            <ComboBoxItem Content="Hollow shell" Tag="hollow" />
+                                            <ComboBoxItem Content="Repeated custom shape" Tag="repeated" />
+                                            <ComboBoxItem Content="Seeded procedural mask" Tag="procedural" />
+                                        </ComboBox>
+                                        <TextBlock x:Name="GenerateCustomShapeHint"
+                                                   Text="Repeated shape uses the selected custom block's 16³ occupancy and material palette."
+                                                   FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="2,2,2,4" Visibility="Collapsed" />
+
+                                        <TextBlock Text="MATERIAL" Style="{StaticResource FieldLabel}" />
+                                        <ComboBox x:Name="GenerateMaterialBox" DisplayMemberPath="Name"
+                                                  SelectionChanged="GenerateOptions_Changed" />
+
+                                        <TextBlock Text="PROCEDURAL SETTINGS" Style="{StaticResource FieldLabel}" />
+                                        <DockPanel LastChildFill="True" Margin="0,0,0,2">
+                                            <TextBlock x:Name="GenerateOccupancyValueLabel" DockPanel.Dock="Right"
+                                                       Text="25%" FontSize="10" Foreground="#475569" VerticalAlignment="Center" />
+                                            <TextBlock Text="Estimated occupancy" FontSize="10" Foreground="#64748B"
+                                                       VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <Slider x:Name="GenerateOccupancySlider" Minimum="0" Maximum="10000"
+                                                Value="2500" TickFrequency="500" IsSnapToTickEnabled="False"
+                                                ValueChanged="GenerateOccupancy_ValueChanged" />
+                                        <TextBlock Text="Seed" Style="{StaticResource FieldLabel}" />
+                                        <TextBox x:Name="GenerateSeedBox" Text="12345" />
+
+                                        <TextBlock Text="WORKER AND MEMORY BUDGETS" Style="{StaticResource FieldLabel}" />
+                                        <UniformGrid Columns="2">
+                                            <StackPanel Margin="2">
+                                                <TextBlock Text="Pages per batch" FontSize="10" Foreground="#64748B" />
+                                                <ComboBox x:Name="GeneratePagesPerBatchBox" SelectedIndex="1">
+                                                    <ComboBoxItem Content="1 page" Tag="1" />
+                                                    <ComboBoxItem Content="2 pages" Tag="2" />
+                                                    <ComboBoxItem Content="4 pages" Tag="4" />
+                                                    <ComboBoxItem Content="8 pages" Tag="8" />
+                                                    <ComboBoxItem Content="16 pages" Tag="16" />
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <StackPanel Margin="2">
+                                                <TextBlock Text="In-flight limit (MiB)" FontSize="10" Foreground="#64748B" />
+                                                <TextBox x:Name="GenerateInFlightMiBBox" Text="16" />
+                                            </StackPanel>
+                                        </UniformGrid>
+
+                                        <Button x:Name="GeneratePreflightButton" Content="Preview estimate"
+                                                Margin="0,7,0,2" Click="GeneratePreflight_Click" />
+                                        <Border Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1"
+                                                CornerRadius="5" Padding="8" Margin="0,3,0,5">
+                                            <TextBlock x:Name="GenerateEstimateLabel"
+                                                       Text="Enter dimensions and preview the memory estimate before starting."
+                                                       FontSize="10" Foreground="#334155" TextWrapping="Wrap" />
+                                        </Border>
+                                        <TextBlock x:Name="GenerateMemoryStatusLabel" Text="Memory admission: checking"
+                                                   FontSize="10" Foreground="#64748B" TextWrapping="Wrap" Margin="0,2,0,4" />
+                                        <ProgressBar x:Name="GenerateProgressBar" Minimum="0" Maximum="1"
+                                                     Value="0" Height="12" Margin="0,4,0,3" />
+                                        <TextBlock x:Name="GenerateProgressLabel" Text="Idle"
+                                                   FontSize="10" Foreground="#334155" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="GenerateRuntimeMetricsLabel"
+                                                   Text="Worker, queue, and commit metrics appear when generation starts."
+                                                   FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="0,3,0,6" />
+                                        <UniformGrid Columns="2">
+                                            <Button x:Name="GenerateStartButton" Content="▶ Start generation"
+                                                    Background="#0F766E" Foreground="White" Click="GenerateStart_Click" />
+                                            <Button x:Name="GenerateCancelButton" Content="Cancel" IsEnabled="False"
+                                                    Background="#B91C1C" Foreground="White" Click="GenerateCancel_Click" />
+                                        </UniformGrid>
+                                    </StackPanel>
+                                </controls:NineSlicePanel>
+                            </StackPanel>
+
                             <!-- 3D MAKER -->
                             <StackPanel x:Name="SectionMaker" Visibility="Collapsed">
                                 <TextBlock x:Name="CustomBlockMakerEmptyText" Text="Enter the maker from the main menu." Style="{StaticResource FieldLabel}" />
