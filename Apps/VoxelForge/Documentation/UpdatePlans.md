@@ -57,7 +57,6 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 
 - Camera/frame pacing follow-up: orbit, sky animation, and first-person simulation now use an 8 ms cadence. FPS-limited render callbacks that arrive before their deadline schedule one retry at the remaining interval, preserving the cap without dropping the next redraw.
 
-- Step 6 UI-thread snapshot preparation: custom baked shapes are now resolved once per block definition per chunk snapshot, rather than revalidating 4,096 occupancy bytes and material inputs for every placed instance. A regression diagnostic exercises 4,096 repeated lookups and verifies one retained entry per block type.
 
 - Custom shape visibility: baked custom geometry now uses the standard chunk-level frustum and region submission path. Per-shape instance culling is retired with the old custom-shape instancing renderer; measure chunk visibility and dense mixed-scene frame times on target hardware.
 - Large-world visibility candidate math: reject out-of-radius signed chunk offsets before squaring, so extreme differences between 32-bit chunk coordinates cannot overflow the 64-bit distance check and admit distant candidates. Diagnostics cover positive/negative extremes and exact radius boundaries; target-hardware traversal timing remains separate.
@@ -70,6 +69,8 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 
 
 ## Completed
+
+- Background processing Step 6 (UI-thread snapshot preparation): custom baked shapes are resolved once per block definition per chunk snapshot instead of revalidating 4,096 occupancy and material entries for every placed instance. A standalone regression diagnostic verifies 4,096 repeated lookups retain one entry per block type. Implementation is complete; representative target-hardware before/after timing remains part of renderer profiling and is not inferred from this diagnostic.
 
 - Editor ray picking now checks sparse packed occupancy against each ray's conservative chunk segment; multi-chunk AABBs scan allocated pages only, and active-stroke preview rebuilds are rate-limited. Collision occupancy diagnostics cover signed and multi-page queries.
 
@@ -140,7 +141,7 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 
 ## Next
 
-1. Run the standalone tests and Windows single-file publish workflow; the local environment does not provide the Windows/.NET runtime needed to verify them here.
+1. Windows validation passed on main commit `7ff1315c5b67eba6eaaa79c6f9424ed0b57d5765`: standalone storage/rendering diagnostics, incremental WPF build, and win-x64 single-file publish completed; repeat this workflow after subsequent source changes.
 2. Use the new cache statistics together with in-game frame/worker diagnostics on representative scenes; avoid claiming a speedup until before/after measurements are available.
 3. Visually verify generated greedy and microvoxel face windings, idle redraw behavior, and integrated-GPU frame times.
 4. Recheck autosave recovery after interrupted writes and dispatcher responsiveness with copied in-game diagnostics.
