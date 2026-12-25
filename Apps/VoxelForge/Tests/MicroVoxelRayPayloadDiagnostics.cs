@@ -24,7 +24,7 @@ internal static class MicroVoxelRayPayloadDiagnostics
         RayVoxelChunkData data = builder.Build();
         Equal(4096, data.Instances.Length, "16³ parent pages in one render chunk");
         Equal(1, data.Shapes.Length, "shared full-page shape");
-        Equal(4096 * 15L + RayVoxelShape.HierarchyBytes, data.UploadBytes, "grouped page upload size");
+        Equal(4096 * 15L + RayVoxelShape.VoxelCount, data.UploadBytes, "grouped page upload size");
         Equal((byte)1, data.Shapes[0].GetVoxel(0, 0, 0), "full-page origin");
         Equal((byte)1, data.Shapes[0].GetVoxel(15, 15, 15), "full-page far corner");
         Equal(4096, data.Shapes[0].OccupiedVoxelCount, "full-page occupancy");
