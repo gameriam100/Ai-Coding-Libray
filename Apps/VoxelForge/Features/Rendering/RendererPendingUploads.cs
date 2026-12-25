@@ -268,7 +268,7 @@ internal sealed partial class VoxelOpenGlRenderer
             if (!EnsureSharedQuadIndexBuffer())
             {
                 RequeueChunkUpload(pair.Key, indexedMesh);
-                MemoryBudget.NoteGpuRefusal();
+                MemoryBudget.NoteGpuRefusal((long)IndexedChunkMeshBuilder.MaxQuadsPerChunk * 6L * sizeof(uint));
                 continue;
             }
             if (hasPrevious && previous!.VertexCapacityBytes > 0 && !reusePreviousRanges)
@@ -279,7 +279,7 @@ internal sealed partial class VoxelOpenGlRenderer
             if (bufferGrowthBytes > 0 && MemoryBudget.GpuBytes + bufferGrowthBytes > MemoryBudget.GpuLimitBytes)
             {
                 RequeueChunkUpload(pair.Key, indexedMesh);
-                MemoryBudget.NoteGpuRefusal();
+                MemoryBudget.NoteGpuRefusal(bufferGrowthBytes);
                 continue;
             }
             int vertexOffsetBytes = retainPreviousRange ? previous!.VertexOffsetBytes : -1;
@@ -292,7 +292,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 if (!TryAllocateChunkRange(vertexCapacityBytes, out vertexOffsetBytes))
                 {
                     RequeueChunkUpload(pair.Key, indexedMesh);
-                    MemoryBudget.NoteGpuRefusal();
+                    MemoryBudget.NoteGpuRefusal(vertexCapacityBytes);
                     continue;
                 }
                 allocatedVertexRange = true;
