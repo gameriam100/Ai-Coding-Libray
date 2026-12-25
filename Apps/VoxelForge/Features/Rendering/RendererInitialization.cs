@@ -14,41 +14,28 @@ internal sealed partial class VoxelOpenGlRenderer
                 InitializeGraphicsCapabilities();
                 break;
             case 1:
-                // Unified ray-DDA chunks carry no indexed voxel triangles.
-                // Keep the legacy shaders available for rollback, but do not
-                // compile them on the active renderer startup path.
-                if (!VoxelRenderingMode.UseUnifiedHierarchicalRayVoxelRendering)
-                {
-                    _blockProgram = CreateProgram("block surface", BlockVertexShader, BlockFragmentShader);
-                    _blockOpaqueProgram = CreateProgram("opaque block surface", BlockVertexShader, BlockOpaqueFragmentShader);
-                }
+                _blockProgram = CreateProgram(BlockVertexShader, BlockFragmentShader);
+                _blockOpaqueProgram = CreateProgram(BlockVertexShader, BlockOpaqueFragmentShader);
                 break;
             case 2:
-                if (!Demo7EngineMode.Active)
-                    _lineProgram = CreateProgram("line overlay", LineVertexShader, LineFragmentShader);
+                _lineProgram = CreateProgram(LineVertexShader, LineFragmentShader);
                 break;
             case 3:
-                if (!Demo7EngineMode.Active)
-                    _particleProgram = CreateProgram("particle", ParticleVertexShader, ParticleFragmentShader);
+                _particleProgram = CreateProgram(ParticleVertexShader, ParticleFragmentShader);
                 break;
             case 4:
-                if (!Demo7EngineMode.Active)
-                    _overlayProgram = CreateProgram("editor overlay", OverlayVertexShader, OverlayFragmentShader);
+                _overlayProgram = CreateProgram(OverlayVertexShader, OverlayFragmentShader);
                 break;
             case 5:
-                if (!Demo7EngineMode.Active)
-                    _presentProgram = CreateProgram("scaled-frame presentation", PresentVertexShader, PresentFragmentShader);
+                _presentProgram = CreateProgram(PresentVertexShader, PresentFragmentShader);
                 break;
             case 6:
-                if (!Demo7EngineMode.Active)
+                var skybox = new SkyboxMesh();
+                lock (_skyTimeSync)
                 {
-                    var skybox = new SkyboxMesh();
-                    lock (_skyTimeSync)
-                    {
-                        _skyboxMesh = skybox;
-                        if (_pendingSkyTime is double savedTime) skybox.SetTime(savedTime);
-                        if (_pendingSkyTimeSpeed is double savedSpeed) skybox.SetTimeSpeed(savedSpeed);
-                    }
+                    _skyboxMesh = skybox;
+                    if (_pendingSkyTime is double savedTime) skybox.SetTime(savedTime);
+                    if (_pendingSkyTimeSpeed is double savedSpeed) skybox.SetTimeSpeed(savedSpeed);
                 }
                 break;
             case 7:
@@ -86,10 +73,6 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private void InitializeRendererResources()
     {
-        // Demo 7 owns its own full-screen ray program, world textures and VAO.
-        // Do not allocate legacy mesh, grid, particle or overlay resources.
-        if (Demo7EngineMode.Active) return;
-
         _presentTextureLoc = GL.GetUniformLocation(_presentProgram, "uSource");
         _presentVao = GL.GenVertexArray();
         _crosshairVao = GL.GenVertexArray();
@@ -98,38 +81,35 @@ internal sealed partial class VoxelOpenGlRenderer
         _gridColorVao = GL.GenVertexArray();
         _gridColorVbo = GL.GenBuffer();
         InitializeColorBuffer(_gridColorVao, _gridColorVbo);
-        if (!VoxelRenderingMode.UseUnifiedHierarchicalRayVoxelRendering)
-        {
-            _blockModelViewProjectionLoc = GL.GetUniformLocation(_blockProgram, "uModelViewProjection");
-            _opaqueModelViewProjectionLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uModelViewProjection");
-            _opaqueRegionTranslationLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uRegionTranslation");
-            _opaqueSunLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uSunDirection");
-            _opaqueAmbientLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uAmbientIntensity");
-            _opaqueDirectLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uDirectIntensity");
-            _opaqueSunColorLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uSunColor");
-            _opaqueCameraLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uCameraPosition");
-            _opaqueAtlasLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uAtlas");
-            _opaqueAtmosphereLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uAtmosphereEnabled");
-            _opaqueSimpleDetailLightingLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uSimpleDetailLighting");
-            _blockRegionTranslationLoc = GL.GetUniformLocation(_blockProgram, "uRegionTranslation");
-            _blockSunLoc = GL.GetUniformLocation(_blockProgram, "uSunDirection");
-            _blockAmbientLoc = GL.GetUniformLocation(_blockProgram, "uAmbientIntensity");
-            _blockDirectLoc = GL.GetUniformLocation(_blockProgram, "uDirectIntensity");
-            _blockSunColorLoc = GL.GetUniformLocation(_blockProgram, "uSunColor");
-            _blockCameraLoc = GL.GetUniformLocation(_blockProgram, "uCameraPosition");
-            _blockAtlasLoc = GL.GetUniformLocation(_blockProgram, "uAtlas");
-            _blockAtmosphereLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEnabled");
-            _blockSimpleDetailLightingLoc = GL.GetUniformLocation(_blockProgram, "uSimpleDetailLighting");
-            _blockEdgeFadeHorizontalStartLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeHorizontalStart");
-            _blockEdgeFadeHorizontalEndLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeHorizontalEnd");
-            _blockEdgeFadeVerticalStartLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeVerticalStart");
-            _blockEdgeFadeVerticalEndLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeVerticalEnd");
-            _blockLodFadeStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeStartSquared");
-            _blockLodFadeEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeEndSquared");
-            _blockLodFadeEnabledLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeEnabled");
-            _blockAtmosphereStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereStartSquared");
-            _blockAtmosphereEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEndSquared");
-        }
+        _blockModelViewProjectionLoc = GL.GetUniformLocation(_blockProgram, "uModelViewProjection");
+        _opaqueModelViewProjectionLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uModelViewProjection");
+        _opaqueRegionTranslationLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uRegionTranslation");
+        _opaqueSunLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uSunDirection");
+        _opaqueAmbientLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uAmbientIntensity");
+        _opaqueDirectLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uDirectIntensity");
+        _opaqueSunColorLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uSunColor");
+        _opaqueCameraLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uCameraPosition");
+        _opaqueAtlasLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uAtlas");
+        _opaqueAtmosphereLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uAtmosphereEnabled");
+        _opaqueSimpleDetailLightingLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uSimpleDetailLighting");
+        _blockRegionTranslationLoc = GL.GetUniformLocation(_blockProgram, "uRegionTranslation");
+        _blockSunLoc = GL.GetUniformLocation(_blockProgram, "uSunDirection");
+        _blockAmbientLoc = GL.GetUniformLocation(_blockProgram, "uAmbientIntensity");
+        _blockDirectLoc = GL.GetUniformLocation(_blockProgram, "uDirectIntensity");
+        _blockSunColorLoc = GL.GetUniformLocation(_blockProgram, "uSunColor");
+        _blockCameraLoc = GL.GetUniformLocation(_blockProgram, "uCameraPosition");
+        _blockAtlasLoc = GL.GetUniformLocation(_blockProgram, "uAtlas");
+        _blockAtmosphereLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEnabled");
+        _blockSimpleDetailLightingLoc = GL.GetUniformLocation(_blockProgram, "uSimpleDetailLighting");
+        _blockEdgeFadeHorizontalStartLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeHorizontalStart");
+        _blockEdgeFadeHorizontalEndLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeHorizontalEnd");
+        _blockEdgeFadeVerticalStartLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeVerticalStart");
+        _blockEdgeFadeVerticalEndLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeVerticalEnd");
+        _blockLodFadeStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeStartSquared");
+        _blockLodFadeEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeEndSquared");
+        _blockLodFadeEnabledLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeEnabled");
+        _blockAtmosphereStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereStartSquared");
+        _blockAtmosphereEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEndSquared");
         _lineModelLoc = GL.GetUniformLocation(_lineProgram, "uModel");
         _lineViewLoc = GL.GetUniformLocation(_lineProgram, "uView");
         _lineProjectionLoc = GL.GetUniformLocation(_lineProgram, "uProjection");
@@ -165,7 +145,7 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.DepthFunc(DepthFunction.Lequal);
         GL.Disable(EnableCap.CullFace);
         GL.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
-        // Demo 7 owns the active world shader and texture set; do not initialize the retired per-block proxy ray renderer.
+        InitializeRayVoxelShader();
     }
 
     private void InitializeGpuTimerQueries()

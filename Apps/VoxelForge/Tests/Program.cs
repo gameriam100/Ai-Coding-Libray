@@ -15,10 +15,7 @@ internal static class Program
                 Console.WriteLine($"  Iterations: {result.Iterations:N0}");
             }
 
-            Demo7VoxelWorldDiagnostics.RunAll();
-            Console.WriteLine("PASS: Demo 7 packed world snapshots, hierarchical ray traversal, block placement, and removal completed.");
             BoundedEditHistoryDiagnostics.RunAll();
-            SelectionEditCommitDiagnostics.RunAll();
             VolumeGenerationPreflightDiagnostics.RunAll();
             MicroVoxelRegionStoreDiagnostics.RunAll();
             MicroVoxelRegionPersistenceDiagnostics.RunAll();
@@ -60,7 +57,6 @@ internal static class Program
             Console.WriteLine("PASS: six-face grouped-ray occlusion and one-cell occupancy halo boundaries completed.");
             RayVoxelChunkDataDiagnostics.RunAll();
             MicroVoxelRayPayloadDiagnostics.RunAll();
-            HierarchicalMicroVoxelRayPayloadDiagnostics.RunAll();
             PendingRayVoxelUploadQueueDiagnostics.RunAll();
             Console.WriteLine("PASS: ray payload retry coalescing, invalidation, and upload-budget scheduling completed.");
             ChunkBuildVersionTrackerDiagnostics.RunAll();

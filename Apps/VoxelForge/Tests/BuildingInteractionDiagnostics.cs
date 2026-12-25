@@ -13,7 +13,6 @@ internal static class BuildingInteractionDiagnostics
         VerifyFirstPersonBuildModeCoverage();
         VerifyConnectedBlocksModeMigration();
         VerifyRayBoundaryNormalRules();
-        VerifyPlacementFaceResolution();
         VerifyHierarchicalRaySkipRules();
         VerifyMicroHierarchyParentGuard();
         VerifyCustomShapeSurfaceTraversal();
@@ -203,60 +202,6 @@ internal static class BuildingInteractionDiagnostics
             throw new InvalidOperationException("Connected Blocks mode must use standard full-size block operations.");
         if (BuildModeRules.UsesRegionSelection("Connected Blocks"))
             throw new InvalidOperationException("Connected Blocks must not route input through region selection.");
-    }
-
-    private static void VerifyPlacementFaceResolution()
-    {
-        static void Expect(
-            (int X, int Y, int Z) expected,
-            (int X, int Y, int Z) actual,
-            string scenario)
-        {
-            if (actual != expected)
-                throw new InvalidOperationException(
-                    $"Placement face resolution failed for {scenario}: expected {expected}, got {actual}.");
-        }
-
-        Expect((5, 7, -2),
-            BuildInteractionRules.ResolveAdjacentCell(4, 7, -2, 1, 0, 0, false),
-            "positive X face");
-        Expect((3, 7, -2),
-            BuildInteractionRules.ResolveAdjacentCell(4, 7, -2, -1, 0, 0, false),
-            "negative X face");
-        Expect((4, 8, -2),
-            BuildInteractionRules.ResolveAdjacentCell(4, 7, -2, 0, 1, 0, false),
-            "positive Y face");
-        Expect((4, 6, -2),
-            BuildInteractionRules.ResolveAdjacentCell(4, 7, -2, 0, -1, 0, false),
-            "negative Y face");
-        Expect((4, 7, -1),
-            BuildInteractionRules.ResolveAdjacentCell(4, 7, -2, 0, 0, 1, false),
-            "positive Z face");
-        Expect((4, 7, -3),
-            BuildInteractionRules.ResolveAdjacentCell(4, 7, -2, 0, 0, -1, false),
-            "negative Z face");
-
-        // Empty floor is the support plane itself, not a neighboring side cell.
-        Expect((4, 0, -2),
-            BuildInteractionRules.ResolveAdjacentCell(4, 0, -2, 0, 1, 0, true),
-            "floor hit");
-
-        // At edges/corners, retain the existing deterministic dominant-axis
-        // resolution so preview and click-to-place choose the same target.
-        Expect((5, 7, -2),
-            BuildInteractionRules.ResolveAdjacentCell(4, 7, -2, 0.8, 0.8, 0.1, false),
-            "X/Y edge tie");
-        Expect((4, 8, -2),
-            BuildInteractionRules.ResolveAdjacentCell(4, 7, -2, 0.1, 0.8, 0.8, false),
-            "Y/Z edge tie");
-        Expect((3, 7, -2),
-            BuildInteractionRules.ResolveAdjacentCell(4, 7, -2, -0.9, 0.6, 0.1, false),
-            "dominant negative X corner");
-
-        // Signed coordinates remain floor-consistent on both sides of zero.
-        Expect((-9, -4, 6),
-            BuildInteractionRules.ResolveAdjacentCell(-8, -4, 6, -1, 0, 0, false),
-            "negative world coordinate");
     }
 
     private static void VerifyRayBoundaryNormalRules()

@@ -236,7 +236,7 @@ public partial class MainWindow
 
     private void Undo()
     {
-        if (_selectionOperationInProgress || !_editHistory.CanUndo ||
+        if (!_editHistory.CanUndo ||
             !_editHistory.TryUndo(CaptureWorldEditHistorySnapshot(), out WorldEditHistorySnapshot snapshot))
             return;
 
@@ -247,7 +247,7 @@ public partial class MainWindow
 
     private void Redo()
     {
-        if (_selectionOperationInProgress || !_editHistory.CanRedo ||
+        if (!_editHistory.CanRedo ||
             !_editHistory.TryRedo(CaptureWorldEditHistorySnapshot(), out WorldEditHistorySnapshot snapshot))
             return;
 

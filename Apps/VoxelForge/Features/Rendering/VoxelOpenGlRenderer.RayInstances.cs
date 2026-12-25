@@ -50,33 +50,30 @@ internal sealed partial class VoxelOpenGlRenderer
     private int _rayVoxelProxyVao;
     private int _rayVoxelProxyVbo;
     private readonly Dictionary<(int X, int Y, int Z), RayVoxelGpuInstanceChunk> _rayVoxelInstanceChunks = new();
-    private long _rayVoxelGpuInstanceBufferBytes;
 
-    private readonly record struct RayVoxelInstanceDraw(
-        int Texture,
-        int CoarseTexture,
-        int FineSummaryTexture,
-        int Dimension,
-        int MaterialBits,
-        int VoxelsPerByte,
-        int CoarseStep,
-        int FineStep,
-        int Offset,
-        int Count);
+    private readonly record struct RayVoxelInstanceDraw(int Texture, int Offset, int Count);
 
     private sealed record RayVoxelGpuInstanceChunk(int Buffer, int Bytes, RayVoxelInstanceDraw[] Draws);
 
     public int RayVoxelGpuInstanceChunkCount => _rayVoxelInstanceChunks.Count;
-    public long RayVoxelGpuInstanceBufferBytes =>
-        Interlocked.Read(ref _rayVoxelGpuInstanceBufferBytes);
+    public long RayVoxelGpuInstanceBufferBytes
+    {
+        get
+        {
+            long bytes = 0;
+            foreach (RayVoxelGpuInstanceChunk chunk in _rayVoxelInstanceChunks.Values)
+                bytes += chunk.Bytes;
+            return bytes;
+        }
+    }
 
     private void SetChunkRayVoxelInstances((int X, int Y, int Z) key,
-        RayVoxelChunkData data, RayVoxelGpuShape[] gpuShapes)
+        RayVoxelChunkData data, int[] shapeTextures)
     {
         RemoveChunkRayVoxelInstances(key);
         if (data.IsEmpty) return;
-        if (gpuShapes.Length != data.Shapes.Length)
-            throw new ArgumentException("GPU ray shape table does not match the chunk shape table.", nameof(gpuShapes));
+        if (shapeTextures.Length != data.Shapes.Length)
+            throw new ArgumentException("Ray shape texture table does not match the chunk shape table.", nameof(shapeTextures));
 
         int shapeCount = data.Shapes.Length;
         var counts = new int[shapeCount];
@@ -98,11 +95,10 @@ internal sealed partial class VoxelOpenGlRenderer
         foreach (RayVoxelInstance instance in data.Instances)
         {
             int shape = instance.ShapeIndex;
-            bool tinyVoxel = (instance.Flags &
-                (RayVoxelInstanceFlags.MicroVoxel | RayVoxelInstanceFlags.HierarchicalMicroVoxelRegion)) != 0;
+            bool microVoxel = (instance.Flags & RayVoxelInstanceFlags.MicroVoxel) != 0;
             if (cursors[shape] == offsets[shape])
-                microVoxelShapes[shape] = tinyVoxel;
-            else if (microVoxelShapes[shape] != tinyVoxel)
+                microVoxelShapes[shape] = microVoxel;
+            else if (microVoxelShapes[shape] != microVoxel)
                 throw new InvalidOperationException("A ray voxel shape batch cannot mix block and microvoxel instances.");
             packed[cursors[shape]++] = new RayVoxelGpuInstance
             {
@@ -127,18 +123,8 @@ internal sealed partial class VoxelOpenGlRenderer
         for (int i = 0; i < shapeCount; i++)
         {
             if (counts[i] == 0) continue;
-            RayVoxelGpuShape gpuShape = gpuShapes[i];
-            draws.Add(new RayVoxelInstanceDraw(
-                gpuShape.Texture,
-                gpuShape.CoarseTexture,
-                gpuShape.FineSummaryTexture,
-                gpuShape.Dimension,
-                gpuShape.MaterialBits,
-                gpuShape.VoxelsPerByte,
-                gpuShape.CoarseStep,
-                gpuShape.FineStep,
-                offsets[i] * RayVoxelGpuInstanceStride,
-                counts[i]));
+            draws.Add(new RayVoxelInstanceDraw(shapeTextures[i],
+                offsets[i] * RayVoxelGpuInstanceStride, counts[i]));
         }
 
         EnsureRayVoxelProxyMesh();
@@ -152,7 +138,6 @@ internal sealed partial class VoxelOpenGlRenderer
             GL.BufferData(BufferTarget.ArrayBuffer, bytes, packed, BufferUsageHint.StaticDraw);
             _rayVoxelInstanceChunks[key] = new RayVoxelGpuInstanceChunk(buffer, bytes, draws.ToArray());
             MemoryBudget.AddGpu(bytes);
-            Interlocked.Add(ref _rayVoxelGpuInstanceBufferBytes, bytes);
             _lastUploadedBytes += bytes;
         }
         catch
@@ -171,7 +156,6 @@ internal sealed partial class VoxelOpenGlRenderer
         if (!_rayVoxelInstanceChunks.Remove(key, out RayVoxelGpuInstanceChunk? old)) return;
         GL.DeleteBuffer(old.Buffer);
         MemoryBudget.AddGpu(-old.Bytes);
-        Interlocked.Add(ref _rayVoxelGpuInstanceBufferBytes, -old.Bytes);
     }
 
     private void ClearChunkRayVoxelInstances()
@@ -180,7 +164,6 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             GL.DeleteBuffer(chunk.Buffer);
             MemoryBudget.AddGpu(-chunk.Bytes);
-            Interlocked.Add(ref _rayVoxelGpuInstanceBufferBytes, -chunk.Bytes);
         }
         _rayVoxelInstanceChunks.Clear();
     }

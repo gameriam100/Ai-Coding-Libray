@@ -291,10 +291,9 @@ public partial class MainWindow
                     var detailBatches = new List<DetailBatch>();
                     int baseQuadCount = 0;
 
-                    // The indexed-mesh generator is retained only as an emergency
-                    // rollback. The default path returns a ray-only chunk for every
-                    // regular block, custom 3D shape, and tiny-voxel representation.
-                    if (!VoxelRenderingMode.UseUnifiedHierarchicalRayVoxelRendering)
+                    // Retain the original mesh implementation as a one-line developer
+                    // fallback while the unified DDA path is validated on Windows GPUs.
+                    if (!UseUnifiedHierarchicalRayVoxelRendering)
                     {
                         BlockCellSnapshot[] plainCells = Array.FindAll(cells,
                             entry => !customShapes.ContainsKey(entry.BlockId));

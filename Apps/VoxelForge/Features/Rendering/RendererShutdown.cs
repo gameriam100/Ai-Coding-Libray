@@ -23,8 +23,6 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         _gpuTimerQueriesSupported = false;
 
-        _demo7RayRenderer?.Dispose();
-        _demo7RayRenderer = null;
         ClearChunkRayVoxelData();
         ClearChunkDetails();
         ReleaseRayVoxelTextureResources();
