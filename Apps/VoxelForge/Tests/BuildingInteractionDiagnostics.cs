@@ -14,6 +14,7 @@ internal static class BuildingInteractionDiagnostics
         VerifyConnectedBlocksModeMigration();
         VerifyRayBoundaryNormalRules();
         VerifyHierarchicalRaySkipRules();
+        VerifyCustomShapeSurfaceTraversal();
         VerifyFirstPersonHoldRepeatRules();
 
         if (BuildInteractionRules.ShouldUseConnectedBlockAction(true, true, false))
@@ -351,6 +352,65 @@ internal static class BuildingInteractionDiagnostics
             normal != (1, 0, 0))
             throw new InvalidOperationException(
                 "Negative-ray 64³ skipping must cross from region zero into the negative region at x=0.");
+    }
+
+    private static void VerifyCustomShapeSurfaceTraversal()
+    {
+        var occupancy = new bool[RayVoxelShape.VoxelCount];
+        occupancy[8 + 16 * (8 + 16 * 8)] = true;
+
+        // Ray travels through a cut-out and reaches the one occupied fine voxel
+        // in a parent block at negative X/Z coordinates.
+        if (!CustomShapeRayTraversal.TryHitOccupiedVoxel(
+            occupancy,
+            blockX: -3, blockY: 0, blockZ: -2,
+            originX: -4, originY: 0.53125, originZ: -1.46875,
+            directionX: 1, directionY: 0, directionZ: 0,
+            segmentEnter: 1, segmentExit: 2,
+            entryNormalX: 0, entryNormalY: 0, entryNormalZ: 0,
+            out double hitTime, out var hitNormal) ||
+            Math.Abs(hitTime - 1.5) > 1e-8 ||
+            hitNormal != (-1.0, 0.0, 0.0))
+            throw new InvalidOperationException(
+                "Custom-shape picking must pass through empty 16³ cut-outs and return the first occupied surface at signed world coordinates.");
+
+        // The incoming parent-face normal must be retained for a camera-inside
+        // or segment-start-inside hit when no fine boundary has been crossed.
+        if (!CustomShapeRayTraversal.TryHitOccupiedVoxel(
+            occupancy,
+            blockX: -3, blockY: 0, blockZ: -2,
+            originX: -2.5, originY: 0.53125, originZ: -1.46875,
+            directionX: -1, directionY: 0, directionZ: 0,
+            segmentEnter: 0, segmentExit: 1,
+            entryNormalX: 1, entryNormalY: 0, entryNormalZ: 0,
+            out _, out hitNormal) ||
+            hitNormal != (1.0, 0.0, 0.0))
+            throw new InvalidOperationException(
+                "Custom-shape picking must retain the correct entry face when tracing begins inside the parent block.");
+
+        // A segment ending before the occupied fine voxel must not report a hit.
+        if (CustomShapeRayTraversal.TryHitOccupiedVoxel(
+            occupancy,
+            blockX: -3, blockY: 0, blockZ: -2,
+            originX: -4, originY: 0.53125, originZ: -1.46875,
+            directionX: 1, directionY: 0, directionZ: 0,
+            segmentEnter: 1, segmentExit: 1.4,
+            entryNormalX: 0, entryNormalY: 0, entryNormalZ: 0,
+            out _, out _))
+            throw new InvalidOperationException(
+                "A custom-shape hit beyond the parent-block segment exit must be rejected.");
+
+        // An empty custom shape never becomes a solid placement surface.
+        Array.Clear(occupancy);
+        if (CustomShapeRayTraversal.TryHitOccupiedVoxel(
+            occupancy,
+            blockX: -3, blockY: 0, blockZ: -2,
+            originX: -4, originY: 0.53125, originZ: -1.46875,
+            directionX: 1, directionY: 0, directionZ: 0,
+            segmentEnter: 1, segmentExit: 2,
+            entryNormalX: -1, entryNormalY: 0, entryNormalZ: 0,
+            out _, out _))
+            throw new InvalidOperationException("An empty custom-shape occupancy must never be pickable.");
     }
 
     private static void VerifyFirstPersonHoldRepeatRules()
