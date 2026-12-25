@@ -108,6 +108,106 @@ public partial class MainWindow
     }
 
     /// <summary>
+    /// Traces only the segment inside one parent block against its custom 16³
+    /// occupancy. This makes regular block-mode picking respect custom cut-outs
+    /// without changing the block-sized placement coordinate returned to tools.
+    /// </summary>
+    private static bool TryHitCustomBlockShape(
+        bool[] occupancy,
+        Cell blockCell,
+        Point3D rayOrigin,
+        Vector3D rayDirection,
+        double segmentEnter,
+        double segmentExit,
+        Vector3D entryNormal,
+        out double hitTime,
+        out Vector3D hitNormal)
+    {
+        hitTime = 0;
+        hitNormal = new Vector3D();
+        if (occupancy.Length != RayVoxelShape.VoxelCount)
+            return false;
+
+        const double startEpsilon = 1e-7;
+        Point3D start = rayOrigin + rayDirection * (segmentEnter + startEpsilon);
+        int x = Math.Clamp((int)Math.Floor((start.X - blockCell.X) * 16.0), 0, 15);
+        int y = Math.Clamp((int)Math.Floor((start.Y - blockCell.Y) * 16.0), 0, 15);
+        int z = Math.Clamp((int)Math.Floor((start.Z - blockCell.Z) * 16.0), 0, 15);
+        int stepX = Math.Sign(rayDirection.X);
+        int stepY = Math.Sign(rayDirection.Y);
+        int stepZ = Math.Sign(rayDirection.Z);
+        double deltaX = stepX == 0 ? double.PositiveInfinity : Math.Abs(1.0 / (rayDirection.X * 16.0));
+        double deltaY = stepY == 0 ? double.PositiveInfinity : Math.Abs(1.0 / (rayDirection.Y * 16.0));
+        double deltaZ = stepZ == 0 ? double.PositiveInfinity : Math.Abs(1.0 / (rayDirection.Z * 16.0));
+        double maxX = stepX > 0
+            ? (blockCell.X + (x + 1) / 16.0 - rayOrigin.X) / rayDirection.X
+            : stepX < 0
+                ? (blockCell.X + x / 16.0 - rayOrigin.X) / rayDirection.X
+                : double.PositiveInfinity;
+        double maxY = stepY > 0
+            ? (blockCell.Y + (y + 1) / 16.0 - rayOrigin.Y) / rayDirection.Y
+            : stepY < 0
+                ? (blockCell.Y + y / 16.0 - rayOrigin.Y) / rayDirection.Y
+                : double.PositiveInfinity;
+        double maxZ = stepZ > 0
+            ? (blockCell.Z + (z + 1) / 16.0 - rayOrigin.Z) / rayDirection.Z
+            : stepZ < 0
+                ? (blockCell.Z + z / 16.0 - rayOrigin.Z) / rayDirection.Z
+                : double.PositiveInfinity;
+
+        double currentT = segmentEnter;
+        Vector3D normal = entryNormal;
+        for (int step = 0; step < 48; step++)
+        {
+            if ((uint)x >= 16 || (uint)y >= 16 || (uint)z >= 16 ||
+                currentT > segmentExit + 1e-7)
+                break;
+
+            int index = x + 16 * (z + 16 * y);
+            if (occupancy[index])
+            {
+                if (normal.LengthSquared < 1e-8)
+                {
+                    if (Math.Abs(rayDirection.Y) >= Math.Abs(rayDirection.X) &&
+                        Math.Abs(rayDirection.Y) >= Math.Abs(rayDirection.Z))
+                        normal = new Vector3D(0, -Math.Sign(rayDirection.Y), 0);
+                    else if (Math.Abs(rayDirection.X) >= Math.Abs(rayDirection.Z))
+                        normal = new Vector3D(-Math.Sign(rayDirection.X), 0, 0);
+                    else
+                        normal = new Vector3D(0, 0, -Math.Sign(rayDirection.Z));
+                }
+
+                hitTime = currentT;
+                hitNormal = normal;
+                return true;
+            }
+
+            double nextT = Math.Min(maxX, Math.Min(maxY, maxZ));
+            if (!double.IsFinite(nextT) ||
+                nextT >= segmentExit - 1e-9)
+                break;
+
+            const double tieEpsilon = 1e-9;
+            bool crossedX = Math.Abs(maxX - nextT) <= tieEpsilon;
+            bool crossedY = Math.Abs(maxY - nextT) <= tieEpsilon;
+            bool crossedZ = Math.Abs(maxZ - nextT) <= tieEpsilon;
+            if (!crossedX && !crossedY && !crossedZ)
+                break;
+
+            if (crossedX) { x += stepX; maxX += deltaX; }
+            if (crossedY) { y += stepY; maxY += deltaY; }
+            if (crossedZ) { z += stepZ; maxZ += deltaZ; }
+            var boundaryNormal = BuildInteractionRules.ResolveRayBoundaryNormal(
+                crossedX, crossedY, crossedZ,
+                rayDirection.X, rayDirection.Y, rayDirection.Z);
+            normal = new Vector3D(boundaryNormal.X, boundaryNormal.Y, boundaryNormal.Z);
+            currentT = nextT;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Resolves one 1/16-block picking cell through the canonical whole-block
     /// and microvoxel layers. Custom block occupancy is tested at the matching
     /// local 16³ coordinate, so a custom shape does not behave like a solid cube.
