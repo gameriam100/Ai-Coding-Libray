@@ -297,6 +297,7 @@ public partial class MainWindow : Window
     private int _lastStreamCameraChunkZ = int.MinValue;
     private int _lastStreamRenderRadius = -1;
     private int _lastStreamVerticalRenderRadius = -1;
+    private int _lastStreamRetentionBufferChunks = -1;
     private long _nextChunkStreamDispatchTimestamp;
     private readonly IVoxelRenderBackend _renderBackend;
     private readonly RenderBackendCoordinator _renderCoordinator;
