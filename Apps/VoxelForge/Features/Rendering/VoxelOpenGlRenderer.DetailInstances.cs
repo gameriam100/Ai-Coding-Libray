@@ -10,7 +10,7 @@ internal sealed partial class VoxelOpenGlRenderer
     private const int DetailInstanceStride = 4 * sizeof(float);
 
     private sealed class DetailShapeMesh { public int Buffer; public int Bytes; public int References; }
-    private sealed record DetailDraw(PackedVoxelVertex[] Key, int Vao, int Instances, int Bytes, int Count, int Indices);
+    private sealed record DetailDraw(PackedVoxelVertex[] Key, int Vao, int Instances, int Bytes, int Count, int Indices, int FarIndices);
 
     // Keyed by array reference: one GPU copy per shape, shared by every chunk.
     private readonly Dictionary<PackedVoxelVertex[], DetailShapeMesh> _detailShapes = new();
@@ -63,7 +63,7 @@ internal sealed partial class VoxelOpenGlRenderer
             MemoryBudget.AddGpu(instanceBytes);
             _lastUploadedBytes += instanceBytes + meshBytes;
             draws.Add(new DetailDraw(batch.Mesh, vao, instances, instanceBytes,
-                batch.Instances.Length / 4, batch.Mesh.Length / 4 * 6));
+                batch.Instances.Length / 4, batch.Mesh.Length / 4 * 6, CountFarQuads(batch.Mesh) * 6));
         }
         GL.BindBuffer(BufferTarget.ArrayBuffer, 0);
     }
@@ -72,13 +72,15 @@ internal sealed partial class VoxelOpenGlRenderer
         Vector3 cameraPosition, float lodFadeEndSquared, bool lodEnabled)
     {
         if (_chunkDetails.Count == 0) return;
-        float end = MathF.Sqrt(lodFadeEndSquared) + 13.8565f;
+        float farStart = MathF.Max(8f, MathF.Sqrt(lodFadeEndSquared) * 0.5f) + 13.8565f;
+        // Instanced blocks switch mesh instead of dissolving.
+        GL.Uniform1(_blockLodFadeEnabledLoc, 0);
         foreach (var pair in _chunkDetails)
         {
             var key = pair.Key;
             Vector3 center = new(key.X * 16f + 8f, key.Y * 16f + 8f, key.Z * 16f + 8f);
             if (!frustum.IntersectsSphere(center, 13.8565f)) continue;
-            if (lodEnabled && (center - cameraPosition).LengthSquared > end * end) continue;
+            bool far = lodEnabled && (center - cameraPosition).LengthSquared > farStart * farStart;
             Vector3 origin = new((key.X >> 1) * 32f, (key.Y >> 1) * 32f, (key.Z >> 1) * 32f);
             Matrix4 mvp = Matrix4.CreateTranslation(origin) * viewProjection;
             GL.UniformMatrix4(_blockModelViewProjectionLoc, true, ref mvp);
@@ -86,12 +88,31 @@ internal sealed partial class VoxelOpenGlRenderer
             GL.Uniform1(_blockSimpleDetailLightingLoc, 1);
             foreach (DetailDraw draw in pair.Value)
             {
+                int indices = far ? draw.FarIndices : draw.Indices;
+                if (indices == 0) continue;
                 GL.BindVertexArray(draw.Vao);
-                GL.DrawElementsInstanced(PrimitiveType.Triangles, draw.Indices,
+                GL.DrawElementsInstanced(PrimitiveType.Triangles, indices,
                     DrawElementsType.UnsignedInt, IntPtr.Zero, draw.Count);
                 _lastTotalDrawCalls++;
             }
         }
+    }
+
+    // Counts the leading quads that cover at least 4 tiny voxels.
+    private static int CountFarQuads(PackedVoxelVertex[] mesh)
+    {
+        const float unitsPerVoxel = ushort.MaxValue / (PackedVoxelVertexBuilder.RegionSize * 16f);
+        int quads = 0;
+        for (int i = 0; i + 3 < mesh.Length; i += 4)
+        {
+            PackedVoxelVertex a = mesh[i], b = mesh[i + 2];
+            int x = Math.Max(1, (int)MathF.Round(Math.Abs(a.X - b.X) / unitsPerVoxel));
+            int y = Math.Max(1, (int)MathF.Round(Math.Abs(a.Y - b.Y) / unitsPerVoxel));
+            int z = Math.Max(1, (int)MathF.Round(Math.Abs(a.Z - b.Z) / unitsPerVoxel));
+            if (x * y * z < 4) break;
+            quads++;
+        }
+        return quads;
     }
 
     private void RemoveChunkDetails((int X, int Y, int Z) key)

@@ -181,7 +181,7 @@ public partial class MainWindow
             (x, y, z) => IsChunkOccupied(occupancy, x, y, z),
             (x, y, z) => shapeAt[x + 1 + 18 * (y + 1 + 18 * (z + 1))],
             static (_, _, _, _) => 7,
-            cullHiddenFaces, regionOffsetX, regionOffsetY, regionOffsetZ, output, detailOutput, token, null);
+            cullHiddenFaces, regionOffsetX, regionOffsetY, regionOffsetZ, output, detailOutput, token, batches);
     }
 
     private static void BuildSmallBlockChunkVertices(RenderChunkKey key, SmallBlockSnapshot[] cells,

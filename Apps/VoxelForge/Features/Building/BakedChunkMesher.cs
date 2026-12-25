@@ -292,7 +292,8 @@ internal static class BakedChunkMesher
     private static PackedVoxelVertex[] CreateDetail(BakedBlockShape shape, int[]? layers)
     {
         var vertices = new List<PackedVoxelVertex>(shape.DetailQuadCount * 4);
-        foreach (BakedQuad quad in shape.Quads)
+        // Largest first: distant blocks draw only the start of this mesh.
+        foreach (BakedQuad quad in shape.Quads.OrderByDescending(q => q.Width * q.Height))
             if (!quad.OnEdge)
                 AddQuad(vertices, quad.Face, quad.Plane, quad.U, quad.V, quad.Width, quad.Height,
                     (layers is null ? 0 : layers[quad.Material]) + (quad.Face switch { 0 => 0, 1 => 1, _ => 2 }), 1f, 0f, 0, 0, 0);

@@ -194,11 +194,11 @@ internal sealed partial class VoxelOpenGlRenderer
             if (quality.DrawChunkPass && _chunks.Count > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                // Keep chunk faces two-sided until winding is visually verified
-                // across all generated greedy and microvoxel mesh variants.
-                GL.Disable(EnableCap.CullFace);
+                GL.Enable(EnableCap.CullFace);
+                GL.CullFace(TriangleFace.Back);
                 DrawChunks(camera, view, projection, renderDistance, verticalRenderDistance, aspect,
                     renderWidth, renderHeight, optimizations.MicrovoxelLod);
+                GL.Disable(EnableCap.CullFace);
                 if (collectDiagnostics)
                     chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }

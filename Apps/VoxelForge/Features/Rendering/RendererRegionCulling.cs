@@ -103,6 +103,17 @@ internal sealed partial class VoxelOpenGlRenderer
         float lodFadeEnd = (float)Math.Max(90.0, renderDistance * 0.98);
         float lodFadeStartSquared = lodFadeStart * lodFadeStart;
         float lodFadeEndSquared = lodFadeEnd * lodFadeEnd;
+        float detailFadeStart = lodFadeStart;
+        float detailFadeEnd = lodFadeEnd;
+        if (!camera.Orthographic)
+        {
+            float onePixelDistance = renderWidth /
+                (32f * MathF.Tan(camera.FieldOfViewRadians * 0.5f));
+            detailFadeEnd = Math.Clamp(onePixelDistance, 24f, lodFadeEnd);
+            detailFadeStart = Math.Max(8f, detailFadeEnd * 0.5f);
+        }
+        float detailFadeStartSquared = detailFadeStart * detailFadeStart;
+        float detailFadeEndSquared = detailFadeEnd * detailFadeEnd;
         if (_multiDrawCounts.Length < residentChunkCount)
         {
             _multiDrawCounts = new int[residentChunkCount];
@@ -158,7 +169,7 @@ internal sealed partial class VoxelOpenGlRenderer
             if (!IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
                 horizontalFadeStart, verticalFadeStart)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, lodFadeEndSquared, false, microvoxelLodEnabled,
+                camera.Position, detailFadeEndSquared, false, microvoxelLodEnabled,
                 _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc, _opaqueSimpleDetailLightingLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
@@ -176,8 +187,8 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.Uniform1(_blockEdgeFadeVerticalStartLoc, verticalFadeStart);
         GL.Uniform1(_blockEdgeFadeVerticalEndLoc, verticalFadeEnd);
         GL.Uniform1(_blockLodFadeEnabledLoc, 0);
-        GL.Uniform1(_blockLodFadeStartSquaredLoc, lodFadeStartSquared);
-        GL.Uniform1(_blockLodFadeEndSquaredLoc, lodFadeEndSquared);
+        GL.Uniform1(_blockLodFadeStartSquaredLoc, detailFadeStartSquared);
+        GL.Uniform1(_blockLodFadeEndSquaredLoc, detailFadeEndSquared);
         for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
         {
             RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
@@ -185,7 +196,7 @@ internal sealed partial class VoxelOpenGlRenderer
             if (IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
                 horizontalFadeStart, verticalFadeStart)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, lodFadeEndSquared, false, microvoxelLodEnabled,
+                camera.Position, detailFadeEndSquared, false, microvoxelLodEnabled,
                 _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSimpleDetailLightingLoc);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
@@ -202,13 +213,16 @@ internal sealed partial class VoxelOpenGlRenderer
             RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
             if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, lodFadeEndSquared, true, microvoxelLodEnabled,
+                camera.Position, detailFadeEndSquared, true, microvoxelLodEnabled,
                 _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSimpleDetailLightingLoc);
             if (drawn == 0) continue;
             drawSubmissionCount++;
             _lastChunkDrawCalls++;
             _lastTotalDrawCalls++;
         }
+
+        DrawDetailInstances(frustum, viewProjection, camera.Position,
+            detailFadeEndSquared, microvoxelLodEnabled);
 
         // DDA proxy instances render custom shapes and grouped microvoxels;
         // greedy triangle meshes remain active for ordinary blocks in the same chunk.
