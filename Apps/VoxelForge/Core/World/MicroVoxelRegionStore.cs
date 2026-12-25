@@ -475,20 +475,32 @@ internal sealed class MicroVoxelRegionStore
         PublishSnapshot();
     }
 
-    /// <summary>Atomically replaces the descriptor set after validating overlap and count bounds.</summary>
+    /// <summary>
+    /// Atomically replaces the descriptor set. Single-page descriptors are checked
+    /// in page-local buckets, so restoring many generated pages is linear rather
+    /// than rescanning the entire accumulated descriptor list for each insert.
+    /// </summary>
     public void ReplaceAll(IEnumerable<MicroVoxelRegionDescriptor> descriptors)
     {
         ArgumentNullException.ThrowIfNull(descriptors);
-        var candidate = new MicroVoxelRegionStore();
-        foreach (MicroVoxelRegionDescriptor descriptor in descriptors)
+        MicroVoxelRegionDescriptor[] candidate = descriptors.ToArray();
+        if (candidate.Any(descriptor => descriptor is null))
+            throw new ArgumentException("A compressed region descriptor cannot be null.", nameof(descriptors));
+
+        ValidateNonOverlapping(candidate);
+        long occupiedCount = 0;
+        foreach (MicroVoxelRegionDescriptor descriptor in candidate)
         {
-            ArgumentNullException.ThrowIfNull(descriptor);
-            candidate.AddDescriptor(descriptor);
+            descriptor.Bounds.Validate();
+            long count = descriptor.CountOccupied(descriptor.Bounds);
+            if (count == 0)
+                throw new ArgumentException("An empty descriptor cannot be stored.", nameof(descriptors));
+            occupiedCount = checked(occupiedCount + count);
         }
 
         _regions.Clear();
-        _regions.AddRange(candidate._regions);
-        _occupiedCount = candidate._occupiedCount;
+        _regions.AddRange(candidate);
+        _occupiedCount = occupiedCount;
         PublishSnapshot();
     }
 
@@ -628,6 +640,65 @@ internal sealed class MicroVoxelRegionStore
 
         PublishSnapshot();
         return new MicroVoxelPageMaterialization(occupancy, materials, count);
+    }
+
+    private static void ValidateNonOverlapping(IReadOnlyList<MicroVoxelRegionDescriptor> descriptors)
+    {
+        var singlePage = new Dictionary<(int X, int Y, int Z), List<MicroVoxelRegionDescriptor>>();
+        var multiPage = new List<MicroVoxelRegionDescriptor>();
+
+        foreach (MicroVoxelRegionDescriptor descriptor in descriptors)
+        {
+            MicroVoxelRegionBounds bounds = descriptor.Bounds;
+            bounds.Validate();
+            int minPageX = FloorDiv16(bounds.MinX);
+            int minPageY = FloorDiv16(bounds.MinY);
+            int minPageZ = FloorDiv16(bounds.MinZ);
+            int maxPageX = FloorDiv16(bounds.MaxX);
+            int maxPageY = FloorDiv16(bounds.MaxY);
+            int maxPageZ = FloorDiv16(bounds.MaxZ);
+            if (minPageX == maxPageX && minPageY == maxPageY && minPageZ == maxPageZ)
+            {
+                var key = (minPageX, minPageY, minPageZ);
+                if (!singlePage.TryGetValue(key, out List<MicroVoxelRegionDescriptor>? bucket))
+                    singlePage.Add(key, bucket = new List<MicroVoxelRegionDescriptor>());
+                foreach (MicroVoxelRegionDescriptor existing in bucket)
+                    if (existing.Bounds.Intersects(bounds))
+                        throw new ArgumentException("Compressed microvoxel regions cannot overlap.", nameof(descriptors));
+                bucket.Add(descriptor);
+            }
+            else
+            {
+                multiPage.Add(descriptor);
+            }
+        }
+
+        // Wider cuboids are usually generation-wide uniform/repeated regions and
+        // therefore few in number. Check them as a separate set, then against the
+        // page buckets without expanding any descriptor into per-page entries.
+        for (int i = 0; i < multiPage.Count; i++)
+        {
+            MicroVoxelRegionBounds bounds = multiPage[i].Bounds;
+            for (int j = i + 1; j < multiPage.Count; j++)
+                if (bounds.Intersects(multiPage[j].Bounds))
+                    throw new ArgumentException("Compressed microvoxel regions cannot overlap.", nameof(descriptors));
+
+            foreach (KeyValuePair<(int X, int Y, int Z), List<MicroVoxelRegionDescriptor>> entry in singlePage)
+            {
+                if (!bounds.Intersects(GetPageBounds(entry.Key.X, entry.Key.Y, entry.Key.Z)))
+                    continue;
+                foreach (MicroVoxelRegionDescriptor pageRegion in entry.Value)
+                    if (bounds.Intersects(pageRegion.Bounds))
+                        throw new ArgumentException("Compressed microvoxel regions cannot overlap.", nameof(descriptors));
+            }
+        }
+    }
+
+    private static int FloorDiv16(int value)
+    {
+        int quotient = value / PageEdge;
+        int remainder = value % PageEdge;
+        return remainder < 0 ? quotient - 1 : quotient;
     }
 
     // Readers on the player simulation and render workers use this immutable
