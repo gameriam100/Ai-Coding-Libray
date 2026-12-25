@@ -117,8 +117,17 @@ public partial class MainWindow
                 return true;
         }
 
-        return (_smallCellsByChunk.TryGetValue(key, out var microBlocks) && microBlocks.Count > 0) ||
-            _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key));
+        if (_smallCellsByChunk.TryGetValue(key, out var microBlocks) &&
+            microBlocks.Count > 0 &&
+            _hierarchicalVoxelWorld.IntersectsOccupiedCells(
+                VoxelResolution.MicroVoxel,
+                microBlocks.Select(static cell => (cell.X, cell.Y, cell.Z))))
+            return true;
+
+        // Descriptor-only regions are not represented in the materialized-cell
+        // candidate set. Keep their immutable bounds as candidates without
+        // expanding the compressed region into per-cell entries.
+        return _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key));
     }
 
     private RenderChunkKey[] GetRenderableChunkKeys()
