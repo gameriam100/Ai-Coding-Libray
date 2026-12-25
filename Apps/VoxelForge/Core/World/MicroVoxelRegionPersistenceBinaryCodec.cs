@@ -14,6 +14,48 @@ internal static class MicroVoxelRegionPersistenceBinaryCodec
     private const int OccupancyBytes = MicroVoxelRegionDescriptor.PatternWordCount * sizeof(ulong);
     private const int MaterialIndexBytes = MicroVoxelRegionDescriptor.PatternCellCount * sizeof(ushort);
 
+    private static readonly byte[] SidecarMagic = "VXMR"u8.ToArray();
+    private const ushort SidecarVersion = 1;
+
+    public static void WriteSidecar(
+        Stream destination,
+        IReadOnlyList<MicroVoxelRegionArchiveRecord>? records,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (!destination.CanWrite)
+            throw new ArgumentException("Destination stream is not writable.", nameof(destination));
+        destination.Write(SidecarMagic);
+        using var header = new BinaryWriter(destination, System.Text.Encoding.UTF8, leaveOpen: true);
+        header.Write(SidecarVersion);
+        header.Flush();
+        using var compressed = new BrotliStream(destination, CompressionLevel.Optimal, leaveOpen: true);
+        using var writer = new BinaryWriter(compressed, System.Text.Encoding.UTF8, leaveOpen: true);
+        Write(writer, records, cancellationToken);
+        writer.Flush();
+    }
+
+    public static MicroVoxelRegionArchiveRecord[] ReadSidecar(
+        Stream source,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        using var header = new BinaryReader(source, System.Text.Encoding.UTF8, leaveOpen: true);
+        byte[] magic = header.ReadBytes(SidecarMagic.Length);
+        if (!magic.SequenceEqual(SidecarMagic))
+            throw new InvalidDataException("Invalid autosave microvoxel-region signature.");
+        ushort version = header.ReadUInt16();
+        if (version != SidecarVersion)
+            throw new InvalidDataException($"Unsupported autosave microvoxel-region version: {version}.");
+
+        using var compressed = new BrotliStream(source, CompressionMode.Decompress, leaveOpen: true);
+        using var reader = new BinaryReader(compressed, System.Text.Encoding.UTF8, leaveOpen: true);
+        MicroVoxelRegionArchiveRecord[] records = Read(reader, cancellationToken);
+        if (compressed.ReadByte() != -1)
+            throw new InvalidDataException("The autosave microvoxel-region sidecar has trailing data.");
+        return records;
+    }
+
     public static void Write(
         BinaryWriter writer,
         IReadOnlyList<MicroVoxelRegionArchiveRecord>? records,
