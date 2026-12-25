@@ -50,12 +50,14 @@ public partial class MainWindow
     private static RayVoxelChunkData BuildRayVoxelChunkData(
         RenderChunkKey key,
         SmallBlockSnapshot[] smallCells,
+        IReadOnlyList<MicroVoxelRegionDescriptor> compressedRegions,
         IReadOnlyDictionary<string, int> layerBases,
+        IReadOnlyDictionary<ushort, int> materialLayerBases,
         byte[] occupancy,
         BlockLightSource[] lightSources,
         CancellationToken token)
     {
-        if (smallCells.Length == 0)
+        if (smallCells.Length == 0 && compressedRegions.Count == 0)
             return RayVoxelChunkData.Empty;
 
         const int microChunkSize = RenderChunkSize * 16;
@@ -108,6 +110,12 @@ public partial class MainWindow
                     key.Y * RenderChunkSize + y, key.Z * RenderChunkSize + z), lightSources),
                 shapeKey: "micro:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(materials)));
         }
+
+        MicroVoxelRayPayloadBuilder.AddCompressedRegions(
+            builder, key.X, key.Y, key.Z, compressedRegions,
+            materialLayerBases, occupancy,
+            (x, y, z) => ComputeBlockLightBucket(new Cell(x, y, z), lightSources),
+            token);
 
         return builder.Build();
 
