@@ -130,59 +130,90 @@ internal static class ChunkVisibilityCandidateDiagnostics
     {
         var chunk = new MicroVoxelRegionBounds(0, 0, 0, 255, 255, 255);
         var partialMinX = new MicroVoxelRegionBounds(0, 64, 128, 32, 127, 191);
-        var xSeams = ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(
-            [partialMinX], chunk);
-        if (xSeams != new CompressedRegionSeamOffsets(-1, 0, 0, 0, 0, 0))
-            throw new InvalidOperationException(
-                "A partial overlap on the minimum-X face must refresh the adjacent chunk even when Y/Z do not reach their far edges.");
+        ExpectSeamOffsets(
+            ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets([partialMinX], chunk),
+            "minimum-X face",
+            (-1, 0, 0));
 
         var partialMaxX = new MicroVoxelRegionBounds(223, 64, 128, 255, 127, 191);
-        var xMaxSeams = ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(
-            [partialMaxX], chunk);
-        if (xMaxSeams != new CompressedRegionSeamOffsets(0, 1, 0, 0, 0, 0))
-            throw new InvalidOperationException(
-                "A partial overlap on the maximum-X face must refresh the adjacent chunk.");
+        ExpectSeamOffsets(
+            ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets([partialMaxX], chunk),
+            "maximum-X face",
+            (1, 0, 0));
 
         var partialMinY = new MicroVoxelRegionBounds(64, 0, 128, 127, 32, 191);
-        var ySeams = ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(
-            [partialMinY], chunk);
-        if (ySeams != new CompressedRegionSeamOffsets(0, 0, -1, 0, 0, 0))
-            throw new InvalidOperationException(
-                "A partial overlap on the minimum-Y face must refresh the adjacent chunk.");
+        ExpectSeamOffsets(
+            ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets([partialMinY], chunk),
+            "minimum-Y face",
+            (0, -1, 0));
 
         var partialMaxY = new MicroVoxelRegionBounds(64, 223, 128, 127, 255, 191);
-        var yMaxSeams = ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(
-            [partialMaxY], chunk);
-        if (yMaxSeams != new CompressedRegionSeamOffsets(0, 0, 0, 1, 0, 0))
-            throw new InvalidOperationException(
-                "A partial overlap on the maximum-Y face must refresh the adjacent chunk.");
+        ExpectSeamOffsets(
+            ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets([partialMaxY], chunk),
+            "maximum-Y face",
+            (0, 1, 0));
 
         var partialMinZ = new MicroVoxelRegionBounds(128, 64, 0, 191, 127, 32);
-        var zMinSeams = ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(
-            [partialMinZ], chunk);
-        if (zMinSeams != new CompressedRegionSeamOffsets(0, 0, 0, 0, -1, 0))
-            throw new InvalidOperationException(
-                "A partial overlap on the minimum-Z face must refresh the adjacent chunk.");
+        ExpectSeamOffsets(
+            ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets([partialMinZ], chunk),
+            "minimum-Z face",
+            (0, 0, -1));
 
         var partialMaxZ = new MicroVoxelRegionBounds(64, 128, 223, 127, 191, 255);
-        var zMaxSeams = ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(
-            [partialMaxZ], chunk);
-        if (zMaxSeams != new CompressedRegionSeamOffsets(0, 0, 0, 0, 0, 1))
-            throw new InvalidOperationException(
-                "A partial overlap on the maximum-Z face must refresh the adjacent chunk.");
+        ExpectSeamOffsets(
+            ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets([partialMaxZ], chunk),
+            "maximum-Z face",
+            (0, 0, 1));
 
         var noOverlap = new MicroVoxelRegionBounds(300, 300, 300, 350, 350, 350);
-        if (ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(
-            [noOverlap], chunk) != default)
-            throw new InvalidOperationException(
-                "A compressed region outside the render chunk must not produce seam neighbors.");
+        ExpectSeamOffsets(
+            ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets([noOverlap], chunk),
+            "no overlap");
 
         var corner = new MicroVoxelRegionBounds(0, 0, 0, 31, 31, 31);
-        var cornerSeams = ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(
-            [corner], chunk);
-        if (cornerSeams != new CompressedRegionSeamOffsets(-1, 0, -1, 0, -1, 0))
-            throw new InvalidOperationException(
-                "A compressed region touching three minimum faces must refresh all three face, edge, and corner neighbor directions.");
+        ExpectSeamOffsets(
+            ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets([corner], chunk),
+            "minimum corner",
+            (-1, 0, 0), (0, -1, 0), (0, 0, -1),
+            (-1, -1, 0), (-1, 0, -1), (0, -1, -1),
+            (-1, -1, -1));
+
+        // Different descriptors may touch different faces, but neither touches
+        // their shared edge. Do not refresh a diagonal chunk from the union of
+        // unrelated per-axis flags.
+        var separateMinX = new MicroVoxelRegionBounds(0, 64, 128, 32, 127, 191);
+        var separateMaxY = new MicroVoxelRegionBounds(64, 223, 128, 127, 255, 191);
+        ExpectSeamOffsets(
+            ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(
+                [separateMinX, separateMaxY], chunk),
+            "separate face descriptors",
+            (-1, 0, 0), (0, 1, 0));
+
+        // A single descriptor that touches both faces does legitimately change
+        // the shared edge as well as the two face neighbors.
+        var sharedEdge = new MicroVoxelRegionBounds(0, 223, 128, 32, 255, 191);
+        ExpectSeamOffsets(
+            ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets([sharedEdge], chunk),
+            "one descriptor touching two faces",
+            (-1, 0, 0), (0, 1, 0), (-1, 1, 0));
+    }
+
+    private static void ExpectSeamOffsets(
+        CompressedRegionSeamOffsets actual,
+        string scenario,
+        params (int X, int Y, int Z)[] expected)
+    {
+        var expectedSet = expected.ToHashSet();
+        for (int x = -1; x <= 1; x++)
+        for (int y = -1; y <= 1; y++)
+        for (int z = -1; z <= 1; z++)
+        {
+            if (x == 0 && y == 0 && z == 0) continue;
+            bool expectedContains = expectedSet.Contains((x, y, z));
+            if (actual.Contains(x, y, z) != expectedContains)
+                throw new InvalidOperationException(
+                    $"Compressed-region seam planning failed for {scenario} at offset {x},{y},{z}.");
+        }
     }
 
     private static void VerifySignedAndExtremeOffsets()
