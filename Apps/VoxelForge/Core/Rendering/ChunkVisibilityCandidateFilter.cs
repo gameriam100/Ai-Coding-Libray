@@ -4,15 +4,27 @@ internal readonly record struct RenderChunkKeyBounds(
     int MinX, int MinY, int MinZ,
     int MaxX, int MaxY, int MaxZ);
 
-internal readonly record struct CompressedRegionSeamOffsets(
-    int MinX, int MaxX, int MinY, int MaxY, int MinZ, int MaxZ);
+internal readonly record struct CompressedRegionSeamOffsets(uint NeighborMask)
+{
+    public bool Contains(int offsetX, int offsetY, int offsetZ)
+    {
+        if (offsetX is < -1 or > 1 ||
+            offsetY is < -1 or > 1 ||
+            offsetZ is < -1 or > 1 ||
+            (offsetX == 0 && offsetY == 0 && offsetZ == 0))
+            return false;
+
+        int bitIndex = (offsetX + 1) * 9 + (offsetY + 1) * 3 + offsetZ + 1;
+        return (NeighborMask & (1u << bitIndex)) != 0;
+    }
+}
 
 internal static class ChunkVisibilityCandidateFilter
 {
     /// <summary>
-    /// Returns the one-chunk halo directions touched by compressed-region
-    /// bounds on each face of a render chunk. The other two axes use true range
-    /// overlap, so partial face coverage still marks the adjacent chunk.
+    /// Returns only face, edge, and corner halo directions touched by the same
+    /// descriptor. Keeping descriptor identity through the offset calculation
+    /// avoids cross-product false positives between unrelated face overlaps.
     /// </summary>
     public static CompressedRegionSeamOffsets GetCompressedRegionSeamOffsets(
         IReadOnlyList<MicroVoxelRegionBounds> regions,
@@ -25,26 +37,56 @@ internal static class ChunkVisibilityCandidateFilter
         static bool Overlaps(long minA, long maxA, long minB, long maxB) =>
             minA <= maxB && maxA >= minB;
 
-        bool TouchesX(long x) => regions.Any(region =>
-            region.MinX <= x && region.MaxX >= x &&
-            Overlaps(region.MinY, region.MaxY, chunk.MinY, chunk.MaxY) &&
-            Overlaps(region.MinZ, region.MaxZ, chunk.MinZ, chunk.MaxZ));
-        bool TouchesY(long y) => regions.Any(region =>
-            region.MinY <= y && region.MaxY >= y &&
-            Overlaps(region.MinX, region.MaxX, chunk.MinX, chunk.MaxX) &&
-            Overlaps(region.MinZ, region.MaxZ, chunk.MinZ, chunk.MaxZ));
-        bool TouchesZ(long z) => regions.Any(region =>
-            region.MinZ <= z && region.MaxZ >= z &&
-            Overlaps(region.MinX, region.MaxX, chunk.MinX, chunk.MaxX) &&
-            Overlaps(region.MinY, region.MaxY, chunk.MinY, chunk.MaxY));
+        static bool Touches(long regionMin, long regionMax, long plane) =>
+            regionMin <= plane && regionMax >= plane;
 
-        return new CompressedRegionSeamOffsets(
-            TouchesX(chunk.MinX) ? -1 : 0,
-            TouchesX(chunk.MaxX) ? 1 : 0,
-            TouchesY(chunk.MinY) ? -1 : 0,
-            TouchesY(chunk.MaxY) ? 1 : 0,
-            TouchesZ(chunk.MinZ) ? -1 : 0,
-            TouchesZ(chunk.MaxZ) ? 1 : 0);
+        uint neighborMask = 0;
+        foreach (MicroVoxelRegionBounds region in regions)
+        {
+            for (int offsetX = -1; offsetX <= 1; offsetX++)
+            {
+                bool touchesX = offsetX switch
+                {
+                    -1 => Touches(region.MinX, region.MaxX, chunk.MinX),
+                    0 => Overlaps(region.MinX, region.MaxX, chunk.MinX, chunk.MaxX),
+                    _ => Touches(region.MinX, region.MaxX, chunk.MaxX)
+                };
+                if (!touchesX) continue;
+
+                for (int offsetY = -1; offsetY <= 1; offsetY++)
+                {
+                    bool touchesY = offsetY switch
+                    {
+                        -1 => Touches(region.MinY, region.MaxY, chunk.MinY),
+                        0 => Overlaps(region.MinY, region.MaxY, chunk.MinY, chunk.MaxY),
+                        _ => Touches(region.MinY, region.MaxY, chunk.MaxY)
+                    };
+                    if (!touchesY) continue;
+
+                    for (int offsetZ = -1; offsetZ <= 1; offsetZ++)
+                    {
+                        if (offsetX == 0 && offsetY == 0 && offsetZ == 0)
+                            continue;
+
+                        bool touchesZ = offsetZ switch
+                        {
+                            -1 => Touches(region.MinZ, region.MaxZ, chunk.MinZ),
+                            0 => Overlaps(region.MinZ, region.MaxZ, chunk.MinZ, chunk.MaxZ),
+                            _ => Touches(region.MinZ, region.MaxZ, chunk.MaxZ)
+                        };
+                        if (!touchesZ) continue;
+
+                        int bitIndex =
+                            (offsetX + 1) * 9 +
+                            (offsetY + 1) * 3 +
+                            offsetZ + 1;
+                        neighborMask |= 1u << bitIndex;
+                    }
+                }
+            }
+        }
+
+        return new CompressedRegionSeamOffsets(neighborMask);
     }
 
     public static int GetCandidateRadius(int renderDistanceChunks) =>
