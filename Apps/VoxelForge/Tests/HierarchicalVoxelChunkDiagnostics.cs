@@ -5,11 +5,51 @@ internal static class HierarchicalVoxelChunkDiagnostics
     public static void RunAll()
     {
         VerifyHierarchyTransitions();
+        VerifyEmptyRegionStorageIsLazy();
         VerifyMaterialAndRevisionSemantics();
         VerifySignedWorldAddressing();
         VerifySnapshotIsolationAndDirtyBounds();
         VerifyPackedCopiesAndDenseMaterialPromotion();
         VerifyRandomizedHierarchyAgainstOracle();
+    }
+
+    private static void VerifyEmptyRegionStorageIsLazy()
+    {
+        var chunk = new HierarchicalVoxelChunk(new HierarchicalVoxelChunkKey(-1, 0, -1));
+        if (chunk.AllocatedOccupancyStorageBytes != 0 || !chunk.IsEmpty ||
+            chunk.GetTraversalStepSize(63, 0, 63, out ushort emptyMaterial) != 64 ||
+            emptyMaterial != 0 ||
+            chunk.IntersectsOccupiedBox(0, 0, 0, 63, 63, 63))
+            throw new InvalidOperationException("An empty hierarchy region must answer queries without allocating occupancy arrays.");
+
+        HierarchicalVoxelChunkSnapshot emptySnapshot = chunk.CaptureSnapshot();
+        if (emptySnapshot.VoxelOccupancy.Length != HierarchicalVoxelChunk.VoxelWordCount ||
+            emptySnapshot.TwoCellOccupancy.Length != HierarchicalVoxelChunk.TwoCellWordCount ||
+            emptySnapshot.EightCellOccupancy.Length != HierarchicalVoxelChunk.EightCellWordCount ||
+            emptySnapshot.VoxelOccupancy.Any(word => word != 0) ||
+            emptySnapshot.TwoCellOccupancy.Any(word => word != 0) ||
+            emptySnapshot.EightCellOccupancy.Any(word => word != 0) ||
+            chunk.AllocatedOccupancyStorageBytes != 0)
+            throw new InvalidOperationException("An empty immutable snapshot must contain zero-filled arrays without retaining them in the live region.");
+
+        chunk.SetVoxel(63, 63, 63, 23);
+        if (chunk.AllocatedOccupancyStorageBytes == 0 ||
+            chunk.GetTraversalStepSize(63, 63, 63, out ushort material) != 1 ||
+            material != 23)
+            throw new InvalidOperationException("The first occupied voxel must lazily allocate and populate hierarchy storage.");
+
+        chunk.SetVoxel(63, 63, 63, 0);
+        if (!chunk.IsEmpty || chunk.AllocatedOccupancyStorageBytes != 0 ||
+            chunk.GetTraversalStepSize(63, 63, 63, out material) != 64 ||
+            material != 0)
+            throw new InvalidOperationException("Removing the final voxel must release the packed hierarchy arrays.");
+
+        HierarchicalVoxelChunkSnapshot removal = chunk.CaptureSnapshotAndClearDirtyBounds();
+        if (removal.VoxelOccupancy.Length != HierarchicalVoxelChunk.VoxelWordCount ||
+            removal.VoxelOccupancy.Any(word => word != 0) ||
+            removal.DirtyBounds is null ||
+            chunk.AllocatedOccupancyStorageBytes != 0)
+            throw new InvalidOperationException("A dirty empty-region removal snapshot must retain zero data but not live occupancy arrays.");
     }
 
     private static void VerifyHierarchyTransitions()
