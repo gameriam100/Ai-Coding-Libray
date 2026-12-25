@@ -17,6 +17,7 @@
     <Compile Include="../Features/Player/PlayerMovementRules.cs" Link="Source/PlayerMovementRules.cs" />
     <Compile Include="../Core/Rendering/ChunkOccupancySnapshotBuilder.cs" Link="Source/ChunkOccupancySnapshotBuilder.cs" />
     <Compile Include="../Core/Rendering/ChunkOccupancyRules.cs" Link="Source/ChunkOccupancyRules.cs" />
+    <Compile Include="../Core/Rendering/ChunkDistanceMath.cs" Link="Source/ChunkDistanceMath.cs" />
     <Compile Include="../Core/Rendering/ChunkRangeMath.cs" Link="Source/ChunkRangeMath.cs" />
     <Compile Include="../Core/Rendering/ChunkRegionMath.cs" Link="Source/ChunkRegionMath.cs" />
     <Compile Include="../Core/Rendering/RayVoxelChunkData.cs" Link="Source/RayVoxelChunkData.cs" />
