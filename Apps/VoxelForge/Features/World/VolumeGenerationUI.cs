@@ -24,7 +24,6 @@ public partial class MainWindow
     private bool _volumeGenerationRunning;
     private bool _volumeGenerationProducerComplete;
     private bool _volumeGenerationGenerationCompleted;
-    private bool _volumeGenerationGenerationCompleted;
     private bool _volumeGenerationRenderComplete;
     private bool _volumeGenerationCancelled;
     private bool _volumeGenerationAwaitingRenderResidency;
@@ -366,7 +365,6 @@ public partial class MainWindow
         _volumeGenerationRunning = true;
         _volumeGenerationProducerComplete = false;
         _volumeGenerationGenerationCompleted = false;
-        _volumeGenerationGenerationCompleted = false;
         _volumeGenerationRenderComplete = false;
         _volumeGenerationCancelled = false;
         _volumeGenerationAwaitingRenderResidency = false;
@@ -534,7 +532,7 @@ public partial class MainWindow
         if (_volumeGenerationRenderTargets.Count == 0)
         {
             _volumeGenerationRenderComplete = true;
-            _volumeGenerationPhase = "World-data commit complete. No render regions were produced.";
+            _volumeGenerationPhase = "Generation complete; no occupied render regions were produced, so no world-data edit was required.";
             UpdateVolumeGenerationProgress();
             return;
         }
@@ -679,8 +677,6 @@ public partial class MainWindow
         VolumeGenerationMetricsSnapshot snapshot = _volumeGenerationMetrics?.Snapshot ?? default;
         if (snapshot.ProcessedPages == 0 && snapshot.EmittedBatches > 0)
             return 0.9;
-        if (snapshot.ProcessedPages == 0 && snapshot.EmittedBatches > 0)
-            return 0.9;
         if (estimate.BoundingPageCount <= 0)
             return snapshot.EmittedBatches > 0 ? 0.9 : 0.0;
 
@@ -690,7 +686,7 @@ public partial class MainWindow
 
     private double GetVolumeGenerationCommitProgress()
     {
-        if (_volumeGenerationGenerationCompleted) return 1.0;
+        if (_volumeGenerationProducerComplete) return 1.0;
         VolumeGenerationMetricsSnapshot snapshot = _volumeGenerationMetrics?.Snapshot ?? default;
         long totalBatches = Math.Max(snapshot.EmittedBatches, _volumeGenerationReceivedBatches);
         return totalBatches <= 0
