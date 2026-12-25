@@ -48,7 +48,7 @@ internal sealed class HierarchicalVoxelWorldStore
     /// Applies a batch with last-write-wins semantics per coordinate. Updates are
     /// coalesced by 64³ region and local voxel index before any region is touched.
     /// </summary>
-    public int ApplyBatch(IEnumerable<HierarchicalVoxelMutation> mutations)
+    public int ApplyBatch(IEnumerable<HierarchicalVoxelMutation> mutations, Action? applyBackingMutation = null)
     {
         ArgumentNullException.ThrowIfNull(mutations);
 
@@ -77,11 +77,22 @@ internal sealed class HierarchicalVoxelWorldStore
         int changedCount = 0;
         lock (_sync)
         {
+            // Hydrate every target region from the compatibility backends before
+            // the backing write. The callback then commits the legacy mirror, after
+            // which the hierarchy receives the same coalesced mutation batch.
+            var targetChunks = new Dictionary<
+                (VoxelResolution Resolution, HierarchicalVoxelChunkKey Chunk),
+                HierarchicalVoxelChunk>();
+            foreach (var key in grouped.Keys)
+                targetChunks.Add(key, GetOrCreateRegionLocked(key));
+
+            applyBackingMutation?.Invoke();
+
             foreach (KeyValuePair<
                 (VoxelResolution Resolution, HierarchicalVoxelChunkKey Chunk),
                 Dictionary<int, ushort>> region in grouped)
             {
-                HierarchicalVoxelChunk chunk = GetOrCreateRegionLocked(region.Key);
+                HierarchicalVoxelChunk chunk = targetChunks[region.Key];
                 foreach (KeyValuePair<int, ushort> update in region.Value.OrderBy(pair => pair.Key))
                 {
                     int index = update.Key;
@@ -100,8 +111,11 @@ internal sealed class HierarchicalVoxelWorldStore
         return changedCount;
     }
 
-    public bool SetVoxel(VoxelResolution resolution, int x, int y, int z, ushort materialId) =>
-        ApplyBatch([new HierarchicalVoxelMutation(resolution, x, y, z, materialId)]) != 0;
+    public bool SetVoxel(
+        VoxelResolution resolution, int x, int y, int z, ushort materialId,
+        Action? applyBackingMutation = null) =>
+        ApplyBatch([new HierarchicalVoxelMutation(resolution, x, y, z, materialId)],
+            applyBackingMutation) != 0;
 
     public bool TryGetMaterial(
         VoxelResolution resolution, int x, int y, int z, out ushort materialId)
