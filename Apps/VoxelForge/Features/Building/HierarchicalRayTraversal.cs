@@ -7,6 +7,36 @@ namespace VoxelForge.Native;
 /// </summary>
 internal static class HierarchicalRayTraversal
 {
+    /// <summary>
+    /// A microvoxel hierarchy group is also empty in the combined voxel world
+    /// only when no whole-block parent cell overlaps it. Parent cells include
+    /// ordinary blocks and custom 16³ shapes, so any such cell conservatively
+    /// prevents the microvoxel skip.
+    /// </summary>
+    public static bool IsWholeBlockParentGroupEmpty(
+        HierarchicalVoxelWorldStore world,
+        int microX, int microY, int microZ,
+        int stepCells)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        if (stepCells is not (2 or 8 or 64))
+            return false;
+
+        int groupMinX = microX & ~(stepCells - 1);
+        int groupMinY = microY & ~(stepCells - 1);
+        int groupMinZ = microZ & ~(stepCells - 1);
+        int groupMaxX = (int)Math.Min(int.MaxValue, (long)groupMinX + stepCells - 1L);
+        int groupMaxY = (int)Math.Min(int.MaxValue, (long)groupMinY + stepCells - 1L);
+        int groupMaxZ = (int)Math.Min(int.MaxValue, (long)groupMinZ + stepCells - 1L);
+
+        // Arithmetic right-shift is floor division for signed power-of-two
+        // coordinates, including groups that straddle negative block origins.
+        return !world.IntersectsOccupiedBox(
+            VoxelResolution.WholeBlock,
+            groupMinX >> 4, groupMinY >> 4, groupMinZ >> 4,
+            groupMaxX >> 4, groupMaxY >> 4, groupMaxZ >> 4);
+    }
+
     public static bool TrySkipEmptyCell(
         int stepCells,
         double originX, double originY, double originZ,
