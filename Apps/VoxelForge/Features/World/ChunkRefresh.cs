@@ -219,8 +219,10 @@ public partial class MainWindow
         bool immediateBuild)
     {
         ArgumentNullException.ThrowIfNull(bounds);
+        MicroVoxelRegionBounds[] regions = bounds.Distinct().ToArray();
+        if (regions.Length == 0) return;
         var primary = new HashSet<RenderChunkKey>();
-        foreach (MicroVoxelRegionBounds region in bounds)
+        foreach (MicroVoxelRegionBounds region in regions)
             foreach (RenderChunkKey key in GetMicroRenderChunkKeys(region))
                 if (key.Y >= 0 && key.Y * RenderChunkSize < WorldHeight)
                     primary.Add(key);
@@ -233,23 +235,23 @@ public partial class MainWindow
         foreach (RenderChunkKey key in primary)
         {
             MicroVoxelRegionBounds chunk = GetMicroRenderChunkBounds(key);
-            int minX = bounds.Any(region => region.MinX <= chunk.MinX && region.MaxX >= chunk.MinX &&
+            int minX = regions.Any(region => region.MinX <= chunk.MinX && region.MaxX >= chunk.MinX &&
                 region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY &&
                 region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? -1 : 0;
-            int maxX = bounds.Any(region => region.MinX <= chunk.MaxX && region.MaxX >= chunk.MaxX &&
+            int maxX = regions.Any(region => region.MinX <= chunk.MaxX && region.MaxX >= chunk.MaxX &&
                 region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY &&
                 region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? 1 : 0;
-            int minY = bounds.Any(region => region.MinY <= chunk.MinY && region.MaxY >= chunk.MinY &&
+            int minY = regions.Any(region => region.MinY <= chunk.MinY && region.MaxY >= chunk.MinY &&
                 region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
                 region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? -1 : 0;
-            int maxY = bounds.Any(region => region.MinY <= chunk.MaxY && region.MaxY >= chunk.MaxY &&
+            int maxY = regions.Any(region => region.MinY <= chunk.MaxY && region.MaxY >= chunk.MaxY &&
                 region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
                 region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? 1 : 0;
-            int minZ = bounds.Any(region => region.MinZ <= chunk.MinZ && region.MaxZ >= chunk.MinZ &&
+            int minZ = regions.Any(region => region.MinZ <= chunk.MinZ && region.MaxZ >= chunk.MinZ &&
                 region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
                 region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY) ? -1 : 0;
-            int maxZ = bounds.Any(region => region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MaxZ &&
-                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MaxX &&
+            int maxZ = regions.Any(region => region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MaxZ &&
+                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
                 region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY) ? 1 : 0;
 
             for (int ox = minX; ox <= maxX; ox++)
