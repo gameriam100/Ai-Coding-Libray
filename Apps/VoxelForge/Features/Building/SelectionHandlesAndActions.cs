@@ -261,6 +261,80 @@ public partial class MainWindow
             sliceStartedAt = Environment.TickCount64;
         }
 
+        async Task ClearSmallVoxelsInSelectionAsync(string operationText)
+        {
+            if (!_smallVoxels.HasAny) return;
+
+            UpdateProgress($"{operationText}: {removedMicroCells:N0} removed", 0, 1, true);
+            cancellation.Token.ThrowIfCancellationRequested();
+
+            var microSelectionBounds = new MicroVoxelRegionBounds(
+                checked((int)((long)minX * 16L)),
+                checked((int)((long)minY * 16L)),
+                checked((int)((long)minZ * 16L)),
+                checked((int)((long)maxX * 16L + 15L)),
+                checked((int)((long)maxY * 16L + 15L)),
+                checked((int)((long)maxZ * 16L + 15L)));
+
+            // Remove descriptor-backed cells as one bounded cuboid subtraction.
+            // Do not materialize each 16³ page of a large repeated region merely
+            // because every parent block in this selection is being replaced.
+            IReadOnlyList<MicroVoxelRegionDescriptor> compressed =
+                _smallVoxels.CaptureCompressedRegions(microSelectionBounds);
+            var removedCompressedBounds = new List<MicroVoxelRegionBounds>();
+            long expectedCompressedRemoval = 0;
+            foreach (MicroVoxelRegionDescriptor descriptor in compressed)
+            {
+                if (!descriptor.Bounds.TryIntersect(
+                    microSelectionBounds, out MicroVoxelRegionBounds intersection))
+                    continue;
+                long occupied = descriptor.CountOccupied(intersection);
+                if (occupied == 0) continue;
+                expectedCompressedRemoval = checked(expectedCompressedRemoval + occupied);
+                removedCompressedBounds.Add(intersection);
+            }
+
+            long removedCompressed = _smallVoxels.RemoveCompressedRegion(microSelectionBounds);
+            if (removedCompressed != expectedCompressedRemoval)
+                throw new InvalidOperationException(
+                    $"Compressed selection removal count mismatch. Expected {expectedCompressedRemoval}, removed {removedCompressed}.");
+
+            if (removedCompressed > 0)
+            {
+                foreach (MicroVoxelRegionBounds bounds in removedCompressedBounds)
+                    _microCollisionOccupancy.ClearOccupiedBox(
+                        new Cell(bounds.MinX, bounds.MinY, bounds.MinZ),
+                        new Cell(bounds.MaxX, bounds.MaxY, bounds.MaxZ));
+
+                if (AccumulateCompressedMicroRegionChunkKeys(
+                    removedCompressedBounds, primarySelectionChunks, dirtySelectionChunks))
+                    _chunkManifestRevision++;
+
+                removedMicroCells += removedCompressed;
+                await YieldToDispatcherIfNeededAsync(
+                    $"{operationText}: {removedMicroCells:N0} removed",
+                    removedMicroCells, 1, true);
+            }
+
+            // Then clear only the materialized pages. This iterator is independent
+            // of compressed descriptors elsewhere in the world and does not
+            // allocate a page list or expand descriptor content.
+            foreach (MicroCell cell in _smallVoxels.EnumerateMaterializedBlockRegion(
+                new Cell(minX, minY, minZ), new Cell(maxX, maxY, maxZ)))
+            {
+                cancellation.Token.ThrowIfCancellationRequested();
+                if (RemoveSmallVoxel(cell))
+                {
+                    AddMicroCellChunkKey(cell, primarySelectionChunks, dirtySelectionChunks);
+                    removedMicroCells++;
+                }
+
+                await YieldToDispatcherIfNeededAsync(
+                    $"{operationText}: {removedMicroCells:N0} removed",
+                    removedMicroCells, 1, true);
+            }
+        }
+
         void FlushCustomShapeBatch()
         {
             if (customShapeBatch.Count == 0) return;
@@ -299,6 +373,17 @@ public partial class MainWindow
             cancellation.Token.ThrowIfCancellationRequested();
             PushUndo();
 
+            // Both Fill and Clear replace the full selected parent-block volumes.
+            // Remove compressed microvoxel occupancy in bounded descriptor space
+            // before the block write loop can trigger page-by-page copy-on-write.
+            if (action is "Fill" or "Clear")
+            {
+                string operationText = action == "Fill"
+                    ? "Replacing small blocks"
+                    : "Clearing small blocks";
+                await ClearSmallVoxelsInSelectionAsync(operationText);
+            }
+
             if (customShapeFill)
             {
                 UpdateProgress("Filling custom 3D blocks: 0%", 0, totalCustomCells, false);
@@ -324,79 +409,6 @@ public partial class MainWindow
             }
             else
             {
-                if (action == "Clear" && _smallVoxels.Count > 0)
-                {
-                    UpdateProgress("Clearing small blocks…", 0, 1, true);
-                    cancellation.Token.ThrowIfCancellationRequested();
-
-                    var microSelectionBounds = new MicroVoxelRegionBounds(
-                        checked((int)((long)minX * 16L)),
-                        checked((int)((long)minY * 16L)),
-                        checked((int)((long)minZ * 16L)),
-                        checked((int)((long)maxX * 16L + 15L)),
-                        checked((int)((long)maxY * 16L + 15L)),
-                        checked((int)((long)maxZ * 16L + 15L)));
-
-                    // Remove descriptor-backed cells as bounded cuboid subtraction.
-                    // Repeated patterns remain compressed; no per-voxel expansion is
-                    // needed even when the selected volume contains hundreds of millions
-                    // of logical microvoxels.
-                    IReadOnlyList<MicroVoxelRegionDescriptor> compressed =
-                        _smallVoxels.CaptureCompressedRegions(microSelectionBounds);
-                    var removedCompressedBounds = new List<MicroVoxelRegionBounds>();
-                    long expectedCompressedRemoval = 0;
-                    foreach (MicroVoxelRegionDescriptor descriptor in compressed)
-                    {
-                        if (!descriptor.Bounds.TryIntersect(
-                            microSelectionBounds, out MicroVoxelRegionBounds intersection))
-                            continue;
-                        long occupied = descriptor.CountOccupied(intersection);
-                        if (occupied == 0) continue;
-                        expectedCompressedRemoval = checked(expectedCompressedRemoval + occupied);
-                        removedCompressedBounds.Add(intersection);
-                    }
-
-                    long removedCompressed = _smallVoxels.RemoveCompressedRegion(microSelectionBounds);
-                    if (removedCompressed != expectedCompressedRemoval)
-                        throw new InvalidOperationException(
-                            $"Compressed selection removal count mismatch. Expected {expectedCompressedRemoval}, removed {removedCompressed}.");
-
-                    if (removedCompressed > 0)
-                    {
-                        foreach (MicroVoxelRegionBounds bounds in removedCompressedBounds)
-                            _microCollisionOccupancy.ClearOccupiedBox(
-                                new Cell(bounds.MinX, bounds.MinY, bounds.MinZ),
-                                new Cell(bounds.MaxX, bounds.MaxY, bounds.MaxZ));
-
-                        if (AccumulateCompressedMicroRegionChunkKeys(
-                            removedCompressedBounds, primarySelectionChunks, dirtySelectionChunks))
-                            _chunkManifestRevision++;
-
-                        removedMicroCells += removedCompressed;
-                        await YieldToDispatcherIfNeededAsync(
-                            $"Clearing small blocks: {removedMicroCells:N0} removed",
-                            removedMicroCells, 1, true);
-                    }
-
-                    // Process materialized pages independently of compressed descriptors.
-                    // This iterator never materializes descriptor pages and remains valid
-                    // when unrelated compressed regions exist elsewhere in the world.
-                    foreach (MicroCell cell in _smallVoxels.EnumerateMaterializedBlockRegion(
-                        new Cell(minX, minY, minZ), new Cell(maxX, maxY, maxZ)))
-                    {
-                        cancellation.Token.ThrowIfCancellationRequested();
-                        if (RemoveSmallVoxel(cell))
-                        {
-                            AddMicroCellChunkKey(cell, primarySelectionChunks, dirtySelectionChunks);
-                            removedMicroCells++;
-                        }
-
-                        await YieldToDispatcherIfNeededAsync(
-                            $"Clearing small blocks: {removedMicroCells:N0} removed",
-                            removedMicroCells, 1, true);
-                    }
-                }
-
                 if (action == "Fill")
                 {
                     UpdateProgress($"Fill: 0 / {totalColumns:N0} columns", 0, totalColumns, false);
