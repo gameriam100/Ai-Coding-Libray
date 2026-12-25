@@ -385,6 +385,12 @@ internal static class BuildingInteractionDiagnostics
         if (HierarchicalRayTraversal.IsWholeBlockParentGroupEmpty(world, -9, 0, -9, 8))
             throw new InvalidOperationException(
                 "The micro-to-parent range conversion must include the parent block at negative coordinates.");
+        if (HierarchicalRayTraversal.IsWholeBlockParentGroupEmpty(world, -40, 0, -40, 64))
+            throw new InvalidOperationException(
+                "A broad 64³ micro group must see an occupied parent anywhere inside its full bounds.");
+        if (!HierarchicalRayTraversal.IsWholeBlockParentGroupEmpty(world, -40, 0, -40, 8))
+            throw new InvalidOperationException(
+                "An 8³ sub-group of an empty 64³ micro region must remain skippable when its neighboring parent block is occupied elsewhere in the broad region.");
         if (!HierarchicalRayTraversal.IsWholeBlockParentGroupEmpty(world, 9, 0, 9, 8))
             throw new InvalidOperationException(
                 "A separate positive-coordinate microvoxel group must remain skippable.");
