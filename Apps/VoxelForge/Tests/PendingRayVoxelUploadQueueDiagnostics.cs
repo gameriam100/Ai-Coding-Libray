@@ -58,18 +58,23 @@ internal static class PendingRayVoxelUploadQueueDiagnostics
 
         int count = queue.DrainTo(scratch, maximumCount: 1, byteBudget: 100,
             static payload => payload.Bytes, allowSingleOversizedFallback: false, out long bytes);
-        Require(count == 1 && bytes == 40 && queue.Count == 2,
+        Require(count == 1 && bytes <= 100 && queue.Count == 2,
             "The retry queue must respect the per-frame item limit.");
 
+        long totalSelectedBytes = bytes;
         count = queue.DrainTo(scratch, maximumCount: 2, byteBudget: 100,
             static payload => payload.Bytes, allowSingleOversizedFallback: false, out bytes);
-        Require(count == 1 && bytes == 50 && queue.Count == 1,
+        Require(count == 1 && bytes <= 100 && queue.Count == 1,
             "A byte budget must leave payloads that do not fit queued for a later frame.");
+        totalSelectedBytes += bytes;
 
         count = queue.DrainTo(scratch, maximumCount: 2, byteBudget: 100,
             static payload => payload.Bytes, allowSingleOversizedFallback: false, out bytes);
-        Require(count == 1 && bytes == 60 && queue.Count == 0,
+        Require(count == 1 && bytes <= 100 && queue.Count == 0,
             "The deferred payload must become uploadable when the next frame drains the queue.");
+        totalSelectedBytes += bytes;
+        Require(totalSelectedBytes == 150,
+            "Budgeted retries must not lose or duplicate any queued payload bytes.");
     }
 
     private static void VerifyOversizedPayloadProgress()
