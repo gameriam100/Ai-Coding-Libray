@@ -1,0 +1,70 @@
+namespace VoxelForge.Native;
+
+/// <summary>
+/// Coordinate-only DDA math for skipping a canonical empty 64³, 8³, or 2³
+/// hierarchy cell. Kept independent of WPF types so the production routine can
+/// be exercised by the standalone picking diagnostics.
+/// </summary>
+internal static class HierarchicalRayTraversal
+{
+    public static bool TrySkipEmptyCell(
+        int stepCells,
+        double originX, double originY, double originZ,
+        double directionX, double directionY, double directionZ,
+        ref int x, ref int y, ref int z,
+        int stepX, int stepY, int stepZ,
+        ref double maxX, ref double maxY, ref double maxZ,
+        double exit, double traceReach,
+        ref double currentT,
+        out (int X, int Y, int Z) entryNormal)
+    {
+        entryNormal = (0, 0, 0);
+        if (stepCells is not (2 or 8 or 64))
+            return false;
+
+        int groupX = x & ~(stepCells - 1);
+        int groupY = y & ~(stepCells - 1);
+        int groupZ = z & ~(stepCells - 1);
+        double boundaryX = stepX > 0 ? groupX + stepCells
+            : stepX < 0 ? groupX : double.NaN;
+        double boundaryY = stepY > 0 ? groupY + stepCells
+            : stepY < 0 ? groupY : double.NaN;
+        double boundaryZ = stepZ > 0 ? groupZ + stepCells
+            : stepZ < 0 ? groupZ : double.NaN;
+        double tX = double.IsNaN(boundaryX) ? double.PositiveInfinity
+            : (boundaryX - originX) / directionX;
+        double tY = double.IsNaN(boundaryY) ? double.PositiveInfinity
+            : (boundaryY - originY) / directionY;
+        double tZ = double.IsNaN(boundaryZ) ? double.PositiveInfinity
+            : (boundaryZ - originZ) / directionZ;
+        double groupExit = Math.Min(tX, Math.Min(tY, tZ));
+        if (!double.IsFinite(groupExit) ||
+            groupExit <= currentT + 1e-10 ||
+            groupExit > exit + 1e-7 ||
+            groupExit > traceReach + 1e-7)
+            return false;
+
+        const double tieEpsilon = 1e-9;
+        bool crossedX = Math.Abs(tX - groupExit) <= tieEpsilon;
+        bool crossedY = Math.Abs(tY - groupExit) <= tieEpsilon;
+        bool crossedZ = Math.Abs(tZ - groupExit) <= tieEpsilon;
+        if (!crossedX && !crossedY && !crossedZ)
+            return false;
+
+        double advance = groupExit + 1e-7;
+        x = (int)Math.Floor(originX + directionX * advance);
+        y = (int)Math.Floor(originY + directionY * advance);
+        z = (int)Math.Floor(originZ + directionZ * advance);
+        maxX = stepX > 0 ? (x + 1 - originX) / directionX
+            : stepX < 0 ? (x - originX) / directionX : double.PositiveInfinity;
+        maxY = stepY > 0 ? (y + 1 - originY) / directionY
+            : stepY < 0 ? (y - originY) / directionY : double.PositiveInfinity;
+        maxZ = stepZ > 0 ? (z + 1 - originZ) / directionZ
+            : stepZ < 0 ? (z - originZ) / directionZ : double.PositiveInfinity;
+
+        entryNormal = BuildInteractionRules.ResolveRayBoundaryNormal(
+            crossedX, crossedY, crossedZ, directionX, directionY, directionZ);
+        currentT = groupExit;
+        return true;
+    }
+}
