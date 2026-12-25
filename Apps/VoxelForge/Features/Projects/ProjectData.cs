@@ -21,6 +21,10 @@ public partial class MainWindow
 {
     private ProjectDto CreateProjectDto(List<BlockDto>? blockSnapshot = null, bool includeBlocks = true)
     {
+        if (_smallVoxels.CompressedRegionCount != 0)
+            throw new InvalidOperationException(
+                "This world contains compressed microvoxel regions that require descriptor-aware project serialization. Finish the region persistence update before saving.");
+
         return new ProjectDto
         {
             ChunkCount = 1,
