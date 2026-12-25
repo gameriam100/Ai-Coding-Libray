@@ -59,7 +59,7 @@ internal static class PlayerMovementDiagnostics
         AssertNear(Math.Abs(direction.Z), Math.Sqrt(0.5), "Diagonal forward component");
 
         PlayerMovementVector reference = AccumulateMovement(30, diagonal);
-        foreach (int frameRate in new[] { 60, 120 })
+        foreach (int frameRate in new[] { 60, 120, 144, 240 })
         {
             PlayerMovementVector actual = AccumulateMovement(frameRate, diagonal);
             AssertNear(actual.X, reference.X, $"{frameRate} Hz horizontal displacement");
@@ -238,21 +238,45 @@ internal static class PlayerMovementDiagnostics
         var bounds = new PlayerCollisionBounds(-2, 2, PlayerEyeHeight, 12, -3, 3);
         var start = new PlayerPosition(1.9, 2.0, -2.9);
 
-        PlayerPosition noClip = PlayerCollisionResolver.Move(
+        PlayerPosition noClipPositive = PlayerCollisionResolver.Move(
             start, new PlayerPosition(10, 20, -10), true,
             PlayerWidth, PlayerHeight, PlayerEyeHeight, bounds,
             fullBlocks, microVoxels, customShapes);
-        AssertNear(noClip.X, 2, "Noclip positive X world boundary");
-        AssertNear(noClip.Y, 12, "Noclip upper world boundary");
-        AssertNear(noClip.Z, -3, "Noclip negative Z world boundary");
+        AssertNear(noClipPositive.X, 2, "Noclip positive X world boundary");
+        AssertNear(noClipPositive.Y, 12, "Noclip upper Y world boundary");
+        AssertNear(noClipPositive.Z, -3, "Noclip negative Z world boundary");
 
-        PlayerPosition collidable = PlayerCollisionResolver.Move(
+        PlayerPosition noClipNegative = PlayerCollisionResolver.Move(
+            start, new PlayerPosition(-10, -10, 10), true,
+            PlayerWidth, PlayerHeight, PlayerEyeHeight, bounds,
+            fullBlocks, microVoxels, customShapes);
+        AssertNear(noClipNegative.X, -2, "Noclip negative X world boundary");
+        AssertNear(noClipNegative.Y, PlayerEyeHeight, "Noclip lower Y world boundary");
+        AssertNear(noClipNegative.Z, 3, "Noclip positive Z world boundary");
+
+        PlayerPosition collidablePositive = PlayerCollisionResolver.Move(
             start, new PlayerPosition(10, -10, -10), false,
             PlayerWidth, PlayerHeight, PlayerEyeHeight, bounds,
             fullBlocks, microVoxels, customShapes);
-        AssertNear(collidable.X, 2, "Collidable positive X world boundary");
-        AssertNear(collidable.Y, PlayerEyeHeight, "Collidable lower world boundary");
-        AssertNear(collidable.Z, -3, "Collidable negative Z world boundary");
+        AssertNear(collidablePositive.X, 2, "Collidable positive X world boundary");
+        AssertNear(collidablePositive.Y, PlayerEyeHeight, "Collidable lower Y world boundary");
+        AssertNear(collidablePositive.Z, -3, "Collidable negative Z world boundary");
+
+        PlayerPosition collidableNegative = PlayerCollisionResolver.Move(
+            start, new PlayerPosition(-10, 20, 10), false,
+            PlayerWidth, PlayerHeight, PlayerEyeHeight, bounds,
+            fullBlocks, microVoxels, customShapes);
+        AssertNear(collidableNegative.X, -2, "Collidable negative X world boundary");
+        AssertNear(collidableNegative.Y, 12, "Collidable upper Y world boundary");
+        AssertNear(collidableNegative.Z, 3, "Collidable positive Z world boundary");
+
+        PlayerPosition clampedStart = PlayerCollisionResolver.Move(
+            new PlayerPosition(20, -5, -20), default, false,
+            PlayerWidth, PlayerHeight, PlayerEyeHeight, bounds,
+            fullBlocks, microVoxels, customShapes);
+        AssertNear(clampedStart.X, 2, "Out-of-range starting X is clamped");
+        AssertNear(clampedStart.Y, PlayerEyeHeight, "Out-of-range starting Y is clamped");
+        AssertNear(clampedStart.Z, -3, "Out-of-range starting Z is clamped");
     }
 
     private static void VerifyRegularBlockCollisionAndWallSliding()
@@ -273,6 +297,56 @@ internal static class PlayerMovementDiagnostics
             "Player must stop at the regular-block contact face");
         AssertNear(moved.Z, 1.0,
             "Axis-separated movement must slide along a regular-block wall");
+    }
+
+    private static void VerifyMirroredWallSliding()
+    {
+        var bounds = new PlayerCollisionBounds(-10, 10, PlayerEyeHeight, 20, -10, 10);
+        var emptyMicro = new CollisionOccupancyMap();
+        var emptyShapes = new CustomShapeCollisionMap();
+
+        var xWall = new CollisionOccupancyMap();
+        xWall.SetOccupied(new Cell(1, 0, 0));
+        PlayerPosition alongXWall = PlayerCollisionResolver.Move(
+            new PlayerPosition(0.5, PlayerEyeHeight, 0.5),
+            new PlayerPosition(0.6, 0, 0.5),
+            false, PlayerWidth, PlayerHeight, PlayerEyeHeight,
+            bounds, xWall, emptyMicro, emptyShapes);
+        AssertBetween(alongXWall.X, 0.699, 0.701, "X wall contact");
+        AssertNear(alongXWall.Z, 1.0, "Movement must continue along an X-facing wall");
+
+        var zWall = new CollisionOccupancyMap();
+        zWall.SetOccupied(new Cell(0, 0, 1));
+        PlayerPosition alongZWall = PlayerCollisionResolver.Move(
+            new PlayerPosition(0.5, PlayerEyeHeight, 0.5),
+            new PlayerPosition(0.5, 0, 0.6),
+            false, PlayerWidth, PlayerHeight, PlayerEyeHeight,
+            bounds, zWall, emptyMicro, emptyShapes);
+        AssertNear(alongZWall.X, 1.0, "Movement must continue along a Z-facing wall");
+        AssertBetween(alongZWall.Z, 0.699, 0.701, "Z wall contact");
+
+        AssertNear(alongXWall.X, alongZWall.Z,
+            "Mirrored wall contacts must have the same clearance");
+        AssertNear(alongXWall.Z, alongZWall.X,
+            "Mirrored wall slides must have the same free-axis displacement");
+    }
+
+    private static void VerifyNegativeCoordinateCollision()
+    {
+        var fullBlocks = new CollisionOccupancyMap();
+        fullBlocks.SetOccupied(new Cell(-1, 0, 0));
+        var microVoxels = new CollisionOccupancyMap();
+        var customShapes = new CustomShapeCollisionMap();
+        var bounds = new PlayerCollisionBounds(-10, 10, PlayerEyeHeight, 20, -10, 10);
+
+        PlayerPosition moved = PlayerCollisionResolver.Move(
+            new PlayerPosition(0.5, PlayerEyeHeight, 0.5),
+            new PlayerPosition(-1.5, 0, 0),
+            false, PlayerWidth, PlayerHeight, PlayerEyeHeight,
+            bounds, fullBlocks, microVoxels, customShapes);
+
+        AssertBetween(moved.X, 0.299, 0.301,
+            "Negative-coordinate blocks must stop movement at their positive contact face");
     }
 
     private static void VerifyCornerBlocking()
@@ -314,6 +388,55 @@ internal static class PlayerMovementDiagnostics
             "A fast movement step must not tunnel through a single 16³ microvoxel");
     }
 
+    private static void VerifyMicroVoxelWallSliding()
+    {
+        var fullBlocks = new CollisionOccupancyMap();
+        var microVoxels = new CollisionOccupancyMap();
+        // A continuous 1/16-block wall crosses both horizontal and vertical
+        // occupancy pages; the player must stop at it and still slide along it.
+        for (int y = 0; y < 32; y++)
+        for (int z = 0; z < 32; z++)
+            microVoxels.SetOccupied(new Cell(16, y, z));
+
+        var customShapes = new CustomShapeCollisionMap();
+        var bounds = new PlayerCollisionBounds(-10, 10, PlayerEyeHeight, 20, -10, 10);
+        PlayerPosition moved = PlayerCollisionResolver.Move(
+            new PlayerPosition(0.5, PlayerEyeHeight, 0.5),
+            new PlayerPosition(0.8, 0, 0.5),
+            false, PlayerWidth, PlayerHeight, PlayerEyeHeight,
+            bounds, fullBlocks, microVoxels, customShapes);
+
+        AssertBetween(moved.X, 0.699, 0.701,
+            "A thin microvoxel wall must stop the player at its contact face");
+        AssertNear(moved.Z, 1.0,
+            "The player must slide along a thin microvoxel wall without sticking");
+    }
+
+    private static void VerifyHighSpeedCollision()
+    {
+        var fullBlocks = new CollisionOccupancyMap();
+        fullBlocks.SetOccupied(new Cell(2, 0, 0));
+        var microVoxels = new CollisionOccupancyMap();
+        var customShapes = new CustomShapeCollisionMap();
+        var bounds = new PlayerCollisionBounds(-10, 10, PlayerEyeHeight, 20, -10, 10);
+        var maximumSprint = new PlayerMovementKeys(
+            Forward: false, Left: false, Back: false, Right: true,
+            Up: false, Down: false, Sprint: true);
+        PlayerMovementVector displacement = PlayerMovementRules.CalculateDisplacement(
+            0, maximumSprint, PlayerMovementRules.MaximumFrameDeltaSeconds, moveSpeed: 10);
+        AssertNear(displacement.X, 2.795,
+            "Maximum configured sprint displacement for a clamped frame");
+
+        PlayerPosition moved = PlayerCollisionResolver.Move(
+            new PlayerPosition(0.5, PlayerEyeHeight, 0.5),
+            new PlayerPosition(displacement.X, displacement.Y, displacement.Z),
+            false, PlayerWidth, PlayerHeight, PlayerEyeHeight,
+            bounds, fullBlocks, microVoxels, customShapes);
+
+        AssertBetween(moved.X, 1.699, 1.701,
+            "Swept collision must stop maximum-speed movement before a full block");
+    }
+
     private static void VerifyCustomShapeOccupancy()
     {
         var bounds = new PlayerCollisionBounds(-10, 10, PlayerEyeHeight, 20, -10, 10);
@@ -346,6 +469,34 @@ internal static class PlayerMovementDiagnostics
             bounds, fullBlocks, microVoxels, edgeOnlyShapes);
         AssertNear(clear.X, 1.3,
             "Custom parent blocks must not collide outside their occupied microvoxels");
+    }
+
+    private static void VerifyCustomShapeWallSliding()
+    {
+        var customCell = new Cell(1, 0, 0);
+        var fullBlocks = new CollisionOccupancyMap();
+        fullBlocks.SetOccupied(customCell);
+        var microVoxels = new CollisionOccupancyMap();
+        var customShapes = new CustomShapeCollisionMap();
+        var shape = new bool[16 * 16 * 16];
+
+        // Occupy the x=0 face of the custom shape, leaving the far x face empty.
+        for (int y = 0; y < 16; y++)
+        for (int z = 0; z < 16; z++)
+            shape[(y * 16 + z) * 16] = true;
+        customShapes.Set(customCell, shape);
+
+        var bounds = new PlayerCollisionBounds(-10, 10, PlayerEyeHeight, 20, -10, 10);
+        PlayerPosition moved = PlayerCollisionResolver.Move(
+            new PlayerPosition(0.5, PlayerEyeHeight, 0.5),
+            new PlayerPosition(0.8, 0, 0.5),
+            false, PlayerWidth, PlayerHeight, PlayerEyeHeight,
+            bounds, fullBlocks, microVoxels, customShapes);
+
+        AssertBetween(moved.X, 0.699, 0.701,
+            "Occupied custom-shape face must stop the player");
+        AssertNear(moved.Z, 1.0,
+            "Unblocked motion parallel to a custom-shape face must continue");
     }
 
     private static void AssertBetween(double actual, double minimum, double maximum, string description)
