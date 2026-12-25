@@ -196,7 +196,7 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 
 ## Update 21 — high-volume tiny-voxel and custom-volume generation
 
-**Status:** Steps 1 and 2 implemented on `plan/high-volume-microvoxel-generation`; Steps 3–7 remain. Step 2 adds compressed uniform/repeated region descriptors and bounded 16³-page copy-on-write to the storage layer. This is not yet wired to Generate UI or worker generation; descriptor-aware rendering/collision and persistence are deferred to Steps 4 and 5.
+**Status:** Steps 1–3 implemented on `plan/high-volume-microvoxel-generation`; Steps 4–7 remain. Step 3 adds the bounded background-generation service and cancellation/version contract. The service is not yet connected to the Generate UI or world commit path; descriptor-aware rendering/collision and persistence remain Steps 4 and 5.
 
 ### Goal
 
@@ -256,13 +256,14 @@ Transfer only the ideas that fit VoxelForge's data and runtime contracts: bit-pa
    - Keep current 16³ pages; benchmarking 8³ bricks and sparse runs remains a later measured optimization. No storage-format migration is made based solely on GVOX's brick size.
    - **Acceptance:** 400 million uniform positions remain one descriptor; repeated patterns return exact material/occupancy; one touched page transfers only its intersecting occupied cells; untouched regions remain compressed; page splits are disjoint and count-preserving; existing storage/query/collision/save diagnostics pass.
 
-3. **Step 3 — bounded worker generation and cancellation.**
-   - Add a generation coordinator that consumes the immutable request and emits fixed-size region/page batches. Cap both job count and queued/in-flight bytes; job count alone is not a memory budget.
-   - Reuse flat buffers and palette/material lookups. Avoid per-cell objects, LINQ, repeated shape baking, and large intermediate lists in hot loops.
-   - Run generation through the existing CPU worker scheduler. Workers prepare immutable output only; dispatcher/world mutation and OpenGL calls remain on their owning threads.
-   - Tag each request and batch with a generation ID/version. Cancel, replace, clear, undo, or a newer request must prevent stale results from publishing.
-   - Apply backpressure when memory or CPU pressure rises; keep only the next bounded batch rather than building an unbounded result queue.
-   - **Acceptance:** cancellation is prompt between batches; stale batches never publish; the UI remains responsive in a long synthetic generation; retained and queued bytes stay within configured limits.
+3. **Step 3 — bounded worker generation and cancellation (implemented; service contract only).**
+   - Add `VolumeGenerationCoordinator` as an async batch stream. Solid requests emit one uniform descriptor; repeated custom shapes emit one repeated-pattern descriptor; hollow-shell and seeded procedural-mask requests emit fixed 16³ page batches. Fully empty/full procedural masks collapse to empty/uniform output without walking pages.
+   - Bound batches to 1–64 pages. Derive the bounded channel and reservation-slot count from `MaxInFlightBytes / MaximumBatchPayloadBytes`. Reserve the worst-case page payload before allocating; hold the reservation while the consumer processes the current batch; release queued/current reservations on cancellation or early iterator disposal.
+   - Use the existing `CpuWorkerScheduler` shared active-worker count and adaptive `CurrentLimit` through atomic worker admission. Record generation timing, allocation, page input, and peak concurrency separately from mesh-build telemetry.
+   - Add an optional `canAdmitBatch` predicate for the host to pause new work during memory/scene pressure. It is checked before batch memory or CPU worker slots are reserved.
+   - Give every request a monotonically increasing generation ID and cancellation token via `VolumeGenerationGate`. Workers check the lease between pages and before queue publication; consumers must also call `batch.IsCurrent(lease)` immediately before committing a batch to world state.
+   - Workers produce immutable descriptors/page payloads only. They do not mutate world state, update WPF controls, or call OpenGL. Dispatcher commit, render preparation, and actual `MemoryBudget` callback wiring remain later integration work.
+   - **Acceptance covered by diagnostics:** fixed batch sizes, byte-ceiling/backpressure, external admission pause/resume, adaptive worker ceiling, deterministic output for a seed, cancellation on supersession, queued-reservation cleanup, and empty/full procedural fast paths. UI frame-time impact still requires the later world/UI integration and Windows profiling.
 
 4. **Step 4 — incremental render preparation and GPU upload.**
    - Reuse grouped 16³ microvoxel DDA instances and shared proxy geometry. Update only affected chunks/regions and coalesce repeated invalidations.
@@ -295,11 +296,12 @@ Transfer only the ideas that fit VoxelForge's data and runtime contracts: bit-pa
 
 ### Current implementation notes
 
-- Added `Core/World/VolumeGenerationPreflight.cs`: immutable request validation and allocation-free 64-bit estimates. It is not connected to the world or UI.
+- Added `Core/World/VolumeGenerationPreflight.cs`: immutable request validation and allocation-free 64-bit estimates.
 - Added `Core/World/MicroVoxelRegionStore.cs`: immutable uniform/repeated descriptors, exact occupancy queries, non-overlapping region storage, and one-page copy-on-write with disjoint remainder splitting.
-- Integrated compressed descriptors into `MicroVoxelStorage`. Logical Count is 64-bit; old page enumeration remains materialized-only and rejects compressed descriptors instead of silently dropping them.
-- Updated whole-parent microvoxel break/custom-shape checks to query/materialize one bounded page. Added a save/snapshot guard until Step 5 descriptor persistence exists.
-- Added `Tests/MicroVoxelRegionStoreDiagnostics.cs`: large uniform strip, repeated template lookup, page COW, negative pages, empty template pages, overlap validation, and count/split invariants.
-- Windows CI on implementation revision `9dc0dc3` passed the standalone diagnostics, Windows development build, x64 single-file publish, and executable upload. A final follow-up adds atomic 64-bit region-count overflow handling plus a regression test; its latest-head Windows workflow is currently running. Recheck that follow-up before merging.
-- **Next implementation task:** Step 3 bounded worker generation and cancellation. Steps 4 and 5 must complete before compressed regions can safely render/collide or persist.
+- Integrated compressed descriptors into `MicroVoxelStorage`. Logical Count is 64-bit; legacy page enumeration rejects compressed descriptors rather than silently dropping or expanding them. Project save and dirty-snapshot guards remain until Step 5 descriptor persistence.
+- Updated whole-parent microvoxel break/custom-shape checks to query/materialize one bounded page.
+- Added `Core/World/VolumeGenerationCoordinator.cs`: deterministic solid/repeated/hollow-shell/procedural-mask output, bounded channel batches, byte reservations, shared adaptive CPU worker admission, external pressure pause, generation IDs, cancellation, stale-result checks, and separate generation metrics.
+- Added `Tests/VolumeGenerationPreflightDiagnostics.cs`, `Tests/MicroVoxelRegionStoreDiagnostics.cs`, and `Tests/VolumeGenerationCoordinatorDiagnostics.cs` covering preflight, compression/COW, batch/memory bounds, pressure admission, deterministic masks, worker limits, and cancellation cleanup.
+- The latest Windows run for Step 3 revision `453893d` has passed standalone diagnostics and the WPF development build; the x64 single-file publish/upload is still running. The latest source head has a follow-up commit and will be revalidated before merge.
+- **Next implementation task:** Step 4 incremental render preparation and GPU upload. Step 5 descriptor-aware undo/persistence must also complete before compressed regions can be safely used in normal project save/load flows.
 
