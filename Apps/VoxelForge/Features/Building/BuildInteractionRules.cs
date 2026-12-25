@@ -2,6 +2,25 @@ namespace VoxelForge.Native;
 
 internal static class BuildInteractionRules
 {
+    public static (int X, int Y, int Z) ResolveAdjacentCell(
+        int cellX, int cellY, int cellZ,
+        double normalX, double normalY, double normalZ,
+        bool isFloor)
+    {
+        if (isFloor)
+            return (cellX, cellY, cellZ);
+
+        // Preserve the editor's deterministic dominant-face tie-break:
+        // X wins X ties, then Y wins Y/Z ties, otherwise use Z.
+        if (Math.Abs(normalX) >= Math.Abs(normalY) &&
+            Math.Abs(normalX) >= Math.Abs(normalZ))
+            return (cellX + (normalX >= 0 ? 1 : -1), cellY, cellZ);
+        if (Math.Abs(normalY) >= Math.Abs(normalX) &&
+            Math.Abs(normalY) >= Math.Abs(normalZ))
+            return (cellX, cellY + (normalY >= 0 ? 1 : -1), cellZ);
+        return (cellX, cellY, cellZ + (normalZ >= 0 ? 1 : -1));
+    }
+
     public static bool ShouldUseConnectedBlockAction(
         bool connectedBlocksEnabled, bool isFloor, bool hasVoxel)
     {
