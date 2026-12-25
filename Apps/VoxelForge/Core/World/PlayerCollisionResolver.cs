@@ -34,7 +34,8 @@ internal static class PlayerCollisionResolver
         PlayerCollisionBounds bounds,
         CollisionOccupancyMap fullBlockOccupancy,
         CollisionOccupancyMap microVoxelOccupancy,
-        CustomShapeCollisionMap customShapeOccupancy)
+        CustomShapeCollisionMap customShapeOccupancy,
+        Func<Cell, Cell, bool>? compressedMicroVoxelIntersects = null)
     {
         ArgumentNullException.ThrowIfNull(fullBlockOccupancy);
         ArgumentNullException.ThrowIfNull(microVoxelOccupancy);
@@ -50,7 +51,8 @@ internal static class PlayerCollisionResolver
                 eye.X + delta.X, eye.Y + delta.Y, eye.Z + delta.Z));
 
         TryMoveAxis(ref eye, delta.X, Axis.X, playerWidth, playerHeight,
-            playerEyeHeight, bounds, fullBlockOccupancy, microVoxelOccupancy, customShapeOccupancy);
+            playerEyeHeight, bounds, fullBlockOccupancy, microVoxelOccupancy, customShapeOccupancy,
+            compressedMicroVoxelIntersects);
         TryMoveAxis(ref eye, delta.Y, Axis.Y, playerWidth, playerHeight,
             playerEyeHeight, bounds, fullBlockOccupancy, microVoxelOccupancy, customShapeOccupancy);
         TryMoveAxis(ref eye, delta.Z, Axis.Z, playerWidth, playerHeight,
@@ -68,7 +70,8 @@ internal static class PlayerCollisionResolver
         PlayerCollisionBounds bounds,
         CollisionOccupancyMap fullBlockOccupancy,
         CollisionOccupancyMap microVoxelOccupancy,
-        CustomShapeCollisionMap customShapeOccupancy)
+        CustomShapeCollisionMap customShapeOccupancy,
+        Func<Cell, Cell, bool>? compressedMicroVoxelIntersects)
     {
         if (!double.IsFinite(delta) || Math.Abs(delta) <= 1e-12)
             return;
@@ -87,7 +90,8 @@ internal static class PlayerCollisionResolver
 
             PlayerPosition candidate = WithCoordinate(start, axis, targetCoordinate);
             if (CanOccupy(candidate, playerWidth, playerHeight, playerEyeHeight,
-                fullBlockOccupancy, microVoxelOccupancy, customShapeOccupancy))
+                fullBlockOccupancy, microVoxelOccupancy, customShapeOccupancy,
+                compressedMicroVoxelIntersects))
             {
                 eye = candidate;
                 continue;
@@ -104,7 +108,8 @@ internal static class PlayerCollisionResolver
                 PlayerPosition probe = WithCoordinate(
                     start, axis, startCoordinate + actualStep * fraction);
                 if (CanOccupy(probe, playerWidth, playerHeight, playerEyeHeight,
-                    fullBlockOccupancy, microVoxelOccupancy, customShapeOccupancy))
+                    fullBlockOccupancy, microVoxelOccupancy, customShapeOccupancy,
+                    compressedMicroVoxelIntersects))
                     safeFraction = fraction;
                 else
                     blockedFraction = fraction;
@@ -122,7 +127,8 @@ internal static class PlayerCollisionResolver
         double playerEyeHeight,
         CollisionOccupancyMap fullBlockOccupancy,
         CollisionOccupancyMap microVoxelOccupancy,
-        CustomShapeCollisionMap customShapeOccupancy)
+        CustomShapeCollisionMap customShapeOccupancy,
+        Func<Cell, Cell, bool>? compressedMicroVoxelIntersects)
     {
         double radius = playerWidth / 2;
         double feet = eye.Y - playerEyeHeight;
@@ -176,9 +182,10 @@ internal static class PlayerCollisionResolver
                     localMaxX, localMaxY, localMaxZ))
                 return false;
 
-            if (microVoxelOccupancy.IntersectsOccupiedBox(
-                new Cell(microMinX, microMinY, microMinZ),
-                new Cell(microMaxX, microMaxY, microMaxZ)))
+            var microMin = new Cell(microMinX, microMinY, microMinZ);
+            var microMax = new Cell(microMaxX, microMaxY, microMaxZ);
+            if (microVoxelOccupancy.IntersectsOccupiedBox(microMin, microMax) ||
+                compressedMicroVoxelIntersects?.Invoke(microMin, microMax) == true)
                 return false;
         }
 
