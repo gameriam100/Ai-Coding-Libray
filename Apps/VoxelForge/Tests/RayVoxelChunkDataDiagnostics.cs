@@ -52,8 +52,8 @@ internal static class RayVoxelChunkDataDiagnostics
         Require(shape.TwoCellOccupancy.Span[^1] != 0 &&
             shape.EightCellOccupancy.Span[^1] != 0,
             "The upper-right boundary voxel must mark its 2³ and 8³ parent cells.");
-        Require(shape.TwoCellOccupancy.Span.Count(value => value != 0) == 2 &&
-            shape.EightCellOccupancy.Span.Count(value => value != 0) == 2,
+        Require(shape.TwoCellOccupancy.ToArray().Count(value => value != 0) == 2 &&
+            shape.EightCellOccupancy.ToArray().Count(value => value != 0) == 2,
             "Sparse shape parent masks must not mark unrelated empty groups.");
         Require(shape.MaterialIds.SequenceEqual(["stone", "gem"]),
             "Custom material identifiers must survive shape conversion.");
