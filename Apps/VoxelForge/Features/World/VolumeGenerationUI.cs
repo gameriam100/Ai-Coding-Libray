@@ -20,6 +20,7 @@ public partial class MainWindow
     private Stopwatch? _volumeGenerationStopwatch;
     private Task? _volumeGenerationTask;
     private bool _volumeGenerationPanelInitialized;
+    private bool _volumeGenerationShutdownWaitInProgress;
     private bool _volumeGenerationRunning;
     private bool _volumeGenerationProducerComplete;
     private bool _volumeGenerationGenerationCompleted;
@@ -381,7 +382,8 @@ public partial class MainWindow
         _volumeGenerationUiTimer.Start();
         UpdateVolumeGenerationProgress();
 
-        _volumeGenerationTask = RunVolumeGenerationAsync(request!, repeatedPattern, options, lease);
+        Task generationTask = RunVolumeGenerationAsync(request!, repeatedPattern, options, lease);
+        _volumeGenerationTask = generationTask.IsCompleted ? null : generationTask;
     }
 
     private async Task RunVolumeGenerationAsync(
