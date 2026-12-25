@@ -12,6 +12,7 @@ internal sealed partial class VoxelOpenGlRenderer
         lock (_commandSync)
         {
             _pendingChunkRemovals.Remove(key);
+            _pendingRayVoxelUploads.Remove(key);
             _pendingChunkUploads[key] = mesh ?? IndexedChunkMesh.Empty;
             Volatile.Write(ref _pendingGpuWork, 1);
         }
@@ -58,6 +59,7 @@ internal sealed partial class VoxelOpenGlRenderer
         lock (_commandSync)
         {
             _pendingChunkUploads.Remove((chunkX, chunkY, chunkZ));
+            _pendingRayVoxelUploads.Remove((chunkX, chunkY, chunkZ));
             Volatile.Write(ref _pendingGpuWork, HasPendingGpuCommands_NoLock() ? 1 : 0);
         }
     }
@@ -69,6 +71,7 @@ internal sealed partial class VoxelOpenGlRenderer
         lock (_commandSync)
         {
             _pendingChunkUploads.Remove(key);
+            _pendingRayVoxelUploads.Remove(key);
             _pendingChunkRemovals.Add(key);
             Volatile.Write(ref _pendingGpuWork, 1);
         }
@@ -80,6 +83,7 @@ internal sealed partial class VoxelOpenGlRenderer
         lock (_commandSync)
         {
             _pendingChunkUploads.Clear();
+            _pendingRayVoxelUploads.Clear();
             _pendingChunkRemovals.Clear();
             _clearChunksPending = true;
             Volatile.Write(ref _pendingGpuWork, 1);
