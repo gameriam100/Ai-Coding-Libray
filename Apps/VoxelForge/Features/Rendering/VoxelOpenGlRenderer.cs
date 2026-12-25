@@ -242,6 +242,21 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         }
     }
 
+    public long PendingChunkUploadBytes
+    {
+        get
+        {
+            if (Volatile.Read(ref _pendingGpuWork) == 0) return 0;
+            lock (_commandSync)
+            {
+                long total = 0;
+                foreach (IndexedChunkMesh mesh in _pendingChunkUploads.Values)
+                    total = checked(total + mesh.UploadBytes);
+                return checked(total + _pendingRayVoxelUploads.GetTotalBytes(static data => data.UploadBytes));
+            }
+        }
+    }
+
     private byte[]? _pendingAtlasPixels;
     private int _pendingAtlasLayerCount;
     private bool _atlasUploadPending;
