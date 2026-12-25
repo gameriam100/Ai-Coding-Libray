@@ -21,15 +21,16 @@ public partial class MainWindow
 {
     private ProjectDto CreateProjectDto(List<BlockDto>? blockSnapshot = null, bool includeBlocks = true)
     {
-        if (_smallVoxels.CompressedRegionCount != 0)
-            throw new InvalidOperationException(
-                "This world contains compressed microvoxel regions that require descriptor-aware project serialization. Finish the region persistence update before saving.");
-
         return new ProjectDto
         {
             ChunkCount = 1,
             Blocks = blockSnapshot ?? (includeBlocks ? _voxels.Select(p => new BlockDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, Id = p.Value.Id }).ToList() : []),
-            SmallBlocks = _smallVoxels.Select(p => new SmallBlockDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, Id = _materials.GetBlock(p.Value).Id }).ToList(),
+            SmallBlocks = _smallVoxels.CaptureMaterializedCells().Select(p => new SmallBlockDto
+            {
+                X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, Id = _materials.GetBlock(p.Value).Id
+            }).ToList(),
+            MicroVoxelRegions = MicroVoxelRegionPersistenceCodec.Capture(
+                _smallVoxels.CaptureCompressedRegions(), id => _materials.GetBlock(id).Id),
             BlockAttributes = _blockAttributes.Select(p => new BlockAttributeDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, LightEnabled = p.Value.LightEnabled, LightRange = p.Value.LightRange }).ToList(),
             ColorBlockTints = _blocks.Where(b => b.Category == "color" && !b.Id.StartsWith("custom_color_", StringComparison.OrdinalIgnoreCase)).Select(b => new ColorBlockTintDto { Id = b.Id, R = b.Color.R, G = b.Color.G, B = b.Color.B }).ToList(),
             CustomColorBlocks = _blocks.Where(b => b.Id.StartsWith("custom_color_", StringComparison.OrdinalIgnoreCase) && !b.IsDeleted).Select(b => new CustomColorBlockDto { Id = b.Id, SourceId = b.ColorSourceId, R = b.Color.R, G = b.Color.G, B = b.Color.B }).ToList(),
@@ -60,6 +61,7 @@ public partial class MainWindow
     {
         dto.Blocks ??= [];
         dto.SmallBlocks ??= [];
+        dto.MicroVoxelRegions ??= [];
         dto.BlockAttributes ??= [];
         dto.ColorBlockTints ??= [];
         dto.CustomColorBlocks ??= [];
@@ -67,12 +69,12 @@ public partial class MainWindow
         dto.CameraEye ??= [8, 5, 28];
         dto.Favorites ??= [];
         dto.Recent ??= [];
-        if (dto.Blocks.Count > 2_000_000 || dto.SmallBlocks.Count > 500_000) throw new InvalidDataException("The project contains too many blocks.");
+        if (dto.Blocks.Count > 2_000_000 || dto.SmallBlocks.Count > 500_000 ||
+            dto.MicroVoxelRegions.Count > MicroVoxelRegionPersistenceCodec.MaximumRegionDescriptors)
+            throw new InvalidDataException("The project contains too many blocks or compressed regions.");
         _loadingProject = true;
         try
         {
-            _collisionOccupancy.Clear();
-            _smallVoxels.Clear();
             foreach (BlockDefinition customBlock in _blocks.Where(block => block.IsCustom))
                 customBlock.IsDeleted = true;
             // Keep one case-insensitive lookup across custom-block restoration and
@@ -103,6 +105,26 @@ public partial class MainWindow
             // Add custom texture definitions restored above to the existing lookup.
             foreach (BlockDefinition block in _blocks)
                 blocksById[block.Id] = block;
+            MicroVoxelRegionDescriptor[] restoredMicroRegions =
+                MicroVoxelRegionPersistenceCodec.Restore(dto.MicroVoxelRegions, id =>
+                {
+                    if (!blocksById.TryGetValue(id, out BlockDefinition? materialBlock))
+                        throw new InvalidDataException($"This project uses an unknown microvoxel material: {id}.");
+                    return _materials.GetId(materialBlock);
+                });
+            foreach (MicroVoxelRegionDescriptor descriptor in restoredMicroRegions)
+            {
+                MicroVoxelRegionBounds bounds = descriptor.Bounds;
+                if (bounds.MinY < 0 || (long)bounds.MaxY >= (long)WorldHeight * 16 ||
+                    Math.Abs((long)bounds.MinX) > (long)MaxHorizontalBlockCoordinate * 16 ||
+                    Math.Abs((long)bounds.MaxX) > (long)MaxHorizontalBlockCoordinate * 16 ||
+                    Math.Abs((long)bounds.MinZ) > (long)MaxHorizontalBlockCoordinate * 16 ||
+                    Math.Abs((long)bounds.MaxZ) > (long)MaxHorizontalBlockCoordinate * 16)
+                    throw new InvalidDataException("A compressed microvoxel region is outside the project world bounds.");
+            }
+
+            _collisionOccupancy.Clear();
+            _smallVoxels.Clear();
             var loadedBlocks = new List<KeyValuePair<Cell, BlockDefinition>>(dto.Blocks.Count);
             foreach (var item in dto.Blocks)
             {
@@ -139,6 +161,10 @@ public partial class MainWindow
                 }
                 _smallVoxels[new MicroCell(item.X, item.Y, item.Z)] = materialId;
             }
+            // Materialized legacy cells and compressed descriptors share one
+            // storage layer. The descriptor set was validated in full before
+            // replacing the live world and is restored without per-region rebuilds.
+            _smallVoxels.RestoreCompressedRegions(restoredMicroRegions, notifyRenderChunks: false);
             foreach (BlockDefinition colorBlock in _blocks.Where(b => b.Category == "color" && !b.IsDeleted))
                 ApplyColorBlockTint(colorBlock, Colors.White);
             foreach (ColorBlockTintDto tint in dto.ColorBlockTints.Take(32))
