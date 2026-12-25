@@ -65,6 +65,33 @@ internal sealed class CpuWorkerScheduler
         return Math.Clamp(active, 1, 4);
     }
 
+    /// <summary>
+    /// Atomically joins the shared worker pool only when the current adaptive limit
+    /// has capacity. Generation jobs use this to share CPU headroom with chunk builds
+    /// without briefly incrementing peak concurrency above the configured limit.
+    /// </summary>
+    public bool TryWorkerStarted(out int activeWorkers)
+    {
+        int limit = CurrentLimit;
+        while (true)
+        {
+            int current = Volatile.Read(ref _activeWorkers);
+            if (current >= limit)
+            {
+                activeWorkers = current;
+                return false;
+            }
+
+            int next = current + 1;
+            if (Interlocked.CompareExchange(ref _activeWorkers, next, current) != current)
+                continue;
+
+            UpdateMaximum(ref _peakActiveWorkers, next);
+            activeWorkers = next;
+            return true;
+        }
+    }
+
     public void WorkerFinished()
     {
         int value = Interlocked.Decrement(ref _activeWorkers);
