@@ -23,9 +23,9 @@ internal static class HierarchicalVoxelChunkDiagnostics
             throw new InvalidOperationException("An empty hierarchy region must answer queries without allocating occupancy arrays.");
 
         HierarchicalVoxelChunkSnapshot emptySnapshot = chunk.CaptureSnapshot();
-        if (emptySnapshot.VoxelOccupancy.Length != HierarchicalVoxelChunk.VoxelWordCount ||
-            emptySnapshot.TwoCellOccupancy.Length != HierarchicalVoxelChunk.TwoCellWordCount ||
-            emptySnapshot.EightCellOccupancy.Length != HierarchicalVoxelChunk.EightCellWordCount ||
+        if (emptySnapshot.VoxelOccupancy.Length != (HierarchicalVoxelChunk.VoxelCount / 64) ||
+            emptySnapshot.TwoCellOccupancy.Length != (HierarchicalVoxelChunk.TwoCellCount / 64) ||
+            emptySnapshot.EightCellOccupancy.Length != (HierarchicalVoxelChunk.EightCellCount / 64) ||
             emptySnapshot.VoxelOccupancy.Any(word => word != 0) ||
             emptySnapshot.TwoCellOccupancy.Any(word => word != 0) ||
             emptySnapshot.EightCellOccupancy.Any(word => word != 0) ||
@@ -45,7 +45,7 @@ internal static class HierarchicalVoxelChunkDiagnostics
             throw new InvalidOperationException("Removing the final voxel must release the packed hierarchy arrays.");
 
         HierarchicalVoxelChunkSnapshot removal = chunk.CaptureSnapshotAndClearDirtyBounds();
-        if (removal.VoxelOccupancy.Length != HierarchicalVoxelChunk.VoxelWordCount ||
+        if (removal.VoxelOccupancy.Length != (HierarchicalVoxelChunk.VoxelCount / 64) ||
             removal.VoxelOccupancy.Any(word => word != 0) ||
             removal.DirtyBounds is null ||
             chunk.AllocatedOccupancyStorageBytes != 0)
