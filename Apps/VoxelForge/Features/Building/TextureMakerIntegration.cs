@@ -125,6 +125,9 @@ public partial class MainWindow
         for (int z = 0; z < 16; z++)
             floorCells.Add(new KeyValuePair<Cell, BlockDefinition>(new Cell(x, 0, z), floor));
         _voxels.ReplaceAll(floorCells);
+        // The maker swaps the backing world without per-cell mutation callbacks.
+        // Invalidate both hierarchy layers before picking the temporary workspace.
+        _hierarchicalVoxelWorld.Clear();
         _cameraEye = new Point3D(8, PlayerEyeHeight + 1.5, 8);
         _focus = new Point3D(8, 5, 8);
         _distance = 22;
