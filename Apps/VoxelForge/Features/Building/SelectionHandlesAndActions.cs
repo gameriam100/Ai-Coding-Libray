@@ -550,39 +550,53 @@ public partial class MainWindow
         int minX = Math.Min(a.X, b.X), maxX = Math.Max(a.X, b.X);
         int minY = Math.Min(a.Y, b.Y), maxY = Math.Max(a.Y, b.Y);
         int minZ = Math.Min(a.Z, b.Z), maxZ = Math.Max(a.Z, b.Z);
-        PushUndo();
+        WorldEditHistorySnapshot undoSnapshot = CaptureWorldEditHistorySnapshot();
         var changedCells = new List<Cell>();
 
-        for (int x = minX; x <= maxX; x++)
-        for (int y = minY; y <= maxY; y++)
-        for (int z = minZ; z <= maxZ; z++)
+        try
         {
-            bool ex = x == minX || x == maxX;
-            bool ey = y == minY || y == maxY;
-            bool ez = z == minZ || z == maxZ;
-            bool shell = ex || ey || ez;
-            bool edge = (ex && ey) || (ex && ez) || (ey && ez);
-            bool checker = ((x - minX) + (y - minY) + (z - minZ)) % 2 == 0;
-            var cell = new Cell(x, y, z);
-            bool occupied = _voxels.ContainsKey(cell);
-            bool write = action switch
+            for (int x = minX; x <= maxX; x++)
+            for (int y = minY; y <= maxY; y++)
+            for (int z = minZ; z <= maxZ; z++)
             {
-                "Replace" => occupied,
-                "Hollow" => shell,
-                "Walls" => ex || ez,
-                "Ceiling" => y == maxY,
-                "Frame" => edge,
-                "Pillars" => ex && ez,
-                "Checkerboard" => checker,
-                _ => false
-            };
-            if (!write || (action == "Replace" && !occupied)) continue;
-            if (SetVoxelChanged(cell, SelectedBlock)) changedCells.Add(cell);
+                bool ex = x == minX || x == maxX;
+                bool ey = y == minY || y == maxY;
+                bool ez = z == minZ || z == maxZ;
+                bool shell = ex || ey || ez;
+                bool edge = (ex && ey) || (ex && ez) || (ey && ez);
+                bool checker = ((x - minX) + (y - minY) + (z - minZ)) % 2 == 0;
+                var cell = new Cell(x, y, z);
+                bool occupied = _voxels.ContainsKey(cell);
+                bool write = action switch
+                {
+                    "Replace" => occupied,
+                    "Hollow" => shell,
+                    "Walls" => ex || ez,
+                    "Ceiling" => y == maxY,
+                    "Frame" => edge,
+                    "Pillars" => ex && ez,
+                    "Checkerboard" => checker,
+                    _ => false
+                };
+                if (!write || (action == "Replace" && !occupied)) continue;
+                if (SetVoxelChanged(cell, SelectedBlock)) changedCells.Add(cell);
+            }
+        }
+        finally
+        {
+            // Push only after observing a real mutation, while retaining the
+            // pre-edit snapshot so a no-op preset preserves redo history.
+            if (changedCells.Count > 0)
+            {
+                _editHistory.PushUndo(undoSnapshot);
+                RefreshChunksForCells(changedCells);
+                ScheduleAutosave();
+            }
         }
 
-        RefreshChunksForCells(changedCells);
-        ScheduleAutosave();
-        ShowStatus($"Applied {action.ToLowerInvariant()} to selection.");
+        ShowStatus(changedCells.Count == 0
+            ? "Selection pattern made no changes."
+            : $"Applied {action.ToLowerInvariant()} to selection.");
     }
 
 }
