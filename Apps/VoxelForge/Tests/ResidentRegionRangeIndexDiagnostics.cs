@@ -31,13 +31,19 @@ internal static class ResidentRegionRangeIndexDiagnostics
         AssertMatchesRebuild(residents, ranges, "insert at front, middle, and end");
 
         RemoveAt(residents, ranges, FindChunk(residents, 4, 39)); // first chunk in a region
+        AssertMatchesRebuild(residents, ranges, "remove first chunk from a multi-chunk region");
         RemoveAt(residents, ranges, FindChunk(residents, 4, 41)); // middle chunk in a region
+        AssertMatchesRebuild(residents, ranges, "remove middle chunk from a region");
         RemoveAt(residents, ranges, FindChunk(residents, 4, 42)); // final key in a region
+        AssertMatchesRebuild(residents, ranges, "remove final key while a region remains");
         RemoveAt(residents, ranges, FindChunk(residents, 4, 40)); // remove the region's last chunk
+        AssertMatchesRebuild(residents, ranges, "delete region and shift the next region into its slot");
         RemoveAt(residents, ranges, FindChunk(residents, 1, 10)); // remove single-chunk first region
+        AssertMatchesRebuild(residents, ranges, "delete first singleton region");
         RemoveAt(residents, ranges, FindChunk(residents, 5, 50)); // remove single-chunk middle region
+        AssertMatchesRebuild(residents, ranges, "delete middle singleton region");
         RemoveAt(residents, ranges, FindChunk(residents, 8, 80)); // remove final region
-        AssertMatchesRebuild(residents, ranges, "remove first/middle/last chunks and singleton regions");
+        AssertMatchesRebuild(residents, ranges, "remove final singleton region");
     }
 
     private static void VerifyUnknownRemovalIsNoOp()
