@@ -44,6 +44,8 @@ internal static class ResidentRegionRangeDiagnostics
         // Its old count now reaches into the first chunk of region 2.
         AssertInvalid(2, 3, residentsAfterRemoval, 0,
             "A stale but in-bounds range that crosses into a neighboring region");
+        AssertInvalid(2, 3, residentsAfterRemoval, 0,
+            "A stale DDA ray-pass range after a chunk removal from the resident list");
 
         AssertInvalid(1, 3, residentsAfterRemoval, 0,
             "A range that starts in the preceding region");
