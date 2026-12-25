@@ -22,6 +22,9 @@ public partial class MainWindow : Window
     {
         _materials = new(_blocks);
         _voxels = new(_materials);
+        _hierarchicalVoxelWorld = new(PopulateHierarchicalVoxelChunk);
+        _voxels.DataReplaced += () => _hierarchicalVoxelWorld.Invalidate(VoxelResolution.WholeBlock);
+        _smallVoxels.DataReplaced += () => _hierarchicalVoxelWorld.Invalidate(VoxelResolution.MicroVoxel);
         _smallVoxels.CompressedRegionAdded += OnCompressedMicroVoxelRegionAdded;
         _dispatcherLatencyProbe = new System.Threading.Timer(DispatcherLatencyProbe_TimerTick, null, Timeout.Infinite, Timeout.Infinite);
         // Give event handlers a valid selection before XAML initialization fires control events.
