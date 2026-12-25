@@ -78,10 +78,13 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _lastChunkResidentTestCount;
     private int _lastChunkDrawSubmissionCount;
     private readonly Dictionary<(int X, int Y, int Z), IndexedChunkMesh> _pendingChunkUploads = new();
+    private readonly PendingRayVoxelUploadQueue<RayVoxelChunkData> _pendingRayVoxelUploads = new();
     private readonly HashSet<(int X, int Y, int Z)> _pendingChunkRemovals = new();
     // Reused by the GL render callback so idle frames do not allocate empty queue snapshots.
     private readonly KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh>[] _pendingUploadScratch =
         new KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh>[MaxChunkUploadsPerFrame];
+    private readonly KeyValuePair<(int X, int Y, int Z), RayVoxelChunkData>[] _pendingRayVoxelUploadScratch =
+        new KeyValuePair<(int X, int Y, int Z), RayVoxelChunkData>[MaxChunkUploadsPerFrame];
     private (int X, int Y, int Z)[] _pendingRemovalScratch = Array.Empty<(int X, int Y, int Z)>();
     private bool _clearChunksPending;
 
@@ -233,7 +236,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         get
         {
             if (Volatile.Read(ref _pendingGpuWork) == 0) return 0;
-            lock (_commandSync) return _pendingChunkUploads.Count;
+            lock (_commandSync) return _pendingChunkUploads.Count + _pendingRayVoxelUploads.Count;
         }
     }
 
