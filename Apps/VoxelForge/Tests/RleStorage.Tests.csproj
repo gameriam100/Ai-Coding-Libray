@@ -21,6 +21,7 @@
     <Compile Include="../Core/World/RleVoxelStorage.cs" Link="Source/RleVoxelStorage.cs" />
     <Compile Include="../Core/World/CollisionOccupancyMap.cs" Link="Source/CollisionOccupancyMap.cs" />
     <Compile Include="../Core/World/HierarchicalVoxelChunk.cs" Link="Source/HierarchicalVoxelChunk.cs" />
+    <Compile Include="../Core/World/HierarchicalVoxelWorldStore.cs" Link="Source/HierarchicalVoxelWorldStore.cs" />
     <Compile Include="../Core/World/CustomShapeCollisionMap.cs" Link="Source/CustomShapeCollisionMap.cs" />
     <Compile Include="../Core/World/PlayerCollisionResolver.cs" Link="Source/PlayerCollisionResolver.cs" />
     <Compile Include="../Features/Player/PlayerMovementRules.cs" Link="Source/PlayerMovementRules.cs" />
