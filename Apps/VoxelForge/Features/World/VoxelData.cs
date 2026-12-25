@@ -96,9 +96,9 @@ public partial class MainWindow
         if (_voxels.TryGetValue(cell, out var existing) && existing.Id == block.Id) return;
         if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
         _attributeSelectedBlocks.Remove(cell);
-        _voxels[cell] = block;
         _hierarchicalVoxelWorld.SetVoxel(VoxelResolution.WholeBlock,
-            cell.X, cell.Y, cell.Z, _materials.GetId(block));
+            cell.X, cell.Y, cell.Z, _materials.GetId(block),
+            () => _voxels[cell] = block);
         _collisionOccupancy.SetOccupied(cell);
         if (block.CustomShapeVoxels is { Length: 4096 } customShape)
             _customShapeCollision.Set(cell, customShape);
@@ -147,10 +147,10 @@ public partial class MainWindow
             _attributeSelectedBlocks.Remove(cell);
         }
 
-        _voxels.SetMany(pending);
         _hierarchicalVoxelWorld.ApplyBatch(pending.Select(update =>
             new HierarchicalVoxelMutation(VoxelResolution.WholeBlock,
-                update.Key.X, update.Key.Y, update.Key.Z, _materials.GetId(update.Value))));
+                update.Key.X, update.Key.Y, update.Key.Z, _materials.GetId(update.Value))),
+            () => _voxels.SetMany(pending));
         var packedCustomShapes = new Dictionary<bool[], ReadOnlyMemory<ulong>>();
         foreach (KeyValuePair<Cell, BlockDefinition> update in pending)
         {
@@ -189,10 +189,10 @@ public partial class MainWindow
         Cell[] changed = cellsToRemove.Distinct().Where(_voxels.ContainsKey).ToArray();
         if (changed.Length == 0) return new List<Cell>();
 
-        _voxels.RemoveMany(changed);
         _hierarchicalVoxelWorld.ApplyBatch(changed.Select(cell =>
             new HierarchicalVoxelMutation(VoxelResolution.WholeBlock,
-                cell.X, cell.Y, cell.Z, 0)));
+                cell.X, cell.Y, cell.Z, 0)),
+            () => _voxels.RemoveMany(changed));
         foreach (Cell cell in changed)
         {
             if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
@@ -248,10 +248,10 @@ public partial class MainWindow
 
         if (changedCount == 0) return;
 
-        _voxels.SetVerticalSpan(x, z, startY, actualLength, block);
         ushort materialId = _materials.GetId(block);
         _hierarchicalVoxelWorld.ApplyBatch(Enumerable.Range(startY, actualLength).Select(y =>
-            new HierarchicalVoxelMutation(VoxelResolution.WholeBlock, x, y, z, materialId)));
+            new HierarchicalVoxelMutation(VoxelResolution.WholeBlock, x, y, z, materialId)),
+            () => _voxels.SetVerticalSpan(x, z, startY, actualLength, block));
         _collisionOccupancy.SetOccupiedVerticalSpan(x, z, startY, actualLength);
 
         int firstChunkY = FloorDiv16(startY);
@@ -306,9 +306,9 @@ public partial class MainWindow
 
         if (changedCount == 0) return;
 
-        _voxels.SetVerticalSpan(x, z, startY, actualLength, null);
         _hierarchicalVoxelWorld.ApplyBatch(Enumerable.Range(startY, actualLength).Select(y =>
-            new HierarchicalVoxelMutation(VoxelResolution.WholeBlock, x, y, z, 0)));
+            new HierarchicalVoxelMutation(VoxelResolution.WholeBlock, x, y, z, 0)),
+            () => _voxels.SetVerticalSpan(x, z, startY, actualLength, null));
         _collisionOccupancy.ClearOccupiedVerticalSpan(x, z, startY, actualLength);
 
         int firstChunkY = FloorDiv16(startY);
@@ -335,9 +335,10 @@ public partial class MainWindow
 
     private bool RemoveVoxel(Cell cell)
     {
-        if (!_voxels.Remove(cell)) return false;
+        if (!_voxels.ContainsKey(cell)) return false;
         _hierarchicalVoxelWorld.SetVoxel(VoxelResolution.WholeBlock,
-            cell.X, cell.Y, cell.Z, 0);
+            cell.X, cell.Y, cell.Z, 0,
+            () => _voxels.Remove(cell));
         if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
         _attributeSelectedBlocks.Remove(cell);
         _collisionOccupancy.ClearOccupied(cell);
@@ -365,9 +366,9 @@ public partial class MainWindow
         bool chunkWasPresent = _cellsByChunk.ContainsKey(key) ||
             _smallCellsByChunk.ContainsKey(key) ||
             _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key));
-        _smallVoxels[cell] = materialId;
         _hierarchicalVoxelWorld.SetVoxel(VoxelResolution.MicroVoxel,
-            cell.X, cell.Y, cell.Z, materialId);
+            cell.X, cell.Y, cell.Z, materialId,
+            () => _smallVoxels[cell] = materialId);
 
         if (materializesCompressedPage)
         {
@@ -394,9 +395,10 @@ public partial class MainWindow
     private bool RemoveSmallVoxel(MicroCell cell)
     {
         bool materializesCompressedPage = _smallVoxels.HasCompressedRegionIn(GetMicroPageBounds(cell));
-        if (!_smallVoxels.Remove(cell)) return false;
+        if (!_smallVoxels.TryGetValue(cell, out _)) return false;
         _hierarchicalVoxelWorld.SetVoxel(VoxelResolution.MicroVoxel,
-            cell.X, cell.Y, cell.Z, 0);
+            cell.X, cell.Y, cell.Z, 0,
+            () => _smallVoxels.Remove(cell));
 
         var key = GetRenderChunkKey(cell);
         if (materializesCompressedPage)
