@@ -15,25 +15,25 @@ public partial class MainWindow
         Camera? camera = CurrentCamera;
         if (camera is null) return false;
 
-        Vector3D forward = camera.LookDirection;
-        if (forward.LengthSquared < 1e-10) return false;
-        forward.Normalize();
-        Vector3D right = Vector3D.CrossProduct(forward, camera.UpDirection);
-        if (right.LengthSquared < 1e-10) right = new Vector3D(1, 0, 0);
-        else right.Normalize();
-        Vector3D up = Vector3D.CrossProduct(right, forward);
-        if (up.LengthSquared < 1e-10) up = new Vector3D(0, 1, 0);
-        else up.Normalize();
-
         double width = RendererViewportWidthDip;
         double height = RendererViewportHeightDip;
         double ndcX = Math.Clamp(viewportPoint.X / width * 2.0 - 1.0, -1.0, 1.0);
         double ndcY = Math.Clamp(1.0 - viewportPoint.Y / height * 2.0, -1.0, 1.0);
-        Vector3D origin = camera.Position;
-        Vector3D direction = forward;
+        Vector3D origin;
+        Vector3D direction;
 
         if (camera is PerspectiveCamera perspective)
         {
+            Vector3D forward = perspective.LookDirection;
+            if (forward.LengthSquared < 1e-10) return false;
+            forward.Normalize();
+            Vector3D right = Vector3D.CrossProduct(forward, perspective.UpDirection);
+            if (right.LengthSquared < 1e-10) right = new Vector3D(1, 0, 0);
+            else right.Normalize();
+            Vector3D up = Vector3D.CrossProduct(right, forward);
+            if (up.LengthSquared < 1e-10) up = new Vector3D(0, 1, 0);
+            else up.Normalize();
+
             double halfHorizontal = Math.Clamp(perspective.FieldOfView, 10.0, 150.0) * Math.PI / 360.0;
             double halfVertical = Math.Atan(Math.Tan(halfHorizontal) / Math.Max(width / height, 0.01));
             direction = forward +
@@ -41,11 +41,24 @@ public partial class MainWindow
                 up * (ndcY * Math.Tan(halfVertical));
             if (direction.LengthSquared < 1e-10) return false;
             direction.Normalize();
+            origin = perspective.Position;
         }
         else if (camera is OrthographicCamera orthographic)
         {
-            origin += right * (ndcX * orthographic.Width * 0.5) +
+            Vector3D forward = orthographic.LookDirection;
+            if (forward.LengthSquared < 1e-10) return false;
+            forward.Normalize();
+            Vector3D right = Vector3D.CrossProduct(forward, orthographic.UpDirection);
+            if (right.LengthSquared < 1e-10) right = new Vector3D(1, 0, 0);
+            else right.Normalize();
+            Vector3D up = Vector3D.CrossProduct(right, forward);
+            if (up.LengthSquared < 1e-10) up = new Vector3D(0, 1, 0);
+            else up.Normalize();
+
+            origin = orthographic.Position +
+                right * (ndcX * orthographic.Width * 0.5) +
                 up * (ndcY * orthographic.Width / Math.Max(width / height, 0.01) * 0.5);
+            direction = forward;
         }
         else
         {
