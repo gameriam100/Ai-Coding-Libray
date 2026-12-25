@@ -165,6 +165,9 @@ public partial class MainWindow
             // storage layer. The descriptor set was validated in full before
             // replacing the live world and is restored without per-region rebuilds.
             _smallVoxels.RestoreCompressedRegions(restoredMicroRegions, notifyRenderChunks: false);
+            // Project replacement bypasses the per-cell mutation bridge. Drop both cached
+            // hierarchy layers so the next editor query hydrates from the restored stores.
+            _hierarchicalVoxelWorld.Clear();
             foreach (BlockDefinition colorBlock in _blocks.Where(b => b.Category == "color" && !b.IsDeleted))
                 ApplyColorBlockTint(colorBlock, Colors.White);
             foreach (ColorBlockTintDto tint in dto.ColorBlockTints.Take(32))
