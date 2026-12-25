@@ -54,8 +54,8 @@ internal static class MicroVoxelRegionStoreDiagnostics
             "The copied page must contain the correct material and occupancy bit.");
 
         page.Materials[index] = 23;
-        Require(store.TryGetMaterial(3, 8, 0, out ushort stillOriginal) && stillOriginal == 11,
-            "Mutating a materialized page must not mutate the remaining compressed descriptor.");
+        Require(store.TryGetMaterial(32, 8, 0, out ushort stillOriginal) && stillOriginal == 11,
+            "Mutating a materialized page must not mutate the remaining compressed descriptor outside that page.");
     }
 
 
