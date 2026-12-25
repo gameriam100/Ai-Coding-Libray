@@ -9,6 +9,7 @@ internal static class RayVoxelChunkDataDiagnostics
         VerifyHierarchicalRegionShape();
         VerifyHierarchicalMaterialPacking();
         VerifyUnifiedVoxelClassesShareRayPath();
+        VerifyChunkBlockVolumePayload();
         VerifyChunkShapeSharing();
         VerifyInvalidInput();
     }
@@ -169,6 +170,52 @@ internal static class RayVoxelChunkDataDiagnostics
             rayOnlyChunk.RayVoxelData.Instances.Any(instance =>
                 instance.Flags == RayVoxelInstanceFlags.HierarchicalMicroVoxelRegion),
             "All world voxel scales must be represented by the same ray-only chunk payload.");
+    }
+
+    private static void VerifyChunkBlockVolumePayload()
+    {
+        var occupancy = new bool[RayVoxelShape.VoxelCount];
+        var materials = new byte[RayVoxelShape.VoxelCount];
+        var lighting = new byte[RayVoxelShape.VoxelCount * 4];
+        int stone = 0 + 16 * (0 + 16 * 0);
+        int dirt = 7 + 16 * (9 + 16 * 12);
+        occupancy[stone] = true;
+        occupancy[dirt] = true;
+        materials[stone] = 1;
+        materials[dirt] = 2;
+        lighting[stone * 4] = 0xF2;
+        lighting[stone * 4 + 1] = 0x34;
+        lighting[stone * 4 + 2] = 0x56;
+        lighting[stone * 4 + 3] = 180;
+
+        var builder = new RayVoxelChunkDataBuilder();
+        builder.Add("chunk-block-volume", 0, 0, 0, occupancy, materials,
+            palette: 6,
+            flags: RayVoxelInstanceFlags.ChunkBlockVolume,
+            shapeKey: "block:chunk-volume",
+            materialIds: ["stone", "dirt"],
+            blockLighting: lighting);
+
+        RayVoxelChunkData chunk = builder.Build();
+        Require(chunk.Instances.Length == 1 && chunk.Shapes.Length == 1,
+            "A normal block chunk volume must use one proxy instance and one packed texture.");
+        Require(chunk.BlockInstanceCount == 1 && chunk.MicroVoxelInstanceCount == 0 &&
+            chunk.Instances[0].Flags == RayVoxelInstanceFlags.ChunkBlockVolume,
+            "Chunk block volume must remain in the normal-block instance category.");
+        Require(chunk.Instances[0].X == 0 && chunk.Instances[0].Y == 0 && chunk.Instances[0].Z == 0 &&
+            chunk.Instances[0].Palette == 6,
+            "Chunk block volume placement or palette is incorrect.");
+        Require(chunk.Shapes[0].Dimension == 16 &&
+            chunk.Shapes[0].GetVoxel(0, 0, 0) == 1 &&
+            chunk.Shapes[0].GetVoxel(7, 12, 9) == 2 &&
+            chunk.Shapes[0].GetVoxel(1, 0, 0) == 0,
+            "Chunk material volume lost cell occupancy or relative palette IDs.");
+        Require(chunk.Shapes[0].HasBlockLighting &&
+            chunk.Shapes[0].BlockLighting.Length == RayVoxelShape.VoxelCount * 4 &&
+            chunk.Shapes[0].UploadBytes == RayVoxelShape.VoxelCount * 5L,
+            "Chunk block volume must carry one RGBA lighting texel per block cell.");
+        Require(chunk.Shapes[0].MaterialIds.SequenceEqual(["stone", "dirt"]),
+            "Chunk block material identifiers were not retained.");
     }
 
     private static void VerifyChunkShapeSharing()
