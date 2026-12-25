@@ -483,6 +483,18 @@ public partial class MainWindow
                     _editHistory.DiscardUndo(reservation);
             }
 
+            // Schedule persistence before refreshing derived render state. A refresh
+            // exception must not leave already-applied world edits without autosave.
+            if (changed)
+            {
+                try { ScheduleAutosave(); }
+                catch (Exception exception)
+                {
+                    failure ??= exception;
+                    System.Diagnostics.Trace.WriteLine($"Selection {action} autosave scheduling failed: {exception}");
+                }
+            }
+
             try
             {
                 if (compressedManifestChanged)
@@ -501,7 +513,6 @@ public partial class MainWindow
                         primarySelectionChunks, dirtySelectionChunks, lightSourceSelectionChunks);
                 }
 
-                if (changed) ScheduleAutosave();
                 UpdateSelectionInfo();
                 UpdateSelectionVisual();
                 UpdateStats();
@@ -594,8 +605,15 @@ public partial class MainWindow
             if (changedCells.Count > 0)
             {
                 _editHistory.PushUndo(undoSnapshot);
-                RefreshChunksForCells(changedCells);
-                ScheduleAutosave();
+                try
+                {
+                    RefreshChunksForCells(changedCells);
+                }
+                finally
+                {
+                    // Persist partial pattern edits even if derived chunk refresh fails.
+                    ScheduleAutosave();
+                }
             }
         }
 
