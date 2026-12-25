@@ -97,11 +97,11 @@ internal static class MicroVoxelRegionStoreDiagnostics
         // The source arrays are copied; subsequent caller changes cannot mutate the descriptor.
         Array.Clear(occupancy);
         Array.Clear(materials);
-        Require(store.TryGetMaterial(-16, -16, -16, out ushort a) && a == 4,
-            "Repeated pattern origin/material lookup failed.");
-        Require(store.TryGetMaterial(-15, -16, -16, out ushort b) && b == 9,
-            "Repeated pattern adjacent material lookup failed.");
-        Require(!store.TryGetMaterial(-14, -16, -16, out _),
+        Require(store.TryGetMaterial(-16, 0, 0, out ushort a) && a == 4,
+            "Repeated pattern origin/material lookup failed inside the region bounds.");
+        Require(store.TryGetMaterial(-15, 0, 0, out ushort b) && b == 9,
+            "Repeated pattern adjacent material lookup failed inside the region bounds.");
+        Require(!store.TryGetMaterial(-14, 0, 0, out _),
             "An unoccupied template position must remain empty.");
 
         MicroVoxelPageMaterialization? page = store.MaterializePage(-1, -1, -1);
