@@ -302,6 +302,32 @@ internal static class BuildingInteractionDiagnostics
             throw new InvalidOperationException(
                 "A simultaneous negative-coordinate edge/corner skip must advance all crossed axes and choose a deterministic normal.");
 
+        x = -9; y = 0; z = 0;
+        maxX = 0.5; maxY = double.PositiveInfinity; maxZ = double.PositiveInfinity;
+        currentT = 0;
+        if (HierarchicalRayTraversal.TrySkipEmptyCell(
+            8, -8.5, 0.5, 0.5, 1, 0, 0,
+            ref x, ref y, ref z, 1, 0, 0,
+            ref maxX, ref maxY, ref maxZ,
+            exit: 0.49, traceReach: 4, ref currentT, out normal) ||
+            x != -9 || Math.Abs(currentT) > 1e-12 ||
+            normal != (0, 0, 0))
+            throw new InvalidOperationException(
+                "Hierarchical skipping must not cross a group boundary beyond the ray segment exit.");
+
+        x = -9; y = 0; z = 0;
+        maxX = 0.5; maxY = double.PositiveInfinity; maxZ = double.PositiveInfinity;
+        currentT = 0;
+        if (HierarchicalRayTraversal.TrySkipEmptyCell(
+            8, -8.5, 0.5, 0.5, 1, 0, 0,
+            ref x, ref y, ref z, 1, 0, 0,
+            ref maxX, ref maxY, ref maxZ,
+            exit: 4, traceReach: 0.49, ref currentT, out normal) ||
+            x != -9 || Math.Abs(currentT) > 1e-12 ||
+            normal != (0, 0, 0))
+            throw new InvalidOperationException(
+                "Hierarchical skipping must respect the configured ray trace reach as well as the segment exit.");
+
         x = -64; y = 0; z = 0;
         maxX = 63.5; maxY = double.PositiveInfinity; maxZ = double.PositiveInfinity;
         currentT = 0;
