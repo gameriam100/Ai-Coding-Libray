@@ -124,7 +124,10 @@ internal sealed partial class VoxelOpenGlRenderer
         // before normal window shutdown. If WPF misses that callback, context destruction reclaims them.
         lock (_commandSync)
         {
+            foreach (var key in _inFlightRayVoxelUploadKeys)
+                _cancelledInFlightRayVoxelUploadKeys.Add(key);
             _pendingChunkUploads.Clear();
+            _pendingRayVoxelUploads.Clear();
             _pendingChunkRemovals.Clear();
             _residentChunks.Clear();
             _residentRegions.Clear();

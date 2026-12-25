@@ -33,6 +33,8 @@ internal static class Program
             VoxelShapeGeometryCacheDiagnostics.RunAll();
             ChunkOccupancySnapshotDiagnostics.RunAll();
             RayVoxelChunkDataDiagnostics.RunAll();
+            PendingRayVoxelUploadQueueDiagnostics.RunAll();
+            Console.WriteLine("PASS: ray payload retry coalescing, invalidation, and upload-budget scheduling completed.");
             ChunkBuildVersionTrackerDiagnostics.RunAll();
             PerformancePhaseCollectorDiagnostics.RunAll();
             FrameRatePacingDiagnostics.RunAll();

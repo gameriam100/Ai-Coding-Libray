@@ -262,11 +262,12 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private bool HasPendingGpuCommands_NoLock() =>
         _atlasUploadPending || _clearChunksPending || _pendingChunkUploads.Count > 0 ||
-        _pendingChunkRemovals.Count > 0 || _overlayLinesPending || _previewSurfacesPending || _selectionFillPending;
+        _pendingRayVoxelUploads.Count > 0 || _pendingChunkRemovals.Count > 0 ||
+        _overlayLinesPending || _previewSurfacesPending || _selectionFillPending;
 
     private bool HasProcessableGpuCommands_NoLock(bool includeChunkUploads) =>
         _atlasUploadPending || _clearChunksPending || _pendingChunkRemovals.Count > 0 ||
-        (includeChunkUploads && _pendingChunkUploads.Count > 0) ||
+        (includeChunkUploads && (_pendingChunkUploads.Count > 0 || _pendingRayVoxelUploads.Count > 0)) ||
         _overlayLinesPending || _previewSurfacesPending || _selectionFillPending;
 
 }

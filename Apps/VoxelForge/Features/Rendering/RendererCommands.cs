@@ -5,13 +5,21 @@ using OpenTK.Mathematics;
 namespace VoxelForge.Native;
 internal sealed partial class VoxelOpenGlRenderer
 {
+    private void InvalidateInFlightRayVoxelUpload_NoLock((int X, int Y, int Z) key)
+    {
+        if (_inFlightRayVoxelUploadKeys.Contains(key))
+            _cancelledInFlightRayVoxelUploadKeys.Add(key);
+    }
+
     public void SetChunkMesh(int chunkX, int chunkY, int chunkZ, IndexedChunkMesh mesh)
     {
         if (_disposed) return;
         var key = (chunkX, chunkY, chunkZ);
         lock (_commandSync)
         {
+            InvalidateInFlightRayVoxelUpload_NoLock(key);
             _pendingChunkRemovals.Remove(key);
+            _pendingRayVoxelUploads.Remove(key);
             _pendingChunkUploads[key] = mesh ?? IndexedChunkMesh.Empty;
             Volatile.Write(ref _pendingGpuWork, 1);
         }
@@ -57,7 +65,10 @@ internal sealed partial class VoxelOpenGlRenderer
         if (_disposed) return;
         lock (_commandSync)
         {
-            _pendingChunkUploads.Remove((chunkX, chunkY, chunkZ));
+            var key = (chunkX, chunkY, chunkZ);
+            InvalidateInFlightRayVoxelUpload_NoLock(key);
+            _pendingChunkUploads.Remove(key);
+            _pendingRayVoxelUploads.Remove(key);
             Volatile.Write(ref _pendingGpuWork, HasPendingGpuCommands_NoLock() ? 1 : 0);
         }
     }
@@ -68,7 +79,9 @@ internal sealed partial class VoxelOpenGlRenderer
         var key = (chunkX, chunkY, chunkZ);
         lock (_commandSync)
         {
+            InvalidateInFlightRayVoxelUpload_NoLock(key);
             _pendingChunkUploads.Remove(key);
+            _pendingRayVoxelUploads.Remove(key);
             _pendingChunkRemovals.Add(key);
             Volatile.Write(ref _pendingGpuWork, 1);
         }
@@ -79,7 +92,10 @@ internal sealed partial class VoxelOpenGlRenderer
         if (_disposed) return;
         lock (_commandSync)
         {
+            foreach (var key in _inFlightRayVoxelUploadKeys)
+                _cancelledInFlightRayVoxelUploadKeys.Add(key);
             _pendingChunkUploads.Clear();
+            _pendingRayVoxelUploads.Clear();
             _pendingChunkRemovals.Clear();
             _clearChunksPending = true;
             Volatile.Write(ref _pendingGpuWork, 1);
