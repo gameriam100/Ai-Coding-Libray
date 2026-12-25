@@ -103,6 +103,67 @@ internal sealed partial class VoxelOpenGlRenderer
             Volatile.Write(ref _pendingGpuWork, HasPendingGpuCommands_NoLock() ? 1 : 0);
         }
 
+        int nextRayRetryIndex = 0;
+        try
+        {
+            for (; nextRayRetryIndex < rayUploadCount; nextRayRetryIndex++)
+            {
+                KeyValuePair<(int X, int Y, int Z), RayVoxelChunkData> retry =
+                    _pendingRayVoxelUploadScratch[nextRayRetryIndex];
+                var key = retry.Key;
+
+                // A full mesh, removal, or clear that arrived after this frame took
+                // its queue snapshot supersedes the retry. Do not let an older ray
+                // payload overwrite the newer chunk generation.
+                bool superseded;
+                lock (_commandSync)
+                {
+                    superseded = _disposed || _clearChunksPending ||
+                        _pendingChunkRemovals.Contains(key) ||
+                        _pendingChunkUploads.ContainsKey(key) ||
+                        _cancelledInFlightRayVoxelUploadKeys.Contains(key);
+                }
+                if (!superseded && _chunks.ContainsKey(key))
+                {
+                    try
+                    {
+                        if (!SetChunkRayVoxelData(key, retry.Value))
+                            RequeueRayVoxelUpload(key, retry.Value);
+                    }
+                    catch
+                    {
+                        RequeueRayVoxelUpload(key, retry.Value);
+                        throw;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // If one GL retry fails, retain later selected payloads for the next
+            // frame rather than losing them when the scratch batch is unwound.
+            for (int i = nextRayRetryIndex + 1; i < rayUploadCount; i++)
+            {
+                KeyValuePair<(int X, int Y, int Z), RayVoxelChunkData> deferred =
+                    _pendingRayVoxelUploadScratch[i];
+                RequeueRayVoxelUpload(deferred.Key, deferred.Value);
+            }
+            throw;
+        }
+        finally
+        {
+            lock (_commandSync)
+            {
+                for (int i = 0; i < rayUploadCount; i++)
+                {
+                    var key = _pendingRayVoxelUploadScratch[i].Key;
+                    _inFlightRayVoxelUploadKeys.Remove(key);
+                    _cancelledInFlightRayVoxelUploadKeys.Remove(key);
+                    _pendingRayVoxelUploadScratch[i] = default;
+                }
+            }
+        }
+
         if (atlasPixels is not null)
         {
             GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
@@ -280,67 +341,6 @@ internal sealed partial class VoxelOpenGlRenderer
                         _chunkVertexRanges.TryResizeInPlace(vertexOffsetBytes, vertexCapacityBytes, previous!.VertexCapacityBytes);
                 }
                 throw;
-            }
-        }
-
-        int nextRayRetryIndex = 0;
-        try
-        {
-            for (; nextRayRetryIndex < rayUploadCount; nextRayRetryIndex++)
-            {
-                KeyValuePair<(int X, int Y, int Z), RayVoxelChunkData> retry =
-                    _pendingRayVoxelUploadScratch[nextRayRetryIndex];
-                var key = retry.Key;
-
-                // A full mesh, removal, or clear that arrived after this frame took
-                // its queue snapshot supersedes the retry. Do not let an older ray
-                // payload overwrite the newer chunk generation.
-                bool superseded;
-                lock (_commandSync)
-                {
-                    superseded = _disposed || _clearChunksPending ||
-                        _pendingChunkRemovals.Contains(key) ||
-                        _pendingChunkUploads.ContainsKey(key) ||
-                        _cancelledInFlightRayVoxelUploadKeys.Contains(key);
-                }
-                if (!superseded && _chunks.ContainsKey(key))
-                {
-                    try
-                    {
-                        if (!SetChunkRayVoxelData(key, retry.Value))
-                            RequeueRayVoxelUpload(key, retry.Value);
-                    }
-                    catch
-                    {
-                        RequeueRayVoxelUpload(key, retry.Value);
-                        throw;
-                    }
-                }
-            }
-        }
-        catch
-        {
-            // If one GL retry fails, retain later selected payloads for the next
-            // frame rather than losing them when the scratch batch is unwound.
-            for (int i = nextRayRetryIndex + 1; i < rayUploadCount; i++)
-            {
-                KeyValuePair<(int X, int Y, int Z), RayVoxelChunkData> deferred =
-                    _pendingRayVoxelUploadScratch[i];
-                RequeueRayVoxelUpload(deferred.Key, deferred.Value);
-            }
-            throw;
-        }
-        finally
-        {
-            lock (_commandSync)
-            {
-                for (int i = 0; i < rayUploadCount; i++)
-                {
-                    var key = _pendingRayVoxelUploadScratch[i].Key;
-                    _inFlightRayVoxelUploadKeys.Remove(key);
-                    _cancelledInFlightRayVoxelUploadKeys.Remove(key);
-                    _pendingRayVoxelUploadScratch[i] = default;
-                }
             }
         }
 
