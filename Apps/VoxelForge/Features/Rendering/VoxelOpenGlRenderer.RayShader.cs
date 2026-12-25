@@ -410,7 +410,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private void InitializeRayVoxelShader()
     {
-        _rayVoxelProgram = CreateProgram(RayVoxelVertexShader, RayVoxelFragmentShader);
+        _rayVoxelProgram = CreateProgram("unified ray-voxel world", RayVoxelVertexShader, RayVoxelFragmentShader);
         _rayVoxelMvpLoc = GL.GetUniformLocation(_rayVoxelProgram, "uModelViewProjection");
         _rayVoxelNearProxyLoc = GL.GetUniformLocation(_rayVoxelProgram, "uNearProxy");
         _rayVoxelCameraLoc = GL.GetUniformLocation(_rayVoxelProgram, "uCameraPosition");
