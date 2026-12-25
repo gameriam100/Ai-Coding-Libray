@@ -63,40 +63,26 @@ public partial class MainWindow
             Vector3D normal = enterNormal;
             double traceReach = reach;
             int maxSteps = (int)Math.Clamp(Math.Ceiling(traceReach * 3.0) + 32.0, 64.0, 8192.0);
-            RenderChunkKey lastChunkKey = default;
-            bool hasLastChunkKey = false;
-            bool chunkHasBlocks = false;
-
             for (int step = 0; step < maxSteps && currentT <= exit + 1e-7 && currentT <= traceReach; step++)
             {
                 var cell = new Cell(x, y, z);
-                RenderChunkKey chunkKey = GetRenderChunkKey(cell);
-                if (!hasLastChunkKey || chunkKey != lastChunkKey)
+                // The canonical CPU hierarchy determines whether this ray can
+                // skip a complete 64³, 8³, or 2³ cell. Fine material is fetched
+                // only when the containing 2³ group is known to be occupied.
+                int hierarchyStep = _hierarchicalVoxelWorld.GetTraversalStepSize(
+                    VoxelResolution.WholeBlock, x, y, z, out ushort materialId);
+                if (hierarchyStep > 1 &&
+                    TrySkipEmptyHierarchyCell(
+                        hierarchyStep, origin, direction,
+                        ref x, ref y, ref z, stepX, stepY, stepZ,
+                        ref maxX, ref maxY, ref maxZ, exit, traceReach,
+                        ref currentT, out Vector3D skippedNormal))
                 {
-                    lastChunkKey = chunkKey;
-                    hasLastChunkKey = true;
-                    chunkHasBlocks = HasPickableCellsInChunk(chunkKey, includeSmallBlocks: false);
+                    normal = skippedNormal;
+                    continue;
                 }
 
-                if (!chunkHasBlocks ||
-                    TrySkipUnoccupiedPickChunk(
-                        _collisionOccupancy, origin, chunkKey, direction, null,
-                        ref x, ref y, ref z, stepX, stepY, stepZ,
-                        deltaX, deltaY, deltaZ, ref maxX, ref maxY, ref maxZ,
-                        ref currentT, exit, traceReach, RenderChunkSize,
-                        out Vector3D skippedNormal))
-                {
-                    if (TrySkipEmptyPickChunk(
-                        ref x, ref y, ref z, stepX, stepY, stepZ,
-                        deltaX, deltaY, deltaZ, ref maxX, ref maxY, ref maxZ,
-                        ref currentT, exit, traceReach, RenderChunkSize, direction,
-                        out skippedNormal))
-                    {
-                        normal = skippedNormal;
-                        continue;
-                    }
-                }
-                else if (_collisionOccupancy.IsOccupied(cell))
+                if (hierarchyStep == 1 && materialId != 0)
                 {
                     if (normal.LengthSquared < 1e-8)
                     {
