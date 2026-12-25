@@ -48,6 +48,18 @@ public partial class MainWindow : Window
     private readonly List<RenderChunkKey> _urgentChunkRemovalBuffer = new();
     private readonly HashSet<Cell> _pendingRenderCells = new();
     private readonly CpuWorkerScheduler _cpuWorkerScheduler = new(CpuHardware);
+    private readonly VolumeGenerationGate _volumeGenerationGate = new();
+    private VolumeGenerationLease? _activeVolumeGenerationLease;
+    private VolumeGenerationCommitScope? _activeVolumeGenerationCommit;
+    private VolumeGenerationMetrics? _activeVolumeGenerationMetrics;
+    private readonly DispatcherTimer _volumeGenerationUiTimer =
+        new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
+    private long _volumeGenerationTotalPages;
+    private long _volumeGenerationProcessedPages;
+    private long _volumeGenerationLogicalPositions;
+    private long _volumeGenerationCommittedBatches;
+    private DateTime _volumeGenerationStartedUtc;
+    private bool _isGeneratingVolume;
     private readonly SemaphoreSlim _meshBuildGate = new(MaximumConcurrentChunkBuildJobs, MaximumConcurrentChunkBuildJobs);
     private readonly CancellationTokenSource _renderShutdown = new();
     private long _voxelRevision;
