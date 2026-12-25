@@ -161,6 +161,29 @@ public partial class MainWindow
 
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        // Keep persistence enabled until all already accepted generation batches
+        // have either committed and closed their autosave scope or been cancelled.
+        if (_isGeneratingVolume)
+        {
+            e.Cancel = true;
+            if (_volumeGenerationShutdownWaitInProgress) return;
+            _volumeGenerationShutdownWaitInProgress = true;
+            try
+            {
+                GenerateCancel_Click(this, new RoutedEventArgs());
+                while (_isGeneratingVolume)
+                    await Task.Delay(10);
+            }
+            finally
+            {
+                _volumeGenerationShutdownWaitInProgress = false;
+            }
+
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+                Close();
+            return;
+        }
+
         DisablePersistenceForExit();
 
         // Finish/cancel the world edit before tearing down the render context;
