@@ -193,3 +193,96 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 - `Build-EXE.bat --build-only` runs the same incremental development compile without launching the application, for CI and verification.
 - `Build-EXE.bat --publish` retains the self-contained, compressed, x64 single-file output at `bin/VoxelForge.exe` for distribution. Development builds do not overwrite the published executable.
 - Validation: Windows CI checks the development build path, standalone diagnostics, and the full single-file publish. Compare local elapsed times on a warm build cache; no speedup is claimed until measured on the target PC.
+
+## Update 21 — high-volume tiny-voxel and custom-volume generation
+
+**Status:** requested; planning only. This entry does not change runtime behavior.
+
+### Goal
+
+Provide one Generate operation for very large tiny-block fields and dense custom voxel volumes while keeping the editor responsive and CPU, RAM, and GPU use bounded. Generation must be chunk/page based and incremental. It must not synchronously create one object, undo record, mesh, draw call, or GPU resource per voxel.
+
+The supplied example uses 4,000 × 100,000 = 400,000,000 positions. Treat 400 million as a synthetic scale target for procedural, sparse, or compressed data—not as a promise to materialize 400 million independent editable cells in RAM on every PC. Arbitrary unique per-cell materials and attributes still have a real storage cost.
+
+### Existing VoxelForge architecture and constraints
+
+- A custom 3D block definition is currently a fixed 16×16×16 (4,096-position) occupancy shape. `BakedBlockShape` caches its surface geometry and `BakedChunkMesher` combines custom-block surfaces into chunk meshes. Keep this representation and existing saved definitions compatible; do not expand a reusable definition into millions of world objects.
+- Tiny world voxels use `MicroVoxelStorage`: allocated 16³ pages with a 512-byte occupancy bitset and a 4,096-entry `ushort` material array. At 400 million fully occupied cells, the raw occupancy and material arrays alone are about 850 MB (811 MiB), excluding page objects, dictionaries, snapshots, undo, serialization, mesh data, and GPU resources.
+- The renderer already groups 16³ microvoxel volumes into the DDA ray pass, shares proxy geometry, culls using occupancy/visibility information, and applies GPU upload count/byte budgets. Keep that grouped path; never add one draw call or GPU object per microvoxel.
+- `MemoryBudget` and `CpuWorkerScheduler` already adapt chunk admission and worker concurrency to observed CPU/RAM/GPU pressure. `PendingRayVoxelUploadQueue` coalesces pending data by chunk and retries within upload budgets.
+- Existing edit and selection paths slice work across dispatcher passes and batch autosave requests. Extend those transaction boundaries instead of adding another unbounded edit queue.
+
+### External reference reviewed: GVOX Engine
+
+Repository: https://github.com/GabeRundlett/gvox_engine (default branch `rewrite`); the supplied video is https://www.youtube.com/watch?v=T4HtRU80o_A. Source files were inspected on the repository's `rewrite` branch. The repository root declares the MIT License; review dependency/submodule licenses separately before copying any third-party code.
+
+Observed techniques worth evaluating:
+
+- **Small fixed bricks:** GVOX uses 8×8×8 bricks (512 occupancy positions) inside 128×128×128 chunks. The chunk therefore has a 16×16×16 array of brick slots. Each occupancy bitmap is 512 bits (64 bytes), and empty bricks can be represented by null pointers. This is a finer allocation unit than VoxelForge's existing 16³ page.
+- **Bit-packed occupancy and boundary summaries:** generation records whether any voxel is occupied and whether each of the six brick faces contains air. Neighboring brick summaries are then used to decide whether a brick is exposed. This avoids treating every voxel as an independent scene object and limits later work to relevant brick surfaces.
+- **Skip uniform space early:** a conservative density min/max check can reject chunks that are entirely outside the procedural surface before per-voxel sampling. A similar conservative region test can let VoxelForge represent uniform solid/empty procedural regions without allocating 16³ pages.
+- **Vectorized procedural generation:** `src/voxels/generation/generation.ispc` uses ISPC `foreach` work over packed voxel words; `generation.cpp` provides a C++ fallback. The CMake configuration disables ISPC under the Visual Studio generator, so this is not an unconditional Windows acceleration path.
+- **Surface-only shading payloads:** the renderer creates packed 32-bit per-voxel shading attributes for bricks that contain occupied voxels and are exposed to neighboring air, instead of generating that shading payload for every interior brick.
+- **Brick-level GPU traversal:** the renderer uploads one AABB primitive per renderable brick, with the packed occupancy bitmap and shading data in shared buffers. Vulkan ray queries first find a brick, then shader code tests the local bitmap. It does not issue an individual draw call for each voxel.
+
+Important differences and limitations; do not copy these blindly:
+
+- GVOX is a C++20/Vulkan/Daxa engine using hardware ray tracing and device-addressed GPU buffers. Its BLAS/AABB and ray-query shader path cannot be transplanted into VoxelForge's WPF/OpenGL 3.3 renderer without a major renderer replacement.
+- The current `rewrite` branch sets `CHUNK_LEVELS = 1`; do not assume it currently provides a working multi-level LOD hierarchy.
+- Its `VoxelObject` uses a dense 3D array of brick pointers for the object's bounding grid, even though individual empty bricks are null. This is not a sparse tree for arbitrarily large extents.
+- `update_voxel_world` dispatches a bounded group of background tasks but then waits for the group in the update call. A task-count ceiling of 32 is not a frame-time budget and is not a model for hitch-free generation.
+- `update_render_voxel_object` currently comments that it uploads all voxel data, allocates a staging buffer for the full brick set, and rebuilds the brick BLAS when dirty. That can create substantial spikes for large edits; VoxelForge should keep its existing coalesced, byte-budgeted incremental upload/retry path.
+- The README explicitly says the engine is nowhere near usability. Treat it as an architectural reference and source of experiments, not a drop-in generation library or proof that 400 million independently editable voxels can be held and edited cheaply.
+- `src/voxels/voxel_allocator.cpp` labels its slab allocator as temporary and completely LLM-generated. Do not port that allocator as a proven solution. Reuse the general idea of reducing allocation churn only after implementing and testing an allocator suitable for VoxelForge.
+
+Transfer only the ideas that fit VoxelForge's data and runtime contracts: bit-packed occupancy, smaller allocation units where measured beneficial, conservative uniform-region rejection, cached boundary/exposure metadata, SIMD-friendly batch generation, and surface-scoped render preparation. Preserve VoxelForge's current save model, edit semantics, worker ownership, and OpenGL context-thread rules.
+
+### Implementation slices
+
+1. **Generation contract and preflight**
+   - Define a request using checked 64-bit dimensions/bounds, voxel resolution, material palette, deterministic seed where relevant, and a source/pattern. Initial sources: solid volume, hollow shell, repeated/stamped custom shape, and deterministic procedural mask. Add image/height-map adapters later.
+   - Before work begins, estimate occupied positions, affected pages/chunks, storage/snapshot/undo bytes, and expected render work. Detect integer overflow and invalid bounds. Show the estimate and require explicit start when projected work exceeds the configured safety threshold.
+   - Distinguish logical volume size from resident materialized data. A 400-million-position uniform region must not allocate 400 million entries merely to represent a constant fill.
+
+2. **Adaptive storage instead of eager expansion**
+   - Preserve the existing 16³ microvoxel page API initially. Add a region-level representation for uniform, empty, repeated-pattern, and procedural data, with materialized pages only where edits or rendering require them.
+   - Use copy-on-write materialization: a local edit converts only the affected region/page into editable storage. Keep explicit resolution metadata and existing negative-coordinate floor-division rules.
+   - Benchmark dense 16³ pages against finer 8³ bit-packed bricks for sparse data. Do not replace the current 16³ format merely because GVOX uses 8³: smaller bricks reduce empty-space waste but increase metadata, pointer/index, and traversal overhead.
+   - Select dense occupancy bitsets, palette-indexed material data, or sparse occupied-index/run encoding by measured occupancy and material diversity. Define conversion thresholds through benchmarks; do not add a second format without proving it reduces retained bytes and remains fast for edit/query workloads.
+   - Keep save compatibility through a versioned representation or conversion adapter. Do not silently reinterpret current project, undo, or autosave files.
+
+3. **Bounded background generation**
+   - Generate one region/chunk batch at a time on the existing CPU worker scheduler. Use reusable/pooled buffers and flat loops; avoid per-cell object allocation, LINQ, and repeated shape/material lookup in hot loops.
+   - Put a hard cap on queued and in-flight generation bytes as well as job count. Apply backpressure when storage, CPU, or memory budgets are reached; do not keep building an ever-growing result queue.
+   - Publish immutable batch snapshots to the owning world/edit path. Tag each request with a generation/version ID so cancel, replace, clear, undo, or a newer request invalidates stale worker results before publication.
+   - Keep WPF and OpenGL ownership intact: workers prepare data, the dispatcher applies bounded world mutations, and GL uploads occur only on the context-owning render path.
+   - For procedural generators that can supply conservative value bounds, classify a whole chunk/brick as empty or solid before evaluating its individual voxels. For arbitrary shape masks without a conservative bound, use exact occupancy tests instead of guessing.
+
+4. **Render only what is needed**
+   - Reuse grouped 16³ microvoxel DDA instances and shared proxy geometry. Update only affected chunks/regions; coalesce repeated invalidations during one generation request.
+   - Track compact brick-level occupancy and six-face exposure summaries so fully hidden interior regions can skip surface/render work when correct for the selected renderer.
+   - Avoid generating full surface meshes or individual cube geometry for every tiny voxel. Prefer occupancy summaries, shared shape/material data, view-dependent chunk submission, and the current six-neighbor boundary culling rules.
+   - Stage GPU uploads through the existing count/byte-budgeted queues. Keep the previous resident chunk visible until its replacement payload is accepted, and retry only the latest version when the GPU budget refuses an upload.
+   - Introduce distance/visibility LOD only as a separate measured change. Lower-resolution display must not change saved source data, edit precision, or collision queries.
+
+5. **Undo, persistence, and editing**
+   - One Generate action should be one logical undo transaction, not millions of cell-level undo entries. Store a compact operation descriptor plus changed-page deltas or compressed snapshots where required.
+   - Integrate with existing batched autosave. Persist bounded dirty-region batches and publish the project manifest only after the full save transaction is committed.
+   - Cancellation must define whether already-published batches are rolled back or retained as one partial/cancelled undoable operation. Never leave a half-applied action that cannot be undone or saved consistently.
+   - Preserve current project load/save, autosave recovery, undo/redo, custom-block IDs, materials, and coordinate conventions.
+
+6. **UI and diagnostics**
+   - Add a Generate panel with dimensions, resolution, pattern/source, material/palette, seed, preflight estimate, Start, Cancel, progress, and a clear explanation when a request is storage- or render-budget limited.
+   - Report logical positions requested, occupied positions generated, compressed/materialized pages, queue bytes/high-water mark, worker time/allocations, dispatcher apply time, pending GPU bytes/refusals, and cancellation/stale-result counts.
+   - Distinguish generation completion, world-data commit, and render completion. A completed generator must not imply every region is already resident on the GPU.
+
+7. **Verification and acceptance**
+   - Add deterministic tests for checked dimension math, negative coordinates, page/region boundaries, uniform-to-materialized copy-on-write, sparse/dense encoding round trips, material IDs, save/load compatibility, one-step undo/redo, cancellation, and stale worker-result rejection.
+   - Add synthetic stress tests for 400 million logical positions in uniform, empty, sparse, repeated-pattern, and high-material-diversity cases. Tests must exercise streaming and accounting without allocating the full dense field.
+   - Measure peak retained bytes, allocated bytes per generated million positions, throughput, queue high-water marks, worst dispatcher slice, render upload bytes/frame, and target-PC frame-time impact. Compare before/after captures; do not claim "no lag" or a speedup without representative Windows measurements.
+   - Validate visual correctness for all six faces, material/texture orientation, boundaries between generated and existing data, ray picking, collision, save/reload, and editing after copy-on-write materialization.
+
+### Recommended order
+
+Implement preflight and generation request types first; then bounded worker batches and cancellation; then region-level uniform/procedural storage and copy-on-write; then grouped rendering integration; then undo/persistence and UI; finally run the 400-million-position synthetic matrix and target-Windows profiling. Keep each slice independently testable and avoid a renderer rewrite as part of the first generation milestone.
+
