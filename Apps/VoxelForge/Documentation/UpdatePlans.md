@@ -300,6 +300,6 @@ Transfer only the ideas that fit VoxelForge's data and runtime contracts: bit-pa
 - Integrated compressed descriptors into `MicroVoxelStorage`. Logical Count is 64-bit; old page enumeration remains materialized-only and rejects compressed descriptors instead of silently dropping them.
 - Updated whole-parent microvoxel break/custom-shape checks to query/materialize one bounded page. Added a save/snapshot guard until Step 5 descriptor persistence exists.
 - Added `Tests/MicroVoxelRegionStoreDiagnostics.cs`: large uniform strip, repeated template lookup, page COW, negative pages, empty template pages, overlap validation, and count/split invariants.
-- Windows CI at the current branch head has passed standalone diagnostics; the Windows application build and x64 single-file publish are currently running. Recheck before marking this update fully verified.
+- Windows CI on implementation revision `9dc0dc3` passed the standalone diagnostics, Windows development build, x64 single-file publish, and executable upload. A final follow-up adds atomic 64-bit region-count overflow handling plus a regression test; its latest-head Windows workflow is currently running. Recheck that follow-up before merging.
 - **Next implementation task:** Step 3 bounded worker generation and cancellation. Steps 4 and 5 must complete before compressed regions can safely render/collide or persist.
 
