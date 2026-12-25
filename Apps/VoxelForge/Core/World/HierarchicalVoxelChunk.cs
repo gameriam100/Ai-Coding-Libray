@@ -236,6 +236,19 @@ internal sealed class HierarchicalVoxelChunk
                 ? null
                 : new Dictionary<int, ushort>(_sparseMaterialIds));
 
+    /// <summary>
+    /// Clears mutation tracking after legacy backing data has hydrated this region.
+    /// Hydration establishes the baseline; only edits made after that point are dirty.
+    /// </summary>
+    internal void ResetTrackingAfterHydration()
+    {
+        lock (_sync)
+        {
+            _revision = 0;
+            _dirtyBounds = null;
+        }
+    }
+
     private void UpdateParentCountsNoLock(int x, int y, int z, bool occupied)
     {
         int twoIndex = GetTwoCellIndex(x, y, z);
