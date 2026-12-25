@@ -116,7 +116,7 @@ public partial class MainWindow
         _smallVoxels.Clear();
         _blockAttributes.Clear();
         _collisionOccupancy.Clear();
-        _undo.Clear(); _redo.Clear(); _smallUndo.Clear(); _smallRedo.Clear();
+        _undo.Clear(); _redo.Clear(); _smallUndo.Clear(); _compressedUndo.Clear(); _smallRedo.Clear(); _compressedRedo.Clear();
 
         // The floor is the bottom face of the finished custom block. The
         // 16 buildable layers above it become the block's 16 voxel height.
