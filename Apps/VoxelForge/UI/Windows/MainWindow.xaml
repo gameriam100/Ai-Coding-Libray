@@ -653,6 +653,7 @@
                                             <TextBlock x:Name="VolumeGenerationElapsedText" DockPanel.Dock="Right"
                                                        Text="Elapsed: 00:00:00" FontSize="9" Foreground="#64748B" />
                                         </DockPanel>
+                                        <StackPanel x:Name="VolumeGenerationConfigurationPanel">
                                         <TextBlock Text="PATTERN" Style="{StaticResource FieldLabel}" />
                                         <ComboBox x:Name="VolumeGenerationPatternBox" SelectedIndex="0"
                                                   SelectionChanged="VolumeGenerationPattern_Changed">
@@ -729,6 +730,7 @@
                                                    Text="Preflight estimate appears here."
                                                    FontSize="9" Foreground="#334155" TextWrapping="Wrap"
                                                    Margin="0,6,0,4" />
+                                        </StackPanel>
                                         <StackPanel Orientation="Horizontal">
                                             <Button x:Name="StartVolumeGenerationButton" Content="Start generation"
                                                     Background="#0F766E" Foreground="White" FontWeight="SemiBold"
