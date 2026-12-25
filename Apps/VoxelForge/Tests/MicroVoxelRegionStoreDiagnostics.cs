@@ -191,6 +191,26 @@ internal static class MicroVoxelRegionStoreDiagnostics
             "Removing one interior page from a cuboid must create six non-overlapping slabs.");
     }
 
+    private static void VerifyOverflowDoesNotPartiallyInsert()
+    {
+        var store = new MicroVoxelRegionStore();
+        var veryLarge = new MicroVoxelRegionBounds(
+            int.MinValue, 0, 0,
+            int.MaxValue, 2_147_483_646, 0);
+        store.AddUniform(veryLarge, 13);
+        long previousCount = store.OccupiedCount;
+
+        Expect<OverflowException>(() => store.AddUniform(
+            new MicroVoxelRegionBounds(
+                int.MinValue, 0, 1,
+                int.MaxValue, 2_147_483_646, 1),
+            13),
+            "Adding a region that overflows the aggregate 64-bit occupancy count must fail.");
+
+        Require(store.RegionCount == 1 && store.OccupiedCount == previousCount,
+            "An overflowing region insertion must leave descriptors and occupancy accounting unchanged.");
+    }
+
     private static void SetPatternCell(
         ulong[] occupancy, ushort[] materials,
         int x, int y, int z, ushort material)
