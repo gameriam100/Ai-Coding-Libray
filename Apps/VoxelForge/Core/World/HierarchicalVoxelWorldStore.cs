@@ -1,0 +1,208 @@
+namespace VoxelForge.Native;
+
+/// <summary>
+/// One canonical mutation expressed in either world-block coordinates or
+/// 1/16-block microvoxel coordinates. Material zero represents empty space.
+/// </summary>
+internal readonly record struct HierarchicalVoxelMutation(
+    VoxelResolution Resolution,
+    int X,
+    int Y,
+    int Z,
+    ushort MaterialId);
+
+internal readonly record struct HierarchicalVoxelWorldRegionSnapshot(
+    VoxelResolution Resolution,
+    HierarchicalVoxelChunkSnapshot Snapshot);
+
+/// <summary>
+/// Sparse, lazy world index over the Step 1 hierarchical region representation.
+/// Existing RLE and compressed microvoxel stores remain the persistence/backing
+/// adapters while each 64³ region is hydrated only when first read or edited.
+/// Subsequent mutations update the materialized hierarchy incrementally.
+/// </summary>
+internal sealed class HierarchicalVoxelWorldStore
+{
+    private readonly object _sync = new();
+    private readonly Dictionary<(VoxelResolution Resolution, HierarchicalVoxelChunkKey Chunk), HierarchicalVoxelChunk> _chunks = new();
+    private readonly Action<VoxelResolution, HierarchicalVoxelChunkKey, HierarchicalVoxelChunk> _hydrateRegion;
+    private long _revision;
+
+    public HierarchicalVoxelWorldStore(
+        Action<VoxelResolution, HierarchicalVoxelChunkKey, HierarchicalVoxelChunk> hydrateRegion)
+    {
+        _hydrateRegion = hydrateRegion ?? throw new ArgumentNullException(nameof(hydrateRegion));
+    }
+
+    public long Revision
+    {
+        get { lock (_sync) return _revision; }
+    }
+
+    public int MaterializedRegionCount
+    {
+        get { lock (_sync) return _chunks.Count; }
+    }
+
+    /// <summary>
+    /// Applies a batch with last-write-wins semantics per coordinate. Updates are
+    /// coalesced by 64³ region and local voxel index before any region is touched.
+    /// </summary>
+    public int ApplyBatch(IEnumerable<HierarchicalVoxelMutation> mutations)
+    {
+        ArgumentNullException.ThrowIfNull(mutations);
+
+        var grouped = new Dictionary<
+            (VoxelResolution Resolution, HierarchicalVoxelChunkKey Chunk),
+            Dictionary<int, ushort>>();
+
+        foreach (HierarchicalVoxelMutation mutation in mutations)
+        {
+            ValidateResolution(mutation.Resolution);
+            HierarchicalVoxelAddress address =
+                HierarchicalVoxelChunkKey.FromWorld(mutation.X, mutation.Y, mutation.Z);
+            var key = (mutation.Resolution, address.Chunk);
+            if (!grouped.TryGetValue(key, out Dictionary<int, ushort>? updates))
+                grouped.Add(key, updates = new Dictionary<int, ushort>());
+
+            int localIndex = address.LocalX +
+                HierarchicalVoxelChunk.Edge * (address.LocalZ +
+                HierarchicalVoxelChunk.Edge * address.LocalY);
+            updates[localIndex] = mutation.MaterialId;
+        }
+
+        if (grouped.Count == 0)
+            return 0;
+
+        int changedCount = 0;
+        lock (_sync)
+        {
+            foreach (KeyValuePair<
+                (VoxelResolution Resolution, HierarchicalVoxelChunkKey Chunk),
+                Dictionary<int, ushort>> region in grouped)
+            {
+                HierarchicalVoxelChunk chunk = GetOrCreateRegionLocked(region.Key);
+                foreach (KeyValuePair<int, ushort> update in region.Value.OrderBy(pair => pair.Key))
+                {
+                    int index = update.Key;
+                    int x = index & HierarchicalVoxelChunkKey.Mask;
+                    int z = (index >> HierarchicalVoxelChunkKey.Shift) & HierarchicalVoxelChunkKey.Mask;
+                    int y = index >> (HierarchicalVoxelChunkKey.Shift * 2);
+                    if (chunk.SetVoxel(x, y, z, update.Value))
+                        changedCount++;
+                }
+            }
+
+            if (changedCount != 0)
+                _revision = checked(_revision + 1);
+        }
+
+        return changedCount;
+    }
+
+    public bool SetVoxel(VoxelResolution resolution, int x, int y, int z, ushort materialId) =>
+        ApplyBatch([new HierarchicalVoxelMutation(resolution, x, y, z, materialId)]) != 0;
+
+    public bool TryGetMaterial(
+        VoxelResolution resolution, int x, int y, int z, out ushort materialId)
+    {
+        ValidateResolution(resolution);
+        HierarchicalVoxelAddress address =
+            HierarchicalVoxelChunkKey.FromWorld(x, y, z);
+        lock (_sync)
+        {
+            HierarchicalVoxelChunk chunk = GetOrCreateRegionLocked((resolution, address.Chunk));
+            materialId = chunk.GetMaterialId(address.LocalX, address.LocalY, address.LocalZ);
+            return materialId != 0;
+        }
+    }
+
+    public bool IsOccupied(VoxelResolution resolution, int x, int y, int z) =>
+        TryGetMaterial(resolution, x, y, z, out _);
+
+    /// <summary>
+    /// Captures and consumes only regions with pending edits. Each snapshot owns
+    /// copies of its occupancy and material data and can safely cross worker threads.
+    /// </summary>
+    public IReadOnlyList<HierarchicalVoxelWorldRegionSnapshot> CaptureDirtySnapshots()
+    {
+        lock (_sync)
+        {
+            var snapshots = new List<HierarchicalVoxelWorldRegionSnapshot>();
+            foreach (KeyValuePair<
+                (VoxelResolution Resolution, HierarchicalVoxelChunkKey Chunk),
+                HierarchicalVoxelChunk> entry in _chunks
+                .OrderBy(pair => pair.Key.Resolution)
+                .ThenBy(pair => pair.Key.Chunk.X)
+                .ThenBy(pair => pair.Key.Chunk.Y)
+                .ThenBy(pair => pair.Key.Chunk.Z))
+            {
+                HierarchicalVoxelChunkSnapshot snapshot =
+                    entry.Value.CaptureSnapshotAndClearDirtyBounds();
+                if (snapshot.DirtyBounds is not null)
+                    snapshots.Add(new HierarchicalVoxelWorldRegionSnapshot(
+                        entry.Key.Resolution, snapshot));
+            }
+
+            return snapshots;
+        }
+    }
+
+    /// <summary>
+    /// Drops cached regions for one coordinate resolution. The next query/edit
+    /// hydrates them again from that resolution's current compatibility backend.
+    /// Use after descriptor replacement or world restore.
+    /// </summary>
+    public void Invalidate(VoxelResolution resolution)
+    {
+        ValidateResolution(resolution);
+        lock (_sync)
+        {
+            int removed = 0;
+            foreach (var key in _chunks.Keys.Where(key => key.Resolution == resolution).ToArray())
+                if (_chunks.Remove(key))
+                    removed++;
+            if (removed != 0)
+                _revision = checked(_revision + 1);
+        }
+    }
+
+    public void Clear()
+    {
+        lock (_sync)
+        {
+            if (_chunks.Count == 0)
+                return;
+            _chunks.Clear();
+            _revision = checked(_revision + 1);
+        }
+    }
+
+    private HierarchicalVoxelChunk GetOrCreateRegionLocked(
+        (VoxelResolution Resolution, HierarchicalVoxelChunkKey Chunk) key)
+    {
+        if (_chunks.TryGetValue(key, out HierarchicalVoxelChunk? existing))
+            return existing;
+
+        var created = new HierarchicalVoxelChunk(key.Chunk);
+        _chunks.Add(key, created);
+        try
+        {
+            _hydrateRegion(key.Resolution, key.Chunk, created);
+            created.ResetTrackingAfterHydration();
+            return created;
+        }
+        catch
+        {
+            _chunks.Remove(key);
+            throw;
+        }
+    }
+
+    private static void ValidateResolution(VoxelResolution resolution)
+    {
+        if (resolution is not VoxelResolution.WholeBlock and not VoxelResolution.MicroVoxel)
+            throw new ArgumentOutOfRangeException(nameof(resolution), resolution,
+                "Only whole-block and microvoxel coordinate layers are supported.");
+    }
+}
