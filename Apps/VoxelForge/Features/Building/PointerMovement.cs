@@ -174,7 +174,7 @@ public partial class MainWindow
         if (!_strokeActive)
         {
             if (hit is null || (hit.IsFloor && _brushMode != "Drawing")) return;
-            if (_brushMode == "Drawing") StartDrawingPlane(hit);
+            if (_brushMode == "Drawing") StartDrawingPlane(hit, point);
             Cell? firstTarget = ResolveBreakTarget(point, hit);
             if (firstTarget is null) return;
             BeginVoxelStroke(false, hit, firstTarget.Value, point);
@@ -218,7 +218,7 @@ public partial class MainWindow
         if (!_strokeActive)
         {
             if (hit is null) return;
-            if (_brushMode == "Drawing") StartDrawingPlane(hit);
+            if (_brushMode == "Drawing") StartDrawingPlane(hit, point);
             Cell? initialTarget = ResolvePlaceTarget(point, hit);
             if (initialTarget is null) return;
             BeginVoxelStroke(true, hit, initialTarget.Value, point);
