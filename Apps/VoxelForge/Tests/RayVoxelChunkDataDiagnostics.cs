@@ -6,6 +6,7 @@ internal static class RayVoxelChunkDataDiagnostics
     {
         VerifyCubeShape();
         VerifyCustomShapeMaterials();
+        VerifyRandomHierarchySummaries();
         VerifyChunkShapeSharing();
         VerifyInvalidInput();
     }
@@ -57,6 +58,36 @@ internal static class RayVoxelChunkDataDiagnostics
             "Sparse shape parent masks must not mark unrelated empty groups.");
         Require(shape.MaterialIds.SequenceEqual(["stone", "gem"]),
             "Custom material identifiers must survive shape conversion.");
+    }
+
+    private static void VerifyRandomHierarchySummaries()
+    {
+        var random = new Random(0x48494552);
+        var occupancy = new bool[RayVoxelShape.VoxelCount];
+        for (int i = 0; i < occupancy.Length; i++)
+            occupancy[i] = random.Next(5) == 0;
+
+        var expectedTwo = new byte[RayVoxelShape.TwoCellCount];
+        var expectedEight = new byte[RayVoxelShape.EightCellCount];
+        for (int y = 0; y < RayVoxelShape.Size; y++)
+        for (int z = 0; z < RayVoxelShape.Size; z++)
+        for (int x = 0; x < RayVoxelShape.Size; x++)
+        {
+            int index = x + RayVoxelShape.Size * (z + RayVoxelShape.Size * y);
+            if (!occupancy[index]) continue;
+            int twoIndex = (x >> 1) + RayVoxelShape.TwoCellSize *
+                ((z >> 1) + RayVoxelShape.TwoCellSize * (y >> 1));
+            int eightIndex = (x >> 3) + RayVoxelShape.EightCellSize *
+                ((z >> 3) + RayVoxelShape.EightCellSize * (y >> 3));
+            expectedTwo[twoIndex] = 255;
+            expectedEight[eightIndex] = 255;
+        }
+
+        var shape = new RayVoxelShape(occupancy);
+        Require(shape.TwoCellOccupancy.Span.SequenceEqual(expectedTwo),
+            "Randomized 2³ occupancy summaries disagreed with the fine-voxel oracle.");
+        Require(shape.EightCellOccupancy.Span.SequenceEqual(expectedEight),
+            "Randomized 8³ occupancy summaries disagreed with the fine-voxel oracle.");
     }
 
     private static void VerifyChunkShapeSharing()
