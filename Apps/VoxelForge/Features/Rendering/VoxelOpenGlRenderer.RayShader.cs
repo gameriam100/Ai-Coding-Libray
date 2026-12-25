@@ -396,8 +396,12 @@ internal sealed partial class VoxelOpenGlRenderer
         foreach (RenderRegionEntry region in _frontToBackRegions)
         {
             if (!IsRegionInFrustum(region.Region, frustum) ||
-                region.FirstChunkIndex < 0 || region.FirstChunkIndex >= residentChunks.Count ||
-                region.ChunkCount <= 0 || region.ChunkCount > residentChunks.Count - region.FirstChunkIndex)
+                !ResidentRegionRangeRules.IsValid(
+                    region.FirstChunkIndex,
+                    region.ChunkCount,
+                    residentChunks,
+                    region.Region,
+                    static chunk => chunk.Region))
                 continue;
 
             for (int chunkIndex = 0; chunkIndex < region.ChunkCount; chunkIndex++)
