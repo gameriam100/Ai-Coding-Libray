@@ -25,8 +25,8 @@ internal static class MicroVoxelRayPayloadDiagnostics
         Equal(4096, data.Instances.Length, "16³ parent pages in one render chunk");
         Equal(1, data.Shapes.Length, "shared full-page shape");
         Equal(4096 * 15L + RayVoxelShape.VoxelCount, data.UploadBytes, "grouped page upload size");
-        Equal(1, data.Shapes[0].GetVoxel(0, 0, 0), "full-page origin");
-        Equal(1, data.Shapes[0].GetVoxel(15, 15, 15), "full-page far corner");
+        Equal((byte)1, data.Shapes[0].GetVoxel(0, 0, 0), "full-page origin");
+        Equal((byte)1, data.Shapes[0].GetVoxel(15, 15, 15), "full-page far corner");
         Equal(4096, data.Shapes[0].OccupiedVoxelCount, "full-page occupancy");
     }
 
@@ -47,9 +47,9 @@ internal static class MicroVoxelRayPayloadDiagnostics
         Equal(1, data.Shapes.Length, "merged page shape count");
         RayVoxelShape shape = data.Shapes[0];
         Equal(4096, shape.OccupiedVoxelCount, "merged occupancy count");
-        Equal(1, shape.GetVoxel(0, 8, 8), "left material code");
-        Equal(2, shape.GetVoxel(8, 8, 8), "right material code");
-        Equal(2, shape.GetVoxel(15, 0, 0), "right edge material");
+        Equal((byte)1, shape.GetVoxel(0, 8, 8), "left material code");
+        Equal((byte)2, shape.GetVoxel(8, 8, 8), "right material code");
+        Equal((byte)2, shape.GetVoxel(15, 0, 0), "right edge material");
         Equal((ushort)0, data.Instances[0].Palette, "minimum palette base");
     }
 
@@ -76,7 +76,7 @@ internal static class MicroVoxelRayPayloadDiagnostics
         Equal(2, data.Instances.Length, "two repeated-pattern pages");
         Equal(1, data.Shapes.Length, "identical repeated-page shape sharing");
         Equal((ushort)6, data.Instances[0].Palette, "relative material palette");
-        Equal(1, data.Shapes[0].GetVoxel(localX, localY, localZ), "translated repeated occupancy");
+        Equal((byte)1, data.Shapes[0].GetVoxel(localX, localY, localZ), "translated repeated occupancy");
         Equal(1, data.Shapes[0].GetVoxel(localX, localY, localZ), "second page reuses translated template");
     }
 
@@ -120,7 +120,7 @@ internal static class MicroVoxelRayPayloadDiagnostics
 
         RayVoxelChunkData data = builder.Build();
         foreach (var (x, y, z) in points)
-            Equal(1, data.Shapes[data.Instances[0].ShapeIndex].GetVoxel(x, y, z),
+            Equal((byte)1, data.Shapes[data.Instances[0].ShapeIndex].GetVoxel(x, y, z),
                 $"six-face sample ({x},{y},{z})");
     }
 
