@@ -9,6 +9,7 @@ internal static class ChunkVisibilityCandidateDiagnostics
     public static void RunAll()
     {
         VerifySignedAndExtremeOffsets();
+        VerifyStreamingRangeBoundaries();
         for (int renderRadius = 2; renderRadius <= 31; renderRadius++)
         {
             int candidateRadius = ChunkVisibilityCandidateFilter.GetCandidateRadius(renderRadius);
@@ -47,6 +48,44 @@ internal static class ChunkVisibilityCandidateDiagnostics
                         $"Candidate filter omitted an axial chunk at radius {renderRadius}, offset {dx}.");
             }
         }
+    }
+
+    private static void VerifyStreamingRangeBoundaries()
+    {
+        long oppositeIntExtremes = (long)int.MaxValue - int.MinValue;
+
+        if (ChunkVisibilityCandidateFilter.IsWithinRenderRange(
+            oppositeIntExtremes, 0, 0, horizontalRadiusChunks: 64, verticalRadiusChunks: 8) ||
+            ChunkVisibilityCandidateFilter.IsWithinRenderRange(
+                -oppositeIntExtremes, 0, 0, horizontalRadiusChunks: 64, verticalRadiusChunks: 8) ||
+            ChunkVisibilityCandidateFilter.IsWithinRenderRange(
+                0, 0, oppositeIntExtremes, horizontalRadiusChunks: 64, verticalRadiusChunks: 8))
+            throw new InvalidOperationException(
+                "Streaming range checks must reject opposite signed chunk-coordinate extremes before squaring.");
+
+        if (!ChunkVisibilityCandidateFilter.IsWithinRenderRange(
+                3, 7, 4, horizontalRadiusChunks: 5, verticalRadiusChunks: 7) ||
+            !ChunkVisibilityCandidateFilter.IsWithinRenderRange(
+                -3, -7, -4, horizontalRadiusChunks: 5, verticalRadiusChunks: 7))
+            throw new InvalidOperationException(
+                "Streaming range checks must include horizontal and vertical boundary coordinates.");
+
+        if (ChunkVisibilityCandidateFilter.IsWithinRenderRange(
+                3, 8, 4, horizontalRadiusChunks: 5, verticalRadiusChunks: 7) ||
+            ChunkVisibilityCandidateFilter.IsWithinRenderRange(
+                4, 0, 4, horizontalRadiusChunks: 5, verticalRadiusChunks: 7))
+            throw new InvalidOperationException(
+                "Streaming range checks must reject coordinates outside the configured horizontal or vertical radius.");
+
+        if (!ChunkVisibilityCandidateFilter.IsWithinRenderRange(
+                int.MinValue, 0, 0, horizontalRadiusChunks: int.MinValue, verticalRadiusChunks: 0))
+            throw new InvalidOperationException(
+                "The streaming range predicate must widen int.MinValue before applying the horizontal radius.");
+
+        if (ChunkVisibilityCandidateFilter.IsWithinRenderRange(
+                0, 0, 0, horizontalRadiusChunks: 5, verticalRadiusChunks: -1))
+            throw new InvalidOperationException(
+                "A negative vertical radius must not admit any chunk.");
     }
 
     private static void VerifySignedAndExtremeOffsets()
