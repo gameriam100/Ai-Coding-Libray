@@ -13,12 +13,20 @@ internal static class BuildViewModeRules
 
     public static bool UsesCrosshairTarget(BuildViewMode mode, bool menuMouseEdit) =>
         mode == BuildViewMode.FirstPerson && !menuMouseEdit;
+
+    public static bool ShouldEnterFirstPersonFromViewportClick(
+        bool pinned, BuildViewMode mode, bool interactiveMenuOpen, bool menuVisible) =>
+        !pinned && (interactiveMenuOpen || (mode == BuildViewMode.Spectate && menuVisible));
+
+    public static bool ShouldPreservePinnedSpectateMenu(
+        bool pinned, BuildViewMode mode, bool menuVisible) =>
+        pinned && mode == BuildViewMode.Spectate && menuVisible;
 }
 
 internal static class BuildModeRules
 {
     public static bool IsValidEditorMode(string? mode) =>
-        mode is "Vanilla" or "Drawing" or "Painting" or "Selection" or "Structures" or "3D Blocks" or "Connected Blocks";
+        mode is "Vanilla" or "Drawing" or "Painting" or "Selection" or "Structures" or "Connected Blocks";
 
     public static string NormalizeEditorMode(string? mode) =>
         IsValidEditorMode(mode) ? mode! : "Vanilla";
