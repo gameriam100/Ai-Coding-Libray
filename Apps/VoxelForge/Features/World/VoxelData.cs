@@ -431,15 +431,14 @@ public partial class MainWindow
         Cell cell,
         Dictionary<bool[], ReadOnlyMemory<ulong>>? packedShapes = null)
     {
-        if (!_hierarchicalVoxelWorld.TryGetMaterial(
-            VoxelResolution.WholeBlock, cell.X, cell.Y, cell.Z, out ushort materialId))
+        if (!HierarchicalVoxelCollisionProjection.Synchronize(
+            _hierarchicalVoxelWorld, VoxelResolution.WholeBlock,
+            cell.X, cell.Y, cell.Z, _collisionOccupancy, out ushort materialId))
         {
-            _collisionOccupancy.ClearOccupied(cell);
             _customShapeCollision.Remove(cell);
             return;
         }
 
-        _collisionOccupancy.SetOccupied(cell);
         BlockDefinition block = _materials.GetBlock(materialId);
         if (block.CustomShapeVoxels is not { Length: 4096 } shape)
         {
@@ -464,12 +463,9 @@ public partial class MainWindow
     /// </summary>
     private void SyncMicroVoxelCollisionProjection(MicroCell cell)
     {
-        var collisionCell = new Cell(cell.X, cell.Y, cell.Z);
-        if (_hierarchicalVoxelWorld.IsOccupied(
-            VoxelResolution.MicroVoxel, cell.X, cell.Y, cell.Z))
-            _microCollisionOccupancy.SetOccupied(collisionCell);
-        else
-            _microCollisionOccupancy.ClearOccupied(collisionCell);
+        HierarchicalVoxelCollisionProjection.Synchronize(
+            _hierarchicalVoxelWorld, VoxelResolution.MicroVoxel,
+            cell.X, cell.Y, cell.Z, _microCollisionOccupancy, out _);
     }
 
     private static void RecordSelectionChunkChange(
