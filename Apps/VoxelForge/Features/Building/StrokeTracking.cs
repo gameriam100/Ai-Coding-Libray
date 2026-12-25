@@ -80,6 +80,8 @@ public partial class MainWindow
     private Cell ApplyVerticalPlayerMovementToStrokeTarget(Cell target)
     {
         if (!_isInteractive || !_strokeActive) return target;
+        // A flat drawing layer stays put while the player flies up or down.
+        if (_brushMode == "Drawing" && _drawingAxis == "y") return target;
 
         double verticalDelta = _cameraEye.Y - _strokeLastCameraEye.Y;
         _strokeLastCameraEye = _cameraEye;

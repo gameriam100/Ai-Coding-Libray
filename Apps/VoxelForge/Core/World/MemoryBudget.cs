@@ -10,7 +10,7 @@ internal static class MemoryBudget
     private const long Mb = 1024L * 1024L;
     private static long _totalLimitBytes = 2L * 1024L * Mb;
     public static long TotalLimitBytes => Interlocked.Read(ref _totalLimitBytes);
-    public const long GpuLimitBytes = 288L * Mb;
+    public const long GpuLimitBytes = 544L * Mb;
     private const long GpuBaselineBytes = 96L * Mb;
     private const long ChunkReserveBytes = 4L * Mb;
     private static long _highBytes = 1720L * Mb;

@@ -189,6 +189,7 @@ internal sealed partial class VoxelOpenGlRenderer
         if (clearChunks)
         {
             ClearChunkRayVoxelData();
+            ClearChunkDetails();
             foreach (var old in _chunks.Values)
                 DeleteChunkGpuMesh(old);
             _chunks.Clear();
@@ -201,6 +202,7 @@ internal sealed partial class VoxelOpenGlRenderer
             {
                 var key = _pendingRemovalScratch[removalIndex];
                 RemoveChunkRayVoxelData(key);
+                RemoveChunkDetails(key);
                 if (_chunks.Remove(key, out var old))
                     DeleteChunkGpuMesh(old);
             }
@@ -216,6 +218,7 @@ internal sealed partial class VoxelOpenGlRenderer
             if (pair.Value.IsEmpty)
             {
                 RemoveChunkRayVoxelData(pair.Key);
+                RemoveChunkDetails(pair.Key);
                 if (_chunks.Remove(pair.Key, out var emptyOld))
                 {
                     RemoveResidentChunkEntry(pair.Key);
@@ -227,7 +230,7 @@ internal sealed partial class VoxelOpenGlRenderer
             IndexedChunkMesh indexedMesh = pair.Value;
             bool hasPrevious = _chunks.TryGetValue(pair.Key, out var previous);
             bool rayOnly = indexedMesh.VertexCount == 0 &&
-                indexedMesh.QuadCount == 0 && indexedMesh.HasRayVoxelData;
+                indexedMesh.QuadCount == 0 && (indexedMesh.HasRayVoxelData || indexedMesh.HasDetails);
 
             if (rayOnly)
             {
@@ -242,6 +245,7 @@ internal sealed partial class VoxelOpenGlRenderer
                     continue;
                 }
 
+                SetChunkDetails(pair.Key, indexedMesh.Details);
                 var rayMesh = new ChunkGpuMesh(-1, 0, 0, 0, 0);
                 UpsertResidentChunkEntry(pair.Key, rayMesh);
                 _chunks[pair.Key] = rayMesh;
@@ -316,6 +320,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 UpsertResidentChunkEntry(pair.Key, uploadedMesh);
                 _chunks[pair.Key] = uploadedMesh;
                 meshCommitted = true;
+                SetChunkDetails(pair.Key, indexedMesh.Details);
 
                 if (!rayDataAccepted && indexedMesh.HasRayVoxelData)
                     RequeueRayVoxelUpload(pair.Key, indexedMesh.RayVoxelData);

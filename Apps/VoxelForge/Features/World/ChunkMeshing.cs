@@ -151,7 +151,8 @@ public partial class MainWindow
         RenderChunkKey key, List<BakedBlockInstance> instances, byte[] occupancy, BakedBlockShape?[] shapeAt,
         IReadOnlyDictionary<string, int> layerBases, bool cullHiddenFaces,
         int regionOffsetX, int regionOffsetY, int regionOffsetZ,
-        List<PackedVoxelVertex> output, List<PackedVoxelVertex> detailOutput, CancellationToken token)
+        List<PackedVoxelVertex> output, List<PackedVoxelVertex> detailOutput, CancellationToken token,
+        List<DetailBatch> batches)
     {
         var placements = new List<BakedPlacement>(instances.Count);
         var materialLayersByShape = new Dictionary<BakedBlockShape, int[]>();
@@ -180,7 +181,7 @@ public partial class MainWindow
             (x, y, z) => IsChunkOccupied(occupancy, x, y, z),
             (x, y, z) => shapeAt[x + 1 + 18 * (y + 1 + 18 * (z + 1))],
             static (_, _, _, _) => 7,
-            cullHiddenFaces, regionOffsetX, regionOffsetY, regionOffsetZ, output, detailOutput, token);
+            cullHiddenFaces, regionOffsetX, regionOffsetY, regionOffsetZ, output, detailOutput, token, batches);
     }
 
     private static void BuildSmallBlockChunkVertices(RenderChunkKey key, SmallBlockSnapshot[] cells,

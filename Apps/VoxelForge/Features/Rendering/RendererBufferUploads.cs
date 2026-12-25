@@ -51,17 +51,24 @@ internal sealed partial class VoxelOpenGlRenderer
         return _chunkVertexRanges.TryAllocate(requiredBytes, out offset);
     }
 
-    private static int NextSharedChunkBufferCapacity(int requiredBytes)
+    private int NextSharedChunkBufferCapacity(int requiredBytes)
     {
         int capacity = 8 * 1024 * 1024;
         while (capacity < requiredBytes && capacity <= int.MaxValue / 2) capacity = checked(capacity * 2);
-        return Math.Max(requiredBytes, capacity);
+        capacity = Math.Max(requiredBytes, capacity);
+        // If doubling would pass the GPU budget, use what is left instead of
+        // refusing the upload, which left whole chunks invisible.
+        long largestFit = _chunkVertexBufferCapacityBytes +
+            MemoryBudget.GpuLimitBytes - MemoryBudget.GpuBytes;
+        largestFit -= largestFit % (1024 * 1024);
+        if (capacity > largestFit && largestFit >= requiredBytes) capacity = (int)largestFit;
+        return capacity;
     }
 
     private bool EnsureChunkBufferCapacity(int requestedCapacity)
     {
         if (requestedCapacity <= _chunkVertexBufferCapacityBytes) return true;
-        int nextCapacity = NextBufferCapacity(requestedCapacity);
+        int nextCapacity = requestedCapacity;
         long additionalBytes = (long)nextCapacity - _chunkVertexBufferCapacityBytes;
         if (MemoryBudget.GpuBytes + additionalBytes > MemoryBudget.GpuLimitBytes) return false;
         if (_chunkVao == 0) _chunkVao = GL.GenVertexArray();

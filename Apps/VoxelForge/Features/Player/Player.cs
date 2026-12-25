@@ -69,16 +69,18 @@ public partial class MainWindow
         bool controlHeld = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         bool shiftHeld = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         bool altHeld = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
-        if (!textInputFocused && controlHeld && !altHeld && pressedKey == Key.U)
+        // A dropdown keeps focus after use in Spectate; only real typing blocks undo/redo.
+        bool typingText = Keyboard.FocusedElement is TextBox;
+        if (!typingText && controlHeld && !altHeld && pressedKey == Key.U)
         {
             if (shiftHeld) Redo();
             else Undo();
             e.Handled = true;
             return;
         }
-        if (pressedKey == Key.Z && controlHeld && !textInputFocused) { Undo(); e.Handled = true; return; }
+        if (pressedKey == Key.Z && controlHeld && !shiftHeld && !typingText) { Undo(); e.Handled = true; return; }
         if (((pressedKey == Key.Y && controlHeld) ||
-             (pressedKey == Key.Z && controlHeld && shiftHeld)) && !textInputFocused)
+             (pressedKey == Key.Z && controlHeld && shiftHeld)) && !typingText)
         { Redo(); e.Handled = true; return; }
         if (pressedKey == Key.Escape && _selectionPickMode != 0)
         {

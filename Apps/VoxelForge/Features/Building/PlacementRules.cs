@@ -18,12 +18,40 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
+    // Lowest layer for a wall drawn on top of a surface.
+    private int _drawingMinY = int.MinValue;
+
     private void StartDrawingPlane(HitInfo hit, Point point)
     {
         Vector3D rayDirection = GetRay(point)?.Direction ?? hit.Normal;
         Vector3D faceNormal = ResolveHitFaceNormal(hit, rayDirection);
+        _drawingMinY = int.MinValue;
+        bool sideFace = !hit.IsFloor && DominantAxis(faceNormal) != 1;
+        // The ground guide cell is already the empty cell to fill; a block is not.
+        int surfaceY = hit.IsFloor ? hit.Cell.Y : hit.Cell.Y + (faceNormal.Y < 0 ? -1 : 1);
+
+        if (!sideFace && _drawingPlane == "Floor")
+        {
+            _drawingAxis = "y";
+            _drawingPlaneCoordinate = !hit.IsFloor && faceNormal.Y < 0
+                ? Math.BitDecrement((double)hit.Cell.Y)
+                : surfaceY;
+            return;
+        }
+
+        if (!sideFace && _drawingPlane == "Wall" && (hit.IsFloor || faceNormal.Y > 0))
+        {
+            // Stand the wall on the surface, through the clicked point.
+            bool useX = Math.Abs(rayDirection.X) >= Math.Abs(rayDirection.Z);
+            _drawingAxis = useX ? "x" : "z";
+            _drawingPlaneCoordinate = useX ? hit.Point.X : hit.Point.Z;
+            _drawingMinY = surfaceY;
+            return;
+        }
+
+        // Side faces always draw against that face, whichever plane is selected.
         if (!BuildInteractionRules.TryResolveDrawingPlane(
-            _drawingPlane,
+            "Wall",
             hit.Cell.X, hit.Cell.Y, hit.Cell.Z,
             faceNormal.X, faceNormal.Y, faceNormal.Z,
             rayDirection.X, rayDirection.Z,
@@ -235,7 +263,7 @@ public partial class MainWindow
             out var resolved))
             return null;
 
-        var cell = new Cell(resolved.X, resolved.Y, resolved.Z);
+        var cell = new Cell(resolved.X, Math.Max(resolved.Y, _drawingMinY), resolved.Z);
         return InBounds(cell) ? cell : null;
     }
 

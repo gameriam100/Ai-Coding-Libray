@@ -271,6 +271,7 @@ public partial class MainWindow
                             (key.X & 1) * RenderChunkSize, (key.Y & 1) * RenderChunkSize,
                             (key.Z & 1) * RenderChunkSize, vertices, token);
 
+                    var detailBatches = new List<DetailBatch>();
                     int baseQuadCount = vertices.Count / 4;
                     if (customShapes.Count > 0)
                     {
@@ -305,14 +306,14 @@ public partial class MainWindow
                             baseQuadCount = BuildBakedBlockVertices(key, bakedInstances, occupancy, shapeAt,
                                 layerBasesSnapshot, faceCulling,
                                 (key.X & 1) * RenderChunkSize, (key.Y & 1) * RenderChunkSize,
-                                (key.Z & 1) * RenderChunkSize, vertices, detailVertices, token);
+                                (key.Z & 1) * RenderChunkSize, vertices, detailVertices, token, detailBatches);
                             if (vertices.Count + detailVertices.Count <= IndexedChunkMeshBuilder.MaxQuadsPerChunk * 4)
                                 vertices.AddRange(detailVertices);
                         }
                     }
 
                     IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.BuildPacked(vertices, baseQuadCount, token)
-                        with { RayVoxelData = rayVoxelData };
+                        with { RayVoxelData = rayVoxelData, Details = detailBatches.ToArray() };
                     buildCompleted = true;
                     return indexedMesh;
                 }

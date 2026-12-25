@@ -24,7 +24,8 @@ internal static class BakedChunkMesher
         Func<int, int, int, bool> isSolid, Func<int, int, int, BakedBlockShape?> shapeAt,
         Func<int, int, int, int, int> faceLight, bool cullHiddenFaces,
         int regionOffsetX, int regionOffsetY, int regionOffsetZ,
-        List<PackedVoxelVertex> output, List<PackedVoxelVertex> detailOutput, CancellationToken token)
+        List<PackedVoxelVertex> output, List<PackedVoxelVertex> detailOutput, CancellationToken token,
+        List<DetailBatch>? batches = null)
     {
         long detail = 0;
         foreach (BakedPlacement placement in placements)
@@ -64,6 +65,28 @@ internal static class BakedChunkMesher
         int baseQuadCount = output.Count / 4;
         if (usedCubeFallback || detail == 0)
             return baseQuadCount;
+
+        if (batches is not null)
+        {
+            var grouped = new Dictionary<PackedVoxelVertex[], List<float>>();
+            foreach (BakedPlacement placement in placements)
+            {
+                token.ThrowIfCancellationRequested();
+                if (placement.Shape.DetailQuadCount == 0 ||
+                    (cullHiddenFaces && IsBuried(placement, isSolid, shapeAt))) continue;
+                PackedVoxelVertex[] mesh = DetailVertices(placement.Shape, placement.Layers);
+                if (!grouped.TryGetValue(mesh, out List<float>? data))
+                    grouped.Add(mesh, data = new List<float>());
+                data.Add(regionOffsetX + placement.X);
+                data.Add(regionOffsetY + placement.Y);
+                data.Add(regionOffsetZ + placement.Z);
+                // Coloured shapes already carry their layers in the mesh.
+                data.Add(placement.Layers is null ? placement.LayerBase : 0);
+            }
+            foreach (var pair in grouped)
+                batches.Add(new DetailBatch(pair.Key, pair.Value.ToArray()));
+            return baseQuadCount;
+        }
 
         // Each block gets its detail while room remains. Blocks touching open air
         // go first, so a large fill never strips detail from every block at once.

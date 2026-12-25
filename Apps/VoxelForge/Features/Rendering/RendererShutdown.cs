@@ -24,6 +24,7 @@ internal sealed partial class VoxelOpenGlRenderer
         _gpuTimerQueriesSupported = false;
 
         ClearChunkRayVoxelData();
+        ClearChunkDetails();
         ReleaseRayVoxelTextureResources();
         ReleaseRayVoxelProxyResources();
 

@@ -1,10 +1,15 @@
 namespace VoxelForge.Native;
 
 
+// One shared shape mesh plus 4 floats (x, y, z, layer) per placed block.
+internal sealed record DetailBatch(PackedVoxelVertex[] Mesh, float[] Instances);
+
 internal sealed record IndexedChunkMesh(PackedVoxelVertex[] Vertices, int QuadCount)
 {
     public static IndexedChunkMesh Empty { get; } = new(Array.Empty<PackedVoxelVertex>(), 0);
-    public bool IsEmpty => QuadCount == 0 && !HasRayVoxelData;
+    public bool IsEmpty => QuadCount == 0 && !HasRayVoxelData && !HasDetails;
+    public DetailBatch[] Details { get; init; } = Array.Empty<DetailBatch>();
+    public bool HasDetails => Details.Length > 0;
     public RayVoxelChunkData RayVoxelData { get; init; } = RayVoxelChunkData.Empty;
     public bool HasRayVoxelData => !RayVoxelData.IsEmpty;
     // The base-block range is a valid distant LOD; microvoxel quads follow it.
@@ -18,7 +23,7 @@ internal sealed record IndexedChunkMesh(PackedVoxelVertex[] Vertices, int QuadCo
     public int IndexCount => checked(QuadCount * 6);
     public int BaseIndexCount => checked(BaseQuadCount * 6);
     public long UploadBytes => checked((long)Vertices.Length * PackedVoxelVertexBuilder.Stride +
-        RayVoxelData.UploadBytes);
+        RayVoxelData.UploadBytes + Details.Sum(d => (long)d.Instances.Length * sizeof(float)));
 }
 
 internal static class IndexedChunkMeshBuilder
