@@ -212,7 +212,7 @@ public partial class MainWindow
         _chunkBuildCancellations[key] = buildCancellation;
         var token = buildCancellation.Token;
         string[] partialCustomShapeIdsSnapshot = partialCustomShapeIds.ToArray();
-        BlockLightSource[] lightSources = hasPlainBlockCells || smallCells.Length > 0
+        BlockLightSource[] lightSources = hasPlainBlockCells || smallCells.Length > 0 || compressedRegions.Length > 0
             ? CaptureBlockLightSourcesForChunk(key)
             : Array.Empty<BlockLightSource>();
         // Worker jobs must never read the live UI-owned material lookup while the
