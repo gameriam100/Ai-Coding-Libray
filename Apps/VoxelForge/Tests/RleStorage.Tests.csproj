@@ -49,7 +49,6 @@
     <Compile Include="../Core/Rendering/PackedVoxelVertex.cs" Link="Source/PackedVoxelVertex.cs" />
     <Compile Include="../Features/Building/BuildInteractionRules.cs" Link="Source/BuildInteractionRules.cs" />
     <Compile Include="../Features/Building/HierarchicalRayTraversal.cs" Link="Source/HierarchicalRayTraversal.cs" />
-    <Compile Include="../Features/Building/CustomShapeRayTraversal.cs" Link="Source/CustomShapeRayTraversal.cs" />
     <Compile Include="../Features/Building/BuildModeRules.cs" Link="Source/BuildModeRules.cs" />
     <Compile Include="../Features/Building/FirstPersonActionRules.cs" Link="Source/FirstPersonActionRules.cs" />
     <Compile Include="../Features/Building/BakedBlockShape.cs" Link="Source/BakedBlockShape.cs" />
