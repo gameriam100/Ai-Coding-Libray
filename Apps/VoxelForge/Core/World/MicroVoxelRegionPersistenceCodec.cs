@@ -124,7 +124,6 @@ internal static class MicroVoxelRegionPersistenceCodec
             throw new InvalidDataException("The project contains too many compressed microvoxel regions.");
 
         var descriptors = new MicroVoxelRegionDescriptor[records.Count];
-        var validation = new MicroVoxelRegionStore();
         for (int regionIndex = 0; regionIndex < records.Count; regionIndex++)
         {
             MicroVoxelRegionArchiveRecord record = records[regionIndex]
@@ -200,9 +199,6 @@ internal static class MicroVoxelRegionPersistenceCodec
                         throw new InvalidDataException($"Unsupported microvoxel region kind: {(byte)record.Kind}.");
                 }
 
-                // Inserting into this temporary store validates non-overlap and all
-                // checked occupied-count arithmetic before any live state is changed.
-                validation.AddDescriptor(descriptor);
                 descriptors[regionIndex] = descriptor;
             }
             catch (InvalidDataException)
@@ -215,6 +211,19 @@ internal static class MicroVoxelRegionPersistenceCodec
                 throw new InvalidDataException(
                     $"Compressed microvoxel region {regionIndex} is invalid: {exception.Message}", exception);
             }
+        }
+
+        try
+        {
+            // Validate the full set once before it is applied to live storage.
+            // The store checks single-page groups and large cuboids separately.
+            new MicroVoxelRegionStore().ReplaceAll(descriptors);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or OverflowException or InvalidOperationException)
+        {
+            throw new InvalidDataException(
+                $"The compressed microvoxel region set is invalid: {exception.Message}", exception);
         }
 
         return descriptors;
