@@ -14,6 +14,7 @@ internal static class BuildingInteractionDiagnostics
         VerifyConnectedBlocksModeMigration();
         VerifyRayBoundaryNormalRules();
         VerifyHierarchicalRaySkipRules();
+        VerifyMicroHierarchyParentGuard();
         VerifyCustomShapeSurfaceTraversal();
         VerifyFirstPersonPointerSourceRouting();
         VerifyFirstPersonHoldRepeatRules();
@@ -353,6 +354,40 @@ internal static class BuildingInteractionDiagnostics
             normal != (1, 0, 0))
             throw new InvalidOperationException(
                 "Negative-ray 64³ skipping must cross from region zero into the negative region at x=0.");
+    }
+
+    private static void VerifyMicroHierarchyParentGuard()
+    {
+        var world = new HierarchicalVoxelWorldStore((_, _, _) => { });
+
+        foreach (int step in new[] { 2, 8, 64 })
+        {
+            if (!HierarchicalRayTraversal.IsWholeBlockParentGroupEmpty(
+                world, -9, 0, -9, step))
+                throw new InvalidOperationException(
+                    $"An empty signed microvoxel {step}³ group must have no whole-block parent cells.");
+
+            int groupMinX = -9 & ~(step - 1);
+            int groupMinY = 0;
+            int groupMinZ = -9 & ~(step - 1);
+            int parentX = groupMinX >> 4;
+            int parentY = groupMinY >> 4;
+            int parentZ = groupMinZ >> 4;
+            world.SetVoxel(VoxelResolution.WholeBlock, parentX, parentY, parentZ, 31);
+            if (HierarchicalRayTraversal.IsWholeBlockParentGroupEmpty(
+                world, -9, 0, -9, step))
+                throw new InvalidOperationException(
+                    $"A whole-block parent inside a signed microvoxel {step}³ group must prevent skipping.");
+            world.SetVoxel(VoxelResolution.WholeBlock, parentX, parentY, parentZ, 0);
+        }
+
+        world.SetVoxel(VoxelResolution.WholeBlock, -1, 0, -1, 47);
+        if (HierarchicalRayTraversal.IsWholeBlockParentGroupEmpty(world, -9, 0, -9, 8))
+            throw new InvalidOperationException(
+                "The micro-to-parent range conversion must include the parent block at negative coordinates.");
+        if (!HierarchicalRayTraversal.IsWholeBlockParentGroupEmpty(world, 9, 0, 9, 8))
+            throw new InvalidOperationException(
+                "A separate positive-coordinate microvoxel group must remain skippable.");
     }
 
     private static void VerifyCustomShapeSurfaceTraversal()
