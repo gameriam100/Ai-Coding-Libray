@@ -224,12 +224,17 @@ public partial class MainWindow
     private void Undo_Click(object sender, RoutedEventArgs e) => Undo();
     private void Redo_Click(object sender, RoutedEventArgs e) => Redo();
 
+    private Dictionary<MicroCell, string> CaptureMaterializedSmallSnapshot() =>
+        _smallVoxels.CaptureMaterializedCells().ToDictionary(
+            pair => pair.Key, pair => _materials.GetBlock(pair.Value).Id);
+
     private void Undo()
     {
         if (_undo.Count == 0) return;
         _redo.Push(_voxels.CaptureSnapshot());
-        _smallRedo.Push(_smallVoxels.ToDictionary(p => p.Key, p => _materials.GetBlock(p.Value).Id));
-        RestoreSnapshot(_undo.Pop(), _smallUndo.Pop());
+        _smallRedo.Push(CaptureMaterializedSmallSnapshot());
+        _compressedRedo.Push(_smallVoxels.CaptureCompressedRegions().ToArray());
+        RestoreSnapshot(_undo.Pop(), _smallUndo.Pop(), _compressedUndo.Pop());
         ShowStatus("Undo.");
         ScheduleAutosave();
     }
@@ -238,8 +243,9 @@ public partial class MainWindow
     {
         if (_redo.Count == 0) return;
         _undo.Push(_voxels.CaptureSnapshot());
-        _smallUndo.Push(_smallVoxels.ToDictionary(p => p.Key, p => _materials.GetBlock(p.Value).Id));
-        RestoreSnapshot(_redo.Pop(), _smallRedo.Pop());
+        _smallUndo.Push(CaptureMaterializedSmallSnapshot());
+        _compressedUndo.Push(_smallVoxels.CaptureCompressedRegions().ToArray());
+        RestoreSnapshot(_redo.Pop(), _smallRedo.Pop(), _compressedRedo.Pop());
         ShowStatus("Redo.");
         ScheduleAutosave();
     }
@@ -247,7 +253,8 @@ public partial class MainWindow
     private void PushUndo()
     {
         _undo.Push(_voxels.CaptureSnapshot());
-        _smallUndo.Push(_smallVoxels.ToDictionary(p => p.Key, p => _materials.GetBlock(p.Value).Id));
+        _smallUndo.Push(CaptureMaterializedSmallSnapshot());
+        _compressedUndo.Push(_smallVoxels.CaptureCompressedRegions().ToArray());
         while (_undo.Count > 40)
         {
             var keep = _undo.Reverse().Take(40).Reverse().ToList();
@@ -256,17 +263,39 @@ public partial class MainWindow
             var smallKeep = _smallUndo.Reverse().Take(40).Reverse().ToList();
             _smallUndo.Clear();
             foreach (var item in smallKeep) _smallUndo.Push(item);
+            var compressedKeep = _compressedUndo.Reverse().Take(40).Reverse().ToList();
+            _compressedUndo.Clear();
+            foreach (var item in compressedKeep) _compressedUndo.Push(item);
         }
         _redo.Clear();
         _smallRedo.Clear();
+        _compressedRedo.Clear();
     }
 
-    private void RestoreSnapshot(RleVoxelWorld.Snapshot snapshot, Dictionary<MicroCell, string>? smallSnapshot = null)
+    private void RestoreSnapshot(
+        RleVoxelWorld.Snapshot snapshot,
+        Dictionary<MicroCell, string>? smallSnapshot = null,
+        IReadOnlyList<MicroVoxelRegionDescriptor>? compressedSnapshot = null)
     {
         var blocksById = _blocks.ToDictionary(block => block.Id, StringComparer.OrdinalIgnoreCase);
         var targetSmall = smallSnapshot ?? new Dictionary<MicroCell, string>();
+        IReadOnlyList<MicroVoxelRegionDescriptor> targetCompressed =
+            compressedSnapshot ?? Array.Empty<MicroVoxelRegionDescriptor>();
+        MicroVoxelRegionDescriptor[] previousCompressed =
+            _smallVoxels.CaptureCompressedRegions().ToArray();
         var changedCellSet = new HashSet<Cell>();
         var changedMicroCells = new List<MicroCell>();
+        bool compressedChanged =
+            previousCompressed.Length != targetCompressed.Count ||
+            !previousCompressed.SequenceEqual(targetCompressed);
+        MicroVoxelRegionBounds[] compressedDirtyBounds = compressedChanged
+            ? previousCompressed.Concat(targetCompressed).Select(region => region.Bounds).Distinct().ToArray()
+            : Array.Empty<MicroVoxelRegionBounds>();
+
+        // Descriptor pages are restored as immutable region snapshots. Clear them
+        // before reconciling materialized cells so cell removal never expands a
+        // large descriptor as a side effect of undo/redo.
+        _smallVoxels.ClearCompressedRegions();
 
         foreach (KeyValuePair<Cell, BlockDefinition> pair in _voxels)
         {
@@ -282,11 +311,11 @@ public partial class MainWindow
                 changedCellSet.Add(pair.Key);
         }
 
-        foreach (var cell in _smallVoxels.Keys.ToArray())
+        foreach (MicroCell cell in _smallVoxels.CaptureMaterializedCells().Select(pair => pair.Key))
         {
             bool remove = snapshot.ContainsKey(ToBlockCell(cell)) ||
                 !targetSmall.TryGetValue(cell, out string? targetId) ||
-                !_smallVoxels.TryGetValue(cell, out var current) ||
+                !_smallVoxels.TryGetValue(cell, out ushort current) ||
                 !string.Equals(_materials.GetBlock(current).Id, targetId, StringComparison.OrdinalIgnoreCase);
             if (remove && RemoveSmallVoxel(cell)) changedMicroCells.Add(cell);
         }
@@ -306,11 +335,15 @@ public partial class MainWindow
             if (SetSmallVoxel(pair.Key, block)) changedMicroCells.Add(pair.Key);
         }
 
+        _smallVoxels.RestoreCompressedRegions(targetCompressed, notifyRenderChunks: false);
+
         if (changedCellSet.Count > 0)
             RefreshChunksForCells(changedCellSet, immediateBuild: false);
         if (changedMicroCells.Count > 0)
             RefreshChunksForMicroCells(changedMicroCells, immediateBuild: false);
-        if (changedCellSet.Count == 0 && changedMicroCells.Count == 0)
+        if (compressedChanged)
+            RefreshChunksForCompressedMicroRegions(compressedDirtyBounds, immediateBuild: false);
+        if (changedCellSet.Count == 0 && changedMicroCells.Count == 0 && !compressedChanged)
         {
             UpdateStats();
             UpdateSelectionVisual();
