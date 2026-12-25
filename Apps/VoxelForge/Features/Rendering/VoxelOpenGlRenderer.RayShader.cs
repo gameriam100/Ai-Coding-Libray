@@ -15,6 +15,8 @@ internal sealed partial class VoxelOpenGlRenderer
     private int _rayVoxelShapeTextureLoc;
     private int _rayVoxelShapeCoarseLoc;
     private int _rayVoxelShapeFineLoc;
+    private int _rayVoxelShapeLightingLoc;
+    private int _rayVoxelHasShapeLightingLoc;
     private int _rayVoxelVoxelSizeLoc;
     private int _rayVoxelMaterialBitsLoc;
     private int _rayVoxelVoxelsPerByteLoc;
@@ -55,14 +57,15 @@ internal sealed partial class VoxelOpenGlRenderer
         flat out float vVoxelScale;
         flat out float vMicroVoxel;
         flat out float vHierarchicalRegion;
+        flat out float vBlockVolume;
         void main()
         {
             bool microVoxel = mod(floor(iFlags + 0.5), 2.0) > 0.5;
             bool hierarchicalRegion = mod(floor(iFlags / 2.0), 2.0) > 0.5;
-            // Instance positions are parent-block coordinates. A 16-cubed tiny-voxel
-            // shape spans one complete parent block; do not scale it by 1/16 a
-            // second time. The 64-cubed shape spans four parent blocks per axis.
-            float voxelScale = hierarchicalRegion ? 4.0 : 1.0;
+            bool blockVolume = mod(floor(iFlags / 4.0), 2.0) > 0.5;
+            // One chunk-level block volume spans 16 parent cells per axis.
+            // Tiny pages span one parent cell and 64-cubed regions span four.
+            float voxelScale = blockVolume ? 16.0 : (hierarchicalRegion ? 4.0 : 1.0);
             vec3 blockOrigin = uBlockOrigin + iBlockPosition * voxelScale;
             vec3 worldPosition = blockOrigin + aProxyPosition * voxelScale;
             vLocalSurface = aProxyPosition;
@@ -74,6 +77,7 @@ internal sealed partial class VoxelOpenGlRenderer
             vVoxelScale = voxelScale;
             vMicroVoxel = microVoxel ? 1.0 : 0.0;
             vHierarchicalRegion = hierarchicalRegion ? 1.0 : 0.0;
+            vBlockVolume = blockVolume ? 1.0 : 0.0;
             gl_Position = vec4(worldPosition, 1.0) * uModelViewProjection;
             if (uNearProxy != 0)
                 gl_Position.z = -0.9999 * gl_Position.w;
@@ -92,6 +96,7 @@ internal sealed partial class VoxelOpenGlRenderer
         flat in float vVoxelScale;
         flat in float vMicroVoxel;
         flat in float vHierarchicalRegion;
+        flat in float vBlockVolume;
         uniform mat4 uModelViewProjection;
         uniform vec3 uCameraPosition;
         uniform vec3 uCameraForward;
@@ -110,6 +115,8 @@ internal sealed partial class VoxelOpenGlRenderer
         uniform usampler3D uShape;
         uniform usampler3D uShapeCoarse;
         uniform usampler3D uShapeFine;
+        uniform usampler3D uShapeLighting;
+        uniform int uHasShapeLighting;
         uniform int uVoxelSize;
         uniform int uMaterialBits;
         uniform int uVoxelsPerByte;
@@ -305,15 +312,18 @@ internal sealed partial class VoxelOpenGlRenderer
             float faceLayer = abs(hitNormal.y) > 0.5
                 ? (hitNormal.y > 0.0 ? 0.0 : 1.0)
                 : 2.0;
+            // A chunk-level block volume stores one material cell per parent
+            // block. Convert the chunk-space hit back to that block's local UV.
+            vec3 textureHit = vBlockVolume > 0.5 ? fract(hitLocal * 16.0) : hitLocal;
             // Match CreateGreedyQuad's per-face UV orientation exactly.
             // Negative-facing planes reverse their first texture axis.
             vec2 atlasUv;
             if (abs(hitNormal.y) > 0.5)
-                atlasUv = hitNormal.y > 0.0 ? hitLocal.xz : vec2(hitLocal.x, 1.0 - hitLocal.z);
+                atlasUv = hitNormal.y > 0.0 ? textureHit.xz : vec2(textureHit.x, 1.0 - textureHit.z);
             else if (abs(hitNormal.x) > 0.5)
-                atlasUv = hitNormal.x > 0.0 ? hitLocal.zy : vec2(1.0 - hitLocal.z, hitLocal.y);
+                atlasUv = hitNormal.x > 0.0 ? textureHit.zy : vec2(1.0 - textureHit.z, textureHit.y);
             else
-                atlasUv = hitNormal.z > 0.0 ? hitLocal.xy : vec2(1.0 - hitLocal.x, hitLocal.y);
+                atlasUv = hitNormal.z > 0.0 ? textureHit.xy : vec2(1.0 - textureHit.x, textureHit.y);
             if (vMicroVoxel > 0.5)
             {
                 // A 16-cubed tiny-voxel page fills its complete parent-block proxy.
@@ -364,14 +374,29 @@ internal sealed partial class VoxelOpenGlRenderer
                 : (hitNormal.x > 0.5 ? vFaceLight0.z
                 : (hitNormal.x < -0.5 ? vFaceLight0.w
                 : (hitNormal.z > 0.5 ? vFaceLight1.x : vFaceLight1.y))));
+            float blockLightValue = max(vLight.y, 0.0);
+            if (uHasShapeLighting != 0 && vBlockVolume > 0.5)
+            {
+                // RGBA8UI stores exact 4-bit face-sunlight pairs and one byte
+                // of block light for each parent block in the chunk volume.
+                uvec4 packedLighting = texelFetch(
+                    uShapeLighting, ivec3(cell.x, cell.z, cell.y), 0);
+                if (hitNormal.y > 0.5) faceSunlight = float(packedLighting.r & 15u) / 15.0;
+                else if (hitNormal.y < -0.5) faceSunlight = float(packedLighting.r >> 4u) / 15.0;
+                else if (hitNormal.x > 0.5) faceSunlight = float(packedLighting.g & 15u) / 15.0;
+                else if (hitNormal.x < -0.5) faceSunlight = float(packedLighting.g >> 4u) / 15.0;
+                else if (hitNormal.z > 0.5) faceSunlight = float(packedLighting.b & 15u) / 15.0;
+                else faceSunlight = float(packedLighting.b >> 4u) / 15.0;
+                blockLightValue = float(packedLighting.a) / 255.0;
+            }
             float ambientExposure = mix(0.04, 1.0, clamp(faceSunlight, 0.0, 1.0));
             float faceOrientationLight = mix(0.62, 1.0, clamp(hitNormal.y * 0.5 + 0.5, 0.0, 1.0));
             float rawBlockLight = faceLight * ambientExposure * faceOrientationLight;
-            rawBlockLight = max(rawBlockLight, max(vLight.y, 0.0) * 0.96);
+            rawBlockLight = max(rawBlockLight, blockLightValue * 0.96);
             float lightStep = floor(clamp((rawBlockLight - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0;
             float blockLight = 0.04 + lightStep * 0.96;
             float warmSun = clamp(uDirectIntensity * sun * 0.40, 0.0, 0.40);
-            vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(vLight.y * 0.55, 0.0, 0.55));
+            vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(blockLightValue * 0.55, 0.0, 0.55));
             vec3 color = texel.rgb * blockLight * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
 
             vec3 worldHit = vBlockOrigin + hitLocal * scale;
@@ -420,6 +445,8 @@ internal sealed partial class VoxelOpenGlRenderer
         _rayVoxelShapeTextureLoc = GL.GetUniformLocation(_rayVoxelProgram, "uShape");
         _rayVoxelShapeCoarseLoc = GL.GetUniformLocation(_rayVoxelProgram, "uShapeCoarse");
         _rayVoxelShapeFineLoc = GL.GetUniformLocation(_rayVoxelProgram, "uShapeFine");
+        _rayVoxelShapeLightingLoc = GL.GetUniformLocation(_rayVoxelProgram, "uShapeLighting");
+        _rayVoxelHasShapeLightingLoc = GL.GetUniformLocation(_rayVoxelProgram, "uHasShapeLighting");
         _rayVoxelVoxelSizeLoc = GL.GetUniformLocation(_rayVoxelProgram, "uVoxelSize");
         _rayVoxelMaterialBitsLoc = GL.GetUniformLocation(_rayVoxelProgram, "uMaterialBits");
         _rayVoxelVoxelsPerByteLoc = GL.GetUniformLocation(_rayVoxelProgram, "uVoxelsPerByte");
@@ -462,6 +489,7 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.Uniform1(_rayVoxelShapeTextureLoc, 1);
         GL.Uniform1(_rayVoxelShapeCoarseLoc, 2);
         GL.Uniform1(_rayVoxelShapeFineLoc, 3);
+        GL.Uniform1(_rayVoxelShapeLightingLoc, 4);
         GL.Uniform1(_rayVoxelAtlasTextureLoc, 0);
         GL.ActiveTexture(TextureUnit.Texture0);
         GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
@@ -561,6 +589,9 @@ internal sealed partial class VoxelOpenGlRenderer
                     GL.BindTexture(TextureTarget.Texture3D, draw.CoarseTexture);
                     GL.ActiveTexture(TextureUnit.Texture3);
                     GL.BindTexture(TextureTarget.Texture3D, draw.FineSummaryTexture);
+                    GL.Uniform1(_rayVoxelHasShapeLightingLoc, draw.LightingTexture != 0 ? 1 : 0);
+                    GL.ActiveTexture(TextureUnit.Texture4);
+                    GL.BindTexture(TextureTarget.Texture3D, draw.LightingTexture);
                     GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, RayVoxelProxyVertexCount, draw.Count);
                     chunkDrawn = true;
                     drawCalls++;
@@ -577,6 +608,8 @@ internal sealed partial class VoxelOpenGlRenderer
 
         GL.CullFace(TriangleFace.Back);
         GL.Disable(EnableCap.CullFace);
+        GL.ActiveTexture(TextureUnit.Texture4);
+        GL.BindTexture(TextureTarget.Texture3D, 0);
         GL.ActiveTexture(TextureUnit.Texture3);
         GL.BindTexture(TextureTarget.Texture3D, 0);
         GL.ActiveTexture(TextureUnit.Texture2);
