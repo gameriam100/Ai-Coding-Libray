@@ -73,7 +73,7 @@ public partial class MainWindow
         public bool ContainsBlockPage(int blockX, int blockY, int blockZ)
         {
             var key = new MicroPageKey(blockX, blockY, blockZ);
-            return _pages.ContainsKey(key) || _compressedRegions.Intersects(GetPageBounds(key));
+            return _pages.ContainsKey(key) || _compressedRegions.HasOccupiedIn(GetPageBounds(key));
         }
 
         public IEnumerable<MicroCell> EnumerateBlockPage(int blockX, int blockY, int blockZ)
