@@ -375,7 +375,7 @@ public partial class MainWindow
 
     private bool RemoveSmallVoxelsInBlock(Cell parent)
     {
-        if (_smallVoxels.Count == 0 ||
+        if (!_smallVoxels.HasAny ||
             !_smallVoxels.ContainsBlockPage(parent.X, parent.Y, parent.Z))
             return false;
 
