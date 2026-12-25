@@ -107,8 +107,7 @@ internal sealed class MicroVoxelRegionDescriptor
         int patternOriginX,
         int patternOriginY,
         ulong[] occupancy,
-        ushort[] materials,
-        bool validateAndShare)
+        ushort[] materials)
     {
         bounds.Validate();
         if (occupancy.Length != PatternWordCount)
@@ -227,7 +226,7 @@ internal sealed class MicroVoxelRegionDescriptor
         Kind == MicroVoxelRegionKind.UniformMaterial
             ? Uniform(bounds, UniformMaterialId)
             : new MicroVoxelRegionDescriptor(
-                bounds, PatternOriginX, PatternOriginY, _occupancy!, _materials!, validateAndShare: true);
+                bounds, PatternOriginX, PatternOriginY, _occupancy!, _materials!);
 
     private static long CountOccurrences(int min, int max, int origin, int local)
     {
