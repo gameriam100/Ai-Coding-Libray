@@ -317,6 +317,17 @@ internal sealed class VolumeGenerationMetrics
         return (long)Math.Min(long.MaxValue, milliseconds * Stopwatch.Frequency / 1000.0);
     }
 
+    private static void UpdateMaximum(ref int location, int value)
+    {
+        int current = Volatile.Read(ref location);
+        while (value > current)
+        {
+            int observed = Interlocked.CompareExchange(ref location, value, current);
+            if (observed == current) return;
+            current = observed;
+        }
+    }
+
     private static void UpdateMaximum(ref long location, long value)
     {
         long current = Interlocked.Read(ref location);
