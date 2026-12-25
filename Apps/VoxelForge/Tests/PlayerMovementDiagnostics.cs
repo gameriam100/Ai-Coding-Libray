@@ -136,22 +136,27 @@ internal static class PlayerMovementDiagnostics
         foreach (string transition in new[] { "focus loss", "gameplay menu opening", "gameplay exit" })
         {
             var gate = new MovementKeyReleaseGate();
-            gate.Reset(anyMovementKeyDown: true);
+            var heldKeys = new PlayerMovementKeys(
+                Forward: true, Left: false, Back: false, Right: true,
+                Up: false, Down: false, Sprint: false);
+            gate.Reset(heldKeys.AnyMovementKeyDown);
 
-            if (gate.IsMovementInputEnabled(anyMovementKeyDown: true))
+            if (gate.IsMovementInputEnabled(heldKeys.AnyMovementKeyDown))
                 throw new InvalidOperationException(
-                    $"A movement key held across {transition} must not resume movement.");
+                    $"Movement keys held across {transition} must not resume movement.");
 
-            // Releasing only one of several held controls is not enough to re-arm.
-            if (gate.IsMovementInputEnabled(anyMovementKeyDown: true))
+            // Releasing W while D remains held must keep the gate closed.
+            PlayerMovementKeys oneKeyStillHeld = heldKeys with { Forward = false };
+            if (gate.IsMovementInputEnabled(oneKeyStillHeld.AnyMovementKeyDown))
                 throw new InvalidOperationException(
-                    $"Movement remained enabled after {transition} while another key was held.");
+                    $"Movement re-armed after {transition} while D was still held.");
 
-            if (!gate.IsMovementInputEnabled(anyMovementKeyDown: false))
+            if (!gate.IsMovementInputEnabled(default(PlayerMovementKeys).AnyMovementKeyDown))
                 throw new InvalidOperationException(
                     $"Releasing every movement key after {transition} must re-arm input.");
 
-            if (!gate.IsMovementInputEnabled(anyMovementKeyDown: true))
+            PlayerMovementKeys freshPress = default(PlayerMovementKeys) with { Up = true };
+            if (!gate.IsMovementInputEnabled(freshPress.AnyMovementKeyDown))
                 throw new InvalidOperationException(
                     $"A fresh movement key press after {transition} must move normally.");
         }
