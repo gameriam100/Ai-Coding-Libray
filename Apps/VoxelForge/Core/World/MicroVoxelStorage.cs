@@ -160,6 +160,19 @@ public partial class MainWindow
         public bool HasCompressedRegionIn(MicroVoxelRegionBounds bounds) =>
             _compressedRegions.HasOccupiedIn(bounds);
 
+        /// <summary>
+        /// Removes compressed occupancy intersecting a selection without
+        /// expanding its pages. DataReplaced invalidates the canonical hierarchy
+        /// so the next read hydrates the new descriptor snapshot.
+        /// </summary>
+        public long RemoveCompressedRegion(MicroVoxelRegionBounds bounds)
+        {
+            long removed = _compressedRegions.RemoveOccupied(bounds);
+            if (removed > 0)
+                DataReplaced?.Invoke();
+            return removed;
+        }
+
         public ushort this[MicroCell cell]
         {
             get => TryGetValue(cell, out ushort value) ? value :
@@ -221,6 +234,49 @@ public partial class MainWindow
                 for (int x = min.X; x <= max.X; x++)
                     foreach (MicroCell cell in EnumerateBlockPage(x, y, z))
                         yield return cell;
+                yield break;
+            }
+
+            MicroPageKey[] matchingPages = _pages.Keys
+                .Where(key => key.X >= min.X && key.X <= max.X &&
+                              key.Y >= min.Y && key.Y <= max.Y &&
+                              key.Z >= min.Z && key.Z <= max.Z)
+                .ToArray();
+            foreach (MicroPageKey key in matchingPages)
+            {
+                if (!_pages.TryGetValue(key, out MicroPage? page))
+                    continue;
+                foreach (KeyValuePair<MicroCell, ushort> entry in EnumeratePageCells(key, page))
+                    yield return entry.Key;
+            }
+        }
+
+        /// <summary>
+        /// Enumerates only already-materialized microvoxel pages intersecting a
+        /// block-space selection. Compressed descriptors remain compressed and
+        /// are handled by RemoveCompressedRegion or CaptureCompressedRegions.
+        /// </summary>
+        public IEnumerable<MicroCell> EnumerateMaterializedBlockRegion(Cell min, Cell max)
+        {
+            if (min.X > max.X || min.Y > max.Y || min.Z > max.Z || _pages.Count == 0)
+                yield break;
+
+            double selectionPageCount =
+                ((double)max.X - min.X + 1) *
+                ((double)max.Y - min.Y + 1) *
+                ((double)max.Z - min.Z + 1);
+            if (selectionPageCount <= _pages.Count)
+            {
+                for (int y = min.Y; y <= max.Y; y++)
+                for (int z = min.Z; z <= max.Z; z++)
+                for (int x = min.X; x <= max.X; x++)
+                {
+                    var key = new MicroPageKey(x, y, z);
+                    if (!_pages.TryGetValue(key, out MicroPage? page))
+                        continue;
+                    foreach (KeyValuePair<MicroCell, ushort> entry in EnumeratePageCells(key, page))
+                        yield return entry.Key;
+                }
                 yield break;
             }
 
