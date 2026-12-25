@@ -5,6 +5,7 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
     public static void RunAll()
     {
         VerifyResolutionSeparatedLazyHydration();
+        VerifyEmptyReadRegionsStaySparse();
         VerifyHierarchicalTraversalSteps();
         VerifyHierarchicalOccupiedBoxQueries();
         VerifySparseCanonicalOccupancyCandidates();
@@ -44,6 +45,53 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
         if (!store.TryGetMaterial(VoxelResolution.MicroVoxel, 1, 2, 3, out microMaterial) ||
             microMaterial != 29)
             throw new InvalidOperationException("A whole-block edit leaked into the microvoxel coordinate layer.");
+    }
+
+    private static void VerifyEmptyReadRegionsStaySparse()
+    {
+        int hydrationCount = 0;
+        var store = new HierarchicalVoxelWorldStore((_, _, _) => hydrationCount++);
+
+        int step = store.GetTraversalStepSize(
+            VoxelResolution.WholeBlock, -1, 7, -1, out ushort material);
+        if (step != 64 || material != 0)
+            throw new InvalidOperationException("An empty read-only region must report the coarse 64³ skip.");
+        if (store.TryGetMaterial(VoxelResolution.WholeBlock, -2, 7, -2, out material) ||
+            material != 0)
+            throw new InvalidOperationException("An empty negative-region lookup must remain empty.");
+        if (store.IntersectsOccupiedBox(
+            VoxelResolution.WholeBlock, -16, 0, -16, -1, 15, -1))
+            throw new InvalidOperationException("An empty read-only AABB query reported occupied content.");
+        if (store.IntersectsOccupiedCells(
+            VoxelResolution.WholeBlock, [(-1, 7, -1), (-2, 7, -2)]))
+            throw new InvalidOperationException("An empty sparse candidate query reported occupied content.");
+
+        if (hydrationCount != 1 || store.MaterializedRegionCount != 0 ||
+            store.CachedEmptyRegionCount != 1)
+            throw new InvalidOperationException("Repeated empty reads must hydrate once and retain only a compact negative cache entry.");
+
+        store.SetVoxel(VoxelResolution.WholeBlock, -1, 7, -1, 17);
+        if (!store.TryGetMaterial(VoxelResolution.WholeBlock, -1, 7, -1, out material) ||
+            material != 17 || hydrationCount != 2 ||
+            store.MaterializedRegionCount != 1 || store.CachedEmptyRegionCount != 0)
+            throw new InvalidOperationException("A write into a negatively cached region did not rehydrate and materialize canonical content.");
+
+        store.SetVoxel(VoxelResolution.WholeBlock, -1, 7, -1, 0);
+        if (store.MaterializedRegionCount != 1)
+            throw new InvalidOperationException("A dirty empty region must remain cached until its removal snapshot is published.");
+        IReadOnlyList<HierarchicalVoxelWorldRegionSnapshot> snapshots = store.CaptureDirtySnapshots();
+        if (snapshots.Count != 1 || store.MaterializedRegionCount != 0 ||
+            store.CachedEmptyRegionCount != 1)
+            throw new InvalidOperationException("Publishing an empty-region removal snapshot must release its arrays and preserve a compact negative cache entry.");
+
+        int revision = checked((int)store.Revision);
+        store.Invalidate(VoxelResolution.WholeBlock);
+        if (store.CachedEmptyRegionCount != 0 || store.Revision <= revision)
+            throw new InvalidOperationException("Invalidation must discard negative cache entries and advance the store revision.");
+        if (store.GetTraversalStepSize(
+            VoxelResolution.WholeBlock, -1, 7, -1, out material) != 64 ||
+            material != 0 || hydrationCount != 3)
+            throw new InvalidOperationException("The first read after invalidation must rehydrate from the current backing source.");
     }
 
     private static void VerifyHierarchicalTraversalSteps()
