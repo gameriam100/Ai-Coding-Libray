@@ -37,7 +37,9 @@ public partial class MainWindow
             _noClip,
             PlayerWidth, PlayerHeight, PlayerEyeHeight,
             bounds,
-            _collisionOccupancy, _microCollisionOccupancy, _customShapeCollision);
+            _collisionOccupancy, _microCollisionOccupancy, _customShapeCollision,
+            (min, max) => _smallVoxels.HasCompressedRegionIn(
+                new MicroVoxelRegionBounds(min.X, min.Y, min.Z, max.X, max.Y, max.Z)));
         eye = new Point3D(moved.X, moved.Y, moved.Z);
         return (moved.X - before.X) * (moved.X - before.X) +
                (moved.Y - before.Y) * (moved.Y - before.Y) +
