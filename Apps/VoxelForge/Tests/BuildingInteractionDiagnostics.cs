@@ -8,6 +8,7 @@ internal static class BuildingInteractionDiagnostics
         VerifyBuildViewModeSeparation();
         VerifyPinnedSpectateMenuRules();
         VerifyNoStandaloneThreeDBlocksMode();
+        VerifyConnectedPreviewRequestReuse();
         VerifyDrawingPlanePreviewRules();
         VerifyFirstPersonBuildModeCoverage();
         VerifyConnectedBlocksModeMigration();
@@ -89,6 +90,21 @@ internal static class BuildingInteractionDiagnostics
             if (!BuildModeRules.IsValidEditorMode(mode))
                 throw new InvalidOperationException($"{mode} must remain an available Build mode.");
         }
+    }
+
+    private static void VerifyConnectedPreviewRequestReuse()
+    {
+        if (!BuildInteractionRules.ShouldReuseConnectedPreviewRequest(
+                12, 12, "stone", "stone"))
+            throw new InvalidOperationException("Hovering another block of the same type must reuse the in-flight connected scan.");
+
+        if (BuildInteractionRules.ShouldReuseConnectedPreviewRequest(
+                11, 12, "stone", "stone") ||
+            BuildInteractionRules.ShouldReuseConnectedPreviewRequest(
+                12, 12, "stone", "dirt") ||
+            BuildInteractionRules.ShouldReuseConnectedPreviewRequest(
+                12, 12, null, "stone"))
+            throw new InvalidOperationException("Connected preview scans must not be reused across world revisions or block types.");
     }
 
     private static void VerifyDrawingPlanePreviewRules()
