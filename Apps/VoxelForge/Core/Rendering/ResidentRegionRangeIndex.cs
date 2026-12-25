@@ -10,12 +10,12 @@ internal static class ResidentRegionRangeIndex
         List<TEntry> ranges,
         TKey region,
         int chunkIndex,
+        TEntry newEntry,
         Comparison<TKey> compare,
         Func<TEntry, TKey> getRegion,
         Func<TEntry, int> getFirstChunkIndex,
         Func<TEntry, int> getChunkCount,
-        Func<TEntry, int, int, TEntry> withRange,
-        Func<TKey, int, int, TEntry> create)
+        Func<TEntry, int, int, TEntry> withRange)
         where TKey : notnull
     {
         ArgumentNullException.ThrowIfNull(ranges);
@@ -24,7 +24,6 @@ internal static class ResidentRegionRangeIndex
         ArgumentNullException.ThrowIfNull(getFirstChunkIndex);
         ArgumentNullException.ThrowIfNull(getChunkCount);
         ArgumentNullException.ThrowIfNull(withRange);
-        ArgumentNullException.ThrowIfNull(create);
 
         int low = FindInsertionIndex(ranges, region, compare, getRegion);
         if (low < ranges.Count && compare(getRegion(ranges[low]), region) == 0)
@@ -36,7 +35,7 @@ internal static class ResidentRegionRangeIndex
         }
         else
         {
-            ranges.Insert(low, create(region, chunkIndex, 1));
+            ranges.Insert(low, newEntry);
         }
 
         // The inserted resident chunk shifts the first index of every later
