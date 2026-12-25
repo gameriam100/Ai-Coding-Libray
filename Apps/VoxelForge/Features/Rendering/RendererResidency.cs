@@ -10,9 +10,9 @@ internal sealed partial class VoxelOpenGlRenderer
         _residentChunks.Clear();
         foreach (var pair in _chunks)
         {
-            int regionX = FloorDivTwo(pair.Key.X);
-            int regionY = FloorDivTwo(pair.Key.Y);
-            int regionZ = FloorDivTwo(pair.Key.Z);
+            int regionX = ChunkRegionMath.FloorDivTwo(pair.Key.X);
+            int regionY = ChunkRegionMath.FloorDivTwo(pair.Key.Y);
+            int regionZ = ChunkRegionMath.FloorDivTwo(pair.Key.Z);
             var region = new GraphicsRegionKey(regionX, regionY, regionZ);
             _residentChunks.Add(new RenderChunkEntry(region,
                 Matrix4.CreateTranslation(regionX * (float)ChunkRegionSize,
@@ -59,9 +59,9 @@ internal sealed partial class VoxelOpenGlRenderer
     private void UpsertResidentChunkEntry((int X, int Y, int Z) key, ChunkGpuMesh mesh)
     {
         RemoveResidentChunkEntry(key);
-        int regionX = FloorDivTwo(key.X);
-        int regionY = FloorDivTwo(key.Y);
-        int regionZ = FloorDivTwo(key.Z);
+        int regionX = ChunkRegionMath.FloorDivTwo(key.X);
+        int regionY = ChunkRegionMath.FloorDivTwo(key.Y);
+        int regionZ = ChunkRegionMath.FloorDivTwo(key.Z);
         var region = new GraphicsRegionKey(regionX, regionY, regionZ);
         var entry = new RenderChunkEntry(region,
             Matrix4.CreateTranslation(regionX * (float)ChunkRegionSize,
@@ -81,7 +81,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private void RemoveResidentChunkEntry((int X, int Y, int Z) key)
     {
-        var region = new GraphicsRegionKey(FloorDivTwo(key.X), FloorDivTwo(key.Y), FloorDivTwo(key.Z));
+        var region = new GraphicsRegionKey(ChunkRegionMath.FloorDivTwo(key.X), ChunkRegionMath.FloorDivTwo(key.Y), ChunkRegionMath.FloorDivTwo(key.Z));
         int low = 0, high = _residentChunks.Count - 1;
         while (low <= high)
         {

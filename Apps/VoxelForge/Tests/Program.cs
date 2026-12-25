@@ -17,6 +17,8 @@ internal static class Program
 
             CollisionOccupancyMapDiagnostics.RunAll();
             ChunkRangeMathDiagnostics.RunAll();
+            ChunkRegionMathDiagnostics.RunAll();
+            Console.WriteLine("PASS: signed chunk-to-region floor division, including int.MinValue, completed.");
             CustomShapeCollisionMapDiagnostics.RunAll();
             IndexedChunkMeshDiagnostics.RunAll();
             BakedChunkMesherDiagnostics.RunAll();

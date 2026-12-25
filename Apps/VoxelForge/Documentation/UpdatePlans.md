@@ -61,6 +61,7 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 
 - Custom shape visibility: baked custom geometry now uses the standard chunk-level frustum and region submission path. Per-shape instance culling is retired with the old custom-shape instancing renderer; measure chunk visibility and dense mixed-scene frame times on target hardware.
 - Large-world visibility candidate math: reject out-of-radius signed chunk offsets before squaring, so extreme differences between 32-bit chunk coordinates cannot overflow the 64-bit distance check and admit distant candidates. Diagnostics cover positive/negative extremes and exact radius boundaries; target-hardware traversal timing remains separate.
+- Large-world resident region mapping: use overflow-safe mathematical floor division for the two-chunk region key, including `int.MinValue`; keep region sorting, transforms, and removal keys consistent at signed coordinate limits. Diagnostics cover negative odd/even values, both integer extremes, and the two-chunk grouping invariant.
 
 - Grouped microvoxel ray profiling: diagnostics now report parent volumes, ray shape batches, and proxy-vertex submissions. Capture CPU/GPU timings on target hardware; these counters describe submission work, not frame-rate improvement.
 

@@ -35,8 +35,6 @@ internal sealed partial class VoxelOpenGlRenderer
         AccountChunkMeshRemoval(mesh);
     }
 
-    private static int FloorDivTwo(int value) => value >= 0 ? value / 2 : (value - 1) / 2;
-
     private long GetRequiredSharedBufferGrowthBytes(int requiredBytes)
     {
         if (_chunkVertexRanges.CanAllocate(requiredBytes)) return 0;
