@@ -14,6 +14,7 @@ internal static class MicroVoxelRegionStoreDiagnostics
         VerifyDisjointSplitAndOccupancyAccounting();
         VerifyOverflowDoesNotPartiallyInsert();
         VerifyReplaceAllRejectsInvalidSetsAtomically();
+        VerifyBulkPageReplacementPreservesOccupancy();
         Console.WriteLine("PASS: compressed microvoxel regions, bounded page copy-on-write, and repeated-pattern indexing.");
     }
 
@@ -190,6 +191,36 @@ internal static class MicroVoxelRegionStoreDiagnostics
 
         Require(descriptors.Count == 6,
             "Removing one interior page from a cuboid must create six non-overlapping slabs.");
+    }
+
+    private static void VerifyBulkPageReplacementPreservesOccupancy()
+    {
+        const int pagesPerAxis = 16;
+        int pageCount = pagesPerAxis * pagesPerAxis * pagesPerAxis;
+        var descriptors = new MicroVoxelRegionDescriptor[pageCount];
+        int index = 0;
+        for (int y = 0; y < pagesPerAxis; y++)
+        for (int z = 0; z < pagesPerAxis; z++)
+        for (int x = 0; x < pagesPerAxis; x++)
+        {
+            int minX = x * 16;
+            int minY = y * 16;
+            int minZ = z * 16;
+            descriptors[index++] = MicroVoxelRegionDescriptor.Uniform(
+                new MicroVoxelRegionBounds(
+                    minX, minY, minZ,
+                    minX + 15, minY + 15, minZ + 15),
+                5);
+        }
+
+        var store = new MicroVoxelRegionStore();
+        store.ReplaceAll(descriptors);
+        Require(store.RegionCount == pageCount,
+            "Bulk restore must retain each independent 16³ page descriptor.");
+        Require(store.OccupiedCount == (long)pageCount * 4_096,
+            "Bulk restore must preserve exact page occupancy.");
+        Require(store.TryGetMaterial(255, 255, 255, out ushort material) && material == 5,
+            "Bulk restore must publish its immutable lookup snapshot after validation.");
     }
 
     private static void VerifyReplaceAllRejectsInvalidSetsAtomically()
