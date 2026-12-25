@@ -135,6 +135,24 @@ internal sealed class HierarchicalVoxelWorldStore
         TryGetMaterial(resolution, x, y, z, out _);
 
     /// <summary>
+    /// Reads the hierarchical empty-space step and fine material in one store
+    /// operation. The first query for a region hydrates it through the backing
+    /// adapter; callers must use this on the owning/editor thread.
+    /// </summary>
+    public int GetTraversalStepSize(
+        VoxelResolution resolution, int x, int y, int z, out ushort materialId)
+    {
+        ValidateResolution(resolution);
+        HierarchicalVoxelAddress address = HierarchicalVoxelChunkKey.FromWorld(x, y, z);
+        lock (_sync)
+        {
+            HierarchicalVoxelChunk chunk = GetOrCreateRegionLocked((resolution, address.Chunk));
+            return chunk.GetTraversalStepSize(
+                address.LocalX, address.LocalY, address.LocalZ, out materialId);
+        }
+    }
+
+    /// <summary>
     /// Captures and consumes only regions with pending edits. Each snapshot owns
     /// copies of its occupancy and material data and can safely cross worker threads.
     /// </summary>
