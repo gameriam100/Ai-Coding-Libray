@@ -128,6 +128,28 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
             VoxelResolution.MicroVoxel, -1, -1, -1, out material);
         if (step != 1 || material != 29)
             throw new InvalidOperationException("Hierarchical traversal must preserve signed microvoxel addressing.");
+
+        store.SetVoxel(VoxelResolution.WholeBlock, -64, 0, 0, 23);
+        step = store.GetTraversalStepSize(
+            VoxelResolution.WholeBlock, -65, 0, 0, out material);
+        if (step != 64 || material != 0)
+            throw new InvalidOperationException("A signed empty 64³ region must use floor-aligned boundaries.");
+        step = store.GetTraversalStepSize(
+            VoxelResolution.WholeBlock, -9, 0, 0, out material);
+        if (step != 8 || material != 0)
+            throw new InvalidOperationException("Negative 8³ parent cells must align down from the signed world coordinate.");
+        step = store.GetTraversalStepSize(
+            VoxelResolution.WholeBlock, -62, 0, 0, out material);
+        if (step != 2 || material != 0)
+            throw new InvalidOperationException("Negative 2³ parent cells must align down from the signed world coordinate.");
+        step = store.GetTraversalStepSize(
+            VoxelResolution.WholeBlock, -63, 0, 0, out material);
+        if (step != 1 || material != 0)
+            throw new InvalidOperationException("A negative fine cell sharing an occupied 2³ parent must not be skipped.");
+        step = store.GetTraversalStepSize(
+            VoxelResolution.WholeBlock, -64, 0, 0, out material);
+        if (step != 1 || material != 23)
+            throw new InvalidOperationException("Negative fine occupied cells must return their canonical material.");
     }
 
     private static void VerifyHierarchicalOccupiedBoxQueries()
