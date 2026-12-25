@@ -13,6 +13,14 @@ internal sealed partial class VoxelOpenGlRenderer
     private int _rayVoxelOrthographicLoc;
     private int _rayVoxelBlockOriginLoc;
     private int _rayVoxelShapeTextureLoc;
+    private int _rayVoxelShapeCoarseLoc;
+    private int _rayVoxelShapeFineLoc;
+    private int _rayVoxelVoxelSizeLoc;
+    private int _rayVoxelMaterialBitsLoc;
+    private int _rayVoxelVoxelsPerByteLoc;
+    private int _rayVoxelCoarseStepLoc;
+    private int _rayVoxelFineStepLoc;
+    private int _rayVoxelHasHierarchyLoc;
     private int _rayVoxelAtlasTextureLoc;
     private int _rayVoxelEdgeHorizontalStartLoc;
     private int _rayVoxelEdgeHorizontalEndLoc;
@@ -48,7 +56,8 @@ internal sealed partial class VoxelOpenGlRenderer
         void main()
         {
             bool microVoxel = mod(floor(iFlags + 0.5), 2.0) > 0.5;
-            float voxelScale = microVoxel ? (1.0 / 16.0) : 1.0;
+            bool hierarchicalRegion = mod(floor(iFlags / 2.0), 2.0) > 0.5;
+            float voxelScale = hierarchicalRegion ? 4.0 : (microVoxel ? (1.0 / 16.0) : 1.0);
             vec3 blockOrigin = uBlockOrigin + iBlockPosition * voxelScale;
             vec3 worldPosition = blockOrigin + aProxyPosition * voxelScale;
             vLocalSurface = aProxyPosition;
@@ -90,6 +99,14 @@ internal sealed partial class VoxelOpenGlRenderer
         uniform float uDirectIntensity;
         uniform vec3 uSunColor;
         uniform usampler3D uShape;
+        uniform usampler3D uShapeCoarse;
+        uniform usampler3D uShapeFine;
+        uniform int uVoxelSize;
+        uniform int uMaterialBits;
+        uniform int uVoxelsPerByte;
+        uniform int uCoarseStep;
+        uniform int uFineStep;
+        uniform int uHasHierarchy;
         uniform sampler2DArray uAtlas;
         out vec4 FragColor;
         #ifdef GL_ARB_conservative_depth
@@ -160,66 +177,90 @@ internal sealed partial class VoxelOpenGlRenderer
 
             float startT = max(nearT, 0.0) + 1e-5;
             vec3 start = rayOrigin + rayDirection * startT;
-            vec3 gridPosition = clamp(start * 16.0, vec3(0.0), vec3(15.9999));
+            float voxelSize = float(uVoxelSize);
+            vec3 gridPosition = clamp(start * voxelSize, vec3(0.0), vec3(voxelSize - 0.0001));
             ivec3 cell = ivec3(floor(gridPosition));
             ivec3 stepDirection = ivec3(sign(rayDirection));
-            vec3 scaledDirection = rayDirection * 16.0;
+            vec3 scaledDirection = rayDirection * voxelSize;
             vec3 safeScaledDirection = scaledDirection;
             for (int axis = 0; axis < 3; axis++)
                 if (abs(safeScaledDirection[axis]) < 1e-7)
                     safeScaledDirection[axis] = safeScaledDirection[axis] < 0.0 ? -1e-7 : 1e-7;
-            vec3 delta = 1.0 / abs(safeScaledDirection);
-            vec3 boundary = vec3(cell) + step(vec3(0.0), rayDirection);
-            vec3 maxT = max((boundary - gridPosition) / safeScaledDirection, vec3(0.0));
 
             uint material = 0u;
             vec3 hitLocal = vec3(0.0);
             vec3 hitNormal = boxEntryNormal;
             float hitT = startT;
             bool hit = false;
-            for (int i = 0; i < 48; i++)
+            // 256 iterations cover the worst-case 64³ diagonal traversal. Empty
+            // 32³/8³ parents are crossed as a unit before fine material fetches.
+            for (int i = 0; i < 256; i++)
             {
-                if (any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, ivec3(16))))
+                if (any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, ivec3(uVoxelSize))))
                     break;
 
-                // CPU voxel bytes are laid out X-fastest, then Z, then Y.
-                material = texelFetch(uShape, ivec3(cell.x, cell.z, cell.y), 0).r;
-                if (material != 0u)
+                int stepCells = 1;
+                if (uHasHierarchy != 0)
                 {
-                    hit = true;
-                    hitLocal = clamp(rayOrigin + rayDirection * hitT, vec3(0.0), vec3(1.0));
-                    break;
+                    uint coarseOccupied = texelFetch(
+                        uShapeCoarse,
+                        ivec3(cell.x / uCoarseStep, cell.z / uCoarseStep, cell.y / uCoarseStep), 0).r;
+                    if (coarseOccupied == 0u)
+                        stepCells = uCoarseStep;
+                    else
+                    {
+                        uint fineOccupied = texelFetch(
+                            uShapeFine,
+                            ivec3(cell.x / uFineStep, cell.z / uFineStep, cell.y / uFineStep), 0).r;
+                        if (fineOccupied == 0u)
+                            stepCells = uFineStep;
+                    }
                 }
 
+                // Fine material is sampled only when both occupancy ancestors
+                // contain at least one voxel. The 16³ legacy path sets no hierarchy
+                // flag and therefore retains single-cell traversal.
+                if (stepCells == 1)
+                {
+                    uint packedMaterial = texelFetch(
+                        uShape,
+                        ivec3(cell.x / uVoxelsPerByte, cell.z, cell.y), 0).r;
+                    uint materialMask = uint((1 << uMaterialBits) - 1);
+                    uint materialShift = uint((cell.x % uVoxelsPerByte) * uMaterialBits);
+                    material = (packedMaterial >> materialShift) & materialMask;
+                    if (material != 0u)
+                    {
+                        hit = true;
+                        hitLocal = clamp(rayOrigin + rayDirection * hitT, vec3(0.0), vec3(1.0));
+                        break;
+                    }
+                }
+
+                ivec3 groupOrigin = (cell / stepCells) * stepCells;
+                // Zero-direction axes use the positive boundary with the
+                // epsilon direction above, so they cannot spuriously cross at t=0.
+                vec3 boundary = vec3(groupOrigin) + vec3(
+                    stepDirection.x >= 0 ? stepCells : 0,
+                    stepDirection.y >= 0 ? stepCells : 0,
+                    stepDirection.z >= 0 ? stepCells : 0);
+                vec3 maxT = max((boundary - gridPosition) / safeScaledDirection, vec3(0.0));
                 float nextT = min(maxT.x, min(maxT.y, maxT.z));
-                if (nextT > farT - startT)
+                if (hitT + nextT > farT)
                     break;
-                // Advance every axis crossed at the same parametric distance.
-                // Stepping only one axis on an edge/corner leaves the ray in
-                // zero-width side cells for an iteration; those cells can produce
-                // thin false surfaces that look like dark outlines around blocks.
+
                 float tieEpsilon = max(1e-6, abs(nextT) * 1e-6);
                 bool crossX = maxT.x <= nextT + tieEpsilon;
                 bool crossY = maxT.y <= nextT + tieEpsilon;
                 bool crossZ = maxT.z <= nextT + tieEpsilon;
-                if (crossX)
-                {
-                    cell.x += stepDirection.x;
-                    maxT.x += delta.x;
-                }
-                if (crossY)
-                {
-                    cell.y += stepDirection.y;
-                    maxT.y += delta.y;
-                }
-                if (crossZ)
-                {
-                    cell.z += stepDirection.z;
-                    maxT.z += delta.z;
-                }
+                if (!crossX && !crossY && !crossZ)
+                    break;
 
-                // A ray exactly on an edge has more than one valid geometric
-                // normal. Use the strongest crossed direction deterministically.
+                // Jump out of the whole empty parent group on every axis crossed
+                // at the same distance, including edges and corners.
+                if (crossX) cell.x = groupOrigin.x + (stepDirection.x > 0 ? stepCells : -1);
+                if (crossY) cell.y = groupOrigin.y + (stepDirection.y > 0 ? stepCells : -1);
+                if (crossZ) cell.z = groupOrigin.z + (stepDirection.z > 0 ? stepCells : -1);
+
                 if (crossX && (!crossY || abs(rayDirection.x) >= abs(rayDirection.y)) &&
                     (!crossZ || abs(rayDirection.x) >= abs(rayDirection.z)))
                     hitNormal = vec3(-stepDirection.x, 0.0, 0.0);
@@ -227,7 +268,11 @@ internal sealed partial class VoxelOpenGlRenderer
                     hitNormal = vec3(0.0, -stepDirection.y, 0.0);
                 else
                     hitNormal = vec3(0.0, 0.0, -stepDirection.z);
-                hitT = startT + nextT;
+                // The next boundary distance is relative to the current
+                // grid position; accumulate it for camera-ray depth, then move
+                // the traversal origin to that boundary before the next step.
+                gridPosition += scaledDirection * nextT;
+                hitT += nextT;
             }
             if (!hit)
                 discard;
@@ -259,9 +304,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 atlasUv = hitNormal.z > 0.0 ? hitLocal.xy : vec2(1.0 - hitLocal.x, hitLocal.y);
             if (vVoxelScale < 0.999)
             {
-                // Legacy microblocks share one 16x16 tile across each 16x16
-                // microcell patch. Sampling a full tile per tiny cube makes the
-                // texture appear 16x too large compared with the old renderer.
+                // Legacy 16³ page: one parent block of tiny voxels per proxy.
                 vec3 microOrigin = floor(vBlockOrigin * 16.0);
                 vec2 tileOffset = abs(hitNormal.y) > 0.5
                     ? mod(microOrigin.xz, 16.0)
@@ -271,6 +314,30 @@ internal sealed partial class VoxelOpenGlRenderer
                         : vec2(hitNormal.z < 0.0 ? mod(15.0 - microOrigin.x, 16.0) : mod(microOrigin.x, 16.0),
                                mod(microOrigin.y, 16.0)));
                 atlasUv = (tileOffset + atlasUv) / 16.0;
+            }
+            else if (vVoxelScale > 1.001)
+            {
+                // One 64³ proxy covers four parent blocks on each axis. Repeat
+                // the same tiny-voxel atlas tile inside each parent block.
+                vec3 parentPosition = hitLocal * 4.0;
+                vec3 parentIndex = floor(parentPosition);
+                vec3 parentFraction = fract(parentPosition);
+                vec3 microOrigin = floor(vBlockOrigin * 16.0) + parentIndex * 16.0;
+                vec2 tileOffset = abs(hitNormal.y) > 0.5
+                    ? mod(microOrigin.xz, 16.0)
+                    : (abs(hitNormal.x) > 0.5
+                        ? vec2(hitNormal.x < 0.0 ? mod(15.0 - microOrigin.z, 16.0) : mod(microOrigin.z, 16.0),
+                               mod(microOrigin.y, 16.0))
+                        : vec2(hitNormal.z < 0.0 ? mod(15.0 - microOrigin.x, 16.0) : mod(microOrigin.x, 16.0),
+                               mod(microOrigin.y, 16.0)));
+                vec2 parentUv;
+                if (abs(hitNormal.y) > 0.5)
+                    parentUv = hitNormal.y > 0.0 ? parentFraction.xz : vec2(parentFraction.x, 1.0 - parentFraction.z);
+                else if (abs(hitNormal.x) > 0.5)
+                    parentUv = hitNormal.x > 0.0 ? parentFraction.zy : vec2(1.0 - parentFraction.z, parentFraction.y);
+                else
+                    parentUv = hitNormal.z > 0.0 ? parentFraction.xy : vec2(1.0 - parentFraction.x, parentFraction.y);
+                atlasUv = (tileOffset + parentUv) / 16.0;
             }
             // Clamp rather than fract: UV=1 belongs to the last texel edge,
             // not the opposite edge of the tile.
@@ -338,6 +405,14 @@ internal sealed partial class VoxelOpenGlRenderer
         _rayVoxelOrthographicLoc = GL.GetUniformLocation(_rayVoxelProgram, "uOrthographic");
         _rayVoxelBlockOriginLoc = GL.GetUniformLocation(_rayVoxelProgram, "uBlockOrigin");
         _rayVoxelShapeTextureLoc = GL.GetUniformLocation(_rayVoxelProgram, "uShape");
+        _rayVoxelShapeCoarseLoc = GL.GetUniformLocation(_rayVoxelProgram, "uShapeCoarse");
+        _rayVoxelShapeFineLoc = GL.GetUniformLocation(_rayVoxelProgram, "uShapeFine");
+        _rayVoxelVoxelSizeLoc = GL.GetUniformLocation(_rayVoxelProgram, "uVoxelSize");
+        _rayVoxelMaterialBitsLoc = GL.GetUniformLocation(_rayVoxelProgram, "uMaterialBits");
+        _rayVoxelVoxelsPerByteLoc = GL.GetUniformLocation(_rayVoxelProgram, "uVoxelsPerByte");
+        _rayVoxelCoarseStepLoc = GL.GetUniformLocation(_rayVoxelProgram, "uCoarseStep");
+        _rayVoxelFineStepLoc = GL.GetUniformLocation(_rayVoxelProgram, "uFineStep");
+        _rayVoxelHasHierarchyLoc = GL.GetUniformLocation(_rayVoxelProgram, "uHasHierarchy");
         _rayVoxelAtlasTextureLoc = GL.GetUniformLocation(_rayVoxelProgram, "uAtlas");
         _rayVoxelEdgeHorizontalStartLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeHorizontalStart");
         _rayVoxelEdgeHorizontalEndLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeHorizontalEnd");
@@ -372,6 +447,8 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.Uniform3(_rayVoxelCameraForwardLoc, camera.Forward);
         GL.Uniform1(_rayVoxelOrthographicLoc, camera.Orthographic ? 1 : 0);
         GL.Uniform1(_rayVoxelShapeTextureLoc, 1);
+        GL.Uniform1(_rayVoxelShapeCoarseLoc, 2);
+        GL.Uniform1(_rayVoxelShapeFineLoc, 3);
         GL.Uniform1(_rayVoxelAtlasTextureLoc, 0);
         GL.ActiveTexture(TextureUnit.Texture0);
         GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
@@ -459,7 +536,18 @@ internal sealed partial class VoxelOpenGlRenderer
                             RayVoxelGpuInstanceStride, draw.Offset + 13);
                     }
 
+                    GL.Uniform1(_rayVoxelVoxelSizeLoc, draw.Dimension);
+                    GL.Uniform1(_rayVoxelMaterialBitsLoc, draw.MaterialBits);
+                    GL.Uniform1(_rayVoxelVoxelsPerByteLoc, draw.VoxelsPerByte);
+                    GL.Uniform1(_rayVoxelCoarseStepLoc, draw.CoarseStep);
+                    GL.Uniform1(_rayVoxelFineStepLoc, draw.FineStep);
+                    GL.Uniform1(_rayVoxelHasHierarchyLoc, draw.CoarseTexture != 0 ? 1 : 0);
+                    GL.ActiveTexture(TextureUnit.Texture1);
                     GL.BindTexture(TextureTarget.Texture3D, draw.Texture);
+                    GL.ActiveTexture(TextureUnit.Texture2);
+                    GL.BindTexture(TextureTarget.Texture3D, draw.CoarseTexture);
+                    GL.ActiveTexture(TextureUnit.Texture3);
+                    GL.BindTexture(TextureTarget.Texture3D, draw.FineSummaryTexture);
                     GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, RayVoxelProxyVertexCount, draw.Count);
                     chunkDrawn = true;
                     drawCalls++;
@@ -476,6 +564,11 @@ internal sealed partial class VoxelOpenGlRenderer
 
         GL.CullFace(TriangleFace.Back);
         GL.Disable(EnableCap.CullFace);
+        GL.ActiveTexture(TextureUnit.Texture3);
+        GL.BindTexture(TextureTarget.Texture3D, 0);
+        GL.ActiveTexture(TextureUnit.Texture2);
+        GL.BindTexture(TextureTarget.Texture3D, 0);
+        GL.ActiveTexture(TextureUnit.Texture1);
         GL.BindTexture(TextureTarget.Texture3D, 0);
         GL.ActiveTexture(TextureUnit.Texture0);
         GL.BindTexture(TextureTarget.Texture2DArray, 0);
