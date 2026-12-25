@@ -354,6 +354,24 @@ internal sealed class VolumeGenerationCoordinator
             yield break;
         }
 
+        // Fully empty/full procedural masks collapse to absence/a uniform descriptor.
+        // Do not walk every page or allocate empty page arrays for these common cases.
+        if (request.Pattern == VolumeGenerationPattern.ProceduralMask &&
+            request.OccupancyEstimateBasisPoints == 0)
+            yield break;
+
+        if (request.Pattern == VolumeGenerationPattern.ProceduralMask &&
+            request.OccupancyEstimateBasisPoints == VolumeGenerationRequest.MaximumOccupancyEstimateBasisPoints)
+        {
+            var descriptor = MicroVoxelRegionDescriptor.Uniform(bounds, request.MaterialId);
+            var batch = new VolumeGenerationBatch(
+                lease.GenerationId, 0, 0, 0, [descriptor], null, payloadBytes: 128);
+            EnsureCurrent(lease, token);
+            metrics.RecordBatch(0, 0, batch.PayloadBytes);
+            yield return batch;
+            yield break;
+        }
+
         if (request.Pattern is not (VolumeGenerationPattern.HollowShell or VolumeGenerationPattern.ProceduralMask))
             throw new ArgumentOutOfRangeException(nameof(request.Pattern));
 
@@ -579,8 +597,8 @@ internal sealed class VolumeGenerationCoordinator
         int maxY = (int)Math.Min(requestMaxY, pageMinY + MicroVoxelRegionStore.PageEdge - 1L);
         int maxZ = (int)Math.Min(requestMaxZ, pageMinZ + MicroVoxelRegionStore.PageEdge - 1L);
 
-        var occupancy = new ulong[MicroVoxelRegionStore.OccupancyWordCount];
-        var materials = new ushort[MicroVoxelRegionStore.PageCellCount];
+        ulong[]? occupancy = null;
+        ushort[]? materials = null;
         int occupiedCount = 0;
 
         for (int y = minY; y <= maxY; y++)
@@ -602,6 +620,8 @@ internal sealed class VolumeGenerationCoordinator
             int localX = (int)(x - pageMinX);
             int localY = (int)(y - pageMinY);
             int localZ = (int)(z - pageMinZ);
+            occupancy ??= new ulong[MicroVoxelRegionStore.OccupancyWordCount];
+            materials ??= new ushort[MicroVoxelRegionStore.PageCellCount];
             int localIndex = (localY * MicroVoxelRegionStore.PageEdge + localZ) *
                 MicroVoxelRegionStore.PageEdge + localX;
             occupancy[localIndex >> 6] |= 1UL << (localIndex & 63);
@@ -611,7 +631,7 @@ internal sealed class VolumeGenerationCoordinator
 
         return occupiedCount == 0
             ? null
-            : new VolumeGenerationPage(pageX, pageY, pageZ, occupancy, materials, occupiedCount);
+            : new VolumeGenerationPage(pageX, pageY, pageZ, occupancy!, materials!, occupiedCount);
     }
 
     private static bool IsProcedurallyOccupied(int x, int y, int z, int seed, int occupancyBasisPoints)
