@@ -132,7 +132,7 @@ public partial class MainWindow
             bool applyBalancedDefaults = data.VisualQualityMigrationVersion < 2 && data.GraphicsPreset == "Medium";
             _activeWorldId = data.ActiveWorldId ?? "";
             _activeTab = data.ActiveTab is "menu" or "modes" or "blocks" or "maker" or
-                "waypoints" or "attributes" or "settings" or "worlds" or "export" or "keybinds"
+                "waypoints" or "attributes" or "settings" or "worlds" or "export" or "keybinds" or "generate"
                 ? data.ActiveTab : "menu";
             _activeSettingsPage = data.ActiveSettingsPage is "menu" or "graphics" or "time" or
                 "controls" or "world" or "effects" or "attribution"
