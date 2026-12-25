@@ -142,8 +142,8 @@ internal static class BuildingInteractionDiagnostics
             throw new InvalidOperationException("Positive Z wall Drawing must target the adjacent cell outside the support block.");
 
         if (!BuildInteractionRules.TryResolveDrawingPlane(
-                "Wall", 3, 7, -2, 0, 0, -1, 1, 0, out string negativeZAxis, out double negativeZPlane) ||
-            negativeZAxis != "z" || !(negativeZPlane < -2.0 && Math.Floor(negativeZPlane) == -3.0))
+                "Wall", 3, 7, -2, 0, 0, -1, 1, 0, out string negativeZAxis, out double negativeZSidePlane) ||
+            negativeZAxis != "z" || !(negativeZSidePlane < -2.0 && Math.Floor(negativeZSidePlane) == -3.0))
             throw new InvalidOperationException("Negative Z wall Drawing must target the adjacent cell outside the support block.");
 
         if (!BuildInteractionRules.TryResolveDrawingCell(
