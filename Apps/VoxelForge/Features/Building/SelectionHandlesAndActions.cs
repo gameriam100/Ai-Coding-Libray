@@ -302,19 +302,23 @@ public partial class MainWindow
 
             if (removedCompressed > 0)
             {
+                // Record the backing-store mutation before any projection or render
+                // bookkeeping can fail. The finalizer must still commit the snapshot
+                // and autosave if a later derived-state update throws.
+                removedMicroCells += removedCompressed;
+                _chunkManifestRevision++;
+
                 foreach (MicroVoxelRegionBounds bounds in removedCompressedBounds)
                     _microCollisionOccupancy.ClearOccupiedBox(
                         new Cell(bounds.MinX, bounds.MinY, bounds.MinZ),
                         new Cell(bounds.MaxX, bounds.MaxY, bounds.MaxZ));
 
                 // The descriptor store changed even when no render chunk is resident
-                // or inside the camera candidate window. Advance the manifest so a
-                // later camera move cannot reuse a candidate set from before removal.
-                _chunkManifestRevision++;
+                // or inside the camera candidate window. Keep cache publication
+                // independent from whether the changed bounds yield resident chunks.
                 AccumulateCompressedMicroRegionChunkKeys(
                     removedCompressedBounds, primarySelectionChunks, dirtySelectionChunks);
 
-                removedMicroCells += removedCompressed;
                 await YieldToDispatcherIfNeededAsync(
                     $"{operationText}: {removedMicroCells:N0} removed",
                     removedMicroCells, 1, true);
