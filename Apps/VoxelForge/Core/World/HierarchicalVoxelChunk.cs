@@ -55,7 +55,7 @@ internal readonly record struct HierarchicalVoxelBounds(
 }
 
 /// <summary>
-/// Mutable, single-writer CPU representation of one 64³ region. Occupancy is
+/// Mutable, synchronized CPU representation of one 64³ region. Occupancy is
 /// bit-packed at voxel, 2³, and 8³ levels; the region root represents the 64³
 /// level. Material ID zero is reserved for empty space.
 ///
