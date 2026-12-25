@@ -343,6 +343,12 @@ internal sealed class Demo7VoxelRenderer : IDisposable
 
     private static int Compile(ShaderType type, string source)
     {
+        source = source.TrimStart('\uFEFF', '\u200B', '\r', '\n', ' ', '\t');
+        int nonAscii = source.FirstOrDefault(character => character > 0x7F);
+        if (nonAscii != 0)
+            throw new InvalidOperationException(
+                $"Demo 7 {type} source contains non-ASCII character U+{(int)nonAscii:X4}.");
+
         int shader = GL.CreateShader(type);
         if (shader == 0)
             throw new InvalidOperationException("Demo 7 could not allocate a GLSL shader.");
@@ -355,8 +361,12 @@ internal sealed class Demo7VoxelRenderer : IDisposable
             GL.DeleteShader(shader);
             string numbered = string.Join(Environment.NewLine, source.Split('\n')
                 .Select((line, index) => $"{index + 1:D4}: {line}"));
+            string renderer = GL.GetString(StringName.Renderer) ?? "Unknown";
+            string version = GL.GetString(StringName.Version) ?? "Unknown";
+            string glsl = GL.GetString((StringName)0x8B8C) ?? "Unknown";
             throw new InvalidOperationException(
-                $"Demo 7 {type} compilation failed: {log}{Environment.NewLine}{numbered}");
+                $"Demo 7 {type} compilation failed on {renderer} (OpenGL {version}; GLSL {glsl}): " +
+                $"{log}{Environment.NewLine}{numbered}");
         }
         return shader;
     }
