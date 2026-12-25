@@ -19,6 +19,8 @@ internal static class PendingRayVoxelUploadQueueDiagnostics
         var key = (X: 2, Y: -1, Z: 4);
         queue.SetLatest(key, new Payload(100, "old"));
         queue.SetLatest(key, new Payload(120, "new"));
+        Require(queue.GetTotalBytes(static payload => payload.Bytes) == 120,
+            "Pending upload telemetry must count only the newest coalesced payload.");
 
         var scratch = new KeyValuePair<(int X, int Y, int Z), Payload>[2];
         int count = queue.DrainTo(scratch, 2, 1024,
