@@ -196,7 +196,7 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 
 ## Update 21 — high-volume tiny-voxel and custom-volume generation
 
-**Status:** Steps 1–3 implemented on `plan/high-volume-microvoxel-generation`; Steps 4–7 remain. Step 3 adds the bounded background-generation service and cancellation/version contract. The service is not yet connected to the Generate UI or world commit path; descriptor-aware rendering/collision and persistence remain Steps 4 and 5.
+**Status:** Steps 1–4 implemented on `plan/high-volume-microvoxel-generation`; Steps 5–7 remain. Step 4 adds descriptor-aware grouped DDA render preparation, render-chunk indexing, and compressed-page collision queries. The generation coordinator is not yet connected to the Generate UI or live world-commit/undo/persistence path.
 
 ### Goal
 
@@ -302,6 +302,9 @@ Transfer only the ideas that fit VoxelForge's data and runtime contracts: bit-pa
 - Updated whole-parent microvoxel break/custom-shape checks to query/materialize one bounded page.
 - Added `Core/World/VolumeGenerationCoordinator.cs`: deterministic solid/repeated/hollow-shell/procedural-mask output, bounded channel batches, byte reservations, shared adaptive CPU worker admission, external pressure pause, generation IDs, cancellation, stale-result checks, and separate generation metrics.
 - Added `Tests/VolumeGenerationPreflightDiagnostics.cs`, `Tests/MicroVoxelRegionStoreDiagnostics.cs`, and `Tests/VolumeGenerationCoordinatorDiagnostics.cs` covering preflight, compression/COW, batch/memory bounds, pressure admission, deterministic masks, worker limits, and cancellation cleanup.
-- The latest Windows run for Step 3 revision `453893d` has passed standalone diagnostics and the WPF development build; the x64 single-file publish/upload is still running. The latest source head has a follow-up commit and will be revalidated before merge.
-- **Next implementation task:** Step 4 incremental render preparation and GPU upload. Step 5 descriptor-aware undo/persistence must also complete before compressed regions can be safely used in normal project save/load flows.
+- Added `Core/Rendering/MicroVoxelRayPayloadBuilder.cs`: converts each affected compressed descriptor into one renderer-owned 16³ DDA instance per occupied parent page, caches one translated full-page template per descriptor, merges disjoint partial descriptors, and snapshots material-layer mappings before worker execution. The existing shared proxy geometry, render-thread OpenGL upload, per-frame count/byte budgets, latest-value retry queue, and chunk-version invalidation path are reused.
+- Compressed region bounds now contribute render-chunk manifest keys; adding a region invalidates only its affected chunks. Immutable descriptor-array publication lets render and player-simulation readers query stable region snapshots. Collision uses early-exit descriptor intersection; a single-cell copy-on-write edit promotes the remaining cells in that 16³ page into the existing chunk index and collision bitset.
+- Added `Tests/MicroVoxelRayPayloadDiagnostics.cs` for a 4,096-page render chunk sharing one shape, partial-page merge, repeated-pattern phase/material mapping, negative coordinates, six boundary-face samples, and cancellation. Player movement diagnostics now include a compressed microvoxel wall. Existing page-storage, retry-queue, and stale-build tests remain enabled.
+- The Step 3 code revision `453893d` and its roadmap-only follow-up passed Windows diagnostics, WPF development build, x64 single-file publish, and artifact upload. Step 4's current Windows workflow is running; final visual, ray-picking, GPU-pressure, and performance checks remain manual target-runtime acceptance.
+- **Next implementation task:** Step 5 one-action undo and descriptor-aware project/autosave persistence. The Generate UI and 400-million-position target-hardware stress verification remain Steps 6–7.
 
