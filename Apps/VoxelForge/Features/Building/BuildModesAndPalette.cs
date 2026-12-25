@@ -153,6 +153,7 @@ public partial class MainWindow
         SyncEditorModeControls(updateEditorMode: true); // the Build sidebar is always visible
         SectionMenu.Visibility = section == "menu" ? Visibility.Visible : Visibility.Collapsed;
         SectionMaker.Visibility = section == "maker" ? Visibility.Visible : Visibility.Collapsed;
+        SectionGenerate.Visibility = section == "generate" ? Visibility.Visible : Visibility.Collapsed;
         SectionWaypoints.Visibility = section == "waypoints" ? Visibility.Visible : Visibility.Collapsed;
         SectionAttributes.Visibility = section == "attributes" ? Visibility.Visible : Visibility.Collapsed;
         SectionSettings.Visibility = section == "settings" ? Visibility.Visible : Visibility.Collapsed;
@@ -164,6 +165,7 @@ public partial class MainWindow
         {
             "menu" => "Menu",
             "maker" => "3D Maker",
+            "generate" => "Generate Volume",
             "waypoints" => "Waypoints",
             "attributes" => "Attributes",
             "settings" => "Settings",
