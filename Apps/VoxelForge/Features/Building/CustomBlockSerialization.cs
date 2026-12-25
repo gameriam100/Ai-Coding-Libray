@@ -118,10 +118,7 @@ public partial class MainWindow
 
         // Keep the runtime type slot reserved: voxel snapshots and RLE storage use
         // stable numeric IDs. Deleted custom slots are hidden and never reused.
-        _undo.Clear();
-        _redo.Clear();
-        _smallUndo.Clear(); _compressedUndo.Clear();
-        _smallRedo.Clear(); _compressedRedo.Clear();
+        _editHistory.Clear();
         _paletteBlocksCache.Clear();
         _paletteElementCache.Clear();
         _glAtlasRevision++;
