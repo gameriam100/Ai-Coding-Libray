@@ -264,6 +264,44 @@ internal static class BuildingInteractionDiagnostics
             throw new InvalidOperationException(
                 "Negative-ray 8³ skipping must cross from the signed -8 group into the preceding group without a gap.");
 
+        x = -3; y = 0; z = 0;
+        maxX = 0.5; maxY = double.PositiveInfinity; maxZ = double.PositiveInfinity;
+        currentT = 0;
+        if (!Skip(2, -2.5, 0.5, 0.5, 1, 0, 0,
+            ref x, ref y, ref z, 1, 0, 0,
+            ref maxX, ref maxY, ref maxZ, ref currentT, 4,
+            out normal) ||
+            x != -2 || Math.Abs(currentT - 0.5) > 1e-8 ||
+            normal != (-1, 0, 0))
+            throw new InvalidOperationException(
+                "Positive-ray 2³ skipping must align the smallest hierarchy group at negative coordinates.");
+
+        x = -2; y = 0; z = 0;
+        maxX = 0.5; maxY = double.PositiveInfinity; maxZ = double.PositiveInfinity;
+        currentT = 0;
+        if (!Skip(2, -1.5, 0.5, 0.5, -1, 0, 0,
+            ref x, ref y, ref z, -1, 0, 0,
+            ref maxX, ref maxY, ref maxZ, ref currentT, 4,
+            out normal) ||
+            x != -3 || Math.Abs(currentT - 0.5) > 1e-8 ||
+            normal != (1, 0, 0))
+            throw new InvalidOperationException(
+                "Negative-ray 2³ skipping must cross the signed group boundary without leaving a gap.");
+
+        double diagonal = 1.0 / Math.Sqrt(2.0);
+        x = -9; y = 0; z = -9;
+        maxX = 0.5 / diagonal; maxY = double.PositiveInfinity; maxZ = 0.5 / diagonal;
+        currentT = 0;
+        if (!Skip(8, -8.5, 0.5, -8.5, diagonal, 0, diagonal,
+            ref x, ref y, ref z, 1, 0, 1,
+            ref maxX, ref maxY, ref maxZ, ref currentT, 4,
+            out normal) ||
+            x != -8 || z != -8 ||
+            Math.Abs(currentT - (0.5 / diagonal)) > 1e-8 ||
+            normal != (-1, 0, 0))
+            throw new InvalidOperationException(
+                "A simultaneous negative-coordinate edge/corner skip must advance all crossed axes and choose a deterministic normal.");
+
         x = -64; y = 0; z = 0;
         maxX = 63.5; maxY = double.PositiveInfinity; maxZ = double.PositiveInfinity;
         currentT = 0;
