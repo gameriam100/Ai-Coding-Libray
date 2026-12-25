@@ -120,13 +120,13 @@ internal static class MicroVoxelRegionStoreDiagnostics
         var materials = new ushort[MicroVoxelRegionDescriptor.PatternCellCount];
         SetPatternCell(occupancy, materials, 0, 0, 0, 4);
         store.AddRepeated(
-            new MicroVoxelRegionBounds(0, 0, 0, 31, 15, 15),
+            new MicroVoxelRegionBounds(1, 0, 0, 16, 0, 0),
             0, 0, 0, occupancy, materials);
 
-        Require(store.HasOccupiedIn(new MicroVoxelRegionBounds(0, 0, 0, 15, 15, 15)),
-            "The first repeated-pattern page must report occupied cells.");
-        Require(!store.HasOccupiedIn(new MicroVoxelRegionBounds(16, 0, 0, 31, 15, 15)),
-            "A page containing only empty pattern positions must not be reported occupied.");
+        Require(!store.HasOccupiedIn(new MicroVoxelRegionBounds(0, 0, 0, 15, 15, 15)),
+            "A partial page containing only empty pattern positions must not be reported occupied.");
+        Require(store.HasOccupiedIn(new MicroVoxelRegionBounds(16, 0, 0, 31, 15, 15)),
+            "The adjacent page containing the repeated occupied position must report occupancy.");
     }
 
     private static void VerifyNegativePageCoordinates()
