@@ -412,6 +412,16 @@ internal sealed class VolumeGenerationCoordinator
             linkedCancellation.Cancel();
             try { await Task.WhenAll(workers).ConfigureAwait(false); }
             catch { /* Preserve the producer/reader failure already delivered to the consumer. */ }
+
+            // A worker may have successfully queued a batch just before cancellation.
+            // Those batches still own byte reservations even though the consumer will
+            // never receive them, so drain only after all producers have stopped.
+            while (channel.Reader.TryRead(out _))
+            {
+                batchSlots.Release();
+                metrics.Release(reservedBatchBytes);
+            }
+
             try { await completion.ConfigureAwait(false); }
             catch { /* Preserve the producer/reader failure already delivered to the consumer. */ }
         }
