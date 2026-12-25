@@ -66,8 +66,20 @@ public partial class MainWindow
             ToggleAxisLock();
             if (gameplayInput) { e.Handled = true; return; }
         }
-        if (pressedKey == Key.Z && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { Undo(); e.Handled = true; return; }
-        if ((pressedKey == Key.Y && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) || (pressedKey == Key.Z && Keyboard.Modifiers.HasFlag(ModifierKeys.Control | ModifierKeys.Shift))) { Redo(); e.Handled = true; return; }
+        bool controlHeld = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        bool shiftHeld = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+        bool altHeld = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+        if (!textInputFocused && controlHeld && !altHeld && pressedKey == Key.U)
+        {
+            if (shiftHeld) Redo();
+            else Undo();
+            e.Handled = true;
+            return;
+        }
+        if (pressedKey == Key.Z && controlHeld && !textInputFocused) { Undo(); e.Handled = true; return; }
+        if (((pressedKey == Key.Y && controlHeld) ||
+             (pressedKey == Key.Z && controlHeld && shiftHeld)) && !textInputFocused)
+        { Redo(); e.Handled = true; return; }
         if (pressedKey == Key.Escape && _selectionPickMode != 0)
         {
             CancelSelectionPick();
