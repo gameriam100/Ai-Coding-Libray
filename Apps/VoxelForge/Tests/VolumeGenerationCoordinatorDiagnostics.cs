@@ -10,6 +10,7 @@ internal static class VolumeGenerationCoordinatorDiagnostics
         await VerifyRepeatedPatternStaysCompressedAsync();
         await VerifyHollowShellGenerationAsync();
         await VerifyProceduralMaskIsDeterministicAsync();
+        await VerifyEmptyAndFullProceduralMasksCompressAsync();
         await VerifyInFlightByteBudgetAsync();
         await VerifyWorkerLimitIsRespectedAsync();
         await VerifySupersededGenerationCannotPublishAsync();
@@ -117,6 +118,45 @@ internal static class VolumeGenerationCoordinatorDiagnostics
             "A procedural mask must produce byte-identical pages for the same seed and bounds.");
         Require(countA > 0 && countA < request.Width * request.Height * request.Depth,
             "A 50% procedural mask must contain both occupied and empty positions.");
+    }
+
+    private static async Task VerifyEmptyAndFullProceduralMasksCompressAsync()
+    {
+        var coordinator = new VolumeGenerationCoordinator();
+        var emptyRequest = new VolumeGenerationRequest(
+            0, 0, 0, 256, 128, 64,
+            VolumeGenerationPattern.ProceduralMask,
+            materialId: 2,
+            seed: 1,
+            occupancyEstimateBasisPoints: 0);
+        var emptyGate = new VolumeGenerationGate();
+        VolumeGenerationLease emptyLease = emptyGate.BeginGeneration();
+        var emptyMetrics = new VolumeGenerationMetrics();
+        var emptyBatches = await CollectAsync(coordinator.GenerateAsync(
+            emptyRequest, emptyLease, CreateScheduler(), metrics: emptyMetrics));
+
+        Require(emptyBatches.Count == 0 && emptyMetrics.Snapshot.ProcessedPages == 0,
+            "A zero-occupancy procedural mask must complete as empty without visiting or allocating pages.");
+
+        var fullRequest = new VolumeGenerationRequest(
+            0, 0, 0, 256, 128, 64,
+            VolumeGenerationPattern.ProceduralMask,
+            materialId: 6,
+            seed: 1,
+            occupancyEstimateBasisPoints: VolumeGenerationRequest.MaximumOccupancyEstimateBasisPoints);
+        var fullGate = new VolumeGenerationGate();
+        VolumeGenerationLease fullLease = fullGate.BeginGeneration();
+        var fullMetrics = new VolumeGenerationMetrics();
+        var fullBatches = await CollectAsync(coordinator.GenerateAsync(
+            fullRequest, fullLease, CreateScheduler(), metrics: fullMetrics));
+
+        Require(fullBatches.Count == 1 && fullBatches[0].Regions.Count == 1 &&
+                fullBatches[0].Pages.Count == 0,
+            "A 100%-occupied procedural mask must collapse to one uniform descriptor.");
+        Require(fullBatches[0].Regions[0].Bounds.CellCount == 2_097_152L,
+            "A compressed full mask must preserve the complete logical extent.");
+        Require(fullMetrics.Snapshot.ProcessedPages == 0,
+            "A full procedural mask must not materialize pages.");
     }
 
     private static async Task VerifyInFlightByteBudgetAsync()
