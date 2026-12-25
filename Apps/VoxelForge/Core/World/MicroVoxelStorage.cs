@@ -57,6 +57,42 @@ public partial class MainWindow
         public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureCompressedRegions() =>
             _compressedRegions.CaptureDescriptors();
 
+        public IReadOnlyList<KeyValuePair<MicroCell, ushort>> CaptureMaterializedCells()
+        {
+            var cells = new List<KeyValuePair<MicroCell, ushort>>(checked((int)Math.Min(_count, int.MaxValue)));
+            foreach (KeyValuePair<MicroPageKey, MicroPage> page in _pages)
+                cells.AddRange(EnumeratePageCells(page.Key, page.Value));
+            return cells;
+        }
+
+        public void AddCompressedRegion(MicroVoxelRegionDescriptor descriptor)
+        {
+            ArgumentNullException.ThrowIfNull(descriptor);
+            EnsureNoMaterializedPageOverlap(descriptor.Bounds);
+            _compressedRegions.AddDescriptor(descriptor);
+            CompressedRegionAdded?.Invoke(descriptor.Bounds);
+        }
+
+        public void RestoreCompressedRegions(
+            IReadOnlyList<MicroVoxelRegionDescriptor> descriptors,
+            bool notifyRenderChunks = false)
+        {
+            ArgumentNullException.ThrowIfNull(descriptors);
+            foreach (MicroVoxelRegionDescriptor descriptor in descriptors)
+            {
+                ArgumentNullException.ThrowIfNull(descriptor);
+                EnsureNoMaterializedPageOverlap(descriptor.Bounds);
+            }
+            _compressedRegions.ReplaceAll(descriptors);
+            if (notifyRenderChunks)
+            {
+                foreach (MicroVoxelRegionDescriptor descriptor in descriptors)
+                    CompressedRegionAdded?.Invoke(descriptor.Bounds);
+            }
+        }
+
+        public void ClearCompressedRegions() => _compressedRegions.Clear();
+
         public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureCompressedRegions(MicroVoxelRegionBounds bounds) =>
             _compressedRegions.CaptureDescriptors(bounds);
 
