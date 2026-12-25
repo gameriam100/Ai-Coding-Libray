@@ -257,7 +257,7 @@ public partial class MainWindow
     /// The caller only supplies a level after the canonical hierarchy has proven
     /// that the entire aligned cell is empty.
     /// </summary>
-    private static bool TrySkipEmptyHierarchyCell(
+    internal static bool TrySkipEmptyHierarchyCell(
         int stepCells,
         Point3D origin,
         Vector3D direction,
