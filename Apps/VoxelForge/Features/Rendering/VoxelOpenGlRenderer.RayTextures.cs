@@ -10,6 +10,11 @@ internal sealed partial class VoxelOpenGlRenderer
     private const int RayVoxelShapeBytes = RayVoxelShape.VoxelCount;
     private readonly Dictionary<string, RayVoxelGpuShape> _rayVoxelShapeTextures = new(StringComparer.Ordinal);
     private readonly Dictionary<(int X, int Y, int Z), RayVoxelGpuChunk> _rayVoxelChunks = new();
+    private int _rayVoxelGpuShapeCount;
+    private int _rayVoxelGpuChunkCount;
+    private long _rayVoxelGpuTextureBytes;
+    private long _rayVoxelGpuBlockInstanceCount;
+    private long _rayVoxelGpuMicroVoxelInstanceCount;
 
     private sealed class RayVoxelGpuShape(int texture, int references)
     {
@@ -17,11 +22,18 @@ internal sealed partial class VoxelOpenGlRenderer
         public int References { get; set; } = references;
     }
 
-    private sealed record RayVoxelGpuChunk(string[] ShapeKeys, int[] Textures, int InstanceCount);
+    private sealed record RayVoxelGpuChunk(
+        string[] ShapeKeys,
+        int[] Textures,
+        int InstanceCount,
+        int BlockInstanceCount,
+        int MicroVoxelInstanceCount);
 
-    public int RayVoxelGpuShapeCount => _rayVoxelShapeTextures.Count;
-    public int RayVoxelGpuChunkCount => _rayVoxelChunks.Count;
-    public long RayVoxelGpuTextureBytes => (long)_rayVoxelShapeTextures.Count * RayVoxelShapeBytes;
+    public int RayVoxelGpuShapeCount => Volatile.Read(ref _rayVoxelGpuShapeCount);
+    public int RayVoxelGpuChunkCount => Volatile.Read(ref _rayVoxelGpuChunkCount);
+    public long RayVoxelGpuTextureBytes => Interlocked.Read(ref _rayVoxelGpuTextureBytes);
+    public long RayVoxelGpuBlockInstanceCount => Interlocked.Read(ref _rayVoxelGpuBlockInstanceCount);
+    public long RayVoxelGpuMicroVoxelInstanceCount => Interlocked.Read(ref _rayVoxelGpuMicroVoxelInstanceCount);
 
     private bool SetChunkRayVoxelData((int X, int Y, int Z) key, RayVoxelChunkData data)
     {
@@ -108,6 +120,8 @@ internal sealed partial class VoxelOpenGlRenderer
                 }
 
                 _rayVoxelShapeTextures.Add(hash, new RayVoxelGpuShape(texture, 1));
+                Interlocked.Increment(ref _rayVoxelGpuShapeCount);
+                Interlocked.Add(ref _rayVoxelGpuTextureBytes, RayVoxelShapeBytes);
                 keys[i] = hash;
                 textures[i] = texture;
                 acquired++;
@@ -115,12 +129,22 @@ internal sealed partial class VoxelOpenGlRenderer
                 _lastUploadedBytes += RayVoxelShapeBytes;
             }
 
-            _rayVoxelChunks[key] = new RayVoxelGpuChunk(keys, textures, data.Instances.Length);
+            _rayVoxelChunks[key] = new RayVoxelGpuChunk(
+                keys, textures, data.Instances.Length,
+                data.BlockInstanceCount, data.MicroVoxelInstanceCount);
+            Interlocked.Increment(ref _rayVoxelGpuChunkCount);
+            Interlocked.Add(ref _rayVoxelGpuBlockInstanceCount, data.BlockInstanceCount);
+            Interlocked.Add(ref _rayVoxelGpuMicroVoxelInstanceCount, data.MicroVoxelInstanceCount);
             SetChunkRayVoxelInstances(key, data, textures);
         }
         catch
         {
-            _rayVoxelChunks.Remove(key);
+            if (_rayVoxelChunks.Remove(key, out RayVoxelGpuChunk? failedChunk))
+            {
+                Interlocked.Decrement(ref _rayVoxelGpuChunkCount);
+                Interlocked.Add(ref _rayVoxelGpuBlockInstanceCount, -failedChunk.BlockInstanceCount);
+                Interlocked.Add(ref _rayVoxelGpuMicroVoxelInstanceCount, -failedChunk.MicroVoxelInstanceCount);
+            }
             RemoveChunkRayVoxelInstances(key);
             for (int i = 0; i < acquired; i++)
                 ReleaseRayVoxelShape(keys[i]);
@@ -137,6 +161,9 @@ internal sealed partial class VoxelOpenGlRenderer
     {
         RemoveChunkRayVoxelInstances(key);
         if (!_rayVoxelChunks.Remove(key, out RayVoxelGpuChunk? chunk)) return;
+        Interlocked.Decrement(ref _rayVoxelGpuChunkCount);
+        Interlocked.Add(ref _rayVoxelGpuBlockInstanceCount, -chunk.BlockInstanceCount);
+        Interlocked.Add(ref _rayVoxelGpuMicroVoxelInstanceCount, -chunk.MicroVoxelInstanceCount);
         foreach (string shapeKey in chunk.ShapeKeys)
             ReleaseRayVoxelShape(shapeKey);
     }
@@ -147,6 +174,9 @@ internal sealed partial class VoxelOpenGlRenderer
             foreach (string shapeKey in chunk.ShapeKeys)
                 ReleaseRayVoxelShape(shapeKey);
         _rayVoxelChunks.Clear();
+        Interlocked.Exchange(ref _rayVoxelGpuChunkCount, 0);
+        Interlocked.Exchange(ref _rayVoxelGpuBlockInstanceCount, 0);
+        Interlocked.Exchange(ref _rayVoxelGpuMicroVoxelInstanceCount, 0);
         ClearChunkRayVoxelInstances();
     }
 
@@ -157,6 +187,8 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.DeleteTexture(shape.Texture);
         _rayVoxelShapeTextures.Remove(key);
         MemoryBudget.AddGpu(-RayVoxelShapeBytes);
+        Interlocked.Decrement(ref _rayVoxelGpuShapeCount);
+        Interlocked.Add(ref _rayVoxelGpuTextureBytes, -RayVoxelShapeBytes);
     }
 
     private void ReleaseRayVoxelTextureResources()
@@ -167,6 +199,11 @@ internal sealed partial class VoxelOpenGlRenderer
             MemoryBudget.AddGpu(-(long)_rayVoxelShapeTextures.Count * RayVoxelShapeBytes);
         _rayVoxelShapeTextures.Clear();
         _rayVoxelChunks.Clear();
+        Interlocked.Exchange(ref _rayVoxelGpuShapeCount, 0);
+        Interlocked.Exchange(ref _rayVoxelGpuChunkCount, 0);
+        Interlocked.Exchange(ref _rayVoxelGpuTextureBytes, 0);
+        Interlocked.Exchange(ref _rayVoxelGpuBlockInstanceCount, 0);
+        Interlocked.Exchange(ref _rayVoxelGpuMicroVoxelInstanceCount, 0);
         ClearChunkRayVoxelInstances();
     }
 }

@@ -55,6 +55,8 @@ internal static class RayVoxelChunkDataDiagnostics
         RayVoxelChunkData chunk = builder.Build();
         Require(chunk.Shapes.Length == 1, "Repeated block definitions must share one shape.");
         Require(chunk.Instances.Length == 2, "Both block placements must be retained.");
+        Require(chunk.BlockInstanceCount == 2 && chunk.MicroVoxelInstanceCount == 0,
+            "Normal block payloads must be counted separately from microvoxels.");
         Require(chunk.Instances[0].ShapeIndex == chunk.Instances[1].ShapeIndex,
             "Repeated block placements must reference the shared shape.");
         Require(chunk.Instances[0].X == 1 && chunk.Instances[0].Y == 2 && chunk.Instances[0].Z == 3,
@@ -77,6 +79,8 @@ internal static class RayVoxelChunkDataDiagnostics
             flags: RayVoxelInstanceFlags.MicroVoxel, shapeKey: "shared-micro-cube");
         chunk = builder.Build();
         Require(chunk.Shapes.Length == 2, "Shared cube shapes should be stored only once per shape key.");
+        Require(chunk.BlockInstanceCount == 2 && chunk.MicroVoxelInstanceCount == 1,
+            "Normal/custom and microvoxel instance counts must remain distinct.");
         Require(chunk.Instances[0].ShapeIndex == chunk.Instances[1].ShapeIndex,
             "Different block materials using the shared cube must reuse one shape.");
         Require(chunk.Instances[2].X == 255 && chunk.Instances[2].Y == 255 && chunk.Instances[2].Z == 255 &&
