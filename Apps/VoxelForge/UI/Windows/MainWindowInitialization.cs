@@ -38,6 +38,8 @@ public partial class MainWindow : Window
         {
             _suppressUiEvents = false;
         }
+        InitializeVolumeGenerationUi();
+        _volumeGenerationUiTimer.Tick += VolumeGenerationUiTimer_Tick;
         _diagnosticsHudOverlay = new DiagnosticsHudOverlayHost(
             RunBenchmark_Click, StopBenchmark_Click, CopyDiagnostics_Click);
         InitializeBenchmarkSuite();
@@ -90,6 +92,8 @@ public partial class MainWindow : Window
         OpenGlViewport.SizeChanged += (_, _) => RefreshHotbar();
         Closed += (_, _) =>
         {
+            _volumeGenerationGate.CancelCurrent();
+            _volumeGenerationUiTimer.Stop();
             _settingsSaveTimer.Stop(); _skyTimeUiTimer.Stop(); _skyAnimationTimer.Stop();
             _pointerButtonRecoveryTimer.Stop();
             DetachWindowMessageHook();
