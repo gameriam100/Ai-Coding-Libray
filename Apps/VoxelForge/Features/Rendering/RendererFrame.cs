@@ -18,7 +18,7 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         double renderDistance = frame.RenderDistance;
         double verticalRenderDistance = frame.VerticalRenderDistance;
-        float renderScale = Math.Clamp(frame.RenderScale, 0.5f, MemoryBudget.MaxRenderScale);
+        float renderScale = Demo7EngineMode.Active ? 1.0f : Math.Clamp(frame.RenderScale, 0.5f, MemoryBudget.MaxRenderScale);
         RenderQualitySettings quality = frame.Quality;
         RenderOptimizationSettings optimizations = frame.Optimizations;
         bool collectDiagnostics = frame.CollectDiagnostics;
@@ -71,11 +71,11 @@ internal sealed partial class VoxelOpenGlRenderer
                     uploadCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
         }
-        ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures);
+        if (!Demo7EngineMode.Active) ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures);
 
         // The common editor frame has no particles. Avoid entering the shared command
         // lock and copying an empty particle array on those frames.
-        if (quality.DrawParticlePass && Volatile.Read(ref _particleInstanceCount) > 0)
+        if (!Demo7EngineMode.Active && quality.DrawParticlePass && Volatile.Read(ref _particleInstanceCount) > 0)
         {
             lock (_commandSync)
             {
@@ -92,11 +92,11 @@ internal sealed partial class VoxelOpenGlRenderer
         // In editor/orbit mode the grid is anchored to the world focus, not the
         // orbiting camera position. Otherwise every 16-block camera-position
         // boundary can regenerate and re-upload the grid while merely looking around.
-        RequestGridPreparation(frame.GridAnchor.X, frame.GridAnchor.Y,
+        if (!Demo7EngineMode.Active) RequestGridPreparation(frame.GridAnchor.X, frame.GridAnchor.Y,
             renderDistance, quality.GridDetail, quality.ShowGrid && quality.DrawGridPass,
             quality.DrawFloorPass, quality.DrawVoidPass, optimizations.CacheGridRegions);
         long gridUploadStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-        ProcessPendingGridPreparation();
+        if (!Demo7EngineMode.Active) ProcessPendingGridPreparation();
         if (collectDiagnostics)
             gridUploadCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - gridUploadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
@@ -191,16 +191,27 @@ internal sealed partial class VoxelOpenGlRenderer
 
             // Opaque chunks establish depth first. The sky then runs only on
             // uncovered pixels, avoiding cloud shading behind solid terrain.
-            if (quality.DrawChunkPass && Demo7EngineMode.Active)
+            if (Demo7EngineMode.Active)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 DrawDemo7World(camera, renderWidth, renderHeight, renderDistance);
                 if (collectDiagnostics)
                     chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
+            else if (quality.DrawChunkPass && _chunks.Count > 0)
+            {
+                long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                GL.Enable(EnableCap.CullFace);
+                GL.CullFace(TriangleFace.Back);
+                DrawChunks(camera, view, projection, renderDistance, verticalRenderDistance, aspect,
+                    renderWidth, renderHeight, optimizations.MicrovoxelLod);
+                GL.Disable(EnableCap.CullFace);
+                if (collectDiagnostics)
+                    chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            }
             else
             {
-                PublishChunkSubmissionMetrics(0, 0, 0);
+                PublishChunkSubmissionMetrics(_residentChunks.Count, 0, 0);
             }
 
             if (!Demo7EngineMode.Active && skybox is not null)
@@ -260,7 +271,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 if (collectDiagnostics)
                     presentCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - presentStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
-            if (frame.ShowCrosshair)
+            if (frame.ShowCrosshair && !Demo7EngineMode.Active)
                 DrawCrosshair(pixelWidth, pixelHeight);
         }
         finally
