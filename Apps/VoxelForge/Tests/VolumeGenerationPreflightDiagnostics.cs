@@ -6,6 +6,7 @@ internal static class VolumeGenerationPreflightDiagnostics
     {
         VerifySinglePageEstimate();
         VerifyPageBoundaryEstimate();
+        VerifyOffsetOriginPageBoundaryEstimate();
         VerifyLargeThinVolumeEstimate();
         VerifySparseAndEmptyEstimates();
         VerifyCoordinateAndRequestValidation();
@@ -47,6 +48,21 @@ internal static class VolumeGenerationPreflightDiagnostics
             "A solid request crossing the page boundary must account for both pages.");
         Require(estimate.CurrentPagePayloadUpperBoundBytes == 17_408,
             "Two current page payloads must account for 17,408 bytes.");
+    }
+
+
+    private static void VerifyOffsetOriginPageBoundaryEstimate()
+    {
+        var request = new VolumeGenerationRequest(
+            15, 0, 0, 2, 1, 1,
+            VolumeGenerationPattern.Solid, materialId: 1);
+        VolumeGenerationEstimate estimate = VolumeGenerationPreflight.Estimate(request);
+
+        Require(estimate.BoundingPageCount == 2,
+            "A two-cell volume starting at coordinate 15 must span both adjacent 16-cell pages.");
+        Require(estimate.MaximumAllocatedPageCount == 2 &&
+                estimate.CurrentPagePayloadUpperBoundBytes == 17_408,
+            "The offset-origin page seam must reserve both current page payloads.");
     }
 
     private static void VerifyLargeThinVolumeEstimate()
