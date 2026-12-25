@@ -191,8 +191,8 @@ internal static class HierarchicalVoxelChunkDiagnostics
         }
 
         int occupied = 0;
-        Array.Clear(twoCounts);
-        Array.Clear(eightCounts);
+        Array.Clear(twoCounts, 0, twoCounts.Length);
+        Array.Clear(eightCounts, 0, eightCounts.Length);
         for (int index = 0; index < expectedMaterials.Length; index++)
         {
             ushort material = expectedMaterials[index];
@@ -206,7 +206,6 @@ internal static class HierarchicalVoxelChunkDiagnostics
             twoCounts[(x >> 1) + 32 * ((z >> 1) + 32 * (y >> 1))]++;
         }
 
-        int occupiedEightCells = 0;
         for (int y = 0; y < 32; y++)
         for (int z = 0; z < 32; z++)
         for (int x = 0; x < 32; x++)
