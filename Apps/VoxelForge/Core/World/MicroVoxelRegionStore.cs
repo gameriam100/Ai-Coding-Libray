@@ -97,6 +97,18 @@ internal sealed class MicroVoxelRegionDescriptor
         int patternOriginY,
         ReadOnlySpan<ulong> occupancy,
         ReadOnlySpan<ushort> materials)
+        : this(bounds, patternOriginX, patternOriginY,
+            occupancy.ToArray(), materials.ToArray(), validateAndShare: true)
+    {
+    }
+
+    private MicroVoxelRegionDescriptor(
+        MicroVoxelRegionBounds bounds,
+        int patternOriginX,
+        int patternOriginY,
+        ulong[] occupancy,
+        ushort[] materials,
+        bool validateAndShare)
     {
         bounds.Validate();
         if (occupancy.Length != PatternWordCount)
@@ -126,8 +138,10 @@ internal sealed class MicroVoxelRegionDescriptor
         PatternOriginX = patternOriginX;
         PatternOriginY = patternOriginY;
         PatternOriginZ = patternOriginZ;
-        _occupancy = occupancy.ToArray();
-        _materials = materials.ToArray();
+        // The public factory snapshots caller-owned spans. Split descriptors share
+        // these arrays because the template is immutable after construction.
+        _occupancy = occupancy;
+        _materials = materials;
     }
 
     public static MicroVoxelRegionDescriptor Uniform(
@@ -212,7 +226,8 @@ internal sealed class MicroVoxelRegionDescriptor
     internal MicroVoxelRegionDescriptor WithBounds(MicroVoxelRegionBounds bounds) =>
         Kind == MicroVoxelRegionKind.UniformMaterial
             ? Uniform(bounds, UniformMaterialId)
-            : Repeated(bounds, PatternOriginX, PatternOriginY, PatternOriginZ, _occupancy!, _materials!);
+            : new MicroVoxelRegionDescriptor(
+                bounds, PatternOriginX, PatternOriginY, _occupancy!, _materials!, validateAndShare: true);
 
     private static long CountOccurrences(int min, int max, int origin, int local)
     {
@@ -380,6 +395,10 @@ internal sealed class MicroVoxelRegionStore
         if (_occupiedCount < 0)
             throw new InvalidOperationException("Compressed microvoxel occupancy count became negative.");
 
+        if (removedOccupied != count)
+            throw new InvalidOperationException(
+                $"Compressed region count mismatch while materializing a page. Expected {removedOccupied}, copied {count}.");
+
         return new MicroVoxelPageMaterialization(occupancy, materials, count);
     }
 
@@ -429,19 +448,22 @@ internal sealed class MicroVoxelRegionStore
 
     private static MicroVoxelRegionBounds GetPageBounds(int pageX, int pageY, int pageZ)
     {
+        const int minimumPage = int.MinValue / PageEdge;
+        const int maximumPage = int.MaxValue / PageEdge;
+        if (pageX < minimumPage || pageX > maximumPage ||
+            pageY < minimumPage || pageY > maximumPage ||
+            pageZ < minimumPage || pageZ > maximumPage)
+            throw new ArgumentOutOfRangeException(nameof(pageX), "Page coordinates must map to the signed microvoxel coordinate range.");
+
         long minX = (long)pageX * PageEdge;
         long minY = (long)pageY * PageEdge;
         long minZ = (long)pageZ * PageEdge;
-        long maxX = minX + PageEdge - 1L;
-        long maxY = minY + PageEdge - 1L;
-        long maxZ = minZ + PageEdge - 1L;
+        long maxX = Math.Min(int.MaxValue, minX + PageEdge - 1L);
+        long maxY = Math.Min(int.MaxValue, minY + PageEdge - 1L);
+        long maxZ = Math.Min(int.MaxValue, minZ + PageEdge - 1L);
 
         return new MicroVoxelRegionBounds(
-            checked((int)Math.Max(int.MinValue, minX)),
-            checked((int)Math.Max(int.MinValue, minY)),
-            checked((int)Math.Max(int.MinValue, minZ)),
-            checked((int)Math.Min(int.MaxValue, maxX)),
-            checked((int)Math.Min(int.MaxValue, maxY)),
-            checked((int)Math.Min(int.MaxValue, maxZ)));
+            checked((int)minX), checked((int)minY), checked((int)minZ),
+            checked((int)maxX), checked((int)maxY), checked((int)maxZ));
     }
 }
