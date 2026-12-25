@@ -15,6 +15,7 @@ internal static class Program
                 Console.WriteLine($"  Iterations: {result.Iterations:N0}");
             }
 
+            VolumeGenerationPreflightDiagnostics.RunAll();
             CollisionOccupancyMapDiagnostics.RunAll();
             ChunkRangeMathDiagnostics.RunAll();
             ChunkRegionMathDiagnostics.RunAll();
