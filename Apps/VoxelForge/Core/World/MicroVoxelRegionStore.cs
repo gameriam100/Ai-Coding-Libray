@@ -442,35 +442,44 @@ internal sealed class MicroVoxelRegionStore
     public const int OccupancyWordCount = PageCellCount / 64;
 
     private readonly List<MicroVoxelRegionDescriptor> _regions = new();
+    private MicroVoxelRegionDescriptor[] _snapshot = Array.Empty<MicroVoxelRegionDescriptor>();
     private long _occupiedCount;
 
     public int RegionCount => _regions.Count;
     public long OccupiedCount => _occupiedCount;
 
     public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureDescriptors() =>
-        _regions.ToArray();
+        Volatile.Read(ref _snapshot);
 
-    public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureDescriptors(MicroVoxelRegionBounds bounds) =>
-        _regions.Where(region => region.Bounds.Intersects(bounds) && region.CountOccupied(bounds) != 0).ToArray();
-
-    public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureDescriptors(MicroVoxelRegionBounds bounds) =>
-        _regions.Where(region => region.Bounds.Intersects(bounds) && region.CountOccupied(bounds) != 0).ToArray();
+    public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureDescriptors(MicroVoxelRegionBounds bounds)
+    {
+        MicroVoxelRegionDescriptor[] snapshot = Volatile.Read(ref _snapshot);
+        return snapshot.Where(region => region.IntersectsOccupied(bounds)).ToArray();
+    }
 
     public void Clear()
     {
         _regions.Clear();
         _occupiedCount = 0;
+        PublishSnapshot();
     }
 
-    public bool Intersects(MicroVoxelRegionBounds bounds) =>
-        _regions.Any(region => region.Bounds.Intersects(bounds));
+    public bool Intersects(MicroVoxelRegionBounds bounds)
+    {
+        MicroVoxelRegionDescriptor[] snapshot = Volatile.Read(ref _snapshot);
+        return snapshot.Any(region => region.Bounds.Intersects(bounds));
+    }
 
-    public bool HasOccupiedIn(MicroVoxelRegionBounds bounds) =>
-        _regions.Any(region => region.IntersectsOccupied(bounds));
+    public bool HasOccupiedIn(MicroVoxelRegionBounds bounds)
+    {
+        MicroVoxelRegionDescriptor[] snapshot = Volatile.Read(ref _snapshot);
+        return snapshot.Any(region => region.IntersectsOccupied(bounds));
+    }
 
     public bool TryGetMaterial(int x, int y, int z, out ushort materialId)
     {
-        foreach (MicroVoxelRegionDescriptor region in _regions)
+        MicroVoxelRegionDescriptor[] snapshot = Volatile.Read(ref _snapshot);
+        foreach (MicroVoxelRegionDescriptor region in snapshot)
         {
             if (region.TryGetMaterial(x, y, z, out materialId))
                 return true;
@@ -489,6 +498,7 @@ internal sealed class MicroVoxelRegionStore
         long nextOccupiedCount = checked(_occupiedCount + count);
         _regions.Add(descriptor);
         _occupiedCount = nextOccupiedCount;
+        PublishSnapshot();
     }
 
     public void AddRepeated(
@@ -508,6 +518,7 @@ internal sealed class MicroVoxelRegionStore
         long nextOccupiedCount = checked(_occupiedCount + count);
         _regions.Add(descriptor);
         _occupiedCount = nextOccupiedCount;
+        PublishSnapshot();
     }
 
     /// <summary>
@@ -574,8 +585,14 @@ internal sealed class MicroVoxelRegionStore
             throw new InvalidOperationException(
                 $"Compressed region count mismatch while materializing a page. Expected {removedOccupied}, copied {count}.");
 
+        PublishSnapshot();
         return new MicroVoxelPageMaterialization(occupancy, materials, count);
     }
+
+    // Readers on the player simulation and render workers use this immutable
+    // publication rather than enumerating the UI-owned mutable region list.
+    private void PublishSnapshot() =>
+        Volatile.Write(ref _snapshot, _regions.ToArray());
 
     private void EnsureNoOverlap(MicroVoxelRegionBounds bounds)
     {
