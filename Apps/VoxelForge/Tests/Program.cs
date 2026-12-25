@@ -58,6 +58,7 @@ internal static class Program
             Console.WriteLine("PASS: six-face grouped-ray occlusion and one-cell occupancy halo boundaries completed.");
             RayVoxelChunkDataDiagnostics.RunAll();
             MicroVoxelRayPayloadDiagnostics.RunAll();
+            HierarchicalMicroVoxelRayPayloadDiagnostics.RunAll();
             PendingRayVoxelUploadQueueDiagnostics.RunAll();
             Console.WriteLine("PASS: ray payload retry coalescing, invalidation, and upload-budget scheduling completed.");
             ChunkBuildVersionTrackerDiagnostics.RunAll();

@@ -188,9 +188,23 @@ public partial class MainWindow
             layers[(x & 15) + 16 * ((z & 15) + 16 * (y & 15))] = layerBase + 1;
         }
 
+        HashSet<(int X, int Y, int Z)> hierarchicalPages =
+            HierarchicalMicroVoxelRayPayloadBuilder.AddMaterializedRegions(
+                builder,
+                microGroups,
+                occupancy,
+                key.X,
+                key.Y,
+                key.Z,
+                (x, y, z) => ComputeBlockLightBucket(new Cell(x, y, z), lightSources),
+                token);
+
         foreach (var (group, layers) in microGroups)
         {
             token.ThrowIfCancellationRequested();
+            if (hierarchicalPages.Contains(group))
+                continue;
+
             var (x, y, z) = group;
             if (ChunkOccupancyRules.IsParentVolumeFullyOccluded(occupancy, x, y, z))
                 continue;

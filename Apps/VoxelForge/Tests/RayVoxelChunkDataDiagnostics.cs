@@ -6,6 +6,8 @@ internal static class RayVoxelChunkDataDiagnostics
     {
         VerifyCubeShape();
         VerifyCustomShapeMaterials();
+        VerifyHierarchicalRegionShape();
+        VerifyHierarchicalMaterialPacking();
         VerifyChunkShapeSharing();
         VerifyInvalidInput();
     }
@@ -40,6 +42,81 @@ internal static class RayVoxelChunkDataDiagnostics
         Require(shape.GetVoxel(1, 0, 0) == 0, "Empty custom voxels must remain zero.");
         Require(shape.MaterialIds.SequenceEqual(["stone", "gem"]),
             "Custom material identifiers must survive shape conversion.");
+    }
+
+    private static void VerifyHierarchicalRegionShape()
+    {
+        var materials = new byte[RayVoxelShape.HierarchicalVoxelCount];
+        materials[0] = 1;
+        materials[^1] = byte.MaxValue;
+
+        RayVoxelShape region = RayVoxelShape.CreateHierarchicalRegion(materials);
+        Require(region.IsHierarchical && region.Dimension == 64,
+            "The hierarchical ray shape must retain its 64³ dimensions.");
+        Require(region.OccupiedVoxelCount == 2 && region.UploadBytes == 64L * 64 * 64 + 8 + 512,
+            "Hierarchical fine and summary texture byte counts are incorrect.");
+        Require(region.GetVoxel(0, 0, 0) == 1 && region.GetVoxel(63, 63, 63) == byte.MaxValue,
+            "Hierarchical voxel materials were not copied exactly.");
+        Require(region.IsCoarseCellOccupied(0, 0, 0) &&
+            region.IsCoarseCellOccupied(63, 63, 63),
+            "The 2³ parent occupancy summary omitted a populated group.");
+        Require(region.IsFineCellOccupied(0, 0, 0) &&
+            region.IsFineCellOccupied(63, 63, 63),
+            "The 8³ parent occupancy summary omitted a populated group.");
+        Require(region.CoarseOccupancy.Length == 8 && region.FineOccupancy.Length == 512,
+            "Hierarchical occupancy summary dimensions are incorrect.");
+        Require(region.GetVoxel(-1, 0, 0) == 0 && region.GetVoxel(64, 0, 0) == 0,
+            "Out-of-range hierarchical shape reads must be empty.");
+
+        var builder = new RayVoxelChunkDataBuilder();
+        builder.AddHierarchicalRegion(4, 8, 12, materials, 9, 33, "diagnostic-region");
+        RayVoxelChunkData chunk = builder.Build();
+        Require(chunk.Instances.Length == 1 && chunk.Shapes.Length == 1,
+            "A hierarchical region must produce one shared shape and placement.");
+        Require(chunk.Instances[0].Flags == RayVoxelInstanceFlags.HierarchicalMicroVoxelRegion &&
+            chunk.Instances[0].X == 4 && chunk.Instances[0].Y == 8 && chunk.Instances[0].Z == 12,
+            "Hierarchical region placement coordinates or scale flags were not preserved.");
+        Require(chunk.Instances[0].Palette == 9 && chunk.Instances[0].BlockLight == 33 &&
+            chunk.MicroVoxelInstanceCount == 1 && chunk.BlockInstanceCount == 0,
+            "Hierarchical region palette, light, or instance counters were not preserved.");
+    }
+
+    private static void VerifyHierarchicalMaterialPacking()
+    {
+        var oneBitMaterials = new byte[RayVoxelShape.HierarchicalVoxelCount];
+        oneBitMaterials[0] = 1;
+        oneBitMaterials[1] = 1;
+        oneBitMaterials[^1] = 1;
+        RayVoxelShape oneBit = RayVoxelShape.CreateHierarchicalRegion(oneBitMaterials);
+        Require(oneBit.MaterialBits == 1 && oneBit.VoxelsPerByte == 8 && oneBit.StorageWidth == 8,
+            "Binary material regions must use one bit per voxel.");
+        Require(oneBit.UploadBytes == 64L * 64 * 64 / 8 + 8 + 512,
+            "One-bit material packing did not reduce the fine texture to one eighth size.");
+        Require(oneBit.GetVoxel(0, 0, 0) == 1 && oneBit.GetVoxel(1, 0, 0) == 1 &&
+            oneBit.GetVoxel(63, 63, 63) == 1 && oneBit.GetVoxel(2, 0, 0) == 0,
+            "One-bit material extraction changed voxel occupancy.");
+
+        var twoBitMaterials = new byte[RayVoxelShape.HierarchicalVoxelCount];
+        twoBitMaterials[0] = 1;
+        twoBitMaterials[1] = 2;
+        twoBitMaterials[2] = 3;
+        RayVoxelShape twoBit = RayVoxelShape.CreateHierarchicalRegion(twoBitMaterials);
+        Require(twoBit.MaterialBits == 2 && twoBit.VoxelsPerByte == 4 && twoBit.StorageWidth == 16,
+            "Four-material regions must use two bits per voxel.");
+        Require(twoBit.GetVoxel(0, 0, 0) == 1 && twoBit.GetVoxel(1, 0, 0) == 2 &&
+            twoBit.GetVoxel(2, 0, 0) == 3,
+            "Two-bit packed material extraction changed values.");
+
+        var fourBitMaterials = new byte[RayVoxelShape.HierarchicalVoxelCount];
+        fourBitMaterials[0] = 1;
+        fourBitMaterials[1] = 7;
+        fourBitMaterials[2] = 15;
+        RayVoxelShape fourBit = RayVoxelShape.CreateHierarchicalRegion(fourBitMaterials);
+        Require(fourBit.MaterialBits == 4 && fourBit.VoxelsPerByte == 2 && fourBit.StorageWidth == 32,
+            "Sixteen-material regions must use four bits per voxel.");
+        Require(fourBit.GetVoxel(0, 0, 0) == 1 && fourBit.GetVoxel(1, 0, 0) == 7 &&
+            fourBit.GetVoxel(2, 0, 0) == 15,
+            "Four-bit packed material extraction changed values.");
     }
 
     private static void VerifyChunkShapeSharing()
