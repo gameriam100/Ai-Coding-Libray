@@ -276,11 +276,11 @@ public partial class MainWindow
         if (_smallVoxels.TryGetValue(cell, out ushort existing) && existing == materialId) return false;
 
         bool materializesCompressedPage = _smallVoxels.HasCompressedRegionIn(GetMicroPageBounds(cell));
-        _smallVoxels[cell] = materialId;
         var key = GetRenderChunkKey(cell);
         bool chunkWasPresent = _cellsByChunk.ContainsKey(key) ||
             _smallCellsByChunk.ContainsKey(key) ||
             _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key));
+        _smallVoxels[cell] = materialId;
 
         if (materializesCompressedPage)
         {
