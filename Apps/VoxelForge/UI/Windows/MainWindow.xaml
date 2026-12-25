@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:VoxelForge.Native"
-        Title="VoxelForge 1.6.098"
+        Title="VoxelForge 1.6.101"
         Width="1280" Height="780" MinWidth="800" MinHeight="520"
         WindowStartupLocation="CenterScreen" Background="#EEF2F7"
         Loaded="Window_Loaded" Closing="Window_Closing" LocationChanged="Window_LocationChanged"
@@ -120,8 +120,8 @@
                                                Foreground="#334155" MaxWidth="66" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
-                            <Button Grid.Column="3" Content="↶" ToolTip="Undo (Ctrl+Z)" FontSize="22" Padding="0" Width="36" MinHeight="36" Background="#2563EB" Foreground="White" Click="Undo_Click" />
-                            <Button Grid.Column="4" Content="↷" ToolTip="Redo (Ctrl+Y)" FontSize="22" Padding="0" Width="36" MinHeight="36" Background="#2563EB" Foreground="White" Click="Redo_Click" />
+                            <Button Grid.Column="3" Content="↶" ToolTip="Undo (Ctrl+U or Ctrl+Z)" FontSize="22" Padding="0" Width="36" MinHeight="36" Background="#2563EB" Foreground="White" Click="Undo_Click" />
+                            <Button Grid.Column="4" Content="↷" ToolTip="Redo (Ctrl+Shift+U or Ctrl+Y)" FontSize="22" Padding="0" Width="36" MinHeight="36" Background="#2563EB" Foreground="White" Click="Redo_Click" />
                             <Button x:Name="PinButton" Grid.Column="5" Content="📍" FontSize="22" Padding="0" Width="36" MinHeight="36" Foreground="#DC2626"
                                     ToolTip="Unpinned: click the viewport to enter first-person mode" Click="TogglePin_Click" />
                         </Grid>
@@ -447,8 +447,8 @@
                                     <StackPanel>
                                         <TextBlock Text="EDITOR" FontWeight="Bold" Foreground="#334155" Margin="0,0,0,5" />
                                         <DockPanel Margin="0,3" LastChildFill="False"><TextBlock DockPanel.Dock="Right" Text="Toggle player view / editor menu" Foreground="#334155" VerticalAlignment="Center" TextWrapping="Wrap" /><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="9,3" Margin="0,0,10,0"><TextBlock Text="E" FontWeight="Bold" Foreground="#315D39" /></Border></DockPanel>
-                                        <DockPanel Margin="0,3" LastChildFill="False"><TextBlock DockPanel.Dock="Right" Text="Undo" Foreground="#334155" VerticalAlignment="Center" /><StackPanel Orientation="Horizontal"><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="6,3"><TextBlock Text="CTRL" FontSize="10" FontWeight="Bold" Foreground="#315D39" /></Border><TextBlock Text="+" VerticalAlignment="Center" Margin="4,0" Foreground="#64748B" /><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="9,3"><TextBlock Text="Z" FontWeight="Bold" Foreground="#315D39" /></Border></StackPanel></DockPanel>
-                                        <DockPanel Margin="0,3"><TextBlock DockPanel.Dock="Right" Text="Redo" Foreground="#334155" VerticalAlignment="Center" /><StackPanel Orientation="Horizontal"><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="6,3"><TextBlock Text="CTRL" FontSize="10" FontWeight="Bold" Foreground="#315D39" /></Border><TextBlock Text="+" VerticalAlignment="Center" Margin="4,0" Foreground="#64748B" /><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="9,3"><TextBlock Text="Y" FontWeight="Bold" Foreground="#315D39" /></Border></StackPanel></DockPanel>
+                                        <DockPanel Margin="0,3" LastChildFill="False"><TextBlock DockPanel.Dock="Right" Text="Undo · Ctrl+U / Ctrl+Z" Foreground="#334155" VerticalAlignment="Center" /><StackPanel Orientation="Horizontal"><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="6,3"><TextBlock Text="CTRL" FontSize="10" FontWeight="Bold" Foreground="#315D39" /></Border><TextBlock Text="+" VerticalAlignment="Center" Margin="4,0" Foreground="#64748B" /><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="9,3"><TextBlock Text="Z" FontWeight="Bold" Foreground="#315D39" /></Border></StackPanel></DockPanel>
+                                        <DockPanel Margin="0,3"><TextBlock DockPanel.Dock="Right" Text="Redo · Ctrl+Shift+U / Ctrl+Y" Foreground="#334155" VerticalAlignment="Center" /><StackPanel Orientation="Horizontal"><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="6,3"><TextBlock Text="CTRL" FontSize="10" FontWeight="Bold" Foreground="#315D39" /></Border><TextBlock Text="+" VerticalAlignment="Center" Margin="4,0" Foreground="#64748B" /><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="9,3"><TextBlock Text="Y" FontWeight="Bold" Foreground="#315D39" /></Border></StackPanel></DockPanel>
                                         <Separator Margin="0,9" />
                                         <TextBlock Text="BUILDING" FontWeight="Bold" Foreground="#334155" Margin="0,0,0,5" />
                                         <DockPanel Margin="0,3"><TextBlock DockPanel.Dock="Right" Text="Break block" Foreground="#334155" VerticalAlignment="Center" /><Border HorizontalAlignment="Left" Width="Auto" Background="#E8F0E8" BorderBrush="#6B8F70" BorderThickness="1" CornerRadius="5" Padding="7,3"><TextBlock Text="LMB" FontSize="10" FontWeight="Bold" Foreground="#315D39" /></Border></DockPanel>
@@ -558,7 +558,6 @@
                                         <ComboBoxItem Content="Connected Blocks" />
                                         <ComboBoxItem Content="Selection" />
                                         <ComboBoxItem Content="Structures" />
-                                        <ComboBoxItem Content="3D Blocks" />
                                     </ComboBox>
                                     </DockPanel>
                                     <StackPanel x:Name="SectionBrush" Visibility="Collapsed">
@@ -608,13 +607,6 @@
                                     <Button Content="Replace" Click="LoadStructure_Click"/><Button Content="Delete" Click="DeleteStructure_Click"/>
                                 </UniformGrid>
                             </StackPanel>
-                                    <StackPanel x:Name="ThreeDBlocksModePanel" Visibility="Collapsed">
-                                        <controls:NineSlicePanel Style="{StaticResource SectionCard}">
-                                            <StackPanel>
-                                                <TextBlock Text="◀ 3D Maker is on the left" FontWeight="Bold" />
-                                            </StackPanel>
-                                        </controls:NineSlicePanel>
-                                    </StackPanel>
                                     <StackPanel x:Name="ConnectedBlocksModePanel" Visibility="Collapsed">
                                         <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                             <StackPanel>
