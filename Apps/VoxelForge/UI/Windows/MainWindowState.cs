@@ -76,8 +76,11 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<WaypointRecord> _waypoints = new();
     private readonly HashSet<string> _favoriteIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly LinkedList<string> _recentIds = new();
-    private readonly Stack<RleVoxelWorld.Snapshot> _undo = new();
-    private readonly Stack<RleVoxelWorld.Snapshot> _redo = new();
+    private sealed record WorldEditHistorySnapshot(
+        RleVoxelWorld.Snapshot Blocks,
+        Dictionary<MicroCell, string> MaterializedSmallBlocks,
+        MicroVoxelRegionDescriptor[] CompressedSmallBlocks);
+    private readonly BoundedEditHistory<WorldEditHistorySnapshot> _editHistory = new(40);
     private readonly Queue<Cell> _placeQueue = new();
     private readonly HashSet<Cell> _placeQueueSet = new();
     private readonly Queue<Cell> _breakQueue = new();
@@ -159,10 +162,7 @@ public partial class MainWindow : Window
     private bool _smallBlocksMode = false;
     private MicroCell? _lastSmallBreakCell;
     private MicroCell? _lastSmallPlaceCell;
-    private readonly Stack<Dictionary<MicroCell, string>> _smallUndo = new();
-    private readonly Stack<Dictionary<MicroCell, string>> _smallRedo = new();
-    private readonly Stack<MicroVoxelRegionDescriptor[]> _compressedUndo = new();
-    private readonly Stack<MicroVoxelRegionDescriptor[]> _compressedRedo = new();
+
     private bool _placeSounds = true;
     private bool _breakSounds = true;
     private bool _particlesEnabled = true;
