@@ -380,7 +380,7 @@ internal static class BuildingInteractionDiagnostics
             occupancy,
             blockX: -3, blockY: 0, blockZ: -2,
             originX: -2.5, originY: 0.53125, originZ: -1.46875,
-            directionX: -1, directionY: 0, directionZ: 0,
+            directionX: 1, directionY: 0, directionZ: 0,
             segmentEnter: 0, segmentExit: 1,
             entryNormalX: 1, entryNormalY: 0, entryNormalZ: 0,
             out _, out hitNormal) ||
