@@ -119,9 +119,9 @@ internal static class VolumeGenerationPreflight
             logicalPositions, request.OccupancyEstimateBasisPoints,
             VolumeGenerationRequest.MaximumOccupancyEstimateBasisPoints);
 
-        long pagesX = DivideRoundUp(request.Width, PageEdge);
-        long pagesY = DivideRoundUp(request.Height, PageEdge);
-        long pagesZ = DivideRoundUp(request.Depth, PageEdge);
+        long pagesX = CountPagesAcrossAxis(request.OriginX, request.Width);
+        long pagesY = CountPagesAcrossAxis(request.OriginY, request.Height);
+        long pagesZ = CountPagesAcrossAxis(request.OriginZ, request.Depth);
         long boundingPages = checked(checked(pagesX * pagesY) * pagesZ);
 
         // In the worst spatial distribution, every estimated occupied position
@@ -144,6 +144,21 @@ internal static class VolumeGenerationPreflight
             pageOccupancyBytes,
             pageMaterialBytes,
             pagePayloadBytes);
+    }
+
+    private static long CountPagesAcrossAxis(int origin, long length)
+    {
+        long lastCoordinate = checked((long)origin + length - 1L);
+        long firstPage = FloorDivide(origin, PageEdge);
+        long lastPage = FloorDivide(lastCoordinate, PageEdge);
+        return checked(lastPage - firstPage + 1L);
+    }
+
+    private static long FloorDivide(long value, int divisor)
+    {
+        long quotient = value / divisor;
+        long remainder = value % divisor;
+        return remainder < 0 ? quotient - 1L : quotient;
     }
 
     private static long DivideRoundUp(long value, long divisor)
