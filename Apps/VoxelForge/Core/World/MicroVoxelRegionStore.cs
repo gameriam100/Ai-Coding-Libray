@@ -805,7 +805,7 @@ internal sealed class MicroVoxelRegionStore
             if (additions.Count == 0) return this;
             int segmentCount = _segments.Length;
             int tailCount = Count % SnapshotSegmentCapacity;
-            int tailRoom = segmentCount == 0 ? 0 : SnapshotSegmentCapacity - tailCount;
+            int tailRoom = segmentCount == 0 || tailCount == 0 ? 0 : SnapshotSegmentCapacity - tailCount;
             int firstTake = Math.Min(tailRoom, additions.Count);
             int extra = additions.Count - firstTake;
             int extraSegments = (extra + SnapshotSegmentCapacity - 1) / SnapshotSegmentCapacity;
