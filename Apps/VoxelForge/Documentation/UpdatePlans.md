@@ -1,5 +1,17 @@
 # Update Plans
 
+## Demo 7 engine replacement — first working slice
+
+The previous unified DDA work still retained the old world store and old editor pipelines. This milestone starts a real engine replacement rather than extending that architecture.
+
+- **Engine world:** a separate 128×64×128 authoritative voxel volume. Occupancy is packed as 4×4×8 voxel groups in an RGBA32UI texture, with 8³ brick summaries and 64³ region summaries. Material IDs use a separate R8UI 3D texture.
+- **Renderer:** one full-screen triangle and one GLSL ray traversal pass. Each pixel casts a camera ray, skips empty large regions/bricks, reads the packed occupancy bit, and shades the hit material. The active path does not initialize per-block proxies, indexed chunk meshes, the old sky/grid/particle/overlay programs, or scaled-frame presentation.
+- **Editing:** editor left-click removes the hit voxel; right-click places the selected hotbar block next to the hit face; middle-click picks the hit material. These operations update the Demo 7 world directly, and revisioned snapshots are uploaded to the GPU on demand.
+- **Acceptance completed in source diagnostics:** initial terrain and GPU snapshot dimensions, packed occupancy/material addressing, ray hit and face normal, place adjacent to the hit face, remove the same voxel, and restore the occupied count.
+- **Still outstanding:** a real Windows/OpenGL startup and visual check on the Intel Iris Xe target; block texture atlas and richer per-material appearance; save/load and compatibility with existing project files; undo/redo; continuous drag/hold editing; and reintroducing editor features only when they are adapted to the new world API.
+
+The first target is intentionally small: open VoxelForge into the Demo 7 terrain, aim at a block, left-click to remove it, right-click to place the selected hotbar material, and middle-click to pick a material. Do not route these actions through the legacy RLE voxel store, WPF hit-test/stroke queues, or per-chunk mesh builder.
+ 
 
 ## First-person mode reliability plan — five focused updates
 
