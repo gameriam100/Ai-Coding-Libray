@@ -315,6 +315,17 @@ internal sealed class Demo7VoxelRenderer : IDisposable
         }
         catch
         {
+            foreach (int texture in _textures)
+            {
+                if (texture == 0) continue;
+                GL.DeleteTexture(texture);
+            }
+            Array.Clear(_textures);
+            if (_vao != 0)
+            {
+                GL.DeleteVertexArray(_vao);
+                _vao = 0;
+            }
             if (program != 0 && program != _program) GL.DeleteProgram(program);
             if (_program != 0) GL.DeleteProgram(_program);
             _program = 0;
