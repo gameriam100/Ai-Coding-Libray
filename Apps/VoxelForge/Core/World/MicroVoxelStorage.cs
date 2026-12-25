@@ -128,6 +128,10 @@ public partial class MainWindow
 
         public IReadOnlyList<VoxelRegionSnapshot<KeyValuePair<MicroCell, ushort>>> CaptureDirtyRegionSnapshots(bool includeAll)
         {
+            if (_compressedRegions.RegionCount != 0)
+                throw new InvalidOperationException(
+                    "Compressed microvoxel region snapshots are not persisted yet. Use the descriptor-aware project format before committing these regions.");
+
             IEnumerable<MicroPageKey> keys = includeAll
                 ? _pages.Keys.Concat(_regionChanges.GetDirtyRegions()
                     .Where(region => region.Resolution == VoxelResolution.MicroVoxel)
@@ -216,6 +220,9 @@ public partial class MainWindow
         public IEnumerator<KeyValuePair<MicroCell, ushort>> GetEnumerator() => EnumerateCells().GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
+        // Legacy collection enumeration is intentionally materialized-page-only.
+        // Do not add compressed descriptor expansion here: project/render consumers
+        // must opt into a descriptor-aware path rather than allocate one item per cell.
         private IEnumerable<KeyValuePair<MicroCell, ushort>> EnumerateCells()
         {
             foreach (var pair in _pages)
