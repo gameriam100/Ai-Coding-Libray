@@ -135,6 +135,36 @@ internal sealed class HierarchicalVoxelWorldStore
         TryGetMaterial(resolution, x, y, z, out _);
 
     /// <summary>
+    /// Checks a sparse set of indexed voxel candidates against canonical
+    /// occupancy. Unlike a render-chunk AABB query, this hydrates only regions
+    /// that actually contain candidates and stops at the first occupied cell.
+    /// Call on the owning/editor thread because a candidate may hydrate a region.
+    /// </summary>
+    public bool IntersectsOccupiedCells(
+        VoxelResolution resolution,
+        IEnumerable<(int X, int Y, int Z)> candidates)
+    {
+        ValidateResolution(resolution);
+        ArgumentNullException.ThrowIfNull(candidates);
+
+        lock (_sync)
+        {
+            foreach ((int x, int y, int z) in candidates)
+            {
+                HierarchicalVoxelAddress address =
+                    HierarchicalVoxelChunkKey.FromWorld(x, y, z);
+                HierarchicalVoxelChunk chunk =
+                    GetOrCreateRegionLocked((resolution, address.Chunk));
+                if (chunk.IsVoxelOccupied(
+                    address.LocalX, address.LocalY, address.LocalZ))
+                    return true;
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Tests an inclusive world-space box against the canonical occupancy
     /// hierarchy. The query visits only intersected 64³ regions and lets each
     /// region skip empty 8³ and 2³ parents before fine voxel reads.
