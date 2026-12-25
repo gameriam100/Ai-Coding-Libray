@@ -12,6 +12,9 @@ internal static class BoundedEditHistoryDiagnostics
     {
         VerifyCompositeUndoRedoOrder();
         VerifyNewEditsDiscardRedo();
+        VerifyPendingReservationPreservesInterleavedEditOrder();
+        VerifyDiscardedReservationPreservesRedo();
+        VerifyCommittedReservationClearsRedo();
         VerifyCapacityRetainsNewestEntries();
         VerifyClearResetsBothDirections();
         Console.WriteLine("PASS: bounded composite undo/redo preserves whole-block, materialized microvoxel, and compressed-region snapshots in order.");
@@ -67,6 +70,75 @@ internal static class BoundedEditHistoryDiagnostics
                 "A new edit after undo must discard redo history instead of replaying a stale branch.");
     }
 
+
+    private static void VerifyPendingReservationPreservesInterleavedEditOrder()
+    {
+        var history = new BoundedEditHistory<Snapshot>();
+        Snapshot beforeSelection = new(10, 20, 3, 1);
+        Snapshot afterPartialSelection = new(12, 24, 4, 2);
+        Snapshot afterExternalEdit = new(13, 25, 4, 3);
+
+        UndoHistoryReservation reservation = history.ReserveUndo(beforeSelection);
+        if (history.CanUndo)
+            throw new InvalidOperationException(
+                "A pending selection reservation must not be undoable before its operation commits.");
+
+        // A normal editor action begins after the selection has yielded to WPF.
+        // Its pre-edit snapshot must remain above the pending selection snapshot.
+        history.PushUndo(afterPartialSelection);
+        if (!history.CommitUndo(reservation))
+            throw new InvalidOperationException(
+                "The selection reservation was lost when an interleaved edit was recorded.");
+
+        if (!history.TryUndo(afterExternalEdit, out Snapshot restoredExternal) ||
+            restoredExternal != afterPartialSelection)
+            throw new InvalidOperationException(
+                "Undo must revert the interleaved editor action before the earlier selection transaction.");
+
+        if (!history.TryUndo(afterPartialSelection, out Snapshot restoredSelection) ||
+            restoredSelection != beforeSelection)
+            throw new InvalidOperationException(
+                "The committed selection reservation must remain below later editor snapshots.");
+    }
+
+    private static void VerifyDiscardedReservationPreservesRedo()
+    {
+        var history = new BoundedEditHistory<Snapshot>();
+        Snapshot original = new(1, 2, 3, 1);
+        Snapshot afterEdit = new(2, 3, 4, 2);
+        history.PushUndo(original);
+        if (!history.TryUndo(afterEdit, out Snapshot restored) || restored != original ||
+            !history.CanRedo)
+            throw new InvalidOperationException("Undo setup did not create the expected redo entry.");
+
+        UndoHistoryReservation reservation = history.ReserveUndo(original);
+        if (!history.CanRedo)
+            throw new InvalidOperationException("Reserving a possible no-op selection must not clear redo.");
+
+        if (!history.DiscardUndo(reservation) || !history.CanRedo ||
+            history.CanUndo ||
+            !history.TryRedo(original, out Snapshot redone) || redone != afterEdit)
+            throw new InvalidOperationException(
+                "Discarding a no-op selection reservation must preserve the existing redo branch.");
+    }
+
+    private static void VerifyCommittedReservationClearsRedo()
+    {
+        var history = new BoundedEditHistory<Snapshot>();
+        Snapshot original = new(1, 2, 3, 1);
+        Snapshot afterEdit = new(2, 3, 4, 2);
+        history.PushUndo(original);
+        if (!history.TryUndo(afterEdit, out Snapshot restored) || restored != original ||
+            !history.CanRedo)
+            throw new InvalidOperationException("Undo setup did not create the expected redo entry.");
+
+        UndoHistoryReservation reservation = history.ReserveUndo(original);
+        if (!history.CommitUndo(reservation) || history.CanRedo ||
+            !history.TryUndo(afterEdit, out Snapshot undone) || undone != original)
+            throw new InvalidOperationException(
+                "Committing a changed selection must create undo history and clear stale redo.");
+    }
+
     private static void VerifyClearResetsBothDirections()
     {
         var history = new BoundedEditHistory<Snapshot>();
@@ -76,11 +148,13 @@ internal static class BoundedEditHistoryDiagnostics
         if (!history.TryUndo(current, out Snapshot restored) || restored != original)
             throw new InvalidOperationException("Setup undo must create a redo entry before testing reset.");
 
+        UndoHistoryReservation pending = history.ReserveUndo(original);
         history.Clear();
         if (history.CanUndo || history.CanRedo ||
-            history.TryUndo(original, out _) || history.TryRedo(original, out _))
+            history.TryUndo(original, out _) || history.TryRedo(original, out _) ||
+            history.CommitUndo(pending) || history.DiscardUndo(pending))
             throw new InvalidOperationException(
-                "Clearing edit history must remove both undo and redo snapshots.");
+                "Clearing edit history must remove undo, redo, and pending snapshots.");
     }
 
     private static void VerifyCapacityRetainsNewestEntries()
