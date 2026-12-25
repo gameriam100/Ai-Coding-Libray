@@ -13,6 +13,7 @@
     <Compile Include="../Core/World/MicroVoxelRegionPersistenceCodec.cs" Link="Source/MicroVoxelRegionPersistenceCodec.cs" />
     <Compile Include="../Core/World/MicroVoxelRegionPersistenceBinaryCodec.cs" Link="Source/MicroVoxelRegionPersistenceBinaryCodec.cs" />
     <Compile Include="../Core/World/VolumeGenerationCoordinator.cs" Link="Source/VolumeGenerationCoordinator.cs" />
+    <Compile Include="VolumeGenerationScaleDiagnostics.cs" Link="Source/VolumeGenerationScaleDiagnostics.cs" />
     <Compile Include="../Core/World/VolumeGenerationCommitScope.cs" Link="Source/VolumeGenerationCommitScope.cs" />
     <Compile Include="../Core/Performance/CpuWorkerScheduler.cs" Link="Source/CpuWorkerScheduler.cs" />
     <Compile Include="../Platform/Hardware/GraphicsHardware.cs" Link="Source/GraphicsHardware.cs" />
