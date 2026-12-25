@@ -193,3 +193,124 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 - `Build-EXE.bat --build-only` runs the same incremental development compile without launching the application, for CI and verification.
 - `Build-EXE.bat --publish` retains the self-contained, compressed, x64 single-file output at `bin/VoxelForge.exe` for distribution. Development builds do not overwrite the published executable.
 - Validation: Windows CI checks the development build path, standalone diagnostics, and the full single-file publish. Compare local elapsed times on a warm build cache; no speedup is claimed until measured on the target PC.
+
+## Update 21 — high-volume tiny-voxel and custom-volume generation
+
+**Status:** Steps 1–5 implemented on `plan/high-volume-microvoxel-generation`; Steps 6–7 remain. Step 5 adds stable-ID compressed-region project/autosave persistence, descriptor-aware undo/redo snapshots, and a single undo/autosave transaction scope for generation batches. The transaction scope is ready for the Generate UI, which remains Step 6.
+
+### Goal
+
+Provide one Generate operation for very large tiny-block fields and dense custom voxel volumes while keeping the editor responsive and CPU, RAM, and GPU use bounded. Generation must be chunk/page based and incremental. It must not synchronously create one object, undo record, mesh, draw call, or GPU resource per voxel.
+
+The supplied example uses 4,000 × 100,000 = 400,000,000 positions. Treat 400 million as a synthetic scale target for procedural, sparse, or compressed data—not as a promise to materialize 400 million independent editable cells in RAM on every PC. Arbitrary unique per-cell materials and attributes still have a real storage cost.
+
+### Existing VoxelForge architecture and constraints
+
+- A custom 3D block definition is currently a fixed 16×16×16 (4,096-position) occupancy shape. `BakedBlockShape` caches its surface geometry and `BakedChunkMesher` combines custom-block surfaces into chunk meshes. Keep this representation and existing saved definitions compatible; do not expand a reusable definition into millions of world objects.
+- Tiny world voxels use `MicroVoxelStorage`: allocated 16³ pages with a 512-byte occupancy bitset and a 4,096-entry `ushort` material array. At 400 million fully occupied cells, the packed occupancy + material lower bound is about 850 MB (811 MiB). The current fixed-page layout can use substantially more for awkward volume aspect ratios; object/dictionary overhead, snapshots, undo, temporary buffers, serialization, mesh data, and GPU resources are additional.
+- The renderer already groups 16³ microvoxel volumes into the DDA ray pass, shares proxy geometry, culls using occupancy/visibility information, and applies GPU upload count/byte budgets. Keep that grouped path; never add one draw call or GPU object per microvoxel.
+- `MemoryBudget` and `CpuWorkerScheduler` already adapt chunk admission and worker concurrency to observed CPU/RAM/GPU pressure. `PendingRayVoxelUploadQueue` coalesces pending data by chunk and retries within upload budgets.
+- Existing edit and selection paths slice work across dispatcher passes and batch autosave requests. Extend those transaction boundaries instead of adding another unbounded edit queue.
+
+### External reference reviewed: GVOX Engine
+
+Repository: https://github.com/GabeRundlett/gvox_engine (default branch `rewrite`); the supplied video is https://www.youtube.com/watch?v=T4HtRU80o_A. Source files were inspected on the repository's `rewrite` branch. The repository root declares the MIT License; review dependency/submodule licenses separately before copying any third-party code.
+
+Observed techniques worth evaluating:
+
+- **Small fixed bricks:** GVOX uses 8×8×8 bricks (512 occupancy positions) inside 128×128×128 chunks. The chunk therefore has a 16×16×16 array of brick slots. Each occupancy bitmap is 512 bits (64 bytes), and empty bricks can be represented by null pointers. This is a finer allocation unit than VoxelForge's existing 16³ page.
+- **Bit-packed occupancy and boundary summaries:** generation records whether any voxel is occupied and whether each of the six brick faces contains air. Neighboring brick summaries are then used to decide whether a brick is exposed. This avoids treating every voxel as an independent scene object and limits later work to relevant brick surfaces.
+- **Skip uniform space early:** a conservative density min/max check can reject chunks that are entirely outside the procedural surface before per-voxel sampling. A similar conservative region test can let VoxelForge represent uniform solid/empty procedural regions without allocating 16³ pages.
+- **Vectorized procedural generation:** `src/voxels/generation/generation.ispc` uses ISPC `foreach` work over packed voxel words; `generation.cpp` provides a C++ fallback. The CMake configuration disables ISPC under the Visual Studio generator, so this is not an unconditional Windows acceleration path.
+- **Surface-only shading payloads:** the renderer creates packed 32-bit per-voxel shading attributes for bricks that contain occupied voxels and are exposed to neighboring air, instead of generating that shading payload for every interior brick.
+- **Brick-level GPU traversal:** the renderer uploads one AABB primitive per renderable brick, with the packed occupancy bitmap and shading data in shared buffers. Vulkan ray queries first find a brick, then shader code tests the local bitmap. It does not issue an individual draw call for each voxel.
+
+Important differences and limitations; do not copy these blindly:
+
+- GVOX is a C++20/Vulkan/Daxa engine using hardware ray tracing and device-addressed GPU buffers. Its BLAS/AABB and ray-query shader path cannot be transplanted into VoxelForge's WPF/OpenGL 3.3 renderer without a major renderer replacement.
+- The current `rewrite` branch sets `CHUNK_LEVELS = 1`; do not assume it currently provides a working multi-level LOD hierarchy.
+- Its `VoxelObject` uses a dense 3D array of brick pointers for the object's bounding grid, even though individual empty bricks are null. This is not a sparse tree for arbitrarily large extents.
+- `update_voxel_world` dispatches a bounded group of background tasks but then waits for the group in the update call. A task-count ceiling of 32 is not a frame-time budget and is not a model for hitch-free generation.
+- `update_render_voxel_object` currently comments that it uploads all voxel data, allocates a staging buffer for the full brick set, and rebuilds the brick BLAS when dirty. That can create substantial spikes for large edits; VoxelForge should keep its existing coalesced, byte-budgeted incremental upload/retry path.
+- The README explicitly says the engine is nowhere near usability. Treat it as an architectural reference and source of experiments, not a drop-in generation library or proof that 400 million independently editable voxels can be held and edited cheaply.
+- `src/voxels/voxel_allocator.cpp` labels its slab allocator as temporary and completely LLM-generated. Do not port that allocator as a proven solution. Reuse the general idea of reducing allocation churn only after implementing and testing an allocator suitable for VoxelForge.
+
+Transfer only the ideas that fit VoxelForge's data and runtime contracts: bit-packed occupancy, smaller allocation units where measured beneficial, conservative uniform-region rejection, cached boundary/exposure metadata, SIMD-friendly batch generation, and surface-scoped render preparation. Preserve VoxelForge's current save model, edit semantics, worker ownership, and OpenGL context-thread rules.
+
+### Step-by-step implementation sequence
+
+1. **Step 1 — generation request and preflight (implemented; pure logic only).**
+   - Add immutable request fields for signed microvoxel origin, 64-bit width/height/depth, generation pattern, material ID, deterministic seed, and estimated occupancy in basis points.
+   - Validate positive dimensions, signed 32-bit coordinate extents, known patterns, nonzero material IDs, and occupancy estimates before any worker or buffer is created.
+   - Calculate logical positions, estimated occupied positions (rounded upward), page count at the current 16³ layout, packed occupancy/material lower bounds, and the current page-array payload upper bound with checked 64-bit arithmetic.
+   - Keep this code allocation-free: preflight must not allocate pages or voxel arrays. Explicitly exclude dictionary/object overhead, snapshots, undo, worker buffers, meshes, and GPU memory from the page payload estimate.
+   - Regression coverage: 16³ single page; exact page seams; signed coordinate limits; sparse/zero occupancy; a thin 400-million-position shape; invalid requests; and Int64 overflow.
+   - **Acceptance:** invalid or overflowing requests fail before mutation; large requests return a deterministic estimate without allocating the requested volume. No application UI or generation is wired yet.
+
+2. **Step 2 — adaptive region storage and copy-on-write (implemented; representation only).**
+   - Preserve the existing 16³ microvoxel page API. Add immutable, bounded region descriptors for uniform-material and repeated 16³ occupancy/material patterns. Empty space is represented by absence, not an allocated empty descriptor.
+   - Repeated patterns own a copied, bit-packed occupancy template and compact material-ID array. Descriptor splits share the immutable template; they do not clone it for every remainder.
+   - Keep large uniform/repeated regions compressed. A cell edit, removal, or bounded block-page operation materializes only its containing 16³ page and removes that page's intersection from the descriptor. The remainder is split into at most six disjoint slabs.
+   - Preserve materialized-page legacy enumeration only. Enumeration and snapshot paths that cannot represent descriptors explicitly reject compressed data rather than silently expanding, dropping, or saving incomplete contents.
+   - Guard the current per-cell project serializer and dirty-page snapshot path until descriptor-aware persistence is implemented in Step 5. The new descriptor store is not yet exposed through Generate UI.
+   - Keep current 16³ pages; benchmarking 8³ bricks and sparse runs remains a later measured optimization. No storage-format migration is made based solely on GVOX's brick size.
+   - **Acceptance:** 400 million uniform positions remain one descriptor; repeated patterns return exact material/occupancy; one touched page transfers only its intersecting occupied cells; untouched regions remain compressed; page splits are disjoint and count-preserving; existing storage/query/collision/save diagnostics pass.
+
+3. **Step 3 — bounded worker generation and cancellation (implemented; service contract only).**
+   - Add `VolumeGenerationCoordinator` as an async batch stream. Solid requests emit one uniform descriptor; repeated custom shapes emit one repeated-pattern descriptor; hollow-shell and seeded procedural-mask requests emit fixed 16³ page batches. Fully empty/full procedural masks collapse to empty/uniform output without walking pages.
+   - Bound batches to 1–64 pages. Derive the bounded channel and reservation-slot count from `MaxInFlightBytes / MaximumBatchPayloadBytes`. Reserve the worst-case page payload before allocating; hold the reservation while the consumer processes the current batch; release queued/current reservations on cancellation or early iterator disposal.
+   - Use the existing `CpuWorkerScheduler` shared active-worker count and adaptive `CurrentLimit` through atomic worker admission. Record generation timing, allocation, page input, and peak concurrency separately from mesh-build telemetry.
+   - Add an optional `canAdmitBatch` predicate for the host to pause new work during memory/scene pressure. It is checked before batch memory or CPU worker slots are reserved.
+   - Give every request a monotonically increasing generation ID and cancellation token via `VolumeGenerationGate`. Workers check the lease between pages and before queue publication; consumers must also call `batch.IsCurrent(lease)` immediately before committing a batch to world state.
+   - Workers produce immutable descriptors/page payloads only. They do not mutate world state, update WPF controls, or call OpenGL. Dispatcher commit, render preparation, and actual `MemoryBudget` callback wiring remain later integration work.
+   - **Acceptance covered by diagnostics:** fixed batch sizes, byte-ceiling/backpressure, external admission pause/resume, adaptive worker ceiling, deterministic output for a seed, cancellation on supersession, queued-reservation cleanup, and empty/full procedural fast paths. UI frame-time impact still requires the later world/UI integration and Windows profiling.
+
+4. **Step 4 — incremental render preparation and GPU upload.**
+   - Reuse grouped 16³ microvoxel DDA instances and shared proxy geometry. Update only affected chunks/regions and coalesce repeated invalidations.
+   - Track compact brick-level occupancy and six-face exposure summaries where they reduce work without changing the renderer's visibility rules.
+   - Prepare render payloads off-thread, but perform OpenGL resource changes only on the context-owning render path. Use existing upload count/byte budgets and latest-value retry queue.
+   - Keep the prior resident representation visible until its replacement is accepted; invalidate retries on a newer edit, remove, clear, or shutdown.
+   - Do not introduce a per-voxel draw call, mesh object, physics object, or GPU allocation.
+   - **Acceptance:** bounded upload bytes per frame; no stale payload replaces newer data; all six face orientations, ray picking, collision, and mixed regular/microvoxel chunks remain correct.
+
+5. **Step 5 — one logical undo transaction and persistence (implemented; UI hookup remains Step 6).**
+    - Persist compressed uniform/repeated descriptors using stable block IDs, never session-local material IDs. The binary .vxf version 2 archive adds a bounded descriptor section outside JSON metadata; version 1 archives remain readable. Repeated patterns store occupancy bits, a compact stable-ID palette, and palette indexes.
+    - Autosave writes a versioned Brotli sidecar first, then atomically swaps the existing manifest to reference it. The prior manifest remains authoritative until the new sidecar and manifest are complete; abandoned sidecars are cleaned only after commit. Legacy manifests without a sidecar remain readable.
+    - Undo/redo capture materialized microvoxels separately from immutable compressed descriptor snapshots. Restoring history clears descriptors before reconciling materialized pages, then atomically restores the target descriptor set.
+    - Add a dispatcher-owned generation commit scope. The first accepted batch captures one undo snapshot and starts one autosave batch; all later batches join it. Completion closes one save transaction. Cancellation keeps already applied batches as one undoable partial operation; cancellation before the first accepted batch has no world/save side effects. Stale generation IDs are rejected before mutation.
+    - Bulk descriptor restore validates bounds, non-overlap, and checked occupancy counts before publication. Single-page descriptors are validated in page buckets to avoid quadratic full-list scans for large batches.
+    - **Automated coverage:** stable-ID project record round trips; binary sidecar round trips; 400-million-position uniform region retained as one descriptor; repeated material palette and signed-origin round trips; version-1 project compatibility; malformed/overlapping archive rejection; bulk page restore; multi-batch one-undo/one-autosave, stale-batch rejection, partial/no-op cancellation, and apply-failure semantics. Full in-app recovery/undo interaction with the Generate UI remains Step 6/Windows runtime acceptance.
+
+6. **Step 6 — Generate interface and diagnostics.**
+   - Add pattern/source selection, dimensions, resolution, material/palette, seed, occupancy estimate, preflight memory estimate, Start, Cancel, and progress.
+   - Show logical positions separately from estimated occupied cells, materialized pages, and resident/rendered regions. Clearly explain when a request is limited by memory or upload budgets.
+   - Report queue high-water bytes, worker duration/allocations, dispatcher apply time, GPU pending/refused bytes, completed batches, and stale/cancelled batches.
+   - Distinguish generation complete, world-data commit complete, and render residency complete.
+   - **Acceptance:** users can inspect the estimate before starting, cancel safely, and see honest progress through generation, commit, and rendering.
+
+7. **Step 7 — scale verification and performance tuning.**
+   - Add deterministic tests for dimensions, negative coordinates, page seams, uniform-to-materialized conversion, compressed storage round trips, material identity, persistence compatibility, one-step undo/redo, cancellation, and stale-result rejection.
+   - Stress 400 million logical positions in empty, uniform solid, sparse, repeated-pattern, and high-material-diversity scenarios. Exercise accounting/streaming without allocating the complete dense dataset in a test process.
+   - Measure retained bytes, allocations per generated million positions, throughput, queue high-water mark, worst dispatcher slice, upload bytes/frame, and target-PC frame-time impact.
+   - Validate six-face visuals, seams with existing world content, ray picking, collision, save/reload, and edits after materialization on Windows.
+   - **Acceptance:** no unbounded queue growth or per-voxel scene resources; performance claims are based on representative target-PC captures, not only synthetic unit tests.
+
+### Current implementation notes
+
+- Added `Core/World/VolumeGenerationPreflight.cs`: immutable request validation and allocation-free 64-bit estimates.
+- Added `Core/World/MicroVoxelRegionStore.cs`: immutable uniform/repeated descriptors, exact occupancy queries, non-overlapping region storage, and one-page copy-on-write with disjoint remainder splitting.
+- Integrated compressed descriptors into `MicroVoxelStorage`. Logical Count is 64-bit; legacy page enumeration rejects compressed descriptors rather than silently dropping or expanding them. Project DTO capture stores only materialized microcells plus stable-ID descriptors.
+- Updated whole-parent microvoxel break/custom-shape checks to query/materialize one bounded page.
+- Added `Core/World/VolumeGenerationCoordinator.cs`: deterministic solid/repeated/hollow-shell/procedural-mask output, bounded channel batches, byte reservations, shared adaptive CPU worker admission, external pressure pause, generation IDs, cancellation, stale-result checks, and separate generation metrics.
+- Added `Tests/VolumeGenerationPreflightDiagnostics.cs`, `Tests/MicroVoxelRegionStoreDiagnostics.cs`, and `Tests/VolumeGenerationCoordinatorDiagnostics.cs` covering preflight, compression/COW, batch/memory bounds, pressure admission, deterministic masks, worker limits, and cancellation cleanup.
+- Added `Core/Rendering/MicroVoxelRayPayloadBuilder.cs`: converts each affected compressed descriptor into one renderer-owned 16³ DDA instance per occupied parent page, caches one translated full-page template per descriptor, merges disjoint partial descriptors, and snapshots material-layer mappings before worker execution. The existing shared proxy geometry, render-thread OpenGL upload, per-frame count/byte budgets, latest-value retry queue, and chunk-version invalidation path are reused.
+- Compressed region bounds now contribute render-chunk manifest keys; adding a region invalidates only its affected chunks. Immutable descriptor-array publication lets render and player-simulation readers query stable region snapshots. Collision uses early-exit descriptor intersection; a single-cell copy-on-write edit promotes the remaining cells in that 16³ page into the existing chunk index and collision bitset.
+- Added `Tests/MicroVoxelRayPayloadDiagnostics.cs` for a 4,096-page render chunk sharing one shape, partial-page merge, repeated-pattern phase/material mapping, negative coordinates, six boundary-face samples, and cancellation. Player movement diagnostics now include a compressed microvoxel wall. Existing page-storage, retry-queue, and stale-build tests remain enabled.
+- Added Core/World/MicroVoxelRegionPersistenceCodec.cs and MicroVoxelRegionPersistenceBinaryCodec.cs: stable block-ID archive records, compact binary pattern palettes, bounded/cancellable sidecar streams, and versioned VXMR autosave sidecars. Binary .vxf version 2 stores descriptors outside JSON metadata and continues to read version 1.
+- Integrated compressed-region save/load into ProjectData; autosave commits a sidecar before atomically publishing the manifest reference. Legacy materialized tiny cells remain supported. The saved representation never expands compressed regions into per-cell JSON.
+- Added compressed descriptor snapshots to undo/redo. A generation commit scope captures undo once, batches autosave through the existing gate, rejects stale generations, and keeps completed batches as one undoable partial operation on cancellation.
+- Added a host world-commit adapter that atomically appends descriptor/page batches, requests autosave, and invalidates only intersecting render chunks and the necessary boundary halo. Generate UI and the producer-to-dispatcher loop are still Step 6.
+- Optimized bulk descriptor replacement/restore with single-page buckets and added diagnostics for a 4,096-page restore, 400-million uniform-region round trip, repeated palette/phase round trips, malformed archives, v1 compatibility, and transaction/cancellation semantics.
+- **Windows verification:** latest branch head 5caf50a passed standalone diagnostics, WPF development build, x64 single-file publish, and executable artifact upload on both push and PR workflows. Manual in-app save/reopen/recovery and Generate-driven undo/redo verification remains part of Step 6 integration; target-hardware scale/performance remains Step 7.
+- **Next implementation task:** Step 6 Generate interface and diagnostics. The UI hookup, Start/Cancel lifecycle, live progress, and end-to-end world commit demonstration remain to be built; Step 7 adds target-scale stress and profiling.
+

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 
@@ -8,9 +9,11 @@ internal static class BinaryProjectArchiveDiagnostics
     public static void RunAll()
     {
         RoundTripPreservesMetadataPaletteAndRuns();
+        RoundTripPreservesCompressedMicroVoxelRegions();
+        ReadsVersionOneArchivesWithoutRegionSections();
         RejectsMalformedArchives();
         LegacyJsonRemainsReadable();
-        Console.WriteLine("PASS: binary project round-trip, malformed archive rejection, and legacy JSON DTO compatibility.");
+        Console.WriteLine("PASS: binary project round-trip, descriptor payloads, version-one compatibility, malformed archive rejection, and legacy JSON DTO compatibility.");
     }
 
     private static void RoundTripPreservesMetadataPaletteAndRuns()
@@ -40,6 +43,85 @@ internal static class BinaryProjectArchiveDiagnostics
             throw new InvalidOperationException("Binary archive metadata did not round-trip.");
         if (!expected.Palette.SequenceEqual(actual.Palette) || !expected.Runs.SequenceEqual(actual.Runs))
             throw new InvalidOperationException("Binary archive palette or voxel runs did not round-trip.");
+    }
+
+    private static void RoundTripPreservesCompressedMicroVoxelRegions()
+    {
+        var occupancy = new ulong[MicroVoxelRegionDescriptor.PatternWordCount];
+        var materials = new ushort[MicroVoxelRegionDescriptor.PatternCellCount];
+        int first = 0;
+        occupancy[first >> 6] |= 1UL << (first & 63);
+        materials[first] = 1;
+        int second = (15 * 16 + 15) * 16 + 15;
+        occupancy[second >> 6] |= 1UL << (second & 63);
+        materials[second] = 2;
+        var descriptor = MicroVoxelRegionDescriptor.Repeated(
+            new MicroVoxelRegionBounds(-16, 16, 0, 47, 79, 31),
+            -16, 16, 0, occupancy, materials);
+        MicroVoxelRegionArchiveRecord[] records =
+            MicroVoxelRegionPersistenceCodec.Capture([descriptor], id => id switch
+            {
+                1 => "stone",
+                2 => "lapis_block",
+                _ => ""
+            });
+        byte[] metadata = JsonSerializer.SerializeToUtf8Bytes(new LegacyProjectFixture
+        {
+            SelectedBlockId = "stone",
+            Blocks = []
+        });
+        var expected = new BinaryProjectArchive(
+            metadata, ["stone"],
+            [new BinaryProjectRun(0, 0, 0, 1, 0)],
+            records);
+
+        using var stream = new MemoryStream();
+        BinaryProjectArchiveCodec.Write(stream, expected);
+        stream.Position = 0;
+        BinaryProjectArchive actual = BinaryProjectArchiveCodec.Read(
+            stream, 30_000, 256,
+            new HashSet<string>(["stone", "lapis_block"], StringComparer.OrdinalIgnoreCase));
+
+        if (actual.MicroVoxelRegions is null || actual.MicroVoxelRegions.Count != 1)
+            throw new InvalidOperationException("Compressed microvoxel records did not round-trip in the binary section.");
+        MicroVoxelRegionDescriptor[] restored = MicroVoxelRegionPersistenceCodec.Restore(
+            actual.MicroVoxelRegions,
+            id => id switch
+            {
+                "stone" => (ushort)7,
+                "lapis_block" => (ushort)9,
+                _ => (ushort)0
+            });
+        if (!restored[0].TryGetMaterial(-16, 16, 0, out ushort firstMaterial) || firstMaterial != 7 ||
+            !restored[0].TryGetMaterial(-1, 31, 15, out ushort secondMaterial) || secondMaterial != 9)
+            throw new InvalidOperationException("Compressed microvoxel material IDs did not round-trip through the binary section.");
+    }
+
+    private static void ReadsVersionOneArchivesWithoutRegionSections()
+    {
+        byte[] metadata = Encoding.UTF8.GetBytes("{}");
+        using var stream = new MemoryStream();
+        stream.Write("VXFP"u8);
+        using (var header = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
+        {
+            header.Write((ushort)1);
+            header.Flush();
+        }
+        using (var compressed = new BrotliStream(stream, CompressionLevel.Optimal, leaveOpen: true))
+        using (var writer = new BinaryWriter(compressed, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(metadata.Length);
+            writer.Write(metadata);
+            writer.Write(0); // Palette count.
+            writer.Write(0); // Run count.
+            writer.Flush();
+        }
+
+        stream.Position = 0;
+        BinaryProjectArchive archive = BinaryProjectArchiveCodec.Read(
+            stream, 30_000, 256, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        if (archive.MicroVoxelRegions is null || archive.MicroVoxelRegions.Count != 0)
+            throw new InvalidOperationException("Version-one binary archives must load with an empty compressed-region set.");
     }
 
     private static void RejectsMalformedArchives()

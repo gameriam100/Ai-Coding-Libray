@@ -160,6 +160,8 @@ public partial class MainWindow : Window
     private MicroCell? _lastSmallPlaceCell;
     private readonly Stack<Dictionary<MicroCell, string>> _smallUndo = new();
     private readonly Stack<Dictionary<MicroCell, string>> _smallRedo = new();
+    private readonly Stack<MicroVoxelRegionDescriptor[]> _compressedUndo = new();
+    private readonly Stack<MicroVoxelRegionDescriptor[]> _compressedRedo = new();
     private bool _placeSounds = true;
     private bool _breakSounds = true;
     private bool _particlesEnabled = true;

@@ -57,15 +57,63 @@ public partial class MainWindow
         Math.Abs((long)cell.Z) <= (long)MaxHorizontalBlockCoordinate * 16;
 
     private static int FloorDiv16(int value) => FloorDiv(value, 16);
+
+    private static MicroVoxelRegionBounds GetMicroPageBounds(MicroCell cell)
+    {
+        int pageX = FloorDiv(cell.X, 16);
+        int pageY = FloorDiv(cell.Y, 16);
+        int pageZ = FloorDiv(cell.Z, 16);
+        int minX = checked(pageX * 16);
+        int minY = checked(pageY * 16);
+        int minZ = checked(pageZ * 16);
+        return new MicroVoxelRegionBounds(
+            minX, minY, minZ,
+            checked(minX + 15), checked(minY + 15), checked(minZ + 15));
+    }
+
+    private static MicroVoxelRegionBounds GetMicroRenderChunkBounds(RenderChunkKey key)
+    {
+        const int microChunkEdge = RenderChunkSize * 16;
+        long minX = (long)key.X * microChunkEdge;
+        long minY = (long)key.Y * microChunkEdge;
+        long minZ = (long)key.Z * microChunkEdge;
+        return new MicroVoxelRegionBounds(
+            (int)Math.Max(int.MinValue, minX),
+            (int)Math.Max(int.MinValue, minY),
+            (int)Math.Max(int.MinValue, minZ),
+            (int)Math.Min(int.MaxValue, minX + microChunkEdge - 1L),
+            (int)Math.Min(int.MaxValue, minY + microChunkEdge - 1L),
+            (int)Math.Min(int.MaxValue, minZ + microChunkEdge - 1L));
+    }
+
+    private static IEnumerable<RenderChunkKey> GetMicroRenderChunkKeys(MicroVoxelRegionBounds bounds)
+    {
+        const int microChunkEdge = RenderChunkSize * 16;
+        int minX = FloorDiv(bounds.MinX, microChunkEdge);
+        int minY = FloorDiv(bounds.MinY, microChunkEdge);
+        int minZ = FloorDiv(bounds.MinZ, microChunkEdge);
+        int maxX = FloorDiv(bounds.MaxX, microChunkEdge);
+        int maxY = FloorDiv(bounds.MaxY, microChunkEdge);
+        int maxZ = FloorDiv(bounds.MaxZ, microChunkEdge);
+        for (long y = minY; y <= maxY; y++)
+        for (long z = minZ; z <= maxZ; z++)
+        for (long x = minX; x <= maxX; x++)
+            yield return new RenderChunkKey((int)x, (int)y, (int)z);
+    }
+
     private bool HasRenderableCells(RenderChunkKey key) =>
         (_cellsByChunk.TryGetValue(key, out var blocks) && blocks.Count > 0) ||
-        (_smallCellsByChunk.TryGetValue(key, out var microBlocks) && microBlocks.Count > 0);
+        (_smallCellsByChunk.TryGetValue(key, out var microBlocks) && microBlocks.Count > 0) ||
+        _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key));
 
     private RenderChunkKey[] GetRenderableChunkKeys()
     {
         var keys = new HashSet<RenderChunkKey>(_cellsByChunk.Keys);
         foreach (RenderChunkKey key in _smallCellsByChunk.Keys)
             keys.Add(key);
+        foreach (MicroVoxelRegionDescriptor descriptor in _smallVoxels.CaptureCompressedRegions())
+            foreach (RenderChunkKey key in GetMicroRenderChunkKeys(descriptor.Bounds))
+                keys.Add(key);
 
         var result = new RenderChunkKey[keys.Count];
         keys.CopyTo(result);

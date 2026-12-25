@@ -8,6 +8,14 @@
   <ItemGroup>
     <Compile Include="../Features/Projects/BinaryProjectArchiveCodec.cs" Link="Source/BinaryProjectArchiveCodec.cs" />
     <Compile Include="../Features/Projects/WorldPersistenceSourceSelector.cs" Link="Source/WorldPersistenceSourceSelector.cs" />
+    <Compile Include="../Core/World/VolumeGenerationPreflight.cs" Link="Source/VolumeGenerationPreflight.cs" />
+    <Compile Include="../Core/World/MicroVoxelRegionStore.cs" Link="Source/MicroVoxelRegionStore.cs" />
+    <Compile Include="../Core/World/MicroVoxelRegionPersistenceCodec.cs" Link="Source/MicroVoxelRegionPersistenceCodec.cs" />
+    <Compile Include="../Core/World/MicroVoxelRegionPersistenceBinaryCodec.cs" Link="Source/MicroVoxelRegionPersistenceBinaryCodec.cs" />
+    <Compile Include="../Core/World/VolumeGenerationCoordinator.cs" Link="Source/VolumeGenerationCoordinator.cs" />
+    <Compile Include="../Core/World/VolumeGenerationCommitScope.cs" Link="Source/VolumeGenerationCommitScope.cs" />
+    <Compile Include="../Core/Performance/CpuWorkerScheduler.cs" Link="Source/CpuWorkerScheduler.cs" />
+    <Compile Include="../Platform/Hardware/GraphicsHardware.cs" Link="Source/GraphicsHardware.cs" />
     <Compile Include="../Core/World/AutosaveBatchGate.cs" Link="Source/AutosaveBatchGate.cs" />
     <Compile Include="../Core/World/VoxelRegionTracking.cs" Link="Source/VoxelRegionTracking.cs" />
     <Compile Include="../Core/World/RleVoxelStorage.cs" Link="Source/RleVoxelStorage.cs" />
@@ -20,6 +28,7 @@
     <Compile Include="../Core/Rendering/ChunkDistanceMath.cs" Link="Source/ChunkDistanceMath.cs" />
     <Compile Include="../Core/Rendering/ChunkRangeMath.cs" Link="Source/ChunkRangeMath.cs" />
     <Compile Include="../Core/Rendering/ChunkRegionMath.cs" Link="Source/ChunkRegionMath.cs" />
+    <Compile Include="../Core/Rendering/MicroVoxelRayPayloadBuilder.cs" Link="Source/MicroVoxelRayPayloadBuilder.cs" />
     <Compile Include="../Core/Rendering/RayVoxelChunkData.cs" Link="Source/RayVoxelChunkData.cs" />
     <Compile Include="../Core/Rendering/PendingRayVoxelUploadQueue.cs" Link="Source/PendingRayVoxelUploadQueue.cs" />
     <Compile Include="../Core/Concurrency/ChunkBuildVersionTracker.cs" Link="Source/ChunkBuildVersionTracker.cs" />

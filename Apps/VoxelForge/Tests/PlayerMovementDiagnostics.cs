@@ -22,6 +22,7 @@ internal static class PlayerMovementDiagnostics
         VerifyCornerBlocking();
         VerifyNegativeCoordinateCollision();
         VerifyThinMicroVoxelSweep();
+        VerifyCompressedMicroVoxelCollision();
         VerifyMicroVoxelWallSliding();
         VerifyHighSpeedCollision();
         VerifyCustomShapeOccupancy();
@@ -410,6 +411,27 @@ internal static class PlayerMovementDiagnostics
 
         AssertBetween(moved.X, 0.699, 0.701,
             "A fast movement step must not tunnel through a single 16³ microvoxel");
+    }
+
+    private static void VerifyCompressedMicroVoxelCollision()
+    {
+        var fullBlocks = new CollisionOccupancyMap();
+        var microVoxels = new CollisionOccupancyMap();
+        var customShapes = new CustomShapeCollisionMap();
+        var wall = MicroVoxelRegionDescriptor.Uniform(
+            new MicroVoxelRegionBounds(16, 0, 0, 31, 31, 15), 1);
+        var bounds = new PlayerCollisionBounds(-10, 10, PlayerEyeHeight, 20, -10, 10);
+
+        PlayerPosition moved = PlayerCollisionResolver.Move(
+            new PlayerPosition(0.5, PlayerEyeHeight, 0.5),
+            new PlayerPosition(1.0, 0, 0),
+            false, PlayerWidth, PlayerHeight, PlayerEyeHeight,
+            bounds, fullBlocks, microVoxels, customShapes,
+            (min, max) => wall.IntersectsOccupied(new MicroVoxelRegionBounds(
+                min.X, min.Y, min.Z, max.X, max.Y, max.Z)));
+
+        AssertBetween(moved.X, 0.699, 0.701,
+            "Compressed microvoxel wall must stop the player at its exposed face");
     }
 
     private static void VerifyMicroVoxelWallSliding()

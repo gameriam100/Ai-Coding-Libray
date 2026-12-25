@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     {
         _materials = new(_blocks);
         _voxels = new(_materials);
+        _smallVoxels.CompressedRegionAdded += OnCompressedMicroVoxelRegionAdded;
         _dispatcherLatencyProbe = new System.Threading.Timer(DispatcherLatencyProbe_TimerTick, null, Timeout.Infinite, Timeout.Infinite);
         // Give event handlers a valid selection before XAML initialization fires control events.
         SelectedBlock = _blocks.FirstOrDefault(b => b.Id == "grass_block")

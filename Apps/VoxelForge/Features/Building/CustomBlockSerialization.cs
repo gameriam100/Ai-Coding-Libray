@@ -120,8 +120,8 @@ public partial class MainWindow
         // stable numeric IDs. Deleted custom slots are hidden and never reused.
         _undo.Clear();
         _redo.Clear();
-        _smallUndo.Clear();
-        _smallRedo.Clear();
+        _smallUndo.Clear(); _compressedUndo.Clear();
+        _smallRedo.Clear(); _compressedRedo.Clear();
         _paletteBlocksCache.Clear();
         _paletteElementCache.Clear();
         _glAtlasRevision++;

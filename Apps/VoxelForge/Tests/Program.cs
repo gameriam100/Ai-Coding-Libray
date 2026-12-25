@@ -15,6 +15,11 @@ internal static class Program
                 Console.WriteLine($"  Iterations: {result.Iterations:N0}");
             }
 
+            VolumeGenerationPreflightDiagnostics.RunAll();
+            MicroVoxelRegionStoreDiagnostics.RunAll();
+            MicroVoxelRegionPersistenceDiagnostics.RunAll();
+            VolumeGenerationCoordinatorDiagnostics.RunAll();
+            VolumeGenerationCommitScopeDiagnostics.RunAll();
             CollisionOccupancyMapDiagnostics.RunAll();
             ChunkRangeMathDiagnostics.RunAll();
             ChunkRegionMathDiagnostics.RunAll();
@@ -43,6 +48,7 @@ internal static class Program
             Console.WriteLine("PASS: overflow-safe chunk priority sorting, movement thresholds, and center-distance math completed.");
             Console.WriteLine("PASS: six-face grouped-ray occlusion and one-cell occupancy halo boundaries completed.");
             RayVoxelChunkDataDiagnostics.RunAll();
+            MicroVoxelRayPayloadDiagnostics.RunAll();
             PendingRayVoxelUploadQueueDiagnostics.RunAll();
             Console.WriteLine("PASS: ray payload retry coalescing, invalidation, and upload-budget scheduling completed.");
             ChunkBuildVersionTrackerDiagnostics.RunAll();

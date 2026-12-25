@@ -214,6 +214,82 @@ public partial class MainWindow
         OpenGlViewport?.InvalidateVisual();
     }
 
+    private void RefreshChunksForCompressedMicroRegions(
+        IEnumerable<MicroVoxelRegionBounds> bounds,
+        bool immediateBuild)
+    {
+        ArgumentNullException.ThrowIfNull(bounds);
+        MicroVoxelRegionBounds[] regions = bounds.Distinct().ToArray();
+        if (regions.Length == 0) return;
+        var primary = new HashSet<RenderChunkKey>();
+        foreach (MicroVoxelRegionBounds region in regions)
+            foreach (RenderChunkKey key in GetMicroRenderChunkKeys(region))
+                if (key.Y >= 0 && key.Y * RenderChunkSize < WorldHeight)
+                    primary.Add(key);
+        if (primary.Count == 0) return;
+
+        // A compressed region touching a render-chunk face can change visibility
+        // for regular or microvoxel content on the opposite side. Expand only
+        // the touched face/edge/corner halo, not every neighbor of every chunk.
+        var dirty = new HashSet<RenderChunkKey>(primary);
+        foreach (RenderChunkKey key in primary)
+        {
+            MicroVoxelRegionBounds chunk = GetMicroRenderChunkBounds(key);
+            int minX = regions.Any(region => region.MinX <= chunk.MinX && region.MaxX >= chunk.MinX &&
+                region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY &&
+                region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? -1 : 0;
+            int maxX = regions.Any(region => region.MinX <= chunk.MaxX && region.MaxX >= chunk.MaxX &&
+                region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY &&
+                region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? 1 : 0;
+            int minY = regions.Any(region => region.MinY <= chunk.MinY && region.MaxY >= chunk.MinY &&
+                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
+                region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? -1 : 0;
+            int maxY = regions.Any(region => region.MinY <= chunk.MaxY && region.MaxY >= chunk.MaxY &&
+                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
+                region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? 1 : 0;
+            int minZ = regions.Any(region => region.MinZ <= chunk.MinZ && region.MaxZ >= chunk.MinZ &&
+                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
+                region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY) ? -1 : 0;
+            int maxZ = regions.Any(region => region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MaxZ &&
+                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
+                region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY) ? 1 : 0;
+
+            for (int ox = minX; ox <= maxX; ox++)
+            for (int oy = minY; oy <= maxY; oy++)
+            for (int oz = minZ; oz <= maxZ; oz++)
+            {
+                if (ox == 0 && oy == 0 && oz == 0) continue;
+                RenderChunkKey neighbor = key with
+                {
+                    X = checked(key.X + ox),
+                    Y = checked(key.Y + oy),
+                    Z = checked(key.Z + oz)
+                };
+                if (neighbor.Y >= 0 && neighbor.Y * RenderChunkSize < WorldHeight)
+                    dirty.Add(neighbor);
+            }
+        }
+
+        RenderChunkKey[] primaryKeys = primary.ToArray();
+        _chunkManifestRevision++;
+        RefreshDirtyChunkSet(
+            dirty, primaryKeys,
+            immediateBuild,
+            updatePreview: !_isInteractive,
+            startDebounceOnImmediate: false);
+    }
+
+    private void OnCompressedMicroVoxelRegionAdded(MicroVoxelRegionBounds bounds)
+    {
+        void RefreshAddedRegion() =>
+            RefreshChunksForCompressedMicroRegions([bounds], immediateBuild: true);
+
+        if (Dispatcher.CheckAccess())
+            RefreshAddedRegion();
+        else if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(RefreshAddedRegion));
+    }
+
     private void RefreshChunksForMicroCells(IEnumerable<MicroCell> changedCells, bool immediateBuild = true)
     {
         const int microChunkSize = RenderChunkSize * 16;

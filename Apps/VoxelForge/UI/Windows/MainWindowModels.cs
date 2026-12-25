@@ -86,6 +86,7 @@ public partial class MainWindow : Window
         public int ChunkCount { get; set; } = 1;
         public List<BlockDto> Blocks { get; set; } = [];
         public List<SmallBlockDto> SmallBlocks { get; set; } = [];
+        public List<MicroVoxelRegionArchiveRecord> MicroVoxelRegions { get; set; } = [];
         public List<BlockAttributeDto> BlockAttributes { get; set; } = [];
         public List<ColorBlockTintDto> ColorBlockTints { get; set; } = [];
         public List<CustomColorBlockDto> CustomColorBlocks { get; set; } = [];
