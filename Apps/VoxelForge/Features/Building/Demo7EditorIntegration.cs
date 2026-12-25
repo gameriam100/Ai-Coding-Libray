@@ -81,7 +81,7 @@ public partial class MainWindow
 
         bool place = button == MouseButton.Right;
         byte selectedMaterial = Demo7VoxelMaterials.FromBlockId(SelectedBlock.Id);
-        float reach = (float)Math.Clamp(_blockRange * 16.0, 32.0, 256.0);
+        float reach = (float)Math.Clamp(_blockRange * 32.0, 128.0, 256.0);
         if (!_demo7World.TryApplyEdit(ray, place, selectedMaterial, reach,
             out Demo7VoxelEditResult edit))
         {
@@ -100,7 +100,7 @@ public partial class MainWindow
     private void PickDemo7Block(Point viewportPoint)
     {
         if (!TryBuildDemo7Ray(viewportPoint, out Demo7VoxelRay ray) ||
-            !_demo7World.TryRaycast(ray, (float)Math.Clamp(_blockRange * 16.0, 32.0, 256.0),
+            !_demo7World.TryRaycast(ray, (float)Math.Clamp(_blockRange * 32.0, 128.0, 256.0),
                 out Demo7VoxelHit hit))
             return;
 
