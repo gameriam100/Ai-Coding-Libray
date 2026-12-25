@@ -285,6 +285,14 @@ internal sealed partial class VoxelOpenGlRenderer
         if (string.IsNullOrWhiteSpace(source))
             throw new InvalidOperationException($"OpenGL program '{programName}' supplied an empty {type} source.");
 
+        int nonAsciiIndex = source.IndexOfAny(source.Where(character => character > 0x7F).Take(1).ToArray());
+        if (nonAsciiIndex >= 0)
+        {
+            char unexpected = source[nonAsciiIndex];
+            throw new InvalidOperationException(
+                $"OpenGL program '{programName}' {type} source contains non-ASCII character U+{(int)unexpected:X4} at character {nonAsciiIndex + 1}. GLSL source must remain ASCII for driver compatibility.");
+        }
+
         int shader = GL.CreateShader(type);
         if (shader == 0)
             throw new InvalidOperationException($"OpenGL could not allocate the {type} for program '{programName}'.");
