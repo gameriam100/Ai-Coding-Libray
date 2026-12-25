@@ -12,6 +12,7 @@ internal static class VolumeGenerationCoordinatorDiagnostics
         await VerifyProceduralMaskIsDeterministicAsync();
         await VerifyEmptyAndFullProceduralMasksCompressAsync();
         await VerifyInFlightByteBudgetAsync();
+        await VerifyExternalAdmissionGateAsync();
         await VerifyWorkerLimitIsRespectedAsync();
         await VerifySupersededGenerationCannotPublishAsync();
         await VerifyInvalidRepeatedPatternRequestAsync();
@@ -192,6 +193,49 @@ internal static class VolumeGenerationCoordinatorDiagnostics
             "Generated page buffers exceeded the configured in-flight byte ceiling.");
         Require(snapshot.CurrentInFlightBytes == 0,
             "The in-flight byte counter must return to zero after full consumption.");
+    }
+
+    private static async Task VerifyExternalAdmissionGateAsync()
+    {
+        var request = new VolumeGenerationRequest(
+            0, 0, 0, 32, 16, 16,
+            VolumeGenerationPattern.ProceduralMask,
+            materialId: 4,
+            seed: 81,
+            occupancyEstimateBasisPoints: 5_000);
+        var options = new VolumeGenerationOptions(pagesPerBatch: 1, maxInFlightBytes: 8_704);
+        var gate = new VolumeGenerationGate();
+        VolumeGenerationLease lease = gate.BeginGeneration();
+        var scheduler = CreateScheduler();
+        var metrics = new VolumeGenerationMetrics();
+        int admission = 0;
+        var admissionChecked = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Task<List<VolumeGenerationBatch>> generation = CollectAsync(
+            new VolumeGenerationCoordinator().GenerateAsync(
+                request,
+                lease,
+                scheduler,
+                options,
+                metrics: metrics,
+                canAdmitBatch: () =>
+                {
+                    admissionChecked.TrySetResult(true);
+                    return Volatile.Read(ref admission) != 0;
+                }));
+
+        await admissionChecked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Require(!generation.IsCompleted,
+            "Generation must pause while the external admission predicate denies new batches.");
+        Require(metrics.Snapshot.CurrentInFlightBytes == 0 &&
+                metrics.Snapshot.PeakInFlightBytes == 0 &&
+                scheduler.ActiveWorkers == 0,
+            "A paused generator must not reserve batch memory or consume a CPU worker slot.");
+
+        Volatile.Write(ref admission, 1);
+        List<VolumeGenerationBatch> batches = await generation;
+        Require(batches.Count > 0 && metrics.Snapshot.ProcessedPages > 0,
+            "Generation must resume after external memory/scene admission is restored.");
     }
 
     private static async Task VerifyWorkerLimitIsRespectedAsync()
