@@ -10,6 +10,7 @@ internal static class ChunkVisibilityCandidateDiagnostics
     {
         VerifySignedAndExtremeOffsets();
         VerifyStreamingRangeBoundaries();
+        VerifyCompressedRegionRangeClipping();
         for (int renderRadius = 2; renderRadius <= 31; renderRadius++)
         {
             int candidateRadius = ChunkVisibilityCandidateFilter.GetCandidateRadius(renderRadius);
@@ -86,6 +87,42 @@ internal static class ChunkVisibilityCandidateDiagnostics
                 0, 0, 0, horizontalRadiusChunks: 5, verticalRadiusChunks: -1))
             throw new InvalidOperationException(
                 "A negative vertical radius must not admit any chunk.");
+    }
+
+    private static void VerifyCompressedRegionRangeClipping()
+    {
+        var worldBounds = new MicroVoxelRegionBounds(
+            int.MinValue, int.MinValue, int.MinValue,
+            int.MaxValue, int.MaxValue, int.MaxValue);
+        if (!ChunkVisibilityCandidateFilter.TryGetClippedMicroChunkBounds(
+            worldBounds, cameraChunkX: 10, cameraChunkY: 4, cameraChunkZ: -9,
+            horizontalRadiusChunks: 5, verticalRadiusChunks: 2,
+            out RenderChunkKeyBounds clipped) ||
+            clipped != new RenderChunkKeyBounds(5, 2, -14, 15, 6, -4))
+            throw new InvalidOperationException(
+                "A world-sized compressed descriptor must clip to the bounded camera streaming window before candidate enumeration.");
+
+        var signedBounds = new MicroVoxelRegionBounds(-257, 0, -1, -1, 255, 256);
+        if (!ChunkVisibilityCandidateFilter.TryGetClippedMicroChunkBounds(
+            signedBounds, cameraChunkX: -1, cameraChunkY: 0, cameraChunkZ: 0,
+            horizontalRadiusChunks: 3, verticalRadiusChunks: 2,
+            out RenderChunkKeyBounds signed) ||
+            signed != new RenderChunkKeyBounds(-2, 0, -1, -1, 0, 1))
+            throw new InvalidOperationException(
+                "Compressed descriptor clipping must use floor division at negative microvoxel render-chunk boundaries.");
+
+        var distantBounds = new MicroVoxelRegionBounds(10_000_000, 0, 0, 10_000_255, 255, 255);
+        if (ChunkVisibilityCandidateFilter.TryGetClippedMicroChunkBounds(
+            distantBounds, cameraChunkX: 0, cameraChunkY: 0, cameraChunkZ: 0,
+            horizontalRadiusChunks: 2, verticalRadiusChunks: 2,
+            out _))
+            throw new InvalidOperationException(
+                "A compressed descriptor outside the camera streaming window must not yield any chunk candidates.");
+
+        if (ChunkVisibilityCandidateFilter.TryGetClippedMicroChunkBounds(
+            worldBounds, 0, 0, 0, 8, -1, out _))
+            throw new InvalidOperationException(
+                "A negative vertical streaming radius must not produce compressed-region candidates.");
     }
 
     private static void VerifySignedAndExtremeOffsets()
