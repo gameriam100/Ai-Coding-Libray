@@ -196,7 +196,7 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 
 ## Update 21 — high-volume tiny-voxel and custom-volume generation
 
-**Status:** requested; planning only. This entry does not change runtime behavior.
+**Status:** Step 1 implemented on `plan/high-volume-microvoxel-generation`; Steps 2–7 are queued. The current PR is still documentation/contract plus pure preflight math; no world mutation, generator, storage migration, or renderer behavior is enabled yet.
 
 ### Goal
 
@@ -207,7 +207,7 @@ The supplied example uses 4,000 × 100,000 = 400,000,000 positions. Treat 400 mi
 ### Existing VoxelForge architecture and constraints
 
 - A custom 3D block definition is currently a fixed 16×16×16 (4,096-position) occupancy shape. `BakedBlockShape` caches its surface geometry and `BakedChunkMesher` combines custom-block surfaces into chunk meshes. Keep this representation and existing saved definitions compatible; do not expand a reusable definition into millions of world objects.
-- Tiny world voxels use `MicroVoxelStorage`: allocated 16³ pages with a 512-byte occupancy bitset and a 4,096-entry `ushort` material array. At 400 million fully occupied cells, the raw occupancy and material arrays alone are about 850 MB (811 MiB), excluding page objects, dictionaries, snapshots, undo, serialization, mesh data, and GPU resources.
+- Tiny world voxels use `MicroVoxelStorage`: allocated 16³ pages with a 512-byte occupancy bitset and a 4,096-entry `ushort` material array. At 400 million fully occupied cells, the packed occupancy + material lower bound is about 850 MB (811 MiB). The current fixed-page layout can use substantially more for awkward volume aspect ratios; object/dictionary overhead, snapshots, undo, temporary buffers, serialization, mesh data, and GPU resources are additional.
 - The renderer already groups 16³ microvoxel volumes into the DDA ray pass, shares proxy geometry, culls using occupancy/visibility information, and applies GPU upload count/byte budgets. Keep that grouped path; never add one draw call or GPU object per microvoxel.
 - `MemoryBudget` and `CpuWorkerScheduler` already adapt chunk admission and worker concurrency to observed CPU/RAM/GPU pressure. `PendingRayVoxelUploadQueue` coalesces pending data by chunk and retries within upload budgets.
 - Existing edit and selection paths slice work across dispatcher passes and batch autosave requests. Extend those transaction boundaries instead of adding another unbounded edit queue.
@@ -237,52 +237,65 @@ Important differences and limitations; do not copy these blindly:
 
 Transfer only the ideas that fit VoxelForge's data and runtime contracts: bit-packed occupancy, smaller allocation units where measured beneficial, conservative uniform-region rejection, cached boundary/exposure metadata, SIMD-friendly batch generation, and surface-scoped render preparation. Preserve VoxelForge's current save model, edit semantics, worker ownership, and OpenGL context-thread rules.
 
-### Implementation slices
+### Step-by-step implementation sequence
 
-1. **Generation contract and preflight**
-   - Define a request using checked 64-bit dimensions/bounds, voxel resolution, material palette, deterministic seed where relevant, and a source/pattern. Initial sources: solid volume, hollow shell, repeated/stamped custom shape, and deterministic procedural mask. Add image/height-map adapters later.
-   - Before work begins, estimate occupied positions, affected pages/chunks, storage/snapshot/undo bytes, and expected render work. Detect integer overflow and invalid bounds. Show the estimate and require explicit start when projected work exceeds the configured safety threshold.
-   - Distinguish logical volume size from resident materialized data. A 400-million-position uniform region must not allocate 400 million entries merely to represent a constant fill.
+1. **Step 1 — generation request and preflight (implemented; pure logic only).**
+   - Add immutable request fields for signed microvoxel origin, 64-bit width/height/depth, generation pattern, material ID, deterministic seed, and estimated occupancy in basis points.
+   - Validate positive dimensions, signed 32-bit coordinate extents, known patterns, nonzero material IDs, and occupancy estimates before any worker or buffer is created.
+   - Calculate logical positions, estimated occupied positions (rounded upward), page count at the current 16³ layout, packed occupancy/material lower bounds, and the current page-array payload upper bound with checked 64-bit arithmetic.
+   - Keep this code allocation-free: preflight must not allocate pages or voxel arrays. Explicitly exclude dictionary/object overhead, snapshots, undo, worker buffers, meshes, and GPU memory from the page payload estimate.
+   - Regression coverage: 16³ single page; exact page seams; signed coordinate limits; sparse/zero occupancy; a thin 400-million-position shape; invalid requests; and Int64 overflow.
+   - **Acceptance:** invalid or overflowing requests fail before mutation; large requests return a deterministic estimate without allocating the requested volume. No application UI or generation is wired yet.
 
-2. **Adaptive storage instead of eager expansion**
-   - Preserve the existing 16³ microvoxel page API initially. Add a region-level representation for uniform, empty, repeated-pattern, and procedural data, with materialized pages only where edits or rendering require them.
-   - Use copy-on-write materialization: a local edit converts only the affected region/page into editable storage. Keep explicit resolution metadata and existing negative-coordinate floor-division rules.
-   - Benchmark dense 16³ pages against finer 8³ bit-packed bricks for sparse data. Do not replace the current 16³ format merely because GVOX uses 8³: smaller bricks reduce empty-space waste but increase metadata, pointer/index, and traversal overhead.
-   - Select dense occupancy bitsets, palette-indexed material data, or sparse occupied-index/run encoding by measured occupancy and material diversity. Define conversion thresholds through benchmarks; do not add a second format without proving it reduces retained bytes and remains fast for edit/query workloads.
-   - Keep save compatibility through a versioned representation or conversion adapter. Do not silently reinterpret current project, undo, or autosave files.
+2. **Step 2 — adaptive region storage and copy-on-write (next).**
+   - Preserve the existing 16³ microvoxel page API and all callers. Introduce an internal region descriptor for uniform empty, uniform material, repeated custom-shape, and procedural regions. Region descriptors must be immutable and use explicit resolution and coordinate bounds.
+   - Keep uniform empty/solid/repeated regions as descriptors; do not expand them into pages until an operation needs cell-level editing, collision detail, or a renderable surface.
+   - Implement copy-on-write at the smallest supported region/page boundary. A one-cell edit may materialize only its containing 16³ page; unaffected regions remain compressed.
+   - Benchmark current 16³ pages against 8³ bricks and sparse occupied-index/run encodings for sparse, medium, and dense patterns. Select a representation only from measured memory and query/edit results; do not replace the current representation speculatively.
+   - Add a versioned persistence adapter or a backward-compatible descriptor encoding. Existing projects, autosaves, undo data, and legacy custom-block definitions must remain readable.
+   - **Acceptance:** uniform and repeated regions consume metadata rather than full cell arrays; copy-on-write changes only touched regions; all current storage/query/collision/save diagnostics continue to pass.
 
-3. **Bounded background generation**
-   - Generate one region/chunk batch at a time on the existing CPU worker scheduler. Use reusable/pooled buffers and flat loops; avoid per-cell object allocation, LINQ, and repeated shape/material lookup in hot loops.
-   - Put a hard cap on queued and in-flight generation bytes as well as job count. Apply backpressure when storage, CPU, or memory budgets are reached; do not keep building an ever-growing result queue.
-   - Publish immutable batch snapshots to the owning world/edit path. Tag each request with a generation/version ID so cancel, replace, clear, undo, or a newer request invalidates stale worker results before publication.
-   - Keep WPF and OpenGL ownership intact: workers prepare data, the dispatcher applies bounded world mutations, and GL uploads occur only on the context-owning render path.
-   - For procedural generators that can supply conservative value bounds, classify a whole chunk/brick as empty or solid before evaluating its individual voxels. For arbitrary shape masks without a conservative bound, use exact occupancy tests instead of guessing.
+3. **Step 3 — bounded worker generation and cancellation.**
+   - Add a generation coordinator that consumes the immutable request and emits fixed-size region/page batches. Cap both job count and queued/in-flight bytes; job count alone is not a memory budget.
+   - Reuse flat buffers and palette/material lookups. Avoid per-cell objects, LINQ, repeated shape baking, and large intermediate lists in hot loops.
+   - Run generation through the existing CPU worker scheduler. Workers prepare immutable output only; dispatcher/world mutation and OpenGL calls remain on their owning threads.
+   - Tag each request and batch with a generation ID/version. Cancel, replace, clear, undo, or a newer request must prevent stale results from publishing.
+   - Apply backpressure when memory or CPU pressure rises; keep only the next bounded batch rather than building an unbounded result queue.
+   - **Acceptance:** cancellation is prompt between batches; stale batches never publish; the UI remains responsive in a long synthetic generation; retained and queued bytes stay within configured limits.
 
-4. **Render only what is needed**
-   - Reuse grouped 16³ microvoxel DDA instances and shared proxy geometry. Update only affected chunks/regions; coalesce repeated invalidations during one generation request.
-   - Track compact brick-level occupancy and six-face exposure summaries so fully hidden interior regions can skip surface/render work when correct for the selected renderer.
-   - Avoid generating full surface meshes or individual cube geometry for every tiny voxel. Prefer occupancy summaries, shared shape/material data, view-dependent chunk submission, and the current six-neighbor boundary culling rules.
-   - Stage GPU uploads through the existing count/byte-budgeted queues. Keep the previous resident chunk visible until its replacement payload is accepted, and retry only the latest version when the GPU budget refuses an upload.
-   - Introduce distance/visibility LOD only as a separate measured change. Lower-resolution display must not change saved source data, edit precision, or collision queries.
+4. **Step 4 — incremental render preparation and GPU upload.**
+   - Reuse grouped 16³ microvoxel DDA instances and shared proxy geometry. Update only affected chunks/regions and coalesce repeated invalidations.
+   - Track compact brick-level occupancy and six-face exposure summaries where they reduce work without changing the renderer's visibility rules.
+   - Prepare render payloads off-thread, but perform OpenGL resource changes only on the context-owning render path. Use existing upload count/byte budgets and latest-value retry queue.
+   - Keep the prior resident representation visible until its replacement is accepted; invalidate retries on a newer edit, remove, clear, or shutdown.
+   - Do not introduce a per-voxel draw call, mesh object, physics object, or GPU allocation.
+   - **Acceptance:** bounded upload bytes per frame; no stale payload replaces newer data; all six face orientations, ray picking, collision, and mixed regular/microvoxel chunks remain correct.
 
-5. **Undo, persistence, and editing**
-   - One Generate action should be one logical undo transaction, not millions of cell-level undo entries. Store a compact operation descriptor plus changed-page deltas or compressed snapshots where required.
-   - Integrate with existing batched autosave. Persist bounded dirty-region batches and publish the project manifest only after the full save transaction is committed.
-   - Cancellation must define whether already-published batches are rolled back or retained as one partial/cancelled undoable operation. Never leave a half-applied action that cannot be undone or saved consistently.
-   - Preserve current project load/save, autosave recovery, undo/redo, custom-block IDs, materials, and coordinate conventions.
+5. **Step 5 — one logical undo transaction and persistence.**
+   - Represent Generate as one logical action with a compact descriptor plus page deltas or compressed before/after snapshots as required.
+   - Integrate with existing autosave batch gates. Dirty-region writes are bounded; publish the manifest only after the complete transaction commits.
+   - Define cancellation semantics: retain completed batches as one undoable partial operation or roll them back before reporting cancellation. Never leave untracked partial data.
+   - Preserve project load/save, autosave recovery, undo/redo, stable block IDs, material IDs, and signed coordinate behavior.
+   - **Acceptance:** one undo reverses the entire generated operation; redo restores it; interrupted saves recover to the last committed manifest; cancellation never leaves untracked world data.
 
-6. **UI and diagnostics**
-   - Add a Generate panel with dimensions, resolution, pattern/source, material/palette, seed, preflight estimate, Start, Cancel, progress, and a clear explanation when a request is storage- or render-budget limited.
-   - Report logical positions requested, occupied positions generated, compressed/materialized pages, queue bytes/high-water mark, worker time/allocations, dispatcher apply time, pending GPU bytes/refusals, and cancellation/stale-result counts.
-   - Distinguish generation completion, world-data commit, and render completion. A completed generator must not imply every region is already resident on the GPU.
+6. **Step 6 — Generate interface and diagnostics.**
+   - Add pattern/source selection, dimensions, resolution, material/palette, seed, occupancy estimate, preflight memory estimate, Start, Cancel, and progress.
+   - Show logical positions separately from estimated occupied cells, materialized pages, and resident/rendered regions. Clearly explain when a request is limited by memory or upload budgets.
+   - Report queue high-water bytes, worker duration/allocations, dispatcher apply time, GPU pending/refused bytes, completed batches, and stale/cancelled batches.
+   - Distinguish generation complete, world-data commit complete, and render residency complete.
+   - **Acceptance:** users can inspect the estimate before starting, cancel safely, and see honest progress through generation, commit, and rendering.
 
-7. **Verification and acceptance**
-   - Add deterministic tests for checked dimension math, negative coordinates, page/region boundaries, uniform-to-materialized copy-on-write, sparse/dense encoding round trips, material IDs, save/load compatibility, one-step undo/redo, cancellation, and stale worker-result rejection.
-   - Add synthetic stress tests for 400 million logical positions in uniform, empty, sparse, repeated-pattern, and high-material-diversity cases. Tests must exercise streaming and accounting without allocating the full dense field.
-   - Measure peak retained bytes, allocated bytes per generated million positions, throughput, queue high-water marks, worst dispatcher slice, render upload bytes/frame, and target-PC frame-time impact. Compare before/after captures; do not claim "no lag" or a speedup without representative Windows measurements.
-   - Validate visual correctness for all six faces, material/texture orientation, boundaries between generated and existing data, ray picking, collision, save/reload, and editing after copy-on-write materialization.
+7. **Step 7 — scale verification and performance tuning.**
+   - Add deterministic tests for dimensions, negative coordinates, page seams, uniform-to-materialized conversion, compressed storage round trips, material identity, persistence compatibility, one-step undo/redo, cancellation, and stale-result rejection.
+   - Stress 400 million logical positions in empty, uniform solid, sparse, repeated-pattern, and high-material-diversity scenarios. Exercise accounting/streaming without allocating the complete dense dataset in a test process.
+   - Measure retained bytes, allocations per generated million positions, throughput, queue high-water mark, worst dispatcher slice, upload bytes/frame, and target-PC frame-time impact.
+   - Validate six-face visuals, seams with existing world content, ray picking, collision, save/reload, and edits after materialization on Windows.
+   - **Acceptance:** no unbounded queue growth or per-voxel scene resources; performance claims are based on representative target-PC captures, not only synthetic unit tests.
 
-### Recommended order
+### Current implementation notes
 
-Implement preflight and generation request types first; then bounded worker batches and cancellation; then region-level uniform/procedural storage and copy-on-write; then grouped rendering integration; then undo/persistence and UI; finally run the 400-million-position synthetic matrix and target-Windows profiling. Keep each slice independently testable and avoid a renderer rewrite as part of the first generation milestone.
+- Added `Core/World/VolumeGenerationPreflight.cs`: immutable request validation and allocation-free 64-bit estimates. It is not connected to the world or UI.
+- Added `Tests/VolumeGenerationPreflightDiagnostics.cs`: single-page, boundary, sparse, empty, 400-million-position, coordinate validation, and overflow checks.
+- Wired the new diagnostic into the standalone test project. This environment has not run the .NET test command or Windows WPF build yet.
+- **Next implementation task:** Step 2 region descriptors and copy-on-write, after Step 1 is verified in the Windows/.NET test workflow.
 
