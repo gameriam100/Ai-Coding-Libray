@@ -23,7 +23,11 @@ public partial class MainWindow
         bool urgent = bypassDebounce || _urgentChunkBuilds.Remove(key);
         bool hasBlocks = _cellsByChunk.TryGetValue(key, out var indexedCells) && indexedCells.Count > 0;
         bool hasMicroBlocks = _smallCellsByChunk.TryGetValue(key, out var indexedMicroCells) && indexedMicroCells.Count > 0;
-        if (!hasBlocks && !hasMicroBlocks)
+        MicroVoxelRegionBounds microChunkBounds = GetMicroRenderChunkBounds(key);
+        MicroVoxelRegionDescriptor[] compressedRegions =
+            _smallVoxels.CaptureCompressedRegions(microChunkBounds).ToArray();
+        bool hasCompressedRegions = compressedRegions.Length > 0;
+        if (!hasBlocks && !hasMicroBlocks && !hasCompressedRegions)
         {
             _urgentChunkBuilds.Remove(key);
             _chunkDirtySince.Remove(key);
@@ -103,7 +107,19 @@ public partial class MainWindow
                     smallCells[smallCellCount++] = new SmallBlockSnapshot(cell, _materials.GetBlock(materialId).Id);
         }
         if (smallCellCount != smallCells.Length) Array.Resize(ref smallCells, smallCellCount);
-        int inputCellCount = cells.Length + smallCells.Length;
+        long compressedCellCount = 0;
+        foreach (MicroVoxelRegionDescriptor descriptor in compressedRegions)
+        {
+            long count = descriptor.CountOccupied(microChunkBounds);
+            compressedCellCount = compressedCellCount > long.MaxValue - count
+                ? long.MaxValue
+                : compressedCellCount + count;
+        }
+        long inputCellCountLong = (long)cells.Length + smallCells.Length;
+        inputCellCountLong = inputCellCountLong > long.MaxValue - compressedCellCount
+            ? long.MaxValue
+            : inputCellCountLong + compressedCellCount;
+        int inputCellCount = (int)Math.Min(int.MaxValue, inputCellCountLong);
 
 
         int originX = key.X * RenderChunkSize;
@@ -202,6 +218,10 @@ public partial class MainWindow
         // Worker jobs must never read the live UI-owned material lookup while the
         // editor can rebuild it after a texture/resource change.
         var layerBasesSnapshot = new Dictionary<string, int>(_blockLayerBases, StringComparer.OrdinalIgnoreCase);
+        var materialLayerBasesSnapshot = new Dictionary<ushort, int>();
+        foreach (KeyValuePair<string, int> pair in layerBasesSnapshot)
+            if (_materials.TryGetId(pair.Key, out ushort materialId))
+                materialLayerBasesSnapshot[materialId] = pair.Value;
         _performancePhases.RecordRenderSnapshotPreparation(
             (System.Diagnostics.Stopwatch.GetTimestamp() - snapshotPreparationStart) *
             1000.0 / System.Diagnostics.Stopwatch.Frequency);
@@ -257,7 +277,8 @@ public partial class MainWindow
                     }
 
                     RayVoxelChunkData rayVoxelData = BuildRayVoxelChunkData(
-                        key, smallCells, layerBasesSnapshot, occupancy, lightSources, token);
+                        key, smallCells, compressedRegions, layerBasesSnapshot,
+                        materialLayerBasesSnapshot, occupancy, lightSources, token);
 
                     // Ordinary blocks use greedy quads; saved custom shapes are baked
                     // once per definition and merged into the same chunk-owned mesh.
