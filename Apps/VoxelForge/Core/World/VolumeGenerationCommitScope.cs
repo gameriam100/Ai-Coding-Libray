@@ -96,9 +96,9 @@ internal sealed class VolumeGenerationCommitScope : IDisposable
         {
             // Already committed batches deliberately remain as one partial,
             // undoable transaction; the caller may report the failed generation.
-            Close(_committedBatches == 0
-                ? VolumeGenerationCommitStatus.CancelledWithoutChanges
-                : VolumeGenerationCommitStatus.CancelledWithPartialChanges);
+            Close(_undoCaptured
+                ? VolumeGenerationCommitStatus.CancelledWithPartialChanges
+                : VolumeGenerationCommitStatus.CancelledWithoutChanges);
             throw;
         }
 
