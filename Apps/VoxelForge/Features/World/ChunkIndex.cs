@@ -101,10 +101,25 @@ public partial class MainWindow
             yield return new RenderChunkKey((int)x, (int)y, (int)z);
     }
 
-    private bool HasRenderableCells(RenderChunkKey key) =>
-        (_cellsByChunk.TryGetValue(key, out var blocks) && blocks.Count > 0) ||
-        (_smallCellsByChunk.TryGetValue(key, out var microBlocks) && microBlocks.Count > 0) ||
-        _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key));
+    private bool HasRenderableCells(RenderChunkKey key)
+    {
+        if (_cellsByChunk.TryGetValue(key, out var blocks) && blocks.Count > 0)
+        {
+            int minX = checked(key.X * RenderChunkSize);
+            int minY = checked(key.Y * RenderChunkSize);
+            int minZ = checked(key.Z * RenderChunkSize);
+            int maxX = checked(minX + RenderChunkSize - 1);
+            int maxY = checked(minY + RenderChunkSize - 1);
+            int maxZ = checked(minZ + RenderChunkSize - 1);
+            if (_hierarchicalVoxelWorld.IntersectsOccupiedBox(
+                VoxelResolution.WholeBlock,
+                minX, minY, minZ, maxX, maxY, maxZ))
+                return true;
+        }
+
+        return (_smallCellsByChunk.TryGetValue(key, out var microBlocks) && microBlocks.Count > 0) ||
+            _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key));
+    }
 
     private RenderChunkKey[] GetRenderableChunkKeys()
     {
@@ -115,9 +130,7 @@ public partial class MainWindow
             foreach (RenderChunkKey key in GetMicroRenderChunkKeys(descriptor.Bounds))
                 keys.Add(key);
 
-        var result = new RenderChunkKey[keys.Count];
-        keys.CopyTo(result);
-        return result;
+        return keys.Where(HasRenderableCells).ToArray();
     }
 
     private static int FloorDiv(int value, int divisor)
