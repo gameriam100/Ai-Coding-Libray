@@ -54,9 +54,11 @@ internal static class PlayerCollisionResolver
             playerEyeHeight, bounds, fullBlockOccupancy, microVoxelOccupancy, customShapeOccupancy,
             compressedMicroVoxelIntersects);
         TryMoveAxis(ref eye, delta.Y, Axis.Y, playerWidth, playerHeight,
-            playerEyeHeight, bounds, fullBlockOccupancy, microVoxelOccupancy, customShapeOccupancy);
+            playerEyeHeight, bounds, fullBlockOccupancy, microVoxelOccupancy, customShapeOccupancy,
+            compressedMicroVoxelIntersects);
         TryMoveAxis(ref eye, delta.Z, Axis.Z, playerWidth, playerHeight,
-            playerEyeHeight, bounds, fullBlockOccupancy, microVoxelOccupancy, customShapeOccupancy);
+            playerEyeHeight, bounds, fullBlockOccupancy, microVoxelOccupancy, customShapeOccupancy,
+            compressedMicroVoxelIntersects);
         return eye;
     }
 
