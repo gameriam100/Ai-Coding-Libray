@@ -12,6 +12,7 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
         VerifyBatchCoalescingAndDirtySnapshots();
         VerifyBackingMutationOrdering();
         VerifyInvalidationRehydratesBackingStores();
+        VerifyWorldReplacementClearsBothResolutions();
         VerifySignedCoordinates();
         VerifyRandomizedMutationsAgainstOracle();
     }
@@ -307,6 +308,41 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
         if (!store.TryGetMaterial(VoxelResolution.MicroVoxel, 17, 18, 19, out after) ||
             after != 42 || store.MaterializedRegionCount != 1)
             throw new InvalidOperationException("Rehydrated regions were not retained after their first refreshed query.");
+    }
+
+
+    private static void VerifyWorldReplacementClearsBothResolutions()
+    {
+        var backing = new Dictionary<(VoxelResolution Resolution, int X, int Y, int Z), ushort>
+        {
+            [(VoxelResolution.WholeBlock, 5, 6, 7)] = 13,
+            [(VoxelResolution.MicroVoxel, 80, 96, 112)] = 23
+        };
+        int hydrationCount = 0;
+        var store = CreateStore(backing, () => hydrationCount++);
+
+        if (!store.TryGetMaterial(VoxelResolution.WholeBlock, 5, 6, 7, out ushort blockBefore) ||
+            blockBefore != 13 ||
+            !store.TryGetMaterial(VoxelResolution.MicroVoxel, 80, 96, 112, out ushort microBefore) ||
+            microBefore != 23)
+            throw new InvalidOperationException("Initial project layers did not hydrate into the hierarchy.");
+
+        backing[(VoxelResolution.WholeBlock, 5, 6, 7)] = 31;
+        backing[(VoxelResolution.MicroVoxel, 80, 96, 112)] = 41;
+        long revisionBeforeClear = store.Revision;
+        store.Clear();
+
+        if (store.MaterializedRegionCount != 0 || store.CachedEmptyRegionCount != 0 ||
+            store.Revision <= revisionBeforeClear)
+            throw new InvalidOperationException("A project replacement must discard cached regions for both resolutions.");
+
+        if (!store.TryGetMaterial(VoxelResolution.WholeBlock, 5, 6, 7, out ushort blockAfter) ||
+            blockAfter != 31 ||
+            !store.TryGetMaterial(VoxelResolution.MicroVoxel, 80, 96, 112, out ushort microAfter) ||
+            microAfter != 41 ||
+            hydrationCount != 4 ||
+            store.MaterializedRegionCount != 2)
+            throw new InvalidOperationException("The first post-replacement query must hydrate both layers from the new project data.");
     }
 
     private static void VerifySignedCoordinates()
