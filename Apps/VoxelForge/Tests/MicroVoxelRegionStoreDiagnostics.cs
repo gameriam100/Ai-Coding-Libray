@@ -15,7 +15,8 @@ internal static class MicroVoxelRegionStoreDiagnostics
         VerifyOverflowDoesNotPartiallyInsert();
         VerifyReplaceAllRejectsInvalidSetsAtomically();
         VerifyBulkPageReplacementPreservesOccupancy();
-        Console.WriteLine("PASS: compressed microvoxel regions, bounded page copy-on-write, and repeated-pattern indexing.");
+        VerifyBoundedRemovalPreservesRemainders();
+        Console.WriteLine("PASS: compressed microvoxel regions, bounded page copy-on-write, pattern indexing, and descriptor-aware selection removal.");
     }
 
     private static void VerifyHugeUniformRegionStaysCompressed()
@@ -191,6 +192,57 @@ internal static class MicroVoxelRegionStoreDiagnostics
 
         Require(descriptors.Count == 6,
             "Removing one interior page from a cuboid must create six non-overlapping slabs.");
+    }
+
+    private static void VerifyBoundedRemovalPreservesRemainders()
+    {
+        var uniformStore = new MicroVoxelRegionStore();
+        var uniformBounds = new MicroVoxelRegionBounds(-32, -32, -32, 31, 31, 31);
+        uniformStore.AddUniform(uniformBounds, 17);
+        var cut = new MicroVoxelRegionBounds(-8, -8, -8, 8, 8, 8);
+        long removedUniform = uniformStore.RemoveOccupied(cut);
+        Require(removedUniform == cut.CellCount,
+            "Bounded uniform removal must return the exact number of removed cells.");
+        Require(uniformStore.OccupiedCount == uniformBounds.CellCount - cut.CellCount,
+            "Bounded uniform removal must update the 64-bit occupancy total.");
+        Require(!uniformStore.TryGetMaterial(0, 0, 0, out _),
+            "A removed uniform coordinate must become empty.");
+        Require(uniformStore.TryGetMaterial(-32, 0, 0, out ushort left) && left == 17 &&
+                uniformStore.TryGetMaterial(31, 0, 0, out ushort right) && right == 17 &&
+                uniformStore.TryGetMaterial(0, 31, 0, out ushort top) && top == 17,
+            "Uniform cells outside the removed selection must remain queryable.");
+        Require(uniformStore.CaptureDescriptors().Count == 6,
+            "Removing an interior selection from a uniform cuboid must leave six slabs.");
+
+        var patternStore = new MicroVoxelRegionStore();
+        var occupancy = new ulong[MicroVoxelRegionDescriptor.PatternWordCount];
+        var materials = new ushort[MicroVoxelRegionDescriptor.PatternCellCount];
+        SetPatternCell(occupancy, materials, 0, 0, 0, 4);
+        SetPatternCell(occupancy, materials, 1, 0, 0, 9);
+        SetPatternCell(occupancy, materials, 15, 15, 15, 12);
+        var patternBounds = new MicroVoxelRegionBounds(-32, -32, -32, 31, 31, 31);
+        MicroVoxelRegionDescriptor descriptor = MicroVoxelRegionDescriptor.Repeated(
+            patternBounds, -16, -16, -16, occupancy, materials);
+        patternStore.AddDescriptor(descriptor);
+        long expectedPatternRemoval = descriptor.CountOccupied(cut);
+        long removedPattern = patternStore.RemoveOccupied(cut);
+        Require(removedPattern == expectedPatternRemoval && removedPattern > 0,
+            "Repeated-pattern removal must count only occupied pattern instances inside the selection.");
+        Require(patternStore.OccupiedCount == descriptor.CountOccupied(patternBounds) - expectedPatternRemoval,
+            "Repeated-pattern removal must preserve exact occupancy outside the selection.");
+        Require(!patternStore.TryGetMaterial(0, 0, 0, out _) &&
+                patternStore.TryGetMaterial(-16, 0, 0, out ushort first) && first == 4 &&
+                patternStore.TryGetMaterial(-15, 0, 0, out ushort second) && second == 9,
+            "Repeated-pattern selection removal must remove interior cells but preserve untouched pattern phases.");
+        IReadOnlyList<MicroVoxelRegionDescriptor> remainders = patternStore.CaptureDescriptors();
+        for (int i = 0; i < remainders.Count; i++)
+        for (int j = i + 1; j < remainders.Count; j++)
+            Require(!remainders[i].Bounds.Intersects(remainders[j].Bounds),
+                "Bounded descriptor removal must leave pairwise-disjoint remainder bounds.");
+
+        Require(uniformStore.RemoveOccupied(cut) == 0 &&
+                patternStore.RemoveOccupied(cut) == 0,
+            "Removing the same selection twice must be an idempotent no-op.");
     }
 
     private static void VerifyBulkPageReplacementPreservesOccupancy()
