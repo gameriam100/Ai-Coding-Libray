@@ -196,7 +196,7 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 
 ## Update 21 — high-volume tiny-voxel and custom-volume generation
 
-**Status:** Step 1 implemented on `plan/high-volume-microvoxel-generation`; Steps 2–7 are queued. The current PR is still documentation/contract plus pure preflight math; no world mutation, generator, storage migration, or renderer behavior is enabled yet.
+**Status:** Steps 1 and 2 implemented on `plan/high-volume-microvoxel-generation`; Steps 3–7 remain. Step 2 adds compressed uniform/repeated region descriptors and bounded 16³-page copy-on-write to the storage layer. This is not yet wired to Generate UI or worker generation; descriptor-aware rendering/collision and persistence are deferred to Steps 4 and 5.
 
 ### Goal
 
@@ -247,13 +247,14 @@ Transfer only the ideas that fit VoxelForge's data and runtime contracts: bit-pa
    - Regression coverage: 16³ single page; exact page seams; signed coordinate limits; sparse/zero occupancy; a thin 400-million-position shape; invalid requests; and Int64 overflow.
    - **Acceptance:** invalid or overflowing requests fail before mutation; large requests return a deterministic estimate without allocating the requested volume. No application UI or generation is wired yet.
 
-2. **Step 2 — adaptive region storage and copy-on-write (next).**
-   - Preserve the existing 16³ microvoxel page API and all callers. Introduce an internal region descriptor for uniform empty, uniform material, repeated custom-shape, and procedural regions. Region descriptors must be immutable and use explicit resolution and coordinate bounds.
-   - Keep uniform empty/solid/repeated regions as descriptors; do not expand them into pages until an operation needs cell-level editing, collision detail, or a renderable surface.
-   - Implement copy-on-write at the smallest supported region/page boundary. A one-cell edit may materialize only its containing 16³ page; unaffected regions remain compressed.
-   - Benchmark current 16³ pages against 8³ bricks and sparse occupied-index/run encodings for sparse, medium, and dense patterns. Select a representation only from measured memory and query/edit results; do not replace the current representation speculatively.
-   - Add a versioned persistence adapter or a backward-compatible descriptor encoding. Existing projects, autosaves, undo data, and legacy custom-block definitions must remain readable.
-   - **Acceptance:** uniform and repeated regions consume metadata rather than full cell arrays; copy-on-write changes only touched regions; all current storage/query/collision/save diagnostics continue to pass.
+2. **Step 2 — adaptive region storage and copy-on-write (implemented; representation only).**
+   - Preserve the existing 16³ microvoxel page API. Add immutable, bounded region descriptors for uniform-material and repeated 16³ occupancy/material patterns. Empty space is represented by absence, not an allocated empty descriptor.
+   - Repeated patterns own a copied, bit-packed occupancy template and compact material-ID array. Descriptor splits share the immutable template; they do not clone it for every remainder.
+   - Keep large uniform/repeated regions compressed. A cell edit, removal, or bounded block-page operation materializes only its containing 16³ page and removes that page's intersection from the descriptor. The remainder is split into at most six disjoint slabs.
+   - Preserve materialized-page legacy enumeration only. Enumeration and snapshot paths that cannot represent descriptors explicitly reject compressed data rather than silently expanding, dropping, or saving incomplete contents.
+   - Guard the current per-cell project serializer and dirty-page snapshot path until descriptor-aware persistence is implemented in Step 5. The new descriptor store is not yet exposed through Generate UI.
+   - Keep current 16³ pages; benchmarking 8³ bricks and sparse runs remains a later measured optimization. No storage-format migration is made based solely on GVOX's brick size.
+   - **Acceptance:** 400 million uniform positions remain one descriptor; repeated patterns return exact material/occupancy; one touched page transfers only its intersecting occupied cells; untouched regions remain compressed; page splits are disjoint and count-preserving; existing storage/query/collision/save diagnostics pass.
 
 3. **Step 3 — bounded worker generation and cancellation.**
    - Add a generation coordinator that consumes the immutable request and emits fixed-size region/page batches. Cap both job count and queued/in-flight bytes; job count alone is not a memory budget.
@@ -295,7 +296,10 @@ Transfer only the ideas that fit VoxelForge's data and runtime contracts: bit-pa
 ### Current implementation notes
 
 - Added `Core/World/VolumeGenerationPreflight.cs`: immutable request validation and allocation-free 64-bit estimates. It is not connected to the world or UI.
-- Added `Tests/VolumeGenerationPreflightDiagnostics.cs`: single-page, boundary, sparse, empty, 400-million-position, coordinate validation, and overflow checks.
-- Wired the new diagnostic into the standalone test project. This environment has not run the .NET test command or Windows WPF build yet.
-- **Next implementation task:** Step 2 region descriptors and copy-on-write, after Step 1 is verified in the Windows/.NET test workflow.
+- Added `Core/World/MicroVoxelRegionStore.cs`: immutable uniform/repeated descriptors, exact occupancy queries, non-overlapping region storage, and one-page copy-on-write with disjoint remainder splitting.
+- Integrated compressed descriptors into `MicroVoxelStorage`. Logical Count is 64-bit; old page enumeration remains materialized-only and rejects compressed descriptors instead of silently dropping them.
+- Updated whole-parent microvoxel break/custom-shape checks to query/materialize one bounded page. Added a save/snapshot guard until Step 5 descriptor persistence exists.
+- Added `Tests/MicroVoxelRegionStoreDiagnostics.cs`: large uniform strip, repeated template lookup, page COW, negative pages, empty template pages, overlap validation, and count/split invariants.
+- Windows CI at the current branch head has passed standalone diagnostics; the Windows application build and x64 single-file publish are currently running. Recheck before marking this update fully verified.
+- **Next implementation task:** Step 3 bounded worker generation and cancellation. Steps 4 and 5 must complete before compressed regions can safely render/collide or persist.
 
