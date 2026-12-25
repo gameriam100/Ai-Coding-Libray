@@ -228,38 +228,24 @@ public partial class MainWindow
                     }
                 }
 
-                if (chunkHasCompressedRegion)
+                if (chunkHasBlocks)
                 {
-                    // A compressed descriptor can cover a much larger box than
-                    // its occupied pattern. Use the canonical microvoxel 64/8/2
-                    // summaries to cross empty parts of that descriptor without
-                    // expanding it. The parent whole-block AABB is checked first:
-                    // if any regular/custom parent is present, keep fine traversal
-                    // so its whole-block or custom-shape surface cannot be skipped.
+                    // Apply the canonical microvoxel hierarchy to both compressed
+                    // descriptor and materialized-page picking. The parent whole-
+                    // block AABB guard keeps ordinary/custom blocks on fine traversal.
                     int microStep = _hierarchicalVoxelWorld.GetTraversalStepSize(
                         VoxelResolution.MicroVoxel, x, y, z, out _);
-                    if (microStep > 1)
+                    if (microStep > 1 &&
+                        HierarchicalRayTraversal.IsWholeBlockParentGroupEmpty(
+                            _hierarchicalVoxelWorld, x, y, z, microStep) &&
+                        TrySkipEmptyHierarchyCell(
+                            microStep, origin, direction,
+                            ref x, ref y, ref z, sx, sy, sz,
+                            ref mx, ref my, ref mz, exit, traceReach,
+                            ref currentT, out Vector3D hierarchyNormal))
                     {
-                        int groupMinX = x & ~(microStep - 1);
-                        int groupMinY = y & ~(microStep - 1);
-                        int groupMinZ = z & ~(microStep - 1);
-                        int groupMaxX = (int)Math.Min(int.MaxValue, (long)groupMinX + microStep - 1L);
-                        int groupMaxY = (int)Math.Min(int.MaxValue, (long)groupMinY + microStep - 1L);
-                        int groupMaxZ = (int)Math.Min(int.MaxValue, (long)groupMinZ + microStep - 1L);
-                        bool parentBlocksOccupied = _hierarchicalVoxelWorld.IntersectsOccupiedBox(
-                            VoxelResolution.WholeBlock,
-                            groupMinX >> 4, groupMinY >> 4, groupMinZ >> 4,
-                            groupMaxX >> 4, groupMaxY >> 4, groupMaxZ >> 4);
-                        if (!parentBlocksOccupied &&
-                            TrySkipEmptyHierarchyCell(
-                                microStep, origin, direction,
-                                ref x, ref y, ref z, sx, sy, sz,
-                                ref mx, ref my, ref mz, exit, traceReach,
-                                ref currentT, out Vector3D hierarchyNormal))
-                        {
-                            normal = hierarchyNormal;
-                            continue;
-                        }
+                        normal = hierarchyNormal;
+                        continue;
                     }
                 }
 
