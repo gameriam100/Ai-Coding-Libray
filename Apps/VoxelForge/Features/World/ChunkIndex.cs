@@ -58,6 +58,19 @@ public partial class MainWindow
 
     private static int FloorDiv16(int value) => FloorDiv(value, 16);
 
+    private static MicroVoxelRegionBounds GetMicroPageBounds(MicroCell cell)
+    {
+        int pageX = FloorDiv(cell.X, 16);
+        int pageY = FloorDiv(cell.Y, 16);
+        int pageZ = FloorDiv(cell.Z, 16);
+        int minX = checked(pageX * 16);
+        int minY = checked(pageY * 16);
+        int minZ = checked(pageZ * 16);
+        return new MicroVoxelRegionBounds(
+            minX, minY, minZ,
+            checked(minX + 15), checked(minY + 15), checked(minZ + 15));
+    }
+
     private static MicroVoxelRegionBounds GetMicroRenderChunkBounds(RenderChunkKey key)
     {
         const int microChunkEdge = RenderChunkSize * 16;
