@@ -164,7 +164,8 @@ internal sealed partial class VoxelOpenGlRenderer
     {
         lock (_commandSync)
         {
-            if (!_clearChunksPending &&
+            if (!_disposed &&
+                !_clearChunksPending &&
                 !_pendingChunkRemovals.Contains(key) &&
                 !_pendingChunkUploads.ContainsKey(key) &&
                 _chunks.ContainsKey(key))
