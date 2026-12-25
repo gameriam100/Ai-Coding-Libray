@@ -82,5 +82,30 @@ internal static class CollisionOccupancyMapDiagnostics
             spans.IsOccupied(new Cell(32, 16, 15)) ||
             spans.IsOccupied(new Cell(32, 17, 15)))
             throw new InvalidOperationException("Bulk vertical clear failed across a chunk boundary.");
+
+        var box = new CollisionOccupancyMap();
+        Cell[] boxCells =
+        [
+            new(-17, 0, -1),
+            new(-16, 0, -16),
+            new(-1, 7, -1),
+            new(0, 0, 0),
+            new(15, 15, 15),
+            new(16, 16, 16),
+            new(17, 16, 17),
+            new(32, 16, 16)
+        ];
+        foreach (Cell cell in boxCells) box.SetOccupied(cell);
+        box.ClearOccupiedBox(new Cell(-16, 0, -16), new Cell(17, 16, 17));
+        if (box.IsOccupied(new Cell(-16, 0, -16)) ||
+            box.IsOccupied(new Cell(-1, 7, -1)) ||
+            box.IsOccupied(new Cell(0, 0, 0)) ||
+            box.IsOccupied(new Cell(15, 15, 15)) ||
+            box.IsOccupied(new Cell(16, 16, 16)) ||
+            box.IsOccupied(new Cell(17, 16, 17)))
+            throw new InvalidOperationException("Packed collision AABB clear left an occupied cell inside the requested bounds.");
+        if (!box.IsOccupied(new Cell(-17, 0, -1)) ||
+            !box.IsOccupied(new Cell(32, 16, 16)))
+            throw new InvalidOperationException("Packed collision AABB clear modified cells outside the requested bounds.");
     }
 }
