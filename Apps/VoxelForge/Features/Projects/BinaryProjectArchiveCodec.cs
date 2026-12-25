@@ -6,13 +6,17 @@ using System.Text.Json;
 namespace VoxelForge.Native;
 
 internal readonly record struct BinaryProjectRun(int X, int Z, int StartY, int Length, ushort PaletteIndex);
-internal sealed record BinaryProjectArchive(byte[] Metadata, IReadOnlyList<string> Palette, IReadOnlyList<BinaryProjectRun> Runs);
+internal sealed record BinaryProjectArchive(
+    byte[] Metadata,
+    IReadOnlyList<string> Palette,
+    IReadOnlyList<BinaryProjectRun> Runs,
+    IReadOnlyList<MicroVoxelRegionArchiveRecord>? MicroVoxelRegions = null);
 
 /// <summary>Platform-independent binary archive codec, shared by the app and regression tests.</summary>
 internal static class BinaryProjectArchiveCodec
 {
     private static readonly byte[] Magic = "VXFP"u8.ToArray();
-    internal const ushort CurrentVersion = 1;
+    internal const ushort CurrentVersion = 2;
     internal const int MaximumMetadataBytes = 64 * 1024 * 1024;
     internal const int MaximumRuns = 2_000_000;
     internal const int MaximumBlocks = 2_000_000;
@@ -46,6 +50,7 @@ internal static class BinaryProjectArchiveCodec
             writer.Write(run.Length);
             writer.Write(run.PaletteIndex);
         }
+        MicroVoxelRegionPersistenceBinaryCodec.Write(writer, archive.MicroVoxelRegions);
         writer.Flush();
     }
 
@@ -58,7 +63,8 @@ internal static class BinaryProjectArchiveCodec
         byte[] magic = header.ReadBytes(4);
         if (!magic.SequenceEqual(Magic)) throw new InvalidDataException("Invalid VoxelForge project signature.");
         ushort version = header.ReadUInt16();
-        if (version != CurrentVersion) throw new InvalidDataException($"Unsupported VoxelForge project version: {version}.");
+        if (version is not (1 or CurrentVersion))
+            throw new InvalidDataException($"Unsupported VoxelForge project version: {version}.");
 
         using var compressed = new BrotliStream(source, CompressionMode.Decompress, leaveOpen: true);
         using var reader = new BinaryReader(compressed, Encoding.UTF8, leaveOpen: true);
@@ -90,8 +96,12 @@ internal static class BinaryProjectArchiveCodec
             if (totalBlocks > MaximumBlocks) throw new InvalidDataException("The project contains too many blocks.");
             runs[i] = new BinaryProjectRun(x, z, startY, length, paletteIndex);
         }
+        IReadOnlyList<MicroVoxelRegionArchiveRecord> microVoxelRegions =
+            version >= 2
+                ? MicroVoxelRegionPersistenceBinaryCodec.Read(reader)
+                : Array.Empty<MicroVoxelRegionArchiveRecord>();
         if (compressed.ReadByte() != -1) throw new InvalidDataException("The project contains unexpected trailing data.");
-        return new BinaryProjectArchive(metadata, palette, runs);
+        return new BinaryProjectArchive(metadata, palette, runs, microVoxelRegions);
     }
 
     private static int ReadCount(BinaryReader reader, int maximum, string name)
