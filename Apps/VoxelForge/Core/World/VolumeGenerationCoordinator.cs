@@ -346,7 +346,8 @@ internal sealed class VolumeGenerationCoordinator
             var descriptor = repeatedPattern.CreateDescriptor(bounds, request.OriginX, request.OriginY, request.OriginZ);
             var batch = new VolumeGenerationBatch(
                 lease.GenerationId, 0, 0, 0, [descriptor], null,
-                payloadBytes: MicroVoxelRegionDescriptor.PatternCellCount * (sizeof(ushort) + sizeof(ulong) / 64));
+                payloadBytes: (long)MicroVoxelRegionDescriptor.PatternWordCount * sizeof(ulong) +
+                    (long)MicroVoxelRegionDescriptor.PatternCellCount * sizeof(ushort));
             EnsureCurrent(lease, token);
             metrics.RecordBatch(0, 0, batch.PayloadBytes);
             yield return batch;
@@ -383,10 +384,12 @@ internal sealed class VolumeGenerationCoordinator
             .ToArray();
         Task completion = CompleteWriterAsync(Task.WhenAll(workers), channel.Writer);
 
+        bool consumerOwnsReservation = false;
         try
         {
             await foreach (VolumeGenerationBatch batch in channel.Reader.ReadAllAsync(token))
             {
+                consumerOwnsReservation = true;
                 EnsureCurrent(lease, token);
                 yield return batch;
 
@@ -394,12 +397,18 @@ internal sealed class VolumeGenerationCoordinator
                 // giving it time to commit/process the current immutable payload.
                 batchSlots.Release();
                 metrics.Release(reservedBatchBytes);
+                consumerOwnsReservation = false;
             }
 
             await completion.ConfigureAwait(false);
         }
         finally
         {
+            if (consumerOwnsReservation)
+            {
+                batchSlots.Release();
+                metrics.Release(reservedBatchBytes);
+            }
             linkedCancellation.Cancel();
             try { await Task.WhenAll(workers).ConfigureAwait(false); }
             catch { /* Preserve the producer/reader failure already delivered to the consumer. */ }
@@ -425,7 +434,6 @@ internal sealed class VolumeGenerationCoordinator
                         var timer = Stopwatch.StartNew();
                         var generatedPages = new List<VolumeGenerationPage>(options.PagesPerBatch);
                         int processedPages = 0;
-                        long pageCountBefore = Interlocked.Read(ref nextPageIndex);
 
                         for (int pageInBatch = 0; pageInBatch < options.PagesPerBatch; pageInBatch++)
                         {
