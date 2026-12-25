@@ -235,15 +235,18 @@ internal sealed class MicroVoxelRegionDescriptor
         {
             destination.Clear();
             for (int y = clipped.MinY; ; y++)
-            for (int z = clipped.MinZ; ; z++)
             {
-                int localY = (int)((long)y - (long)pageY * PatternEdge);
-                int localZ = (int)((long)z - (long)pageZ * PatternEdge);
-                int startX = (int)((long)clipped.MinX - (long)pageX * PatternEdge);
-                int endX = (int)((long)clipped.MaxX - (long)pageX * PatternEdge);
-                int row = (localY * PatternEdge + localZ) * PatternEdge;
-                destination.Slice(row + startX, endX - startX + 1).Fill(UniformMaterialId);
-                if (z == clipped.MaxZ) break;
+                for (int z = clipped.MinZ; ; z++)
+                {
+                    int localY = (int)((long)y - (long)pageY * PatternEdge);
+                    int localZ = (int)((long)z - (long)pageZ * PatternEdge);
+                    int startX = (int)((long)clipped.MinX - (long)pageX * PatternEdge);
+                    int endX = (int)((long)clipped.MaxX - (long)pageX * PatternEdge);
+                    int row = (localY * PatternEdge + localZ) * PatternEdge;
+                    destination.Slice(row + startX, endX - startX + 1).Fill(UniformMaterialId);
+                    if (z == clipped.MaxZ) break;
+                }
+                if (y == clipped.MaxY) break;
             }
             return checked((int)clipped.CellCount);
         }
@@ -303,6 +306,13 @@ internal sealed class MicroVoxelRegionDescriptor
             (long)clipped.MaxY - clipped.MinY + 1L == PatternEdge &&
             (long)clipped.MaxZ - clipped.MinZ + 1L == PatternEdge)
             return PatternOccupiedCount;
+
+        long width = (long)clipped.MaxX - clipped.MinX + 1L;
+        long height = (long)clipped.MaxY - clipped.MinY + 1L;
+        long depth = (long)clipped.MaxZ - clipped.MinZ + 1L;
+        if (width % PatternEdge == 0 && height % PatternEdge == 0 && depth % PatternEdge == 0)
+            return checked(PatternOccupiedCount * checked(
+                checked(width / PatternEdge * (height / PatternEdge)) * (depth / PatternEdge)));
 
         long total = 0;
         for (int wordIndex = 0; wordIndex < PatternWordCount; wordIndex++)
