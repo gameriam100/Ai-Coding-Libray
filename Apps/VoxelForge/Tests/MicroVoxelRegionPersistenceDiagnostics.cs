@@ -18,7 +18,7 @@ internal static class MicroVoxelRegionPersistenceDiagnostics
     private static void UniformRegionRoundTripsWithoutExpansion()
     {
         var descriptor = MicroVoxelRegionDescriptor.Uniform(
-            new MicroVoxelRegionBounds(-32, 16, -48, 3_999_967, 15, -48), 7);
+            new MicroVoxelRegionBounds(-32, 16, -48, 3_999_967, 115, -48), 7);
         MicroVoxelRegionArchiveRecord[] records =
             MicroVoxelRegionPersistenceCodec.Capture([descriptor], id => id == 7 ? "stone" : "");
         MicroVoxelRegionDescriptor[] restored =
@@ -28,7 +28,7 @@ internal static class MicroVoxelRegionPersistenceDiagnostics
         Equal("stone", records[0].UniformMaterialId, "stable uniform material ID");
         Equal(descriptor.Bounds, restored[0].Bounds, "uniform bounds");
         Equal(MicroVoxelRegionKind.UniformMaterial, restored[0].Kind, "uniform descriptor kind");
-        Equal(4_000_000L, restored[0].CountOccupied(restored[0].Bounds), "400-million logical positions retained");
+        Equal(400_000_000L, restored[0].CountOccupied(restored[0].Bounds), "400-million logical positions retained");
         True(restored[0].TryGetMaterial(123_456, 16, -48, out ushort material), "uniform lookup");
         Equal((ushort)19, material, "runtime material remapped through stable block ID");
     }
@@ -97,7 +97,7 @@ internal static class MicroVoxelRegionPersistenceDiagnostics
         MicroVoxelRegionDescriptor[] restored =
             MicroVoxelRegionPersistenceCodec.Restore(parsed, id => id == "stone" ? (ushort)3 : (ushort)0);
         Equal("stone", parsed![0].UniformMaterialId, "serialized block ID");
-        Equal(5120L, restored[0].CountOccupied(restored[0].Bounds), "JSON round-trip occupancy");
+        Equal(4096L, restored[0].CountOccupied(restored[0].Bounds), "JSON round-trip occupancy");
     }
 
     private static void InvalidRecordsAreRejectedBeforeRestore()
