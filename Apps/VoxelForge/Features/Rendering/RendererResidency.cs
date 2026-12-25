@@ -107,6 +107,7 @@ internal sealed partial class VoxelOpenGlRenderer
             _residentRegions,
             region,
             chunkIndex,
+            new RenderRegionEntry(region, regionModel, chunkIndex, 1),
             ResidentRegionKeyComparison,
             static entry => entry.Region,
             static entry => entry.FirstChunkIndex,
@@ -115,8 +116,7 @@ internal sealed partial class VoxelOpenGlRenderer
             {
                 FirstChunkIndex = first,
                 ChunkCount = count
-            },
-            (key, first, count) => new RenderRegionEntry(key, regionModel, first, count));
+            });
     }
 
     private void RemoveResidentRegionEntry(GraphicsRegionKey region)
