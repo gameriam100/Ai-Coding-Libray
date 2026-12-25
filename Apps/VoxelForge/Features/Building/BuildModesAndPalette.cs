@@ -128,6 +128,8 @@ public partial class MainWindow
 
     private void OpenMenuSection(string section)
     {
+        if (_isGeneratingVolume && section != "generate")
+            return;
         bool selectionToolWasActive = IsSelectionToolActive();
         bool attributesWereActive = _activeTab == "attributes";
         if (section == "brush") section = "modes";
