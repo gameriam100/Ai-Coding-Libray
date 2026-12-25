@@ -100,10 +100,15 @@ public partial class MainWindow
             return true;
         if (!includeSmallBlocks) return false;
         if (_smallCellsByChunk.TryGetValue(key, out HashSet<MicroCell>? microCells) &&
-            microCells.Count > 0)
+            microCells.Count > 0 &&
+            _hierarchicalVoxelWorld.IntersectsOccupiedCells(
+                VoxelResolution.MicroVoxel,
+                microCells.Select(static cell => (cell.X, cell.Y, cell.Z))))
             return true;
+
         // Compressed descriptor-only pages are pickable even before copy-on-write
         // materialization creates entries in the per-render-chunk cell index.
+        // Keep the descriptor bounds as candidates without expanding them.
         return _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key));
     }
 
