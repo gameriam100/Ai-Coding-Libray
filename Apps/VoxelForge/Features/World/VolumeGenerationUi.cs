@@ -346,7 +346,7 @@ public partial class MainWindow
                 : "Generation blocked by the current memory estimate.");
     }
 
-    private void GenerateStart_Click(object sender, RoutedEventArgs e)
+    private async void GenerateStart_Click(object sender, RoutedEventArgs e)
     {
         if (_isGeneratingVolume) return;
         if (_isInteractive)
@@ -354,7 +354,7 @@ public partial class MainWindow
             ShowStatus("Switch to Spectate before starting volume generation.");
             return;
         }
-        _ = RunVolumeGenerationAsync();
+        await RunVolumeGenerationAsync();
     }
 
     private async Task RunVolumeGenerationAsync()
@@ -401,7 +401,8 @@ public partial class MainWindow
         VolumeGenerationMetrics metrics = _activeVolumeGenerationMetrics = new();
         VolumeGenerationCommitScope? scope = null;
         _activeVolumeGenerationLease = lease;
-        _volumeGenerationTotalPages = estimate.BoundingPageCount;
+        _volumeGenerationTotalPages = pattern is VolumeGenerationPattern.Solid or VolumeGenerationPattern.RepeatedCustomShape
+            ? 0 : estimate.BoundingPageCount;
         _volumeGenerationProcessedPages = 0;
         _volumeGenerationLogicalPositions = estimate.LogicalPositionCount;
         _volumeGenerationCommittedBatches = 0;
@@ -415,7 +416,7 @@ public partial class MainWindow
             _volumeGenerationUiTimer.Start();
             UpdateVolumeGenerationControls();
             GenerateProgressBar.Minimum = 0;
-            GenerateProgressBar.Maximum = Math.Max(1, estimate.BoundingPageCount);
+            GenerateProgressBar.Maximum = Math.Max(1, _volumeGenerationTotalPages);
             GenerateProgressBar.Value = 0;
             GenerateProgressLabel.Text = "Starting bounded generation workers…";
             GenerateRuntimeMetricsLabel.Text =
@@ -498,6 +499,7 @@ public partial class MainWindow
     {
         if (_activeVolumeGenerationLease is null) return;
         GenerateProgressLabel.Text = "Cancelling at the next safe batch boundary…";
+        _activeVolumeGenerationCommit?.Cancel();
         _activeVolumeGenerationLease.Cancel();
         GenerateCancelButton.IsEnabled = false;
         GenerateStartButton.IsEnabled = false;
@@ -554,7 +556,7 @@ public partial class MainWindow
         GenerateOccupancySlider.IsEnabled = !_isGeneratingVolume;
         GeneratePagesPerBatchBox.IsEnabled = !_isGeneratingVolume;
         GenerateInFlightMiBBox.IsEnabled = !_isGeneratingVolume;
-        GenerateStartButton.IsEnabled = !_isGeneratingVolume && GenerateStartButton.IsEnabled;
+        GenerateStartButton.IsEnabled = !_isGeneratingVolume;
         GenerateCancelButton.IsEnabled = _isGeneratingVolume;
         UndoButton.IsEnabled = !_isGeneratingVolume;
         RedoButton.IsEnabled = !_isGeneratingVolume;
