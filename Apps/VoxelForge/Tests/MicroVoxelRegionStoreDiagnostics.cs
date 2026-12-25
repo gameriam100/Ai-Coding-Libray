@@ -94,8 +94,8 @@ internal static class MicroVoxelRegionStoreDiagnostics
 
         MicroVoxelPageMaterialization? page = store.MaterializePage(-1, -1, -1);
         Require(page is not null, "Negative page coordinates must find compressed data.");
-        Require(page!.Count == 3_375,
-            "The negative page [-16..-1]³ must intersect the test region in 15³ cells.");
+        Require(page!.Count == 4_096,
+            "The negative page [-16..-1]³ must contain all 16³ cells.");
 
         int localIndex = (15 * 16 + 15) * 16 + 15;
         Require(page.Materials[localIndex] == 5 &&
