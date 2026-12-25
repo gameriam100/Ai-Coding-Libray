@@ -95,9 +95,10 @@ internal sealed class MicroVoxelRegionDescriptor
         MicroVoxelRegionBounds bounds,
         int patternOriginX,
         int patternOriginY,
+        int patternOriginZ,
         ReadOnlySpan<ulong> occupancy,
         ReadOnlySpan<ushort> materials)
-        : this(bounds, patternOriginX, patternOriginY,
+        : this(bounds, patternOriginX, patternOriginY, patternOriginZ,
             occupancy.ToArray(), materials.ToArray(), validateTemplate: true)
     {
     }
@@ -106,6 +107,7 @@ internal sealed class MicroVoxelRegionDescriptor
         MicroVoxelRegionBounds bounds,
         int patternOriginX,
         int patternOriginY,
+        int patternOriginZ,
         ulong[] occupancy,
         ushort[] materials,
         bool validateTemplate)
@@ -230,7 +232,7 @@ internal sealed class MicroVoxelRegionDescriptor
         Kind == MicroVoxelRegionKind.UniformMaterial
             ? Uniform(bounds, UniformMaterialId)
             : new MicroVoxelRegionDescriptor(
-                bounds, PatternOriginX, PatternOriginY, _occupancy!, _materials!, validateTemplate: false);
+                bounds, PatternOriginX, PatternOriginY, PatternOriginZ, _occupancy!, _materials!, validateTemplate: false);
 
     private static long CountOccurrences(int min, int max, int origin, int local)
     {
