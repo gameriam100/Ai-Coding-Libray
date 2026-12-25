@@ -1,0 +1,180 @@
+namespace VoxelForge.Native;
+
+internal static class MicroVoxelRegionStoreDiagnostics
+{
+    public static void RunAll()
+    {
+        VerifyHugeUniformRegionStaysCompressed();
+        VerifyPageCopyOnWritePreservesUntouchedRegions();
+        VerifyRepeatedPatternLookupAndCopyOnWrite();
+        VerifyNegativePageCoordinates();
+        VerifyOverlapAndPatternValidation();
+        VerifyDisjointSplitAndOccupancyAccounting();
+        Console.WriteLine("PASS: compressed microvoxel regions, bounded page copy-on-write, and repeated-pattern indexing.");
+    }
+
+    private static void VerifyHugeUniformRegionStaysCompressed()
+    {
+        var store = new MicroVoxelRegionStore();
+        var bounds = new MicroVoxelRegionBounds(-2_000, 0, 0, 1_999, 99_999, 0);
+        store.AddUniform(bounds, 7);
+
+        Require(store.RegionCount == 1, "A 400-million-cell uniform strip must remain one descriptor.");
+        Require(store.OccupiedCount == 400_000_000L, "Uniform region occupancy must use 64-bit exact accounting.");
+        Require(store.TryGetMaterial(-2_000, 0, 0, out ushort first) && first == 7,
+            "The first uniform-region coordinate must return its material.");
+        Require(store.TryGetMaterial(1_999, 99_999, 0, out ushort last) && last == 7,
+            "The final uniform-region coordinate must return its material.");
+        Require(!store.TryGetMaterial(2_000, 99_999, 0, out _),
+            "Coordinates outside a compressed region must be empty.");
+    }
+
+    private static void VerifyPageCopyOnWritePreservesUntouchedRegions()
+    {
+        var store = new MicroVoxelRegionStore();
+        var bounds = new MicroVoxelRegionBounds(-2_000, 0, 0, 1_999, 99_999, 0);
+        store.AddUniform(bounds, 11);
+        long before = store.OccupiedCount;
+
+        MicroVoxelPageMaterialization? page = store.MaterializePage(0, 0, 0);
+        Require(page is not null, "Editing inside a compressed uniform region must materialize the touched page.");
+        Require(page!.Count == 256, "A 16³ page intersecting a one-cell-thick strip must contain 16×16 occupied cells.");
+        Require(store.OccupiedCount == before - page.Count,
+            "Materialization must transfer occupancy out of the region descriptor without losing cells.");
+        Require(store.RegionCount <= 6,
+            "Removing one page from a cuboid must produce no more than six remainder descriptors.");
+        Require(store.TryGetMaterial(32, 5, 0, out ushort untouched) && untouched == 11,
+            "A distant unedited coordinate must remain compressed and queryable.");
+
+        int index = (8 * 16 + 0) * 16 + 3;
+        Require(page.Materials[index] == 11 &&
+                (page.Occupancy[index >> 6] & (1UL << (index & 63))) != 0,
+            "The copied page must contain the correct material and occupancy bit.");
+
+        page.Materials[index] = 23;
+        Require(store.TryGetMaterial(3, 8, 0, out ushort stillOriginal) && stillOriginal == 11,
+            "Mutating a materialized page must not mutate the remaining compressed descriptor.");
+    }
+
+    private static void VerifyRepeatedPatternLookupAndCopyOnWrite()
+    {
+        var store = new MicroVoxelRegionStore();
+        var occupancy = new ulong[MicroVoxelRegionDescriptor.PatternWordCount];
+        var materials = new ushort[MicroVoxelRegionDescriptor.PatternCellCount];
+        SetPatternCell(occupancy, materials, 0, 0, 0, 4);
+        SetPatternCell(occupancy, materials, 1, 0, 0, 9);
+        SetPatternCell(occupancy, materials, 15, 15, 15, 12);
+
+        var bounds = new MicroVoxelRegionBounds(-17, -3, -1, 18, 16, 18);
+        store.AddRepeated(bounds, -16, -16, -16, occupancy, materials);
+        long originalCount = store.OccupiedCount;
+
+        // The source arrays are copied; subsequent caller changes cannot mutate the descriptor.
+        Array.Clear(occupancy);
+        Array.Clear(materials);
+        Require(store.TryGetMaterial(-16, -16, -16, out ushort a) && a == 4,
+            "Repeated pattern origin/material lookup failed.");
+        Require(store.TryGetMaterial(-15, -16, -16, out ushort b) && b == 9,
+            "Repeated pattern adjacent material lookup failed.");
+        Require(!store.TryGetMaterial(-14, -16, -16, out _),
+            "An unoccupied template position must remain empty.");
+
+        MicroVoxelPageMaterialization? page = store.MaterializePage(-1, -1, -1);
+        Require(page is not null, "A repeated pattern page must materialize on demand.");
+        Require(store.OccupiedCount == originalCount - page!.Count,
+            "Repeated pattern materialization must preserve total occupied positions.");
+        Require(store.TryGetMaterial(0, 0, 0, out ushort remaining) && remaining == 4,
+            "Pattern data outside the edited page must remain compressed and queryable.");
+    }
+
+    private static void VerifyNegativePageCoordinates()
+    {
+        var store = new MicroVoxelRegionStore();
+        store.AddUniform(new MicroVoxelRegionBounds(-17, -17, -17, -1, -1, -1), 5);
+
+        MicroVoxelPageMaterialization? page = store.MaterializePage(-1, -1, -1);
+        Require(page is not null, "Negative page coordinates must find compressed data.");
+        Require(page!.Count == 3_375,
+            "The negative page [-16..-1]³ must intersect the test region in 15³ cells.");
+
+        int localIndex = (15 * 16 + 15) * 16 + 15;
+        Require(page.Materials[localIndex] == 5 &&
+                (page.Occupancy[localIndex >> 6] & (1UL << (localIndex & 63))) != 0,
+            "The far corner of a negative page must map to local coordinate 15,15,15.");
+    }
+
+    private static void VerifyOverlapAndPatternValidation()
+    {
+        var store = new MicroVoxelRegionStore();
+        store.AddUniform(new MicroVoxelRegionBounds(0, 0, 0, 15, 15, 15), 1);
+        Expect<ArgumentException>(() =>
+            store.AddUniform(new MicroVoxelRegionBounds(15, 0, 0, 30, 15, 15), 2),
+            "Overlapping compressed regions must be rejected.");
+
+        Expect<ArgumentException>(() => MicroVoxelRegionDescriptor.Repeated(
+            new MicroVoxelRegionBounds(0, 0, 0, 15, 15, 15),
+            0, 0, 0, new ulong[1], new ushort[MicroVoxelRegionDescriptor.PatternCellCount]),
+            "Repeated occupancy data with the wrong length must be rejected.");
+
+        var occupancy = new ulong[MicroVoxelRegionDescriptor.PatternWordCount];
+        var materials = new ushort[MicroVoxelRegionDescriptor.PatternCellCount];
+        occupancy[0] = 1;
+        Expect<ArgumentException>(() => MicroVoxelRegionDescriptor.Repeated(
+            new MicroVoxelRegionBounds(0, 0, 0, 15, 15, 15),
+            0, 0, 0, occupancy, materials),
+            "An occupied pattern entry with material zero must be rejected.");
+    }
+
+    private static void VerifyDisjointSplitAndOccupancyAccounting()
+    {
+        var store = new MicroVoxelRegionStore();
+        var original = new MicroVoxelRegionBounds(-32, -32, -32, 31, 31, 31);
+        store.AddUniform(original, 6);
+        long initial = original.CellCount;
+
+        MicroVoxelPageMaterialization? page = store.MaterializePage(0, 0, 0);
+        Require(page is not null && page.Count == 4_096,
+            "Removing a fully contained page must materialize all 4,096 cells.");
+        Require(store.OccupiedCount + page.Count == initial,
+            "Region removal and page materialization must preserve total occupancy.");
+
+        IReadOnlyList<MicroVoxelRegionDescriptor> descriptors = store.CaptureDescriptors();
+        for (int i = 0; i < descriptors.Count; i++)
+        for (int j = i + 1; j < descriptors.Count; j++)
+            Require(!descriptors[i].Bounds.Intersects(descriptors[j].Bounds),
+                "Page subtraction must leave pairwise-disjoint descriptor bounds.");
+
+        Require(descriptors.Count == 6,
+            "Removing one interior page from a cuboid must create six non-overlapping slabs.");
+    }
+
+    private static void SetPatternCell(
+        ulong[] occupancy, ushort[] materials,
+        int x, int y, int z, ushort material)
+    {
+        int index = (y * 16 + z) * 16 + x;
+        occupancy[index >> 6] |= 1UL << (index & 63);
+        materials[index] = material;
+    }
+
+    private static void Expect<TException>(Action action, string message)
+        where TException : Exception
+    {
+        try
+        {
+            action();
+        }
+        catch (TException)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(message);
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException(message);
+    }
+}
