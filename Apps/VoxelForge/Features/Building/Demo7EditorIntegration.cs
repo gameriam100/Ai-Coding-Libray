@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media.Media3D;
 using NumericsVector3 = System.Numerics.Vector3;
 
