@@ -25,6 +25,7 @@
     <Compile Include="../Core/Rendering/ChunkDistanceMath.cs" Link="Source/ChunkDistanceMath.cs" />
     <Compile Include="../Core/Rendering/ChunkRangeMath.cs" Link="Source/ChunkRangeMath.cs" />
     <Compile Include="../Core/Rendering/ChunkRegionMath.cs" Link="Source/ChunkRegionMath.cs" />
+    <Compile Include="../Core/Rendering/MicroVoxelRayPayloadBuilder.cs" Link="Source/MicroVoxelRayPayloadBuilder.cs" />
     <Compile Include="../Core/Rendering/RayVoxelChunkData.cs" Link="Source/RayVoxelChunkData.cs" />
     <Compile Include="../Core/Rendering/PendingRayVoxelUploadQueue.cs" Link="Source/PendingRayVoxelUploadQueue.cs" />
     <Compile Include="../Core/Concurrency/ChunkBuildVersionTracker.cs" Link="Source/ChunkBuildVersionTracker.cs" />
