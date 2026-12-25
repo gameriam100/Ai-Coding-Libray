@@ -73,6 +73,24 @@ public partial class MainWindow
             CompressedRegionAdded?.Invoke(descriptor.Bounds);
         }
 
+        public void AddCompressedRegions(IReadOnlyList<MicroVoxelRegionDescriptor> descriptors)
+        {
+            ArgumentNullException.ThrowIfNull(descriptors);
+            if (descriptors.Count == 0) return;
+
+            foreach (MicroVoxelRegionDescriptor descriptor in descriptors)
+            {
+                ArgumentNullException.ThrowIfNull(descriptor);
+                EnsureNoMaterializedPageOverlap(descriptor.Bounds);
+            }
+
+            MicroVoxelRegionDescriptor[] combined =
+                _compressedRegions.CaptureDescriptors().Concat(descriptors).ToArray();
+            // ReplaceAll validates every overlap and checked occupancy count before
+            // publishing the new immutable region snapshot to background readers.
+            _compressedRegions.ReplaceAll(combined);
+        }
+
         public void RestoreCompressedRegions(
             IReadOnlyList<MicroVoxelRegionDescriptor> descriptors,
             bool notifyRenderChunks = false)
