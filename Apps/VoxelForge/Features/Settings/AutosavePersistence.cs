@@ -119,11 +119,7 @@ public partial class MainWindow
                             if (!File.Exists(regionPath))
                                 throw new InvalidDataException("The autosave microvoxel-region file is missing.");
                             using var regionStream = new FileStream(regionPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                            using var regionCompression = new BrotliStream(regionStream, CompressionMode.Decompress);
-                            using var regionReader = new BinaryReader(regionCompression);
-                            dto.MicroVoxelRegions = MicroVoxelRegionPersistenceBinaryCodec.Read(regionReader).ToList();
-                            if (regionCompression.ReadByte() != -1)
-                                throw new InvalidDataException("The autosave microvoxel-region file has trailing data.");
+                            dto.MicroVoxelRegions = MicroVoxelRegionPersistenceBinaryCodec.ReadSidecar(regionStream).ToList();
                         }
                         foreach (KeyValuePair<string, string> entry in manifest.ChunkFiles)
                         {
@@ -360,12 +356,8 @@ public partial class MainWindow
                 string regionPath = Path.Combine(chunksFolder, microVoxelRegionFile);
                 uncommittedChunkPaths.Add(regionPath);
                 using var regionStream = new FileStream(regionPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                using (var regionCompression = new BrotliStream(regionStream, CompressionLevel.Optimal, leaveOpen: true))
-                using (var regionWriter = new BinaryWriter(regionCompression))
-                {
-                    MicroVoxelRegionPersistenceBinaryCodec.Write(regionWriter, microVoxelRegions, cancellationToken);
-                    regionWriter.Flush();
-                }
+                MicroVoxelRegionPersistenceBinaryCodec.WriteSidecar(
+                    regionStream, microVoxelRegions, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
