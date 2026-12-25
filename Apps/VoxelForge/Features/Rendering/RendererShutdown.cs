@@ -125,6 +125,7 @@ internal sealed partial class VoxelOpenGlRenderer
         lock (_commandSync)
         {
             _pendingChunkUploads.Clear();
+            _pendingRayVoxelUploads.Clear();
             _pendingChunkRemovals.Clear();
             _residentChunks.Clear();
             _residentRegions.Clear();
