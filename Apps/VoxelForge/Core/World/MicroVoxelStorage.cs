@@ -117,6 +117,17 @@ public partial class MainWindow
         public bool HasCompressedRegionIn(MicroVoxelRegionBounds bounds) =>
             _compressedRegions.HasOccupiedIn(bounds);
 
+        public bool IntersectsCompressedRegion(MicroVoxelRegionBounds bounds) =>
+            _compressedRegions.Intersects(bounds);
+
+        public bool HasMaterializedPageIn(MicroVoxelRegionBounds bounds)
+        {
+            foreach (MicroPageKey key in _pages.Keys)
+                if (bounds.Intersects(GetPageBounds(key)))
+                    return true;
+            return false;
+        }
+
         public ushort this[MicroCell cell]
         {
             get => TryGetValue(cell, out ushort value) ? value :
