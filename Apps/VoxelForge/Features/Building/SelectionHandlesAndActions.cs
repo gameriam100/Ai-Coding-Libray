@@ -224,6 +224,7 @@ public partial class MainWindow
         long removedMicroCells = 0;
         bool canceled = false;
         bool interruptedByWorldEdit = false;
+        WorldEditHistorySnapshot? undoSnapshot = null;
         Exception? failure = null;
         long sliceStartedAt = Environment.TickCount64;
         long lastProgressUpdateAt = sliceStartedAt;
@@ -374,7 +375,7 @@ public partial class MainWindow
             // and the first storage batch begin.
             await Dispatcher.Yield(DispatcherPriority.Background);
             cancellation.Token.ThrowIfCancellationRequested();
-            WorldEditHistorySnapshot undoSnapshot = CaptureWorldEditHistorySnapshot();
+            undoSnapshot = CaptureWorldEditHistorySnapshot();
 
             // Both Fill and Clear replace the full selected parent-block volumes.
             // Remove compressed microvoxel occupancy in bounded descriptor space
@@ -467,7 +468,7 @@ public partial class MainWindow
         {
             bool changed = SelectionEditCommitRules.HasChanges(
                 dirtySelectionChunks.Count, removedMicroCells, customShapePlacedCount);
-            if (changed)
+            if (changed && undoSnapshot is not null)
                 _editHistory.PushUndo(undoSnapshot);
 
             try
