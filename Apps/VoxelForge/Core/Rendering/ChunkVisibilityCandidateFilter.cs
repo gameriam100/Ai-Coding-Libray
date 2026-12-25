@@ -4,8 +4,49 @@ internal readonly record struct RenderChunkKeyBounds(
     int MinX, int MinY, int MinZ,
     int MaxX, int MaxY, int MaxZ);
 
+internal readonly record struct CompressedRegionSeamOffsets(
+    int MinX, int MaxX, int MinY, int MaxY, int MinZ, int MaxZ);
+
 internal static class ChunkVisibilityCandidateFilter
 {
+    /// <summary>
+    /// Returns the one-chunk halo directions touched by compressed-region
+    /// bounds on each face of a render chunk. The other two axes use true range
+    /// overlap, so partial face coverage still marks the adjacent chunk.
+    /// </summary>
+    public static CompressedRegionSeamOffsets GetCompressedRegionSeamOffsets(
+        IReadOnlyList<MicroVoxelRegionBounds> regions,
+        MicroVoxelRegionBounds chunk)
+    {
+        ArgumentNullException.ThrowIfNull(regions);
+        if (regions.Count == 0)
+            return default;
+
+        static bool Overlaps(long minA, long maxA, long minB, long maxB) =>
+            minA <= maxB && maxA >= minB;
+
+        bool TouchesX(long x) => regions.Any(region =>
+            region.MinX <= x && region.MaxX >= x &&
+            Overlaps(region.MinY, region.MaxY, chunk.MinY, chunk.MaxY) &&
+            Overlaps(region.MinZ, region.MaxZ, chunk.MinZ, chunk.MaxZ));
+        bool TouchesY(long y) => regions.Any(region =>
+            region.MinY <= y && region.MaxY >= y &&
+            Overlaps(region.MinX, region.MaxX, chunk.MinX, chunk.MaxX) &&
+            Overlaps(region.MinZ, region.MaxZ, chunk.MinZ, chunk.MaxZ));
+        bool TouchesZ(long z) => regions.Any(region =>
+            region.MinZ <= z && region.MaxZ >= z &&
+            Overlaps(region.MinX, region.MaxX, chunk.MinX, chunk.MaxX) &&
+            Overlaps(region.MinY, region.MaxY, chunk.MinY, chunk.MaxY));
+
+        return new CompressedRegionSeamOffsets(
+            TouchesX(chunk.MinX) ? -1 : 0,
+            TouchesX(chunk.MaxX) ? 1 : 0,
+            TouchesY(chunk.MinY) ? -1 : 0,
+            TouchesY(chunk.MaxY) ? 1 : 0,
+            TouchesZ(chunk.MinZ) ? -1 : 0,
+            TouchesZ(chunk.MaxZ) ? 1 : 0);
+    }
+
     public static int GetCandidateRadius(int renderDistanceChunks) =>
         checked(Math.Max(0, renderDistanceChunks) + 2);
 
