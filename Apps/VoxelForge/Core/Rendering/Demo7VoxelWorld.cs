@@ -341,14 +341,14 @@ internal static class Demo7VoxelMaterials
     public static byte FromBlockId(string blockId)
     {
         string id = blockId.ToLowerInvariant();
-        if (id.Contains("grass") || id.Contains("leaf") || id.Contains("leaves")) return Grass;
+        if (id.Contains("leaves") || id.Contains("leaf")) return Leaves;
+        if (id.Contains("grass")) return Grass;
         if (id.Contains("dirt") || id.Contains("mud")) return Dirt;
         if (id.Contains("stone") || id.Contains("rock")) return Stone;
         if (id.Contains("sand")) return Sand;
         if (id.Contains("wood") || id.Contains("log") || id.Contains("plank")) return Wood;
         if (id.Contains("brick")) return Brick;
         if (id.Contains("glass")) return Glass;
-        if (id.Contains("leaf")) return Leaves;
         return Brick;
     }
 
@@ -364,4 +364,10 @@ internal static class Demo7VoxelMaterials
         Glass => "glass",
         _ => "grass_block"
     };
+}
+
+/// <summary>Runtime selection for the first Demo 7 engine vertical slice.</summary>
+internal static class Demo7EngineMode
+{
+    public static bool Active { get; set; } = true;
 }
