@@ -6,6 +6,7 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
     {
         VerifyResolutionSeparatedLazyHydration();
         VerifyBatchCoalescingAndDirtySnapshots();
+        VerifyBackingMutationOrdering();
         VerifyInvalidationRehydratesBackingStores();
         VerifySignedCoordinates();
         VerifyRandomizedMutationsAgainstOracle();
@@ -66,6 +67,53 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
             throw new InvalidOperationException("A dirty region snapshot did not preserve its revision and merged local bounds.");
         if (store.CaptureDirtySnapshots().Count != 0)
             throw new InvalidOperationException("Capturing dirty snapshots must consume only the captured dirty bounds.");
+    }
+
+    private static void VerifyBackingMutationOrdering()
+    {
+        ushort backingMaterial = 7;
+        bool backingWriteSawHydratedRegion = false;
+        var store = new HierarchicalVoxelWorldStore((resolution, key, chunk) =>
+        {
+            if (resolution != VoxelResolution.WholeBlock ||
+                key != new HierarchicalVoxelChunkKey(0, 0, 0))
+                return;
+            chunk.SetVoxel(4, 5, 6, backingMaterial);
+        });
+
+        store.ApplyBatch(
+            [new HierarchicalVoxelMutation(VoxelResolution.WholeBlock, 4, 5, 6, 11)],
+            () =>
+            {
+                // The callback represents the legacy persistence/backing write.
+                // It must run after the canonical region has been hydrated, so
+                // the existing data is not lost when the first edit arrives.
+                backingWriteSawHydratedRegion =
+                    store.MaterializedRegionCount == 1 && backingMaterial == 7;
+                backingMaterial = 11;
+            });
+
+        if (!backingWriteSawHydratedRegion || backingMaterial != 11 ||
+            !store.TryGetMaterial(VoxelResolution.WholeBlock, 4, 5, 6, out ushort result) ||
+            result != 11)
+            throw new InvalidOperationException("Canonical edits must hydrate old state before committing the backing write and hierarchy mutation.");
+
+        long revision = store.Revision;
+        bool threw = false;
+        try
+        {
+            store.ApplyBatch(
+                [new HierarchicalVoxelMutation(VoxelResolution.WholeBlock, 5, 5, 6, 12)],
+                () => throw new InvalidOperationException("Expected backing write failure."));
+        }
+        catch (InvalidOperationException)
+        {
+            threw = true;
+        }
+
+        if (!threw || store.Revision != revision ||
+            store.TryGetMaterial(VoxelResolution.WholeBlock, 5, 5, 6, out _))
+            throw new InvalidOperationException("A failed backing write must not publish a partial hierarchical mutation.");
     }
 
     private static void VerifyInvalidationRehydratesBackingStores()
