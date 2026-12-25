@@ -39,10 +39,13 @@ public partial class MainWindow
                 // Storage validates the entire incoming set and its overlap with
                 // materialized pages before publishing any descriptor.
                 _smallVoxels.AddCompressedRegions(additions);
+                // Mark the world dirty immediately after the atomic storage swap.
+                // If a later render refresh fails, closing this transaction still
+                // writes the committed page data into the autosave manifest.
+                ScheduleAutosave();
                 RefreshChunksForCompressedMicroRegions(
                     additions.Select(descriptor => descriptor.Bounds),
                     immediateBuild: true);
-                ScheduleAutosave();
             });
     }
 
