@@ -109,6 +109,22 @@ public partial class MainWindow
                     {
                         ProjectDto dto = manifest.Metadata;
                         dto.Blocks ??= [];
+                        dto.MicroVoxelRegions ??= [];
+                        if (!string.IsNullOrWhiteSpace(manifest.MicroVoxelRegionFile))
+                        {
+                            string regionFileName = manifest.MicroVoxelRegionFile;
+                            if (Path.GetFileName(regionFileName) != regionFileName)
+                                throw new InvalidDataException("Invalid autosave microvoxel-region filename.");
+                            string regionPath = Path.Combine(chunksFolder, regionFileName);
+                            if (!File.Exists(regionPath))
+                                throw new InvalidDataException("The autosave microvoxel-region file is missing.");
+                            using var regionStream = new FileStream(regionPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                            using var regionCompression = new BrotliStream(regionStream, CompressionMode.Decompress);
+                            using var regionReader = new BinaryReader(regionCompression);
+                            dto.MicroVoxelRegions = MicroVoxelRegionPersistenceBinaryCodec.Read(regionReader).ToList();
+                            if (regionCompression.ReadByte() != -1)
+                                throw new InvalidDataException("The autosave microvoxel-region file has trailing data.");
+                        }
                         foreach (KeyValuePair<string, string> entry in manifest.ChunkFiles)
                         {
                             string fileName = entry.Value;
@@ -277,9 +293,15 @@ public partial class MainWindow
             ? new Dictionary<string, string>(StringComparer.Ordinal)
             : new Dictionary<string, string>(_autosaveChunkFiles, StringComparer.Ordinal);
         ProjectDto metadata = CreateProjectDto(includeBlocks: false);
+        MicroVoxelRegionArchiveRecord[] microVoxelRegions =
+            metadata.MicroVoxelRegions?.ToArray() ?? Array.Empty<MicroVoxelRegionArchiveRecord>();
+        // Keep the potentially large descriptor archive out of the JSON manifest;
+        // the manifest references one immutable sidecar and remains the commit point.
+        metadata.MicroVoxelRegions = [];
 
         await Task.Run(
-            () => WriteAutosave(chunksFolder, manifestPath, chunks, files, metadata, cancellationToken),
+            () => WriteAutosave(chunksFolder, manifestPath, chunks, files, metadata,
+                microVoxelRegions, cancellationToken),
             cancellationToken);
 
         // Do not re-check cancellation after the writer returns: it may have
@@ -297,6 +319,7 @@ public partial class MainWindow
         string chunksFolder, string manifestPath,
         IReadOnlyList<RleVoxelWorld.AutosaveChunkSnapshot> chunks,
         Dictionary<string, string> files, ProjectDto metadata,
+        IReadOnlyList<MicroVoxelRegionArchiveRecord> microVoxelRegions,
         CancellationToken cancellationToken)
     {
         var uncommittedChunkPaths = new List<string>();
@@ -330,7 +353,28 @@ public partial class MainWindow
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            var manifest = new AutosaveManifest { Metadata = metadata, ChunkFiles = files };
+            string? microVoxelRegionFile = null;
+            if (microVoxelRegions.Count > 0)
+            {
+                microVoxelRegionFile = $"microvoxels.{Guid.NewGuid():N}.bin";
+                string regionPath = Path.Combine(chunksFolder, microVoxelRegionFile);
+                uncommittedChunkPaths.Add(regionPath);
+                using var regionStream = new FileStream(regionPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                using (var regionCompression = new BrotliStream(regionStream, CompressionLevel.Optimal, leaveOpen: true))
+                using (var regionWriter = new BinaryWriter(regionCompression))
+                {
+                    MicroVoxelRegionPersistenceBinaryCodec.Write(regionWriter, microVoxelRegions, cancellationToken);
+                    regionWriter.Flush();
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            var manifest = new AutosaveManifest
+            {
+                Metadata = metadata,
+                ChunkFiles = files,
+                MicroVoxelRegionFile = microVoxelRegionFile
+            };
             File.WriteAllText(temporaryPath, JsonSerializer.Serialize(manifest, JsonOptions));
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -338,7 +382,7 @@ public partial class MainWindow
             // remains authoritative and newly written chunks are safe to discard.
             File.Move(temporaryPath, manifestPath, true);
             uncommittedChunkPaths.Clear();
-            CleanupAutosaveChunkFiles(chunksFolder, files);
+            CleanupAutosaveChunkFiles(chunksFolder, files, microVoxelRegionFile);
         }
         finally
         {
@@ -361,12 +405,17 @@ public partial class MainWindow
             await RunAutosaveAsync();
     }
 
-    private void CleanupAutosaveChunkFiles(string chunksFolder, IReadOnlyDictionary<string, string> retainedFiles)
+    private void CleanupAutosaveChunkFiles(
+        string chunksFolder,
+        IReadOnlyDictionary<string, string> retainedFiles,
+        string? retainedMicroVoxelRegionFile = null)
     {
         try
         {
             if (!Directory.Exists(chunksFolder)) return;
             var retained = retainedFiles.Values.ToHashSet(StringComparer.Ordinal);
+            if (!string.IsNullOrWhiteSpace(retainedMicroVoxelRegionFile))
+                retained.Add(retainedMicroVoxelRegionFile);
             foreach (string path in Directory.EnumerateFiles(chunksFolder))
             {
                 string name = Path.GetFileName(path);
@@ -381,6 +430,7 @@ public partial class MainWindow
     {
         public ProjectDto Metadata { get; set; } = new();
         public Dictionary<string, string> ChunkFiles { get; set; } = new(StringComparer.Ordinal);
+        public string? MicroVoxelRegionFile { get; set; }
     }
 
     private sealed class AutosaveChunkFile
