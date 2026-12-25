@@ -84,11 +84,10 @@ public partial class MainWindow
                 EnsureNoMaterializedPageOverlap(descriptor.Bounds);
             }
 
-            MicroVoxelRegionDescriptor[] combined =
-                _compressedRegions.CaptureDescriptors().Concat(descriptors).ToArray();
-            // ReplaceAll validates every overlap and checked occupancy count before
-            // publishing the new immutable region snapshot to background readers.
-            _compressedRegions.ReplaceAll(combined);
+            // AppendRange validates only this batch against the page-local index
+            // and publishes shared immutable snapshot segments. It does not copy or
+            // revalidate every previously committed generated page.
+            _compressedRegions.AppendRange(descriptors);
         }
 
         public void RestoreCompressedRegions(
