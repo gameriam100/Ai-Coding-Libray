@@ -214,6 +214,27 @@ public partial class MainWindow
         OpenGlViewport?.InvalidateVisual();
     }
 
+    private void RefreshChunksForCompressedMicroRegions(
+        IEnumerable<MicroVoxelRegionBounds> bounds,
+        bool immediateBuild)
+    {
+        ArgumentNullException.ThrowIfNull(bounds);
+        var primary = new HashSet<RenderChunkKey>();
+        foreach (MicroVoxelRegionBounds region in bounds)
+            foreach (RenderChunkKey key in GetMicroRenderChunkKeys(region))
+                if (key.Y >= 0 && key.Y * RenderChunkSize < WorldHeight)
+                    primary.Add(key);
+        if (primary.Count == 0) return;
+
+        RenderChunkKey[] keys = primary.ToArray();
+        _chunkManifestRevision++;
+        RefreshDirtyChunkSet(
+            primary, keys,
+            immediateBuild,
+            updatePreview: !_isInteractive,
+            startDebounceOnImmediate: false);
+    }
+
     private void OnCompressedMicroVoxelRegionAdded(MicroVoxelRegionBounds bounds)
     {
         void RefreshAddedRegion()
