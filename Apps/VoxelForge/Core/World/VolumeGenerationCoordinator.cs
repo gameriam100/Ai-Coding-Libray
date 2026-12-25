@@ -236,7 +236,12 @@ internal readonly record struct VolumeGenerationMetricsSnapshot(
     long CurrentInFlightBytes,
     long PeakInFlightBytes,
     long CancelledWorkers,
-    long FailedWorkers);
+    long FailedWorkers,
+    long WorkerBatches,
+    double WorkerMilliseconds,
+    long WorkerAllocatedBytes,
+    long WorkerInputCells,
+    int PeakWorkerConcurrency);
 
 /// <summary>
 /// Thread-safe generation counters. In-flight bytes reserve the maximum page-batch
@@ -253,6 +258,11 @@ internal sealed class VolumeGenerationMetrics
     private long _peakInFlightBytes;
     private long _cancelledWorkers;
     private long _failedWorkers;
+    private long _workerBatches;
+    private long _workerElapsedTicks;
+    private long _workerAllocatedBytes;
+    private long _workerInputCells;
+    private int _peakWorkerConcurrency;
 
     public VolumeGenerationMetricsSnapshot Snapshot => new(
         Interlocked.Read(ref _processedPages),
@@ -262,7 +272,12 @@ internal sealed class VolumeGenerationMetrics
         Interlocked.Read(ref _currentInFlightBytes),
         Interlocked.Read(ref _peakInFlightBytes),
         Interlocked.Read(ref _cancelledWorkers),
-        Interlocked.Read(ref _failedWorkers));
+        Interlocked.Read(ref _failedWorkers),
+        Interlocked.Read(ref _workerBatches),
+        Interlocked.Read(ref _workerElapsedTicks) * 1000.0 / Stopwatch.Frequency,
+        Interlocked.Read(ref _workerAllocatedBytes),
+        Interlocked.Read(ref _workerInputCells),
+        Volatile.Read(ref _peakWorkerConcurrency));
 
     internal void Reserve(long bytes)
     {
@@ -280,8 +295,27 @@ internal sealed class VolumeGenerationMetrics
         Interlocked.Add(ref _payloadBytes, payloadBytes);
     }
 
+    internal void RecordWorkerBatch(
+        int concurrencyLevel,
+        double milliseconds,
+        long allocatedBytes,
+        int inputCells)
+    {
+        Interlocked.Increment(ref _workerBatches);
+        Interlocked.Add(ref _workerElapsedTicks, ToStopwatchTicks(milliseconds));
+        Interlocked.Add(ref _workerAllocatedBytes, Math.Max(0, allocatedBytes));
+        Interlocked.Add(ref _workerInputCells, Math.Max(0, inputCells));
+        UpdateMaximum(ref _peakWorkerConcurrency, Math.Clamp(concurrencyLevel, 0, 4));
+    }
+
     internal void RecordCancelled() => Interlocked.Increment(ref _cancelledWorkers);
     internal void RecordFailed() => Interlocked.Increment(ref _failedWorkers);
+
+    private static long ToStopwatchTicks(double milliseconds)
+    {
+        if (!double.IsFinite(milliseconds) || milliseconds <= 0) return 0;
+        return (long)Math.Min(long.MaxValue, milliseconds * Stopwatch.Frequency / 1000.0);
+    }
 
     private static void UpdateMaximum(ref long location, long value)
     {
@@ -487,7 +521,7 @@ internal sealed class VolumeGenerationCoordinator
                         if (processedPages > 0)
                         {
                             metrics.RecordBatch(processedPages, nonEmptyPages, payloadBytes);
-                            workerScheduler.RecordBuild(
+                            metrics.RecordWorkerBatch(
                                 concurrencyLevel,
                                 timer.Elapsed.TotalMilliseconds,
                                 allocatedBytes,
