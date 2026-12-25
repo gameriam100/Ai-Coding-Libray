@@ -37,7 +37,7 @@ internal static class Program
             BuildingInteractionDiagnostics.RunAll();
             PlayerInputBufferDiagnostics.RunAll();
             PlayerMovementDiagnostics.RunAll();
-            Console.WriteLine("PASS: normalized first-person movement, frame clamps, key-release gating, and swept collision checks completed.");
+            Console.WriteLine("PASS: deterministic first-person movement, creative controls, restart pose handoff, key-release gating, and full/micro/custom collision sweeps completed.");
             Console.WriteLine("PASS: first-person hold-repeat gating, viewport clip watchdog, and mouse-input checks completed.");
             Console.WriteLine("PASS: atomic mouse-delta accumulation, clearing, and concurrent input checks completed.");
             Console.WriteLine("PASS: signed collision occupancy, six-face winding, packed mesh, GPU range, and chunk visibility checks completed.");

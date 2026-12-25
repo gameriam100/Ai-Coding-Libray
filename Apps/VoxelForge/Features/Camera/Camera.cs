@@ -463,20 +463,35 @@ public partial class MainWindow
             }
             else simulationCts.Dispose();
         }
-        PlayerMotionSnapshot? snapshot =
-            _playerSimulation.GetLatestPose(stoppedRevision) ?? _playerSnapshotMailbox.TakeLatest();
-        if (snapshot is PlayerMotionSnapshot latest && latest.Revision == stoppedRevision)
-        {
-            if (retainLatestCamera)
-            {
-                _lastAppliedCameraPoseSequence = latest.PoseSequence;
-                _lastAppliedInputSequence = latest.InputSequence;
-                return latest;
-            }
+        PlayerMotionSnapshot? canonicalSnapshot = _playerSimulation.GetLatestPose(stoppedRevision);
+        PlayerMotionSnapshot? pendingSnapshot = canonicalSnapshot is null
+            ? _playerSnapshotMailbox.TakeLatest()
+            : null;
+        PlayerMovementPoseSnapshot? latestPose = PlayerMovementPoseSelector.SelectForRestart(
+            stoppedRevision,
+            ToMovementPose(canonicalSnapshot),
+            ToMovementPose(pendingSnapshot));
+        if (latestPose is not PlayerMovementPoseSnapshot latest || !retainLatestCamera)
             return null;
-        }
-        return null;
+
+        _lastAppliedCameraPoseSequence = latest.PoseSequence;
+        _lastAppliedInputSequence = latest.InputSequence;
+        return new PlayerMotionSnapshot(
+            latest.Revision,
+            new Point3D(latest.Eye.X, latest.Eye.Y, latest.Eye.Z),
+            latest.Yaw,
+            latest.Pitch,
+            latest.PoseSequence,
+            latest.InputSequence);
     }
+
+    private static PlayerMovementPoseSnapshot? ToMovementPose(PlayerMotionSnapshot? snapshot) =>
+        snapshot is PlayerMotionSnapshot value
+            ? new PlayerMovementPoseSnapshot(
+                value.Revision,
+                new PlayerPosition(value.Eye.X, value.Eye.Y, value.Eye.Z),
+                value.Yaw, value.Pitch, value.PoseSequence, value.InputSequence)
+            : null;
 
     private void ApplyLatestPlayerMotionSnapshot()
     {
