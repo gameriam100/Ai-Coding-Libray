@@ -225,9 +225,9 @@ internal sealed partial class VoxelOpenGlRenderer
         DrawDetailInstances(frustum, viewProjection, camera.Position,
             detailFadeEndSquared, microvoxelLodEnabled);
 
-        // The retained hybrid renderer submits indexed base geometry and
-        // grouped 16³ microvoxel DDA proxies. Full-block/custom-shape DDA remains
-        // behind the Step 3 developer toggle until GPU runtime parity is accepted.
+        // The active renderer submits every world voxel class through the
+        // shared DDA proxy/instance path. Ray-only chunks contain no indexed voxel
+        // triangles; this compatibility loop is inert for unified-renderer chunks.
         (int rayDrawCalls, int rayChunkCount) =
             DrawRayVoxelInstances(viewProjection, camera, frustum, residentChunks, microvoxelLodEnabled, lodFadeStartSquared, lodFadeEndSquared, horizontalFadeStart, horizontalFadeEnd, verticalFadeStart, verticalFadeEnd, skyLighting.Item1, skyLighting.Item2, skyLighting.Item3, skyLighting.Item4);
         PublishChunkSubmissionMetrics(residentChunkCount,
