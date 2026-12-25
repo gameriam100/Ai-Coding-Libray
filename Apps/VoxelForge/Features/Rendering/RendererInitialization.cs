@@ -14,20 +14,20 @@ internal sealed partial class VoxelOpenGlRenderer
                 InitializeGraphicsCapabilities();
                 break;
             case 1:
-                _blockProgram = CreateProgram(BlockVertexShader, BlockFragmentShader);
-                _blockOpaqueProgram = CreateProgram(BlockVertexShader, BlockOpaqueFragmentShader);
+                _blockProgram = CreateProgram("block surface", BlockVertexShader, BlockFragmentShader);
+                _blockOpaqueProgram = CreateProgram("opaque block surface", BlockVertexShader, BlockOpaqueFragmentShader);
                 break;
             case 2:
-                _lineProgram = CreateProgram(LineVertexShader, LineFragmentShader);
+                _lineProgram = CreateProgram("line overlay", LineVertexShader, LineFragmentShader);
                 break;
             case 3:
-                _particleProgram = CreateProgram(ParticleVertexShader, ParticleFragmentShader);
+                _particleProgram = CreateProgram("particle", ParticleVertexShader, ParticleFragmentShader);
                 break;
             case 4:
-                _overlayProgram = CreateProgram(OverlayVertexShader, OverlayFragmentShader);
+                _overlayProgram = CreateProgram("editor overlay", OverlayVertexShader, OverlayFragmentShader);
                 break;
             case 5:
-                _presentProgram = CreateProgram(PresentVertexShader, PresentFragmentShader);
+                _presentProgram = CreateProgram("scaled-frame presentation", PresentVertexShader, PresentFragmentShader);
                 break;
             case 6:
                 var skybox = new SkyboxMesh();
