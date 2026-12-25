@@ -355,6 +355,7 @@ internal sealed class VolumeGenerationCoordinator
         VolumeGenerationOptions? options = null,
         VolumeGenerationPatternTemplate? repeatedPattern = null,
         VolumeGenerationMetrics? metrics = null,
+        Func<bool>? canAdmitBatch = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -495,6 +496,7 @@ internal sealed class VolumeGenerationCoordinator
             {
                 while (true)
                 {
+                    await WaitForAdmissionAsync(canAdmitBatch, token).ConfigureAwait(false);
                     await batchSlots.WaitAsync(token).ConfigureAwait(false);
                     metrics.Reserve(reservedBatchBytes);
                     bool reservationOwned = true;
