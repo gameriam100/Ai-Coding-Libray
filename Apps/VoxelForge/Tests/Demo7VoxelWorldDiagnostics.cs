@@ -9,6 +9,7 @@ internal static class Demo7VoxelWorldDiagnostics
     {
         VerifyDemoWorldAndGpuLayout();
         VerifyRayPlacementAndRemoval();
+        VerifyDefaultEditorCameraCanEditWorld();
         VerifyEmptyRegionSummaries();
     }
 
@@ -87,6 +88,43 @@ internal static class Demo7VoxelWorldDiagnostics
         Require(world.TryGetGpuSnapshot(1, out Demo7VoxelGpuSnapshot? changed) && changed is not null &&
                 changed.Revision == 3,
             "Edits must publish a new GPU snapshot revision.");
+    }
+
+    private static void VerifyDefaultEditorCameraCanEditWorld()
+    {
+        var world = new Demo7VoxelWorld();
+        const double yaw = 0.78;
+        const double pitch = 0.42;
+        const double distance = 82.0;
+        const double focusX = Demo7VoxelWorld.Width * 0.5;
+        const double focusY = 12.0;
+        const double focusZ = Demo7VoxelWorld.Depth * 0.5;
+        double cosinePitch = Math.Cos(pitch);
+
+        var cameraPosition = new Vector3(
+            (float)(focusX + distance * Math.Sin(yaw) * cosinePitch),
+            (float)(focusY + distance * Math.Sin(pitch)),
+            (float)(focusZ + distance * Math.Cos(yaw) * cosinePitch));
+        var focus = new Vector3((float)focusX, (float)focusY, (float)focusZ);
+        var ray = new Demo7VoxelRay(cameraPosition, Vector3.Normalize(focus - cameraPosition));
+
+        Require(world.TryRaycast(ray, 192f, out Demo7VoxelHit hit),
+            "The default Demo 7 orbit camera center ray must hit the starter terrain.");
+        int initialCount = world.SolidCount;
+
+        Require(world.TryApplyEdit(ray, place: true, Demo7VoxelMaterials.Wood, 192f,
+                out Demo7VoxelEditResult placement) && placement.Placed,
+            "The default Demo 7 camera ray must place a block on the targeted terrain face.");
+        Require(world.GetMaterial(placement.X, placement.Y, placement.Z) == Demo7VoxelMaterials.Wood,
+            "Default-camera placement must update the authoritative voxel world.");
+
+        Require(world.TryApplyEdit(ray, place: false, Demo7VoxelMaterials.Empty, 192f,
+                out Demo7VoxelEditResult removal) && !removal.Placed,
+            "The default Demo 7 camera ray must remove the block it just placed.");
+        Require(removal.X == placement.X && removal.Y == placement.Y && removal.Z == placement.Z,
+            "Default-camera removal must target the newly placed voxel.");
+        Require(world.SolidCount == initialCount && hit.Material != Demo7VoxelMaterials.Empty,
+            "Default-camera placement/removal must preserve the starter world's occupied count.");
     }
 
     private static void VerifyEmptyRegionSummaries()
