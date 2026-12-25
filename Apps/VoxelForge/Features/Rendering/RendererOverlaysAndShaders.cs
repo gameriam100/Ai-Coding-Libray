@@ -281,7 +281,7 @@ internal sealed partial class VoxelOpenGlRenderer
     {
         // Raw GLSL strings and external shader files can carry leading newlines or
         // a UTF-8 BOM. Keep #version at the first source line for strict drivers.
-        source = source.TrimStart('\\uFEFF', '\\u200B', '\\r', '\\n', ' ', '\\t');
+        source = source.TrimStart('\uFEFF', '\u200B', '\r', '\n', ' ', '\t');
         if (string.IsNullOrWhiteSpace(source))
             throw new InvalidOperationException($"OpenGL program '{programName}' supplied an empty {type} source.");
 
@@ -312,7 +312,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private static string NumberShaderSource(string source)
     {
-        string[] lines = source.Replace("\\r\\n", "\\n").Replace('\\r', '\\n').Split('\\n');
+        string[] lines = source.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         return string.Join(Environment.NewLine,
             lines.Select((line, index) => $"{index + 1:D4}: {line}"));
     }
