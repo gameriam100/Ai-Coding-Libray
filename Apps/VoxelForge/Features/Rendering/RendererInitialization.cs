@@ -24,24 +24,31 @@ internal sealed partial class VoxelOpenGlRenderer
                 }
                 break;
             case 2:
-                _lineProgram = CreateProgram("line overlay", LineVertexShader, LineFragmentShader);
+                if (!Demo7EngineMode.Active)
+                    _lineProgram = CreateProgram("line overlay", LineVertexShader, LineFragmentShader);
                 break;
             case 3:
-                _particleProgram = CreateProgram("particle", ParticleVertexShader, ParticleFragmentShader);
+                if (!Demo7EngineMode.Active)
+                    _particleProgram = CreateProgram("particle", ParticleVertexShader, ParticleFragmentShader);
                 break;
             case 4:
-                _overlayProgram = CreateProgram("editor overlay", OverlayVertexShader, OverlayFragmentShader);
+                if (!Demo7EngineMode.Active)
+                    _overlayProgram = CreateProgram("editor overlay", OverlayVertexShader, OverlayFragmentShader);
                 break;
             case 5:
-                _presentProgram = CreateProgram("scaled-frame presentation", PresentVertexShader, PresentFragmentShader);
+                if (!Demo7EngineMode.Active)
+                    _presentProgram = CreateProgram("scaled-frame presentation", PresentVertexShader, PresentFragmentShader);
                 break;
             case 6:
-                var skybox = new SkyboxMesh();
-                lock (_skyTimeSync)
+                if (!Demo7EngineMode.Active)
                 {
-                    _skyboxMesh = skybox;
-                    if (_pendingSkyTime is double savedTime) skybox.SetTime(savedTime);
-                    if (_pendingSkyTimeSpeed is double savedSpeed) skybox.SetTimeSpeed(savedSpeed);
+                    var skybox = new SkyboxMesh();
+                    lock (_skyTimeSync)
+                    {
+                        _skyboxMesh = skybox;
+                        if (_pendingSkyTime is double savedTime) skybox.SetTime(savedTime);
+                        if (_pendingSkyTimeSpeed is double savedSpeed) skybox.SetTimeSpeed(savedSpeed);
+                    }
                 }
                 break;
             case 7:
@@ -79,6 +86,10 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private void InitializeRendererResources()
     {
+        // Demo 7 owns its own full-screen ray program, world textures and VAO.
+        // Do not allocate legacy mesh, grid, particle or overlay resources.
+        if (Demo7EngineMode.Active) return;
+
         _presentTextureLoc = GL.GetUniformLocation(_presentProgram, "uSource");
         _presentVao = GL.GenVertexArray();
         _crosshairVao = GL.GenVertexArray();
