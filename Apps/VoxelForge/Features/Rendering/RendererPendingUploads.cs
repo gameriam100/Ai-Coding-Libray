@@ -81,6 +81,8 @@ internal sealed partial class VoxelOpenGlRenderer
                     static data => data.UploadBytes,
                     allowSingleOversizedFallback: uploadCount == 0,
                     out _);
+                for (int i = 0; i < rayUploadCount; i++)
+                    _inFlightRayVoxelUploadKeys.Add(_pendingRayVoxelUploadScratch[i].Key);
             }
 
             overlayPending = _overlayLinesPending;
@@ -291,18 +293,28 @@ internal sealed partial class VoxelOpenGlRenderer
             // A full mesh, removal, or clear that arrived after this frame took
             // its queue snapshot supersedes the retry. Do not let an older ray
             // payload overwrite the newer chunk generation.
-            bool superseded;
-            lock (_commandSync)
+            try
             {
-                superseded = _disposed || _clearChunksPending ||
-                    _pendingChunkRemovals.Contains(key) ||
-                    _pendingChunkUploads.ContainsKey(key);
+                bool superseded;
+                lock (_commandSync)
+                {
+                    superseded = _disposed || _clearChunksPending ||
+                        _pendingChunkRemovals.Contains(key) ||
+                        _pendingChunkUploads.ContainsKey(key) ||
+                        _cancelledInFlightRayVoxelUploadKeys.Contains(key);
+                }
+                if (!superseded && _chunks.ContainsKey(key) &&
+                    !SetChunkRayVoxelData(key, retry.Value))
+                    RequeueRayVoxelUpload(key, retry.Value);
             }
-            if (superseded || !_chunks.ContainsKey(key))
-                continue;
-
-            if (!SetChunkRayVoxelData(key, retry.Value))
-                RequeueRayVoxelUpload(key, retry.Value);
+            finally
+            {
+                lock (_commandSync)
+                {
+                    _inFlightRayVoxelUploadKeys.Remove(key);
+                    _cancelledInFlightRayVoxelUploadKeys.Remove(key);
+                }
+            }
         }
 
         if (overlayPending)
