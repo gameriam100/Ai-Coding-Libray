@@ -98,7 +98,7 @@ internal sealed class MicroVoxelRegionDescriptor
         ReadOnlySpan<ulong> occupancy,
         ReadOnlySpan<ushort> materials)
         : this(bounds, patternOriginX, patternOriginY,
-            occupancy.ToArray(), materials.ToArray(), validateAndShare: true)
+            occupancy.ToArray(), materials.ToArray())
     {
     }
 
