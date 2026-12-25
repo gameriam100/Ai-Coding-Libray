@@ -41,7 +41,7 @@ public partial class MainWindow
                 up * (ndcY * Math.Tan(halfVertical));
             if (direction.LengthSquared < 1e-10) return false;
             direction.Normalize();
-            origin = perspective.Position;
+            origin = new Vector3D(perspective.Position.X, perspective.Position.Y, perspective.Position.Z);
         }
         else if (camera is OrthographicCamera orthographic)
         {
@@ -55,7 +55,7 @@ public partial class MainWindow
             if (up.LengthSquared < 1e-10) up = new Vector3D(0, 1, 0);
             else up.Normalize();
 
-            origin = orthographic.Position +
+            origin = new Vector3D(orthographic.Position.X, orthographic.Position.Y, orthographic.Position.Z) +
                 right * (ndcX * orthographic.Width * 0.5) +
                 up * (ndcY * orthographic.Width / Math.Max(width / height, 0.01) * 0.5);
             direction = forward;
