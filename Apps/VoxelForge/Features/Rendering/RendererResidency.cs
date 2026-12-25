@@ -5,6 +5,8 @@ using OpenTK.Mathematics;
 namespace VoxelForge.Native;
 internal sealed partial class VoxelOpenGlRenderer
 {
+    private static readonly Comparison<GraphicsRegionKey> ResidentRegionKeyComparison = CompareRegionKeys;
+
     private void RebuildResidentEntriesFromChunks()
     {
         _residentChunks.Clear();
@@ -101,56 +103,36 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private void InsertResidentRegionEntry(GraphicsRegionKey region, Matrix4 regionModel, int chunkIndex)
     {
-        int low = 0, high = _residentRegions.Count;
-        while (low < high)
-        {
-            int middle = low + ((high - low) >> 1);
-            if (CompareRegionKeys(_residentRegions[middle].Region, region) < 0) low = middle + 1;
-            else high = middle;
-        }
-
-        if (low < _residentRegions.Count && _residentRegions[low].Region == region)
-        {
-            RenderRegionEntry existing = _residentRegions[low];
-            _residentRegions[low] = existing with { ChunkCount = existing.ChunkCount + 1 };
-        }
-        else
-        {
-            _residentRegions.Insert(low, new RenderRegionEntry(region, regionModel, chunkIndex, 1));
-        }
-
-        for (int i = low + 1; i < _residentRegions.Count; i++)
-        {
-            RenderRegionEntry following = _residentRegions[i];
-            _residentRegions[i] = following with { FirstChunkIndex = following.FirstChunkIndex + 1 };
-        }
+        ResidentRegionRangeIndex.InsertChunk(
+            _residentRegions,
+            region,
+            chunkIndex,
+            ResidentRegionKeyComparison,
+            static entry => entry.Region,
+            static entry => entry.FirstChunkIndex,
+            static entry => entry.ChunkCount,
+            static (entry, first, count) => entry with
+            {
+                FirstChunkIndex = first,
+                ChunkCount = count
+            },
+            (key, first, count) => new RenderRegionEntry(key, regionModel, first, count));
     }
 
     private void RemoveResidentRegionEntry(GraphicsRegionKey region)
     {
-        int low = 0, high = _residentRegions.Count - 1;
-        while (low <= high)
-        {
-            int middle = low + ((high - low) >> 1);
-            int comparison = CompareRegionKeys(_residentRegions[middle].Region, region);
-            if (comparison == 0)
+        ResidentRegionRangeIndex.RemoveChunk(
+            _residentRegions,
+            region,
+            ResidentRegionKeyComparison,
+            static entry => entry.Region,
+            static entry => entry.FirstChunkIndex,
+            static entry => entry.ChunkCount,
+            static (entry, first, count) => entry with
             {
-                RenderRegionEntry existing = _residentRegions[middle];
-                if (existing.ChunkCount == 1)
-                    _residentRegions.RemoveAt(middle);
-                else
-                    _residentRegions[middle] = existing with { ChunkCount = existing.ChunkCount - 1 };
-
-                for (int i = middle + 1; i < _residentRegions.Count; i++)
-                {
-                    RenderRegionEntry following = _residentRegions[i];
-                    _residentRegions[i] = following with { FirstChunkIndex = following.FirstChunkIndex - 1 };
-                }
-                return;
-            }
-            if (comparison < 0) low = middle + 1;
-            else high = middle - 1;
-        }
+                FirstChunkIndex = first,
+                ChunkCount = count
+            });
     }
 
     private static int CompareRegionKeys(GraphicsRegionKey left, GraphicsRegionKey right)
