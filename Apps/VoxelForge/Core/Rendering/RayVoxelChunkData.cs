@@ -4,11 +4,10 @@ using System.Collections.Generic;
 namespace VoxelForge.Native;
 
 /// <summary>
-/// Compact CPU-side payload for the unified GPU voxel-ray renderer.
-/// The fine 16³ texture stores one byte per voxel: zero is empty, one selects
-/// the instance palette, and higher values select relative material layers.
-/// Two additional occupancy-only textures summarize 2³ and 8³ parent cells.
-/// All three textures use X-fastest, then Z, then Y layout.
+/// Compact CPU-side payload for the GPU voxel-ray renderer.
+/// A shape is stored as one byte per voxel: zero is empty, one selects the
+/// instance palette, and higher values select relative material layers. The layout matches the ray shader's X-fastest
+/// 3D texture addressing: x + Size * (z + Size * y).
 /// </summary>
 internal sealed class RayVoxelShape
 {
@@ -16,22 +15,11 @@ internal sealed class RayVoxelShape
     public const int VoxelCount = Size * Size * Size;
 
     private readonly byte[] _voxels;
-    private readonly byte[] _twoCellOccupancy;
-    private readonly byte[] _eightCellOccupancy;
-
-    public const int TwoCellSize = Size / 2;
-    public const int TwoCellCount = TwoCellSize * TwoCellSize * TwoCellSize;
-    public const int EightCellSize = Size / 8;
-    public const int EightCellCount = EightCellSize * EightCellSize * EightCellSize;
-    public const int HierarchyBytes = VoxelCount + TwoCellCount + EightCellCount;
 
     public ReadOnlyMemory<byte> Voxels => _voxels;
-    public ReadOnlyMemory<byte> TwoCellOccupancy => _twoCellOccupancy;
-    public ReadOnlyMemory<byte> EightCellOccupancy => _eightCellOccupancy;
     public bool IsEmpty { get; }
     public int OccupiedVoxelCount { get; }
     public string[] MaterialIds { get; }
-    public long UploadBytes => HierarchyBytes;
 
     public RayVoxelShape(ReadOnlySpan<bool> occupancy, ReadOnlySpan<byte> materials = default, string[]? materialIds = null)
     {
@@ -41,21 +29,13 @@ internal sealed class RayVoxelShape
             throw new ArgumentException($"Material data must contain exactly {VoxelCount} values.", nameof(materials));
 
         _voxels = new byte[VoxelCount];
-        _twoCellOccupancy = new byte[TwoCellCount];
-        _eightCellOccupancy = new byte[EightCellCount];
         int occupied = 0;
-        for (int y = 0; y < Size; y++)
-        for (int z = 0; z < Size; z++)
-        for (int x = 0; x < Size; x++)
+        for (int i = 0; i < VoxelCount; i++)
         {
-            int index = x + Size * (z + Size * y);
-            if (!occupancy[index]) continue;
-
+            if (!occupancy[i]) continue;
             // Reserve zero for empty space. Preserve the full non-zero byte range.
-            byte material = materials.IsEmpty ? (byte)1 : materials[index];
-            _voxels[index] = material == 0 ? (byte)1 : material;
-            _twoCellOccupancy[(x >> 1) + TwoCellSize * ((z >> 1) + TwoCellSize * (y >> 1))] = 255;
-            _eightCellOccupancy[(x >> 3) + EightCellSize * ((z >> 3) + EightCellSize * (y >> 3))] = 255;
+            byte material = materials.IsEmpty ? (byte)1 : materials[i];
+            _voxels[i] = material == 0 ? (byte)1 : material;
             occupied++;
         }
 
@@ -94,7 +74,7 @@ internal readonly record struct RayVoxelInstance(byte X, byte Y, byte Z, ushort 
     byte SunlightNegativeX = 255, byte SunlightPositiveZ = 255, byte SunlightNegativeZ = 255);
 
 /// <summary>
-/// Immutable worker-thread output for one render chunk's DDA proxies.
+/// Immutable worker-thread output for one chunk's ray-renderable blocks.
 /// Shape indices address Shapes; instance positions are local to the chunk.
 /// </summary>
 internal sealed class RayVoxelChunkData
@@ -106,7 +86,7 @@ internal sealed class RayVoxelChunkData
     public RayVoxelInstance[] Instances { get; }
     public bool IsEmpty => Instances.Length == 0;
     public long UploadBytes => checked((long)Instances.Length * 15L +
-        Shapes.Sum(static shape => shape.UploadBytes));
+        (long)Shapes.Length * RayVoxelShape.VoxelCount);
 
     public RayVoxelChunkData(RayVoxelShape[] shapes, RayVoxelInstance[] instances)
     {
@@ -122,8 +102,8 @@ internal sealed class RayVoxelChunkData
 }
 
 /// <summary>
-/// Reusable builder for render-chunk snapshots. Repeated placements of the same
-/// shape share one fine texture and its two derived occupancy summaries.
+/// Reusable builder for chunk snapshots. Repeated placements of the same
+/// block definition share one shape-table entry rather than duplicating payloads.
 /// </summary>
 internal sealed class RayVoxelChunkDataBuilder
 {
