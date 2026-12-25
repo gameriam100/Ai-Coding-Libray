@@ -154,7 +154,7 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.DepthFunc(DepthFunction.Lequal);
         GL.Disable(EnableCap.CullFace);
         GL.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
-        InitializeRayVoxelShader();
+        // Demo 7 owns the active world shader and texture set; do not initialize the retired per-block proxy ray renderer.
     }
 
     private void InitializeGpuTimerQueries()
