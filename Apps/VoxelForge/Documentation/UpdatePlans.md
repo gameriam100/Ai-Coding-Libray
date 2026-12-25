@@ -196,7 +196,7 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 
 ## Update 21 — high-volume tiny-voxel and custom-volume generation
 
-**Status:** Steps 1–4 implemented on `plan/high-volume-microvoxel-generation`; Steps 5–7 remain. Step 4 adds descriptor-aware grouped DDA render preparation, render-chunk indexing, and compressed-page collision queries. The generation coordinator is not yet connected to the Generate UI or live world-commit/undo/persistence path.
+**Status:** Steps 1–5 implemented on `plan/high-volume-microvoxel-generation`; Steps 6–7 remain. Step 5 adds stable-ID compressed-region project/autosave persistence, descriptor-aware undo/redo snapshots, and a single undo/autosave transaction scope for generation batches. The transaction scope is ready for the Generate UI, which remains Step 6.
 
 ### Goal
 
@@ -273,12 +273,13 @@ Transfer only the ideas that fit VoxelForge's data and runtime contracts: bit-pa
    - Do not introduce a per-voxel draw call, mesh object, physics object, or GPU allocation.
    - **Acceptance:** bounded upload bytes per frame; no stale payload replaces newer data; all six face orientations, ray picking, collision, and mixed regular/microvoxel chunks remain correct.
 
-5. **Step 5 — one logical undo transaction and persistence.**
-   - Represent Generate as one logical action with a compact descriptor plus page deltas or compressed before/after snapshots as required.
-   - Integrate with existing autosave batch gates. Dirty-region writes are bounded; publish the manifest only after the complete transaction commits.
-   - Define cancellation semantics: retain completed batches as one undoable partial operation or roll them back before reporting cancellation. Never leave untracked partial data.
-   - Preserve project load/save, autosave recovery, undo/redo, stable block IDs, material IDs, and signed coordinate behavior.
-   - **Acceptance:** one undo reverses the entire generated operation; redo restores it; interrupted saves recover to the last committed manifest; cancellation never leaves untracked world data.
+5. **Step 5 — one logical undo transaction and persistence (implemented; UI hookup remains Step 6).**
+    - Persist compressed uniform/repeated descriptors using stable block IDs, never session-local material IDs. The binary .vxf version 2 archive adds a bounded descriptor section outside JSON metadata; version 1 archives remain readable. Repeated patterns store occupancy bits, a compact stable-ID palette, and palette indexes.
+    - Autosave writes a versioned Brotli sidecar first, then atomically swaps the existing manifest to reference it. The prior manifest remains authoritative until the new sidecar and manifest are complete; abandoned sidecars are cleaned only after commit. Legacy manifests without a sidecar remain readable.
+    - Undo/redo capture materialized microvoxels separately from immutable compressed descriptor snapshots. Restoring history clears descriptors before reconciling materialized pages, then atomically restores the target descriptor set.
+    - Add a dispatcher-owned generation commit scope. The first accepted batch captures one undo snapshot and starts one autosave batch; all later batches join it. Completion closes one save transaction. Cancellation keeps already applied batches as one undoable partial operation; cancellation before the first accepted batch has no world/save side effects. Stale generation IDs are rejected before mutation.
+    - Bulk descriptor restore validates bounds, non-overlap, and checked occupancy counts before publication. Single-page descriptors are validated in page buckets to avoid quadratic full-list scans for large batches.
+    - **Automated coverage:** stable-ID project record round trips; binary sidecar round trips; 400-million-position uniform region retained as one descriptor; repeated material palette and signed-origin round trips; version-1 project compatibility; malformed/overlapping archive rejection; bulk page restore; multi-batch one-undo/one-autosave, stale-batch rejection, partial/no-op cancellation, and apply-failure semantics. Full in-app recovery/undo interaction with the Generate UI remains Step 6/Windows runtime acceptance.
 
 6. **Step 6 — Generate interface and diagnostics.**
    - Add pattern/source selection, dimensions, resolution, material/palette, seed, occupancy estimate, preflight memory estimate, Start, Cancel, and progress.
@@ -298,13 +299,18 @@ Transfer only the ideas that fit VoxelForge's data and runtime contracts: bit-pa
 
 - Added `Core/World/VolumeGenerationPreflight.cs`: immutable request validation and allocation-free 64-bit estimates.
 - Added `Core/World/MicroVoxelRegionStore.cs`: immutable uniform/repeated descriptors, exact occupancy queries, non-overlapping region storage, and one-page copy-on-write with disjoint remainder splitting.
-- Integrated compressed descriptors into `MicroVoxelStorage`. Logical Count is 64-bit; legacy page enumeration rejects compressed descriptors rather than silently dropping or expanding them. Project save and dirty-snapshot guards remain until Step 5 descriptor persistence.
+- Integrated compressed descriptors into `MicroVoxelStorage`. Logical Count is 64-bit; legacy page enumeration rejects compressed descriptors rather than silently dropping or expanding them. Project DTO capture stores only materialized microcells plus stable-ID descriptors.
 - Updated whole-parent microvoxel break/custom-shape checks to query/materialize one bounded page.
 - Added `Core/World/VolumeGenerationCoordinator.cs`: deterministic solid/repeated/hollow-shell/procedural-mask output, bounded channel batches, byte reservations, shared adaptive CPU worker admission, external pressure pause, generation IDs, cancellation, stale-result checks, and separate generation metrics.
 - Added `Tests/VolumeGenerationPreflightDiagnostics.cs`, `Tests/MicroVoxelRegionStoreDiagnostics.cs`, and `Tests/VolumeGenerationCoordinatorDiagnostics.cs` covering preflight, compression/COW, batch/memory bounds, pressure admission, deterministic masks, worker limits, and cancellation cleanup.
 - Added `Core/Rendering/MicroVoxelRayPayloadBuilder.cs`: converts each affected compressed descriptor into one renderer-owned 16³ DDA instance per occupied parent page, caches one translated full-page template per descriptor, merges disjoint partial descriptors, and snapshots material-layer mappings before worker execution. The existing shared proxy geometry, render-thread OpenGL upload, per-frame count/byte budgets, latest-value retry queue, and chunk-version invalidation path are reused.
 - Compressed region bounds now contribute render-chunk manifest keys; adding a region invalidates only its affected chunks. Immutable descriptor-array publication lets render and player-simulation readers query stable region snapshots. Collision uses early-exit descriptor intersection; a single-cell copy-on-write edit promotes the remaining cells in that 16³ page into the existing chunk index and collision bitset.
 - Added `Tests/MicroVoxelRayPayloadDiagnostics.cs` for a 4,096-page render chunk sharing one shape, partial-page merge, repeated-pattern phase/material mapping, negative coordinates, six boundary-face samples, and cancellation. Player movement diagnostics now include a compressed microvoxel wall. Existing page-storage, retry-queue, and stale-build tests remain enabled.
-- The Step 3 code revision `453893d` and its roadmap-only follow-up passed Windows diagnostics, WPF development build, x64 single-file publish, and artifact upload. Step 4's current Windows workflow is running; final visual, ray-picking, GPU-pressure, and performance checks remain manual target-runtime acceptance.
-- **Next implementation task:** Step 5 one-action undo and descriptor-aware project/autosave persistence. The Generate UI and 400-million-position target-hardware stress verification remain Steps 6–7.
+- Added Core/World/MicroVoxelRegionPersistenceCodec.cs and MicroVoxelRegionPersistenceBinaryCodec.cs: stable block-ID archive records, compact binary pattern palettes, bounded/cancellable sidecar streams, and versioned VXMR autosave sidecars. Binary .vxf version 2 stores descriptors outside JSON metadata and continues to read version 1.
+- Integrated compressed-region save/load into ProjectData; autosave commits a sidecar before atomically publishing the manifest reference. Legacy materialized tiny cells remain supported. The saved representation never expands compressed regions into per-cell JSON.
+- Added compressed descriptor snapshots to undo/redo. A generation commit scope captures undo once, batches autosave through the existing gate, rejects stale generations, and keeps completed batches as one undoable partial operation on cancellation.
+- Added a host world-commit adapter that atomically appends descriptor/page batches, requests autosave, and invalidates only intersecting render chunks and the necessary boundary halo. Generate UI and the producer-to-dispatcher loop are still Step 6.
+- Optimized bulk descriptor replacement/restore with single-page buckets and added diagnostics for a 4,096-page restore, 400-million uniform-region round trip, repeated palette/phase round trips, malformed archives, v1 compatibility, and transaction/cancellation semantics.
+- **Windows verification:** latest branch head 5caf50a passed standalone diagnostics, WPF development build, x64 single-file publish, and executable artifact upload on both push and PR workflows. Manual in-app save/reopen/recovery and Generate-driven undo/redo verification remains part of Step 6 integration; target-hardware scale/performance remains Step 7.
+- **Next implementation task:** Step 6 Generate interface and diagnostics. The UI hookup, Start/Cancel lifecycle, live progress, and end-to-end world commit demonstration remain to be built; Step 7 adds target-scale stress and profiling.
 
