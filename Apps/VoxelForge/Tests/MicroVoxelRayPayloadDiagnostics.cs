@@ -49,7 +49,7 @@ internal static class MicroVoxelRayPayloadDiagnostics
         Equal(4096, shape.OccupiedVoxelCount, "merged occupancy count");
         Equal(1, shape.GetVoxel(0, 8, 8), "left material code");
         Equal(2, shape.GetVoxel(8, 8, 8), "right material code");
-        Equal(0, shape.GetVoxel(16 - 1, 0, 0) == 0 ? 0 : 1, "edge occupancy");
+        Equal(2, shape.GetVoxel(15, 0, 0), "right edge material");
         Equal((ushort)0, data.Instances[0].Palette, "minimum palette base");
     }
 
