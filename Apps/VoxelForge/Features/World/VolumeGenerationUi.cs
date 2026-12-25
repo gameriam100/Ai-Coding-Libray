@@ -311,17 +311,24 @@ public partial class MainWindow
             return;
         }
 
-        bool compressedOutput = pattern is VolumeGenerationPattern.Solid or VolumeGenerationPattern.RepeatedCustomShape;
-        long retainedPayloadBytes = compressedOutput
-            ? pattern == VolumeGenerationPattern.Solid ? 128L :
-                (long)MicroVoxelRegionDescriptor.PatternWordCount * sizeof(ulong) +
-                (long)MicroVoxelRegionDescriptor.PatternCellCount * sizeof(ushort)
-            : estimate.CurrentPagePayloadUpperBoundBytes;
+        bool emptyOutput = estimate.EstimatedOccupiedPositionCount == 0;
+        bool proceduralUniform =
+            pattern == VolumeGenerationPattern.ProceduralMask &&
+            request.OccupancyEstimateBasisPoints == VolumeGenerationRequest.MaximumOccupancyEstimateBasisPoints;
+        bool compressedOutput = pattern is VolumeGenerationPattern.Solid or VolumeGenerationPattern.RepeatedCustomShape ||
+            proceduralUniform;
+        long retainedPayloadBytes = emptyOutput ? 0 :
+            compressedOutput
+                ? pattern == VolumeGenerationPattern.RepeatedCustomShape
+                    ? (long)MicroVoxelRegionDescriptor.PatternWordCount * sizeof(ulong) +
+                      (long)MicroVoxelRegionDescriptor.PatternCellCount * sizeof(ushort)
+                    : 128L
+                : estimate.CurrentPagePayloadUpperBoundBytes;
 
         long safeMemoryBytes = Math.Max(
             0,
             MemoryBudget.TotalLimitBytes - MemoryBudget.TotalBytes - VolumeGenerationSafetyReserveBytes);
-        bool withinMemoryBudget = compressedOutput || retainedPayloadBytes <= safeMemoryBytes;
+        bool withinMemoryBudget = emptyOutput || compressedOutput || retainedPayloadBytes <= safeMemoryBytes;
 
         GenerateEstimateLabel.Text =
             $"Logical positions: {estimate.LogicalPositionCount:N0}\n" +
@@ -331,9 +338,11 @@ public partial class MainWindow
             $"Worst-case allocated pages: {estimate.MaximumAllocatedPageCount:N0}\n" +
             $"Retained payload upper bound: {FormatVolumeBytes(retainedPayloadBytes)}\n" +
             $"Page payload if fully materialized: {FormatVolumeBytes(estimate.CurrentPagePayloadUpperBoundBytes)}\n" +
-            (compressedOutput
-                ? "Storage path: one compressed descriptor; page materialization is deferred.\n"
-                : "Storage path: bounded 16³ page batches.\n") +
+            (emptyOutput
+                ? "Storage path: no occupied cells are expected; the world remains unchanged.\n"
+                : compressedOutput
+                    ? "Storage path: one compressed descriptor; page materialization is deferred.\n"
+                    : "Storage path: bounded 16³ page batches.\n") +
             "Estimate excludes undo metadata, render residency, and runtime/object overhead.";
 
         GenerateMemoryStatusLabel.Text = withinMemoryBudget
@@ -402,8 +411,11 @@ public partial class MainWindow
         VolumeGenerationMetrics metrics = _activeVolumeGenerationMetrics = new();
         VolumeGenerationCommitScope? scope = null;
         _activeVolumeGenerationLease = lease;
-        _volumeGenerationTotalPages = pattern is VolumeGenerationPattern.Solid or VolumeGenerationPattern.RepeatedCustomShape
-            ? 0 : estimate.BoundingPageCount;
+        _volumeGenerationTotalPages =
+            pattern is VolumeGenerationPattern.Solid or VolumeGenerationPattern.RepeatedCustomShape ||
+            (pattern == VolumeGenerationPattern.ProceduralMask &&
+             request.OccupancyEstimateBasisPoints is 0 or VolumeGenerationRequest.MaximumOccupancyEstimateBasisPoints)
+                ? 0 : estimate.BoundingPageCount;
         _volumeGenerationProcessedPages = 0;
         _volumeGenerationLogicalPositions = estimate.LogicalPositionCount;
         _volumeGenerationCommittedBatches = 0;
