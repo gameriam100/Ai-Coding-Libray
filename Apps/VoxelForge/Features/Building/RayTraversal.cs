@@ -98,9 +98,13 @@ public partial class MainWindow
         if (_cellsByChunk.TryGetValue(key, out List<RleVoxelSpan>? fullSpans) &&
             fullSpans.Any(span => span.Length > 0))
             return true;
-        return includeSmallBlocks &&
-            _smallCellsByChunk.TryGetValue(key, out HashSet<MicroCell>? microCells) &&
-            microCells.Count > 0;
+        if (!includeSmallBlocks) return false;
+        if (_smallCellsByChunk.TryGetValue(key, out HashSet<MicroCell>? microCells) &&
+            microCells.Count > 0)
+            return true;
+        // Compressed descriptor-only pages are pickable even before copy-on-write
+        // materialization creates entries in the per-render-chunk cell index.
+        return _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key));
     }
 
     private static double GetNextChunkBoundaryTime(
@@ -110,6 +114,73 @@ public partial class MainWindow
         int local = coordinate & (chunkSize - 1);
         int crossings = step > 0 ? chunkSize - local : local + 1;
         return firstBoundaryTime + (crossings - 1) * boundaryDelta;
+    }
+
+    /// <summary>
+    /// Advances through an empty 64³, 8³, or 2³ hierarchy cell in one DDA step.
+    /// The caller only supplies a level after the canonical hierarchy has proven
+    /// that the entire aligned cell is empty.
+    /// </summary>
+    private static bool TrySkipEmptyHierarchyCell(
+        int stepCells,
+        Point3D origin,
+        Vector3D direction,
+        ref int x, ref int y, ref int z,
+        int stepX, int stepY, int stepZ,
+        ref double maxX, ref double maxY, ref double maxZ,
+        double exit, double traceReach,
+        ref double currentT,
+        out Vector3D entryNormal)
+    {
+        entryNormal = new Vector3D();
+        if (stepCells is not (2 or 8 or 64))
+            return false;
+
+        int groupX = x & ~(stepCells - 1);
+        int groupY = y & ~(stepCells - 1);
+        int groupZ = z & ~(stepCells - 1);
+        double boundaryX = stepX > 0 ? groupX + stepCells
+            : stepX < 0 ? groupX : double.NaN;
+        double boundaryY = stepY > 0 ? groupY + stepCells
+            : stepY < 0 ? groupY : double.NaN;
+        double boundaryZ = stepZ > 0 ? groupZ + stepCells
+            : stepZ < 0 ? groupZ : double.NaN;
+        double tX = double.IsNaN(boundaryX) ? double.PositiveInfinity
+            : (boundaryX - origin.X) / direction.X;
+        double tY = double.IsNaN(boundaryY) ? double.PositiveInfinity
+            : (boundaryY - origin.Y) / direction.Y;
+        double tZ = double.IsNaN(boundaryZ) ? double.PositiveInfinity
+            : (boundaryZ - origin.Z) / direction.Z;
+        double groupExit = Math.Min(tX, Math.Min(tY, tZ));
+        if (!double.IsFinite(groupExit) ||
+            groupExit <= currentT + 1e-10 ||
+            groupExit > exit + 1e-7 ||
+            groupExit > traceReach + 1e-7)
+            return false;
+
+        const double tieEpsilon = 1e-9;
+        bool crossedX = Math.Abs(tX - groupExit) <= tieEpsilon;
+        bool crossedY = Math.Abs(tY - groupExit) <= tieEpsilon;
+        bool crossedZ = Math.Abs(tZ - groupExit) <= tieEpsilon;
+        if (!crossedX && !crossedY && !crossedZ)
+            return false;
+
+        Point3D nextPoint = origin + direction * (groupExit + 1e-7);
+        x = (int)Math.Floor(nextPoint.X);
+        y = (int)Math.Floor(nextPoint.Y);
+        z = (int)Math.Floor(nextPoint.Z);
+        maxX = stepX > 0 ? (x + 1 - origin.X) / direction.X
+            : stepX < 0 ? (x - origin.X) / direction.X : double.PositiveInfinity;
+        maxY = stepY > 0 ? (y + 1 - origin.Y) / direction.Y
+            : stepY < 0 ? (y - origin.Y) / direction.Y : double.PositiveInfinity;
+        maxZ = stepZ > 0 ? (z + 1 - origin.Z) / direction.Z
+            : stepZ < 0 ? (z - origin.Z) / direction.Z : double.PositiveInfinity;
+
+        var normal = BuildInteractionRules.ResolveRayBoundaryNormal(
+            crossedX, crossedY, crossedZ, direction.X, direction.Y, direction.Z);
+        entryNormal = new Vector3D(normal.X, normal.Y, normal.Z);
+        currentT = groupExit;
+        return true;
     }
 
     private static bool TrySkipUnoccupiedPickChunk(
