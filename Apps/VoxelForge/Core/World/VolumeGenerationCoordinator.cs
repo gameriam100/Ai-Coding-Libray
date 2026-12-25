@@ -587,6 +587,14 @@ internal sealed class VolumeGenerationCoordinator
         }
     }
 
+    private static async Task WaitForAdmissionAsync(
+        Func<bool>? canAdmitBatch,
+        CancellationToken cancellationToken)
+    {
+        while (canAdmitBatch is not null && !canAdmitBatch())
+            await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+    }
+
     private static async Task<int> AcquireWorkerSlotAsync(
         CpuWorkerScheduler scheduler,
         CancellationToken cancellationToken)
