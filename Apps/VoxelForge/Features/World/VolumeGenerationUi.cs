@@ -326,6 +326,7 @@ public partial class MainWindow
         GenerateEstimateLabel.Text =
             $"Logical positions: {estimate.LogicalPositionCount:N0}\n" +
             $"Estimated occupied: {estimate.EstimatedOccupiedPositionCount:N0}\n" +
+            $"Page-edge resolution: {VolumeGenerationPreflight.PageEdge}³ microvoxels\n" +
             $"Bounding 16³ pages: {estimate.BoundingPageCount:N0}\n" +
             $"Worst-case allocated pages: {estimate.MaximumAllocatedPageCount:N0}\n" +
             $"Retained payload upper bound: {FormatVolumeBytes(retainedPayloadBytes)}\n" +
@@ -534,7 +535,8 @@ public partial class MainWindow
                 $"Worker time: {snapshot.WorkerMilliseconds:N0} ms · Allocated: {FormatVolumeBytes(snapshot.WorkerAllocatedBytes)} · " +
                 $"Peak in-flight: {FormatVolumeBytes(snapshot.PeakInFlightBytes)} · " +
                 $"Workers: {snapshot.PeakWorkerConcurrency} · " +
-                $"Output: {FormatVolumeBytes(snapshot.PayloadBytes)}";
+                $"Output: {FormatVolumeBytes(snapshot.PayloadBytes)} · " +
+                $"Elapsed: {Math.Max(0, (DateTime.UtcNow - _volumeGenerationStartedUtc).TotalSeconds):N1} s";
         }
 
         GenerateMemoryStatusLabel.Text = MemoryBudget.CanAdmitChunk()
