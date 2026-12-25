@@ -16,6 +16,7 @@ internal static class Program
             }
 
             VolumeGenerationPreflightDiagnostics.RunAll();
+            MicroVoxelRegionStoreDiagnostics.RunAll();
             CollisionOccupancyMapDiagnostics.RunAll();
             ChunkRangeMathDiagnostics.RunAll();
             ChunkRegionMathDiagnostics.RunAll();
