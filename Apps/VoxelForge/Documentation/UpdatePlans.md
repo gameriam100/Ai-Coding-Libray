@@ -273,7 +273,7 @@ Transfer only the ideas that fit VoxelForge's data and runtime contracts: bit-pa
    - Do not introduce a per-voxel draw call, mesh object, physics object, or GPU allocation.
    - **Acceptance:** bounded upload bytes per frame; no stale payload replaces newer data; all six face orientations, ray picking, collision, and mixed regular/microvoxel chunks remain correct.
 
-5. **Step 5 — one logical undo transaction and persistence (implemented; UI hookup remains Step 6).**
+5. **Step 5 — one logical undo transaction and persistence (implemented; wired to Generate in Step 6).**
     - Persist compressed uniform/repeated descriptors using stable block IDs, never session-local material IDs. The binary .vxf version 2 archive adds a bounded descriptor section outside JSON metadata; version 1 archives remain readable. Repeated patterns store occupancy bits, a compact stable-ID palette, and palette indexes.
     - Autosave writes a versioned Brotli sidecar first, then atomically swaps the existing manifest to reference it. The prior manifest remains authoritative until the new sidecar and manifest are complete; abandoned sidecars are cleaned only after commit. Legacy manifests without a sidecar remain readable.
     - Undo/redo capture materialized microvoxels separately from immutable compressed descriptor snapshots. Restoring history clears descriptors before reconciling materialized pages, then atomically restores the target descriptor set.
@@ -289,12 +289,14 @@ Transfer only the ideas that fit VoxelForge's data and runtime contracts: bit-pa
    - Distinguish producer completion, world-data commit completion, and render-residency completion; a timed-out render phase remains pending and continues to update as uploads become resident.
    - **Acceptance implemented:** users can inspect estimates before starting, cancel safely, and track generation, commit, and rendering without moving WPF or OpenGL work onto generation workers.
 
-7. **Step 7 — scale verification and performance tuning.**
-   - Add deterministic tests for dimensions, negative coordinates, page seams, uniform-to-materialized conversion, compressed storage round trips, material identity, persistence compatibility, one-step undo/redo, cancellation, and stale-result rejection.
-   - Stress 400 million logical positions in empty, uniform solid, sparse, repeated-pattern, and high-material-diversity scenarios. Exercise accounting/streaming without allocating the complete dense dataset in a test process.
-   - Measure retained bytes, allocations per generated million positions, throughput, queue high-water mark, worst dispatcher slice, upload bytes/frame, and target-PC frame-time impact.
-   - Validate six-face visuals, seams with existing world content, ray picking, collision, save/reload, and edits after materialization on Windows.
-   - **Acceptance:** no unbounded queue growth or per-voxel scene resources; performance claims are based on representative target-PC captures, not only synthetic unit tests.
+7. **Step 7 — scale verification and performance tuning (automated scale coverage implemented; target-PC profiling and visual acceptance remain open).**
+   - Preserve the existing deterministic coverage for dimensions, negative coordinates, page seams, uniform-to-materialized conversion, compressed storage and persistence round trips, stable material identity, one-undo transactions, cancellation, and stale-result rejection.
+   - Stress 400 million logical positions as empty, uniform solid, sparse repeated-pattern, and 256-material repeated-pattern volumes. These scenarios assert exact 64-bit occupancy and bounded descriptor-sized allocation/retention without creating a dense 400-million-cell array.
+   - Exercise 400-million-position copy-on-write by materializing only one intersecting 16³ page, editing one cell, and checking the remaining descriptors are disjoint and occupancy accounting remains exact.
+   - Stream a multi-million-cell deterministic sparse procedural volume through the real bounded channel. Record worker allocations/input cells, pages per second, bytes per million input cells, queue high-water bytes, and maximum consumer batch-processing slice.
+   - The standalone consumer-slice metric is a headless proxy, not a WPF Dispatcher measurement. Actual worst dispatcher slice, GPU upload bytes/frame, and frame-time impact must be captured on representative target hardware.
+   - Complete the Windows in-app matrix: six-face appearance and seams with neighboring world content; ray picking; collision; save/reload; page materialization and edits; undo/redo; cancellation; and recovery after interrupted autosave.
+   - **Acceptance:** automated tests show exact 64-bit accounting, descriptor-sized retained storage, bounded in-flight bytes, released worker/reservation resources, and no per-voxel scene objects. Do not claim target-PC performance or visual acceptance until measured on target hardware.
 
 ### Current implementation notes
 
@@ -310,8 +312,8 @@ Transfer only the ideas that fit VoxelForge's data and runtime contracts: bit-pa
 - Added Core/World/MicroVoxelRegionPersistenceCodec.cs and MicroVoxelRegionPersistenceBinaryCodec.cs: stable block-ID archive records, compact binary pattern palettes, bounded/cancellable sidecar streams, and versioned VXMR autosave sidecars. Binary .vxf version 2 stores descriptors outside JSON metadata and continues to read version 1.
 - Integrated compressed-region save/load into ProjectData; autosave commits a sidecar before atomically publishing the manifest reference. Legacy materialized tiny cells remain supported. The saved representation never expands compressed regions into per-cell JSON.
 - Added compressed descriptor snapshots to undo/redo. A generation commit scope captures undo once, batches autosave through the existing gate, rejects stale generations, and keeps completed batches as one undoable partial operation on cancellation.
-- Added a host world-commit adapter that atomically appends descriptor/page batches, requests autosave, and invalidates only intersecting render chunks and the necessary boundary halo. Generate UI and the producer-to-dispatcher loop are still Step 6.
+- Added a host world-commit adapter that atomically appends descriptor/page batches, requests autosave, and invalidates only intersecting render chunks and the necessary boundary halo. Step 6 adds the Generate UI and producer-to-dispatcher loop over this adapter.
 - Optimized bulk descriptor replacement/restore with single-page buckets and added diagnostics for a 4,096-page restore, 400-million uniform-region round trip, repeated palette/phase round trips, malformed archives, v1 compatibility, and transaction/cancellation semantics.
-- **Windows verification:** latest branch head 5caf50a passed standalone diagnostics, WPF development build, x64 single-file publish, and executable artifact upload on both push and PR workflows. Manual in-app save/reopen/recovery and Generate-driven undo/redo verification remains part of Step 6 integration; target-hardware scale/performance remains Step 7.
-- **Next implementation task:** Step 6 Generate interface and diagnostics. The UI hookup, Start/Cancel lifecycle, live progress, and end-to-end world commit demonstration remain to be built; Step 7 adds target-scale stress and profiling.
+- **Windows verification:** Step 6 PR #262 passed standalone diagnostics, WPF development build, win-x64 single-file publish, and executable artifact upload. Manual Generate-driven save/reopen/recovery, undo/redo, six-face visuals, and target-hardware measurements remain runtime acceptance work.
+- Added `Tests/VolumeGenerationScaleDiagnostics.cs`: 400-million-position empty/solid/sparse-repeated/256-material scenarios, bounded allocation and retained-heap checks, large-region one-page copy-on-write accounting, and bounded multi-million-cell sparse streaming telemetry. Wired into the standalone diagnostics entry point. The headless consumer slice is explicitly not reported as dispatcher latency.
 
