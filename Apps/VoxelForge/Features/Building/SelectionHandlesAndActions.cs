@@ -306,9 +306,12 @@ public partial class MainWindow
                         new Cell(bounds.MinX, bounds.MinY, bounds.MinZ),
                         new Cell(bounds.MaxX, bounds.MaxY, bounds.MaxZ));
 
-                if (AccumulateCompressedMicroRegionChunkKeys(
-                    removedCompressedBounds, primarySelectionChunks, dirtySelectionChunks))
-                    _chunkManifestRevision++;
+                // The descriptor store changed even when no render chunk is resident
+                // or inside the camera candidate window. Advance the manifest so a
+                // later camera move cannot reuse a candidate set from before removal.
+                _chunkManifestRevision++;
+                AccumulateCompressedMicroRegionChunkKeys(
+                    removedCompressedBounds, primarySelectionChunks, dirtySelectionChunks);
 
                 removedMicroCells += removedCompressed;
                 await YieldToDispatcherIfNeededAsync(
@@ -371,7 +374,7 @@ public partial class MainWindow
             // and the first storage batch begin.
             await Dispatcher.Yield(DispatcherPriority.Background);
             cancellation.Token.ThrowIfCancellationRequested();
-            PushUndo();
+            WorldEditHistorySnapshot undoSnapshot = CaptureWorldEditHistorySnapshot();
 
             // Both Fill and Clear replace the full selected parent-block volumes.
             // Remove compressed microvoxel occupancy in bounded descriptor space
@@ -462,7 +465,10 @@ public partial class MainWindow
         }
         finally
         {
-            bool changed = dirtySelectionChunks.Count > 0 || customShapePlacedCount > 0;
+            bool changed = SelectionEditCommitRules.HasChanges(
+                dirtySelectionChunks.Count, removedMicroCells, customShapePlacedCount);
+            if (changed)
+                _editHistory.PushUndo(undoSnapshot);
 
             try
             {
