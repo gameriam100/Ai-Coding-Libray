@@ -23,12 +23,15 @@ internal static class HierarchicalVoxelChunkDiagnostics
             throw new InvalidOperationException("An empty hierarchy region must answer queries without allocating occupancy arrays.");
 
         HierarchicalVoxelChunkSnapshot emptySnapshot = chunk.CaptureSnapshot();
-        if (emptySnapshot.VoxelOccupancy.Length != (HierarchicalVoxelChunk.VoxelCount / 64) ||
-            emptySnapshot.TwoCellOccupancy.Length != (HierarchicalVoxelChunk.TwoCellCount / 64) ||
-            emptySnapshot.EightCellOccupancy.Length != (HierarchicalVoxelChunk.EightCellCount / 64) ||
-            emptySnapshot.VoxelOccupancy.Any(word => word != 0) ||
-            emptySnapshot.TwoCellOccupancy.Any(word => word != 0) ||
-            emptySnapshot.EightCellOccupancy.Any(word => word != 0) ||
+        var voxelWords = new ulong[HierarchicalVoxelChunk.VoxelCount / 64];
+        var twoCellWords = new ulong[HierarchicalVoxelChunk.TwoCellCount / 64];
+        var eightCellWords = new ulong[HierarchicalVoxelChunk.EightCellCount / 64];
+        emptySnapshot.CopyVoxelOccupancyTo(voxelWords);
+        emptySnapshot.CopyTwoCellOccupancyTo(twoCellWords);
+        emptySnapshot.CopyEightCellOccupancyTo(eightCellWords);
+        if (voxelWords.Any(word => word != 0) ||
+            twoCellWords.Any(word => word != 0) ||
+            eightCellWords.Any(word => word != 0) ||
             chunk.AllocatedOccupancyStorageBytes != 0)
             throw new InvalidOperationException("An empty immutable snapshot must contain zero-filled arrays without retaining them in the live region.");
 
@@ -45,8 +48,9 @@ internal static class HierarchicalVoxelChunkDiagnostics
             throw new InvalidOperationException("Removing the final voxel must release the packed hierarchy arrays.");
 
         HierarchicalVoxelChunkSnapshot removal = chunk.CaptureSnapshotAndClearDirtyBounds();
-        if (removal.VoxelOccupancy.Length != (HierarchicalVoxelChunk.VoxelCount / 64) ||
-            removal.VoxelOccupancy.Any(word => word != 0) ||
+        Array.Clear(voxelWords);
+        removal.CopyVoxelOccupancyTo(voxelWords);
+        if (voxelWords.Any(word => word != 0) ||
             removal.DirtyBounds is null ||
             chunk.AllocatedOccupancyStorageBytes != 0)
             throw new InvalidOperationException("A dirty empty-region removal snapshot must retain zero data but not live occupancy arrays.");
