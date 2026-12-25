@@ -30,6 +30,12 @@ internal static class BuildInteractionRules
         bool drawingMode, bool smallBlocksMode, bool drawingPlaneActive) =>
         drawingMode && !smallBlocksMode && drawingPlaneActive;
 
+    public static bool ShouldReuseConnectedPreviewRequest(
+        long pendingRevision, long currentRevision,
+        string? pendingSourceId, string currentSourceId) =>
+        pendingRevision == currentRevision &&
+        string.Equals(pendingSourceId, currentSourceId, StringComparison.Ordinal);
+
     public static bool TryResolveDrawingPlane(
         string? plane,
         int cellX, int cellY, int cellZ,
