@@ -15,6 +15,8 @@ internal static class Program
                 Console.WriteLine($"  Iterations: {result.Iterations:N0}");
             }
 
+            Demo7VoxelWorldDiagnostics.RunAll();
+            Console.WriteLine("PASS: Demo 7 packed world snapshots, hierarchical ray traversal, block placement, and removal completed.");
             BoundedEditHistoryDiagnostics.RunAll();
             SelectionEditCommitDiagnostics.RunAll();
             VolumeGenerationPreflightDiagnostics.RunAll();
