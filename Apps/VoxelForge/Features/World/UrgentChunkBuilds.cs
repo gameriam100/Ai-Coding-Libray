@@ -29,13 +29,10 @@ public partial class MainWindow
         foreach (var key in _urgentChunkBuilds
             .Where(key => IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
                 horizontalRadiusChunks, verticalRadiusChunks))
-            .OrderBy(key =>
-            {
-                double dx = key.X * RenderChunkSize + RenderChunkSize * 0.5 - camera.X;
-                double dy = key.Y * RenderChunkSize + RenderChunkSize * 0.5 - camera.Y;
-                double dz = key.Z * RenderChunkSize + RenderChunkSize * 0.5 - camera.Z;
-                return dx * dx + dy * dy + dz * dz;
-            })
+            .OrderBy(key => ChunkDistanceMath.GetChunkCenterDistanceSquared(
+                key.X, key.Y, key.Z,
+                camera.X, camera.Y, camera.Z,
+                RenderChunkSize))
             .ThenBy(key => key.Y)
             .ThenBy(key => key.Z)
             .ThenBy(key => key.X)
