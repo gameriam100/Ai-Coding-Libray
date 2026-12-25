@@ -18,6 +18,7 @@ internal static class PlayerMovementDiagnostics
         VerifyWorldBoundariesIncludingNoClip();
         VerifyRegularBlockCollisionAndWallSliding();
         VerifyMirroredWallSliding();
+        VerifyVerticalCollision();
         VerifyCornerBlocking();
         VerifyNegativeCoordinateCollision();
         VerifyThinMicroVoxelSweep();
@@ -347,6 +348,24 @@ internal static class PlayerMovementDiagnostics
 
         AssertBetween(moved.X, 0.299, 0.301,
             "Negative-coordinate blocks must stop movement at their positive contact face");
+    }
+
+    private static void VerifyVerticalCollision()
+    {
+        var fullBlocks = new CollisionOccupancyMap();
+        fullBlocks.SetOccupied(new Cell(0, 2, 0));
+        var microVoxels = new CollisionOccupancyMap();
+        var customShapes = new CustomShapeCollisionMap();
+        var bounds = new PlayerCollisionBounds(-10, 10, PlayerEyeHeight, 20, -10, 10);
+
+        PlayerPosition moved = PlayerCollisionResolver.Move(
+            new PlayerPosition(0.5, PlayerEyeHeight, 0.5),
+            new PlayerPosition(0, 0.6, 0),
+            false, PlayerWidth, PlayerHeight, PlayerEyeHeight,
+            bounds, fullBlocks, microVoxels, customShapes);
+
+        AssertBetween(moved.Y, 1.819, 1.821,
+            "Space ascent must stop at the underside of a regular-block ceiling");
     }
 
     private static void VerifyCornerBlocking()
