@@ -171,6 +171,32 @@ internal sealed class HierarchicalVoxelChunk
             return GetMaterialNoLock(GetVoxelIndex(x, y, z));
     }
 
+    /// <summary>
+    /// Returns the largest empty hierarchy cell containing this voxel (64, 8,
+    /// or 2), or 1 when the fine cell must be tested. Material is populated only
+    /// at level 1. A single lock keeps the level and material from mixing revisions.
+    /// </summary>
+    public int GetTraversalStepSize(int x, int y, int z, out ushort materialId)
+    {
+        ValidateLocalCoordinate(x, nameof(x));
+        ValidateLocalCoordinate(y, nameof(y));
+        ValidateLocalCoordinate(z, nameof(z));
+
+        lock (_sync)
+        {
+            materialId = 0;
+            if (_occupiedVoxelCount == 0)
+                return HierarchicalVoxelChunkKey.Size;
+            if (!IsBitSet(_eightCellOccupancy, GetEightCellIndex(x, y, z)))
+                return 8;
+            if (!IsBitSet(_twoCellOccupancy, GetTwoCellIndex(x, y, z)))
+                return 2;
+
+            materialId = GetMaterialNoLock(GetVoxelIndex(x, y, z));
+            return 1;
+        }
+    }
+
     /// <summary>Tests the 2³ cell containing the supplied local voxel coordinate.</summary>
     public bool IsTwoCellOccupied(int x, int y, int z)
     {
