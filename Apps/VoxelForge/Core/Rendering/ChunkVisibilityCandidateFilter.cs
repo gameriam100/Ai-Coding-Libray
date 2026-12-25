@@ -1,9 +1,68 @@
 namespace VoxelForge.Native;
 
+internal readonly record struct RenderChunkKeyBounds(
+    int MinX, int MinY, int MinZ,
+    int MaxX, int MaxY, int MaxZ);
+
 internal static class ChunkVisibilityCandidateFilter
 {
     public static int GetCandidateRadius(int renderDistanceChunks) =>
         checked(Math.Max(0, renderDistanceChunks) + 2);
+
+    /// <summary>
+    /// Intersects a compressed microvoxel descriptor's render-chunk bounds with
+    /// a camera-centred streaming window before any chunk keys are enumerated.
+    /// The returned cuboid is a conservative bound; callers still apply the
+    /// circular horizontal range predicate to each yielded chunk.
+    /// </summary>
+    public static bool TryGetClippedMicroChunkBounds(
+        MicroVoxelRegionBounds microBounds,
+        int cameraChunkX,
+        int cameraChunkY,
+        int cameraChunkZ,
+        int horizontalRadiusChunks,
+        int verticalRadiusChunks,
+        out RenderChunkKeyBounds chunkBounds)
+    {
+        microBounds.Validate();
+        chunkBounds = default;
+        if (verticalRadiusChunks < 0)
+            return false;
+
+        const int microRenderChunkEdge = 256; // 16 block cells × 16 microcells.
+        long horizontalRadius = Math.Abs((long)horizontalRadiusChunks);
+        long verticalRadius = verticalRadiusChunks;
+
+        long minX = Math.Max(FloorDivide(microBounds.MinX, microRenderChunkEdge),
+            (long)cameraChunkX - horizontalRadius);
+        long maxX = Math.Min(FloorDivide(microBounds.MaxX, microRenderChunkEdge),
+            (long)cameraChunkX + horizontalRadius);
+        long minY = Math.Max(FloorDivide(microBounds.MinY, microRenderChunkEdge),
+            (long)cameraChunkY - verticalRadius);
+        long maxY = Math.Min(FloorDivide(microBounds.MaxY, microRenderChunkEdge),
+            (long)cameraChunkY + verticalRadius);
+        long minZ = Math.Max(FloorDivide(microBounds.MinZ, microRenderChunkEdge),
+            (long)cameraChunkZ - horizontalRadius);
+        long maxZ = Math.Min(FloorDivide(microBounds.MaxZ, microRenderChunkEdge),
+            (long)cameraChunkZ + horizontalRadius);
+
+        if (minX > maxX || minY > maxY || minZ > maxZ)
+            return false;
+
+        // The descriptor coordinates are ints, so their chunk coordinates fit
+        // in int even when the camera window extends beyond either int extreme.
+        chunkBounds = new RenderChunkKeyBounds(
+            checked((int)minX), checked((int)minY), checked((int)minZ),
+            checked((int)maxX), checked((int)maxY), checked((int)maxZ));
+        return true;
+    }
+
+    private static long FloorDivide(long value, int divisor)
+    {
+        long quotient = value / divisor;
+        long remainder = value % divisor;
+        return remainder < 0 ? quotient - 1L : quotient;
+    }
 
     public static bool IsWithinRenderRange(
         long dx,
