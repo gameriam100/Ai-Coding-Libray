@@ -24,6 +24,8 @@ public partial class MainWindow
         // Count is logical occupancy across materialized pages and compressed descriptors.
         // Enumeration intentionally yields only materialized cells; it never expands a
         // large descriptor into millions of temporary MicroCell values.
+        public event Action<MicroVoxelRegionBounds>? CompressedRegionAdded;
+
         public long Count => checked(_count + _compressedRegions.OccupiedCount);
         public bool HasAny => _count != 0 || _compressedRegions.OccupiedCount != 0;
         public int CompressedRegionCount => _compressedRegions.RegionCount;
@@ -34,6 +36,7 @@ public partial class MainWindow
         {
             EnsureNoMaterializedPageOverlap(bounds);
             _compressedRegions.AddUniform(bounds, materialId);
+            CompressedRegionAdded?.Invoke(bounds);
         }
 
         public void AddRepeatedRegion(
@@ -47,10 +50,18 @@ public partial class MainWindow
             EnsureNoMaterializedPageOverlap(bounds);
             _compressedRegions.AddRepeated(
                 bounds, patternOriginX, patternOriginY, patternOriginZ, occupancy, materials);
+            if (_compressedRegions.HasOccupiedIn(bounds))
+                CompressedRegionAdded?.Invoke(bounds);
         }
 
         public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureCompressedRegions() =>
             _compressedRegions.CaptureDescriptors();
+
+        public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureCompressedRegions(MicroVoxelRegionBounds bounds) =>
+            _compressedRegions.CaptureDescriptors(bounds);
+
+        public bool HasCompressedRegionIn(MicroVoxelRegionBounds bounds) =>
+            _compressedRegions.HasOccupiedIn(bounds);
 
         public ushort this[MicroCell cell]
         {
