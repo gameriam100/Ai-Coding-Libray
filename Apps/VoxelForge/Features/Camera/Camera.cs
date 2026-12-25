@@ -492,7 +492,6 @@ public partial class MainWindow
                 new PlayerPosition(value.Eye.X, value.Eye.Y, value.Eye.Z),
                 value.Yaw, value.Pitch, value.PoseSequence, value.InputSequence)
             : null;
-    }
 
     private void ApplyLatestPlayerMotionSnapshot()
     {
