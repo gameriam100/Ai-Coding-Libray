@@ -18,9 +18,11 @@ public partial class MainWindow
     private VolumeGenerationMetrics? _volumeGenerationMetrics;
     private VolumeGenerationEstimate? _volumeGenerationEstimate;
     private Stopwatch? _volumeGenerationStopwatch;
+    private Task? _volumeGenerationTask;
     private bool _volumeGenerationPanelInitialized;
     private bool _volumeGenerationRunning;
     private bool _volumeGenerationProducerComplete;
+    private bool _volumeGenerationGenerationCompleted;
     private bool _volumeGenerationGenerationCompleted;
     private bool _volumeGenerationRenderComplete;
     private bool _volumeGenerationCancelled;
@@ -30,6 +32,7 @@ public partial class MainWindow
     private int _volumeGenerationStaleBatches;
     private double _volumeGenerationDispatcherApplyMilliseconds;
     private long _volumeGenerationInitialGpuRefusedBytes;
+    private long _volumeGenerationInitialGpuRefusalEvents;
     private string _volumeGenerationPhase = "Idle";
 
     private void InitializeVolumeGenerationPanel()
@@ -357,9 +360,11 @@ public partial class MainWindow
         _volumeGenerationEstimate = estimate;
         _volumeGenerationStopwatch = Stopwatch.StartNew();
         _volumeGenerationInitialGpuRefusedBytes = MemoryBudget.GpuRefusedBytes;
+        _volumeGenerationInitialGpuRefusalEvents = MemoryBudget.GpuRefusalEvents;
         _volumeGenerationRenderTargets.Clear();
         _volumeGenerationRunning = true;
         _volumeGenerationProducerComplete = false;
+        _volumeGenerationGenerationCompleted = false;
         _volumeGenerationGenerationCompleted = false;
         _volumeGenerationRenderComplete = false;
         _volumeGenerationCancelled = false;
@@ -376,7 +381,7 @@ public partial class MainWindow
         _volumeGenerationUiTimer.Start();
         UpdateVolumeGenerationProgress();
 
-        _ = RunVolumeGenerationAsync(request!, repeatedPattern, options, lease);
+        _volumeGenerationTask = RunVolumeGenerationAsync(request!, repeatedPattern, options, lease);
     }
 
     private async Task RunVolumeGenerationAsync(
@@ -485,8 +490,10 @@ public partial class MainWindow
                 StartVolumeGenerationButton.IsEnabled = !_renderShutdown.IsCancellationRequested;
                 CancelVolumeGenerationButton.IsEnabled = false;
                 UpdateVolumeGenerationProgress();
+                _volumeGenerationStopwatch?.Stop();
                 if (!_volumeGenerationAwaitingRenderResidency)
                     _volumeGenerationUiTimer.Stop();
+                _volumeGenerationTask = null;
             }).ConfigureAwait(false);
         }
     }
@@ -640,7 +647,7 @@ public partial class MainWindow
         }
 
         double renderProgress = targetCount == 0
-            ? (_volumeGenerationProducerComplete ? 1.0 : 0.0)
+            ? (_volumeGenerationGenerationCompleted ? 1.0 : 0.0)
             : stableTargets / (double)targetCount;
         if (_volumeGenerationRenderComplete) renderProgress = 1.0;
         VolumeGenerationRenderProgressBar.Value = renderProgress * 100.0;
@@ -670,6 +677,8 @@ public partial class MainWindow
         VolumeGenerationMetricsSnapshot snapshot = _volumeGenerationMetrics?.Snapshot ?? default;
         if (snapshot.ProcessedPages == 0 && snapshot.EmittedBatches > 0)
             return 0.9;
+        if (snapshot.ProcessedPages == 0 && snapshot.EmittedBatches > 0)
+            return 0.9;
         if (estimate.BoundingPageCount <= 0)
             return snapshot.EmittedBatches > 0 ? 0.9 : 0.0;
 
@@ -679,7 +688,7 @@ public partial class MainWindow
 
     private double GetVolumeGenerationCommitProgress()
     {
-        if (_volumeGenerationProducerComplete) return 1.0;
+        if (_volumeGenerationGenerationCompleted) return 1.0;
         VolumeGenerationMetricsSnapshot snapshot = _volumeGenerationMetrics?.Snapshot ?? default;
         long totalBatches = Math.Max(snapshot.EmittedBatches, _volumeGenerationReceivedBatches);
         return totalBatches <= 0
@@ -693,13 +702,14 @@ public partial class MainWindow
         double elapsedSeconds = Math.Max(0.001, _volumeGenerationStopwatch?.Elapsed.TotalSeconds ?? 0);
         double pagesPerSecond = snapshot.ProcessedPages / elapsedSeconds;
         long refusedBytes = Math.Max(0, MemoryBudget.GpuRefusedBytes - _volumeGenerationInitialGpuRefusedBytes);
+        long refusedEvents = Math.Max(0, MemoryBudget.GpuRefusalEvents - _volumeGenerationInitialGpuRefusalEvents);
 
         return
             $"Generation: {snapshot.ProcessedPages:N0} pages · {snapshot.NonEmptyPages:N0} non-empty · {snapshot.EmittedBatches:N0} batches · ETA {FormatVolumeEta(snapshot, _volumeGenerationEstimate, elapsedSeconds)}\n" +
             $"Queue peak: {FormatVolumeBytes(snapshot.PeakInFlightBytes)} reserved · current: {FormatVolumeBytes(snapshot.CurrentInFlightBytes)} · worker CPU: {snapshot.WorkerMilliseconds:N1} ms aggregate\n" +
             $"Worker allocations: {FormatVolumeBytes(snapshot.WorkerAllocatedBytes)} · input: {snapshot.WorkerInputCells:N0} cells · peak concurrency: {snapshot.PeakWorkerConcurrency} · throughput: {pagesPerSecond:N1} pages/s wall-clock\n" +
             $"GPU memory: {FormatVolumeBytes(MemoryBudget.GpuBytes)} / {FormatVolumeBytes(MemoryBudget.GpuLimitBytes)} · pending uploads: {_renderBackend.PendingChunkUploadCount:N0} / {FormatVolumeBytes(_renderBackend.PendingChunkUploadBytes)}\n" +
-            $"GPU budget-rejected allocation bytes (process delta): {FormatVolumeBytes(refusedBytes)} · memory pressure: {MemoryBudget.Pressure}.";
+            $"Renderer GPU budget rejections since start (shared): {refusedEvents:N0} events / {FormatVolumeBytes(refusedBytes)} · memory pressure: {MemoryBudget.Pressure}.";
     }
 
     private static string FormatVolumeEta(
@@ -707,22 +717,22 @@ public partial class MainWindow
         VolumeGenerationEstimate? estimate,
         double elapsedSeconds)
     {
-        if (estimate is not VolumeGenerationEstimate preflight ||
-            preflight.BoundingPageCount <= snapshot.ProcessedPages ||
-            snapshot.ProcessedPages <= 0)
-            return snapshot.ProcessedPages == 0 ? "estimating" : "—";
+        if (estimate is not VolumeGenerationEstimate preflight || snapshot.ProcessedPages <= 0)
+            return "estimating";
+
+        long remainingPages = Math.Max(0, preflight.BoundingPageCount - snapshot.ProcessedPages);
+        if (remainingPages == 0) return "00:00:00";
 
         double pagesPerSecond = snapshot.ProcessedPages / elapsedSeconds;
         if (!double.IsFinite(pagesPerSecond) || pagesPerSecond <= 0)
             return "estimating";
 
-        double remainingSeconds =
-            (preflight.BoundingPageCount - snapshot.ProcessedPages) / pagesPerSecond;
+        double remainingSeconds = remainingPages / pagesPerSecond;
         if (!double.IsFinite(remainingSeconds) || remainingSeconds > TimeSpan.MaxValue.TotalSeconds)
             return "> max";
 
         return TimeSpan.FromSeconds(Math.Max(0, remainingSeconds))
-            .ToString(@"hh\\:mm\\:ss", CultureInfo.InvariantCulture);
+            .ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
     }
 
     private static string FormatVolumeBytes(long bytes)
