@@ -283,6 +283,17 @@ internal sealed class MicroVoxelRegionDescriptor
         return occupied;
     }
 
+    /// <summary>Copies the canonical 16³ repeated-pattern template for stable persistence.</summary>
+    internal void CopyPatternTemplate(Span<ulong> occupancy, Span<ushort> materials)
+    {
+        if (Kind != MicroVoxelRegionKind.RepeatedPattern)
+            throw new InvalidOperationException("Uniform descriptors do not have a repeated pattern template.");
+        if (occupancy.Length != PatternWordCount || materials.Length != PatternCellCount)
+            throw new ArgumentException("Pattern snapshot buffers have invalid dimensions.");
+        _occupancy!.AsSpan().CopyTo(occupancy);
+        _materials!.AsSpan().CopyTo(materials);
+    }
+
     /// <summary>Copies the immutable contents of any fully covered 16³ page.</summary>
     internal void CopyFullPageMaterialTemplate(Span<ushort> destination)
     {
@@ -461,6 +472,36 @@ internal sealed class MicroVoxelRegionStore
     {
         _regions.Clear();
         _occupiedCount = 0;
+        PublishSnapshot();
+    }
+
+    /// <summary>Atomically replaces the descriptor set after validating overlap and count bounds.</summary>
+    public void ReplaceAll(IEnumerable<MicroVoxelRegionDescriptor> descriptors)
+    {
+        ArgumentNullException.ThrowIfNull(descriptors);
+        var candidate = new MicroVoxelRegionStore();
+        foreach (MicroVoxelRegionDescriptor descriptor in descriptors)
+        {
+            ArgumentNullException.ThrowIfNull(descriptor);
+            candidate.AddDescriptor(descriptor);
+        }
+
+        _regions.Clear();
+        _regions.AddRange(candidate._regions);
+        _occupiedCount = candidate._occupiedCount;
+        PublishSnapshot();
+    }
+
+    public void AddDescriptor(MicroVoxelRegionDescriptor descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        EnsureNoOverlap(descriptor.Bounds);
+        long count = descriptor.CountOccupied(descriptor.Bounds);
+        if (count == 0)
+            throw new ArgumentException("An empty descriptor cannot be stored.", nameof(descriptor));
+        long nextOccupiedCount = checked(_occupiedCount + count);
+        _regions.Add(descriptor);
+        _occupiedCount = nextOccupiedCount;
         PublishSnapshot();
     }
 
