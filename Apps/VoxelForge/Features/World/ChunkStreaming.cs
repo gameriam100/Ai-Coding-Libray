@@ -185,13 +185,16 @@ public partial class MainWindow
         int cameraChunkZ = (int)Math.Floor(camera.Z / RenderChunkSize);
         int horizontalRadiusChunks = HorizontalRenderDistanceChunks;
         int verticalRadiusChunks = VerticalRenderDistanceChunks;
-        int streamHorizontalRadiusChunks = horizontalRadiusChunks + MemoryBudget.RetentionBufferChunks;
-        int streamVerticalRadiusChunks = verticalRadiusChunks + MemoryBudget.RetentionBufferChunks;
+        int retentionBufferChunks = MemoryBudget.RetentionBufferChunks;
+        int streamHorizontalRadiusChunks = horizontalRadiusChunks + retentionBufferChunks;
+        int streamVerticalRadiusChunks = verticalRadiusChunks + retentionBufferChunks;
         bool manifestChanged = _publishedChunkManifestRevision != _chunkManifestRevision;
         bool cameraChunkChanged = cameraChunkX != _lastStreamCameraChunkX ||
             cameraChunkY != _lastStreamCameraChunkY || cameraChunkZ != _lastStreamCameraChunkZ;
+        bool retentionChanged = retentionBufferChunks != _lastStreamRetentionBufferChunks;
         bool rangeChanged = horizontalRadiusChunks != _lastStreamRenderRadius ||
-            verticalRadiusChunks != _lastStreamVerticalRenderRadius;
+            verticalRadiusChunks != _lastStreamVerticalRenderRadius ||
+            retentionChanged;
 
         if (manifestChanged)
             _publishedChunkManifestRevision = _chunkManifestRevision;
@@ -213,6 +216,7 @@ public partial class MainWindow
             _lastStreamCameraChunkZ = cameraChunkZ;
             _lastStreamRenderRadius = horizontalRadiusChunks;
             _lastStreamVerticalRenderRadius = verticalRadiusChunks;
+            _lastStreamRetentionBufferChunks = retentionBufferChunks;
             _chunkBuildQueueDirty = true;
             if (prioritySortDue)
             {
