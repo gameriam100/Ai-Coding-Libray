@@ -36,6 +36,35 @@ internal readonly record struct PlayerMovementVector(double X, double Y, double 
         new(vector.X * scale, vector.Y * scale, vector.Z * scale);
 }
 
+internal readonly record struct PlayerMovementPoseSnapshot(
+    int Revision,
+    PlayerPosition Eye,
+    double Yaw,
+    double Pitch,
+    long PoseSequence,
+    long InputSequence);
+
+internal static class PlayerMovementPoseSelector
+{
+    // The simulation's locked pose is canonical. The mailbox is only a
+    // fallback when no canonical pose for the stopped revision is available.
+    public static PlayerMovementPoseSnapshot? SelectForRestart(
+        int stoppedRevision,
+        PlayerMovementPoseSnapshot? canonicalPose,
+        PlayerMovementPoseSnapshot? pendingPose)
+    {
+        if (canonicalPose is PlayerMovementPoseSnapshot canonical &&
+            canonical.Revision == stoppedRevision)
+            return canonical;
+
+        if (pendingPose is PlayerMovementPoseSnapshot pending &&
+            pending.Revision == stoppedRevision)
+            return pending;
+
+        return null;
+    }
+}
+
 internal static class PlayerMovementRules
 {
     public const int SimulationTickMilliseconds = 8;
