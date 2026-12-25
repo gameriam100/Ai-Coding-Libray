@@ -294,6 +294,34 @@ internal sealed class MicroVoxelRegionDescriptor
             _fullPageMaterialTemplate!.AsSpan().CopyTo(destination);
     }
 
+    /// <summary>Returns as soon as one occupied pattern cell intersects the query.</summary>
+    internal bool IntersectsOccupied(MicroVoxelRegionBounds bounds)
+    {
+        if (!Bounds.TryIntersect(bounds, out MicroVoxelRegionBounds clipped))
+            return false;
+        if (Kind == MicroVoxelRegionKind.UniformMaterial)
+            return true;
+
+        for (int wordIndex = 0; wordIndex < PatternWordCount; wordIndex++)
+        {
+            ulong bits = _occupancy![wordIndex];
+            while (bits != 0)
+            {
+                int bit = System.Numerics.BitOperations.TrailingZeroCount(bits);
+                int index = (wordIndex << 6) + bit;
+                int localX = index % PatternEdge;
+                int localZ = (index / PatternEdge) % PatternEdge;
+                int localY = index / (PatternEdge * PatternEdge);
+                if (CountOccurrences(clipped.MinX, clipped.MaxX, PatternOriginX, localX) != 0 &&
+                    CountOccurrences(clipped.MinY, clipped.MaxY, PatternOriginY, localY) != 0 &&
+                    CountOccurrences(clipped.MinZ, clipped.MaxZ, PatternOriginZ, localZ) != 0)
+                    return true;
+                bits &= bits - 1;
+            }
+        }
+        return false;
+    }
+
     public long CountOccupied(MicroVoxelRegionBounds bounds)
     {
         if (!Bounds.TryIntersect(bounds, out MicroVoxelRegionBounds clipped))
@@ -438,7 +466,7 @@ internal sealed class MicroVoxelRegionStore
         _regions.Any(region => region.Bounds.Intersects(bounds));
 
     public bool HasOccupiedIn(MicroVoxelRegionBounds bounds) =>
-        _regions.Any(region => region.Bounds.Intersects(bounds) && region.CountOccupied(bounds) != 0);
+        _regions.Any(region => region.IntersectsOccupied(bounds));
 
     public bool TryGetMaterial(int x, int y, int z, out ushort materialId)
     {
