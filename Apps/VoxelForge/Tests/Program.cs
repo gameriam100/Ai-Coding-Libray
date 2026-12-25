@@ -38,6 +38,8 @@ internal static class Program
             RleChunkIndexDiagnostics.RunAll();
             VoxelShapeGeometryCacheDiagnostics.RunAll();
             ChunkOccupancySnapshotDiagnostics.RunAll();
+            ChunkOccupancyRulesDiagnostics.RunAll();
+            Console.WriteLine("PASS: six-face grouped-ray occlusion and one-cell occupancy halo boundaries completed.");
             RayVoxelChunkDataDiagnostics.RunAll();
             PendingRayVoxelUploadQueueDiagnostics.RunAll();
             Console.WriteLine("PASS: ray payload retry coalescing, invalidation, and upload-budget scheduling completed.");
