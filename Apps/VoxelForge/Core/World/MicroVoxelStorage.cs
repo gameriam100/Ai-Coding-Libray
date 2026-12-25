@@ -92,6 +92,10 @@ public partial class MainWindow
         // block-space selection; do not scan unrelated microvoxels in the world.
         public IEnumerable<MicroCell> EnumerateBlockRegion(Cell min, Cell max)
         {
+            if (_compressedRegions.RegionCount != 0)
+                throw new InvalidOperationException(
+                    "Block-region enumeration is not descriptor-aware. Query or materialize bounded pages explicitly.");
+
             if (min.X > max.X || min.Y > max.Y || min.Z > max.Z || _pages.Count == 0)
                 yield break;
 
@@ -225,6 +229,10 @@ public partial class MainWindow
         // must opt into a descriptor-aware path rather than allocate one item per cell.
         private IEnumerable<KeyValuePair<MicroCell, ushort>> EnumerateCells()
         {
+            if (_compressedRegions.RegionCount != 0)
+                throw new InvalidOperationException(
+                    "This enumeration path is materialized-page-only. Consume compressed region descriptors explicitly instead of expanding or silently omitting them.");
+
             foreach (var pair in _pages)
                 foreach (var cell in EnumeratePageCells(pair.Key, pair.Value))
                     yield return cell;
