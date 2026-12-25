@@ -1,3 +1,5 @@
+using System.Windows.Media.Media3D;
+
 namespace VoxelForge.Native;
 
 internal static class BuildingInteractionDiagnostics
@@ -13,6 +15,7 @@ internal static class BuildingInteractionDiagnostics
         VerifyFirstPersonBuildModeCoverage();
         VerifyConnectedBlocksModeMigration();
         VerifyRayBoundaryNormalRules();
+        VerifyHierarchicalRaySkipRules();
         VerifyFirstPersonHoldRepeatRules();
 
         if (BuildInteractionRules.ShouldUseConnectedBlockAction(true, true, false))
@@ -216,6 +219,68 @@ internal static class BuildingInteractionDiagnostics
             true, false, false, 0.1, -0.99, 0.0);
         if (sideFace.X != -1 || sideFace.Y != 0 || sideFace.Z != 0)
             throw new InvalidOperationException("An unambiguous side-face crossing must remain a side face.");
+    }
+
+    private static void VerifyHierarchicalRaySkipRules()
+    {
+        var positive = new Vector3D(1, 0, 0);
+        var negative = new Vector3D(-1, 0, 0);
+
+        static bool Skip(
+            int stepCells, Point3D origin, Vector3D direction,
+            ref int x, ref int y, ref int z, int stepX, int stepY, int stepZ,
+            ref double maxX, ref double maxY, ref double maxZ,
+            ref double currentT, double exit, out Vector3D normal) =>
+            MainWindow.TrySkipEmptyHierarchyCell(
+                stepCells, origin, direction,
+                ref x, ref y, ref z, stepX, stepY, stepZ,
+                ref maxX, ref maxY, ref maxZ,
+                exit, exit, ref currentT, out normal);
+
+        int x = -9, y = 0, z = 0;
+        double maxX = 0.5, maxY = double.PositiveInfinity, maxZ = double.PositiveInfinity;
+        double currentT = 0;
+        if (!Skip(8, new Point3D(-8.5, 0.5, 0.5), positive,
+            ref x, ref y, ref z, 1, 0, 0,
+            ref maxX, ref maxY, ref maxZ, ref currentT, 4, out Vector3D normal) ||
+            x != -8 || y != 0 || z != 0 ||
+            Math.Abs(currentT - 0.5) > 1e-8 ||
+            normal != new Vector3D(-1, 0, 0))
+            throw new InvalidOperationException(
+                "Positive-ray 8³ skipping must floor-align a negative group and enter the next cell at its exact boundary.");
+
+        x = -8; y = 0; z = 0;
+        maxX = 0.5; maxY = double.PositiveInfinity; maxZ = double.PositiveInfinity;
+        currentT = 0;
+        if (!Skip(8, new Point3D(-7.5, 0.5, 0.5), negative,
+            ref x, ref y, ref z, -1, 0, 0,
+            ref maxX, ref maxY, ref maxZ, ref currentT, 4, out normal) ||
+            x != -9 || Math.Abs(currentT - 0.5) > 1e-8 ||
+            normal != new Vector3D(1, 0, 0))
+            throw new InvalidOperationException(
+                "Negative-ray 8³ skipping must cross from the signed -8 group into the preceding group without a gap.");
+
+        x = -64; y = 0; z = 0;
+        maxX = 63.5; maxY = double.PositiveInfinity; maxZ = double.PositiveInfinity;
+        currentT = 0;
+        if (!Skip(64, new Point3D(-63.5, 0.5, 0.5), positive,
+            ref x, ref y, ref z, 1, 0, 0,
+            ref maxX, ref maxY, ref maxZ, ref currentT, 100, out normal) ||
+            x != 0 || Math.Abs(currentT - 63.5) > 1e-8 ||
+            normal != new Vector3D(-1, 0, 0))
+            throw new InvalidOperationException(
+                "Positive-ray 64³ skipping must exit the negative region exactly at x=0.");
+
+        x = 0; y = 0; z = 0;
+        maxX = 0.5; maxY = double.PositiveInfinity; maxZ = double.PositiveInfinity;
+        currentT = 0;
+        if (!Skip(64, new Point3D(0.5, 0.5, 0.5), negative,
+            ref x, ref y, ref z, -1, 0, 0,
+            ref maxX, ref maxY, ref maxZ, ref currentT, 4, out normal) ||
+            x != -1 || Math.Abs(currentT - 0.5) > 1e-8 ||
+            normal != new Vector3D(1, 0, 0))
+            throw new InvalidOperationException(
+                "Negative-ray 64³ skipping must cross from region zero into the negative region at x=0.");
     }
 
     private static void VerifyFirstPersonHoldRepeatRules()
