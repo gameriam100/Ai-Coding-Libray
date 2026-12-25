@@ -78,10 +78,12 @@ public partial class MainWindow
 
         if (VoxelRenderingMode.UseUnifiedHierarchicalRayVoxelRendering)
         {
-            // Ordinary cubes share one full 16³ occupancy template. Their block
-            // identity remains in the palette layer, not duplicated in the shape.
-            var cubeOccupancy = new bool[RayVoxelShape.VoxelCount];
-            Array.Fill(cubeOccupancy, true);
+            // Full cubes are stored as one 16³ block-material volume per chunk.
+            // Custom 3D shapes remain individual ray instances because their
+            // per-block 16³ occupancy and material layouts differ.
+            var fullBlocks = new List<(int X, int Y, int Z, int Index, string BlockId,
+                int Layer, byte BlockLight, byte Top, byte Bottom,
+                byte PositiveX, byte NegativeX, byte PositiveZ, byte NegativeZ)>();
 
             foreach (BlockCellSnapshot entry in blockCells)
             {
@@ -104,16 +106,10 @@ public partial class MainWindow
 
                 if (!blockShapes.TryGetValue(entry.BlockId, out var shape))
                 {
-                    builder.Add("block:cube", x, y, z, cubeOccupancy,
-                        palette: checked((ushort)Math.Clamp(defaultLayer, 0, ushort.MaxValue)),
-                        blockLight: blockLight,
-                        shapeKey: "block:full-cube",
-                        sunlightTop: SunlightByte(0),
-                        sunlightBottom: SunlightByte(1),
-                        sunlightPositiveX: SunlightByte(2),
-                        sunlightNegativeX: SunlightByte(3),
-                        sunlightPositiveZ: SunlightByte(4),
-                        sunlightNegativeZ: SunlightByte(5));
+                    int index = x + RenderChunkSize * (z + RenderChunkSize * y);
+                    fullBlocks.Add((x, y, z, index, entry.BlockId, defaultLayer, blockLight,
+                        SunlightByte(0), SunlightByte(1), SunlightByte(2),
+                        SunlightByte(3), SunlightByte(4), SunlightByte(5)));
                     continue;
                 }
 
@@ -168,6 +164,79 @@ public partial class MainWindow
                         sunlightNegativeZ: SunlightByte(5));
                 }
             }
+
+            if (fullBlocks.Count > 0)
+            {
+                var distinctMaterials = fullBlocks
+                    .GroupBy(entry => entry.BlockId, StringComparer.Ordinal)
+                    .Select(group => (BlockId: group.Key, Layer: group.First().Layer))
+                    .OrderBy(entry => entry.Layer)
+                    .ThenBy(entry => entry.BlockId, StringComparer.Ordinal)
+                    .ToArray();
+                int paletteBase = distinctMaterials.Min(entry => entry.Layer);
+                bool canBatchMaterials = distinctMaterials.Length <= byte.MaxValue &&
+                    paletteBase >= 0 && paletteBase <= ushort.MaxValue &&
+                    distinctMaterials.All(entry =>
+                    {
+                        int delta = entry.Layer - paletteBase;
+                        return delta >= 0 && delta % 3 == 0 && delta / 3 + 1 <= byte.MaxValue;
+                    });
+
+                if (canBatchMaterials)
+                {
+                    var materialCodes = new Dictionary<string, byte>(distinctMaterials.Length, StringComparer.Ordinal);
+                    foreach (var material in distinctMaterials)
+                        materialCodes[material.BlockId] = checked((byte)((material.Layer - paletteBase) / 3 + 1));
+
+                    var blockOccupancy = new bool[RayVoxelShape.VoxelCount];
+                    var blockMaterials = new byte[RayVoxelShape.VoxelCount];
+                    var blockLighting = new byte[RayVoxelShape.VoxelCount * 4];
+                    foreach (var block in fullBlocks)
+                    {
+                        blockOccupancy[block.Index] = true;
+                        blockMaterials[block.Index] = materialCodes[block.BlockId];
+                        int lightOffset = block.Index * 4;
+                        blockLighting[lightOffset] = PackFaceLightPair(block.Top, block.Bottom);
+                        blockLighting[lightOffset + 1] = PackFaceLightPair(block.PositiveX, block.NegativeX);
+                        blockLighting[lightOffset + 2] = PackFaceLightPair(block.PositiveZ, block.NegativeZ);
+                        blockLighting[lightOffset + 3] = block.BlockLight;
+                    }
+
+                    builder.Add("block:chunk-volume", 0, 0, 0, blockOccupancy, blockMaterials,
+                        palette: checked((ushort)paletteBase),
+                        flags: RayVoxelInstanceFlags.ChunkBlockVolume,
+                        shapeKey: "block:chunk-volume",
+                        materialIds: distinctMaterials.Select(entry => entry.BlockId).ToArray(),
+                        blockLighting: blockLighting);
+                }
+                else
+                {
+                    // Preserve exact material addressing if a future block palette
+                    // exceeds the chunk-volume texture's 255 relative material slots.
+                    var cubeOccupancy = new bool[RayVoxelShape.VoxelCount];
+                    Array.Fill(cubeOccupancy, true);
+                    foreach (var block in fullBlocks)
+                    {
+                        builder.Add("block:cube", block.X, block.Y, block.Z, cubeOccupancy,
+                            palette: checked((ushort)Math.Clamp(block.Layer, 0, ushort.MaxValue)),
+                            blockLight: block.BlockLight,
+                            shapeKey: "block:full-cube",
+                            sunlightTop: block.Top,
+                            sunlightBottom: block.Bottom,
+                            sunlightPositiveX: block.PositiveX,
+                            sunlightNegativeX: block.NegativeX,
+                            sunlightPositiveZ: block.PositiveZ,
+                            sunlightNegativeZ: block.NegativeZ);
+                    }
+                }
+            }
+        }
+
+        static byte PackFaceLightPair(byte positive, byte negative)
+        {
+            int positiveNibble = (positive * 15 + 127) / 255;
+            int negativeNibble = (negative * 15 + 127) / 255;
+            return (byte)(positiveNibble | (negativeNibble << 4));
         }
 
         // Each parent block's 16³ microvoxel grid becomes one shared ray volume.
