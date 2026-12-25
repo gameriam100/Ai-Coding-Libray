@@ -15,6 +15,7 @@ internal static class Program
                 Console.WriteLine($"  Iterations: {result.Iterations:N0}");
             }
 
+            BoundedEditHistoryDiagnostics.RunAll();
             VolumeGenerationPreflightDiagnostics.RunAll();
             MicroVoxelRegionStoreDiagnostics.RunAll();
             MicroVoxelRegionPersistenceDiagnostics.RunAll();
