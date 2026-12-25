@@ -91,10 +91,13 @@ internal static class VolumeGenerationCoordinatorDiagnostics
 
         int occupied = batches.SelectMany(batch => batch.Pages).Sum(page => page.OccupiedCount);
         Require(occupied == 56, "A 4³ one-cell hollow shell must contain 56 occupied boundary cells.");
-        Require(batches.Sum(batch => batch.ProcessedPageCount) == 1,
-            "A 4³ region must process exactly one intersecting 16³ page.");
-        Require(batches.SelectMany(batch => batch.Pages).Single().PageX == -1,
-            "Negative global coordinates must map to the correct signed page coordinate.");
+        Require(batches.Sum(batch => batch.ProcessedPageCount) == 8,
+            "A 4³ region starting at -2 on each axis must cross three page seams and process eight pages.");
+        VolumeGenerationPage[] generatedPages = batches.SelectMany(batch => batch.Pages).ToArray();
+        Require(generatedPages.Length == 8 &&
+                generatedPages.Any(page => page.PageX == -1 && page.PageY == -1 && page.PageZ == -1) &&
+                generatedPages.Any(page => page.PageX == 0 && page.PageY == 0 && page.PageZ == 0),
+            "Negative and nonnegative global coordinates must map to their correct signed page coordinates.");
         Require(batches.All(batch => batch.PayloadBytes <= options.MaximumBatchPayloadBytes),
             "No hollow-shell batch may exceed the configured page-batch byte ceiling.");
         Require(metrics.Snapshot.CurrentInFlightBytes == 0,
