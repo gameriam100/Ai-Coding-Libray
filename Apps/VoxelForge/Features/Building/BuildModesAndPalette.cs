@@ -98,7 +98,6 @@ public partial class MainWindow
         bool brushMode = _editorMode is "Vanilla" or "Drawing" or "Painting";
         SectionBrush.Visibility = brushMode ? Visibility.Visible : Visibility.Collapsed;
         SectionStructures.Visibility = _editorMode == "Structures" ? Visibility.Visible : Visibility.Collapsed;
-        ThreeDBlocksModePanel.Visibility = _editorMode == "3D Blocks" ? Visibility.Visible : Visibility.Collapsed;
         ConnectedBlocksModePanel.Visibility = BuildModeRules.IsConnectedBlocksMode(_editorMode)
             ? Visibility.Visible : Visibility.Collapsed;
         DrawingOptionsPanel.Visibility = _brushMode == "Drawing" ? Visibility.Visible : Visibility.Collapsed;
