@@ -218,7 +218,7 @@ public partial class MainWindow
             }
             _activeTab = dto.ActiveTab == "export" ? "worlds" : new[] { "modes", "blocks", "brush", "selection", "structures", "waypoints", "attributes", "settings", "worlds", "keybinds" }.Contains(dto.ActiveTab) ? dto.ActiveTab : "blocks";
             ExportNameBox.Text = string.IsNullOrWhiteSpace(dto.ExportName) ? "my_chunk_build" : dto.ExportName;
-            _undo.Clear(); _redo.Clear(); _smallUndo.Clear(); _smallRedo.Clear(); _strokeUndoCaptured = false;
+            _undo.Clear(); _redo.Clear(); _smallUndo.Clear(); _compressedUndo.Clear(); _smallRedo.Clear(); _compressedRedo.Clear(); _strokeUndoCaptured = false;
             RebuildWorldGuides();
             RebuildWorldVisuals();
             SyncUiFromState();
