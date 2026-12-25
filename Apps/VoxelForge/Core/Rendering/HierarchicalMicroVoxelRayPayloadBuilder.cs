@@ -109,9 +109,9 @@ internal static class HierarchicalMicroVoxelRayPayloadBuilder
                 orderedPages[pageIndex] = new Page(pageKey, pageEntry.Value);
             }
 
-            // One 64³ texture is 256 KiB. Do not expand the renderer payload
-            // unless all 64 old page textures are unique; repeated shapes remain
-            // globally shared by the existing 16³ texture cache.
+            // The packed fine texture ranges from 32 KiB to 256 KiB. Do not
+            // replace a dense region with a 64³ proxy when the old 16³ page
+            // textures are already deduplicated locally across the 4³ group.
             if (!canMerge || uniquePatterns.Count != 64 || orderedPages.Any(page => page is null))
                 continue;
 

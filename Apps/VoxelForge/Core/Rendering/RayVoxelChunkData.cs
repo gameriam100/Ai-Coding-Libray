@@ -5,10 +5,9 @@ namespace VoxelForge.Native;
 
 /// <summary>
 /// Compact CPU-side payload for the GPU voxel-ray renderer.
-/// A shape is stored as one byte per voxel: zero is empty, one selects the
-/// instance palette, and higher values select relative material layers. The
-/// 16³ page path uses a single fine texture; dense 64³ regions also carry 2³
-/// and 8³ occupancy summaries for hierarchical empty-space traversal.
+/// Material code zero is empty, one selects the instance palette, and higher
+/// values select relative material layers. Legacy 16³ pages use 8-bit storage;
+/// dense 64³ regions pack codes at 1, 2, 4, or 8 bits and carry 2³/8³ summaries.
 /// </summary>
 internal sealed class RayVoxelShape
 {
