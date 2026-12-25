@@ -6,6 +6,7 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
     {
         VerifyResolutionSeparatedLazyHydration();
         VerifyHierarchicalTraversalSteps();
+        VerifyHierarchicalOccupiedBoxQueries();
         VerifyBatchCoalescingAndDirtySnapshots();
         VerifyBackingMutationOrdering();
         VerifyInvalidationRehydratesBackingStores();
@@ -78,6 +79,39 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
             VoxelResolution.MicroVoxel, -1, -1, -1, out material);
         if (step != 1 || material != 29)
             throw new InvalidOperationException("Hierarchical traversal must preserve signed microvoxel addressing.");
+    }
+
+    private static void VerifyHierarchicalOccupiedBoxQueries()
+    {
+        var store = new HierarchicalVoxelWorldStore((_, _, _) => { });
+        if (store.IntersectsOccupiedBox(
+            VoxelResolution.WholeBlock, 0, 0, 0, 15, 15, 15))
+            throw new InvalidOperationException("An empty render-chunk AABB must not be considered occupied.");
+
+        store.SetVoxel(VoxelResolution.WholeBlock, 3, 4, 5, 11);
+        if (!store.IntersectsOccupiedBox(
+            VoxelResolution.WholeBlock, 0, 0, 0, 15, 15, 15))
+            throw new InvalidOperationException("The hierarchy missed an occupied voxel inside a render-chunk AABB.");
+        if (store.IntersectsOccupiedBox(
+            VoxelResolution.WholeBlock, 16, 0, 0, 31, 15, 15))
+            throw new InvalidOperationException("The hierarchy reported an adjacent empty render-chunk AABB as occupied.");
+
+        store.SetVoxel(VoxelResolution.WholeBlock, 64, 7, 9, 12);
+        if (!store.IntersectsOccupiedBox(
+            VoxelResolution.WholeBlock, 60, 0, 0, 70, 15, 15))
+            throw new InvalidOperationException("A world AABB spanning a 64³ region boundary missed its occupied cell.");
+
+        store.SetVoxel(VoxelResolution.WholeBlock, -1, 3, -1, 13);
+        if (!store.IntersectsOccupiedBox(
+            VoxelResolution.WholeBlock, -16, 0, -16, -1, 15, -1))
+            throw new InvalidOperationException("Signed negative render-chunk bounds failed hierarchical occupancy lookup.");
+
+        store.SetVoxel(VoxelResolution.MicroVoxel, 3, 4, 5, 21);
+        if (store.IntersectsOccupiedBox(
+            VoxelResolution.WholeBlock, 0, 0, 0, 15, 15, 15) ||
+            !store.IntersectsOccupiedBox(
+                VoxelResolution.MicroVoxel, 0, 0, 0, 15, 15, 15))
+            throw new InvalidOperationException("Occupied-box queries leaked between whole-block and microvoxel layers.");
     }
 
     private static void VerifyBatchCoalescingAndDirtySnapshots()
