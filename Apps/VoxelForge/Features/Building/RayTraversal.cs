@@ -313,7 +313,6 @@ public partial class MainWindow
 
 }
 
-namespace VoxelForge.Native;
 
 /// <summary>
 /// Coordinate-only traversal of a custom block's fine 16³ occupancy. This is
