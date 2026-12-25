@@ -55,7 +55,7 @@ internal sealed partial class VoxelOpenGlRenderer
             _lastGpuSampleMilliseconds = gpuMillisecondsCompleted / gpuSamplesCompleted;
             _lastGpuSampleTimestamp = frameStart;
         }
-        bool processChunkUploads = quality.DrawChunkPass;
+        bool processChunkUploads = !Demo7EngineMode.Active && quality.DrawChunkPass;
         Volatile.Write(ref _chunkUploadsPaused, processChunkUploads ? 0 : 1);
         if (Volatile.Read(ref _pendingGpuWork) != 0)
         {
