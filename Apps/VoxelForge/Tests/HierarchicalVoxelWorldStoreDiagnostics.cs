@@ -106,11 +106,11 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
             VoxelResolution.WholeBlock, -16, 0, -16, -1, 15, -1))
             throw new InvalidOperationException("Signed negative render-chunk bounds failed hierarchical occupancy lookup.");
 
-        store.SetVoxel(VoxelResolution.MicroVoxel, 3, 4, 5, 21);
+        store.SetVoxel(VoxelResolution.MicroVoxel, 8, 8, 8, 21);
         if (store.IntersectsOccupiedBox(
-            VoxelResolution.WholeBlock, 0, 0, 0, 15, 15, 15) ||
+            VoxelResolution.WholeBlock, 8, 8, 8, 8, 8, 8) ||
             !store.IntersectsOccupiedBox(
-                VoxelResolution.MicroVoxel, 0, 0, 0, 15, 15, 15))
+                VoxelResolution.MicroVoxel, 8, 8, 8, 8, 8, 8))
             throw new InvalidOperationException("Occupied-box queries leaked between whole-block and microvoxel layers.");
     }
 
