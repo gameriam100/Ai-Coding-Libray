@@ -79,6 +79,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _lastChunkDrawSubmissionCount;
     private readonly Dictionary<(int X, int Y, int Z), IndexedChunkMesh> _pendingChunkUploads = new();
     private readonly PendingRayVoxelUploadQueue<RayVoxelChunkData> _pendingRayVoxelUploads = new();
+    private readonly HashSet<(int X, int Y, int Z)> _inFlightRayVoxelUploadKeys = new();
+    private readonly HashSet<(int X, int Y, int Z)> _cancelledInFlightRayVoxelUploadKeys = new();
     private readonly HashSet<(int X, int Y, int Z)> _pendingChunkRemovals = new();
     // Reused by the GL render callback so idle frames do not allocate empty queue snapshots.
     private readonly KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh>[] _pendingUploadScratch =
