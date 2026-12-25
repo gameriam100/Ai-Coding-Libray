@@ -41,6 +41,7 @@
     <Compile Include="../Core/Rendering/GpuRangeAllocator.cs" Link="Source/GpuRangeAllocator.cs" />
     <Compile Include="../Core/Rendering/ResidentRegionRangeRules.cs" Link="Source/ResidentRegionRangeRules.cs" />
     <Compile Include="../Core/Rendering/ResidentRegionRangeIndex.cs" Link="Source/ResidentRegionRangeIndex.cs" />
+    <Compile Include="../Core/Rendering/GpuObjectPairTransaction.cs" Link="Source/GpuObjectPairTransaction.cs" />
     <Compile Include="../Core/Rendering/ChunkVisibilityCandidateFilter.cs" Link="Source/ChunkVisibilityCandidateFilter.cs" />
     <Compile Include="../Core/Rendering/FrameRatePacing.cs" Link="Source/FrameRatePacing.cs" />
     <Compile Include="../Diagnostics/Performance/RleVoxelStorageDiagnostics.cs" Link="Source/RleVoxelStorageDiagnostics.cs" />
