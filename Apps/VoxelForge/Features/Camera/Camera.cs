@@ -164,6 +164,12 @@ public partial class MainWindow
     {
         if (Demo7EngineMode.Active)
         {
+            // Start this first engine slice in its own 3D editor camera mode,
+            // independent of saved legacy first-person/orthographic preferences.
+            _twoDMode = false;
+            _isInteractive = false;
+            _interactiveMenuOpen = false;
+            _isOrbiting = false;
             _focus = new Point3D(Demo7VoxelWorld.Width * 0.5,
                 12.0, Demo7VoxelWorld.Depth * 0.5);
             _yaw = 0.78;
