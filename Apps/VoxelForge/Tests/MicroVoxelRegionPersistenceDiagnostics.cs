@@ -9,10 +9,11 @@ internal static class MicroVoxelRegionPersistenceDiagnostics
         UniformRegionRoundTripsWithoutExpansion();
         RepeatedPatternPreservesPaletteAndGlobalPhase();
         JsonRoundTripKeepsLegacyStableMaterialIds();
+        VersionedBinarySidecarRoundTripsWithoutJsonExpansion();
         InvalidRecordsAreRejectedBeforeRestore();
         OverlappingRegionsAreRejectedAsOneSet();
         MaterialPaletteValidationIsStrict();
-        Console.WriteLine("PASS: compressed microvoxel regions persist as bounded stable-ID descriptors and validate atomically.");
+        Console.WriteLine("PASS: compressed microvoxel regions persist as bounded stable-ID descriptors, binary sidecars, and atomic replacement sets.");
     }
 
     private static void UniformRegionRoundTripsWithoutExpansion()
@@ -98,6 +99,56 @@ internal static class MicroVoxelRegionPersistenceDiagnostics
             MicroVoxelRegionPersistenceCodec.Restore(parsed, id => id == "stone" ? (ushort)3 : (ushort)0);
         Equal("stone", parsed![0].UniformMaterialId, "serialized block ID");
         Equal(4096L, restored[0].CountOccupied(restored[0].Bounds), "JSON round-trip occupancy");
+    }
+
+    private static void VersionedBinarySidecarRoundTripsWithoutJsonExpansion()
+    {
+        var uniform = MicroVoxelRegionDescriptor.Uniform(
+            new MicroVoxelRegionBounds(-32, 0, -16, 3_999_967, 99, -16), 5);
+        var occupancy = new ulong[MicroVoxelRegionDescriptor.PatternWordCount];
+        var materials = new ushort[MicroVoxelRegionDescriptor.PatternCellCount];
+        Set(occupancy, materials, 0, 0, 0, 5);
+        Set(occupancy, materials, 15, 15, 15, 6);
+        var repeated = MicroVoxelRegionDescriptor.Repeated(
+            new MicroVoxelRegionBounds(0, 100, 0, 31, 131, 31),
+            0, 100, 0, occupancy, materials);
+        MicroVoxelRegionArchiveRecord[] source =
+            MicroVoxelRegionPersistenceCodec.Capture([uniform, repeated], id => id switch
+            {
+                5 => "stone",
+                6 => "lapis_block",
+                _ => ""
+            });
+
+        using var sidecar = new MemoryStream();
+        MicroVoxelRegionPersistenceBinaryCodec.WriteSidecar(sidecar, source);
+        sidecar.Position = 0;
+        MicroVoxelRegionArchiveRecord[] decoded =
+            MicroVoxelRegionPersistenceBinaryCodec.ReadSidecar(sidecar);
+        MicroVoxelRegionDescriptor[] restored =
+            MicroVoxelRegionPersistenceCodec.Restore(decoded, id => id switch
+            {
+                "stone" => (ushort)2,
+                "lapis_block" => (ushort)9,
+                _ => (ushort)0
+            });
+
+        Equal(2, decoded.Length, "binary sidecar record count");
+        Equal("stone", decoded[0].UniformMaterialId, "binary uniform stable ID");
+        Equal("lapis_block", decoded[1].MaterialPalette.Single(id => id == "lapis_block"),
+            "binary repeated material palette");
+        Equal(400_000_000L, restored[0].CountOccupied(restored[0].Bounds),
+            "binary sidecar keeps 400-million logical positions compressed");
+        True(restored[1].TryGetMaterial(0, 100, 0, out ushort first), "binary repeated first cell");
+        Equal((ushort)2, first, "binary repeated first stable material mapping");
+        True(restored[1].TryGetMaterial(15, 115, 15, out ushort last), "binary repeated far cell");
+        Equal((ushort)9, last, "binary repeated far stable material mapping");
+
+        byte[] truncated = sidecar.ToArray()[..6];
+        using var truncatedStream = new MemoryStream(truncated);
+        Throws<Exception>(
+            () => MicroVoxelRegionPersistenceBinaryCodec.ReadSidecar(truncatedStream),
+            "truncated sidecar header");
     }
 
     private static void InvalidRecordsAreRejectedBeforeRestore()
