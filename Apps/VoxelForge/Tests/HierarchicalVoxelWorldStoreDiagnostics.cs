@@ -7,6 +7,7 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
         VerifyResolutionSeparatedLazyHydration();
         VerifyHierarchicalTraversalSteps();
         VerifyHierarchicalOccupiedBoxQueries();
+        VerifySparseCanonicalOccupancyCandidates();
         VerifyBatchCoalescingAndDirtySnapshots();
         VerifyBackingMutationOrdering();
         VerifyInvalidationRehydratesBackingStores();
@@ -112,6 +113,35 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
             !store.IntersectsOccupiedBox(
                 VoxelResolution.MicroVoxel, 8, 8, 8, 8, 8, 8))
             throw new InvalidOperationException("Occupied-box queries leaked between whole-block and microvoxel layers.");
+    }
+
+    private static void VerifySparseCanonicalOccupancyCandidates()
+    {
+        var store = new HierarchicalVoxelWorldStore((_, _, _) => { });
+        var emptyCandidates = new[]
+        {
+            (-65, 17, 64),
+            (63, 63, -64)
+        };
+        if (store.IntersectsOccupiedCells(VoxelResolution.MicroVoxel, emptyCandidates))
+            throw new InvalidOperationException("An empty sparse candidate set was reported as occupied.");
+
+        store.SetVoxel(VoxelResolution.MicroVoxel, -65, 17, 64, 29);
+        if (!store.IntersectsOccupiedCells(
+            VoxelResolution.MicroVoxel,
+            [(63, 63, -64), (-65, 17, 64)]))
+            throw new InvalidOperationException("Sparse candidate validation missed a signed microvoxel in a neighboring 64³ region.");
+
+        if (store.IntersectsOccupiedCells(
+            VoxelResolution.WholeBlock,
+            [(-65, 17, 64)]))
+            throw new InvalidOperationException("Sparse candidate validation leaked occupancy between resolution layers.");
+
+        store.SetVoxel(VoxelResolution.MicroVoxel, -65, 17, 64, 0);
+        if (store.IntersectsOccupiedCells(
+            VoxelResolution.MicroVoxel,
+            [(-65, 17, 64)]))
+            throw new InvalidOperationException("Sparse candidate validation retained a removed microvoxel.");
     }
 
     private static void VerifyBatchCoalescingAndDirtySnapshots()
