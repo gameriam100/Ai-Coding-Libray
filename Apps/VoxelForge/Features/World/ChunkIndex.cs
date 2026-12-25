@@ -312,7 +312,7 @@ public partial class MainWindow
         // Descriptor-backed regions remain compressed and are added as bounded
         // chunk candidates by GetRenderableChunkKeys; player collision queries
         // consult the descriptor index directly.
-        foreach (KeyValuePair<MicroCell, ushort> entry in _smallVoxels.CaptureMaterializedCells())
+        foreach (KeyValuePair<MicroCell, ushort> entry in _smallVoxels.EnumerateMaterializedCells())
         {
             MicroCell cell = entry.Key;
             _microCollisionOccupancy.SetOccupied(new Cell(cell.X, cell.Y, cell.Z));
