@@ -300,6 +300,9 @@ internal sealed class MicroVoxelRegionStore
     public bool Intersects(MicroVoxelRegionBounds bounds) =>
         _regions.Any(region => region.Bounds.Intersects(bounds));
 
+    public bool HasOccupiedIn(MicroVoxelRegionBounds bounds) =>
+        _regions.Any(region => region.Bounds.Intersects(bounds) && region.CountOccupied(bounds) != 0);
+
     public bool TryGetMaterial(int x, int y, int z, out ushort materialId)
     {
         foreach (MicroVoxelRegionDescriptor region in _regions)
