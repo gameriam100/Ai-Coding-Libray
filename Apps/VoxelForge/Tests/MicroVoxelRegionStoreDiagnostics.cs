@@ -6,6 +6,7 @@ internal static class MicroVoxelRegionStoreDiagnostics
     {
         VerifyHugeUniformRegionStaysCompressed();
         VerifyPageCopyOnWritePreservesUntouchedRegions();
+        VerifyMaterializeThenEditAndRemove();
         VerifyRepeatedPatternLookupAndCopyOnWrite();
         VerifyNegativePageCoordinates();
         VerifyOverlapAndPatternValidation();
@@ -54,6 +55,29 @@ internal static class MicroVoxelRegionStoreDiagnostics
         page.Materials[index] = 23;
         Require(store.TryGetMaterial(3, 8, 0, out ushort stillOriginal) && stillOriginal == 11,
             "Mutating a materialized page must not mutate the remaining compressed descriptor.");
+    }
+
+
+    private static void VerifyMaterializeThenEditAndRemove()
+    {
+        var store = new MicroVoxelRegionStore();
+        store.AddUniform(new MicroVoxelRegionBounds(0, 0, 0, 31, 15, 15), 3);
+        long initialCount = store.OccupiedCount;
+
+        MicroVoxelPageMaterialization? page = store.MaterializePage(0, 0, 0);
+        Require(page is not null && page.Count == 4_096,
+            "The first page of a two-page region must materialize completely.");
+
+        int index = (2 * 16 + 3) * 16 + 4;
+        ushort removedMaterial = page.Materials[index];
+        Require(removedMaterial == 3, "The materialized page must retain the descriptor's material.");
+        page.Occupancy[index >> 6] &= ~(1UL << (index & 63));
+        page.Materials[index] = 0;
+
+        Require(store.OccupiedCount == initialCount - page.Count,
+            "The descriptor must retain only occupancy outside the materialized page.");
+        Require(store.TryGetMaterial(20, 2, 3, out ushort untouched) && untouched == 3,
+            "The next page must remain compressed after the first page is edited.");
     }
 
     private static void VerifyRepeatedPatternLookupAndCopyOnWrite()
