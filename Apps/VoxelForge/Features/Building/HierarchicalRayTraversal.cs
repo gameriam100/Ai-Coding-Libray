@@ -62,8 +62,13 @@ internal static class HierarchicalRayTraversal
         maxZ = stepZ > 0 ? (z + 1 - originZ) / directionZ
             : stepZ < 0 ? (z - originZ) / directionZ : double.PositiveInfinity;
 
-        entryNormal = BuildInteractionRules.ResolveRayBoundaryNormal(
-            crossedX, crossedY, crossedZ, directionX, directionY, directionZ);
+        (double normalX, double normalY, double normalZ) =
+            BuildInteractionRules.ResolveRayBoundaryNormal(
+                crossedX, crossedY, crossedZ, directionX, directionY, directionZ);
+        entryNormal = (
+            checked((int)normalX),
+            checked((int)normalY),
+            checked((int)normalZ));
         currentT = groupExit;
         return true;
     }
