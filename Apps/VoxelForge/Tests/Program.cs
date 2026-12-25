@@ -26,6 +26,8 @@ internal static class Program
             Console.WriteLine("PASS: hierarchical 64/8/2/1 occupancy, signed addressing, immutable snapshots, dirty bounds, and material copies completed.");
             HierarchicalVoxelWorldStoreDiagnostics.RunAll();
             Console.WriteLine("PASS: lazy multi-resolution world hydration, canonical mutation batches, layer invalidation, and immutable dirty snapshots completed.");
+            HierarchicalVoxelCollisionProjectionDiagnostics.RunAll();
+            Console.WriteLine("PASS: canonical whole-block and microvoxel mutations synchronize the atomic player-collision projections.");
             ChunkRangeMathDiagnostics.RunAll();
             ChunkRegionMathDiagnostics.RunAll();
             Console.WriteLine("PASS: signed chunk-to-region floor division, including int.MinValue, completed.");
