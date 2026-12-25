@@ -12,6 +12,7 @@ internal static class MicroVoxelRegionStoreDiagnostics
         VerifyNegativePageCoordinates();
         VerifyOverlapAndPatternValidation();
         VerifyDisjointSplitAndOccupancyAccounting();
+        VerifyOverflowDoesNotPartiallyInsert();
         Console.WriteLine("PASS: compressed microvoxel regions, bounded page copy-on-write, and repeated-pattern indexing.");
     }
 
