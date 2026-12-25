@@ -188,6 +188,7 @@ public partial class MainWindow
             RenderChunkKey lastChunkKey = default;
             bool hasLastChunkKey = false;
             bool chunkHasBlocks = false;
+            bool chunkHasCompressedRegion = false;
             int microChunkSize = RenderChunkSize * 16;
 
             for (int step = 0; step < maxSteps && currentT <= exit + 1e-7 && currentT <= traceReach; step++)
@@ -200,14 +201,14 @@ public partial class MainWindow
                     lastChunkKey = chunkKey;
                     hasLastChunkKey = true;
                     chunkHasBlocks = HasPickableCellsInChunk(chunkKey, includeSmallBlocks: true);
+                    chunkHasCompressedRegion =
+                        _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(chunkKey));
                 }
 
-                bool hasCompressedRegion =
-                    _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(chunkKey));
                 // Descriptor-only microvoxel regions are not in the atomic page
                 // bitset until materialized. Never use that projection to skip a
                 // chunk that still has a compressed source region.
-                if (!hasCompressedRegion &&
+                if (!chunkHasCompressedRegion &&
                     (!chunkHasBlocks ||
                      TrySkipUnoccupiedPickChunk(
                         _microCollisionOccupancy, origin, chunkKey, direction, _collisionOccupancy,
@@ -224,6 +225,41 @@ public partial class MainWindow
                     {
                         normal = skippedNormal;
                         continue;
+                    }
+                }
+
+                if (chunkHasCompressedRegion)
+                {
+                    // A compressed descriptor can cover a much larger box than
+                    // its occupied pattern. Use the canonical microvoxel 64/8/2
+                    // summaries to cross empty parts of that descriptor without
+                    // expanding it. The parent whole-block AABB is checked first:
+                    // if any regular/custom parent is present, keep fine traversal
+                    // so its whole-block or custom-shape surface cannot be skipped.
+                    int microStep = _hierarchicalVoxelWorld.GetTraversalStepSize(
+                        VoxelResolution.MicroVoxel, x, y, z, out _);
+                    if (microStep > 1)
+                    {
+                        int groupMinX = x & ~(microStep - 1);
+                        int groupMinY = y & ~(microStep - 1);
+                        int groupMinZ = z & ~(microStep - 1);
+                        int groupMaxX = (int)Math.Min(int.MaxValue, (long)groupMinX + microStep - 1L);
+                        int groupMaxY = (int)Math.Min(int.MaxValue, (long)groupMinY + microStep - 1L);
+                        int groupMaxZ = (int)Math.Min(int.MaxValue, (long)groupMinZ + microStep - 1L);
+                        bool parentBlocksOccupied = _hierarchicalVoxelWorld.IntersectsOccupiedBox(
+                            VoxelResolution.WholeBlock,
+                            groupMinX >> 4, groupMinY >> 4, groupMinZ >> 4,
+                            groupMaxX >> 4, groupMaxY >> 4, groupMaxZ >> 4);
+                        if (!parentBlocksOccupied &&
+                            TrySkipEmptyHierarchyCell(
+                                microStep, origin, direction,
+                                ref x, ref y, ref z, sx, sy, sz,
+                                ref mx, ref my, ref mz, exit, traceReach,
+                                ref currentT, out Vector3D hierarchyNormal))
+                        {
+                            normal = hierarchyNormal;
+                            continue;
+                        }
                     }
                 }
 
