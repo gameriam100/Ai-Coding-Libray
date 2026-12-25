@@ -107,6 +107,37 @@ public partial class MainWindow
         return _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key));
     }
 
+    /// <summary>
+    /// Resolves one 1/16-block picking cell through the canonical whole-block
+    /// and microvoxel layers. Custom block occupancy is tested at the matching
+    /// local 16³ coordinate, so a custom shape does not behave like a solid cube.
+    /// </summary>
+    private bool IsCanonicalMicrocellOccupied(MicroCell micro, Cell parentBlock)
+    {
+        if (!InMicroBounds(micro))
+            return false;
+
+        if (_hierarchicalVoxelWorld.IsOccupied(
+            VoxelResolution.MicroVoxel, micro.X, micro.Y, micro.Z))
+            return true;
+
+        if (!_hierarchicalVoxelWorld.TryGetMaterial(
+            VoxelResolution.WholeBlock,
+            parentBlock.X, parentBlock.Y, parentBlock.Z,
+            out ushort blockMaterial))
+            return false;
+
+        BlockDefinition block = _materials.GetBlock(blockMaterial);
+        if (block.CustomShapeVoxels is not { Length: RayVoxelShape.VoxelCount } shape)
+            return true;
+
+        int localX = micro.X & 15;
+        int localY = micro.Y & 15;
+        int localZ = micro.Z & 15;
+        int index = localX + 16 * (localZ + 16 * localY);
+        return shape[index];
+    }
+
     private static double GetNextChunkBoundaryTime(
         int coordinate, int step, double firstBoundaryTime, double boundaryDelta, int chunkSize)
     {
