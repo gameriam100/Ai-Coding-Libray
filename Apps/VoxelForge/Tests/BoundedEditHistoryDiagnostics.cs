@@ -55,13 +55,12 @@ internal static class BoundedEditHistoryDiagnostics
         var history = new BoundedEditHistory<Snapshot>();
         Snapshot original = new(1, 2, 3, 1);
         Snapshot afterEdit = new(2, 3, 4, 2);
-        Snapshot newBranch = new(4, 7, 1, 3);
 
         history.PushUndo(original);
         if (!history.TryUndo(afterEdit, out Snapshot restored) || restored != original)
             throw new InvalidOperationException("Setup undo must restore the original composite state.");
 
-        history.PushUndo(newBranch);
+        history.PushUndo(original);
         if (history.CanRedo || history.TryRedo(original, out _))
             throw new InvalidOperationException(
                 "A new edit after undo must discard redo history instead of replaying a stale branch.");
