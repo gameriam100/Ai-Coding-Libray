@@ -221,7 +221,7 @@ public partial class MainWindow
         long customShapePlacedCount = 0;
         long processedCustomCells = 0;
         long processedColumns = 0;
-        int removedMicroCells = 0;
+        long removedMicroCells = 0;
         bool canceled = false;
         bool interruptedByWorldEdit = false;
         Exception? failure = null;
@@ -327,7 +327,61 @@ public partial class MainWindow
                 if (action == "Clear" && _smallVoxels.Count > 0)
                 {
                     UpdateProgress("Clearing small blocks…", 0, 1, true);
-                    foreach (MicroCell cell in _smallVoxels.EnumerateBlockRegion(
+                    cancellation.Token.ThrowIfCancellationRequested();
+
+                    var microSelectionBounds = new MicroVoxelRegionBounds(
+                        checked((int)((long)minX * 16L)),
+                        checked((int)((long)minY * 16L)),
+                        checked((int)((long)minZ * 16L)),
+                        checked((int)((long)maxX * 16L + 15L)),
+                        checked((int)((long)maxY * 16L + 15L)),
+                        checked((int)((long)maxZ * 16L + 15L)));
+
+                    // Remove descriptor-backed cells as bounded cuboid subtraction.
+                    // Repeated patterns remain compressed; no per-voxel expansion is
+                    // needed even when the selected volume contains hundreds of millions
+                    // of logical microvoxels.
+                    IReadOnlyList<MicroVoxelRegionDescriptor> compressed =
+                        _smallVoxels.CaptureCompressedRegions(microSelectionBounds);
+                    var removedCompressedBounds = new List<MicroVoxelRegionBounds>();
+                    long expectedCompressedRemoval = 0;
+                    foreach (MicroVoxelRegionDescriptor descriptor in compressed)
+                    {
+                        if (!descriptor.Bounds.TryIntersect(
+                            microSelectionBounds, out MicroVoxelRegionBounds intersection))
+                            continue;
+                        long occupied = descriptor.CountOccupied(intersection);
+                        if (occupied == 0) continue;
+                        expectedCompressedRemoval = checked(expectedCompressedRemoval + occupied);
+                        removedCompressedBounds.Add(intersection);
+                    }
+
+                    long removedCompressed = _smallVoxels.RemoveCompressedRegion(microSelectionBounds);
+                    if (removedCompressed != expectedCompressedRemoval)
+                        throw new InvalidOperationException(
+                            $"Compressed selection removal count mismatch. Expected {expectedCompressedRemoval}, removed {removedCompressed}.");
+
+                    if (removedCompressed > 0)
+                    {
+                        foreach (MicroVoxelRegionBounds bounds in removedCompressedBounds)
+                            _microCollisionOccupancy.ClearOccupiedBox(
+                                new Cell(bounds.MinX, bounds.MinY, bounds.MinZ),
+                                new Cell(bounds.MaxX, bounds.MaxY, bounds.MaxZ));
+
+                        if (AccumulateCompressedMicroRegionChunkKeys(
+                            removedCompressedBounds, primarySelectionChunks, dirtySelectionChunks))
+                            _chunkManifestRevision++;
+
+                        removedMicroCells += removedCompressed;
+                        await YieldToDispatcherIfNeededAsync(
+                            $"Clearing small blocks: {removedMicroCells:N0} removed",
+                            removedMicroCells, 1, true);
+                    }
+
+                    // Process materialized pages independently of compressed descriptors.
+                    // This iterator never materializes descriptor pages and remains valid
+                    // when unrelated compressed regions exist elsewhere in the world.
+                    foreach (MicroCell cell in _smallVoxels.EnumerateMaterializedBlockRegion(
                         new Cell(minX, minY, minZ), new Cell(maxX, maxY, maxZ)))
                     {
                         cancellation.Token.ThrowIfCancellationRequested();
