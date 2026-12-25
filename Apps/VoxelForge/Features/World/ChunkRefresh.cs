@@ -274,24 +274,14 @@ public partial class MainWindow
         foreach (RenderChunkKey key in affectedPrimary)
         {
             MicroVoxelRegionBounds chunk = GetMicroRenderChunkBounds(key);
-            int minX = regions.Any(region => region.MinX <= chunk.MinX && region.MaxX >= chunk.MinX &&
-                region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY &&
-                region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? -1 : 0;
-            int maxX = regions.Any(region => region.MinX <= chunk.MaxX && region.MaxX >= chunk.MaxX &&
-                region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY &&
-                region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? 1 : 0;
-            int minY = regions.Any(region => region.MinY <= chunk.MinY && region.MaxY >= chunk.MinY &&
-                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MaxX &&
-                region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? -1 : 0;
-            int maxY = regions.Any(region => region.MinY <= chunk.MaxY && region.MaxY >= chunk.MaxY &&
-                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
-                region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? 1 : 0;
-            int minZ = regions.Any(region => region.MinZ <= chunk.MinZ && region.MaxZ >= chunk.MinZ &&
-                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
-                region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY) ? -1 : 0;
-            int maxZ = regions.Any(region => region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MaxZ &&
-                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
-                region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY) ? 1 : 0;
+            CompressedRegionSeamOffsets seams =
+                ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(regions, chunk);
+            int minX = seams.MinX;
+            int maxX = seams.MaxX;
+            int minY = seams.MinY;
+            int maxY = seams.MaxY;
+            int minZ = seams.MinZ;
+            int maxZ = seams.MaxZ;
 
             for (int ox = minX; ox <= maxX; ox++)
             for (int oy = minY; oy <= maxY; oy++)
