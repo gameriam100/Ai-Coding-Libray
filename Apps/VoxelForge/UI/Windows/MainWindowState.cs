@@ -299,6 +299,7 @@ public partial class MainWindow : Window
     private int _lastStreamRetentionBufferChunks = -1;
     private long _nextChunkStreamDispatchTimestamp;
     private readonly IVoxelRenderBackend _renderBackend;
+    private readonly Demo7VoxelWorld _demo7World = new();
     private readonly RenderBackendCoordinator _renderCoordinator;
     private readonly OpenTkRenderHost _renderHost;
     private FirstPersonPointerLockController _pointerLockController = null!;
