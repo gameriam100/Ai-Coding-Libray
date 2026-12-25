@@ -214,25 +214,31 @@ public partial class MainWindow
         OpenGlViewport?.InvalidateVisual();
     }
 
-    private void RefreshChunksForCompressedMicroRegions(
+    private bool AccumulateCompressedMicroRegionChunkKeys(
         IEnumerable<MicroVoxelRegionBounds> bounds,
-        bool immediateBuild)
+        HashSet<RenderChunkKey> primary,
+        HashSet<RenderChunkKey> dirty)
     {
         ArgumentNullException.ThrowIfNull(bounds);
+        ArgumentNullException.ThrowIfNull(primary);
+        ArgumentNullException.ThrowIfNull(dirty);
         MicroVoxelRegionBounds[] regions = bounds.Distinct().ToArray();
-        if (regions.Length == 0) return;
-        var primary = new HashSet<RenderChunkKey>();
+        if (regions.Length == 0) return false;
+
+        var affectedPrimary = new HashSet<RenderChunkKey>();
         foreach (MicroVoxelRegionBounds region in regions)
             foreach (RenderChunkKey key in GetMicroRenderChunkKeys(region))
                 if (key.Y >= 0 && key.Y * RenderChunkSize < WorldHeight)
-                    primary.Add(key);
-        if (primary.Count == 0) return;
+                    affectedPrimary.Add(key);
+        if (affectedPrimary.Count == 0) return false;
+
+        primary.UnionWith(affectedPrimary);
+        dirty.UnionWith(affectedPrimary);
 
         // A compressed region touching a render-chunk face can change visibility
         // for regular or microvoxel content on the opposite side. Expand only
         // the touched face/edge/corner halo, not every neighbor of every chunk.
-        var dirty = new HashSet<RenderChunkKey>(primary);
-        foreach (RenderChunkKey key in primary)
+        foreach (RenderChunkKey key in affectedPrimary)
         {
             MicroVoxelRegionBounds chunk = GetMicroRenderChunkBounds(key);
             int minX = regions.Any(region => region.MinX <= chunk.MinX && region.MaxX >= chunk.MinX &&
@@ -270,10 +276,21 @@ public partial class MainWindow
             }
         }
 
-        RenderChunkKey[] primaryKeys = primary.ToArray();
+        return true;
+    }
+
+    private void RefreshChunksForCompressedMicroRegions(
+        IEnumerable<MicroVoxelRegionBounds> bounds,
+        bool immediateBuild)
+    {
+        var primary = new HashSet<RenderChunkKey>();
+        var dirty = new HashSet<RenderChunkKey>();
+        if (!AccumulateCompressedMicroRegionChunkKeys(bounds, primary, dirty))
+            return;
+
         _chunkManifestRevision++;
         RefreshDirtyChunkSet(
-            dirty, primaryKeys,
+            dirty, primary.ToArray(),
             immediateBuild,
             updatePreview: !_isInteractive,
             startDebounceOnImmediate: false);
