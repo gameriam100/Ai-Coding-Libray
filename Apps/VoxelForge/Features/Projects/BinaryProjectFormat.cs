@@ -11,6 +11,12 @@ public partial class MainWindow
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(snapshot);
 
+        MicroVoxelRegionArchiveRecord[] microVoxelRegions =
+            metadata.MicroVoxelRegions?.ToArray() ?? Array.Empty<MicroVoxelRegionArchiveRecord>();
+        // Keep large descriptor arrays out of the legacy JSON metadata block.
+        // The versioned binary section is streamed through the archive's Brotli
+        // container and remains part of the same atomic project file.
+        metadata.MicroVoxelRegions = [];
         byte[] metadataBytes = JsonSerializer.SerializeToUtf8Bytes(metadata, JsonOptions);
         var palette = new List<string>();
         var paletteByRuntimeType = new Dictionary<ushort, ushort>();
@@ -30,7 +36,8 @@ public partial class MainWindow
             }
             runs.Add(new BinaryProjectRun(span.X, span.Z, span.StartY, span.Length, paletteIndex));
         }
-        BinaryProjectArchiveCodec.Write(destination, new BinaryProjectArchive(metadataBytes, palette, runs));
+        BinaryProjectArchiveCodec.Write(destination,
+            new BinaryProjectArchive(metadataBytes, palette, runs, microVoxelRegions));
     }
 
     private ProjectDto ReadProjectFile(string path)
@@ -56,6 +63,7 @@ public partial class MainWindow
                 blocks.Add(new BlockDto { X = run.X, Y = run.StartY + offset, Z = run.Z, Id = blockId });
         }
         dto.Blocks = blocks;
+        dto.MicroVoxelRegions = archive.MicroVoxelRegions?.ToList() ?? [];
         return dto;
     }
 }
