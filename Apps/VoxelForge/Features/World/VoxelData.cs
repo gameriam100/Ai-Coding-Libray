@@ -274,13 +274,26 @@ public partial class MainWindow
         if (!InMicroBounds(cell)) return false;
         ushort materialId = _materials.GetId(block);
         if (_smallVoxels.TryGetValue(cell, out ushort existing) && existing == materialId) return false;
+
+        bool materializesCompressedPage = _smallVoxels.HasCompressedRegionIn(GetMicroPageBounds(cell));
         _smallVoxels[cell] = materialId;
-        _microCollisionOccupancy.SetOccupied(new Cell(cell.X, cell.Y, cell.Z));
         var key = GetRenderChunkKey(cell);
-        bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
-        if (!_smallCellsByChunk.TryGetValue(key, out var cells))
-            _smallCellsByChunk[key] = cells = new HashSet<MicroCell>();
-        cells.Add(cell);
+        bool chunkWasPresent = _cellsByChunk.ContainsKey(key) ||
+            _smallCellsByChunk.ContainsKey(key) ||
+            _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key));
+
+        if (materializesCompressedPage)
+        {
+            SynchronizeMaterializedMicroPage(cell);
+        }
+        else
+        {
+            _microCollisionOccupancy.SetOccupied(new Cell(cell.X, cell.Y, cell.Z));
+            if (!_smallCellsByChunk.TryGetValue(key, out var cells))
+                _smallCellsByChunk[key] = cells = new HashSet<MicroCell>();
+            cells.Add(cell);
+        }
+
         if (!chunkWasPresent)
         {
             _chunkManifestRevision++;
@@ -293,15 +306,26 @@ public partial class MainWindow
 
     private bool RemoveSmallVoxel(MicroCell cell)
     {
+        bool materializesCompressedPage = _smallVoxels.HasCompressedRegionIn(GetMicroPageBounds(cell));
         if (!_smallVoxels.Remove(cell)) return false;
-        _microCollisionOccupancy.ClearOccupied(new Cell(cell.X, cell.Y, cell.Z));
+
         var key = GetRenderChunkKey(cell);
-        if (_smallCellsByChunk.TryGetValue(key, out var cells))
+        if (materializesCompressedPage)
         {
-            cells.Remove(cell);
-            if (cells.Count == 0) _smallCellsByChunk.Remove(key);
+            SynchronizeMaterializedMicroPage(cell);
         }
-        if (!_cellsByChunk.ContainsKey(key) && !_smallCellsByChunk.ContainsKey(key))
+        else
+        {
+            _microCollisionOccupancy.ClearOccupied(new Cell(cell.X, cell.Y, cell.Z));
+            if (_smallCellsByChunk.TryGetValue(key, out var cells))
+            {
+                cells.Remove(cell);
+                if (cells.Count == 0) _smallCellsByChunk.Remove(key);
+            }
+        }
+
+        if (!_cellsByChunk.ContainsKey(key) && !_smallCellsByChunk.ContainsKey(key) &&
+            !_smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key)))
         {
             _chunkManifestRevision++;
             _chunkBuildQueueDirty = true;
@@ -309,6 +333,24 @@ public partial class MainWindow
         _voxelRevision++;
         _lastPreviewSignature = null;
         return true;
+    }
+
+    // Copy-on-write expands exactly one 16³ descriptor page. Promote its remaining
+    // occupied cells into the live chunk index and collision bitset so a single edit
+    // cannot make untouched neighbors in that page invisible or non-collidable.
+    private void SynchronizeMaterializedMicroPage(MicroCell editedCell)
+    {
+        int pageX = FloorDiv(editedCell.X, 16);
+        int pageY = FloorDiv(editedCell.Y, 16);
+        int pageZ = FloorDiv(editedCell.Z, 16);
+        foreach (MicroCell cell in _smallVoxels.EnumerateBlockPage(pageX, pageY, pageZ))
+        {
+            _microCollisionOccupancy.SetOccupied(new Cell(cell.X, cell.Y, cell.Z));
+            RenderChunkKey key = GetRenderChunkKey(cell);
+            if (!_smallCellsByChunk.TryGetValue(key, out var cells))
+                _smallCellsByChunk[key] = cells = new HashSet<MicroCell>();
+            cells.Add(cell);
+        }
     }
 
     private static void RecordSelectionChunkChange(
