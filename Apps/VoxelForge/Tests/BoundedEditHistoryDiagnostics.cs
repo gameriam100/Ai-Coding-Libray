@@ -13,6 +13,7 @@ internal static class BoundedEditHistoryDiagnostics
         VerifyCompositeUndoRedoOrder();
         VerifyNewEditsDiscardRedo();
         VerifyCapacityRetainsNewestEntries();
+        VerifyClearResetsBothDirections();
         Console.WriteLine("PASS: bounded composite undo/redo preserves whole-block, materialized microvoxel, and compressed-region snapshots in order.");
     }
 
@@ -64,6 +65,22 @@ internal static class BoundedEditHistoryDiagnostics
         if (history.CanRedo || history.TryRedo(original, out _))
             throw new InvalidOperationException(
                 "A new edit after undo must discard redo history instead of replaying a stale branch.");
+    }
+
+    private static void VerifyClearResetsBothDirections()
+    {
+        var history = new BoundedEditHistory<Snapshot>();
+        Snapshot original = new(1, 2, 3, 1);
+        Snapshot current = new(2, 3, 4, 2);
+        history.PushUndo(original);
+        if (!history.TryUndo(current, out Snapshot restored) || restored != original)
+            throw new InvalidOperationException("Setup undo must create a redo entry before testing reset.");
+
+        history.Clear();
+        if (history.CanUndo || history.CanRedo ||
+            history.TryUndo(original, out _) || history.TryRedo(original, out _))
+            throw new InvalidOperationException(
+                "Clearing edit history must remove both undo and redo snapshots.");
     }
 
     private static void VerifyCapacityRetainsNewestEntries()
