@@ -16,6 +16,7 @@ internal static class Program
             }
 
             BoundedEditHistoryDiagnostics.RunAll();
+            SelectionEditCommitDiagnostics.RunAll();
             VolumeGenerationPreflightDiagnostics.RunAll();
             MicroVoxelRegionStoreDiagnostics.RunAll();
             MicroVoxelRegionPersistenceDiagnostics.RunAll();
