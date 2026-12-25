@@ -168,6 +168,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 !_clearChunksPending &&
                 !_pendingChunkRemovals.Contains(key) &&
                 !_pendingChunkUploads.ContainsKey(key) &&
+                !_cancelledInFlightRayVoxelUploadKeys.Contains(key) &&
                 _chunks.ContainsKey(key))
                 _pendingRayVoxelUploads.SetLatest(key, data);
             Volatile.Write(ref _pendingGpuWork, HasPendingGpuCommands_NoLock() ? 1 : 0);
