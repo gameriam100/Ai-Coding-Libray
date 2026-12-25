@@ -140,10 +140,10 @@ internal sealed class Demo7VoxelRenderer : IDisposable
                     groupSize = 8;
                 else
                 {
-                    uvec4 packed = texelFetch(
+                    uvec4 occupancyChannels = texelFetch(
                         uVoxels, ivec3(cell.x / 4, cell.y / 4, cell.z / 8), 0);
                     uint bit = 1u << uint((cell.y % 4) + (cell.z % 8) * 4);
-                    if ((packed[cell.x % 4] & bit) != 0u)
+                    if ((occupancyChannels[cell.x % 4] & bit) != 0u)
                     {
                         found = true;
                         hitCell = cell;
