@@ -46,7 +46,7 @@ public partial class MainWindow : Window
         InitializeBenchmarkSuite();
         _performanceDiagnostics = new PerformanceDiagnosticsTracker(_performancePhases);
         _performanceDiagnostics.PhaseWindowCompleted += OnPerformancePhaseWindowCompleted;
-        _renderBackend = new VoxelOpenGlRenderer(_performancePhases);
+        _renderBackend = new VoxelOpenGlRenderer(_performancePhases, _demo7World);
         _renderCoordinator = new RenderBackendCoordinator(_renderBackend);
         _renderHost = new OpenTkRenderHost(_renderCoordinator);
         _pointerLockController = new FirstPersonPointerLockController(

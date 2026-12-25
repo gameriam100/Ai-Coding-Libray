@@ -91,8 +91,9 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private readonly Action _renderPreparationReadyHandler;
 
-    public VoxelOpenGlRenderer(PerformancePhaseCollector phaseTimings)
+    public VoxelOpenGlRenderer(PerformancePhaseCollector phaseTimings, Demo7VoxelWorld demo7World)
     {
+        _demo7World = demo7World ?? throw new ArgumentNullException(nameof(demo7World));
         _frontToBackRegionComparer = CompareRegionsFrontToBack;
         _renderPreparation = new RenderPreparationWorker(phaseTimings);
         _renderPreparationReadyHandler = () => RenderWorkReady?.Invoke();

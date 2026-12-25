@@ -18,7 +18,7 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         double renderDistance = frame.RenderDistance;
         double verticalRenderDistance = frame.VerticalRenderDistance;
-        float renderScale = Math.Clamp(frame.RenderScale, 0.5f, MemoryBudget.MaxRenderScale);
+        float renderScale = Demo7EngineMode.Active ? 1.0f : Math.Clamp(frame.RenderScale, 0.5f, MemoryBudget.MaxRenderScale);
         RenderQualitySettings quality = frame.Quality;
         RenderOptimizationSettings optimizations = frame.Optimizations;
         bool collectDiagnostics = frame.CollectDiagnostics;
@@ -55,7 +55,7 @@ internal sealed partial class VoxelOpenGlRenderer
             _lastGpuSampleMilliseconds = gpuMillisecondsCompleted / gpuSamplesCompleted;
             _lastGpuSampleTimestamp = frameStart;
         }
-        bool processChunkUploads = quality.DrawChunkPass;
+        bool processChunkUploads = !Demo7EngineMode.Active && quality.DrawChunkPass;
         Volatile.Write(ref _chunkUploadsPaused, processChunkUploads ? 0 : 1);
         if (Volatile.Read(ref _pendingGpuWork) != 0)
         {
@@ -71,11 +71,11 @@ internal sealed partial class VoxelOpenGlRenderer
                     uploadCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
         }
-        ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures);
+        if (!Demo7EngineMode.Active) ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures);
 
         // The common editor frame has no particles. Avoid entering the shared command
         // lock and copying an empty particle array on those frames.
-        if (quality.DrawParticlePass && Volatile.Read(ref _particleInstanceCount) > 0)
+        if (!Demo7EngineMode.Active && quality.DrawParticlePass && Volatile.Read(ref _particleInstanceCount) > 0)
         {
             lock (_commandSync)
             {
@@ -92,11 +92,11 @@ internal sealed partial class VoxelOpenGlRenderer
         // In editor/orbit mode the grid is anchored to the world focus, not the
         // orbiting camera position. Otherwise every 16-block camera-position
         // boundary can regenerate and re-upload the grid while merely looking around.
-        RequestGridPreparation(frame.GridAnchor.X, frame.GridAnchor.Y,
+        if (!Demo7EngineMode.Active) RequestGridPreparation(frame.GridAnchor.X, frame.GridAnchor.Y,
             renderDistance, quality.GridDetail, quality.ShowGrid && quality.DrawGridPass,
             quality.DrawFloorPass, quality.DrawVoidPass, optimizations.CacheGridRegions);
         long gridUploadStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-        ProcessPendingGridPreparation();
+        if (!Demo7EngineMode.Active) ProcessPendingGridPreparation();
         if (collectDiagnostics)
             gridUploadCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - gridUploadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
@@ -191,7 +191,14 @@ internal sealed partial class VoxelOpenGlRenderer
 
             // Opaque chunks establish depth first. The sky then runs only on
             // uncovered pixels, avoiding cloud shading behind solid terrain.
-            if (quality.DrawChunkPass && _chunks.Count > 0)
+            if (Demo7EngineMode.Active)
+            {
+                long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                DrawDemo7World(camera, renderWidth, renderHeight, renderDistance);
+                if (collectDiagnostics)
+                    chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            }
+            else if (quality.DrawChunkPass && _chunks.Count > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 GL.Enable(EnableCap.CullFace);
@@ -207,7 +214,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 PublishChunkSubmissionMetrics(_residentChunks.Count, 0, 0);
             }
 
-            if (skybox is not null)
+            if (!Demo7EngineMode.Active && skybox is not null)
             {
                 skybox.Draw(camera, renderWidth, renderHeight, quality.DrawVoidPass);
                 _lastTotalDrawCalls++;
@@ -217,21 +224,21 @@ internal sealed partial class VoxelOpenGlRenderer
 
             // Transparent world backdrops and editor guides are layered after
             // the sky; depth testing still keeps them behind nearer solid blocks.
-            if (quality.DrawVoidPass && _voidVertexCount > 0)
+            if (!Demo7EngineMode.Active && quality.DrawVoidPass && _voidVertexCount > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 DrawVoid(view, projection);
                 if (collectDiagnostics)
                     voidPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
-            if (quality.DrawFloorPass && _floorVertexCount > 0)
+            if (!Demo7EngineMode.Active && quality.DrawFloorPass && _floorVertexCount > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 DrawFloor(view, projection);
                 if (collectDiagnostics)
                     floorPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
-            if (quality.DrawGridPass && _gridColorVertexCount > 0)
+            if (!Demo7EngineMode.Active && quality.DrawGridPass && _gridColorVertexCount > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 DrawGrid(view, projection, quality.ShowGrid, camera.Position, renderDistance);
@@ -239,7 +246,7 @@ internal sealed partial class VoxelOpenGlRenderer
                     gridPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
 
-            if (quality.DrawParticlePass && _particleFrameCount > 0)
+            if (!Demo7EngineMode.Active && quality.DrawParticlePass && _particleFrameCount > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 DrawParticles(camera, view, projection, renderDistance, verticalRenderDistance);
@@ -247,7 +254,7 @@ internal sealed partial class VoxelOpenGlRenderer
                     particlePassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
 
-            if (quality.DrawEditorOverlays)
+            if (!Demo7EngineMode.Active && quality.DrawEditorOverlays)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 if (_previewVertexCount > 0) DrawPreviewSurfaces(view, projection);
@@ -264,7 +271,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 if (collectDiagnostics)
                     presentCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - presentStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
-            if (frame.ShowCrosshair)
+            if (frame.ShowCrosshair && !Demo7EngineMode.Active)
                 DrawCrosshair(pixelWidth, pixelHeight);
         }
         finally

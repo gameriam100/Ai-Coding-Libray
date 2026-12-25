@@ -49,6 +49,19 @@ public partial class MainWindow
             ApplyPendingLookBeforePointerAction();
         if (changedButton is MouseButton.Left or MouseButton.Right)
             RecordFirstPersonBuildActionPose();
+
+        if (Demo7EngineMode.Active)
+        {
+            if (changedButton == MouseButton.Middle)
+            {
+                _isOrbiting = false;
+                FlushOrbitCameraUpdate();
+                if (!nativeInput && Mouse.Captured == OpenGlViewport)
+                    Mouse.Capture(null);
+            }
+            return;
+        }
+
         if ((changedButton == MouseButton.Left && !_leftDragging && _rightDragging) ||
             (changedButton == MouseButton.Right && !_rightDragging && _leftDragging))
             return;

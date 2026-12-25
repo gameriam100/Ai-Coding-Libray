@@ -36,6 +36,7 @@
     <Compile Include="../Core/Rendering/MicroVoxelRayPayloadBuilder.cs" Link="Source/MicroVoxelRayPayloadBuilder.cs" />
     <Compile Include="../Core/Rendering/HierarchicalMicroVoxelRayPayloadBuilder.cs" Link="Source/HierarchicalMicroVoxelRayPayloadBuilder.cs" />
     <Compile Include="../Core/Rendering/RayVoxelChunkData.cs" Link="Source/RayVoxelChunkData.cs" />
+    <Compile Include="../Core/Rendering/Demo7VoxelWorld.cs" Link="Source/Demo7VoxelWorld.cs" />
     <Compile Include="../Core/Rendering/PendingRayVoxelUploadQueue.cs" Link="Source/PendingRayVoxelUploadQueue.cs" />
     <Compile Include="../Core/Concurrency/ChunkBuildVersionTracker.cs" Link="Source/ChunkBuildVersionTracker.cs" />
     <Compile Include="../Core/Concurrency/AtomicMouseDeltaBuffer.cs" Link="Source/AtomicMouseDeltaBuffer.cs" />
