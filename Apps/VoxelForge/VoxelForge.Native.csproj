@@ -15,10 +15,10 @@
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>
-    <Version>1.6.102</Version>
-    <AssemblyVersion>1.6.102.0</AssemblyVersion>
-    <FileVersion>1.6.102.0</FileVersion>
-    <InformationalVersion>VoxelForge 1.6.102 - generation interface and progress reporting</InformationalVersion>
+    <Version>1.6.103</Version>
+    <AssemblyVersion>1.6.103.0</AssemblyVersion>
+    <FileVersion>1.6.103.0</FileVersion>
+    <InformationalVersion>VoxelForge 1.6.103 - large-volume scale verification</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Authors>VoxelForge</Authors>
     <Description>Native Windows voxel structure editor</Description>

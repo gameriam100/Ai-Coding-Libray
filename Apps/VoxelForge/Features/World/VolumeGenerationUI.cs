@@ -31,6 +31,7 @@ public partial class MainWindow
     private int _volumeGenerationCommittedBatches;
     private int _volumeGenerationStaleBatches;
     private double _volumeGenerationDispatcherApplyMilliseconds;
+    private double _volumeGenerationWorstDispatcherApplyMilliseconds;
     private long _volumeGenerationInitialGpuRefusedBytes;
     private long _volumeGenerationInitialGpuRefusalEvents;
     private string _volumeGenerationPhase = "Idle";
@@ -372,6 +373,7 @@ public partial class MainWindow
         _volumeGenerationCommittedBatches = 0;
         _volumeGenerationStaleBatches = 0;
         _volumeGenerationDispatcherApplyMilliseconds = 0;
+        _volumeGenerationWorstDispatcherApplyMilliseconds = 0;
         _volumeGenerationPhase = "Starting bounded generation workers…";
 
         VolumeGenerationConfigurationPanel.IsEnabled = false;
@@ -422,6 +424,9 @@ public partial class MainWindow
                         VolumeGenerationBatchCommitResult result = commitScope.Commit(batch);
                         applyTimer.Stop();
                         _volumeGenerationDispatcherApplyMilliseconds += applyTimer.Elapsed.TotalMilliseconds;
+                        _volumeGenerationWorstDispatcherApplyMilliseconds = Math.Max(
+                            _volumeGenerationWorstDispatcherApplyMilliseconds,
+                            applyTimer.Elapsed.TotalMilliseconds);
 
                         if (result == VolumeGenerationBatchCommitResult.StaleGenerationRejected)
                         {
@@ -664,7 +669,7 @@ public partial class MainWindow
             : $"Generated chunks stable: {stableTargets:N0}/{targetCount:N0} · renderer resident total: {_renderBackend.ResidentChunkMeshCount:N0} · GPU uploads pending: {_renderBackend.PendingChunkUploadCount:N0} ({FormatVolumeBytes(_renderBackend.PendingChunkUploadBytes)}).";
 
         VolumeGenerationCommitText.Text =
-            $"World commit: {_volumeGenerationCommittedBatches:N0} data batches · {_volumeGenerationReceivedBatches:N0} batches received · {_volumeGenerationStaleBatches:N0} stale batches rejected · dispatcher apply: {_volumeGenerationDispatcherApplyMilliseconds:N1} ms.";
+            $"World commit: {_volumeGenerationCommittedBatches:N0} data batches · {_volumeGenerationReceivedBatches:N0} batches received · {_volumeGenerationStaleBatches:N0} stale batches rejected · dispatcher apply: {_volumeGenerationDispatcherApplyMilliseconds:N1} ms total / {_volumeGenerationWorstDispatcherApplyMilliseconds:N2} ms worst batch slice.";
 
         VolumeGenerationDiagnosticsText.Text = BuildVolumeGenerationDiagnosticsText();
         VolumeGenerationElapsedText.Text = _volumeGenerationStopwatch is Stopwatch stopwatch
