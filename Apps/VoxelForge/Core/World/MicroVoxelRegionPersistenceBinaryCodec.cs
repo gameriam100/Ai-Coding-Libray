@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.IO;
 
 namespace VoxelForge.Native;
