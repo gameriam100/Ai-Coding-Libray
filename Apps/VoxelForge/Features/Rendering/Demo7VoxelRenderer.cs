@@ -251,7 +251,7 @@ internal sealed class Demo7VoxelRenderer : IDisposable
         GL.Uniform3(GL.GetUniformLocation(_program, "uForward"), forward);
         GL.Uniform3(GL.GetUniformLocation(_program, "uRight"), right);
         GL.Uniform3(GL.GetUniformLocation(_program, "uUp"), up);
-        GL.Uniform2(GL.GetUniformLocation(_program, "uResolution"), width, height);
+        GL.Uniform2(GL.GetUniformLocation(_program, "uResolution"), (float)width, (float)height);
         GL.Uniform3(GL.GetUniformLocation(_program, "uWorldSize"),
             Demo7VoxelWorld.Width, Demo7VoxelWorld.Height, Demo7VoxelWorld.Depth);
         GL.Uniform1(GL.GetUniformLocation(_program, "uTanHalfHorizontal"), tanHorizontal);
@@ -265,7 +265,7 @@ internal sealed class Demo7VoxelRenderer : IDisposable
 
         for (int unit = 0; unit < _textures.Length; unit++)
         {
-            GL.ActiveTexture(TextureUnit.Texture0 + unit);
+            GL.ActiveTexture(TextureUnitAt(unit));
             GL.BindTexture(TextureTarget.Texture3D, _textures[unit]);
         }
         GL.BindVertexArray(_vao);
@@ -273,7 +273,7 @@ internal sealed class Demo7VoxelRenderer : IDisposable
         GL.BindVertexArray(0);
         for (int unit = _textures.Length - 1; unit >= 0; unit--)
         {
-            GL.ActiveTexture(TextureUnit.Texture0 + unit);
+            GL.ActiveTexture(TextureUnitAt(unit));
             GL.BindTexture(TextureTarget.Texture3D, 0);
         }
         GL.ActiveTexture(TextureUnit.Texture0);
@@ -347,10 +347,13 @@ internal sealed class Demo7VoxelRenderer : IDisposable
         return shader;
     }
 
+    private static TextureUnit TextureUnitAt(int unit) =>
+        (TextureUnit)((int)TextureUnit.Texture0 + unit);
+
     private void AllocateTexture(int unit, PixelInternalFormat internalFormat,
         int width, int height, int depth, PixelFormat format, PixelType type)
     {
-        GL.ActiveTexture(TextureUnit.Texture0 + unit);
+        GL.ActiveTexture(TextureUnitAt(unit));
         int texture = GL.GenTexture();
         if (texture == 0) throw new InvalidOperationException("Demo 7 could not allocate a 3D world texture.");
         _textures[unit] = texture;
