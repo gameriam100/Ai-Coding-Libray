@@ -217,6 +217,84 @@ internal sealed class HierarchicalVoxelChunk
             return IsBitSet(_eightCellOccupancy, GetEightCellIndex(x, y, z));
     }
 
+    /// <summary>
+    /// Tests an inclusive local-space AABB using the 8³ and 2³ occupancy
+    /// summaries before reading fine voxel bits in partially covered groups.
+    /// </summary>
+    public bool IntersectsOccupiedBox(
+        int minX, int minY, int minZ,
+        int maxX, int maxY, int maxZ)
+    {
+        ValidateLocalCoordinate(minX, nameof(minX));
+        ValidateLocalCoordinate(minY, nameof(minY));
+        ValidateLocalCoordinate(minZ, nameof(minZ));
+        ValidateLocalCoordinate(maxX, nameof(maxX));
+        ValidateLocalCoordinate(maxY, nameof(maxY));
+        ValidateLocalCoordinate(maxZ, nameof(maxZ));
+        if (minX > maxX || minY > maxY || minZ > maxZ)
+            throw new ArgumentException("Occupied-box bounds must be ordered.");
+
+        lock (_sync)
+        {
+            if (_occupiedVoxelCount == 0)
+                return false;
+
+            for (int groupY = minY >> 3; groupY <= maxY >> 3; groupY++)
+            for (int groupZ = minZ >> 3; groupZ <= maxZ >> 3; groupZ++)
+            for (int groupX = minX >> 3; groupX <= maxX >> 3; groupX++)
+            {
+                int eightIndex = groupX + EightCellEdge * (groupZ + EightCellEdge * groupY);
+                if (!IsBitSet(_eightCellOccupancy, eightIndex))
+                    continue;
+
+                int groupMinX = groupX << 3;
+                int groupMinY = groupY << 3;
+                int groupMinZ = groupZ << 3;
+                if (minX <= groupMinX && maxX >= groupMinX + 7 &&
+                    minY <= groupMinY && maxY >= groupMinY + 7 &&
+                    minZ <= groupMinZ && maxZ >= groupMinZ + 7)
+                    return true;
+
+                int overlapMinX = Math.Max(minX, groupMinX);
+                int overlapMinY = Math.Max(minY, groupMinY);
+                int overlapMinZ = Math.Max(minZ, groupMinZ);
+                int overlapMaxX = Math.Min(maxX, groupMinX + 7);
+                int overlapMaxY = Math.Min(maxY, groupMinY + 7);
+                int overlapMaxZ = Math.Min(maxZ, groupMinZ + 7);
+
+                for (int group2Y = overlapMinY >> 1; group2Y <= overlapMaxY >> 1; group2Y++)
+                for (int group2Z = overlapMinZ >> 1; group2Z <= overlapMaxZ >> 1; group2Z++)
+                for (int group2X = overlapMinX >> 1; group2X <= overlapMaxX >> 1; group2X++)
+                {
+                    int twoIndex = group2X + TwoCellEdge * (group2Z + TwoCellEdge * group2Y);
+                    if (!IsBitSet(_twoCellOccupancy, twoIndex))
+                        continue;
+
+                    int twoMinX = group2X << 1;
+                    int twoMinY = group2Y << 1;
+                    int twoMinZ = group2Z << 1;
+                    if (overlapMinX <= twoMinX && overlapMaxX >= twoMinX + 1 &&
+                        overlapMinY <= twoMinY && overlapMaxY >= twoMinY + 1 &&
+                        overlapMinZ <= twoMinZ && overlapMaxZ >= twoMinZ + 1)
+                        return true;
+
+                    int voxelMinX = Math.Max(overlapMinX, twoMinX);
+                    int voxelMinY = Math.Max(overlapMinY, twoMinY);
+                    int voxelMinZ = Math.Max(overlapMinZ, twoMinZ);
+                    int voxelMaxX = Math.Min(overlapMaxX, twoMinX + 1);
+                    int voxelMaxY = Math.Min(overlapMaxY, twoMinY + 1);
+                    int voxelMaxZ = Math.Min(overlapMaxZ, twoMinZ + 1);
+                    for (int y = voxelMinY; y <= voxelMaxY; y++)
+                    for (int z = voxelMinZ; z <= voxelMaxZ; z++)
+                    for (int x = voxelMinX; x <= voxelMaxX; x++)
+                        if (IsBitSet(_voxelOccupancy, GetVoxelIndex(x, y, z)))
+                            return true;
+                }
+            }
+            return false;
+        }
+    }
+
     /// <summary>Tests the 64³ root cell for this region.</summary>
     public bool Is64CellOccupied
     {
