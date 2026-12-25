@@ -226,10 +226,43 @@ public partial class MainWindow
         if (regions.Length == 0) return false;
 
         var affectedPrimary = new HashSet<RenderChunkKey>();
-        foreach (MicroVoxelRegionBounds region in regions)
-            foreach (RenderChunkKey key in GetMicroRenderChunkKeys(region))
-                if (key.Y >= 0 && key.Y * RenderChunkSize < WorldHeight)
-                    affectedPrimary.Add(key);
+
+        bool ChunkIntersectsChangedBounds(RenderChunkKey key)
+        {
+            if (key.Y < 0 || (long)key.Y * RenderChunkSize >= WorldHeight)
+                return false;
+            MicroVoxelRegionBounds chunkBounds = GetMicroRenderChunkBounds(key);
+            return regions.Any(region => region.TryIntersect(chunkBounds, out _));
+        }
+
+        // A descriptor may span millions of render chunks. Only already-known
+        // chunks can have stale resident visuals/builds that need removal, so
+        // intersect that bounded set directly instead of enumerating descriptor
+        // volume.
+        foreach (RenderChunkKey key in _chunkMeshesKnown)
+            if (ChunkIntersectsChangedBounds(key))
+                affectedPrimary.Add(key);
+
+        // Newly-added descriptor content needs builds only inside the current
+        // camera window. GetRenderableChunkKeys clips descriptor bounds before
+        // enumeration and includes the same travel/retention margin as streaming.
+        Point3D camera = GetBuildPriorityCameraPosition();
+        int cameraChunkX = (int)Math.Floor(camera.X / RenderChunkSize);
+        int cameraChunkY = (int)Math.Floor(camera.Y / RenderChunkSize);
+        int cameraChunkZ = (int)Math.Floor(camera.Z / RenderChunkSize);
+        const int prioritySortTravelMarginChunks = 4;
+        int horizontalCandidateRadius = (int)Math.Min(int.MaxValue,
+            Math.Abs((long)HorizontalRenderDistanceChunks) +
+            MemoryBudget.RetentionBufferChunks + prioritySortTravelMarginChunks);
+        int verticalCandidateRadius = (int)Math.Min(int.MaxValue,
+            Math.Max(0L, VerticalRenderDistanceChunks) +
+            MemoryBudget.RetentionBufferChunks + prioritySortTravelMarginChunks);
+        foreach (RenderChunkKey key in GetRenderableChunkKeys(
+            cameraChunkX, cameraChunkY, cameraChunkZ,
+            horizontalCandidateRadius, verticalCandidateRadius))
+            if (ChunkIntersectsChangedBounds(key))
+                affectedPrimary.Add(key);
+
         if (affectedPrimary.Count == 0) return false;
 
         primary.UnionWith(affectedPrimary);
@@ -248,7 +281,7 @@ public partial class MainWindow
                 region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY &&
                 region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? 1 : 0;
             int minY = regions.Any(region => region.MinY <= chunk.MinY && region.MaxY >= chunk.MinY &&
-                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
+                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MaxX &&
                 region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? -1 : 0;
             int maxY = regions.Any(region => region.MinY <= chunk.MaxY && region.MaxY >= chunk.MaxY &&
                 region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
@@ -271,7 +304,7 @@ public partial class MainWindow
                     Y = checked(key.Y + oy),
                     Z = checked(key.Z + oz)
                 };
-                if (neighbor.Y >= 0 && neighbor.Y * RenderChunkSize < WorldHeight)
+                if (neighbor.Y >= 0 && (long)neighbor.Y * RenderChunkSize < WorldHeight)
                     dirty.Add(neighbor);
             }
         }
