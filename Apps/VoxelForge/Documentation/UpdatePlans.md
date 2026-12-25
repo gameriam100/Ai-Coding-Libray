@@ -142,9 +142,9 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 
 ## Next
 
-1. Windows validation passed on main commit `7ff1315c5b67eba6eaaa79c6f9424ed0b57d5765`: standalone storage/rendering diagnostics, incremental WPF build, and win-x64 single-file publish completed; repeat this workflow after subsequent source changes.
+1. Windows validation passed for PR #255 head `a1fd3f20547d93ec618059df21186154c8d84742` (merged as main commit `df9c6ea16621c6078911df8046787771a70ca85c`): standalone storage/rendering diagnostics, incremental WPF build, and win-x64 single-file publish completed; repeat this workflow after subsequent source changes.
 2. Use the new cache statistics together with in-game frame/worker diagnostics on representative scenes; avoid claiming a speedup until before/after measurements are available.
-3. Visually verify generated greedy and microvoxel face windings, idle redraw behavior, and integrated-GPU frame times.
+3. The standalone harness verifies the six indexed-voxel face winding conventions; still visually verify generated greedy and microvoxel faces in the renderer, idle redraw behavior, and integrated-GPU frame times.
 4. Recheck autosave recovery after interrupted writes and dispatcher responsiveness with copied in-game diagnostics.
 
 ## Later
