@@ -196,9 +196,11 @@ public partial class MainWindow
                         blockOccupancy[block.Index] = true;
                         blockMaterials[block.Index] = materialCodes[block.BlockId];
                         int lightOffset = block.Index * 4;
-                        blockLighting[lightOffset] = PackFaceLightPair(block.Top, block.Bottom);
-                        blockLighting[lightOffset + 1] = PackFaceLightPair(block.PositiveX, block.NegativeX);
-                        blockLighting[lightOffset + 2] = PackFaceLightPair(block.PositiveZ, block.NegativeZ);
+                        uint packedFaces = PackFaceLighting(block.Top, block.Bottom,
+                            block.PositiveX, block.NegativeX, block.PositiveZ, block.NegativeZ);
+                        blockLighting[lightOffset] = (byte)packedFaces;
+                        blockLighting[lightOffset + 1] = (byte)(packedFaces >> 8);
+                        blockLighting[lightOffset + 2] = (byte)(packedFaces >> 16);
                         blockLighting[lightOffset + 3] = block.BlockLight;
                     }
 
@@ -232,11 +234,16 @@ public partial class MainWindow
             }
         }
 
-        static byte PackFaceLightPair(byte positive, byte negative)
+        static uint PackFaceLighting(byte top, byte bottom, byte positiveX,
+            byte negativeX, byte positiveZ, byte negativeZ)
         {
-            int positiveNibble = (positive * 15 + 127) / 255;
-            int negativeNibble = (negative * 15 + 127) / 255;
-            return (byte)(positiveNibble | (negativeNibble << 4));
+            static uint ToBucket(byte value) => (uint)((value * 7 + 127) / 255);
+            return ToBucket(top) |
+                (ToBucket(bottom) << 3) |
+                (ToBucket(positiveX) << 6) |
+                (ToBucket(negativeX) << 9) |
+                (ToBucket(positiveZ) << 12) |
+                (ToBucket(negativeZ) << 15);
         }
 
         // Each parent block's 16³ microvoxel grid becomes one shared ray volume.
