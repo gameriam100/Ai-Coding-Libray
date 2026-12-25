@@ -4,5 +4,5 @@ namespace VoxelForge.Native;
 // indexed mesh shader compilation off while all active voxel surfaces use DDA.
 internal static class VoxelRenderingMode
 {
-    public const bool UseUnifiedHierarchicalRayVoxelRendering = true;
+    public static bool UseUnifiedHierarchicalRayVoxelRendering { get; } = true;
 }
