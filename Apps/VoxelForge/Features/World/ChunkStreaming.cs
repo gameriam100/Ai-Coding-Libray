@@ -29,10 +29,10 @@ public partial class MainWindow
         int horizontalRadiusChunks, int verticalRadiusChunks)
     {
         long dx = (long)key.X - cameraChunkX;
-        long dy = Math.Abs((long)key.Y - cameraChunkY);
+        long dy = (long)key.Y - cameraChunkY;
         long dz = (long)key.Z - cameraChunkZ;
-        long radiusSquared = (long)horizontalRadiusChunks * horizontalRadiusChunks;
-        return dx * dx + dz * dz <= radiusSquared && dy <= verticalRadiusChunks;
+        return ChunkVisibilityCandidateFilter.IsWithinRenderRange(
+            dx, dy, dz, horizontalRadiusChunks, verticalRadiusChunks);
     }
 
     private bool HasUnbuiltChunksInRenderRange(int cameraChunkX, int cameraChunkY, int cameraChunkZ,
