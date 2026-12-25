@@ -310,7 +310,7 @@ internal sealed class Demo7VoxelWorld
         _materials[cell] = material;
     }
 
-    private static int CellIndex(int x, int y, int z) => x + Width * (z + Depth * y);
+    private static int CellIndex(int x, int y, int z) => x + Width * (y + Height * z);
     private static bool InBounds(int x, int y, int z) =>
         (uint)x < Width && (uint)y < Height && (uint)z < Depth;
 }
