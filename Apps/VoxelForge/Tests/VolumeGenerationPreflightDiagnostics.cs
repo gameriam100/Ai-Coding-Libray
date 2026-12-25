@@ -63,6 +63,13 @@ internal static class VolumeGenerationPreflightDiagnostics
         Require(estimate.MaximumAllocatedPageCount == 2 &&
                 estimate.CurrentPagePayloadUpperBoundBytes == 17_408,
             "The offset-origin page seam must reserve both current page payloads.");
+
+        var negativeRequest = new VolumeGenerationRequest(
+            -1, 0, 0, 2, 1, 1,
+            VolumeGenerationPattern.Solid, materialId: 1);
+        VolumeGenerationEstimate negativeEstimate = VolumeGenerationPreflight.Estimate(negativeRequest);
+        Require(negativeEstimate.BoundingPageCount == 2,
+            "A two-cell volume crossing from coordinate -1 to zero must span both signed pages.");
     }
 
     private static void VerifyLargeThinVolumeEstimate()
