@@ -135,6 +135,52 @@ internal sealed class HierarchicalVoxelWorldStore
         TryGetMaterial(resolution, x, y, z, out _);
 
     /// <summary>
+    /// Tests an inclusive world-space box against the canonical occupancy
+    /// hierarchy. The query visits only intersected 64³ regions and lets each
+    /// region skip empty 8³ and 2³ parents before fine voxel reads.
+    /// </summary>
+    public bool IntersectsOccupiedBox(
+        VoxelResolution resolution,
+        int minX, int minY, int minZ,
+        int maxX, int maxY, int maxZ)
+    {
+        ValidateResolution(resolution);
+        if (minX > maxX || minY > maxY || minZ > maxZ)
+            throw new ArgumentException("World occupancy bounds must be ordered.");
+
+        HierarchicalVoxelChunkKey first = HierarchicalVoxelChunkKey.FromWorld(minX, minY, minZ).Chunk;
+        HierarchicalVoxelChunkKey last = HierarchicalVoxelChunkKey.FromWorld(maxX, maxY, maxZ).Chunk;
+        lock (_sync)
+        {
+            for (long chunkY = first.Y; chunkY <= last.Y; chunkY++)
+            for (long chunkZ = first.Z; chunkZ <= last.Z; chunkZ++)
+            for (long chunkX = first.X; chunkX <= last.X; chunkX++)
+            {
+                var key = new HierarchicalVoxelChunkKey((int)chunkX, (int)chunkY, (int)chunkZ);
+                long originX = key.WorldOriginX;
+                long originY = key.WorldOriginY;
+                long originZ = key.WorldOriginZ;
+                int localMinX = (int)Math.Max(0L, (long)minX - originX);
+                int localMinY = (int)Math.Max(0L, (long)minY - originY);
+                int localMinZ = (int)Math.Max(0L, (long)minZ - originZ);
+                int localMaxX = (int)Math.Min(HierarchicalVoxelChunk.Edge - 1L, (long)maxX - originX);
+                int localMaxY = (int)Math.Min(HierarchicalVoxelChunk.Edge - 1L, (long)maxY - originY);
+                int localMaxZ = (int)Math.Min(HierarchicalVoxelChunk.Edge - 1L, (long)maxZ - originZ);
+                if (localMinX > localMaxX || localMinY > localMaxY || localMinZ > localMaxZ)
+                    continue;
+
+                HierarchicalVoxelChunk chunk = GetOrCreateRegionLocked((resolution, key));
+                if (chunk.IntersectsOccupiedBox(
+                    localMinX, localMinY, localMinZ,
+                    localMaxX, localMaxY, localMaxZ))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Reads the hierarchical empty-space step and fine material in one store
     /// operation. The first query for a region hydrates it through the backing
     /// adapter; callers must use this on the owning/editor thread.
