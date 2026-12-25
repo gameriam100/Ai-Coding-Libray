@@ -47,6 +47,7 @@ internal sealed class Demo7VoxelRenderer : IDisposable
         uniform float uMaxDistance;
         uniform float uNearPlane;
         uniform float uFarPlane;
+        uniform int uMaximumTraversalSteps;
         uniform float uOrthographicWidth;
         uniform int uOrthographic;
         out vec4 FragColor;
@@ -124,7 +125,7 @@ internal sealed class Demo7VoxelRenderer : IDisposable
 
             // A ray crosses no more than the sum of the world dimensions.
             // Empty 64-cubed regions and 8-cubed bricks are skipped wholesale.
-            for (int stepIndex = 0; stepIndex < 336 && t <= farT; stepIndex++)
+            for (int stepIndex = 0; stepIndex < uMaximumTraversalSteps && t <= farT; stepIndex++)
             {
                 vec3 samplePosition = origin + direction * t;
                 ivec3 cell = ivec3(floor(samplePosition));
@@ -260,6 +261,8 @@ internal sealed class Demo7VoxelRenderer : IDisposable
             (float)Math.Clamp(renderDistance, 32.0, 512.0));
         GL.Uniform1(GL.GetUniformLocation(_program, "uNearPlane"), camera.NearPlane);
         GL.Uniform1(GL.GetUniformLocation(_program, "uFarPlane"), camera.FarPlane);
+        GL.Uniform1(GL.GetUniformLocation(_program, "uMaximumTraversalSteps"),
+            Demo7VoxelWorld.Width + Demo7VoxelWorld.Height + Demo7VoxelWorld.Depth + 8);
         GL.Uniform1(GL.GetUniformLocation(_program, "uOrthographicWidth"), camera.OrthographicWidth);
         GL.Uniform1(GL.GetUniformLocation(_program, "uOrthographic"), camera.Orthographic ? 1 : 0);
 
