@@ -14,7 +14,10 @@ internal static class MicroVoxelRegionPersistenceBinaryCodec
     private const int OccupancyBytes = MicroVoxelRegionDescriptor.PatternWordCount * sizeof(ulong);
     private const int MaterialIndexBytes = MicroVoxelRegionDescriptor.PatternCellCount * sizeof(ushort);
 
-    public static void Write(BinaryWriter writer, IReadOnlyList<MicroVoxelRegionArchiveRecord>? records)
+    public static void Write(
+        BinaryWriter writer,
+        IReadOnlyList<MicroVoxelRegionArchiveRecord>? records,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(writer);
         records ??= Array.Empty<MicroVoxelRegionArchiveRecord>();
@@ -23,8 +26,10 @@ internal static class MicroVoxelRegionPersistenceBinaryCodec
 
         writer.Write(records.Count);
         long payloadBytes = sizeof(int);
-        foreach (MicroVoxelRegionArchiveRecord record in records)
+        for (int recordIndex = 0; recordIndex < records.Count; recordIndex++)
         {
+            if ((recordIndex & 0x3F) == 0) cancellationToken.ThrowIfCancellationRequested();
+            MicroVoxelRegionArchiveRecord record = records[recordIndex];
             if (record is null) throw new InvalidDataException("A compressed region archive record is null.");
             record.Bounds.Validate();
             writer.Write((byte)record.Kind);
@@ -69,7 +74,9 @@ internal static class MicroVoxelRegionPersistenceBinaryCodec
         }
     }
 
-    public static MicroVoxelRegionArchiveRecord[] Read(BinaryReader reader)
+    public static MicroVoxelRegionArchiveRecord[] Read(
+        BinaryReader reader,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(reader);
         int count = ReadCount(reader, MicroVoxelRegionPersistenceCodec.MaximumRegionDescriptors, "region count");
@@ -78,6 +85,7 @@ internal static class MicroVoxelRegionPersistenceBinaryCodec
 
         for (int index = 0; index < count; index++)
         {
+            if ((index & 0x3F) == 0) cancellationToken.ThrowIfCancellationRequested();
             MicroVoxelRegionKind kind = (MicroVoxelRegionKind)reader.ReadByte();
             MicroVoxelRegionBounds bounds = ReadBounds(reader);
             payloadBytes = checked(payloadBytes + 1L + 6L * sizeof(int));
