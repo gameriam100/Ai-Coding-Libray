@@ -39,8 +39,11 @@ public partial class MainWindow
 
         if (resolution == VoxelResolution.WholeBlock)
         {
-            int firstY = Math.Max(0, minY);
-            int endYExclusive = (int)Math.Max(firstY, (long)maxY + 1L);
+            int firstY = (int)Math.Clamp((long)minY, 0L, WorldHeight);
+            int endYExclusive = (int)Math.Clamp((long)maxY + 1L, 0L, WorldHeight);
+            if (endYExclusive <= firstY)
+                return;
+
             foreach (RleVoxelSpan span in _voxels.EnumerateOccupiedSpansInRegion(
                 minX, maxX, firstY, endYExclusive, minZ, maxZ))
             {
