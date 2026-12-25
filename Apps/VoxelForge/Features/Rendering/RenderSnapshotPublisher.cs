@@ -31,7 +31,7 @@ public partial class MainWindow
             ApplyLatestPlayerMotionSnapshot();
             if (_isInteractive && !_interactiveMenuOpen && !_rightDragging && !_leftDragging)
                 UpdatePreview(RendererViewportCenter, minimumIntervalMilliseconds: 80);
-            if (_glUploadedAtlasRevision != _glAtlasRevision) UploadOpenGlTextureAtlas();
+            if (!Demo7EngineMode.Active && _glUploadedAtlasRevision != _glAtlasRevision) UploadOpenGlTextureAtlas();
             if (CurrentCamera is null) return;
             long snapshotPreparationStart = collectPhaseMetrics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 
