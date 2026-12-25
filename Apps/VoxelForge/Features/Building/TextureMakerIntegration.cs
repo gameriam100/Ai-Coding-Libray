@@ -116,7 +116,7 @@ public partial class MainWindow
         _smallVoxels.Clear();
         _blockAttributes.Clear();
         _collisionOccupancy.Clear();
-        _undo.Clear(); _redo.Clear(); _smallUndo.Clear(); _compressedUndo.Clear(); _smallRedo.Clear(); _compressedRedo.Clear();
+        _editHistory.Clear();
 
         // The floor is the bottom face of the finished custom block. The
         // 16 buildable layers above it become the block's 16 voxel height.
@@ -125,6 +125,9 @@ public partial class MainWindow
         for (int z = 0; z < 16; z++)
             floorCells.Add(new KeyValuePair<Cell, BlockDefinition>(new Cell(x, 0, z), floor));
         _voxels.ReplaceAll(floorCells);
+        // The maker swaps the backing world without per-cell mutation callbacks.
+        // Invalidate both hierarchy layers before picking the temporary workspace.
+        _hierarchicalVoxelWorld.Clear();
         _cameraEye = new Point3D(8, PlayerEyeHeight + 1.5, 8);
         _focus = new Point3D(8, 5, 8);
         _distance = 22;

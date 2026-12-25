@@ -77,11 +77,14 @@ internal sealed class HierarchicalVoxelChunk
     private const int EightCellWordCount = EightCellCount / 64;
 
     private readonly object _sync = new();
-    private readonly ulong[] _voxelOccupancy = new ulong[VoxelWordCount];
-    private readonly ulong[] _twoCellOccupancy = new ulong[TwoCellWordCount];
-    private readonly ulong[] _eightCellOccupancy = new ulong[EightCellWordCount];
-    private readonly byte[] _twoCellVoxelCounts = new byte[TwoCellCount];
-    private readonly byte[] _eightCellTwoCounts = new byte[EightCellCount];
+    // Empty read-only regions do not allocate the packed hierarchy. All five
+    // arrays are created together on the first occupied voxel and released again
+    // when the last voxel is removed.
+    private ulong[]? _voxelOccupancy;
+    private ulong[]? _twoCellOccupancy;
+    private ulong[]? _eightCellOccupancy;
+    private byte[]? _twoCellVoxelCounts;
+    private byte[]? _eightCellTwoCounts;
 
     private Dictionary<int, ushort>? _sparseMaterialIds;
     private ushort[]? _denseMaterialIds;
@@ -133,18 +136,21 @@ internal sealed class HierarchicalVoxelChunk
 
             if (previous == 0 && materialId != 0)
             {
-                SetBit(_voxelOccupancy, voxelIndex);
+                EnsureOccupancyStorageNoLock();
+                SetBit(_voxelOccupancy!, voxelIndex);
                 _occupiedVoxelCount++;
                 UpdateParentCountsNoLock(x, y, z, occupied: true);
             }
             else if (previous != 0 && materialId == 0)
             {
-                ClearBit(_voxelOccupancy, voxelIndex);
+                ClearBit(_voxelOccupancy!, voxelIndex);
                 _occupiedVoxelCount--;
                 UpdateParentCountsNoLock(x, y, z, occupied: false);
             }
 
             SetMaterialNoLock(voxelIndex, materialId);
+            if (_occupiedVoxelCount == 0)
+                ReleaseOccupancyStorageNoLock();
             _dirtyBounds = _dirtyBounds is { } bounds
                 ? bounds.Include(x, y, z)
                 : HierarchicalVoxelBounds.Single(x, y, z);
@@ -159,7 +165,8 @@ internal sealed class HierarchicalVoxelChunk
         ValidateLocalCoordinate(y, nameof(y));
         ValidateLocalCoordinate(z, nameof(z));
         lock (_sync)
-            return IsBitSet(_voxelOccupancy, GetVoxelIndex(x, y, z));
+            return _voxelOccupancy is { } occupancy &&
+                IsBitSet(occupancy, GetVoxelIndex(x, y, z));
     }
 
     public ushort GetMaterialId(int x, int y, int z)
@@ -171,6 +178,32 @@ internal sealed class HierarchicalVoxelChunk
             return GetMaterialNoLock(GetVoxelIndex(x, y, z));
     }
 
+    /// <summary>
+    /// Returns the largest empty hierarchy cell containing this voxel (64, 8,
+    /// or 2), or 1 when the fine cell must be tested. Material is populated only
+    /// at level 1. A single lock keeps the level and material from mixing revisions.
+    /// </summary>
+    public int GetTraversalStepSize(int x, int y, int z, out ushort materialId)
+    {
+        ValidateLocalCoordinate(x, nameof(x));
+        ValidateLocalCoordinate(y, nameof(y));
+        ValidateLocalCoordinate(z, nameof(z));
+
+        lock (_sync)
+        {
+            materialId = 0;
+            if (_occupiedVoxelCount == 0)
+                return HierarchicalVoxelChunkKey.Size;
+            if (!IsBitSet(_eightCellOccupancy!, GetEightCellIndex(x, y, z)))
+                return 8;
+            if (!IsBitSet(_twoCellOccupancy!, GetTwoCellIndex(x, y, z)))
+                return 2;
+
+            materialId = GetMaterialNoLock(GetVoxelIndex(x, y, z));
+            return 1;
+        }
+    }
+
     /// <summary>Tests the 2³ cell containing the supplied local voxel coordinate.</summary>
     public bool IsTwoCellOccupied(int x, int y, int z)
     {
@@ -178,7 +211,8 @@ internal sealed class HierarchicalVoxelChunk
         ValidateLocalCoordinate(y, nameof(y));
         ValidateLocalCoordinate(z, nameof(z));
         lock (_sync)
-            return IsBitSet(_twoCellOccupancy, GetTwoCellIndex(x, y, z));
+            return _twoCellOccupancy is { } occupancy &&
+                IsBitSet(occupancy, GetTwoCellIndex(x, y, z));
     }
 
     /// <summary>Tests the 8³ cell containing the supplied local voxel coordinate.</summary>
@@ -188,7 +222,86 @@ internal sealed class HierarchicalVoxelChunk
         ValidateLocalCoordinate(y, nameof(y));
         ValidateLocalCoordinate(z, nameof(z));
         lock (_sync)
-            return IsBitSet(_eightCellOccupancy, GetEightCellIndex(x, y, z));
+            return _eightCellOccupancy is { } occupancy &&
+                IsBitSet(occupancy, GetEightCellIndex(x, y, z));
+    }
+
+    /// <summary>
+    /// Tests an inclusive local-space AABB using the 8³ and 2³ occupancy
+    /// summaries before reading fine voxel bits in partially covered groups.
+    /// </summary>
+    public bool IntersectsOccupiedBox(
+        int minX, int minY, int minZ,
+        int maxX, int maxY, int maxZ)
+    {
+        ValidateLocalCoordinate(minX, nameof(minX));
+        ValidateLocalCoordinate(minY, nameof(minY));
+        ValidateLocalCoordinate(minZ, nameof(minZ));
+        ValidateLocalCoordinate(maxX, nameof(maxX));
+        ValidateLocalCoordinate(maxY, nameof(maxY));
+        ValidateLocalCoordinate(maxZ, nameof(maxZ));
+        if (minX > maxX || minY > maxY || minZ > maxZ)
+            throw new ArgumentException("Occupied-box bounds must be ordered.");
+
+        lock (_sync)
+        {
+            if (_occupiedVoxelCount == 0)
+                return false;
+
+            for (int groupY = minY >> 3; groupY <= maxY >> 3; groupY++)
+            for (int groupZ = minZ >> 3; groupZ <= maxZ >> 3; groupZ++)
+            for (int groupX = minX >> 3; groupX <= maxX >> 3; groupX++)
+            {
+                int eightIndex = groupX + EightCellEdge * (groupZ + EightCellEdge * groupY);
+                if (!IsBitSet(_eightCellOccupancy!, eightIndex))
+                    continue;
+
+                int groupMinX = groupX << 3;
+                int groupMinY = groupY << 3;
+                int groupMinZ = groupZ << 3;
+                if (minX <= groupMinX && maxX >= groupMinX + 7 &&
+                    minY <= groupMinY && maxY >= groupMinY + 7 &&
+                    minZ <= groupMinZ && maxZ >= groupMinZ + 7)
+                    return true;
+
+                int overlapMinX = Math.Max(minX, groupMinX);
+                int overlapMinY = Math.Max(minY, groupMinY);
+                int overlapMinZ = Math.Max(minZ, groupMinZ);
+                int overlapMaxX = Math.Min(maxX, groupMinX + 7);
+                int overlapMaxY = Math.Min(maxY, groupMinY + 7);
+                int overlapMaxZ = Math.Min(maxZ, groupMinZ + 7);
+
+                for (int group2Y = overlapMinY >> 1; group2Y <= overlapMaxY >> 1; group2Y++)
+                for (int group2Z = overlapMinZ >> 1; group2Z <= overlapMaxZ >> 1; group2Z++)
+                for (int group2X = overlapMinX >> 1; group2X <= overlapMaxX >> 1; group2X++)
+                {
+                    int twoIndex = group2X + TwoCellEdge * (group2Z + TwoCellEdge * group2Y);
+                    if (!IsBitSet(_twoCellOccupancy!, twoIndex))
+                        continue;
+
+                    int twoMinX = group2X << 1;
+                    int twoMinY = group2Y << 1;
+                    int twoMinZ = group2Z << 1;
+                    if (overlapMinX <= twoMinX && overlapMaxX >= twoMinX + 1 &&
+                        overlapMinY <= twoMinY && overlapMaxY >= twoMinY + 1 &&
+                        overlapMinZ <= twoMinZ && overlapMaxZ >= twoMinZ + 1)
+                        return true;
+
+                    int voxelMinX = Math.Max(overlapMinX, twoMinX);
+                    int voxelMinY = Math.Max(overlapMinY, twoMinY);
+                    int voxelMinZ = Math.Max(overlapMinZ, twoMinZ);
+                    int voxelMaxX = Math.Min(overlapMaxX, twoMinX + 1);
+                    int voxelMaxY = Math.Min(overlapMaxY, twoMinY + 1);
+                    int voxelMaxZ = Math.Min(overlapMaxZ, twoMinZ + 1);
+                    for (int y = voxelMinY; y <= voxelMaxY; y++)
+                    for (int z = voxelMinZ; z <= voxelMaxZ; z++)
+                    for (int x = voxelMinX; x <= voxelMaxX; x++)
+                        if (IsBitSet(_voxelOccupancy!, GetVoxelIndex(x, y, z)))
+                            return true;
+                }
+            }
+            return false;
+        }
     }
 
     /// <summary>Tests the 64³ root cell for this region.</summary>
@@ -228,9 +341,9 @@ internal sealed class HierarchicalVoxelChunk
             _occupiedVoxelCount,
             _occupiedEightCellCount,
             dirtyBounds,
-            (ulong[])_voxelOccupancy.Clone(),
-            (ulong[])_twoCellOccupancy.Clone(),
-            (ulong[])_eightCellOccupancy.Clone(),
+            _voxelOccupancy is null ? new ulong[VoxelWordCount] : (ulong[])_voxelOccupancy.Clone(),
+            _twoCellOccupancy is null ? new ulong[TwoCellWordCount] : (ulong[])_twoCellOccupancy.Clone(),
+            _eightCellOccupancy is null ? new ulong[EightCellWordCount] : (ulong[])_eightCellOccupancy.Clone(),
             _denseMaterialIds is null ? null : (ushort[])_denseMaterialIds.Clone(),
             _sparseMaterialIds is null
                 ? null
@@ -256,31 +369,63 @@ internal sealed class HierarchicalVoxelChunk
 
         if (occupied)
         {
-            byte previousTwoCount = _twoCellVoxelCounts[twoIndex]++;
+            byte previousTwoCount = _twoCellVoxelCounts![twoIndex]++;
             if (previousTwoCount != 0)
                 return;
 
-            SetBit(_twoCellOccupancy, twoIndex);
-            byte previousEightCount = _eightCellTwoCounts[eightIndex]++;
+            SetBit(_twoCellOccupancy!, twoIndex);
+            byte previousEightCount = _eightCellTwoCounts![eightIndex]++;
             if (previousEightCount != 0)
                 return;
 
-            SetBit(_eightCellOccupancy, eightIndex);
+            SetBit(_eightCellOccupancy!, eightIndex);
             _occupiedEightCellCount++;
             return;
         }
 
-        byte nextTwoCount = --_twoCellVoxelCounts[twoIndex];
+        byte nextTwoCount = --_twoCellVoxelCounts![twoIndex];
         if (nextTwoCount != 0)
             return;
 
-        ClearBit(_twoCellOccupancy, twoIndex);
-        byte nextEightCount = --_eightCellTwoCounts[eightIndex];
+        ClearBit(_twoCellOccupancy!, twoIndex);
+        byte nextEightCount = --_eightCellTwoCounts![eightIndex];
         if (nextEightCount != 0)
             return;
 
-        ClearBit(_eightCellOccupancy, eightIndex);
+        ClearBit(_eightCellOccupancy!, eightIndex);
         _occupiedEightCellCount--;
+    }
+
+    private void EnsureOccupancyStorageNoLock()
+    {
+        _voxelOccupancy ??= new ulong[VoxelWordCount];
+        _twoCellOccupancy ??= new ulong[TwoCellWordCount];
+        _eightCellOccupancy ??= new ulong[EightCellWordCount];
+        _twoCellVoxelCounts ??= new byte[TwoCellCount];
+        _eightCellTwoCounts ??= new byte[EightCellCount];
+    }
+
+    private void ReleaseOccupancyStorageNoLock()
+    {
+        _voxelOccupancy = null;
+        _twoCellOccupancy = null;
+        _eightCellOccupancy = null;
+        _twoCellVoxelCounts = null;
+        _eightCellTwoCounts = null;
+    }
+
+    internal int AllocatedOccupancyStorageBytes
+    {
+        get
+        {
+            lock (_sync)
+                return checked(
+                    (_voxelOccupancy?.Length ?? 0) * sizeof(ulong) +
+                    (_twoCellOccupancy?.Length ?? 0) * sizeof(ulong) +
+                    (_eightCellOccupancy?.Length ?? 0) * sizeof(ulong) +
+                    (_twoCellVoxelCounts?.Length ?? 0) * sizeof(byte) +
+                    (_eightCellTwoCounts?.Length ?? 0) * sizeof(byte));
+        }
     }
 
     private ushort GetMaterialNoLock(int voxelIndex)

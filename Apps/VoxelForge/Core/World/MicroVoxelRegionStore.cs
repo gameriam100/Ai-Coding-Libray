@@ -529,6 +529,49 @@ internal sealed class MicroVoxelRegionStore
         return snapshot.Any(region => region.IntersectsOccupied(bounds));
     }
 
+    /// <summary>
+    /// Removes occupied descriptor cells inside a bounded selection without
+    /// materializing pages or expanding repeated patterns. Intersected descriptors
+    /// are split into at most six immutable remainder slabs.
+    /// </summary>
+    public long RemoveOccupied(MicroVoxelRegionBounds bounds)
+    {
+        bounds.Validate();
+        MicroVoxelRegionDescriptor[] affected = _regions
+            .Where(region => region.IntersectsOccupied(bounds))
+            .ToArray();
+        if (affected.Length == 0)
+            return 0;
+
+        long removedCount = 0;
+        foreach (MicroVoxelRegionDescriptor descriptor in affected)
+        {
+            if (!descriptor.Bounds.TryIntersect(bounds, out MicroVoxelRegionBounds intersection))
+                continue;
+
+            removedCount = checked(removedCount + descriptor.CountOccupied(intersection));
+        }
+
+        if (removedCount == 0)
+            return 0;
+
+        foreach (MicroVoxelRegionDescriptor descriptor in affected)
+        {
+            _regions.Remove(descriptor);
+            if (descriptor.Bounds.TryIntersect(bounds, out MicroVoxelRegionBounds intersection))
+                AddRemainder(descriptor, intersection);
+            else
+                _regions.Add(descriptor);
+        }
+
+        _occupiedCount = checked(_occupiedCount - removedCount);
+        if (_occupiedCount < 0)
+            throw new InvalidOperationException("Compressed microvoxel occupancy count became negative.");
+
+        PublishSnapshot();
+        return removedCount;
+    }
+
     public bool TryGetMaterial(int x, int y, int z, out ushort materialId)
     {
         MicroVoxelRegionDescriptor[] snapshot = Volatile.Read(ref _snapshot);

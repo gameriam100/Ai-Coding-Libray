@@ -99,11 +99,7 @@ public partial class MainWindow
         _hierarchicalVoxelWorld.SetVoxel(VoxelResolution.WholeBlock,
             cell.X, cell.Y, cell.Z, _materials.GetId(block),
             () => _voxels[cell] = block);
-        _collisionOccupancy.SetOccupied(cell);
-        if (block.CustomShapeVoxels is { Length: 4096 } customShape)
-            _customShapeCollision.Set(cell, customShape);
-        else
-            _customShapeCollision.Remove(cell);
+        SyncWholeBlockCollisionProjection(cell);
         var key = GetRenderChunkKey(cell);
         bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
         AddCellToChunkIndex(key, cell);
@@ -155,20 +151,7 @@ public partial class MainWindow
         foreach (KeyValuePair<Cell, BlockDefinition> update in pending)
         {
             Cell cell = update.Key;
-            _collisionOccupancy.SetOccupied(cell);
-            if (update.Value.CustomShapeVoxels is { Length: 4096 } customShape)
-            {
-                if (!packedCustomShapes.TryGetValue(customShape, out ReadOnlyMemory<ulong> packedShape))
-                {
-                    packedShape = _customShapeCollision.CreateSnapshot(customShape);
-                    packedCustomShapes.Add(customShape, packedShape);
-                }
-                _customShapeCollision.SetPacked(cell, packedShape);
-            }
-            else
-            {
-                _customShapeCollision.Remove(cell);
-            }
+            SyncWholeBlockCollisionProjection(cell, packedCustomShapes);
             RenderChunkKey key = GetRenderChunkKey(cell);
             bool chunkWasPresent = _cellsByChunk.ContainsKey(key) || _smallCellsByChunk.ContainsKey(key);
             AddCellToChunkIndex(key, cell);
@@ -197,8 +180,7 @@ public partial class MainWindow
         {
             if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
             _attributeSelectedBlocks.Remove(cell);
-            _collisionOccupancy.ClearOccupied(cell);
-            _customShapeCollision.Remove(cell);
+            SyncWholeBlockCollisionProjection(cell);
             RenderChunkKey key = GetRenderChunkKey(cell);
             RemoveCellFromChunkIndex(key, cell);
 
@@ -236,11 +218,6 @@ public partial class MainWindow
             RemoveSmallVoxelsInBlock(cell);
             bool lightSourceChanged = _blockAttributes.Remove(cell);
             _attributeSelectedBlocks.Remove(cell);
-            if (block.CustomShapeVoxels is { Length: 4096 } customShape)
-                _customShapeCollision.Set(cell, customShape);
-            else
-                _customShapeCollision.Remove(cell);
-
             RecordSelectionChunkChange(
                 cell, primaryChunks, dirtyChunks, lightSourceChunks,
                 lightSourceChanged, ref lastChangedChunkY);
@@ -252,7 +229,7 @@ public partial class MainWindow
         _hierarchicalVoxelWorld.ApplyBatch(Enumerable.Range(startY, actualLength).Select(y =>
             new HierarchicalVoxelMutation(VoxelResolution.WholeBlock, x, y, z, materialId)),
             () => _voxels.SetVerticalSpan(x, z, startY, actualLength, block));
-        _collisionOccupancy.SetOccupiedVerticalSpan(x, z, startY, actualLength);
+        SyncWholeBlockVerticalSpanCollisionProjection(x, z, startY, actualLength, block);
 
         int firstChunkY = FloorDiv16(startY);
         int lastChunkY = FloorDiv16(startY + actualLength - 1);
@@ -297,8 +274,6 @@ public partial class MainWindow
             changedCount++;
             bool lightSourceChanged = _blockAttributes.Remove(cell);
             _attributeSelectedBlocks.Remove(cell);
-            _customShapeCollision.Remove(cell);
-
             RecordSelectionChunkChange(
                 cell, primaryChunks, dirtyChunks, lightSourceChunks,
                 lightSourceChanged, ref lastChangedChunkY);
@@ -309,7 +284,7 @@ public partial class MainWindow
         _hierarchicalVoxelWorld.ApplyBatch(Enumerable.Range(startY, actualLength).Select(y =>
             new HierarchicalVoxelMutation(VoxelResolution.WholeBlock, x, y, z, 0)),
             () => _voxels.SetVerticalSpan(x, z, startY, actualLength, null));
-        _collisionOccupancy.ClearOccupiedVerticalSpan(x, z, startY, actualLength);
+        SyncWholeBlockVerticalSpanCollisionProjection(x, z, startY, actualLength, null);
 
         int firstChunkY = FloorDiv16(startY);
         int lastChunkY = FloorDiv16(startY + actualLength - 1);
@@ -341,8 +316,7 @@ public partial class MainWindow
             () => _voxels.Remove(cell));
         if (_blockAttributes.Remove(cell)) _lightSourceCellsPendingRefresh.Add(cell);
         _attributeSelectedBlocks.Remove(cell);
-        _collisionOccupancy.ClearOccupied(cell);
-        _customShapeCollision.Remove(cell);
+        SyncWholeBlockCollisionProjection(cell);
         var key = GetRenderChunkKey(cell);
         RemoveCellFromChunkIndex(key, cell);
         if (!_cellsByChunk.ContainsKey(key) && !_smallCellsByChunk.ContainsKey(key))
@@ -376,7 +350,7 @@ public partial class MainWindow
         }
         else
         {
-            _microCollisionOccupancy.SetOccupied(new Cell(cell.X, cell.Y, cell.Z));
+            SyncMicroVoxelCollisionProjection(cell);
             if (!_smallCellsByChunk.TryGetValue(key, out var cells))
                 _smallCellsByChunk[key] = cells = new HashSet<MicroCell>();
             cells.Add(cell);
@@ -407,7 +381,7 @@ public partial class MainWindow
         }
         else
         {
-            _microCollisionOccupancy.ClearOccupied(new Cell(cell.X, cell.Y, cell.Z));
+            SyncMicroVoxelCollisionProjection(cell);
             if (_smallCellsByChunk.TryGetValue(key, out var cells))
             {
                 cells.Remove(cell);
@@ -434,14 +408,92 @@ public partial class MainWindow
         int pageX = FloorDiv(editedCell.X, 16);
         int pageY = FloorDiv(editedCell.Y, 16);
         int pageZ = FloorDiv(editedCell.Z, 16);
+        SyncMicroVoxelCollisionProjection(editedCell);
         foreach (MicroCell cell in _smallVoxels.EnumerateBlockPage(pageX, pageY, pageZ))
         {
-            _microCollisionOccupancy.SetOccupied(new Cell(cell.X, cell.Y, cell.Z));
+            SyncMicroVoxelCollisionProjection(cell);
             RenderChunkKey key = GetRenderChunkKey(cell);
             if (!_smallCellsByChunk.TryGetValue(key, out var cells))
                 _smallCellsByChunk[key] = cells = new HashSet<MicroCell>();
             cells.Add(cell);
         }
+    }
+
+    /// <summary>
+    /// Rebuilds the player-simulation collision bitset from the canonical
+    /// hierarchical block material. The bitset remains an atomic read projection
+    /// because the movement worker must not hydrate WPF-owned storage itself.
+    /// </summary>
+    private void SyncWholeBlockCollisionProjection(
+        Cell cell,
+        Dictionary<bool[], ReadOnlyMemory<ulong>>? packedShapes = null)
+    {
+        if (!HierarchicalVoxelCollisionProjection.Synchronize(
+            _hierarchicalVoxelWorld, VoxelResolution.WholeBlock,
+            cell.X, cell.Y, cell.Z, _collisionOccupancy, out ushort materialId))
+        {
+            _customShapeCollision.Remove(cell);
+            return;
+        }
+
+        BlockDefinition block = _materials.GetBlock(materialId);
+        if (block.CustomShapeVoxels is not { Length: 4096 } shape)
+        {
+            _customShapeCollision.Remove(cell);
+            return;
+        }
+
+        if (packedShapes is not null && packedShapes.TryGetValue(shape, out ReadOnlyMemory<ulong> shared))
+        {
+            _customShapeCollision.SetPacked(cell, shared);
+            return;
+        }
+
+        ReadOnlyMemory<ulong> packed = _customShapeCollision.CreateSnapshot(shape);
+        packedShapes?.Add(shape, packed);
+        _customShapeCollision.SetPacked(cell, packed);
+    }
+
+    /// <summary>
+    /// Mirrors a committed hierarchical vertical-span mutation into the atomic
+    /// player collision projection. The dense block mask is updated in bulk;
+    /// custom-shape entries share one immutable packed snapshot across the span.
+    /// </summary>
+    private void SyncWholeBlockVerticalSpanCollisionProjection(
+        int x, int z, int startY, int length, BlockDefinition? block)
+    {
+        if (length <= 0) return;
+
+        if (block is null)
+        {
+            _collisionOccupancy.ClearOccupiedVerticalSpan(x, z, startY, length);
+            for (int y = startY; y < startY + length; y++)
+                _customShapeCollision.Remove(new Cell(x, y, z));
+            return;
+        }
+
+        _collisionOccupancy.SetOccupiedVerticalSpan(x, z, startY, length);
+        if (block.CustomShapeVoxels is not { Length: RayVoxelShape.VoxelCount } shape)
+        {
+            for (int y = startY; y < startY + length; y++)
+                _customShapeCollision.Remove(new Cell(x, y, z));
+            return;
+        }
+
+        ReadOnlyMemory<ulong> packed = _customShapeCollision.CreateSnapshot(shape);
+        for (int y = startY; y < startY + length; y++)
+            _customShapeCollision.SetPacked(new Cell(x, y, z), packed);
+    }
+
+    /// <summary>
+    /// Rebuilds the player-simulation microvoxel collision bitset from the
+    /// canonical 1/16-block material layer while retaining atomic worker reads.
+    /// </summary>
+    private void SyncMicroVoxelCollisionProjection(MicroCell cell)
+    {
+        HierarchicalVoxelCollisionProjection.Synchronize(
+            _hierarchicalVoxelWorld, VoxelResolution.MicroVoxel,
+            cell.X, cell.Y, cell.Z, _microCollisionOccupancy, out _);
     }
 
     private static void RecordSelectionChunkChange(

@@ -101,23 +101,78 @@ public partial class MainWindow
             yield return new RenderChunkKey((int)x, (int)y, (int)z);
     }
 
-    private bool HasRenderableCells(RenderChunkKey key) =>
-        (_cellsByChunk.TryGetValue(key, out var blocks) && blocks.Count > 0) ||
-        (_smallCellsByChunk.TryGetValue(key, out var microBlocks) && microBlocks.Count > 0) ||
-        _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key));
-
-    private RenderChunkKey[] GetRenderableChunkKeys()
+    private bool HasRenderableCells(RenderChunkKey key)
     {
-        var keys = new HashSet<RenderChunkKey>(_cellsByChunk.Keys);
+        if (_cellsByChunk.TryGetValue(key, out var blocks) && blocks.Count > 0)
+        {
+            int minX = checked(key.X * RenderChunkSize);
+            int minY = checked(key.Y * RenderChunkSize);
+            int minZ = checked(key.Z * RenderChunkSize);
+            int maxX = checked(minX + RenderChunkSize - 1);
+            int maxY = checked(minY + RenderChunkSize - 1);
+            int maxZ = checked(minZ + RenderChunkSize - 1);
+            if (_hierarchicalVoxelWorld.IntersectsOccupiedBox(
+                VoxelResolution.WholeBlock,
+                minX, minY, minZ, maxX, maxY, maxZ))
+                return true;
+        }
+
+        if (_smallCellsByChunk.TryGetValue(key, out var microBlocks) &&
+            microBlocks.Count > 0 &&
+            _hierarchicalVoxelWorld.IntersectsOccupiedCells(
+                VoxelResolution.MicroVoxel,
+                microBlocks.Select(static cell => (cell.X, cell.Y, cell.Z))))
+            return true;
+
+        // Descriptor-only regions are not represented in the materialized-cell
+        // candidate set. Keep their immutable bounds as candidates without
+        // expanding the compressed region into per-cell entries.
+        return _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key));
+    }
+
+    private RenderChunkKey[] GetRenderableChunkKeys(
+        int cameraChunkX, int cameraChunkY, int cameraChunkZ,
+        int horizontalRadiusChunks, int verticalRadiusChunks)
+    {
+        bool WithinCandidateWindow(RenderChunkKey key) =>
+            ChunkVisibilityCandidateFilter.IsWithinRenderRange(
+                (long)key.X - cameraChunkX,
+                (long)key.Y - cameraChunkY,
+                (long)key.Z - cameraChunkZ,
+                horizontalRadiusChunks, verticalRadiusChunks);
+
+        var keys = new HashSet<RenderChunkKey>();
+        foreach (RenderChunkKey key in _cellsByChunk.Keys)
+            if (WithinCandidateWindow(key))
+                keys.Add(key);
         foreach (RenderChunkKey key in _smallCellsByChunk.Keys)
-            keys.Add(key);
-        foreach (MicroVoxelRegionDescriptor descriptor in _smallVoxels.CaptureCompressedRegions())
-            foreach (RenderChunkKey key in GetMicroRenderChunkKeys(descriptor.Bounds))
+            if (WithinCandidateWindow(key))
                 keys.Add(key);
 
-        var result = new RenderChunkKey[keys.Count];
-        keys.CopyTo(result);
-        return result;
+        // Clip descriptor bounds to the current camera streaming window first.
+        // A region may cover billions of logical microvoxels or millions of
+        // render chunks; never enumerate its entire world-space extent for a
+        // priority sort when only the bounded nearby window can be streamed.
+        foreach (MicroVoxelRegionDescriptor descriptor in _smallVoxels.CaptureCompressedRegions())
+        {
+            if (!ChunkVisibilityCandidateFilter.TryGetClippedMicroChunkBounds(
+                descriptor.Bounds,
+                cameraChunkX, cameraChunkY, cameraChunkZ,
+                horizontalRadiusChunks, verticalRadiusChunks,
+                out RenderChunkKeyBounds clipped))
+                continue;
+
+            for (long y = clipped.MinY; y <= clipped.MaxY; y++)
+            for (long z = clipped.MinZ; z <= clipped.MaxZ; z++)
+            for (long x = clipped.MinX; x <= clipped.MaxX; x++)
+            {
+                var key = new RenderChunkKey((int)x, (int)y, (int)z);
+                if (WithinCandidateWindow(key))
+                    keys.Add(key);
+            }
+        }
+
+        return keys.Where(HasRenderableCells).ToArray();
     }
 
     private static int FloorDiv(int value, int divisor)
@@ -286,8 +341,13 @@ public partial class MainWindow
                 return z != 0 ? z : left.StartY.CompareTo(right.StartY);
             });
 
-        foreach (var cell in _smallVoxels.Keys)
+        // Only materialized pages belong in the sparse per-cell render index.
+        // Descriptor-backed regions remain compressed and are added as bounded
+        // chunk candidates by GetRenderableChunkKeys; player collision queries
+        // consult the descriptor index directly.
+        foreach (KeyValuePair<MicroCell, ushort> entry in _smallVoxels.EnumerateMaterializedCells())
         {
+            MicroCell cell = entry.Key;
             _microCollisionOccupancy.SetOccupied(new Cell(cell.X, cell.Y, cell.Z));
             var key = GetRenderChunkKey(cell);
             if (!_smallCellsByChunk.TryGetValue(key, out var cells))

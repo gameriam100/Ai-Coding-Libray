@@ -98,9 +98,78 @@ public partial class MainWindow
         if (_cellsByChunk.TryGetValue(key, out List<RleVoxelSpan>? fullSpans) &&
             fullSpans.Any(span => span.Length > 0))
             return true;
-        return includeSmallBlocks &&
-            _smallCellsByChunk.TryGetValue(key, out HashSet<MicroCell>? microCells) &&
-            microCells.Count > 0;
+        if (!includeSmallBlocks) return false;
+        if (_smallCellsByChunk.TryGetValue(key, out HashSet<MicroCell>? microCells) &&
+            microCells.Count > 0 &&
+            _hierarchicalVoxelWorld.IntersectsOccupiedCells(
+                VoxelResolution.MicroVoxel,
+                microCells.Select(static cell => (cell.X, cell.Y, cell.Z))))
+            return true;
+
+        // Compressed descriptor-only pages are pickable even before copy-on-write
+        // materialization creates entries in the per-render-chunk cell index.
+        // Keep the descriptor bounds as candidates without expanding them.
+        return _smallVoxels.HasCompressedRegionIn(GetMicroRenderChunkBounds(key));
+    }
+
+    /// <summary>
+    /// Traces only the segment inside one parent block against its custom 16³
+    /// occupancy. This makes regular block-mode picking respect custom cut-outs
+    /// without changing the block-sized placement coordinate returned to tools.
+    /// </summary>
+    private static bool TryHitCustomBlockShape(
+        bool[] occupancy,
+        Cell blockCell,
+        Point3D rayOrigin,
+        Vector3D rayDirection,
+        double segmentEnter,
+        double segmentExit,
+        Vector3D entryNormal,
+        out double hitTime,
+        out Vector3D hitNormal)
+    {
+        bool hit = CustomShapeRayTraversal.TryHitOccupiedVoxel(
+            occupancy,
+            blockCell.X, blockCell.Y, blockCell.Z,
+            rayOrigin.X, rayOrigin.Y, rayOrigin.Z,
+            rayDirection.X, rayDirection.Y, rayDirection.Z,
+            segmentEnter, segmentExit,
+            entryNormal.X, entryNormal.Y, entryNormal.Z,
+            out hitTime,
+            out (double X, double Y, double Z) normal);
+        hitNormal = new Vector3D(normal.X, normal.Y, normal.Z);
+        return hit;
+    }
+
+    /// <summary>
+    /// Resolves one 1/16-block picking cell through the canonical whole-block
+    /// and microvoxel layers. Custom block occupancy is tested at the matching
+    /// local 16³ coordinate, so a custom shape does not behave like a solid cube.
+    /// </summary>
+    private bool IsCanonicalMicrocellOccupied(MicroCell micro, Cell parentBlock)
+    {
+        if (!InMicroBounds(micro))
+            return false;
+
+        if (_hierarchicalVoxelWorld.IsOccupied(
+            VoxelResolution.MicroVoxel, micro.X, micro.Y, micro.Z))
+            return true;
+
+        if (!_hierarchicalVoxelWorld.TryGetMaterial(
+            VoxelResolution.WholeBlock,
+            parentBlock.X, parentBlock.Y, parentBlock.Z,
+            out ushort blockMaterial))
+            return false;
+
+        BlockDefinition block = _materials.GetBlock(blockMaterial);
+        if (block.CustomShapeVoxels is not { Length: RayVoxelShape.VoxelCount } shape)
+            return true;
+
+        int localX = micro.X & 15;
+        int localY = micro.Y & 15;
+        int localZ = micro.Z & 15;
+        int index = localX + 16 * (localZ + 16 * localY);
+        return shape[index];
     }
 
     private static double GetNextChunkBoundaryTime(
@@ -110,6 +179,35 @@ public partial class MainWindow
         int local = coordinate & (chunkSize - 1);
         int crossings = step > 0 ? chunkSize - local : local + 1;
         return firstBoundaryTime + (crossings - 1) * boundaryDelta;
+    }
+
+    /// <summary>
+    /// Advances through an empty 64³, 8³, or 2³ hierarchy cell in one DDA step.
+    /// The caller only supplies a level after the canonical hierarchy has proven
+    /// that the entire aligned cell is empty.
+    /// </summary>
+    private static bool TrySkipEmptyHierarchyCell(
+        int stepCells,
+        Point3D origin,
+        Vector3D direction,
+        ref int x, ref int y, ref int z,
+        int stepX, int stepY, int stepZ,
+        ref double maxX, ref double maxY, ref double maxZ,
+        double exit, double traceReach,
+        ref double currentT,
+        out Vector3D entryNormal)
+    {
+        bool skipped = HierarchicalRayTraversal.TrySkipEmptyCell(
+            stepCells,
+            origin.X, origin.Y, origin.Z,
+            direction.X, direction.Y, direction.Z,
+            ref x, ref y, ref z,
+            stepX, stepY, stepZ,
+            ref maxX, ref maxY, ref maxZ,
+            exit, traceReach, ref currentT,
+            out (int X, int Y, int Z) normal);
+        entryNormal = new Vector3D(normal.X, normal.Y, normal.Z);
+        return skipped;
     }
 
     private static bool TrySkipUnoccupiedPickChunk(

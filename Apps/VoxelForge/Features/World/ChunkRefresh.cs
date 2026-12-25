@@ -214,66 +214,99 @@ public partial class MainWindow
         OpenGlViewport?.InvalidateVisual();
     }
 
-    private void RefreshChunksForCompressedMicroRegions(
+    private bool AccumulateCompressedMicroRegionChunkKeys(
         IEnumerable<MicroVoxelRegionBounds> bounds,
-        bool immediateBuild)
+        HashSet<RenderChunkKey> primary,
+        HashSet<RenderChunkKey> dirty)
     {
         ArgumentNullException.ThrowIfNull(bounds);
+        ArgumentNullException.ThrowIfNull(primary);
+        ArgumentNullException.ThrowIfNull(dirty);
         MicroVoxelRegionBounds[] regions = bounds.Distinct().ToArray();
-        if (regions.Length == 0) return;
-        var primary = new HashSet<RenderChunkKey>();
-        foreach (MicroVoxelRegionBounds region in regions)
-            foreach (RenderChunkKey key in GetMicroRenderChunkKeys(region))
-                if (key.Y >= 0 && key.Y * RenderChunkSize < WorldHeight)
-                    primary.Add(key);
-        if (primary.Count == 0) return;
+        if (regions.Length == 0) return false;
+
+        var affectedPrimary = new HashSet<RenderChunkKey>();
+
+        bool ChunkIntersectsChangedBounds(RenderChunkKey key)
+        {
+            if (key.Y < 0 || (long)key.Y * RenderChunkSize >= WorldHeight)
+                return false;
+            MicroVoxelRegionBounds chunkBounds = GetMicroRenderChunkBounds(key);
+            return regions.Any(region => region.TryIntersect(chunkBounds, out _));
+        }
+
+        // A descriptor may span millions of render chunks. Only already-known
+        // chunks can have stale resident visuals/builds that need removal, so
+        // intersect that bounded set directly instead of enumerating descriptor
+        // volume.
+        foreach (RenderChunkKey key in _chunkMeshesKnown)
+            if (ChunkIntersectsChangedBounds(key))
+                affectedPrimary.Add(key);
+
+        // Newly-added descriptor content needs builds only inside the current
+        // camera window. GetRenderableChunkKeys clips descriptor bounds before
+        // enumeration and includes the same travel/retention margin as streaming.
+        Point3D camera = GetBuildPriorityCameraPosition();
+        int cameraChunkX = (int)Math.Floor(camera.X / RenderChunkSize);
+        int cameraChunkY = (int)Math.Floor(camera.Y / RenderChunkSize);
+        int cameraChunkZ = (int)Math.Floor(camera.Z / RenderChunkSize);
+        const int prioritySortTravelMarginChunks = 4;
+        int horizontalCandidateRadius = (int)Math.Min(int.MaxValue,
+            Math.Abs((long)HorizontalRenderDistanceChunks) +
+            MemoryBudget.RetentionBufferChunks + prioritySortTravelMarginChunks);
+        int verticalCandidateRadius = (int)Math.Min(int.MaxValue,
+            Math.Max(0L, VerticalRenderDistanceChunks) +
+            MemoryBudget.RetentionBufferChunks + prioritySortTravelMarginChunks);
+        foreach (RenderChunkKey key in GetRenderableChunkKeys(
+            cameraChunkX, cameraChunkY, cameraChunkZ,
+            horizontalCandidateRadius, verticalCandidateRadius))
+            if (ChunkIntersectsChangedBounds(key))
+                affectedPrimary.Add(key);
+
+        if (affectedPrimary.Count == 0) return false;
+
+        primary.UnionWith(affectedPrimary);
+        dirty.UnionWith(affectedPrimary);
 
         // A compressed region touching a render-chunk face can change visibility
         // for regular or microvoxel content on the opposite side. Expand only
         // the touched face/edge/corner halo, not every neighbor of every chunk.
-        var dirty = new HashSet<RenderChunkKey>(primary);
-        foreach (RenderChunkKey key in primary)
+        foreach (RenderChunkKey key in affectedPrimary)
         {
             MicroVoxelRegionBounds chunk = GetMicroRenderChunkBounds(key);
-            int minX = regions.Any(region => region.MinX <= chunk.MinX && region.MaxX >= chunk.MinX &&
-                region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY &&
-                region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? -1 : 0;
-            int maxX = regions.Any(region => region.MinX <= chunk.MaxX && region.MaxX >= chunk.MaxX &&
-                region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY &&
-                region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? 1 : 0;
-            int minY = regions.Any(region => region.MinY <= chunk.MinY && region.MaxY >= chunk.MinY &&
-                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
-                region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? -1 : 0;
-            int maxY = regions.Any(region => region.MinY <= chunk.MaxY && region.MaxY >= chunk.MaxY &&
-                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
-                region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MinZ) ? 1 : 0;
-            int minZ = regions.Any(region => region.MinZ <= chunk.MinZ && region.MaxZ >= chunk.MinZ &&
-                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
-                region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY) ? -1 : 0;
-            int maxZ = regions.Any(region => region.MinZ <= chunk.MaxZ && region.MaxZ >= chunk.MaxZ &&
-                region.MinX <= chunk.MaxX && region.MaxX >= chunk.MinX &&
-                region.MinY <= chunk.MaxY && region.MaxY >= chunk.MinY) ? 1 : 0;
-
-            for (int ox = minX; ox <= maxX; ox++)
-            for (int oy = minY; oy <= maxY; oy++)
-            for (int oz = minZ; oz <= maxZ; oz++)
+            CompressedRegionSeamOffsets seams =
+                ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(regions, chunk);
+            for (int ox = -1; ox <= 1; ox++)
+            for (int oy = -1; oy <= 1; oy++)
+            for (int oz = -1; oz <= 1; oz++)
             {
-                if (ox == 0 && oy == 0 && oz == 0) continue;
+                if (!seams.Contains(ox, oy, oz)) continue;
                 RenderChunkKey neighbor = key with
                 {
                     X = checked(key.X + ox),
                     Y = checked(key.Y + oy),
                     Z = checked(key.Z + oz)
                 };
-                if (neighbor.Y >= 0 && neighbor.Y * RenderChunkSize < WorldHeight)
+                if (neighbor.Y >= 0 && (long)neighbor.Y * RenderChunkSize < WorldHeight)
                     dirty.Add(neighbor);
             }
         }
 
-        RenderChunkKey[] primaryKeys = primary.ToArray();
+        return true;
+    }
+
+    private void RefreshChunksForCompressedMicroRegions(
+        IEnumerable<MicroVoxelRegionBounds> bounds,
+        bool immediateBuild)
+    {
+        var primary = new HashSet<RenderChunkKey>();
+        var dirty = new HashSet<RenderChunkKey>();
+        if (!AccumulateCompressedMicroRegionChunkKeys(bounds, primary, dirty))
+            return;
+
         _chunkManifestRevision++;
         RefreshDirtyChunkSet(
-            dirty, primaryKeys,
+            dirty, primary.ToArray(),
             immediateBuild,
             updatePreview: !_isInteractive,
             startDebounceOnImmediate: false);

@@ -165,6 +165,9 @@ public partial class MainWindow
             // storage layer. The descriptor set was validated in full before
             // replacing the live world and is restored without per-region rebuilds.
             _smallVoxels.RestoreCompressedRegions(restoredMicroRegions, notifyRenderChunks: false);
+            // Project replacement bypasses the per-cell mutation bridge. Drop both cached
+            // hierarchy layers so the next editor query hydrates from the restored stores.
+            _hierarchicalVoxelWorld.Clear();
             foreach (BlockDefinition colorBlock in _blocks.Where(b => b.Category == "color" && !b.IsDeleted))
                 ApplyColorBlockTint(colorBlock, Colors.White);
             foreach (ColorBlockTintDto tint in dto.ColorBlockTints.Take(32))
@@ -218,7 +221,7 @@ public partial class MainWindow
             }
             _activeTab = dto.ActiveTab == "export" ? "worlds" : new[] { "modes", "blocks", "brush", "selection", "structures", "waypoints", "attributes", "settings", "worlds", "keybinds" }.Contains(dto.ActiveTab) ? dto.ActiveTab : "blocks";
             ExportNameBox.Text = string.IsNullOrWhiteSpace(dto.ExportName) ? "my_chunk_build" : dto.ExportName;
-            _undo.Clear(); _redo.Clear(); _smallUndo.Clear(); _compressedUndo.Clear(); _smallRedo.Clear(); _compressedRedo.Clear(); _strokeUndoCaptured = false;
+            _editHistory.Clear(); _strokeUndoCaptured = false;
             RebuildWorldGuides();
             RebuildWorldVisuals();
             SyncUiFromState();

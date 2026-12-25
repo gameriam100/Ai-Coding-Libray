@@ -260,9 +260,6 @@ public partial class MainWindow
         if (StructuresListBox.SelectedItem is not StructureRecord record) return;
         if (record.BlockCount == 0 || record.Runs is null || record.Palette is null)
         { ShowStatus("This structure contains no blocks."); return; }
-        PushUndo();
-        _collisionOccupancy.Clear();
-        _smallVoxels.Clear();
         var blocksById = _blocks.ToDictionary(block => block.Id, StringComparer.OrdinalIgnoreCase);
         var loadedBlocks = new List<KeyValuePair<Cell, BlockDefinition>>(record.BlockCount);
         long cursor = 0;
@@ -285,8 +282,33 @@ public partial class MainWindow
             }
             cursor += run.Length;
         }
+        bool changed = _smallVoxels.HasAny || _voxels.Count != loadedBlocks.Count;
+        if (!changed)
+        {
+            foreach (KeyValuePair<Cell, BlockDefinition> pair in loadedBlocks)
+            {
+                if (!_voxels.TryGetValue(pair.Key, out BlockDefinition? current) ||
+                    !string.Equals(current.Id, pair.Value.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    changed = true;
+                    break;
+                }
+            }
+        }
+
+        if (!changed)
+        {
+            ShowStatus($"The current build already matches {record.Name}.");
+            return;
+        }
+
+        PushUndo();
+        _collisionOccupancy.Clear();
+        _smallVoxels.Clear();
         _voxels.ReplaceAll(loadedBlocks);
-        RebuildWorldVisuals(); ScheduleAutosave(); ShowStatus($"Replaced the build with {record.Name}.");
+        RebuildWorldVisuals();
+        ScheduleAutosave();
+        ShowStatus($"Replaced the build with {record.Name}.");
     }
 
     private void DeleteStructure_Click(object sender, RoutedEventArgs e)
