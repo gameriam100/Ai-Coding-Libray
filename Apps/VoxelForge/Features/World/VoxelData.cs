@@ -229,9 +229,7 @@ public partial class MainWindow
         _hierarchicalVoxelWorld.ApplyBatch(Enumerable.Range(startY, actualLength).Select(y =>
             new HierarchicalVoxelMutation(VoxelResolution.WholeBlock, x, y, z, materialId)),
             () => _voxels.SetVerticalSpan(x, z, startY, actualLength, block));
-        var packedCustomShapes = new Dictionary<bool[], ReadOnlyMemory<ulong>>();
-        for (int y = startY; y < startY + actualLength; y++)
-            SyncWholeBlockCollisionProjection(new Cell(x, y, z), packedCustomShapes);
+        SyncWholeBlockVerticalSpanCollisionProjection(x, z, startY, actualLength, block);
 
         int firstChunkY = FloorDiv16(startY);
         int lastChunkY = FloorDiv16(startY + actualLength - 1);
@@ -286,8 +284,7 @@ public partial class MainWindow
         _hierarchicalVoxelWorld.ApplyBatch(Enumerable.Range(startY, actualLength).Select(y =>
             new HierarchicalVoxelMutation(VoxelResolution.WholeBlock, x, y, z, 0)),
             () => _voxels.SetVerticalSpan(x, z, startY, actualLength, null));
-        for (int y = startY; y < startY + actualLength; y++)
-            SyncWholeBlockCollisionProjection(new Cell(x, y, z));
+        SyncWholeBlockVerticalSpanCollisionProjection(x, z, startY, actualLength, null);
 
         int firstChunkY = FloorDiv16(startY);
         int lastChunkY = FloorDiv16(startY + actualLength - 1);
@@ -455,6 +452,37 @@ public partial class MainWindow
         ReadOnlyMemory<ulong> packed = _customShapeCollision.CreateSnapshot(shape);
         packedShapes?.Add(shape, packed);
         _customShapeCollision.SetPacked(cell, packed);
+    }
+
+    /// <summary>
+    /// Mirrors a committed hierarchical vertical-span mutation into the atomic
+    /// player collision projection. The dense block mask is updated in bulk;
+    /// custom-shape entries share one immutable packed snapshot across the span.
+    /// </summary>
+    private void SyncWholeBlockVerticalSpanCollisionProjection(
+        int x, int z, int startY, int length, BlockDefinition? block)
+    {
+        if (length <= 0) return;
+
+        if (block is null)
+        {
+            _collisionOccupancy.ClearOccupiedVerticalSpan(x, z, startY, length);
+            for (int y = startY; y < startY + length; y++)
+                _customShapeCollision.Remove(new Cell(x, y, z));
+            return;
+        }
+
+        _collisionOccupancy.SetOccupiedVerticalSpan(x, z, startY, length);
+        if (block.CustomShapeVoxels is not { Length: RayVoxelShape.VoxelCount } shape)
+        {
+            for (int y = startY; y < startY + length; y++)
+                _customShapeCollision.Remove(new Cell(x, y, z));
+            return;
+        }
+
+        ReadOnlyMemory<ulong> packed = _customShapeCollision.CreateSnapshot(shape);
+        for (int y = startY; y < startY + length; y++)
+            _customShapeCollision.SetPacked(new Cell(x, y, z), packed);
     }
 
     /// <summary>
