@@ -9,6 +9,7 @@
     <Compile Include="../Features/Projects/BinaryProjectArchiveCodec.cs" Link="Source/BinaryProjectArchiveCodec.cs" />
     <Compile Include="../Features/Projects/WorldPersistenceSourceSelector.cs" Link="Source/WorldPersistenceSourceSelector.cs" />
     <Compile Include="../Core/World/BoundedEditHistory.cs" Link="Source/BoundedEditHistory.cs" />
+    <Compile Include="../Core/World/SelectionEditCommitRules.cs" Link="Source/SelectionEditCommitRules.cs" />
     <Compile Include="../Core/World/VolumeGenerationPreflight.cs" Link="Source/VolumeGenerationPreflight.cs" />
     <Compile Include="../Core/World/MicroVoxelRegionStore.cs" Link="Source/MicroVoxelRegionStore.cs" />
     <Compile Include="../Core/World/MicroVoxelRegionPersistenceCodec.cs" Link="Source/MicroVoxelRegionPersistenceCodec.cs" />
