@@ -459,8 +459,8 @@ internal sealed class VolumeGenerationCoordinator
 
                 // The consumer holds the reservation until it requests the next batch,
                 // giving it time to commit/process the current immutable payload.
-                batchSlots.Release();
                 metrics.Release(reservedBatchBytes);
+                batchSlots.Release();
                 consumerOwnsReservation = false;
             }
 
@@ -470,8 +470,8 @@ internal sealed class VolumeGenerationCoordinator
         {
             if (consumerOwnsReservation)
             {
-                batchSlots.Release();
                 metrics.Release(reservedBatchBytes);
+                batchSlots.Release();
             }
             linkedCancellation.Cancel();
             try { await Task.WhenAll(workers).ConfigureAwait(false); }
@@ -482,8 +482,8 @@ internal sealed class VolumeGenerationCoordinator
             // never receive them, so drain only after all producers have stopped.
             while (channel.Reader.TryRead(out _))
             {
-                batchSlots.Release();
                 metrics.Release(reservedBatchBytes);
+                batchSlots.Release();
             }
 
             try { await completion.ConfigureAwait(false); }
@@ -566,8 +566,8 @@ internal sealed class VolumeGenerationCoordinator
                             workerScheduler.WorkerFinished();
                         if (reservationOwned)
                         {
-                            batchSlots.Release();
                             metrics.Release(reservedBatchBytes);
+                            batchSlots.Release();
                         }
                     }
                 }
