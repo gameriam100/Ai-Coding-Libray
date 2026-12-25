@@ -228,49 +228,36 @@ public partial class MainWindow
         _smallVoxels.CaptureMaterializedCells().ToDictionary(
             pair => pair.Key, pair => _materials.GetBlock(pair.Value).Id);
 
+    private WorldEditHistorySnapshot CaptureWorldEditHistorySnapshot() =>
+        new(
+            _voxels.CaptureSnapshot(),
+            CaptureMaterializedSmallSnapshot(),
+            _smallVoxels.CaptureCompressedRegions().ToArray());
+
     private void Undo()
     {
-        if (_undo.Count == 0) return;
-        _redo.Push(_voxels.CaptureSnapshot());
-        _smallRedo.Push(CaptureMaterializedSmallSnapshot());
-        _compressedRedo.Push(_smallVoxels.CaptureCompressedRegions().ToArray());
-        RestoreSnapshot(_undo.Pop(), _smallUndo.Pop(), _compressedUndo.Pop());
+        if (!_editHistory.CanUndo ||
+            !_editHistory.TryUndo(CaptureWorldEditHistorySnapshot(), out WorldEditHistorySnapshot snapshot))
+            return;
+
+        RestoreSnapshot(snapshot.Blocks, snapshot.MaterializedSmallBlocks, snapshot.CompressedSmallBlocks);
         ShowStatus("Undo.");
         ScheduleAutosave();
     }
 
     private void Redo()
     {
-        if (_redo.Count == 0) return;
-        _undo.Push(_voxels.CaptureSnapshot());
-        _smallUndo.Push(CaptureMaterializedSmallSnapshot());
-        _compressedUndo.Push(_smallVoxels.CaptureCompressedRegions().ToArray());
-        RestoreSnapshot(_redo.Pop(), _smallRedo.Pop(), _compressedRedo.Pop());
+        if (!_editHistory.CanRedo ||
+            !_editHistory.TryRedo(CaptureWorldEditHistorySnapshot(), out WorldEditHistorySnapshot snapshot))
+            return;
+
+        RestoreSnapshot(snapshot.Blocks, snapshot.MaterializedSmallBlocks, snapshot.CompressedSmallBlocks);
         ShowStatus("Redo.");
         ScheduleAutosave();
     }
 
-    private void PushUndo()
-    {
-        _undo.Push(_voxels.CaptureSnapshot());
-        _smallUndo.Push(CaptureMaterializedSmallSnapshot());
-        _compressedUndo.Push(_smallVoxels.CaptureCompressedRegions().ToArray());
-        while (_undo.Count > 40)
-        {
-            var keep = _undo.Reverse().Take(40).Reverse().ToList();
-            _undo.Clear();
-            foreach (var item in keep) _undo.Push(item);
-            var smallKeep = _smallUndo.Reverse().Take(40).Reverse().ToList();
-            _smallUndo.Clear();
-            foreach (var item in smallKeep) _smallUndo.Push(item);
-            var compressedKeep = _compressedUndo.Reverse().Take(40).Reverse().ToList();
-            _compressedUndo.Clear();
-            foreach (var item in compressedKeep) _compressedUndo.Push(item);
-        }
-        _redo.Clear();
-        _smallRedo.Clear();
-        _compressedRedo.Clear();
-    }
+    private void PushUndo() =>
+        _editHistory.PushUndo(CaptureWorldEditHistorySnapshot());
 
     private void RestoreSnapshot(
         RleVoxelWorld.Snapshot snapshot,
