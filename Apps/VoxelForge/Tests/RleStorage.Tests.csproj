@@ -18,6 +18,7 @@
     <Compile Include="../Core/Rendering/ChunkOccupancySnapshotBuilder.cs" Link="Source/ChunkOccupancySnapshotBuilder.cs" />
     <Compile Include="../Core/Rendering/ChunkRangeMath.cs" Link="Source/ChunkRangeMath.cs" />
     <Compile Include="../Core/Rendering/RayVoxelChunkData.cs" Link="Source/RayVoxelChunkData.cs" />
+    <Compile Include="../Core/Rendering/PendingRayVoxelUploadQueue.cs" Link="Source/PendingRayVoxelUploadQueue.cs" />
     <Compile Include="../Core/Concurrency/ChunkBuildVersionTracker.cs" Link="Source/ChunkBuildVersionTracker.cs" />
     <Compile Include="../Core/Concurrency/AtomicMouseDeltaBuffer.cs" Link="Source/AtomicMouseDeltaBuffer.cs" />
     <Compile Include="../Core/Concurrency/RevisionedLatestMailbox.cs" Link="Source/RevisionedLatestMailbox.cs" />
