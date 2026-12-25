@@ -22,6 +22,8 @@ internal static class Program
             VolumeGenerationScaleDiagnostics.RunAll();
             VolumeGenerationCommitScopeDiagnostics.RunAll();
             CollisionOccupancyMapDiagnostics.RunAll();
+            HierarchicalVoxelChunkDiagnostics.RunAll();
+            Console.WriteLine("PASS: hierarchical 64/8/2/1 occupancy, signed addressing, immutable snapshots, dirty bounds, and material copies completed.");
             ChunkRangeMathDiagnostics.RunAll();
             ChunkRegionMathDiagnostics.RunAll();
             Console.WriteLine("PASS: signed chunk-to-region floor division, including int.MinValue, completed.");
