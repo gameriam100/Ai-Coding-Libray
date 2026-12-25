@@ -30,6 +30,8 @@ internal static class HierarchicalVoxelWorldStoreDiagnostics
             throw new InvalidOperationException("Microvoxel region hydration did not restore the backing material.");
         if (hydrationCount != 2 || store.MaterializedRegionCount != 2)
             throw new InvalidOperationException("Each resolution must lazily materialize its own 64³ region exactly once.");
+        if (store.CaptureDirtySnapshots().Count != 0)
+            throw new InvalidOperationException("Hydrating a region from its backing store must establish a clean baseline, not report a world edit.");
 
         if (store.TryGetMaterial(VoxelResolution.WholeBlock, 1, 2, 3, out blockMaterial) != true ||
             blockMaterial != 17 || hydrationCount != 2)
