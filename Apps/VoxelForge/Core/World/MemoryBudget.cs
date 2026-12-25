@@ -56,6 +56,8 @@ internal static class MemoryBudget
     private static int _calmSamples;
     private static int _gpuRefusals;
     private static int _gpuRefusalStreak;
+    private static long _gpuRefusalEvents;
+    private static long _gpuRefusedBytes;
 
     public static MemoryPressure Pressure => (MemoryPressure)Volatile.Read(ref _pressure);
     public static long GpuBytes => Interlocked.Read(ref _gpuBytes);
@@ -63,6 +65,8 @@ internal static class MemoryBudget
     public static long ManagedHeapBytes => Interlocked.Read(ref _managedHeapBytes);
     public static long AvailablePhysicalBytes => Interlocked.Read(ref _availablePhysicalBytes);
     public static long TotalBytes => ProcessBytes + GpuBytes;
+    public static long GpuRefusalEvents => Interlocked.Read(ref _gpuRefusalEvents);
+    public static long GpuRefusedBytes => Interlocked.Read(ref _gpuRefusedBytes);
 
     public static int MaxLoadsInFlight => Pressure switch
     {
@@ -94,7 +98,15 @@ internal static class MemoryBudget
 
     public static void AddGpu(long deltaBytes) => Interlocked.Add(ref _gpuBytes, deltaBytes);
 
-    public static void NoteGpuRefusal() => Interlocked.Increment(ref _gpuRefusals);
+    public static void NoteGpuRefusal(long refusedBytes = 0)
+    {
+        if (refusedBytes < 0)
+            throw new ArgumentOutOfRangeException(nameof(refusedBytes));
+        Interlocked.Increment(ref _gpuRefusals);
+        Interlocked.Increment(ref _gpuRefusalEvents);
+        if (refusedBytes > 0)
+            Interlocked.Add(ref _gpuRefusedBytes, refusedBytes);
+    }
 
     public static void Sample()
     {
