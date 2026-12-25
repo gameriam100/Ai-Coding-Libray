@@ -415,6 +415,9 @@ internal sealed class MicroVoxelRegionStore
     public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureDescriptors(MicroVoxelRegionBounds bounds) =>
         _regions.Where(region => region.Bounds.Intersects(bounds) && region.CountOccupied(bounds) != 0).ToArray();
 
+    public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureDescriptors(MicroVoxelRegionBounds bounds) =>
+        _regions.Where(region => region.Bounds.Intersects(bounds) && region.CountOccupied(bounds) != 0).ToArray();
+
     public void Clear()
     {
         _regions.Clear();
