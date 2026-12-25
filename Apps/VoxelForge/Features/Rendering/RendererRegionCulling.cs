@@ -94,9 +94,10 @@ internal sealed partial class VoxelOpenGlRenderer
             return;
         }
 
-        // Fade microvoxel detail smoothly in the shader instead of switching it off
-        // at a projected-pixel threshold. Base block geometry remains fully intact.
-        // Preserve the full chunk detail through nearby and mid-range views.
+        // Fade tiny-voxel detail smoothly in the DDA shader instead of switching
+        // it off at a projected-pixel threshold. Ordinary blocks and custom 3D
+        // shapes remain fully opaque because the fragment LOD fade is tiny-only.
+        // Preserve full tiny detail through nearby and mid-range views.
         // Begin fading only beyond 30 blocks, with a gradual transition out to 90
         // blocks (or the configured render-distance edge for larger worlds).
         const float lodFadeStart = 30.0f;

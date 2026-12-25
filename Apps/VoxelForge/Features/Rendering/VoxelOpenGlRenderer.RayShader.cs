@@ -53,11 +53,16 @@ internal sealed partial class VoxelOpenGlRenderer
         flat out vec4 vFaceLight0;
         flat out vec2 vFaceLight1;
         flat out float vVoxelScale;
+        flat out float vMicroVoxel;
+        flat out float vHierarchicalRegion;
         void main()
         {
             bool microVoxel = mod(floor(iFlags + 0.5), 2.0) > 0.5;
             bool hierarchicalRegion = mod(floor(iFlags / 2.0), 2.0) > 0.5;
-            float voxelScale = hierarchicalRegion ? 4.0 : (microVoxel ? (1.0 / 16.0) : 1.0);
+            // Instance positions are parent-block coordinates. A 16³ tiny-voxel
+            // shape spans one complete parent block; do not scale it by 1/16 a
+            // second time. The 64³ shape spans four parent blocks per axis.
+            float voxelScale = hierarchicalRegion ? 4.0 : 1.0;
             vec3 blockOrigin = uBlockOrigin + iBlockPosition * voxelScale;
             vec3 worldPosition = blockOrigin + aProxyPosition * voxelScale;
             vLocalSurface = aProxyPosition;
@@ -67,6 +72,8 @@ internal sealed partial class VoxelOpenGlRenderer
             vFaceLight0 = iFaceLight0;
             vFaceLight1 = iFaceLight1;
             vVoxelScale = voxelScale;
+            vMicroVoxel = microVoxel ? 1.0 : 0.0;
+            vHierarchicalRegion = hierarchicalRegion ? 1.0 : 0.0;
             gl_Position = vec4(worldPosition, 1.0) * uModelViewProjection;
             if (uNearProxy != 0)
                 gl_Position.z = -0.9999 * gl_Position.w;
@@ -83,6 +90,8 @@ internal sealed partial class VoxelOpenGlRenderer
         flat in vec4 vFaceLight0;
         flat in vec2 vFaceLight1;
         flat in float vVoxelScale;
+        flat in float vMicroVoxel;
+        flat in float vHierarchicalRegion;
         uniform mat4 uModelViewProjection;
         uniform vec3 uCameraPosition;
         uniform vec3 uCameraForward;
@@ -192,9 +201,12 @@ internal sealed partial class VoxelOpenGlRenderer
             vec3 hitNormal = boxEntryNormal;
             float hitT = startT;
             bool hit = false;
-            // 256 iterations cover the worst-case 64³ diagonal traversal. Empty
-            // 32³/8³ parents are crossed as a unit before fine material fetches.
-            for (int i = 0; i < 256; i++)
+            // At most three cell-boundary crossings are possible per grid
+            // axis. A size-dependent bound covers 16³ and 64³ shapes while
+            // keeping the driver from statically unrolling 256 loop iterations
+            // during renderer initialization.
+            int maxTraversalSteps = uVoxelSize * 3;
+            for (int i = 0; i < maxTraversalSteps; i++)
             {
                 if (any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, ivec3(uVoxelSize))))
                     break;
@@ -302,9 +314,9 @@ internal sealed partial class VoxelOpenGlRenderer
                 atlasUv = hitNormal.x > 0.0 ? hitLocal.zy : vec2(1.0 - hitLocal.z, hitLocal.y);
             else
                 atlasUv = hitNormal.z > 0.0 ? hitLocal.xy : vec2(1.0 - hitLocal.x, hitLocal.y);
-            if (vVoxelScale < 0.999)
+            if (vMicroVoxel > 0.5)
             {
-                // Legacy 16³ page: one parent block of tiny voxels per proxy.
+                // A 16³ tiny-voxel page fills its complete parent-block proxy.
                 vec3 microOrigin = floor(vBlockOrigin * 16.0);
                 vec2 tileOffset = abs(hitNormal.y) > 0.5
                     ? mod(microOrigin.xz, 16.0)
@@ -315,7 +327,7 @@ internal sealed partial class VoxelOpenGlRenderer
                                mod(microOrigin.y, 16.0)));
                 atlasUv = (tileOffset + atlasUv) / 16.0;
             }
-            else if (vVoxelScale > 1.001)
+            else if (vHierarchicalRegion > 0.5)
             {
                 // One 64³ proxy covers four parent blocks on each axis. Repeat
                 // the same tiny-voxel atlas tile inside each parent block.
@@ -371,10 +383,11 @@ internal sealed partial class VoxelOpenGlRenderer
             float verticalFade = 1.0 - smoothstep(
                 uEdgeFadeVerticalStart, uEdgeFadeVerticalEnd, verticalDistance);
             float lodFade = 1.0;
-            // The grouped microvoxel volume spans one full parent block, so its
-            // proxy scale is 1.0. LOD must therefore follow the renderer setting,
-            // not the legacy per-microblock scale flag.
-            if (uLodFadeEnabled != 0)
+            // Distance LOD applies only to tiny-voxel detail. Normal blocks and
+            // custom 3D block shapes are the complete world surface now that the
+            // indexed-mesh fallback is disabled by default.
+            bool tinyVoxelInstance = vMicroVoxel > 0.5 || vHierarchicalRegion > 0.5;
+            if (uLodFadeEnabled != 0 && tinyVoxelInstance)
             {
                 float distanceSquared = dot(cameraDelta, cameraDelta);
                 lodFade = 1.0 - smoothstep(

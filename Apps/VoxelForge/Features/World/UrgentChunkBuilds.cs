@@ -47,8 +47,10 @@ public partial class MainWindow
     }
 
 
-    // Set to false to return to the pre-migration mesh + microvoxel-only ray path.
-    private const bool UseUnifiedHierarchicalRayVoxelRendering = false;
+    // Every voxel class now goes through the same ray-traced voxel backend.
+    // The legacy indexed mesh generator remains compiled only as an emergency
+    // rollback while Windows GPU visual parity is being accepted.
+    private const bool UseUnifiedHierarchicalRayVoxelRendering = true;
 
     private static RayVoxelChunkData BuildRayVoxelChunkData(
         RenderChunkKey key,

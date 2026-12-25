@@ -8,6 +8,7 @@ internal static class RayVoxelChunkDataDiagnostics
         VerifyCustomShapeMaterials();
         VerifyHierarchicalRegionShape();
         VerifyHierarchicalMaterialPacking();
+        VerifyUnifiedVoxelClassesShareRayPath();
         VerifyChunkShapeSharing();
         VerifyInvalidInput();
     }
@@ -117,6 +118,57 @@ internal static class RayVoxelChunkDataDiagnostics
         Require(fourBit.GetVoxel(0, 0, 0) == 1 && fourBit.GetVoxel(1, 0, 0) == 7 &&
             fourBit.GetVoxel(2, 0, 0) == 15,
             "Four-bit packed material extraction changed values.");
+    }
+
+    private static void VerifyUnifiedVoxelClassesShareRayPath()
+    {
+        var cube = new bool[RayVoxelShape.VoxelCount];
+        Array.Fill(cube, true);
+
+        var customOccupancy = new bool[RayVoxelShape.VoxelCount];
+        customOccupancy[0] = true;
+        customOccupancy[15 + 16 * (15 + 16 * 15)] = true;
+
+        var tinyOccupancy = new bool[RayVoxelShape.VoxelCount];
+        tinyOccupancy[1 + 16 * (2 + 16 * 3)] = true;
+
+        var builder = new RayVoxelChunkDataBuilder();
+        builder.Add("stone", 0, 0, 0, cube,
+            palette: 3, shapeKey: "block:full-cube");
+        builder.Add("custom-3d-block", 1, 0, 0, customOccupancy,
+            palette: 6, shapeKey: "block:shape:custom-3d-block");
+        builder.Add("microvoxel-page", 2, 0, 0, tinyOccupancy,
+            palette: 9, flags: RayVoxelInstanceFlags.MicroVoxel,
+            shapeKey: "micro:single-voxel");
+
+        var hierarchyMaterials = new byte[RayVoxelShape.HierarchicalVoxelCount];
+        hierarchyMaterials[0] = 1;
+        hierarchyMaterials[^1] = 2;
+        builder.AddHierarchicalRegion(4, 0, 0, hierarchyMaterials,
+            palette: 12, blockLight: 21, shapeKey: "micro64:two-voxels");
+
+        RayVoxelChunkData rayData = builder.Build();
+        Require(rayData.Instances.Length == 4,
+            "Regular blocks, custom 3D blocks, legacy micro pages, and 64³ regions must all produce ray instances.");
+        Require(rayData.BlockInstanceCount == 2 && rayData.MicroVoxelInstanceCount == 2,
+            "The unified ray payload must classify full/custom blocks separately from both tiny-voxel scales.");
+        Require(rayData.Shapes.Any(shape => shape.Dimension == RayVoxelShape.Size) &&
+            rayData.Shapes.Any(shape => shape.Dimension == RayVoxelShape.HierarchicalSize),
+            "The unified renderer must accept both 16³ block shapes and hierarchical 64³ micro regions.");
+
+        IndexedChunkMesh rayOnlyChunk = IndexedChunkMesh.Empty with { RayVoxelData = rayData };
+        Require(rayOnlyChunk.VertexCount == 0 && rayOnlyChunk.QuadCount == 0 &&
+            rayOnlyChunk.HasRayVoxelData && !rayOnlyChunk.IsEmpty,
+            "The upload pipeline must retain ray-only chunks without legacy indexed mesh vertices.");
+        Require(rayOnlyChunk.Details.Length == 0,
+            "Ray-only world chunks must not require legacy per-chunk detail geometry.");
+        Require(rayOnlyChunk.RayVoxelData.Instances.Any(instance =>
+            instance.Flags == 0) &&
+            rayOnlyChunk.RayVoxelData.Instances.Any(instance =>
+                instance.Flags == RayVoxelInstanceFlags.MicroVoxel) &&
+            rayOnlyChunk.RayVoxelData.Instances.Any(instance =>
+                instance.Flags == RayVoxelInstanceFlags.HierarchicalMicroVoxelRegion),
+            "All world voxel scales must be represented by the same ray-only chunk payload.");
     }
 
     private static void VerifyChunkShapeSharing()
