@@ -29,13 +29,11 @@ public partial class MainWindow
     {
         if (dirty.Count == 0) return;
         Point3D camera = GetBuildPriorityCameraPosition();
-        double DistanceSquared(RenderChunkKey key)
-        {
-            double dx = key.X * RenderChunkSize + RenderChunkSize * 0.5 - camera.X;
-            double dy = key.Y * RenderChunkSize + RenderChunkSize * 0.5 - camera.Y;
-            double dz = key.Z * RenderChunkSize + RenderChunkSize * 0.5 - camera.Z;
-            return dx * dx + dy * dy + dz * dz;
-        }
+        double DistanceSquared(RenderChunkKey key) =>
+            ChunkDistanceMath.GetChunkCenterDistanceSquared(
+                key.X, key.Y, key.Z,
+                camera.X, camera.Y, camera.Z,
+                RenderChunkSize);
 
         // The chunk containing the actual edit is built first; boundary-neighbor
         // chunks follow in camera-distance order so the changed block appears first.
