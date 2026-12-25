@@ -60,11 +60,23 @@ public partial class MainWindow
         public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureCompressedRegions() =>
             _compressedRegions.CaptureDescriptors();
 
+        /// <summary>
+        /// Lazily enumerates materialized pages only. Unlike the legacy dictionary
+        /// enumerator, this remains valid while compressed descriptors exist and
+        /// never expands or allocates a world-sized temporary cell list.
+        /// </summary>
+        public IEnumerable<KeyValuePair<MicroCell, ushort>> EnumerateMaterializedCells()
+        {
+            foreach (KeyValuePair<MicroPageKey, MicroPage> page in _pages)
+            foreach (KeyValuePair<MicroCell, ushort> entry in EnumeratePageCells(page.Key, page.Value))
+                yield return entry;
+        }
+
         public IReadOnlyList<KeyValuePair<MicroCell, ushort>> CaptureMaterializedCells()
         {
             var cells = new List<KeyValuePair<MicroCell, ushort>>(checked((int)Math.Min(_count, int.MaxValue)));
-            foreach (KeyValuePair<MicroPageKey, MicroPage> page in _pages)
-                cells.AddRange(EnumeratePageCells(page.Key, page.Value));
+            foreach (KeyValuePair<MicroCell, ushort> entry in EnumerateMaterializedCells())
+                cells.Add(entry);
             return cells;
         }
 
