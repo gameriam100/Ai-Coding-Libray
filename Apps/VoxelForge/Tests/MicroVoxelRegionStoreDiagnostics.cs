@@ -8,6 +8,7 @@ internal static class MicroVoxelRegionStoreDiagnostics
         VerifyPageCopyOnWritePreservesUntouchedRegions();
         VerifyMaterializeThenEditAndRemove();
         VerifyRepeatedPatternLookupAndCopyOnWrite();
+        VerifyEmptyRepeatedPageIsNotOccupied();
         VerifyNegativePageCoordinates();
         VerifyOverlapAndPatternValidation();
         VerifyDisjointSplitAndOccupancyAccounting();
@@ -109,6 +110,23 @@ internal static class MicroVoxelRegionStoreDiagnostics
             "Repeated pattern materialization must preserve total occupied positions.");
         Require(store.TryGetMaterial(0, 0, 0, out ushort remaining) && remaining == 4,
             "Pattern data outside the edited page must remain compressed and queryable.");
+    }
+
+
+    private static void VerifyEmptyRepeatedPageIsNotOccupied()
+    {
+        var store = new MicroVoxelRegionStore();
+        var occupancy = new ulong[MicroVoxelRegionDescriptor.PatternWordCount];
+        var materials = new ushort[MicroVoxelRegionDescriptor.PatternCellCount];
+        SetPatternCell(occupancy, materials, 0, 0, 0, 4);
+        store.AddRepeated(
+            new MicroVoxelRegionBounds(0, 0, 0, 31, 15, 15),
+            0, 0, 0, occupancy, materials);
+
+        Require(store.HasOccupiedIn(new MicroVoxelRegionBounds(0, 0, 0, 15, 15, 15)),
+            "The first repeated-pattern page must report occupied cells.");
+        Require(!store.HasOccupiedIn(new MicroVoxelRegionBounds(16, 0, 0, 31, 15, 15)),
+            "A page containing only empty pattern positions must not be reported occupied.");
     }
 
     private static void VerifyNegativePageCoordinates()
