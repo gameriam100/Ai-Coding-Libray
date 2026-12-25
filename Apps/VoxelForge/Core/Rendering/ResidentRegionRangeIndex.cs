@@ -76,14 +76,22 @@ internal static class ResidentRegionRangeIndex
         if (count <= 0)
             throw new InvalidOperationException("A resident region range must contain at least one chunk.");
 
+        int firstFollowingRange;
         if (count == 1)
+        {
             ranges.RemoveAt(low);
+            // The next region now occupies the deleted range's index.
+            firstFollowingRange = low;
+        }
         else
+        {
             ranges[low] = withRange(existing, getFirstChunkIndex(existing), count - 1);
+            firstFollowingRange = low + 1;
+        }
 
-        // Removing any chunk from a region shifts every later region back by
-        // one, regardless of whether the removed range itself remains present.
-        for (int i = low + 1; i < ranges.Count; i++)
+        // Removing any resident chunk shifts all following regions back by one.
+        // When its region disappears, include the new entry at the deleted slot.
+        for (int i = firstFollowingRange; i < ranges.Count; i++)
         {
             TEntry following = ranges[i];
             ranges[i] = withRange(following,
