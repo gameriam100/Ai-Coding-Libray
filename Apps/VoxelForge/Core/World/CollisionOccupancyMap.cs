@@ -107,12 +107,14 @@ internal sealed class CollisionOccupancyMap
         min = min with { Y = Math.Max(0, min.Y) };
         ChunkKey first = GetChunkKey(min);
         ChunkKey last = GetChunkKey(max);
-        foreach (KeyValuePair<ChunkKey, long[]> entry in _chunks)
+        // Visit only chunk keys covered by the requested box. A small selection
+        // in a large world must not scan every collision chunk ever allocated.
+        for (long chunkY = first.Y; chunkY <= last.Y; chunkY++)
+        for (long chunkZ = first.Z; chunkZ <= last.Z; chunkZ++)
+        for (long chunkX = first.X; chunkX <= last.X; chunkX++)
         {
-            ChunkKey key = entry.Key;
-            if (key.X < first.X || key.X > last.X ||
-                key.Y < first.Y || key.Y > last.Y ||
-                key.Z < first.Z || key.Z > last.Z)
+            var key = new ChunkKey((int)chunkX, (int)chunkY, (int)chunkZ);
+            if (!_chunks.TryGetValue(key, out long[]? words))
                 continue;
 
             int localMinX = key.X == first.X ? min.X & ChunkMask : 0;
@@ -121,7 +123,7 @@ internal sealed class CollisionOccupancyMap
             int localMaxX = key.X == last.X ? max.X & ChunkMask : ChunkMask;
             int localMaxY = key.Y == last.Y ? max.Y & ChunkMask : ChunkMask;
             int localMaxZ = key.Z == last.Z ? max.Z & ChunkMask : ChunkMask;
-            ClearPackedBox(entry.Value,
+            ClearPackedBox(words,
                 localMinX, localMinY, localMinZ,
                 localMaxX, localMaxY, localMaxZ);
         }
