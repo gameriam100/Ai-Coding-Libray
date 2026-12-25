@@ -308,8 +308,13 @@ public partial class MainWindow
                 return z != 0 ? z : left.StartY.CompareTo(right.StartY);
             });
 
-        foreach (var cell in _smallVoxels.Keys)
+        // Only materialized pages belong in the sparse per-cell render index.
+        // Descriptor-backed regions remain compressed and are added as bounded
+        // chunk candidates by GetRenderableChunkKeys; player collision queries
+        // consult the descriptor index directly.
+        foreach (KeyValuePair<MicroCell, ushort> entry in _smallVoxels.CaptureMaterializedCells())
         {
+            MicroCell cell = entry.Key;
             _microCollisionOccupancy.SetOccupied(new Cell(cell.X, cell.Y, cell.Z));
             var key = GetRenderChunkKey(cell);
             if (!_smallCellsByChunk.TryGetValue(key, out var cells))
