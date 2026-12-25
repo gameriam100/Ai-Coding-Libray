@@ -462,13 +462,11 @@ public partial class MainWindow
         }
         finally
         {
-            bool changed = customShapeFill
-                ? customShapePlacedCount > 0
-                : dirtySelectionChunks.Count > 0;
+            bool changed = dirtySelectionChunks.Count > 0 || customShapePlacedCount > 0;
 
             try
             {
-                if (customShapeFill && customShapePlacedCount > 0)
+                if (customShapeFill && changed)
                 {
                     RefreshChunksForDirtyChunkKeys(
                         primarySelectionChunks, dirtySelectionChunks, lightSourceSelectionChunks);
