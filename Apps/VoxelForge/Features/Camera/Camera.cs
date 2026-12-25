@@ -284,7 +284,6 @@ public partial class MainWindow
             _pendingRenderCells.Clear();
             RefreshChunksForCells(alreadyApplied, immediateBuild: true);
         }
-        _breakAccumulator = 0;
         _strokeUndoCaptured = false;
         _drawingAxis = null;
         _smallPlaceStrokeCells.Clear();

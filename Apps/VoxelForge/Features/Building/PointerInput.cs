@@ -383,7 +383,6 @@ public partial class MainWindow
             _leftDragging = true;
             BeginPointerAutosaveBatch();
             _rightDragging = false;
-            if (_breakQueue.Count == 0) _breakAccumulator = 0;
             if (!pendingEdits) _strokeUndoCaptured = false;
             _lastEditTick = DateTime.UtcNow;
             if (hit.IsFloor && _brushMode != "Drawing")
