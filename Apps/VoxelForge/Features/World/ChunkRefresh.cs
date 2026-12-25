@@ -214,6 +214,25 @@ public partial class MainWindow
         OpenGlViewport?.InvalidateVisual();
     }
 
+    private void OnCompressedMicroVoxelRegionAdded(MicroVoxelRegionBounds bounds)
+    {
+        void RefreshAddedRegion()
+        {
+            RenderChunkKey[] primary = GetMicroRenderChunkKeys(bounds).ToArray();
+            if (primary.Length == 0) return;
+            _chunkManifestRevision++;
+            RefreshDirtyChunkSet(
+                new HashSet<RenderChunkKey>(primary), primary,
+                immediateBuild: true, updatePreview: false,
+                startDebounceOnImmediate: false);
+        }
+
+        if (Dispatcher.CheckAccess())
+            RefreshAddedRegion();
+        else if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(RefreshAddedRegion));
+    }
+
     private void RefreshChunksForMicroCells(IEnumerable<MicroCell> changedCells, bool immediateBuild = true)
     {
         const int microChunkSize = RenderChunkSize * 16;
