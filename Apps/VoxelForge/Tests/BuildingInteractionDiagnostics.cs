@@ -15,6 +15,7 @@ internal static class BuildingInteractionDiagnostics
         VerifyRayBoundaryNormalRules();
         VerifyHierarchicalRaySkipRules();
         VerifyCustomShapeSurfaceTraversal();
+        VerifyFirstPersonPointerSourceRouting();
         VerifyFirstPersonHoldRepeatRules();
 
         if (BuildInteractionRules.ShouldUseConnectedBlockAction(true, true, false))
@@ -411,6 +412,100 @@ internal static class BuildingInteractionDiagnostics
             entryNormalX: -1, entryNormalY: 0, entryNormalZ: 0,
             out _, out _))
             throw new InvalidOperationException("An empty custom-shape occupancy must never be pickable.");
+    }
+
+    private static void VerifyFirstPersonPointerSourceRouting()
+    {
+        static void Expect(
+            PointerButtonInputSource expected,
+            PointerButtonInputSource actual,
+            string scenario)
+        {
+            if (actual != expected)
+                throw new InvalidOperationException(
+                    $"First-person pointer source resolution failed for {scenario}: expected {expected}, got {actual}.");
+        }
+
+        static void ExpectActive(
+            bool expected,
+            bool isInteractive,
+            bool menuOpen,
+            bool rawInputRegistered,
+            bool nativeRendererStarted,
+            PointerButtonInputSource source,
+            string scenario)
+        {
+            bool actual = FirstPersonPointerInputRules.IsSourceActive(
+                isInteractive, menuOpen, rawInputRegistered, nativeRendererStarted, source);
+            if (actual != expected)
+                throw new InvalidOperationException(
+                    $"First-person pointer source activation failed for {scenario} ({source}): expected {expected}, got {actual}.");
+        }
+
+        Expect(PointerButtonInputSource.None,
+            FirstPersonPointerInputRules.Resolve(false, false, true, true),
+            "Spectate view");
+        Expect(PointerButtonInputSource.None,
+            FirstPersonPointerInputRules.Resolve(true, true, true, true),
+            "interactive menu");
+        Expect(PointerButtonInputSource.RawInput,
+            FirstPersonPointerInputRules.Resolve(true, false, true, true),
+            "registered Raw Input with native renderer");
+        Expect(PointerButtonInputSource.NativeRenderer,
+            FirstPersonPointerInputRules.Resolve(true, false, false, true),
+            "native renderer fallback");
+        Expect(PointerButtonInputSource.Wpf,
+            FirstPersonPointerInputRules.Resolve(true, false, false, false),
+            "WPF fallback without native renderer");
+
+        // Spectate and menu editing still arrive through the viewport's native
+        // and WPF routes. Raw Input dispatch itself is separately gated by the
+        // interactive-gameplay check in the Raw Input event handler.
+        ExpectActive(false, false, false, false, false,
+            PointerButtonInputSource.None, "inactive source in Spectate");
+        ExpectActive(true, false, false, false, false,
+            PointerButtonInputSource.Wpf, "WPF viewport editing in Spectate");
+        ExpectActive(true, false, false, false, true,
+            PointerButtonInputSource.NativeRenderer, "native viewport editing in Spectate");
+        ExpectActive(true, true, true, true, true,
+            PointerButtonInputSource.Wpf, "WPF menu editing");
+        ExpectActive(true, true, true, true, true,
+            PointerButtonInputSource.NativeRenderer, "native menu editing");
+        ExpectActive(false, true, true, true, true,
+            PointerButtonInputSource.PhysicalRecovery, "no physical recovery while menu is open");
+
+        // Raw Input is primary, while the native callback remains an accepted
+        // mirror/fallback. WPF must not replay the native renderer's transition.
+        ExpectActive(true, true, false, true, true,
+            PointerButtonInputSource.RawInput, "Raw Input primary");
+        ExpectActive(true, true, false, true, true,
+            PointerButtonInputSource.NativeRenderer, "native mirror while Raw Input is registered");
+        ExpectActive(false, true, false, true, true,
+            PointerButtonInputSource.Wpf, "WPF suppressed while native renderer is active");
+        ExpectActive(true, true, false, true, true,
+            PointerButtonInputSource.PhysicalRecovery, "physical release recovery during gameplay");
+
+        // If the native renderer is unavailable, WPF remains an active backup
+        // even when Raw Input registered; otherwise it is the only route.
+        ExpectActive(true, true, false, true, false,
+            PointerButtonInputSource.RawInput, "Raw Input without native renderer");
+        ExpectActive(false, true, false, true, false,
+            PointerButtonInputSource.NativeRenderer, "unavailable native renderer");
+        ExpectActive(true, true, false, true, false,
+            PointerButtonInputSource.Wpf, "WPF backup when native renderer is unavailable");
+        ExpectActive(false, true, false, false, true,
+            PointerButtonInputSource.RawInput, "Raw Input unavailable");
+        ExpectActive(true, true, false, false, true,
+            PointerButtonInputSource.NativeRenderer, "native fallback without Raw Input");
+        ExpectActive(false, true, false, false, true,
+            PointerButtonInputSource.Wpf, "WPF suppressed when native fallback is active");
+        ExpectActive(true, true, false, false, false,
+            PointerButtonInputSource.Wpf, "WPF is the only gameplay route");
+
+        if (!FirstPersonPointerInputRules.ShouldCaptureNativePointer(true) ||
+            FirstPersonPointerInputRules.ShouldCaptureNativePointer(false))
+            throw new InvalidOperationException(
+                "Native pointer capture must mirror the authoritative pointer-lock state.");
     }
 
     private static void VerifyFirstPersonHoldRepeatRules()
