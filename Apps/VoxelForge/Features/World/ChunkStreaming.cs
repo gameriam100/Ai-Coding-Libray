@@ -61,7 +61,23 @@ public partial class MainWindow
         _lastChunkPrioritySortY = cameraChunkY;
         _lastChunkPrioritySortZ = cameraChunkZ;
         _chunkPrioritySortRefreshPending = false;
-        RenderChunkKey[] keys = GetRenderableChunkKeys();
+        // Priority sorting is deferred until the camera has travelled four
+        // chunks. Include that travel margin around the live streaming radius so
+        // nearby candidates cannot fall out of the cached list before the next sort.
+        const int prioritySortTravelMarginChunks = 4;
+        int horizontalCandidateRadius = checked(
+            (int)Math.Min(int.MaxValue,
+                Math.Abs((long)HorizontalRenderDistanceChunks) +
+                MemoryBudget.RetentionBufferChunks +
+                prioritySortTravelMarginChunks));
+        int verticalCandidateRadius = checked(
+            (int)Math.Min(int.MaxValue,
+                Math.Max(0L, VerticalRenderDistanceChunks) +
+                MemoryBudget.RetentionBufferChunks +
+                prioritySortTravelMarginChunks));
+        RenderChunkKey[] keys = GetRenderableChunkKeys(
+            cameraChunkX, cameraChunkY, cameraChunkZ,
+            horizontalCandidateRadius, verticalCandidateRadius);
         int revision = ++_chunkPrioritySortRevision;
         _chunkPrioritySortPending = true;
         _chunkStreamingTimer.Stop();
