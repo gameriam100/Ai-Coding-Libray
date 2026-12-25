@@ -224,8 +224,9 @@ internal sealed partial class VoxelOpenGlRenderer
         DrawDetailInstances(frustum, viewProjection, camera.Position,
             detailFadeEndSquared, microvoxelLodEnabled);
 
-        // DDA proxy instances render custom shapes and grouped microvoxels;
-        // greedy triangle meshes remain active for ordinary blocks in the same chunk.
+        // Unified hierarchical DDA proxy instances render ordinary blocks,
+        // custom shapes, and grouped microvoxel volumes. The indexed mesh passes
+        // remain available only through the chunk-build developer fallback.
         (int rayDrawCalls, int rayChunkCount) =
             DrawRayVoxelInstances(viewProjection, camera, frustum, residentChunks, microvoxelLodEnabled, lodFadeStartSquared, lodFadeEndSquared, horizontalFadeStart, horizontalFadeEnd, verticalFadeStart, verticalFadeEnd, skyLighting.Item1, skyLighting.Item2, skyLighting.Item3, skyLighting.Item4);
         PublishChunkSubmissionMetrics(residentChunkCount,
