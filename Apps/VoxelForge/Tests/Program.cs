@@ -39,6 +39,8 @@ internal static class Program
             VoxelShapeGeometryCacheDiagnostics.RunAll();
             ChunkOccupancySnapshotDiagnostics.RunAll();
             ChunkOccupancyRulesDiagnostics.RunAll();
+            ChunkDistanceMathDiagnostics.RunAll();
+            Console.WriteLine("PASS: overflow-safe chunk priority sorting, movement thresholds, and center-distance math completed.");
             Console.WriteLine("PASS: six-face grouped-ray occlusion and one-cell occupancy halo boundaries completed.");
             RayVoxelChunkDataDiagnostics.RunAll();
             PendingRayVoxelUploadQueueDiagnostics.RunAll();
