@@ -6,6 +6,7 @@ internal static class RayVoxelChunkDataDiagnostics
     {
         VerifyCubeShape();
         VerifyCustomShapeMaterials();
+        VerifyRandomHierarchySummaries();
         VerifyChunkShapeSharing();
         VerifyInvalidInput();
     }
@@ -18,6 +19,14 @@ internal static class RayVoxelChunkDataDiagnostics
             "A cube must occupy all 4,096 voxels.");
         Require(cube.GetVoxel(0, 0, 0) != 0 && cube.GetVoxel(15, 15, 15) != 0,
             "Cube boundary voxels must be occupied.");
+        Require(cube.TwoCellOccupancy.Length == RayVoxelShape.TwoCellCount &&
+            cube.EightCellOccupancy.Length == RayVoxelShape.EightCellCount,
+            "The DDA payload must contain both coarse occupancy levels.");
+        Require(cube.TwoCellOccupancy.Span.ToArray().All(value => value != 0) &&
+            cube.EightCellOccupancy.Span.ToArray().All(value => value != 0),
+            "A full cube must mark every parent cell occupied.");
+        Require(cube.UploadBytes == RayVoxelShape.HierarchyBytes,
+            "Shape upload accounting must include fine, 2³, and 8³ textures.");
         Require(cube.GetVoxel(-1, 0, 0) == 0 && cube.GetVoxel(16, 0, 0) == 0,
             "Out-of-range shape reads must be empty.");
     }
@@ -38,8 +47,47 @@ internal static class RayVoxelChunkDataDiagnostics
         Require(shape.GetVoxel(15, 15, 15) == byte.MaxValue,
             "Material 255 must remain available for occupied voxels.");
         Require(shape.GetVoxel(1, 0, 0) == 0, "Empty custom voxels must remain zero.");
+        Require(shape.TwoCellOccupancy.Span[0] != 0 &&
+            shape.EightCellOccupancy.Span[0] != 0,
+            "The lower-left boundary voxel must mark its 2³ and 8³ parent cells.");
+        Require(shape.TwoCellOccupancy.Span[^1] != 0 &&
+            shape.EightCellOccupancy.Span[^1] != 0,
+            "The upper-right boundary voxel must mark its 2³ and 8³ parent cells.");
+        Require(shape.TwoCellOccupancy.ToArray().Count(value => value != 0) == 2 &&
+            shape.EightCellOccupancy.ToArray().Count(value => value != 0) == 2,
+            "Sparse shape parent masks must not mark unrelated empty groups.");
         Require(shape.MaterialIds.SequenceEqual(["stone", "gem"]),
             "Custom material identifiers must survive shape conversion.");
+    }
+
+    private static void VerifyRandomHierarchySummaries()
+    {
+        var random = new Random(0x48494552);
+        var occupancy = new bool[RayVoxelShape.VoxelCount];
+        for (int i = 0; i < occupancy.Length; i++)
+            occupancy[i] = random.Next(5) == 0;
+
+        var expectedTwo = new byte[RayVoxelShape.TwoCellCount];
+        var expectedEight = new byte[RayVoxelShape.EightCellCount];
+        for (int y = 0; y < RayVoxelShape.Size; y++)
+        for (int z = 0; z < RayVoxelShape.Size; z++)
+        for (int x = 0; x < RayVoxelShape.Size; x++)
+        {
+            int index = x + RayVoxelShape.Size * (z + RayVoxelShape.Size * y);
+            if (!occupancy[index]) continue;
+            int twoIndex = (x >> 1) + RayVoxelShape.TwoCellSize *
+                ((z >> 1) + RayVoxelShape.TwoCellSize * (y >> 1));
+            int eightIndex = (x >> 3) + RayVoxelShape.EightCellSize *
+                ((z >> 3) + RayVoxelShape.EightCellSize * (y >> 3));
+            expectedTwo[twoIndex] = 255;
+            expectedEight[eightIndex] = 255;
+        }
+
+        var shape = new RayVoxelShape(occupancy);
+        Require(shape.TwoCellOccupancy.Span.SequenceEqual(expectedTwo),
+            "Randomized 2³ occupancy summaries disagreed with the fine-voxel oracle.");
+        Require(shape.EightCellOccupancy.Span.SequenceEqual(expectedEight),
+            "Randomized 8³ occupancy summaries disagreed with the fine-voxel oracle.");
     }
 
     private static void VerifyChunkShapeSharing()
@@ -54,6 +102,8 @@ internal static class RayVoxelChunkDataDiagnostics
 
         RayVoxelChunkData chunk = builder.Build();
         Require(chunk.Shapes.Length == 1, "Repeated block definitions must share one shape.");
+        Require(chunk.UploadBytes == 2L * 15L + RayVoxelShape.HierarchyBytes,
+            "Chunk upload accounting must include all three textures for each unique shape.");
         Require(chunk.Instances.Length == 2, "Both block placements must be retained.");
         Require(chunk.Instances[0].ShapeIndex == chunk.Instances[1].ShapeIndex,
             "Repeated block placements must reference the shared shape.");

@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     // Saved structures currently include full blocks; microvoxels remain a separate layer.
     // Tiny voxels store compact shared material IDs, never per-cell BlockDefinition references.
     private readonly MicroVoxelStorage _smallVoxels = new();
+    private readonly HierarchicalVoxelWorldStore _hierarchicalVoxelWorld;
     private readonly Dictionary<Cell, BlockAttributeState> _blockAttributes = new();
     private readonly HashSet<Cell> _attributeSelectedBlocks = new();
     private readonly HashSet<Cell> _lightSourceCellsPendingRefresh = new();

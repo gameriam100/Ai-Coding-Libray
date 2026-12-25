@@ -9,6 +9,8 @@ public partial class MainWindow
         private readonly RleVoxelStorage _storage = new();
         private readonly VoxelMaterialRegistry _materials;
 
+        public event Action? DataReplaced;
+
         public RleVoxelWorld(VoxelMaterialRegistry materials)
         {
             _materials = materials ?? throw new ArgumentNullException(nameof(materials));
@@ -117,6 +119,7 @@ public partial class MainWindow
             ArgumentNullException.ThrowIfNull(values);
             _storage.Clear();
             SetMany(values);
+            DataReplaced?.Invoke();
         }
 
         public IReadOnlyList<AutosaveChunkSnapshot> CaptureAutosaveChunkSnapshots(bool includeAll)
@@ -148,9 +151,14 @@ public partial class MainWindow
         {
             ArgumentNullException.ThrowIfNull(snapshot);
             _storage.CopyFrom(snapshot.Storage);
+            DataReplaced?.Invoke();
         }
 
-        public void Clear() => _storage.Clear();
+        public void Clear()
+        {
+            _storage.Clear();
+            DataReplaced?.Invoke();
+        }
 
         public bool Validate(out string error) => _storage.Validate(out error);
 

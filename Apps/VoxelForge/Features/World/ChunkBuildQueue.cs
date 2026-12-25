@@ -208,6 +208,13 @@ public partial class MainWindow
         }
         int[] boundaryPartialCustomSnapshot = boundaryPartialCustomIndices.ToArray();
         BlockCellSnapshot[] customShapeCellsSnapshot = customShapeCells.ToArray();
+        var rayBlockShapes = new Dictionary<string, (bool[] Occupancy, byte[]? Materials, string[]? MaterialIds)>(
+            customShapes.Count, StringComparer.Ordinal);
+        foreach (KeyValuePair<string, BakedCustomShapeSnapshot> pair in customShapes)
+            rayBlockShapes.Add(pair.Key, (
+                pair.Value.Occupancy,
+                pair.Value.Materials,
+                pair.Value.MaterialIds));
         var buildCancellation = CancellationTokenSource.CreateLinkedTokenSource(_renderShutdown.Token);
         _chunkBuildCancellations[key] = buildCancellation;
         var token = buildCancellation.Token;
@@ -277,59 +284,64 @@ public partial class MainWindow
                     }
 
                     RayVoxelChunkData rayVoxelData = BuildRayVoxelChunkData(
-                        key, smallCells, compressedRegions, layerBasesSnapshot,
-                        materialLayerBasesSnapshot, occupancy, lightSources, token);
+                        key, cells, rayBlockShapes, smallCells, compressedRegions, layerBasesSnapshot,
+                        materialLayerBasesSnapshot, occupancy, ambientLightLevels, lightSources, token);
 
-                    // Ordinary blocks use greedy quads; saved custom shapes are baked
-                    // once per definition and merged into the same chunk-owned mesh.
                     var vertices = new List<PackedVoxelVertex>();
-                    BlockCellSnapshot[] plainCells = Array.FindAll(cells,
-                        entry => !customShapes.ContainsKey(entry.BlockId));
-                    if (plainCells.Length > 0)
-                        BuildGreedyChunkVertices(key, plainCells, occupancy, ambientLightLevels,
-                            lightSources, layerBasesSnapshot, greedyMeshing, faceCulling,
-                            ambientOcclusion, useSunlightShading,
-                            (key.X & 1) * RenderChunkSize, (key.Y & 1) * RenderChunkSize,
-                            (key.Z & 1) * RenderChunkSize, vertices, token);
-
                     var detailBatches = new List<DetailBatch>();
-                    int baseQuadCount = vertices.Count / 4;
-                    if (customShapes.Count > 0)
+                    int baseQuadCount = 0;
+
+                    // Retain the original mesh implementation as a one-line developer
+                    // fallback while the unified DDA path is validated on Windows GPUs.
+                    if (!UseUnifiedHierarchicalRayVoxelRendering)
                     {
-                        var shapeLookup = new BakedBlockShapeLookup();
-                        var bakedShapesById = new Dictionary<string, BakedBlockShape>(customShapes.Count, StringComparer.Ordinal);
-                        foreach (KeyValuePair<string, BakedCustomShapeSnapshot> pair in customShapes)
-                        {
-                            token.ThrowIfCancellationRequested();
-                            bakedShapesById.Add(pair.Key, shapeLookup.GetOrBake(
-                                pair.Key, pair.Value.Occupancy, pair.Value.Materials, pair.Value.MaterialIds));
-                        }
-
-                        var shapeAt = new BakedBlockShape?[18 * 18 * 18];
-                        foreach (BlockCellSnapshot shapeCell in customShapeCellsSnapshot)
-                        {
-                            if (!bakedShapesById.TryGetValue(shapeCell.BlockId, out BakedBlockShape? baked)) continue;
-                            int x = shapeCell.Cell.X - originX + 1;
-                            int y = shapeCell.Cell.Y - originY + 1;
-                            int z = shapeCell.Cell.Z - originZ + 1;
-                            if ((uint)x < 18 && (uint)y < 18 && (uint)z < 18)
-                                shapeAt[x + 18 * (y + 18 * z)] = baked;
-                        }
-
-                        var bakedInstances = new List<BakedBlockInstance>();
-                        foreach (BlockCellSnapshot entry in cells)
-                            if (bakedShapesById.TryGetValue(entry.BlockId, out BakedBlockShape? baked))
-                                bakedInstances.Add(new BakedBlockInstance(entry.Cell, entry.BlockId, baked));
-
-                        if (bakedInstances.Count > 0)
-                        {
-                            var detailVertices = new List<PackedVoxelVertex>();
-                            baseQuadCount = BuildBakedBlockVertices(key, bakedInstances, occupancy, shapeAt,
-                                layerBasesSnapshot, faceCulling,
+                        BlockCellSnapshot[] plainCells = Array.FindAll(cells,
+                            entry => !customShapes.ContainsKey(entry.BlockId));
+                        if (plainCells.Length > 0)
+                            BuildGreedyChunkVertices(key, plainCells, occupancy, ambientLightLevels,
+                                lightSources, layerBasesSnapshot, greedyMeshing, faceCulling,
+                                ambientOcclusion, useSunlightShading,
                                 (key.X & 1) * RenderChunkSize, (key.Y & 1) * RenderChunkSize,
-                                (key.Z & 1) * RenderChunkSize, vertices, detailVertices, token, detailBatches);
-                            if (vertices.Count + detailVertices.Count <= IndexedChunkMeshBuilder.MaxQuadsPerChunk * 4)
-                                vertices.AddRange(detailVertices);
+                                (key.Z & 1) * RenderChunkSize, vertices, token);
+
+                        baseQuadCount = vertices.Count / 4;
+                        if (customShapes.Count > 0)
+                        {
+                            var shapeLookup = new BakedBlockShapeLookup();
+                            var bakedShapesById = new Dictionary<string, BakedBlockShape>(customShapes.Count, StringComparer.Ordinal);
+                            foreach (KeyValuePair<string, BakedCustomShapeSnapshot> pair in customShapes)
+                            {
+                                token.ThrowIfCancellationRequested();
+                                bakedShapesById.Add(pair.Key, shapeLookup.GetOrBake(
+                                    pair.Key, pair.Value.Occupancy, pair.Value.Materials, pair.Value.MaterialIds));
+                            }
+
+                            var shapeAt = new BakedBlockShape?[18 * 18 * 18];
+                            foreach (BlockCellSnapshot shapeCell in customShapeCellsSnapshot)
+                            {
+                                if (!bakedShapesById.TryGetValue(shapeCell.BlockId, out BakedBlockShape? baked)) continue;
+                                int x = shapeCell.Cell.X - originX + 1;
+                                int y = shapeCell.Cell.Y - originY + 1;
+                                int z = shapeCell.Cell.Z - originZ + 1;
+                                if ((uint)x < 18 && (uint)y < 18 && (uint)z < 18)
+                                    shapeAt[x + 18 * (y + 18 * z)] = baked;
+                            }
+
+                            var bakedInstances = new List<BakedBlockInstance>();
+                            foreach (BlockCellSnapshot entry in cells)
+                                if (bakedShapesById.TryGetValue(entry.BlockId, out BakedBlockShape? baked))
+                                    bakedInstances.Add(new BakedBlockInstance(entry.Cell, entry.BlockId, baked));
+
+                            if (bakedInstances.Count > 0)
+                            {
+                                var detailVertices = new List<PackedVoxelVertex>();
+                                baseQuadCount = BuildBakedBlockVertices(key, bakedInstances, occupancy, shapeAt,
+                                    layerBasesSnapshot, faceCulling,
+                                    (key.X & 1) * RenderChunkSize, (key.Y & 1) * RenderChunkSize,
+                                    (key.Z & 1) * RenderChunkSize, vertices, detailVertices, token, detailBatches);
+                                if (vertices.Count + detailVertices.Count <= IndexedChunkMeshBuilder.MaxQuadsPerChunk * 4)
+                                    vertices.AddRange(detailVertices);
+                            }
                         }
                     }
 
