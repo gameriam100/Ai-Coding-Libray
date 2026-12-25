@@ -519,11 +519,9 @@ internal sealed class VolumeGenerationCoordinator
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            int active = scheduler.WorkerStarted();
-            if (active <= scheduler.CurrentLimit)
+            if (scheduler.TryWorkerStarted(out int active))
                 return active;
 
-            scheduler.WorkerFinished();
             await Task.Delay(8, cancellationToken).ConfigureAwait(false);
         }
     }
