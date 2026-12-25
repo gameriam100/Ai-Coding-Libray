@@ -41,7 +41,7 @@ internal sealed class Demo7VoxelRenderer : IDisposable
         uniform vec3 uRight;
         uniform vec3 uUp;
         uniform vec2 uResolution;
-        uniform vec3 uWorldSize;
+        uniform ivec3 uWorldSize;
         uniform float uTanHalfHorizontal;
         uniform float uTanHalfVertical;
         uniform float uMaxDistance;
@@ -91,7 +91,7 @@ internal sealed class Demo7VoxelRenderer : IDisposable
                     safeDirection[axis] = safeDirection[axis] < 0.0 ? -1e-7 : 1e-7;
 
             vec3 a = (vec3(0.0) - origin) / safeDirection;
-            vec3 b = (uWorldSize - origin) / safeDirection;
+            vec3 b = (vec3(uWorldSize) - origin) / safeDirection;
             vec3 nearAxes = min(a, b);
             vec3 farAxes = max(a, b);
             float nearT = max(max(nearAxes.x, nearAxes.y), nearAxes.z);
@@ -130,7 +130,7 @@ internal sealed class Demo7VoxelRenderer : IDisposable
                 vec3 samplePosition = origin + direction * t;
                 ivec3 cell = ivec3(floor(samplePosition));
                 if (any(lessThan(cell, ivec3(0))) ||
-                    any(greaterThanEqual(cell, ivec3(uWorldSize))))
+                    any(greaterThanEqual(cell, uWorldSize)))
                     break;
 
                 int groupSize = 1;
