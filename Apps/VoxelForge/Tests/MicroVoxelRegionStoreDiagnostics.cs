@@ -15,6 +15,7 @@ internal static class MicroVoxelRegionStoreDiagnostics
         VerifyOverflowDoesNotPartiallyInsert();
         VerifyReplaceAllRejectsInvalidSetsAtomically();
         VerifyBulkPageReplacementPreservesOccupancy();
+        VerifyIncrementalAppendKeepsPriorSnapshotsAtSegmentBoundaries();
         Console.WriteLine("PASS: compressed microvoxel regions, bounded page copy-on-write, and repeated-pattern indexing.");
     }
 
@@ -191,6 +192,50 @@ internal static class MicroVoxelRegionStoreDiagnostics
 
         Require(descriptors.Count == 6,
             "Removing one interior page from a cuboid must create six non-overlapping slabs.");
+    }
+
+    private static void VerifyIncrementalAppendKeepsPriorSnapshotsAtSegmentBoundaries()
+    {
+        const int pages = 4_096;
+        var firstBatch = new MicroVoxelRegionDescriptor[pages];
+        int index = 0;
+        for (int y = 0; y < 16; y++)
+        for (int z = 0; z < 16; z++)
+        for (int x = 0; x < 16; x++)
+        {
+            int minX = x * 16;
+            int minY = y * 16;
+            int minZ = z * 16;
+            firstBatch[index++] = MicroVoxelRegionDescriptor.Uniform(
+                new MicroVoxelRegionBounds(minX, minY, minZ, minX + 15, minY + 15, minZ + 15), 4);
+        }
+
+        var store = new MicroVoxelRegionStore();
+        store.AppendRange(firstBatch);
+        IReadOnlyList<MicroVoxelRegionDescriptor> priorSnapshot = store.CaptureDescriptors();
+        Require(priorSnapshot.Count == pages,
+            "The first append must publish one complete immutable descriptor snapshot.");
+
+        var secondBatch = new MicroVoxelRegionDescriptor[2];
+        secondBatch[0] = MicroVoxelRegionDescriptor.Uniform(
+            new MicroVoxelRegionBounds(256, 0, 0, 271, 15, 15), 7);
+        secondBatch[1] = MicroVoxelRegionDescriptor.Uniform(
+            new MicroVoxelRegionBounds(272, 0, 0, 287, 15, 15), 8);
+        store.AppendRange(secondBatch);
+
+        IReadOnlyList<MicroVoxelRegionDescriptor> currentSnapshot = store.CaptureDescriptors();
+        Require(priorSnapshot.Count == pages,
+            "Appending at an exact segment boundary must not mutate an already published snapshot.");
+        Require(currentSnapshot.Count == pages + 2,
+            "A boundary append must retain all existing descriptors and append every new descriptor.");
+        Require(priorSnapshot[pages - 1].TryGetMaterial(255, 255, 255, out ushort oldMaterial) && oldMaterial == 4,
+            "The prior snapshot must retain its original last page after an append.");
+        Require(currentSnapshot[pages].TryGetMaterial(256, 0, 0, out ushort firstMaterial) && firstMaterial == 7,
+            "The first appended segment entry must be queryable.");
+        Require(currentSnapshot[pages + 1].TryGetMaterial(272, 0, 0, out ushort secondMaterial) && secondMaterial == 8,
+            "The second appended segment entry must be queryable.");
+        Require(store.OccupiedCount == (long)(pages + 2) * 4_096,
+            "Incremental append must update the aggregate occupancy count exactly.");
     }
 
     private static void VerifyBulkPageReplacementPreservesOccupancy()
