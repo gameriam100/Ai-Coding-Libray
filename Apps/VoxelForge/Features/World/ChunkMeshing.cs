@@ -17,12 +17,8 @@ using System.Windows.Threading;
 namespace VoxelForge.Native;
 public partial class MainWindow
 {
-    private static bool IsChunkOccupied(byte[] occupancy, int x, int y, int z)
-    {
-        int ix = x + 1, iy = y + 1, iz = z + 1;
-        if ((uint)ix >= 18 || (uint)iy >= 18 || (uint)iz >= 18) return false;
-        return occupancy[ix + 18 * (iy + 18 * iz)] != 0;
-    }
+    private static bool IsChunkOccupied(byte[] occupancy, int x, int y, int z) =>
+        ChunkOccupancyRules.IsOccupied(occupancy, x, y, z);
 
     [System.Runtime.CompilerServices.InlineArray(RenderChunkSize)]
     private struct SurfaceRows

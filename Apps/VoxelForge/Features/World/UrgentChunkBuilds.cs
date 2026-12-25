@@ -89,7 +89,7 @@ public partial class MainWindow
         {
             token.ThrowIfCancellationRequested();
             var (x, y, z) = group;
-            if (IsBuried(x, y, z)) continue;
+            if (ChunkOccupancyRules.IsParentVolumeFullyOccluded(occupancy, x, y, z)) continue;
 
             int palette = int.MaxValue;
             foreach (int layer in layers)
@@ -114,10 +114,6 @@ public partial class MainWindow
 
         return builder.Build();
 
-        bool IsBuried(int x, int y, int z) =>
-            IsChunkOccupied(occupancy, x + 1, y, z) && IsChunkOccupied(occupancy, x - 1, y, z) &&
-            IsChunkOccupied(occupancy, x, y + 1, z) && IsChunkOccupied(occupancy, x, y - 1, z) &&
-            IsChunkOccupied(occupancy, x, y, z + 1) && IsChunkOccupied(occupancy, x, y, z - 1);
     }
 
 }
