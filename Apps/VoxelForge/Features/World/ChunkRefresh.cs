@@ -276,18 +276,11 @@ public partial class MainWindow
             MicroVoxelRegionBounds chunk = GetMicroRenderChunkBounds(key);
             CompressedRegionSeamOffsets seams =
                 ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(regions, chunk);
-            int minX = seams.MinX;
-            int maxX = seams.MaxX;
-            int minY = seams.MinY;
-            int maxY = seams.MaxY;
-            int minZ = seams.MinZ;
-            int maxZ = seams.MaxZ;
-
-            for (int ox = minX; ox <= maxX; ox++)
-            for (int oy = minY; oy <= maxY; oy++)
-            for (int oz = minZ; oz <= maxZ; oz++)
+            for (int ox = -1; ox <= 1; ox++)
+            for (int oy = -1; oy <= 1; oy++)
+            for (int oz = -1; oz <= 1; oz++)
             {
-                if (ox == 0 && oy == 0 && oz == 0) continue;
+                if (!seams.Contains(ox, oy, oz)) continue;
                 RenderChunkKey neighbor = key with
                 {
                     X = checked(key.X + ox),
