@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:VoxelForge.Native"
-        Title="VoxelForge 1.6.101"
+        Title="VoxelForge 1.6.102"
         Width="1280" Height="780" MinWidth="800" MinHeight="520"
         WindowStartupLocation="CenterScreen" Background="#EEF2F7"
         Loaded="Window_Loaded" Closing="Window_Closing" LocationChanged="Window_LocationChanged"
@@ -560,6 +560,11 @@
                                         <ComboBoxItem Content="Structures" />
                                     </ComboBox>
                                     </DockPanel>
+                                    <Button x:Name="OpenVolumeGenerationPanelButton"
+                                            Content="Generate volume…" MinHeight="36"
+                                            Margin="0,4,0,7" Background="#0F766E" Foreground="White"
+                                            FontWeight="SemiBold" Click="OpenVolumeGenerationPanel_Click"
+                                            ToolTip="Generate a bounded 3D microvoxel volume with preflight estimates and progress reporting." />
                                     <StackPanel x:Name="SectionBrush" Visibility="Collapsed">
                                 <controls:NineSlicePanel Style="{StaticResource SectionCard}">
                                     <StackPanel>
@@ -637,6 +642,127 @@
                                             <ProgressBar x:Name="SelectionOperationProgressBar" Height="6" Minimum="0" Maximum="1" Value="0" />
                                             <Button x:Name="CancelSelectionOperationButton" Content="Cancel operation" Margin="0,6,0,0" Padding="7,3" Click="CancelSelectionOperation_Click" />
                                         </StackPanel>
+                                    </StackPanel>
+                                </controls:NineSlicePanel>
+                            </StackPanel>
+                            <StackPanel x:Name="VolumeGenerationPanel" Visibility="Collapsed" Margin="0,4,0,8">
+                                <controls:NineSlicePanel Style="{StaticResource SectionCard}">
+                                    <StackPanel>
+                                        <DockPanel LastChildFill="False">
+                                            <TextBlock Text="VOLUME GENERATION" FontWeight="Bold" Foreground="#0F766E" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="VolumeGenerationElapsedText" DockPanel.Dock="Right"
+                                                       Text="Elapsed: 00:00:00" FontSize="9" Foreground="#64748B" />
+                                        </DockPanel>
+                                        <StackPanel x:Name="VolumeGenerationConfigurationPanel">
+                                        <TextBlock Text="PATTERN" Style="{StaticResource FieldLabel}" />
+                                        <ComboBox x:Name="VolumeGenerationPatternBox" SelectedIndex="0"
+                                                  SelectionChanged="VolumeGenerationPattern_Changed">
+                                            <ComboBoxItem Content="Solid" />
+                                            <ComboBoxItem Content="Hollow shell" />
+                                            <ComboBoxItem Content="Repeated custom shape" />
+                                            <ComboBoxItem Content="Procedural mask" />
+                                        </ComboBox>
+                                        <TextBlock Text="MATERIAL / REPEATED-SHAPE SOURCE" Style="{StaticResource FieldLabel}" />
+                                        <ComboBox x:Name="VolumeGenerationMaterialBox"
+                                                  SelectionChanged="VolumeGenerationMaterial_Changed" />
+                                        <TextBlock Text="ORIGIN (MICROVOXELS)" Style="{StaticResource FieldLabel}" />
+                                        <UniformGrid Columns="3">
+                                            <TextBox x:Name="VolumeGenerationOriginXBox" Text="0"
+                                                     ToolTip="Origin X in microvoxel coordinates"
+                                                     TextChanged="VolumeGenerationNumericSettings_Changed" />
+                                            <TextBox x:Name="VolumeGenerationOriginYBox" Text="16"
+                                                     ToolTip="Origin Y in microvoxel coordinates"
+                                                     TextChanged="VolumeGenerationNumericSettings_Changed" />
+                                            <TextBox x:Name="VolumeGenerationOriginZBox" Text="0"
+                                                     ToolTip="Origin Z in microvoxel coordinates"
+                                                     TextChanged="VolumeGenerationNumericSettings_Changed" />
+                                        </UniformGrid>
+                                        <TextBlock Text="DIMENSIONS (MICROVOXELS)" Style="{StaticResource FieldLabel}" />
+                                        <UniformGrid Columns="3">
+                                            <TextBox x:Name="VolumeGenerationWidthBox" Text="32"
+                                                     ToolTip="Volume width in microvoxels"
+                                                     TextChanged="VolumeGenerationNumericSettings_Changed" />
+                                            <TextBox x:Name="VolumeGenerationHeightBox" Text="32"
+                                                     ToolTip="Volume height in microvoxels"
+                                                     TextChanged="VolumeGenerationNumericSettings_Changed" />
+                                            <TextBox x:Name="VolumeGenerationDepthBox" Text="32"
+                                                     ToolTip="Volume depth in microvoxels"
+                                                     TextChanged="VolumeGenerationNumericSettings_Changed" />
+                                        </UniformGrid>
+                                        <TextBlock Text="RESOLUTION: 16 MICROVOXELS PER BLOCK · 16³ STORAGE PAGE"
+                                                   FontSize="9" Foreground="#64748B" TextWrapping="Wrap" Margin="0,3,0,4" />
+                                        <DockPanel Margin="0,3,0,0">
+                                            <TextBlock Text="SEED" Style="{StaticResource FieldLabel}" Margin="0" />
+                                            <TextBox x:Name="VolumeGenerationSeedBox" Text="17" Width="84"
+                                                     DockPanel.Dock="Right"
+                                                     TextChanged="VolumeGenerationNumericSettings_Changed" />
+                                        </DockPanel>
+                                        <StackPanel x:Name="VolumeGenerationOccupancyPanel" Visibility="Collapsed">
+                                            <DockPanel Margin="0,4,0,0">
+                                                <TextBlock Text="PROCEDURAL OCCUPANCY ESTIMATE" Style="{StaticResource FieldLabel}" Margin="0" />
+                                                <TextBlock x:Name="VolumeGenerationOccupancyValue" Text="35%"
+                                                           DockPanel.Dock="Right" Foreground="#0F766E" FontWeight="Bold" />
+                                            </DockPanel>
+                                            <Slider x:Name="VolumeGenerationOccupancySlider" Minimum="0" Maximum="100"
+                                                    Value="35" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                    ValueChanged="VolumeGenerationOccupancy_Changed" />
+                                        </StackPanel>
+                                        <TextBlock Text="BATCH / MEMORY BOUNDS" Style="{StaticResource FieldLabel}" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox x:Name="VolumeGenerationBatchSizeBox" Grid.Column="0"
+                                                      SelectedIndex="2" SelectionChanged="VolumeGenerationBatchSize_Changed"
+                                                      ToolTip="Maximum pages generated per worker batch">
+                                                <ComboBoxItem Content="1" />
+                                                <ComboBoxItem Content="2" />
+                                                <ComboBoxItem Content="4" />
+                                                <ComboBoxItem Content="8" />
+                                                <ComboBoxItem Content="16" />
+                                            </ComboBox>
+                                            <TextBox x:Name="VolumeGenerationInFlightMbBox" Grid.Column="1" Text="0.5"
+                                                     ToolTip="Maximum reserved in-flight worker payload in MiB"
+                                                     TextChanged="VolumeGenerationNumericSettings_Changed" />
+                                        </Grid>
+                                        <TextBlock x:Name="VolumeGenerationPreflightText"
+                                                   Text="Preflight estimate appears here."
+                                                   FontSize="9" Foreground="#334155" TextWrapping="Wrap"
+                                                   Margin="0,6,0,4" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button x:Name="StartVolumeGenerationButton" Content="Start generation"
+                                                    Background="#0F766E" Foreground="White" FontWeight="SemiBold"
+                                                    Click="StartVolumeGeneration_Click" IsEnabled="False"
+                                                    MinHeight="36" Margin="0,0,4,0" />
+                                            <Button x:Name="CancelVolumeGenerationButton" Content="Cancel"
+                                                    Click="CancelVolumeGeneration_Click" IsEnabled="False"
+                                                    MinHeight="36" Margin="4,0,0,0" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="VolumeGenerationStatusText" Text="Idle"
+                                                   FontSize="10" FontWeight="SemiBold" Foreground="#334155"
+                                                   TextWrapping="Wrap" Margin="0,7,0,3" />
+                                        <TextBlock Text="GENERATION" Style="{StaticResource FieldLabel}" />
+                                        <ProgressBar x:Name="VolumeGenerationProgressBar" Minimum="0" Maximum="100"
+                                                     Value="0" Height="7" />
+                                        <TextBlock Text="WORLD DATA COMMIT" Style="{StaticResource FieldLabel}" />
+                                        <ProgressBar x:Name="VolumeGenerationCommitProgressBar" Minimum="0" Maximum="100"
+                                                     Value="0" Height="7" />
+                                        <TextBlock x:Name="VolumeGenerationCommitText" Text="World commit: idle"
+                                                   FontSize="9" Foreground="#64748B" TextWrapping="Wrap" />
+                                        <TextBlock Text="RENDER RESIDENCY" Style="{StaticResource FieldLabel}" />
+                                        <ProgressBar x:Name="VolumeGenerationRenderProgressBar" Minimum="0" Maximum="100"
+                                                     Value="0" Height="7" />
+                                        <TextBlock x:Name="VolumeGenerationRenderText" Text="Renderer has not received generated chunks."
+                                                   FontSize="9" Foreground="#64748B" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="VolumeGenerationDiagnosticsText"
+                                                   Text="Worker, queue and GPU diagnostics appear here."
+                                                   FontSize="9" Foreground="#64748B" TextWrapping="Wrap"
+                                                   Margin="0,5,0,2" />
+                                        <TextBlock x:Name="VolumeGenerationCancelStatusText"
+                                                   Text="Start opens one undo/autosave transaction for all accepted batches."
+                                                   FontSize="9" Foreground="#64748B" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </controls:NineSlicePanel>
                             </StackPanel>

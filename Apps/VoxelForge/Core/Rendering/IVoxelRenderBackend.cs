@@ -82,6 +82,7 @@ internal interface IVoxelRenderBackend : IDisposable
     void SetSkyTimeSpeed(double multiplier);
     bool IsInitializationPending { get; }
     int PendingChunkUploadCount { get; }
+    long PendingChunkUploadBytes { get; }
     int ResidentChunkMeshCount { get; }
     long ResidentChunkVertexCount { get; }
     long ResidentChunkIndexCount { get; }

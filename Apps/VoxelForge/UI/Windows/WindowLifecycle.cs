@@ -146,6 +146,7 @@ public partial class MainWindow
         Top = workArea.Top + (workArea.Height - Height) / 2;
         WindowState = WindowState.Normal;
 
+        InitializeVolumeGenerationPanel();
         UpdateStats();
         UpdateCamera();
         if (_editorStateInitialized) UpdateChunkVisibility(true);
@@ -161,7 +162,31 @@ public partial class MainWindow
 
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        CancelActiveVolumeGenerationForShutdown();
         DisablePersistenceForExit();
+
+        if (_volumeGenerationShutdownWaitInProgress)
+        {
+            e.Cancel = true;
+            return;
+        }
+        if (_volumeGenerationTask is Task completedGenerationTask && completedGenerationTask.IsCompleted)
+        {
+            try { await completedGenerationTask; }
+            catch (Exception exception) { System.Diagnostics.Trace.WriteLine($"Volume generation exited before shutdown: {exception}"); }
+            _volumeGenerationTask = null;
+        }
+        if (_volumeGenerationTask is Task generationTask)
+        {
+            e.Cancel = true;
+            _volumeGenerationShutdownWaitInProgress = true;
+            try { await generationTask; }
+            catch (Exception exception) { System.Diagnostics.Trace.WriteLine($"Volume generation shutdown wait failed: {exception}"); }
+            finally { _volumeGenerationShutdownWaitInProgress = false; }
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+                Close();
+            return;
+        }
 
         // Finish/cancel the world edit before tearing down the render context;
         // its final chunk invalidation still needs the normal renderer lifecycle.

@@ -55,7 +55,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
         if (requiredBytes > MemoryBudget.GpuLimitBytes - MemoryBudget.GpuBytes + reclaimableBytes)
         {
-            MemoryBudget.NoteGpuRefusal();
+            MemoryBudget.NoteGpuRefusal(requiredBytes);
             return false;
         }
 

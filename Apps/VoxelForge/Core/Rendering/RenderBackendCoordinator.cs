@@ -29,6 +29,7 @@ internal sealed class RenderBackendCoordinator
     public long LastSnapshotAgeMicroseconds => Interlocked.Read(ref _lastSnapshotAgeMicroseconds);
     public RenderFrameMetrics LastFrameMetrics => _backend.LastFrameMetrics;
     public bool HasPendingUploads => _backend.HasPendingUploads;
+    public long PendingChunkUploadBytes => _backend.PendingChunkUploadBytes;
     public long PublishedSequence => _mailbox.PublishedSequence;
     public bool GraphicsShutdownRequested => Volatile.Read(ref _graphicsShutdownRequested) != 0;
     public bool GraphicsResourcesReleased => Volatile.Read(ref _graphicsReleaseState) == 2;

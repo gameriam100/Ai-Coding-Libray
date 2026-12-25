@@ -11,6 +11,20 @@ internal sealed class PendingRayVoxelUploadQueue<TPayload>
 
     public int Count => _pending.Count;
 
+    public long GetTotalBytes(Func<TPayload, long> getByteSize)
+    {
+        ArgumentNullException.ThrowIfNull(getByteSize);
+        long total = 0;
+        foreach (TPayload payload in _pending.Values)
+        {
+            long bytes = getByteSize(payload);
+            if (bytes < 0)
+                throw new InvalidOperationException("Pending GPU payload sizes cannot be negative.");
+            total = checked(total + bytes);
+        }
+        return total;
+    }
+
     public void SetLatest((int X, int Y, int Z) key, TPayload payload) =>
         _pending[key] = payload;
 
