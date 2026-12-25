@@ -15,11 +15,22 @@ internal sealed class RayVoxelShape
     public const int VoxelCount = Size * Size * Size;
 
     private readonly byte[] _voxels;
+    private readonly byte[] _twoCellOccupancy;
+    private readonly byte[] _eightCellOccupancy;
+
+    public const int TwoCellSize = Size / 2;
+    public const int TwoCellCount = TwoCellSize * TwoCellSize * TwoCellSize;
+    public const int EightCellSize = Size / 8;
+    public const int EightCellCount = EightCellSize * EightCellSize * EightCellSize;
+    public const int HierarchyBytes = VoxelCount + TwoCellCount + EightCellCount;
 
     public ReadOnlyMemory<byte> Voxels => _voxels;
+    public ReadOnlyMemory<byte> TwoCellOccupancy => _twoCellOccupancy;
+    public ReadOnlyMemory<byte> EightCellOccupancy => _eightCellOccupancy;
     public bool IsEmpty { get; }
     public int OccupiedVoxelCount { get; }
     public string[] MaterialIds { get; }
+    public long UploadBytes => HierarchyBytes;
 
     public RayVoxelShape(ReadOnlySpan<bool> occupancy, ReadOnlySpan<byte> materials = default, string[]? materialIds = null)
     {
@@ -29,13 +40,21 @@ internal sealed class RayVoxelShape
             throw new ArgumentException($"Material data must contain exactly {VoxelCount} values.", nameof(materials));
 
         _voxels = new byte[VoxelCount];
+        _twoCellOccupancy = new byte[TwoCellCount];
+        _eightCellOccupancy = new byte[EightCellCount];
         int occupied = 0;
-        for (int i = 0; i < VoxelCount; i++)
+        for (int y = 0; y < Size; y++)
+        for (int z = 0; z < Size; z++)
+        for (int x = 0; x < Size; x++)
         {
-            if (!occupancy[i]) continue;
+            int index = x + Size * (z + Size * y);
+            if (!occupancy[index]) continue;
+
             // Reserve zero for empty space. Preserve the full non-zero byte range.
-            byte material = materials.IsEmpty ? (byte)1 : materials[i];
-            _voxels[i] = material == 0 ? (byte)1 : material;
+            byte material = materials.IsEmpty ? (byte)1 : materials[index];
+            _voxels[index] = material == 0 ? (byte)1 : material;
+            _twoCellOccupancy[(x >> 1) + TwoCellSize * ((z >> 1) + TwoCellSize * (y >> 1))] = 255;
+            _eightCellOccupancy[(x >> 3) + EightCellSize * ((z >> 3) + EightCellSize * (y >> 3))] = 255;
             occupied++;
         }
 
@@ -86,7 +105,7 @@ internal sealed class RayVoxelChunkData
     public RayVoxelInstance[] Instances { get; }
     public bool IsEmpty => Instances.Length == 0;
     public long UploadBytes => checked((long)Instances.Length * 15L +
-        (long)Shapes.Length * RayVoxelShape.VoxelCount);
+        Shapes.Sum(static shape => shape.UploadBytes));
 
     public RayVoxelChunkData(RayVoxelShape[] shapes, RayVoxelInstance[] instances)
     {
