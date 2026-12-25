@@ -40,6 +40,9 @@ Implementation order: Updates 1–3 address input/cursor/build reliability; Upda
 
 ## In progress
 
+- Unified hierarchical voxel engine migration (Steps 1–2 implemented in draft PR #265): add the packed 64³ CPU hierarchy, then a lazy whole-block/microvoxel mutation bridge over the existing RLE and compressed-page stores. Persistence formats and collision/render side effects remain on their compatibility paths; renderer and broader read-path integration are Step 3/4 work. Standalone storage/rendering diagnostics passed in GitHub Actions; Windows application build/publish verification is still running, and runtime visual/performance checks remain pending.
+
+
 - Exit persistence policy: normal actions commit during the session; closing the application stops new world/settings writes and cancels uncommitted chunk-file work. No final world snapshot or autosave is started on exit. The last committed manifest remains authoritative; verify close during active placement, selection, and autosave on Windows.
 
 - Shared build view modes (requested build update 1/8; implemented in PR #238): `BuildViewMode` separates Spectate/editor-camera controls from First-Person/player-camera controls while retaining one shared editor tool selection, placement/break pipeline, world, and undo history. Spectate resolves build actions from the viewport pointer; First-Person uses the centered crosshair and player movement. Physical Windows interaction verification remains required.
