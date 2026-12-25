@@ -39,6 +39,9 @@ public partial class MainWindow
     private void FocusViewportForPointerInput(bool restoreGameplayFocus = false)
     {
         if (_interactiveMenuOpen) return;
+        if (BuildViewModeRules.ShouldPreservePinnedSpectateMenu(
+            _isPinned, _buildViewMode, GuiPanel.Visibility == Visibility.Visible))
+            return;
         if (Mouse.Captured is not null && Mouse.Captured != OpenGlViewport)
         {
             if (!restoreGameplayFocus) return;
@@ -114,15 +117,37 @@ public partial class MainWindow
 
     private void WorldView_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (!IsFirstPersonPointerSourceActive(PointerButtonInputSource.Wpf))
+        bool preservePinnedMenu = BuildViewModeRules.ShouldPreservePinnedSpectateMenu(
+            _isPinned, _buildViewMode, GuiPanel.Visibility == Visibility.Visible);
+        try
         {
+            if (!IsFirstPersonPointerSourceActive(PointerButtonInputSource.Wpf))
+            {
+                e.Handled = true;
+                return;
+            }
+            RunBuildAction("Click", () => WorldView_MouseDownCore(e.ChangedButton, e.GetPosition(OpenGlViewport),
+                nativeInput: false, inputSource: PointerButtonInputSource.Wpf));
+            RestoreInteractivePointerLockAfterButtonInput();
             e.Handled = true;
-            return;
         }
-        RunBuildAction("Click", () => WorldView_MouseDownCore(e.ChangedButton, e.GetPosition(OpenGlViewport),
-            nativeInput: false, inputSource: PointerButtonInputSource.Wpf));
-        RestoreInteractivePointerLockAfterButtonInput();
-        e.Handled = true;
+        finally
+        {
+            RestorePinnedSpectateMenuAfterViewportInput(preservePinnedMenu);
+        }
+    }
+
+    private void RestorePinnedSpectateMenuAfterViewportInput(bool preservePinnedMenu)
+    {
+        if (!preservePinnedMenu ||
+            !BuildViewModeRules.ShouldPreservePinnedSpectateMenu(_isPinned, _buildViewMode, menuVisible: true) ||
+            GuiPanel.Visibility == Visibility.Visible)
+            return;
+
+        GuiPanel.Visibility = Visibility.Visible;
+        UpdateNativeRendererBounds();
+        UpdateViewportHudVisibility();
+        RequestViewportRender();
     }
 
     private enum PointerInteractionMode
@@ -185,7 +210,8 @@ public partial class MainWindow
         if (menuMouseEdit && IsPointerOverInteractiveMenu(viewportPoint)) return;
         // Unpinned editor click: go straight to first person before any button bookkeeping,
         // so a missed earlier release cannot swallow the click.
-        if (!_isPinned && (menuMouseEdit || (!_isInteractive && GuiPanel.Visibility == Visibility.Visible)))
+        if (BuildViewModeRules.ShouldEnterFirstPersonFromViewportClick(
+            _isPinned, _buildViewMode, menuMouseEdit, GuiPanel.Visibility == Visibility.Visible))
         {
             if (menuMouseEdit) CloseInteractiveMenu();
             else EnterInteractiveMode();
@@ -366,7 +392,7 @@ public partial class MainWindow
                 CaptureWorldPointer(nativeInput);
                 return;
             }
-            if (_brushMode == "Drawing") StartDrawingPlane(hit);
+            if (_brushMode == "Drawing") StartDrawingPlane(hit, point);
             Cell? target = ResolveBreakTarget(point, hit);
             if (target is not null)
             {
@@ -383,7 +409,7 @@ public partial class MainWindow
             _leftDragging = false;
             if (!pendingEdits) _strokeUndoCaptured = false;
             _lastEditTick = DateTime.UtcNow;
-            if (_brushMode == "Drawing") StartDrawingPlane(hit);
+            if (_brushMode == "Drawing") StartDrawingPlane(hit, point);
             Cell? target = ResolvePlaceTarget(point, hit);
             if (target is not null)
             {

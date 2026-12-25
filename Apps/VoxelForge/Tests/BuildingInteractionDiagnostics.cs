@@ -6,6 +6,9 @@ internal static class BuildingInteractionDiagnostics
     {
         VerifySelectionModeRules();
         VerifyBuildViewModeSeparation();
+        VerifyPinnedSpectateMenuRules();
+        VerifyNoStandaloneThreeDBlocksMode();
+        VerifyConnectedPreviewRequestReuse();
         VerifyDrawingPlanePreviewRules();
         VerifyFirstPersonBuildModeCoverage();
         VerifyConnectedBlocksModeMigration();
@@ -43,11 +46,65 @@ internal static class BuildingInteractionDiagnostics
             throw new InvalidOperationException("First-Person menu edits must use the visible menu/viewport pointer.");
 
         // The view mode is intentionally independent of the editor tool mode.
-        foreach (string tool in new[] { "Vanilla", "Drawing", "Painting", "Connected Blocks", "Selection", "Structures", "3D Blocks" })
+        foreach (string tool in new[] { "Vanilla", "Drawing", "Painting", "Connected Blocks", "Selection", "Structures" })
         {
             if (!BuildModeRules.IsValidEditorMode(tool))
                 throw new InvalidOperationException($"{tool} must remain a shared editor tool in both view modes.");
         }
+    }
+
+    private static void VerifyPinnedSpectateMenuRules()
+    {
+        if (!BuildViewModeRules.ShouldPreservePinnedSpectateMenu(
+                true, BuildViewMode.Spectate, true))
+            throw new InvalidOperationException("A pinned Spectate menu must remain visible during viewport build input.");
+
+        if (BuildViewModeRules.ShouldPreservePinnedSpectateMenu(
+                false, BuildViewMode.Spectate, true) ||
+            BuildViewModeRules.ShouldPreservePinnedSpectateMenu(
+                true, BuildViewMode.FirstPerson, true) ||
+            BuildViewModeRules.ShouldPreservePinnedSpectateMenu(
+                true, BuildViewMode.Spectate, false))
+            throw new InvalidOperationException("Pinned-menu preservation must be limited to a visible pinned Spectate menu.");
+
+        if (BuildViewModeRules.ShouldEnterFirstPersonFromViewportClick(
+                true, BuildViewMode.Spectate, false, true))
+            throw new InvalidOperationException("A pinned Spectate viewport click must not switch to First-Person.");
+
+        if (!BuildViewModeRules.ShouldEnterFirstPersonFromViewportClick(
+                false, BuildViewMode.Spectate, false, true) ||
+            !BuildViewModeRules.ShouldEnterFirstPersonFromViewportClick(
+                false, BuildViewMode.FirstPerson, true, true))
+            throw new InvalidOperationException("Unpinned menu viewport clicks must retain their intended First-Person transition.");
+    }
+
+    private static void VerifyNoStandaloneThreeDBlocksMode()
+    {
+        if (BuildModeRules.IsValidEditorMode("3D Blocks") ||
+            BuildModeRules.NormalizeEditorMode("3D Blocks") != "Vanilla" ||
+            BuildModeRules.RestoreEditorMode("3D Blocks", "Vanilla", false) != "Vanilla")
+            throw new InvalidOperationException("Legacy 3D Blocks editor-mode settings must migrate to Vanilla.");
+
+        foreach (string mode in new[] { "Vanilla", "Drawing", "Painting", "Selection", "Structures", "Connected Blocks" })
+        {
+            if (!BuildModeRules.IsValidEditorMode(mode))
+                throw new InvalidOperationException($"{mode} must remain an available Build mode.");
+        }
+    }
+
+    private static void VerifyConnectedPreviewRequestReuse()
+    {
+        if (!BuildInteractionRules.ShouldReuseConnectedPreviewRequest(
+                12, 12, "stone", "stone"))
+            throw new InvalidOperationException("Hovering another block of the same type must reuse the in-flight connected scan.");
+
+        if (BuildInteractionRules.ShouldReuseConnectedPreviewRequest(
+                11, 12, "stone", "stone") ||
+            BuildInteractionRules.ShouldReuseConnectedPreviewRequest(
+                12, 12, "stone", "dirt") ||
+            BuildInteractionRules.ShouldReuseConnectedPreviewRequest(
+                12, 12, null, "stone"))
+            throw new InvalidOperationException("Connected preview scans must not be reused across world revisions or block types.");
     }
 
     private static void VerifyDrawingPlanePreviewRules()
@@ -63,6 +120,31 @@ internal static class BuildingInteractionDiagnostics
             BuildInteractionRules.ShouldUseDrawingPlanePreview(
                 drawingMode: true, smallBlocksMode: false, drawingPlaneActive: false))
             throw new InvalidOperationException("Drawing-plane previews must be limited to Drawing mode with an active plane and full-size blocks.");
+
+        if (!BuildInteractionRules.TryResolveDrawingPlane(
+                "Floor", 3, 7, -2, 0, 1, 0, 0, -1, out string floorAxis, out double floorPlane) ||
+            floorAxis != "y" || floorPlane != 8.0)
+            throw new InvalidOperationException("Floor Drawing must target the adjacent cell above the support block.");
+
+        if (!BuildInteractionRules.TryResolveDrawingPlane(
+                "Wall", 3, 7, -2, 1, 0, 0, 0, -1, out string positiveXAxis, out double positiveXPlane) ||
+            positiveXAxis != "x" || positiveXPlane != 4.0)
+            throw new InvalidOperationException("Positive X wall Drawing must target the adjacent cell outside the support block.");
+
+        if (!BuildInteractionRules.TryResolveDrawingPlane(
+                "Wall", 3, 7, -2, -1, 0, 0, 0, 1, out string negativeXAxis, out double negativeXPlane) ||
+            negativeXAxis != "x" || !(negativeXPlane < 3.0 && Math.Floor(negativeXPlane) == 2.0))
+            throw new InvalidOperationException("Negative X wall Drawing must target the adjacent cell outside the support block.");
+
+        if (!BuildInteractionRules.TryResolveDrawingPlane(
+                "Wall", 3, 7, -2, 0, 0, 1, -1, 0, out string positiveZAxis, out double positiveZPlane) ||
+            positiveZAxis != "z" || positiveZPlane != -1.0)
+            throw new InvalidOperationException("Positive Z wall Drawing must target the adjacent cell outside the support block.");
+
+        if (!BuildInteractionRules.TryResolveDrawingPlane(
+                "Wall", 3, 7, -2, 0, 0, -1, 1, 0, out string negativeZAxis, out double negativeZSidePlane) ||
+            negativeZAxis != "z" || !(negativeZSidePlane < -2.0 && Math.Floor(negativeZSidePlane) == -3.0))
+            throw new InvalidOperationException("Negative Z wall Drawing must target the adjacent cell outside the support block.");
 
         if (!BuildInteractionRules.TryResolveDrawingCell(
                 0, 0, 0, 1, 1, 2, "x", 1.5, out var xPlane) ||
@@ -92,7 +174,7 @@ internal static class BuildingInteractionDiagnostics
     {
         string[] supportedModes =
         [
-            "Vanilla", "Drawing", "Painting", "Connected Blocks", "Selection", "Structures", "3D Blocks"
+            "Vanilla", "Drawing", "Painting", "Connected Blocks", "Selection", "Structures"
         ];
         foreach (string mode in supportedModes)
         {

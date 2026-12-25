@@ -33,6 +33,7 @@ public partial class MainWindow
     private CancellationTokenSource? _connectedPreviewCancellation;
     private Cell? _connectedPreviewPendingSeed;
     private long _connectedPreviewPendingRevision = -1;
+    private string? _connectedPreviewPendingSourceId;
     private long _connectedPreviewGeneration;
     private int _connectedPreviewMinX, _connectedPreviewMinY, _connectedPreviewMinZ;
     private int _connectedPreviewMaxX, _connectedPreviewMaxY, _connectedPreviewMaxZ;

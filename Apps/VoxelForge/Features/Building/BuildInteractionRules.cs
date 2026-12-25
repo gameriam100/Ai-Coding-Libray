@@ -30,6 +30,49 @@ internal static class BuildInteractionRules
         bool drawingMode, bool smallBlocksMode, bool drawingPlaneActive) =>
         drawingMode && !smallBlocksMode && drawingPlaneActive;
 
+    public static bool ShouldReuseConnectedPreviewRequest(
+        long pendingRevision, long currentRevision,
+        string? pendingSourceId, string currentSourceId) =>
+        pendingRevision == currentRevision &&
+        string.Equals(pendingSourceId, currentSourceId, StringComparison.Ordinal);
+
+    public static bool TryResolveDrawingPlane(
+        string? plane,
+        int cellX, int cellY, int cellZ,
+        double normalX, double normalY, double normalZ,
+        double rayDirectionX, double rayDirectionZ,
+        out string axis, out double planeCoordinate)
+    {
+        axis = string.Empty;
+        planeCoordinate = 0;
+        if (plane == "Floor")
+        {
+            axis = "y";
+            planeCoordinate = (double)cellY + 1.0;
+            return true;
+        }
+        if (plane != "Wall") return false;
+
+        double horizontalX = normalX;
+        double horizontalZ = normalZ;
+        if (Math.Abs(horizontalX) + Math.Abs(horizontalZ) < 1e-8)
+        {
+            horizontalX = -rayDirectionX;
+            horizontalZ = -rayDirectionZ;
+        }
+        if (Math.Abs(horizontalX) + Math.Abs(horizontalZ) < 1e-8)
+            horizontalX = 1.0;
+
+        bool useX = Math.Abs(horizontalX) >= Math.Abs(horizontalZ);
+        double faceDirection = useX ? horizontalX : horizontalZ;
+        int supportCoordinate = useX ? cellX : cellZ;
+        axis = useX ? "x" : "z";
+        planeCoordinate = faceDirection >= 0
+            ? (double)supportCoordinate + 1.0
+            : Math.BitDecrement((double)supportCoordinate);
+        return true;
+    }
+
     public static bool TryResolveDrawingCell(
         double originX, double originY, double originZ,
         double directionX, double directionY, double directionZ,

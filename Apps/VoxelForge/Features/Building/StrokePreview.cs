@@ -108,7 +108,9 @@ public partial class MainWindow
 
     private void CancelConnectedPreviewRequest()
     {
-        if (_connectedPreviewCancellation is null && _connectedPreviewPendingSeed is null)
+        if (_connectedPreviewCancellation is null &&
+            _connectedPreviewPendingSeed is null &&
+            _connectedPreviewPendingSourceId is null)
             return;
 
         _connectedPreviewGeneration++;
@@ -116,6 +118,7 @@ public partial class MainWindow
         _connectedPreviewCancellation = null;
         _connectedPreviewPendingSeed = null;
         _connectedPreviewPendingRevision = -1;
+        _connectedPreviewPendingSourceId = null;
         cancellation?.Cancel();
     }
 
@@ -129,14 +132,24 @@ public partial class MainWindow
             return;
         }
 
-        if (_connectedPreviewPendingSeed == seed &&
-            _connectedPreviewPendingRevision == _voxelRevision &&
-            _connectedPreviewCancellation is not null)
+        // Snapshot cloning is synchronous because the live RLE world is UI-owned.
+        // Reuse the current worker request while the pointer moves over the same
+        // block type and world revision; the worker verifies that its component
+        // contains the latest hovered seed before publishing the outline.
+        if (_connectedPreviewCancellation is not null &&
+            BuildInteractionRules.ShouldReuseConnectedPreviewRequest(
+                _connectedPreviewPendingRevision, _voxelRevision,
+                _connectedPreviewPendingSourceId, source.Id))
         {
+            _connectedPreviewPendingSeed = seed;
             CoordinatesLabel.Text = "CONNECTED · SCANNING";
             ModeLabelText(false);
             return;
         }
+
+        if (_connectedPreviewCancellation is not null ||
+            _connectedPreviewPendingSeed is not null)
+            CancelConnectedPreviewRequest();
 
         string signature = $"connected-group:{source.Id}|{_voxelRevision}";
         if (_connectedPreviewRevision == _voxelRevision &&
@@ -185,6 +198,7 @@ public partial class MainWindow
         _connectedPreviewCancellation = cancellation;
         _connectedPreviewPendingSeed = seed;
         _connectedPreviewPendingRevision = revision;
+        _connectedPreviewPendingSourceId = sourceId;
         if (clearCurrentGeometry)
         {
             _lastPreviewSignature = null;
@@ -211,6 +225,40 @@ public partial class MainWindow
                     () => ResolveConnectedComponent(snapshot!, seed, sourceId, token), token)
                     .ConfigureAwait(false);
 
+            Cell? retrySeed = null;
+            bool componentMatchesCurrentHover = await Dispatcher.InvokeAsync(() =>
+            {
+                if (token.IsCancellationRequested ||
+                    generation != _connectedPreviewGeneration ||
+                    revision != _voxelRevision ||
+                    _connectedPreviewPendingRevision != revision ||
+                    _connectedPreviewPendingSourceId != sourceId ||
+                    _connectedPreviewPendingSeed is not Cell pendingSeed)
+                    return false;
+
+                if (component.Cells.Contains(pendingSeed))
+                    return true;
+
+                retrySeed = pendingSeed;
+                if (ReferenceEquals(_connectedPreviewCancellation, cancellation))
+                {
+                    _connectedPreviewCancellation = null;
+                    _connectedPreviewPendingSeed = null;
+                    _connectedPreviewPendingRevision = -1;
+                    _connectedPreviewPendingSourceId = null;
+                }
+                return false;
+            }, DispatcherPriority.Render).Task.ConfigureAwait(false);
+
+            if (!componentMatchesCurrentHover)
+            {
+                if (retrySeed is Cell nextSeed)
+                    await Dispatcher.InvokeAsync(
+                        () => UpdateConnectedGroupPreview(nextSeed),
+                        DispatcherPriority.Render).Task.ConfigureAwait(false);
+                return;
+            }
+
             double width = await Dispatcher.InvokeAsync(
                 () => GetConnectedComponentOutlineWidth(component),
                 DispatcherPriority.Render).Task.ConfigureAwait(false);
@@ -219,13 +267,29 @@ public partial class MainWindow
                 () => BuildConnectedGroupOutlinePreviewVertices(component.Cells, width, token), token)
                 .ConfigureAwait(false);
 
+            Cell? retryAfterBuild = null;
             await Dispatcher.InvokeAsync(() =>
             {
                 if (token.IsCancellationRequested ||
                     generation != _connectedPreviewGeneration ||
                     revision != _voxelRevision ||
-                    _connectedPreviewPendingSeed != seed)
+                    _connectedPreviewPendingRevision != revision ||
+                    _connectedPreviewPendingSourceId != sourceId ||
+                    _connectedPreviewPendingSeed is not Cell pendingSeed)
                     return;
+
+                if (!component.Cells.Contains(pendingSeed))
+                {
+                    retryAfterBuild = pendingSeed;
+                    if (ReferenceEquals(_connectedPreviewCancellation, cancellation))
+                    {
+                        _connectedPreviewCancellation = null;
+                        _connectedPreviewPendingSeed = null;
+                        _connectedPreviewPendingRevision = -1;
+                        _connectedPreviewPendingSourceId = null;
+                    }
+                    return;
+                }
 
                 _connectedPreviewCells = component.Cells;
                 _connectedPreviewMinX = component.MinX;
@@ -236,13 +300,23 @@ public partial class MainWindow
                 _connectedPreviewMaxZ = component.MaxZ;
                 _connectedPreviewSourceId = sourceId;
                 _connectedPreviewRevision = revision;
-                _connectedPreviewPendingSeed = null;
-                _connectedPreviewPendingRevision = -1;
+                if (ReferenceEquals(_connectedPreviewCancellation, cancellation))
+                {
+                    _connectedPreviewCancellation = null;
+                    _connectedPreviewPendingSeed = null;
+                    _connectedPreviewPendingRevision = -1;
+                    _connectedPreviewPendingSourceId = null;
+                }
                 _lastPreviewSignature = $"connected-group:{sourceId}|{revision}";
                 SetPreviewGeometry(vertices);
                 CoordinatesLabel.Text = $"CONNECTED · {_connectedPreviewCells.Count:N0} BLOCKS · LMB BREAK · RMB REPLACE";
                 ModeLabelText(_connectedPreviewCells.Count > 0);
             }, DispatcherPriority.Render).Task.ConfigureAwait(false);
+
+            if (retryAfterBuild is Cell retry)
+                await Dispatcher.InvokeAsync(
+                    () => UpdateConnectedGroupPreview(retry),
+                    DispatcherPriority.Render).Task.ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -257,6 +331,7 @@ public partial class MainWindow
                     {
                         _connectedPreviewPendingSeed = null;
                         _connectedPreviewPendingRevision = -1;
+                        _connectedPreviewPendingSourceId = null;
                         ShowStatus($"Connected preview failed: {exception.Message}");
                     }
                 }, DispatcherPriority.Background).Task.ConfigureAwait(false);
@@ -270,6 +345,7 @@ public partial class MainWindow
                 _connectedPreviewCancellation = null;
                 _connectedPreviewPendingSeed = null;
                 _connectedPreviewPendingRevision = -1;
+                _connectedPreviewPendingSourceId = null;
             }
             cancellation.Dispose();
         }

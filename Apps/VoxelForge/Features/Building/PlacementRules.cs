@@ -18,19 +18,23 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
-    private void StartDrawingPlane(HitInfo hit)
+    private void StartDrawingPlane(HitInfo hit, Point point)
     {
-        if (_drawingPlane == "Floor")
+        Vector3D rayDirection = GetRay(point)?.Direction ?? hit.Normal;
+        Vector3D faceNormal = ResolveHitFaceNormal(hit, rayDirection);
+        if (!BuildInteractionRules.TryResolveDrawingPlane(
+            _drawingPlane,
+            hit.Cell.X, hit.Cell.Y, hit.Cell.Z,
+            faceNormal.X, faceNormal.Y, faceNormal.Z,
+            rayDirection.X, rayDirection.Z,
+            out string axis, out double planeCoordinate))
         {
-            _drawingAxis = "y";
-            _drawingPlaneCoordinate = hit.Cell.Y + 0.5;
+            _drawingAxis = null;
+            return;
         }
-        else
-        {
-            var n = hit.Normal;
-            _drawingAxis = Math.Abs(n.X) >= Math.Abs(n.Z) ? "x" : "z";
-            _drawingPlaneCoordinate = (_drawingAxis == "x" ? hit.Cell.X : hit.Cell.Z) + 0.5;
-        }
+
+        _drawingAxis = axis;
+        _drawingPlaneCoordinate = planeCoordinate;
     }
 
     private Cell? ResolvePlaceTarget(Point point, HitInfo? hit)

@@ -20,15 +20,24 @@ public partial class MainWindow
 {
     private void WorldView_MouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (!IsFirstPersonPointerSourceActive(PointerButtonInputSource.Wpf))
+        bool preservePinnedMenu = BuildViewModeRules.ShouldPreservePinnedSpectateMenu(
+            _isPinned, _buildViewMode, GuiPanel.Visibility == Visibility.Visible);
+        try
         {
+            if (!IsFirstPersonPointerSourceActive(PointerButtonInputSource.Wpf))
+            {
+                e.Handled = true;
+                return;
+            }
+            WorldView_MouseUpCore(e.ChangedButton, e.GetPosition(OpenGlViewport), nativeInput: false,
+                inputSource: PointerButtonInputSource.Wpf);
+            RestoreInteractivePointerLockAfterButtonInput();
             e.Handled = true;
-            return;
         }
-        WorldView_MouseUpCore(e.ChangedButton, e.GetPosition(OpenGlViewport), nativeInput: false,
-            inputSource: PointerButtonInputSource.Wpf);
-        RestoreInteractivePointerLockAfterButtonInput();
-        e.Handled = true;
+        finally
+        {
+            RestorePinnedSpectateMenuAfterViewportInput(preservePinnedMenu);
+        }
     }
 
     private void WorldView_MouseUpCore(MouseButton changedButton, Point viewportPoint, bool nativeInput,
