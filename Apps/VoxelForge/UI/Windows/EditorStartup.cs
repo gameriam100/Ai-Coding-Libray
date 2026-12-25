@@ -28,7 +28,7 @@ public partial class MainWindow : Window
         LoadWaypoints();
         InitializeWorldView();
 
-        ProjectDto? autosave = Demo7EngineMode.Active ? null : await ReadLatestWorldStateAsync();
+        ProjectDto? autosave = await ReadLatestWorldStateAsync();
         if (_renderShutdown.IsCancellationRequested) return;
         bool restored = false;
         if (autosave is not null)
@@ -41,7 +41,7 @@ public partial class MainWindow : Window
             }
             catch { }
         }
-        if (!restored && !Demo7EngineMode.Active)
+        if (!restored)
         {
             _autosaveChunkFiles = null;
             _voxels.Clear();
@@ -49,10 +49,6 @@ public partial class MainWindow : Window
             _collisionOccupancy.Clear();
             CreateStarterBuild();
             RebuildWorldVisuals();
-        }
-        else if (Demo7EngineMode.Active)
-        {
-            AutoSaveStatus.Text = "Demo 7 starter world";
         }
 
         // World autosaves carry legacy UI preferences; the user-level settings file
@@ -73,19 +69,14 @@ public partial class MainWindow : Window
         // Position the camera from the loaded world before choosing the first
         // streaming priority. This ensures the initial chunks are queued nearby.
         ResetCamera();
-        if (!Demo7EngineMode.Active)
-        {
-            UpdateChunkVisibility(true);
-            UpdatePreview(GetCurrentRendererPointerPosition(), minimumIntervalMilliseconds: 0);
-            if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
-            _autosaveTimer.Start();
-            if (autosave is null) ScheduleAutosave();
-        }
+        UpdateChunkVisibility(true);
+        UpdatePreview(GetCurrentRendererPointerPosition(), minimumIntervalMilliseconds: 0);
         UpdateViewportHudVisibility();
         UpdateSelectionInfo();
+        if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
+        _autosaveTimer.Start();
         SaveUserSettings();
-        if (Demo7EngineMode.Active)
-            ShowStatus("Demo 7 engine ready: left-click breaks, right-click places, middle-click picks, middle-drag orbits. Number keys select the hotbar block.");
+        if (autosave is null) ScheduleAutosave();
         InitializePositionalAudio();
     }
 

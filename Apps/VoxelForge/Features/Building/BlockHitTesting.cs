@@ -306,11 +306,13 @@ public partial class MainWindow
 
     private static Cell GetAdjacentCell(HitInfo hit)
     {
-        var adjacent = BuildInteractionRules.ResolveAdjacentCell(
-            hit.Cell.X, hit.Cell.Y, hit.Cell.Z,
-            hit.Normal.X, hit.Normal.Y, hit.Normal.Z,
-            hit.IsFloor);
-        return new Cell(adjacent.X, adjacent.Y, adjacent.Z);
+        if (hit.IsFloor) return hit.Cell;
+        var n = hit.Normal;
+        if (Math.Abs(n.X) >= Math.Abs(n.Y) && Math.Abs(n.X) >= Math.Abs(n.Z))
+            return hit.Cell with { X = hit.Cell.X + (n.X >= 0 ? 1 : -1) };
+        if (Math.Abs(n.Y) >= Math.Abs(n.X) && Math.Abs(n.Y) >= Math.Abs(n.Z))
+            return hit.Cell with { Y = hit.Cell.Y + (n.Y >= 0 ? 1 : -1) };
+        return hit.Cell with { Z = hit.Cell.Z + (n.Z >= 0 ? 1 : -1) };
     }
 
 }

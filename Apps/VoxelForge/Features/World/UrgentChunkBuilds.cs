@@ -47,9 +47,8 @@ public partial class MainWindow
     }
 
 
-    // Every voxel class now goes through the same ray-traced voxel backend.
-    // The legacy indexed mesh generator remains compiled only as an emergency
-    // rollback while Windows GPU visual parity is being accepted.
+    // Set to false to return to the pre-migration mesh + microvoxel-only ray path.
+    private const bool UseUnifiedHierarchicalRayVoxelRendering = false;
 
     private static RayVoxelChunkData BuildRayVoxelChunkData(
         RenderChunkKey key,
@@ -76,7 +75,7 @@ public partial class MainWindow
         int microOriginY = key.Y * microChunkSize;
         int microOriginZ = key.Z * microChunkSize;
 
-        if (VoxelRenderingMode.UseUnifiedHierarchicalRayVoxelRendering)
+        if (UseUnifiedHierarchicalRayVoxelRendering)
         {
             // Ordinary cubes share one full 16³ occupancy template. Their block
             // identity remains in the palette layer, not duplicated in the shape.
@@ -189,23 +188,9 @@ public partial class MainWindow
             layers[(x & 15) + 16 * ((z & 15) + 16 * (y & 15))] = layerBase + 1;
         }
 
-        HashSet<(int X, int Y, int Z)> hierarchicalPages =
-            HierarchicalMicroVoxelRayPayloadBuilder.AddMaterializedRegions(
-                builder,
-                microGroups,
-                occupancy,
-                key.X,
-                key.Y,
-                key.Z,
-                (x, y, z) => ComputeBlockLightBucket(new Cell(x, y, z), lightSources),
-                token);
-
         foreach (var (group, layers) in microGroups)
         {
             token.ThrowIfCancellationRequested();
-            if (hierarchicalPages.Contains(group))
-                continue;
-
             var (x, y, z) = group;
             if (ChunkOccupancyRules.IsParentVolumeFullyOccluded(occupancy, x, y, z))
                 continue;
