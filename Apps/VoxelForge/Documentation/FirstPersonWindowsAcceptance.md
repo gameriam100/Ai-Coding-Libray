@@ -63,6 +63,7 @@ Record these separately from the pointer-routing tests. Every case remains **Not
 | Custom-shape face | Approach occupied and unoccupied faces of the same custom 3D block. | Only the baked occupied cells collide; empty faces remain traversable. | Not run |
 | Solid corner | Move diagonally into a corner formed by two perpendicular walls, then back away along each axis. | Both blocked components stop at contact; backing away and moving along an open face works predictably. | Not run |
 | World bounds | Fly into all six world bounds, with noclip both off and on. | The camera stays inside configured bounds; noclip changes collision only, not boundary enforcement. | Not run |
+| Ceiling ascent | Fly upward into a regular-block ceiling, then descend away from it. | Space ascent stops at the collision face; releasing Space or holding either Shift descends without gravity or residual upward motion. | Not run |
 | Focus/menu/exit key reset | Hold W, D, Space, Shift, or Ctrl while Alt+Tabbing, opening the menu, or exiting gameplay; return without releasing first. | Movement stays stopped until every movement key is released; a fresh press then works normally. | Not run |
 | Camera pose continuity | Move and turn, open the menu or leave gameplay, then resume first-person mode. | Re-entry starts from the latest eye position, yaw, pitch, and pose/input sequence; it does not jump to an older queued camera pose. | Not run |
 
