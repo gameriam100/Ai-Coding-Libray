@@ -60,6 +60,7 @@ public partial class MainWindow : Window
     private long _volumeGenerationCommittedBatches;
     private DateTime _volumeGenerationStartedUtc;
     private bool _isGeneratingVolume;
+    private bool _volumeGenerationShutdownWaitInProgress;
     private readonly SemaphoreSlim _meshBuildGate = new(MaximumConcurrentChunkBuildJobs, MaximumConcurrentChunkBuildJobs);
     private readonly CancellationTokenSource _renderShutdown = new();
     private long _voxelRevision;
