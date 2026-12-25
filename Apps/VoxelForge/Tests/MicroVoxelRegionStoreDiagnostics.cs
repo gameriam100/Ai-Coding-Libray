@@ -13,6 +13,7 @@ internal static class MicroVoxelRegionStoreDiagnostics
         VerifyOverlapAndPatternValidation();
         VerifyDisjointSplitAndOccupancyAccounting();
         VerifyOverflowDoesNotPartiallyInsert();
+        VerifyReplaceAllRejectsInvalidSetsAtomically();
         Console.WriteLine("PASS: compressed microvoxel regions, bounded page copy-on-write, and repeated-pattern indexing.");
     }
 
@@ -189,6 +190,24 @@ internal static class MicroVoxelRegionStoreDiagnostics
 
         Require(descriptors.Count == 6,
             "Removing one interior page from a cuboid must create six non-overlapping slabs.");
+    }
+
+    private static void VerifyReplaceAllRejectsInvalidSetsAtomically()
+    {
+        var store = new MicroVoxelRegionStore();
+        store.AddUniform(new MicroVoxelRegionBounds(-16, 0, 0, -1, 15, 15), 1);
+        var replacement = MicroVoxelRegionDescriptor.Uniform(
+            new MicroVoxelRegionBounds(16, 0, 0, 31, 15, 15), 2);
+        var overlapping = MicroVoxelRegionDescriptor.Uniform(
+            new MicroVoxelRegionBounds(24, 0, 0, 39, 15, 15), 3);
+
+        Expect<ArgumentException>(
+            () => store.ReplaceAll([replacement, overlapping]),
+            "An overlapping replacement set must be rejected.");
+        Require(store.RegionCount == 1 && store.OccupiedCount == 4_096,
+            "A failed region-set replacement must preserve the previous count and descriptor.");
+        Require(store.TryGetMaterial(-1, 0, 0, out ushort material) && material == 1,
+            "A failed region-set replacement must keep the previous material lookup intact.");
     }
 
     private static void VerifyOverflowDoesNotPartiallyInsert()
