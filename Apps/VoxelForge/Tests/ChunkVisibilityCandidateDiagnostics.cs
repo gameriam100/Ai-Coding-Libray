@@ -11,6 +11,7 @@ internal static class ChunkVisibilityCandidateDiagnostics
         VerifySignedAndExtremeOffsets();
         VerifyStreamingRangeBoundaries();
         VerifyCompressedRegionRangeClipping();
+        VerifyCompressedRegionSeamOffsets();
         for (int renderRadius = 2; renderRadius <= 31; renderRadius++)
         {
             int candidateRadius = ChunkVisibilityCandidateFilter.GetCandidateRadius(renderRadius);
@@ -123,6 +124,45 @@ internal static class ChunkVisibilityCandidateDiagnostics
             worldBounds, 0, 0, 0, 8, -1, out _))
             throw new InvalidOperationException(
                 "A negative vertical streaming radius must not produce compressed-region candidates.");
+    }
+
+    private static void VerifyCompressedRegionSeamOffsets()
+    {
+        var chunk = new MicroVoxelRegionBounds(0, 0, 0, 255, 255, 255);
+        var partialMinX = new MicroVoxelRegionBounds(0, 64, 128, 32, 127, 191);
+        var xSeams = ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(
+            [partialMinX], chunk);
+        if (xSeams != new CompressedRegionSeamOffsets(-1, 0, 0, 0, 0, 0))
+            throw new InvalidOperationException(
+                "A partial overlap on the minimum-X face must refresh the adjacent chunk even when Y/Z do not reach their far edges.");
+
+        var partialMinY = new MicroVoxelRegionBounds(64, 0, 128, 127, 32, 191);
+        var ySeams = ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(
+            [partialMinY], chunk);
+        if (ySeams != new CompressedRegionSeamOffsets(0, 0, -1, 0, 0, 0))
+            throw new InvalidOperationException(
+                "A partial overlap on the minimum-Y face must refresh the adjacent chunk.");
+
+        var partialMinZ = new MicroVoxelRegionBounds(128, 64, 0, 191, 127, 32);
+        var zMinSeams = ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(
+            [partialMinZ], chunk);
+        if (zMinSeams != new CompressedRegionSeamOffsets(0, 0, 0, 0, -1, 0))
+            throw new InvalidOperationException(
+                "A partial overlap on the minimum-Z face must refresh the adjacent chunk.");
+
+        var partialMaxZ = new MicroVoxelRegionBounds(64, 128, 223, 127, 191, 255);
+        var zMaxSeams = ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(
+            [partialMaxZ], chunk);
+        if (zMaxSeams != new CompressedRegionSeamOffsets(0, 0, 0, 0, 0, 1))
+            throw new InvalidOperationException(
+                "A partial overlap on the maximum-Z face must refresh the adjacent chunk.");
+
+        var corner = new MicroVoxelRegionBounds(0, 0, 0, 31, 31, 31);
+        var cornerSeams = ChunkVisibilityCandidateFilter.GetCompressedRegionSeamOffsets(
+            [corner], chunk);
+        if (cornerSeams != new CompressedRegionSeamOffsets(-1, 0, -1, 0, -1, 0))
+            throw new InvalidOperationException(
+                "A compressed region touching three minimum faces must refresh all three face, edge, and corner neighbor directions.");
     }
 
     private static void VerifySignedAndExtremeOffsets()
