@@ -12,6 +12,7 @@ internal sealed partial class VoxelOpenGlRenderer
         bool clearChunks;
         int removalCount;
         int uploadCount = 0;
+        int rayUploadCount = 0;
         float[] overlayLines, previewSurfaces, selectionFill;
         bool overlayPending, previewPending, selectionPending;
 
@@ -69,6 +70,17 @@ internal sealed partial class VoxelOpenGlRenderer
                     _pendingUploadScratch[uploadCount++] = oversizedUpload;
                 for (int i = 0; i < uploadCount; i++)
                     _pendingChunkUploads.Remove(_pendingUploadScratch[i].Key);
+
+                // Ray-only payload retries are independent of the primary mesh. A
+                // mixed chunk whose mesh already committed never needs its vertices
+                // uploaded again when the DDA texture/instance allocation is refused.
+                rayUploadCount = _pendingRayVoxelUploads.DrainTo(
+                    _pendingRayVoxelUploadScratch,
+                    Math.Max(0, uploadLimit - uploadCount),
+                    Math.Max(0, chunkUploadByteBudget - selectedUploadBytes),
+                    static data => data.UploadBytes,
+                    allowSingleOversizedFallback: uploadCount == 0,
+                    out _);
             }
 
             overlayPending = _overlayLinesPending;
@@ -162,8 +174,8 @@ internal sealed partial class VoxelOpenGlRenderer
                 bool rayDataAccepted = SetChunkRayVoxelData(pair.Key, indexedMesh.RayVoxelData);
                 if (!rayDataAccepted)
                 {
+                    // SetChunkRayVoxelData records the GPU-budget refusal itself.
                     RequeueChunkUpload(pair.Key, indexedMesh);
-                    MemoryBudget.NoteGpuRefusal();
                     continue;
                 }
 
@@ -242,6 +254,9 @@ internal sealed partial class VoxelOpenGlRenderer
                 _chunks[pair.Key] = uploadedMesh;
                 meshCommitted = true;
 
+                if (!rayDataAccepted && indexedMesh.HasRayVoxelData)
+                    RequeueRayVoxelUpload(pair.Key, indexedMesh.RayVoxelData);
+
                 if (!hasPrevious)
                     Interlocked.Increment(ref _residentChunkMeshCount);
                 Interlocked.Add(ref _residentChunkVertexCount, indexedMesh.VertexCount - (hasPrevious ? previous!.VertexCount : 0));
@@ -264,6 +279,30 @@ internal sealed partial class VoxelOpenGlRenderer
                 }
                 throw;
             }
+        }
+
+        for (int retryIndex = 0; retryIndex < rayUploadCount; retryIndex++)
+        {
+            KeyValuePair<(int X, int Y, int Z), RayVoxelChunkData> retry =
+                _pendingRayVoxelUploadScratch[retryIndex];
+            _pendingRayVoxelUploadScratch[retryIndex] = default;
+            var key = retry.Key;
+
+            // A full mesh, removal, or clear that arrived after this frame took
+            // its queue snapshot supersedes the retry. Do not let an older ray
+            // payload overwrite the newer chunk generation.
+            bool superseded;
+            lock (_commandSync)
+            {
+                superseded = _disposed || _clearChunksPending ||
+                    _pendingChunkRemovals.Contains(key) ||
+                    _pendingChunkUploads.ContainsKey(key);
+            }
+            if (superseded || !_chunks.ContainsKey(key))
+                continue;
+
+            if (!SetChunkRayVoxelData(key, retry.Value))
+                RequeueRayVoxelUpload(key, retry.Value);
         }
 
         if (overlayPending)
