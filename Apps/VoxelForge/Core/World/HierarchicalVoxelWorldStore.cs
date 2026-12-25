@@ -24,7 +24,9 @@ internal readonly record struct HierarchicalVoxelWorldRegionSnapshot(
 internal sealed class HierarchicalVoxelWorldStore
 {
     private readonly object _sync = new();
+    private const int EmptyRegionCacheCapacity = 4096;
     private readonly Dictionary<(VoxelResolution Resolution, HierarchicalVoxelChunkKey Chunk), HierarchicalVoxelChunk> _chunks = new();
+    private readonly HashSet<(VoxelResolution Resolution, HierarchicalVoxelChunkKey Chunk)> _emptyRegions = new();
     private readonly Action<VoxelResolution, HierarchicalVoxelChunkKey, HierarchicalVoxelChunk> _hydrateRegion;
     private long _revision;
 
@@ -42,6 +44,11 @@ internal sealed class HierarchicalVoxelWorldStore
     public int MaterializedRegionCount
     {
         get { lock (_sync) return _chunks.Count; }
+    }
+
+    public int CachedEmptyRegionCount
+    {
+        get { lock (_sync) return _emptyRegions.Count; }
     }
 
     /// <summary>
@@ -104,6 +111,19 @@ internal sealed class HierarchicalVoxelWorldStore
                 }
             }
 
+            // A no-op removal from a freshly hydrated empty region should
+            // not leave a full set of empty occupancy arrays resident.
+            // Keep recently edited empty regions until their dirty snapshot is consumed.
+            foreach (KeyValuePair<
+                (VoxelResolution Resolution, HierarchicalVoxelChunkKey Chunk),
+                HierarchicalVoxelChunk> entry in targetChunks)
+            {
+                if (!entry.Value.IsEmpty || entry.Value.Revision != 0)
+                    continue;
+                _chunks.Remove(entry.Key);
+                RememberEmptyRegionLocked(entry.Key);
+            }
+
             if (changedCount != 0)
                 _revision = checked(_revision + 1);
         }
@@ -125,7 +145,14 @@ internal sealed class HierarchicalVoxelWorldStore
             HierarchicalVoxelChunkKey.FromWorld(x, y, z);
         lock (_sync)
         {
-            HierarchicalVoxelChunk chunk = GetOrCreateRegionLocked((resolution, address.Chunk));
+            HierarchicalVoxelChunk? chunk =
+                GetOrHydrateRegionForReadLocked((resolution, address.Chunk));
+            if (chunk is null)
+            {
+                materialId = 0;
+                return false;
+            }
+
             materialId = chunk.GetMaterialId(address.LocalX, address.LocalY, address.LocalZ);
             return materialId != 0;
         }
@@ -153,9 +180,9 @@ internal sealed class HierarchicalVoxelWorldStore
             {
                 HierarchicalVoxelAddress address =
                     HierarchicalVoxelChunkKey.FromWorld(x, y, z);
-                HierarchicalVoxelChunk chunk =
-                    GetOrCreateRegionLocked((resolution, address.Chunk));
-                if (chunk.IsVoxelOccupied(
+                HierarchicalVoxelChunk? chunk =
+                    GetOrHydrateRegionForReadLocked((resolution, address.Chunk));
+                if (chunk is not null && chunk.IsVoxelOccupied(
                     address.LocalX, address.LocalY, address.LocalZ))
                     return true;
             }
@@ -199,8 +226,9 @@ internal sealed class HierarchicalVoxelWorldStore
                 if (localMinX > localMaxX || localMinY > localMaxY || localMinZ > localMaxZ)
                     continue;
 
-                HierarchicalVoxelChunk chunk = GetOrCreateRegionLocked((resolution, key));
-                if (chunk.IntersectsOccupiedBox(
+                HierarchicalVoxelChunk? chunk =
+                    GetOrHydrateRegionForReadLocked((resolution, key));
+                if (chunk is not null && chunk.IntersectsOccupiedBox(
                     localMinX, localMinY, localMinZ,
                     localMaxX, localMaxY, localMaxZ))
                     return true;
@@ -222,7 +250,14 @@ internal sealed class HierarchicalVoxelWorldStore
         HierarchicalVoxelAddress address = HierarchicalVoxelChunkKey.FromWorld(x, y, z);
         lock (_sync)
         {
-            HierarchicalVoxelChunk chunk = GetOrCreateRegionLocked((resolution, address.Chunk));
+            HierarchicalVoxelChunk? chunk =
+                GetOrHydrateRegionForReadLocked((resolution, address.Chunk));
+            if (chunk is null)
+            {
+                materialId = 0;
+                return HierarchicalVoxelChunk.Edge;
+            }
+
             return chunk.GetTraversalStepSize(
                 address.LocalX, address.LocalY, address.LocalZ, out materialId);
         }
@@ -237,6 +272,7 @@ internal sealed class HierarchicalVoxelWorldStore
         lock (_sync)
         {
             var snapshots = new List<HierarchicalVoxelWorldRegionSnapshot>();
+            var emptyKeys = new List<(VoxelResolution Resolution, HierarchicalVoxelChunkKey Chunk)>();
             foreach (KeyValuePair<
                 (VoxelResolution Resolution, HierarchicalVoxelChunkKey Chunk),
                 HierarchicalVoxelChunk> entry in _chunks
@@ -250,6 +286,16 @@ internal sealed class HierarchicalVoxelWorldStore
                 if (snapshot.DirtyBounds is not null)
                     snapshots.Add(new HierarchicalVoxelWorldRegionSnapshot(
                         entry.Key.Resolution, snapshot));
+                if (entry.Value.IsEmpty)
+                    emptyKeys.Add(entry.Key);
+            }
+
+            // Empty regions are no longer needed after their removal snapshot has
+            // been published. A small negative cache prevents repeated rehydration.
+            foreach (var key in emptyKeys)
+            {
+                _chunks.Remove(key);
+                RememberEmptyRegionLocked(key);
             }
 
             return snapshots;
@@ -270,7 +316,8 @@ internal sealed class HierarchicalVoxelWorldStore
             foreach (var key in _chunks.Keys.Where(key => key.Resolution == resolution).ToArray())
                 if (_chunks.Remove(key))
                     removed++;
-            if (removed != 0)
+            int emptyRemoved = _emptyRegions.RemoveWhere(key => key.Resolution == resolution);
+            if (removed != 0 || emptyRemoved != 0)
                 _revision = checked(_revision + 1);
         }
     }
@@ -279,9 +326,10 @@ internal sealed class HierarchicalVoxelWorldStore
     {
         lock (_sync)
         {
-            if (_chunks.Count == 0)
+            if (_chunks.Count == 0 && _emptyRegions.Count == 0)
                 return;
             _chunks.Clear();
+            _emptyRegions.Clear();
             _revision = checked(_revision + 1);
         }
     }
@@ -292,6 +340,7 @@ internal sealed class HierarchicalVoxelWorldStore
         if (_chunks.TryGetValue(key, out HierarchicalVoxelChunk? existing))
             return existing;
 
+        _emptyRegions.Remove(key);
         var created = new HierarchicalVoxelChunk(key.Chunk);
         _chunks.Add(key, created);
         try
@@ -305,6 +354,45 @@ internal sealed class HierarchicalVoxelWorldStore
             _chunks.Remove(key);
             throw;
         }
+    }
+
+    private HierarchicalVoxelChunk? GetOrHydrateRegionForReadLocked(
+        (VoxelResolution Resolution, HierarchicalVoxelChunkKey Chunk) key)
+    {
+        if (_chunks.TryGetValue(key, out HierarchicalVoxelChunk? existing))
+            return existing;
+        if (_emptyRegions.Contains(key))
+            return null;
+
+        var created = new HierarchicalVoxelChunk(key.Chunk);
+        _hydrateRegion(key.Resolution, key.Chunk, created);
+        created.ResetTrackingAfterHydration();
+        if (created.IsEmpty)
+        {
+            RememberEmptyRegionLocked(key);
+            return null;
+        }
+
+        _chunks.Add(key, created);
+        return created;
+    }
+
+    private void RememberEmptyRegionLocked(
+        (VoxelResolution Resolution, HierarchicalVoxelChunkKey Chunk) key)
+    {
+        if (_emptyRegions.Contains(key))
+            return;
+
+        // Negative read caching is bounded so a long camera traversal through
+        // empty space cannot grow the sparse world index without limit.
+        if (_emptyRegions.Count >= EmptyRegionCacheCapacity)
+        {
+            using var iterator = _emptyRegions.GetEnumerator();
+            if (iterator.MoveNext())
+                _emptyRegions.Remove(iterator.Current);
+        }
+
+        _emptyRegions.Add(key);
     }
 
     private static void ValidateResolution(VoxelResolution resolution)
