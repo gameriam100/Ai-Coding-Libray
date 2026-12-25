@@ -98,7 +98,7 @@ internal sealed class MicroVoxelRegionDescriptor
         ReadOnlySpan<ulong> occupancy,
         ReadOnlySpan<ushort> materials)
         : this(bounds, patternOriginX, patternOriginY,
-            occupancy.ToArray(), materials.ToArray())
+            occupancy.ToArray(), materials.ToArray(), validateTemplate: true)
     {
     }
 
@@ -107,7 +107,8 @@ internal sealed class MicroVoxelRegionDescriptor
         int patternOriginX,
         int patternOriginY,
         ulong[] occupancy,
-        ushort[] materials)
+        ushort[] materials,
+        bool validateTemplate)
     {
         bounds.Validate();
         if (occupancy.Length != PatternWordCount)
@@ -115,22 +116,25 @@ internal sealed class MicroVoxelRegionDescriptor
         if (materials.Length != PatternCellCount)
             throw new ArgumentException($"A repeated 16³ material pattern must contain {PatternCellCount} entries.", nameof(materials));
 
-        bool hasOccupied = false;
-        for (int i = 0; i < PatternWordCount; i++)
+        if (validateTemplate)
         {
-            ulong bits = occupancy[i];
-            while (bits != 0)
+            bool hasOccupied = false;
+            for (int i = 0; i < PatternWordCount; i++)
             {
-                int bit = System.Numerics.BitOperations.TrailingZeroCount(bits);
-                int index = (i << 6) + bit;
-                if (materials[index] == 0)
-                    throw new ArgumentException("Every occupied pattern position must have a nonzero material ID.", nameof(materials));
-                hasOccupied = true;
-                bits &= bits - 1;
+                ulong bits = occupancy[i];
+                while (bits != 0)
+                {
+                    int bit = System.Numerics.BitOperations.TrailingZeroCount(bits);
+                    int index = (i << 6) + bit;
+                    if (materials[index] == 0)
+                        throw new ArgumentException("Every occupied pattern position must have a nonzero material ID.", nameof(materials));
+                    hasOccupied = true;
+                    bits &= bits - 1;
+                }
             }
+            if (!hasOccupied)
+                throw new ArgumentException("An empty repeated pattern should be represented by no region.", nameof(occupancy));
         }
-        if (!hasOccupied)
-            throw new ArgumentException("An empty repeated pattern should be represented by no region.", nameof(occupancy));
 
         Bounds = bounds;
         Kind = MicroVoxelRegionKind.RepeatedPattern;
@@ -226,7 +230,7 @@ internal sealed class MicroVoxelRegionDescriptor
         Kind == MicroVoxelRegionKind.UniformMaterial
             ? Uniform(bounds, UniformMaterialId)
             : new MicroVoxelRegionDescriptor(
-                bounds, PatternOriginX, PatternOriginY, _occupancy!, _materials!);
+                bounds, PatternOriginX, PatternOriginY, _occupancy!, _materials!, validateTemplate: false);
 
     private static long CountOccurrences(int min, int max, int origin, int local)
     {
