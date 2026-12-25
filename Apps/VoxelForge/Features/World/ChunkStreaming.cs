@@ -130,6 +130,10 @@ public partial class MainWindow
 
     private void UpdateChunkVisibility(bool force = false)
     {
+        // Demo 7 owns the active world storage and GPU renderer. Do not enqueue
+        // the retired per-chunk meshing/streaming pipeline alongside it.
+        if (Demo7EngineMode.Active) return;
+
         if (!_openGlAvailable || _renderShutdown.IsCancellationRequested ||
             Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
             return;
