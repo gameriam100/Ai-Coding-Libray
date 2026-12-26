@@ -266,7 +266,7 @@
         <Button local:Ui.Icon="&#xE896;" Content="Import" Click="ImportWorldZip_Click"/>
 <Button local:Ui.Icon="&#xE898;" Content="Export" Click="ExportWorldZip_Click"/>
     </UniformGrid>
-    <TextBlock x:Name="AutoSaveStatus" Text="Auto-save ready" Foreground="{StaticResource Muted}" FontSize="16" Margin="3,8" />
+    <TextBlock x:Name="AutoSaveStatus" Text="Auto-save" Foreground="{StaticResource Muted}" FontSize="16" Margin="3,8" />
     <TextBlock x:Name="StatsLabel" Text="0 blocks" Foreground="{StaticResource Muted}" FontSize="16" Margin="3,0" />
     <TextBox x:Name="ExportNameBox" Text="my_chunk_build" Visibility="Collapsed" />
     <Button x:Name="SaveProjectButton" Content="Export" Click="ExportWorldZip_Click" Visibility="Collapsed" />

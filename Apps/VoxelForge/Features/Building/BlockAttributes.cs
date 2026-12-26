@@ -38,6 +38,12 @@ public partial class MainWindow
 
         bool enableLight = AttributeLightCheckBox.IsChecked == true;
         int range = Math.Clamp((int)Math.Round(AttributeLightRangeSlider.Value), 1, 16);
+        if (enableLight && !WorldLimits.Fits(_blockAttributes.Count,
+            selected.Count(cell => !_blockAttributes.ContainsKey(cell)), 0, WorldLimits.MaxLights))
+        {
+            ShowStatus("World full");
+            return;
+        }
         foreach (Cell cell in selected)
         {
             if (enableLight)

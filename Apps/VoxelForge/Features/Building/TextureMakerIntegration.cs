@@ -170,7 +170,7 @@ public partial class MainWindow
             if ((uint)cell.X >= 16 || (uint)cell.Y >= 16 || (uint)cell.Z >= 16) continue;
             shape[(cell.Y * 16 + cell.Z) * 16 + cell.X] = true;
         }
-        foreach (var pair in _smallVoxels)
+        foreach (var pair in MakerMicroCells())
         {
             MicroCell cell = pair.Key;
             if ((uint)cell.X >= 256 || (uint)cell.Y >= 256 || (uint)cell.Z >= 256) continue;
@@ -194,7 +194,7 @@ public partial class MainWindow
             if ((uint)cell.X < 16 && (uint)cell.Y < 16 && (uint)cell.Z < 16)
                 Paint((cell.Y * 16 + cell.Z) * 16 + cell.X, pair.Value.Color);
         }
-        foreach (var pair in _smallVoxels)
+        foreach (var pair in MakerMicroCells())
         {
             MicroCell cell = pair.Key;
             if ((uint)cell.X < 256 && (uint)cell.Y < 256 && (uint)cell.Z < 256)
@@ -204,7 +204,7 @@ public partial class MainWindow
         var materialCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in _voxels)
             if (pair.Key.Y > 0) materialCounts[pair.Value.Id] = materialCounts.GetValueOrDefault(pair.Value.Id) + 1;
-        foreach (var pair in _smallVoxels)
+        foreach (var pair in MakerMicroCells())
         {
             BlockDefinition material = _materials.GetBlock(pair.Value);
             materialCounts[material.Id] = materialCounts.GetValueOrDefault(material.Id) + 1;
@@ -285,6 +285,30 @@ public partial class MainWindow
 
     private void CustomBlockPreviewTimer_Tick(object? sender, EventArgs e) => RenderCustomBlockPreview();
 
+    /// <summary>
+    /// Small voxels of the 16x16x16 maker room. A generated (compressed) page gives one
+    /// cell: the maker only asks which blocks are filled and with what.
+    /// </summary>
+    private IEnumerable<KeyValuePair<MicroCell, ushort>> MakerMicroCells()
+    {
+        foreach (KeyValuePair<MicroCell, ushort> entry in _smallVoxels.EnumerateMaterializedCells())
+            yield return entry;
+        if (_smallVoxels.CaptureCompressedRegions().Count == 0) yield break;
+        for (int page = 0; page < 4096; page++)
+        {
+            int x = (page & 15) * 16, y = (page >> 8) * 16, z = (page >> 4 & 15) * 16;
+            var bounds = new MicroVoxelRegionBounds(x, y, z, x + 15, y + 15, z + 15);
+            if (!_smallVoxels.HasCompressedRegionIn(bounds)) continue;
+            for (int i = 0; i < 4096; i++)
+            {
+                var cell = new MicroCell(x + (i & 15), y + (i >> 8), z + (i >> 4 & 15));
+                if (!_smallVoxels.TryGetValue(cell, out ushort material)) continue;
+                yield return new(cell, material);
+                break;
+            }
+        }
+    }
+
     private void RenderCustomBlockPreview()
     {
         if (!_isBuildingCustomBlock || FindName("CustomBlockPreviewImage") is not Image preview) return;
@@ -302,7 +326,7 @@ public partial class MainWindow
                 colors[(cell.Y * 16 + cell.Z) * 16 + cell.X] = pair.Value.Color;
             }
         }
-        foreach (var pair in _smallVoxels)
+        foreach (var pair in MakerMicroCells())
         {
             MicroCell cell = pair.Key;
             int x = cell.X / 16, y = cell.Y / 16, z = cell.Z / 16;

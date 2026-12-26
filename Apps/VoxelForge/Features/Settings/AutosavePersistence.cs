@@ -313,7 +313,10 @@ public partial class MainWindow
         catch
         {
             if (!_exitPersistenceDisabled && AutoSaveStatus is not null)
+            {
                 AutoSaveStatus.Text = "Save failed";
+                ShowStatus("Save failed"); // the page with AutoSaveStatus is usually closed
+            }
         }
         finally { _autosaveInProgress = false; }
     }

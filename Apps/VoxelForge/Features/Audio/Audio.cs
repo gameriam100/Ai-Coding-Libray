@@ -42,7 +42,7 @@ public partial class MainWindow
                         audio.SetMasterVolume((float)_effectsVolume);
                     else if (error is not null)
                     {
-                        StatusToastText.Text = $"Audio output unavailable: {error.GetBaseException().Message}";
+                        StatusToastText.Text = $"No sound · {error.GetBaseException().Message}";
                         StatusToast.Visibility = Visibility.Visible;
                     }
                 }));

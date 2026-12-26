@@ -134,7 +134,10 @@ public partial class MainWindow
             bool restoreWorldRenderDefaults = data.VisualQualityMigrationVersion < 3;
             bool restorePreviewOverlayDefaults = data.VisualQualityMigrationVersion < 4;
             bool applyBalancedDefaults = data.VisualQualityMigrationVersion < 2 && data.GraphicsPreset == "Medium";
-            _activeWorldId = data.ActiveWorldId ?? "";
+            // Settings are read again after the world list has picked a valid world. An id
+            // from an older file (missing, or a deleted world) must not replace it: every
+            // later save would fail.
+            if (!_editorInitializationStarted) _activeWorldId = data.ActiveWorldId ?? "";
             _activeTab = data.ActiveTab is "menu" or "modes" or "blocks" or "maker" or
                 "waypoints" or "attributes" or "settings" or "worlds" or "export" or "keybinds"
                 ? data.ActiveTab : "menu";
