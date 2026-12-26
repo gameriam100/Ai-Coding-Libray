@@ -14,7 +14,7 @@ public partial class MainWindow
         _gpuDistance.Lowered(_streamingClock.Elapsed.TotalSeconds, radius);
     }
 
-    /// <summary>Gives a ring back once it would fit in the graphics memory that is free now.</summary>
+    /// <summary>Gives a ring back once it would fit in the graphics memory and the texture slots that are free now.</summary>
     /// <param name="loading">Chunks of the present radius are still on their way.</param>
     private void StepGpuViewCap(bool loading, int cameraChunkX, int cameraChunkY, int cameraChunkZ)
     {
@@ -32,9 +32,13 @@ public partial class MainWindow
             MinRenderDistanceChunks, MaxRenderDistanceChunks);
         long limit = MemoryBudget.GpuLimitBytes, used = MemoryBudget.GpuVertexUsedBytes;
         long free = GpuRoom.FreeBytes(limit, MemoryBudget.GpuBytes, MemoryBudget.GpuVertexCapacityBytes, used);
+        int resident = MemoryBudget.GpuResidentChunks;
+        long Ring(int radius) => NextRingChunks(radius, cameraChunkX, cameraChunkY, cameraChunkZ);
+        GpuSlots slots = MemoryBudget.GpuSlots;
         if (!GpuRoom.StepGrowth(_gpuDistance, _streamingClock.Elapsed.TotalSeconds, requested, limit, free,
-                radius => GpuRoom.RingBytes(NextRingChunks(radius, cameraChunkX, cameraChunkY, cameraChunkZ),
-                    used, MemoryBudget.GpuResidentChunks, ChunkEstimateBytes)) ||
+                radius => GpuRoom.RingBytes(Ring(radius), used, resident, ChunkEstimateBytes),
+                radius => GpuRoom.SlotsFit(Ring(radius), resident, slots, limit - MemoryBudget.GpuBytes,
+                    GpuViewCap.Shortage, _gpuDistance.LastRaiseFailed)) ||
             !GpuViewCap.Raise(cap, _gpuDistance.Cap))
             return;
 

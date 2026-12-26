@@ -80,6 +80,7 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         if (processChunkUploads) ProcessFarBuilds(frame.StreamCenter);
         MemoryBudget.NoteGpuVertexUse(_chunkVertexBufferCapacityBytes, _chunkVertexRanges.Used, _chunks.Count);
+        MemoryBudget.GpuSlots = SlotUses();
         ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures, optimizations.SmoothFarTextures);
 
         // The common editor frame has no particles. Avoid entering the shared command

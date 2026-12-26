@@ -16,8 +16,17 @@ internal static class EvictionOrder
     }
 }
 
-/// <summary>What ran out when an upload did not fit.</summary>
-internal enum GpuShortage { Vertices, Light, Ray }
+/// <summary>What ran out when an upload did not fit. Ray is the ray cells.</summary>
+internal enum GpuShortage { Vertices, Light, Ray, Shapes, Materials }
+
+/// <summary>
+/// The slots of one GPU texture pool. It grows by whole layers, out of what the budget has
+/// left: free bytes in the vertex buffer are of no use to it.
+/// </summary>
+internal readonly record struct SlotUse(int Used, int Free, int PerLayer, long LayerBytes, int SpareLayers);
+
+/// <summary>The slot pools a resident chunk can take from.</summary>
+internal readonly record struct GpuSlots(SlotUse Light, SlotUse Cells, SlotUse Shapes, SlotUse Materials);
 
 /// <summary>
 /// What can be given up for GPU memory: a cached chunk, or a whole 32^3 region (Key is then
@@ -108,10 +117,37 @@ internal static class GpuRoom
         chunks * (residentChunks > 0 ? Math.Max(1, vertexUsed / residentChunks) : fallback);
 
     /// <summary>
+    /// True when every pool has room for the slots <paramref name="chunks"/> more chunks would
+    /// take, with a tenth to spare, at the share the resident chunks take now. After a ring
+    /// that did not hold, the pool that ran out (<paramref name="shortage"/>) must have room
+    /// for a slot in every one of them: the ring is not built yet, and may need more than the rest.
+    /// </summary>
+    public static bool SlotsFit(long chunks, int residentChunks, in GpuSlots slots, long budgetLeft,
+        GpuShortage shortage, bool failed)
+    {
+        bool Fits(in SlotUse pool, GpuShortage kind)
+        {
+            if (pool.Used == 0) return true;
+            int resident = Math.Max(1, residentChunks);
+            long need = (chunks * pool.Used + resident - 1) / resident;
+            if (failed && shortage == kind) need = Math.Max(need, chunks);
+            need += need / 10;
+            long layers = pool.LayerBytes > 0
+                ? Math.Clamp(budgetLeft / pool.LayerBytes, 0, pool.SpareLayers)
+                : 0;
+            return need <= pool.Free + layers * pool.PerLayer;
+        }
+        return Fits(slots.Light, GpuShortage.Light) && Fits(slots.Cells, GpuShortage.Ray) &&
+            Fits(slots.Shapes, GpuShortage.Shapes) && Fits(slots.Materials, GpuShortage.Materials);
+    }
+
+    /// <summary>
     /// One ring back once it fits beside what is loaded with a tenth of the budget to spare;
     /// <paramref name="distance"/> waits longer after a ring that did not hold.
     /// </summary>
     public static bool StepGrowth(StreamingDistance distance, double seconds, int requested, long limit, long free,
-        Func<int, long> nextRingBytes) =>
-        distance.Step(seconds, requested, false, limit - free, limit, nextRingBytes);
+        Func<int, long> nextRingBytes, Func<int, bool>? slotsFit = null) =>
+        // A ring without slots counts as one as large as the whole budget.
+        distance.Step(seconds, requested, false, limit - free, limit,
+            radius => slotsFit is null || slotsFit(radius) ? nextRingBytes(radius) : limit);
 }

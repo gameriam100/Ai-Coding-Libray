@@ -201,7 +201,7 @@ internal sealed partial class VoxelOpenGlRenderer
             if (MakeRoom(room, shortage)) continue;
             EvictChunk(key);
             _evictedChunks.Add(key);
-            NoteDropped(room.Incoming);
+            NoteDropped(room.Incoming, shortage);
             return;
         }
     }
@@ -242,8 +242,7 @@ internal sealed partial class VoxelOpenGlRenderer
         // Ray data goes into its own slots first; the previous slots stay in use
         // until the whole replacement is known to fit.
         RayChunkGpu? ray = null;
-        shortage = GpuShortage.Ray;
-        if (mesh.Ray is not null && !TryUploadRayChunk(mesh.Ray, out ray))
+        if (mesh.Ray is not null && !TryUploadRayChunk(mesh.Ray, out ray, out shortage))
         {
             if (lightAdded) RemoveChunkLight(key);
             return false;

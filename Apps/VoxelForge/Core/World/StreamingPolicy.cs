@@ -212,6 +212,9 @@ internal sealed class StreamingDistance
         _raiseWait = RaiseInterval;
     }
 
+    /// <summary>A ring was taken back soon after it was given, and none has held since.</summary>
+    public bool LastRaiseFailed => _raiseWait > RaiseInterval;
+
     /// <summary>Memory changed: try the next ring soon, however often it failed before.</summary>
     public void ResetWait() => _raiseWait = RaiseInterval;
 

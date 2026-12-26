@@ -79,9 +79,10 @@ internal sealed partial class VoxelOpenGlRenderer
     /// Puts a chunk's shapes and cells into free slots. Nothing is taken when it does
     /// not all fit.
     /// </summary>
-    private bool TryUploadRayChunk(RayChunkVolume volume, out RayChunkGpu? chunk)
+    private bool TryUploadRayChunk(RayChunkVolume volume, out RayChunkGpu? chunk, out GpuShortage shortage)
     {
         chunk = null;
+        shortage = GpuShortage.Shapes;
         RayShapeData[] shapes = volume.Shapes;
         var keys = new string[shapes.Length];
         int missing = 0, missingMaterials = 0;
@@ -93,8 +94,10 @@ internal sealed partial class VoxelOpenGlRenderer
             if (shapes[i].HasMaterials) missingMaterials++;
         }
         if (missing > _shapeSlots.FreeCount && !ReserveShapes(_shapeSlots.UsedCount + missing)) return false;
+        shortage = GpuShortage.Materials;
         if (missingMaterials > _materialSlots.FreeCount &&
             !ReserveMaterials(_materialSlots.UsedCount + missingMaterials)) return false;
+        shortage = GpuShortage.Ray;
         if (_cellSlots.FreeCount == 0)
         {
             if (!_cells.Reserve(_cellSlots.UsedCount + 1)) return false;
@@ -103,6 +106,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
         var slots = new int[shapes.Length];
         var added = new List<int>();
+        shortage = GpuShortage.Shapes;
         if (!_shapeSlots.TryAcquireAll(keys, slots, added)) return false;
         foreach (int index in added)
         {

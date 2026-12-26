@@ -72,6 +72,15 @@ internal static class MemoryBudget
     public static long GpuVertexCapacityBytes => Interlocked.Read(ref _gpuVertexCapacity);
     public static long GpuVertexUsedBytes => Interlocked.Read(ref _gpuVertexUsed);
     public static int GpuResidentChunks => Volatile.Read(ref _gpuResidentChunks);
+    private static readonly object SlotSync = new();
+    private static GpuSlots _gpuSlots;
+    /// <summary>The slot pools as the render thread last saw them.</summary>
+    public static GpuSlots GpuSlots
+    {
+        get { lock (SlotSync) return _gpuSlots; }
+        set { lock (SlotSync) _gpuSlots = value; }
+    }
+
     public static void NoteGpuVertexUse(long capacity, long used, int residentChunks)
     {
         Interlocked.Exchange(ref _gpuVertexCapacity, capacity);

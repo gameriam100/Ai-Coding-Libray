@@ -229,7 +229,7 @@ internal sealed partial class VoxelOpenGlRenderer
             if (mesh.Capacity > 0) { FreeFarMesh(mesh, forget: true); continue; }
             if (needed)
             {
-                NoteDropped(room!.Incoming);
+                NoteDropped(room!.Incoming, GpuShortage.Vertices);
                 DropRegion((build.Region.X, build.Region.Y, build.Region.Z));
             }
             else (mesh.RefusedRevision, mesh.RefusedAtFree) = (build.Revision, _vertexFrees);

@@ -13,6 +13,7 @@ internal static class GpuRoomDiagnostics
         Victims();
         Cap();
         Growth();
+        Slots();
         Comparisons();
         Console.WriteLine("PASS: GPU memory drops cached chunks, then far regions, only what helps, and grows back without pumping.");
     }
@@ -115,6 +116,43 @@ internal static class GpuRoomDiagnostics
         for (double seconds = 14; seconds < 34; seconds += 0.25)
             if (GpuRoom.StepGrowth(distance, seconds, 16, limit, 10 * Mb, _ => 20 * Mb)) raises++;
         Require(raises == 0 && distance.Cap == 8, "Standing still with a full card changes nothing.");
+    }
+
+    private static void Slots()
+    {
+        const long limit = 448 * Mb, layer = 2 * Mb;
+        static GpuSlots Light(int used, int free, int spare = 100) =>
+            new(new SlotUse(used, free, 196, layer, spare), default, default, default);
+        static bool Fit(in GpuSlots slots, long left, bool failed = false, GpuShortage shortage = GpuShortage.Light) =>
+            GpuRoom.SlotsFit(200, 1000, slots, left, shortage, failed);
+
+        // Much free in the vertex buffer, no light slot left: no growth, however long it waits.
+        long free = GpuRoom.FreeBytes(limit, limit - Mb, 305 * Mb, 4 * Mb);
+        var distance = new StreamingDistance();
+        distance.Lowered(0, 14);
+        int raises = 0;
+        for (double seconds = 0; seconds < 40; seconds += 0.25)
+            if (GpuRoom.StepGrowth(distance, seconds, 16, limit, free, _ => Mb,
+                    _ => Fit(Light(800, 0), Mb))) raises++;
+        Require(raises == 0 && distance.Cap == 14, "No light slot, no ring.");
+
+        // 200 chunks of which 80 % hold a slot: 176 with a tenth to spare.
+        Require(Fit(Light(800, 176), 0) && !Fit(Light(800, 175), 0), "Free slots, scaled by the share.");
+        Require(Fit(Light(800, 0), layer) && !Fit(Light(800, 0), layer - 1), "What the budget can still add.");
+        Require(!Fit(Light(800, 0, spare: 0), limit), "A pool at its largest cannot grow.");
+        Require(Fit(Light(0, 0), 0), "A world without light needs no slot.");
+        Require(!Fit(Light(800, 219), 0, failed: true) && Fit(Light(800, 220), 0, failed: true),
+            "After a failed try, room for a slot in every chunk.");
+        Require(Fit(Light(800, 176), 0, failed: true, GpuShortage.Vertices), "Only of what ran out.");
+        var full = new SlotUse(800, 0, 128, layer, 0);
+        Require(!Fit(new GpuSlots(default, full, default, default), 0) &&
+            !Fit(new GpuSlots(default, default, full, default), 0) &&
+            !Fit(new GpuSlots(default, default, default, full), 0), "Ray pools count too.");
+
+        Require(!distance.LastRaiseFailed, "Nothing raised, nothing failed.");
+        Require(GpuRoom.StepGrowth(distance, 100, 16, limit, free, _ => Mb, _ => true), "Grows with slots.");
+        distance.Lowered(101, 14);
+        Require(distance.LastRaiseFailed, "Taken back at once.");
     }
 
     private static void Comparisons()

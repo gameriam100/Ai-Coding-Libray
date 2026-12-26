@@ -69,7 +69,7 @@ internal sealed partial class VoxelOpenGlRenderer
         if (!GpuRoom.TryNext(room.Candidates!, ref room.Cursor, room.Incoming,
                 candidate => Frees(candidate, shortage), out RoomCandidate victim))
             return false;
-        NoteDropped(victim);
+        NoteDropped(victim, shortage);
         if (victim.Region) DropRegion(victim.Key);
         else
         {
@@ -80,9 +80,11 @@ internal sealed partial class VoxelOpenGlRenderer
     }
 
     // Dropping a cached chunk costs no view distance.
-    private static void NoteDropped(in RoomCandidate dropped)
+    private static void NoteDropped(in RoomCandidate dropped, GpuShortage shortage)
     {
-        if (!dropped.Cached) GpuViewCap.Lower(GpuRoom.CapAfter(dropped));
+        if (dropped.Cached) return;
+        GpuViewCap.Shortage = shortage;
+        GpuViewCap.Lower(GpuRoom.CapAfter(dropped));
     }
 
     private void ListCandidates(RoomSearch room)
@@ -124,7 +126,7 @@ internal sealed partial class VoxelOpenGlRenderer
         bool Chunk((int X, int Y, int Z) key) => shortage switch
         {
             GpuShortage.Light => _chunkLightSlots.ContainsKey(key),
-            GpuShortage.Ray => _rayChunks.ContainsKey(key),
+            GpuShortage.Ray or GpuShortage.Shapes or GpuShortage.Materials => _rayChunks.ContainsKey(key),
             _ => _chunks.TryGetValue(key, out ChunkGpuMesh? mesh) && mesh.VertexCapacityBytes > 0
         };
         if (!candidate.Region) return Chunk(candidate.Key);
@@ -158,6 +160,16 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         return _vertexFrees != before;
     }
+
+    private GpuSlots SlotUses() => new(
+        new SlotUse(_lightSlots.UsedCount, _lightSlots.FreeCount, _light.SlotsPerLayer, _light.LayerBytes,
+            _light.SpareLayers),
+        new SlotUse(_cellSlots.UsedCount, _cellSlots.FreeCount, _cells.SlotsPerLayer, _cells.LayerBytes,
+            _cells.SpareLayers),
+        new SlotUse(_shapeSlots.UsedCount, _shapeSlots.FreeCount, _shapeBits.SlotsPerLayer,
+            _shapeBits.LayerBytes + _shapeMeta.LayerBytes, Math.Min(_shapeBits.SpareLayers, _shapeMeta.SpareLayers)),
+        new SlotUse(_materialSlots.UsedCount, _materialSlots.FreeCount, _shapeMaterials.SlotsPerLayer,
+            _shapeMaterials.LayerBytes, _shapeMaterials.SpareLayers));
 
     private void ReportEvictions()
     {
