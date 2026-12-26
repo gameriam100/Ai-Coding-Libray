@@ -36,13 +36,13 @@ internal sealed partial class TextureMakerWindow : Window
 
     public TextureMakerResult? Result { get; private set; }
 
-    public TextureMakerWindow(string? blockName = null, BitmapSource? topTexture = null, BitmapSource? sideTexture = null, BitmapSource? bottomTexture = null)
+    public TextureMakerWindow(string? blockName = null, BitmapSource? topTexture = null, BitmapSource? sideTexture = null, BitmapSource? bottomTexture = null, double uiScale = 1)
     {
         Title = "VoxelForge · Texture Maker";
-        Width = Math.Min(960, SystemParameters.WorkArea.Width);
-        Height = Math.Min(860, SystemParameters.WorkArea.Height);
-        MinWidth = 760;
-        MinHeight = 560;
+        Width = Math.Min(960 * uiScale, SystemParameters.WorkArea.Width);
+        Height = Math.Min(860 * uiScale, SystemParameters.WorkArea.Height);
+        MinWidth = Math.Min(760 * uiScale, Width);
+        MinHeight = Math.Min(560 * uiScale, Height);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = Theme("Bg");
         Foreground = Theme("Text");
@@ -55,7 +55,7 @@ internal sealed partial class TextureMakerWindow : Window
         ToolTipService.SetBetweenShowDelay(this, 50);
         ToolTipService.SetShowDuration(this, 12000);
 
-        var root = new Grid { Margin = new Thickness(10) };
+        var root = new Grid { Margin = new Thickness(10), LayoutTransform = new ScaleTransform(uiScale, uiScale) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -105,6 +105,7 @@ internal sealed partial class TextureMakerWindow : Window
         {
             int index = i;
             var button = new Button { Content = _faceNames[i], Margin = new Thickness(2) };
+            Ui.SetIcon(button, i == 0 ? "\uE74A" : i == 1 ? "\uE8AB" : "\uE74B");
             button.Click += (_, _) => SelectFace(index);
             _faceButtons[i] = button;
             faces.Children.Add(button);
@@ -124,7 +125,7 @@ internal sealed partial class TextureMakerWindow : Window
 
         sideContent.Children.Add(SidebarHeading("Color"));
         _colorPreview.Width = 260;
-        _colorPreview.Height = 40;
+        _colorPreview.Height = 56;
         _colorPreview.Background = new SolidColorBrush(_color);
         _colorPreview.BorderBrush = Brush("#707070");
         _colorPreview.BorderThickness = new Thickness(2);
@@ -156,7 +157,7 @@ internal sealed partial class TextureMakerWindow : Window
         sideContent.Children.Add(swatches);
 
         sideContent.Children.Add(SidebarHeading("Size"));
-        var sizes = new UniformGrid { Columns = 6 };
+        var sizes = new UniformGrid { Columns = 3 };
         foreach (int size in new[] { 1, 2, 3, 4, 6, 8 })
         {
             var button = new Button { Content = size.ToString(), Tag = size, MinWidth = 0, Margin = new Thickness(1), Padding = new Thickness(0) };
