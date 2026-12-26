@@ -60,7 +60,7 @@ internal sealed class ChunkMeshCache<TKey> where TKey : notnull
 internal static class ChunkCacheBudget
 {
     /// <summary>
-    /// What cached chunks may hold: a quarter of the RAM setting and of the GPU limit, and
+    /// What cached chunks may hold: an eighth of the RAM setting and of the GPU limit, and
     /// only what the wanted chunks leave free. Nothing while memory or the GPU limits the view, or
     /// when the GPU budget is nearly used up: cached chunks also keep far meshes alive.
     /// </summary>
@@ -68,7 +68,7 @@ internal static class ChunkCacheBudget
     public static long Bytes(long memoryLimit, long gpuLimit, long gpuBytes, long wanted, bool restricted)
     {
         if (restricted || gpuBytes > gpuLimit / 5 * 4) return 0;
-        return Math.Clamp(memoryLimit - wanted, 0, Math.Min(memoryLimit, gpuLimit) / 4);
+        return Math.Clamp(memoryLimit - wanted, 0, Math.Min(memoryLimit, gpuLimit) / 8);
     }
 }
 

@@ -41,8 +41,8 @@ internal static class ChunkMeshCacheDiagnostics
 
     private static void VerifyBudget()
     {
-        Require(ChunkCacheBudget.Bytes(Gb, 448 * Mb, 200 * Mb, 100 * Mb, false) == 112 * Mb,
-            "A quarter of the smaller limit.");
+        Require(ChunkCacheBudget.Bytes(Gb, 448 * Mb, 200 * Mb, 100 * Mb, false) == 56 * Mb,
+            "An eighth of the smaller limit.");
         Require(ChunkCacheBudget.Bytes(Gb, 4 * Gb, 200 * Mb, Gb - 30 * Mb, false) == 30 * Mb,
             "Only what the wanted chunks leave.");
         Require(ChunkCacheBudget.Bytes(Gb, 448 * Mb, 200 * Mb, 2 * Gb, false) == 0, "Never below zero.");
