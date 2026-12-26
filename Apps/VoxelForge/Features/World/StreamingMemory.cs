@@ -140,17 +140,28 @@ public partial class MainWindow
             Chunk(sorted.AheadX, sorted.AheadY, sorted.AheadZ) != Chunk(now.AheadX, now.AheadY, now.AheadZ);
     }
 
-    /// <summary>Bytes the ring of chunks just beyond <paramref name="radius"/> would add.</summary>
-    private long NextRingBytes(int radius, int cameraChunkX, int cameraChunkY, int cameraChunkZ)
+    /// <summary>
+    /// The chunks the next step of a view capped at <paramref name="radius"/> would add, and how many of them
+    /// would be built in full. At the requested distance that step lifts the cap: the whole vertical distance
+    /// and the ring kept beyond the view come with it.
+    /// </summary>
+    private (long All, long Full) NextRingChunks(int radius, int requested,
+        int cameraChunkX, int cameraChunkY, int cameraChunkZ)
     {
-        long count = 0;
-        int vertical = Math.Max(MinRenderDistanceChunks, Math.Min(radius + 1, _verticalRenderDistanceChunks));
+        long all = 0, full = 0;
+        bool lift = radius >= requested;
+        int vertical = Math.Max(MinRenderDistanceChunks, Math.Min(radius, _verticalRenderDistanceChunks));
+        int nextVertical = lift ? _verticalRenderDistanceChunks + 1
+            : Math.Max(MinRenderDistanceChunks, Math.Min(radius + 1, _verticalRenderDistanceChunks));
         foreach (RenderChunkKey key in _cachedRenderChunkKeys)
             if (!_chunkMeshesKnown.Contains(key) &&
-                IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radius + 1, vertical) &&
+                IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radius + 1, nextVertical) &&
                 !IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radius, vertical))
-                count++;
-        return count * ChunkEstimateBytes;
+            {
+                all++;
+                if (!IsFarOnlyNow(key)) full++;
+            }
+        return (all, full);
     }
 
     /// <summary>Another world: the old one's memory limit and growth wait do not count.</summary>
@@ -170,7 +181,8 @@ public partial class MainWindow
         // An empty world (cleared or replaced) starts over at the full distance.
         if (_chunkBytes.Count == 0 && !shortfall) _streamingDistance.Reset();
         _streamingDistance.Step(_streamingClock.Elapsed.TotalSeconds, requested, shortfall, used, budget,
-            radius => NextRingBytes(radius, cameraChunkX, cameraChunkY, cameraChunkZ));
+            radius => NextRingChunks(radius, requested, cameraChunkX, cameraChunkY, cameraChunkZ).All *
+                ChunkEstimateBytes);
         if (_streamingDistance.Cap == MemoryBudget.MemoryRadiusCap) return;
 
         MemoryBudget.MemoryRadiusCap = _streamingDistance.Cap;

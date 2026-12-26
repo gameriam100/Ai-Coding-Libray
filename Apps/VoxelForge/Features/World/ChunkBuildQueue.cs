@@ -147,7 +147,8 @@ public partial class MainWindow
         // A far mesh shows shade and lamp light too: a far-only chunk that has either gets
         // its light volume. Under the open sky the default full light is the same.
         bool lit = !farOnly || lightSources.Length > 0 ||
-            (_blockSunlightShadingEnabled && hasBlocks && HasShadedCells(key, indexedCells!));
+            // Chunks of small blocks only are shaded by a roof above them too.
+            (_blockSunlightShadingEnabled && HasShadedCells(key, hasBlocks ? indexedCells! : []));
         bool useSunlightShading = lit && _blockSunlightShadingEnabled && (cellCount > 0 || hasLooseVoxels);
         SkylightHeightSnapshot skylight = default;
         // Microvoxels only need the surroundings when a block can shade them.

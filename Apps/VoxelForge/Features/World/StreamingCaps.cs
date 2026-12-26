@@ -5,19 +5,16 @@ namespace VoxelForge.Native;
 public partial class MainWindow
 {
     private readonly StreamingDistance _gpuDistance = new();
-    // What the loaded chunks held when the graphics memory was last full.
-    private long _gpuFullBytes;
     private long _lastHiddenLoad;
 
-    /// <summary>The renderer had to drop chunks: what is loaded now is what fits.</summary>
+    /// <summary>The renderer had to drop chunks.</summary>
     private void NoteGpuFull(int radius)
     {
         if (radius == int.MaxValue) return;
         _gpuDistance.Lowered(_streamingClock.Elapsed.TotalSeconds, radius);
-        _gpuFullBytes = _chunkBytesTotal - _renderBackend.PendingChunkUploadBytes;
     }
 
-    /// <summary>Gives a ring back once it would fit beside what is loaded now.</summary>
+    /// <summary>Gives a ring back once it would fit in the graphics memory and the texture slots that are free now.</summary>
     /// <param name="loading">Chunks of the present radius are still on their way.</param>
     private void StepGpuViewCap(bool loading, int cameraChunkX, int cameraChunkY, int cameraChunkZ)
     {
@@ -33,8 +30,20 @@ public partial class MainWindow
 
         int requested = Math.Clamp((int)Math.Round(_renderDistanceBlocks / RenderChunkSize),
             MinRenderDistanceChunks, MaxRenderDistanceChunks);
-        if (!_gpuDistance.Step(_streamingClock.Elapsed.TotalSeconds, requested, false, _chunkBytesTotal, _gpuFullBytes,
-                radius => NextRingBytes(radius, cameraChunkX, cameraChunkY, cameraChunkZ)) ||
+        long limit = MemoryBudget.GpuLimitBytes, used = MemoryBudget.GpuVertexUsedBytes;
+        long free = GpuRoom.FreeBytes(limit, MemoryBudget.GpuBytes, MemoryBudget.GpuVertexCapacityBytes, used);
+        int resident = MemoryBudget.GpuResidentChunks;
+        (long All, long Full) Ring(int radius) =>
+            NextRingChunks(radius, requested, cameraChunkX, cameraChunkY, cameraChunkZ);
+        GpuSlots slots = MemoryBudget.GpuSlots;
+        if (!GpuRoom.StepGrowth(_gpuDistance, _streamingClock.Elapsed.TotalSeconds, requested, limit, free,
+                radius => GpuRoom.RingBytes(Ring(radius).All, used, resident, ChunkEstimateBytes),
+                radius =>
+                {
+                    var (all, full) = Ring(radius);
+                    return GpuRoom.SlotsFit(all, full, resident, slots, limit - MemoryBudget.GpuBytes,
+                        GpuViewCap.Shortage, _gpuDistance.LastRaiseFailed);
+                }) ||
             !GpuViewCap.Raise(cap, _gpuDistance.Cap))
             return;
 

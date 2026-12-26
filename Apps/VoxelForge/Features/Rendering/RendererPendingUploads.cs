@@ -154,11 +154,7 @@ internal sealed partial class VoxelOpenGlRenderer
             UploadChunkOrMakeRoom(key, mesh, streamCenter);
         int farOnlyCount = _farOnlyUploads.Count;
         _farOnlyUploads.Clear();
-        if (_evictedChunks.Count > 0)
-        {
-            ViewDistanceLowered?.Invoke(MemoryBudget.GpuRadiusCap, _evictedChunks.ToArray());
-            _evictedChunks.Clear();
-        }
+        ReportEvictions();
 
         if (overlayPending)
         {
@@ -193,36 +189,20 @@ internal sealed partial class VoxelOpenGlRenderer
         _uploadOrder = new();
 
     /// <summary>
-    /// Uploads a chunk. When GPU memory runs out, cached chunks are dropped first, then the
-    /// farthest, those behind the camera before those in view (the incoming one if nothing is
-    /// worse), and the view distance is lowered so that they are not streamed again.
+    /// Uploads a chunk. When GPU memory runs out, room is made with what <see cref="GpuRoom"/>
+    /// names; with nothing farther left, the incoming chunk is dropped.
     /// </summary>
     private void UploadChunkOrMakeRoom((int X, int Y, int Z) key, IndexedChunkMesh mesh, Vector3 streamCenter)
     {
-        var center = ((int)MathF.Floor(streamCenter.X / 16f), (int)MathF.Floor(streamCenter.Y / 16f),
-            (int)MathF.Floor(streamCenter.Z / 16f));
-        StreamingFocus? focus = StreamingFocus.Current;
-        int Radius((int X, int Y, int Z) chunk) => RegionLod.ChunkRadius(
-            chunk.X - center.Item1, chunk.Y - center.Item2, chunk.Z - center.Item3);
-        List<EvictionCandidate>? farthestFirst = null;
-        EvictionCandidate incoming = default;
-        int next = 0;
-        while (!TryUploadChunk(key, mesh))
+        RoomSearch? room = null;
+        while (!TryUploadChunk(key, mesh, out GpuShortage shortage))
         {
-            if (farthestFirst is null)
-            {
-                farthestFirst = EvictionOrder.FarthestFirst(_chunks.Keys, center, focus);
-                incoming = EvictionOrder.Measure(key, center, focus);
-            }
-            while (next < farthestFirst.Count && farthestFirst[next].Chunk == key) next++;
-            bool dropIncoming = next >= farthestFirst.Count || farthestFirst[next].Distance <= incoming.Distance;
-            EvictionCandidate victim = dropIncoming ? incoming : farthestFirst[next++];
-            EvictChunk(victim.Chunk);
-            _evictedChunks.Add(victim.Chunk);
-            // Dropping a cached chunk costs no view distance.
-            if (!victim.Cached)
-                GpuViewCap.Lower(Math.Max(StreamingPolicy.MinimumRadius, Radius(victim.Chunk) - 1));
-            if (dropIncoming) return;
+            room ??= new RoomSearch(streamCenter, RegionOf(key), key);
+            if (MakeRoom(room, shortage)) continue;
+            EvictChunk(key);
+            _evictedChunks.Add(key);
+            NoteDropped(room.Incoming, shortage);
+            return;
         }
     }
 
@@ -239,8 +219,9 @@ internal sealed partial class VoxelOpenGlRenderer
     }
 
     /// <summary>Changes nothing and returns false when the chunk does not fit.</summary>
-    private bool TryUploadChunk((int X, int Y, int Z) key, IndexedChunkMesh mesh)
+    private bool TryUploadChunk((int X, int Y, int Z) key, IndexedChunkMesh mesh, out GpuShortage shortage)
     {
+        shortage = GpuShortage.Light;
         if (mesh.IsEmpty)
         {
             SetFarChunk(key, mesh.Far);
@@ -261,13 +242,14 @@ internal sealed partial class VoxelOpenGlRenderer
         // Ray data goes into its own slots first; the previous slots stay in use
         // until the whole replacement is known to fit.
         RayChunkGpu? ray = null;
-        if (mesh.Ray is not null && !TryUploadRayChunk(mesh.Ray, out ray))
+        if (mesh.Ray is not null && !TryUploadRayChunk(mesh.Ray, out ray, out shortage))
         {
             if (lightAdded) RemoveChunkLight(key);
             return false;
         }
 
         // Ray-only chunks need no vertex range, only ordering metadata.
+        shortage = GpuShortage.Vertices;
         int offset = -1, capacity = 0;
         bool reuse = false, resized = false;
         if (mesh.VertexCount > 0)
@@ -309,7 +291,10 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             AccountChunkMeshRemoval(previous!);
             if (!reuse && !resized && previous!.VertexCapacityBytes > 0)
+            {
                 _chunkVertexRanges.Free(previous.VertexOffsetBytes, previous.VertexCapacityBytes);
+                _vertexFrees++;
+            }
         }
         Interlocked.Increment(ref _residentChunkMeshCount);
         Interlocked.Add(ref _residentChunkVertexCount, uploaded.VertexCount);

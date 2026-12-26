@@ -78,7 +78,9 @@ internal sealed partial class VoxelOpenGlRenderer
                     uploadCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
         }
-        if (processChunkUploads) ProcessFarBuilds();
+        if (processChunkUploads) ProcessFarBuilds(frame.StreamCenter);
+        MemoryBudget.NoteGpuVertexUse(_chunkVertexBufferCapacityBytes, _chunkVertexRanges.Used, _chunks.Count);
+        MemoryBudget.GpuSlots = SlotUses();
         ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures, optimizations.SmoothFarTextures);
 
         // The common editor frame has no particles. Avoid entering the shared command

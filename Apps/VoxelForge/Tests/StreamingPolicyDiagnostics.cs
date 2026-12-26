@@ -149,8 +149,9 @@ internal static class StreamingPolicyDiagnostics
         for (time = 41; time < 80; time += 1) distance.Step(time, 12, false, 0, 100, Ring);
         Require(distance.Cap == int.MaxValue, "Back to the full distance.");
         distance.Step(100, 12, true, 100, 100, Ring);
-        Require(distance.Step(101, 6, false, 100, 100, Ring) && distance.Cap == int.MaxValue,
-            "A smaller setting is not limited by an older cap.");
+        Require(!distance.Step(101, 6, false, 100, 100, Ring) && distance.Cap == 11 &&
+            distance.Step(102, 6, false, 0, 100, Ring) && distance.Cap == int.MaxValue,
+            "A cap beyond the setting is lifted once there is room.");
         // A ring taken back right after growing makes the next try wait longer.
         distance.Reset();
         distance.Step(0, 12, true, 100, 100, Ring);

@@ -45,7 +45,10 @@ internal sealed partial class VoxelOpenGlRenderer
     private void DeleteChunkGpuMesh(ChunkGpuMesh mesh)
     {
         if (mesh.VertexCapacityBytes > 0)
+        {
             _chunkVertexRanges.Free(mesh.VertexOffsetBytes, mesh.VertexCapacityBytes);
+            _vertexFrees++;
+        }
         AccountChunkMeshRemoval(mesh);
     }
 

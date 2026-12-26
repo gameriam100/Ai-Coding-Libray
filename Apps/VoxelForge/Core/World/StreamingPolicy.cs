@@ -212,12 +212,16 @@ internal sealed class StreamingDistance
         _raiseWait = RaiseInterval;
     }
 
+    /// <summary>A ring was taken back soon after it was given, and none has held since.</summary>
+    public bool LastRaiseFailed => _raiseWait > RaiseInterval;
+
     /// <summary>Memory changed: try the next ring soon, however often it failed before.</summary>
     public void ResetWait() => _raiseWait = RaiseInterval;
 
     /// <param name="requested">The distance the settings ask for, in chunks.</param>
     /// <param name="shortfall">A chunk in view inside the current distance did not fit.</param>
-    /// <param name="nextRingBytes">What one more ring would take; asked only when it matters.</param>
+    /// <param name="nextRingBytes">What the next step would add beyond the radius given: one more ring, or at the
+    /// requested distance the ring kept beyond the view once there is no cap. Asked only when it matters.</param>
     /// <returns>True when the cap changed.</returns>
     public bool Step(double seconds, int requested, bool shortfall, long used, long budget, Func<int, long> nextRingBytes)
     {
@@ -232,15 +236,11 @@ internal sealed class StreamingDistance
             return true;
         }
         if (Cap == int.MaxValue) return false;
-        if (Cap >= requested)
-        {
-            Cap = int.MaxValue;
-            return true;
-        }
         // The last ring has held: growing is working, so stop holding back.
         if (_lastChange == _lastRaise && seconds - _lastRaise >= 5) _raiseWait = RaiseInterval;
-        if (seconds - _lastChange < _raiseWait || used + nextRingBytes(Cap) > budget - budget / 10) return false;
-        Cap = Cap + 1 >= requested ? int.MaxValue : Cap + 1;
+        if (seconds - _lastChange < _raiseWait || used + nextRingBytes(current) > budget - budget / 10) return false;
+        // Lifting the cap grows too: without one, chunks are loaded a ring beyond the view.
+        Cap = Cap >= requested ? int.MaxValue : Cap + 1;
         _lastChange = _lastRaise = seconds;
         return true;
     }

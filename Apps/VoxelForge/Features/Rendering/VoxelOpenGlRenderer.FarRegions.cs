@@ -19,6 +19,8 @@ internal sealed partial class VoxelOpenGlRenderer
         public long BuiltRevision = -1;
         public bool HasMesh;
         public int Offset, Capacity, VertexCount;
+        // A region drawn from its chunks did not get this mesh: no retry until it or the room changes.
+        public long RefusedRevision = -1, RefusedAtFree;
     }
 
     private sealed class FarRegion
@@ -93,7 +95,10 @@ internal sealed partial class VoxelOpenGlRenderer
         LevelSwap swap = state.Swap;
         // A shown mesh may lag an edit by a frame; a swap needs a current one.
         bool Stale(int level) => level > 0 && state.At(level).BuiltRevision != state.Revision;
-        int build = Stale(wanted) ? wanted : Stale(swap.Level) ? swap.Level : 0;
+        // A level that found no room waits, unless the region would show nothing without it.
+        bool Due(int level) => Stale(level) && (NeedsMesh(state, level, farOnly) ||
+            state.At(level).RefusedRevision != state.Revision || state.At(level).RefusedAtFree != _vertexFrees);
+        int build = Due(wanted) ? wanted : Due(swap.Level) ? swap.Level : 0;
         bool showsNothing = farOnly && swap.Level == 0;
         if (build > 0 && !state.Building &&
             _farBuildsInFlight < (showsNothing ? MaxFirstFarBuildsInFlight : MaxFarBuildsInFlight))
@@ -110,6 +115,13 @@ internal sealed partial class VoxelOpenGlRenderer
             for (int level = 1; level <= RegionLod.Levels; level++)
                 if (level != swap.Level) FreeFarMesh(state.At(level), forget: true);
         return swap.Level > 0 || swap.Swapping ? state : null;
+    }
+
+    /// <summary>True when chunks with far data only would show nothing without this level's mesh.</summary>
+    private static bool NeedsMesh(FarRegion state, int level, bool farOnly)
+    {
+        int shown = state.Swap.Level;
+        return farOnly && !(shown > 0 && shown != level && state.At(shown).HasMesh);
     }
 
     private void StartFarBuild(GraphicsRegionKey region, FarRegion state, int level)
@@ -149,7 +161,7 @@ internal sealed partial class VoxelOpenGlRenderer
     /// Uploads finished far meshes within what the chunk uploads left of this frame's time
     /// cap; the rest stays queued. Runs with the context current.
     /// </summary>
-    private void ProcessFarBuilds()
+    private void ProcessFarBuilds(Vector3 streamCenter)
     {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         while (_farBuilt.TryPeek(out FarBuild next))
@@ -168,29 +180,77 @@ internal sealed partial class VoxelOpenGlRenderer
             if (!_farRegions.TryGetValue(build.Region, out FarRegion? state) || !ReferenceEquals(state, build.State))
                 continue;
             FarMesh mesh = state.At(build.Level);
-            FreeFarMesh(mesh);
-            mesh.BuiltRevision = build.Revision;
-            if (build.Vertices is null) continue;
-            if (build.Vertices.Length > 0)
+            // A failed or oversized build has no mesh; it is not retried until the region changes.
+            if (build.Vertices is not { Length: > 0 })
             {
-                int capacity = NextChunkBufferCapacity(build.Vertices.Length * BytesPerVertex);
-                // No room: the chunks stay on screen until the region changes.
-                if (!EnsureSharedQuadIndexBuffer() || !TryAllocateChunkRange(capacity, out int offset)) continue;
-                GL.BindVertexArray(_chunkVao);
-                GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
-                UploadPackedChunkVertices(offset, build.Vertices);
-                GL.BindVertexArray(0);
-                _lastUploadedBytes += (long)build.Vertices.Length * BytesPerVertex;
-                (mesh.Offset, mesh.Capacity) = (offset, capacity);
+                FreeFarMesh(mesh);
+                mesh.BuiltRevision = build.Revision;
+                mesh.HasMesh = build.Vertices is not null;
+                continue;
             }
+            if (!PlaceFarMesh(build, state, mesh, streamCenter)) continue;
+            mesh.BuiltRevision = build.Revision;
             mesh.VertexCount = build.Vertices.Length;
             mesh.HasMesh = true;
         }
+        if (_evictedChunks.Count == 0) return;
+        RebuildResidentRegionEntries();
+        ReleaseEmptyFarRegions();
+        ReportEvictions();
+    }
+
+    /// <summary>
+    /// Uploads a far mesh. The old one is kept until there is a place for the new one. A region
+    /// that would show nothing without it gets room like a chunk does, or is dropped as a whole;
+    /// any other stays as it is and is tried again when something was freed.
+    /// </summary>
+    private bool PlaceFarMesh(in FarBuild build, FarRegion state, FarMesh mesh, Vector3 streamCenter)
+    {
+        PackedVoxelVertex[] vertices = build.Vertices!;
+        int capacity = NextChunkBufferCapacity(vertices.Length * BytesPerVertex);
+        bool needed = NeedsMesh(state, build.Level, HasFarOnlyChunk(build.Region));
+        RoomSearch? room = null;
+        int offset;
+        while (true)
+        {
+            if (mesh.Capacity == capacity) { offset = mesh.Offset; break; }
+            if (EnsureSharedQuadIndexBuffer() && TryAllocateChunkRange(capacity, out offset))
+            {
+                FreeFarMesh(mesh);
+                break;
+            }
+            if (mesh.Capacity > capacity) { (offset, capacity) = (mesh.Offset, mesh.Capacity); break; }
+            if (needed)
+            {
+                room ??= new RoomSearch(streamCenter, (build.Region.X, build.Region.Y, build.Region.Z), null);
+                if (MakeRoom(room, GpuShortage.Vertices)) continue;
+            }
+            // Nothing farther is left: the old mesh's place is the last there is.
+            if (mesh.Capacity > 0) { FreeFarMesh(mesh, forget: true); continue; }
+            if (needed)
+            {
+                NoteDropped(room!.Incoming, GpuShortage.Vertices);
+                DropRegion((build.Region.X, build.Region.Y, build.Region.Z));
+            }
+            else (mesh.RefusedRevision, mesh.RefusedAtFree) = (build.Revision, _vertexFrees);
+            return false;
+        }
+        GL.BindVertexArray(_chunkVao);
+        GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
+        UploadPackedChunkVertices(offset, vertices);
+        GL.BindVertexArray(0);
+        _lastUploadedBytes += (long)vertices.Length * BytesPerVertex;
+        (mesh.Offset, mesh.Capacity) = (offset, capacity);
+        return true;
     }
 
     private void FreeFarMesh(FarMesh mesh, bool forget = false)
     {
-        if (mesh.Capacity > 0) _chunkVertexRanges.Free(mesh.Offset, mesh.Capacity);
+        if (mesh.Capacity > 0)
+        {
+            _chunkVertexRanges.Free(mesh.Offset, mesh.Capacity);
+            _vertexFrees++;
+        }
         mesh.Capacity = mesh.VertexCount = 0;
         mesh.HasMesh = false;
         if (forget) mesh.BuiltRevision = -1;

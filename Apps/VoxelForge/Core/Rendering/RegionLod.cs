@@ -140,6 +140,14 @@ internal static class GpuViewCap
     public static int Radius => Volatile.Read(ref _radius);
     public static int Clamp(int radiusChunks) => Math.Min(radiusChunks, Radius);
 
+    private static int _shortage;
+    /// <summary>What ran out when something in view was last dropped.</summary>
+    public static GpuShortage Shortage
+    {
+        get => (GpuShortage)Volatile.Read(ref _shortage);
+        set => Volatile.Write(ref _shortage, (int)value);
+    }
+
     /// <summary>True when the radius became smaller.</summary>
     public static bool Lower(int radiusChunks)
     {
