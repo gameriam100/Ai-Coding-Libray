@@ -274,7 +274,12 @@ internal static class BulkEditDiagnostics
         Match(world, before, $"seed {seed}: preparing leaves the world alone");
 
         var undo = new EditStep();
+        world.Blocks.AcknowledgeAllChanges();
         Apply(world, target, undo);
+        // Saving must see every swapped column, also one that is now empty.
+        var dirty = world.Blocks.CaptureDirtyChunkSnapshots(includeAll: false)
+            .Select(s => new ColumnKey(s.X, s.Section, s.Z)).ToHashSet();
+        Check(dirty.SetEquals(target.Columns.Keys), $"seed {seed}: swapped columns are saved");
         Match(world, model, $"seed {seed} edit");
 
         long added = model.Blocks.Keys.LongCount(c => !before.Blocks.ContainsKey(c));
