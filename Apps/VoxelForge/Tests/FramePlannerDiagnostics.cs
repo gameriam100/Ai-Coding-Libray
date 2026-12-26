@@ -13,6 +13,8 @@ internal static class FramePlannerDiagnostics
         StreamsAreBusyAndQuietFramesFull();
         GpuLimitSpacesFrames();
         DistanceShrinksOnlyWhenNeededAndComesBack();
+        ACpuCutDoesNotHoldResolution();
+        FenceWaitSaysWhetherItPassed();
         Require(UploadTimeBudget.MayStartAnother(0, 50, 2), "The first upload must always run.");
         Require(UploadTimeBudget.MayStartAnother(1, 1.9, 2), "Uploads under the cap must continue.");
         Require(!UploadTimeBudget.MayStartAnother(1, 2.0, 2), "Uploads at the cap must stop.");
@@ -203,6 +205,35 @@ internal static class FramePlannerDiagnostics
         Require(distance.Step == deepest - 1, "Then one step at a time.");
         for (int i = 0; i < 600; i++) distance.Observe(0.1, distance.Step, true, now += 100);
         Require(distance.Step == 0 && distance.Cap(192, 48) == 192, "Full distance returns.");
+    }
+
+    // The host's rule: a cut distance comes back before resolution does.
+    private static void ACpuCutDoesNotHoldResolution()
+    {
+        var resolution = new ResolutionController();
+        var distance = new DrawDistanceController();
+        long now = 0;
+        void Frame(double cpu, double gpuAtFull)
+        {
+            float scale = resolution.Current(1f, 0.6f);
+            double gpu = gpuAtFull * scale * scale;
+            if (!distance.ComesBackFirst(cpu) || gpu > 10) resolution.Observe(gpu, scale, 10, 1f, 0.6f);
+            distance.Observe(DrawDistanceController.Load(cpu, gpu, 0, scale <= 0.601f), distance.Step, true, now += 50);
+        }
+        for (int i = 0; i < 60; i++) Frame(45, 90);
+        Require(resolution.Current(1f, 0.6f) < 0.7f && distance.Step > 0, "Both are cut.");
+        for (int i = 0; i < 2400; i++) Frame(30, 4);
+        Require(distance.Step > 0, "The processor keeps the distance cut.");
+        Require(resolution.Current(1f, 0.6f) == 1f, "The idle GPU draws sharp again.");
+        Require(distance.ComesBackFirst(8), "With a free processor the distance is first.");
+    }
+
+    private static void FenceWaitSaysWhetherItPassed()
+    {
+        int polls = 0, pauses = 0;
+        Require(FenceWait.Until(() => ++polls < 3 ? null : true, () => false, () => pauses++) && pauses == 2, "Passed.");
+        Require(!FenceWait.Until(() => null, () => ++pauses > 6, () => { }), "Given up: not passed.");
+        Require(!FenceWait.Until(() => false, () => false, () => { }), "A failed wait did not pass.");
     }
 
     private static void PassingTimeAndFpsReading()

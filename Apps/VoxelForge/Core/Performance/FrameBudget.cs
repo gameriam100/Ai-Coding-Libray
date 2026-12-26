@@ -24,6 +24,22 @@ internal static class GpuBudget
     }
 }
 
+internal static class FenceWait
+{
+    /// <summary>Asks until the fence answers or the caller gives up.</summary>
+    /// <param name="poll">Null while pending, else whether it passed.</param>
+    /// <returns>True only when it passed; otherwise the work may still be running.</returns>
+    public static bool Until(Func<bool?> poll, Func<bool> giveUp, Action pause)
+    {
+        while (!giveUp())
+        {
+            if (poll() is bool passed) return passed;
+            pause();
+        }
+        return false;
+    }
+}
+
 /// <summary>
 /// Last resort when the lowest resolution still cannot hold about 25 frames a second:
 /// draws a shorter distance, step by step, and gives it back once there is room.
@@ -52,6 +68,19 @@ internal sealed class DrawDistanceController
     private long _calmNeeded = ShortestCalmMilliseconds;
 
     public int Step { get; private set; }
+
+    /// <summary>
+    /// True while a cut distance has to come back before resolution rises. Not while the
+    /// processor alone keeps it cut: then the picture may sharpen, it costs no distance.
+    /// </summary>
+    public bool ComesBackFirst(double cpuMilliseconds) => Step > 0 && FitsOneStepUp(cpuMilliseconds / FrameMilliseconds);
+
+    // Cost grows roughly with the area drawn.
+    private bool FitsOneStepUp(double load)
+    {
+        double ratio = Factors[Step - 1] / Factors[Step];
+        return load * ratio * ratio < GrowBelowLoad;
+    }
 
     /// <summary>
     /// How full a frame is against 25 fps; over 1 is too slow. A slow GPU only counts
@@ -93,9 +122,7 @@ internal sealed class DrawDistanceController
 
         _slow = 0;
         if (Step == 0) return;
-        // Cost grows roughly with the area drawn.
-        double ratio = Factors[Step - 1] / Factors[Step];
-        if (load * ratio * ratio >= GrowBelowLoad) { _calm = 0; return; }
+        if (!FitsOneStepUp(load)) { _calm = 0; return; }
         if (_calm++ == 0) _calmSince = nowMilliseconds;
         if (_calm < CalmFramesToGrow || nowMilliseconds - _calmSince < _calmNeeded) return;
         Step--;

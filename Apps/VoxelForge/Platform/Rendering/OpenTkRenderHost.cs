@@ -621,7 +621,8 @@ internal sealed class OpenTkRenderHost : IDisposable
                 ResolutionController resolution = tag.Kind == FrameKind.Sky ? skyResolution : busyResolution;
                 double target = ResolutionController.TargetGpuMilliseconds(tag.FrameRateLimit, tag.LimitPercent);
                 // A cut distance comes back before resolution does.
-                if (tag.Kind == FrameKind.Sky || drawDistance.Step == 0 || sample.GpuMilliseconds > target)
+                if (tag.Kind == FrameKind.Sky || !drawDistance.ComesBackFirst(tag.CpuMilliseconds) ||
+                    sample.GpuMilliseconds > target)
                     resolution.Observe(sample.GpuMilliseconds, tag.Scale, target, tag.StaticScale, tag.Floor);
                 if (tag.Kind == FrameKind.Busy)
                     drawDistance.Observe(DrawDistanceController.Load(tag.CpuMilliseconds, sample.GpuMilliseconds,

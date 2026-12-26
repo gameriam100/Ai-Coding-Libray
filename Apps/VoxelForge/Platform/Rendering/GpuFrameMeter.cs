@@ -54,20 +54,23 @@ internal sealed class GpuFrameMeter : IDisposable
     /// <summary>
     /// Blocks until the GPU has finished everything submitted and returns the wall time
     /// since <see cref="Begin"/>. <paramref name="pause"/> sleeps about a millisecond.
+    /// After giving up the frame stays unfinished: <see cref="TryTake"/> only polls it.
     /// </summary>
     public double WaitForFrame(Func<bool> abort, Action pause)
     {
         IntPtr fence = GL.FenceSync(SyncCondition.SyncGpuCommandsComplete, WaitSyncFlags.None);
         var flags = ClientWaitSyncFlags.SyncFlushCommandsBit;
         // A driver that never signals must not hang the render thread.
-        while (!abort() && Stopwatch.GetElapsedTime(_began).TotalSeconds < 2)
+        bool passed = FenceWait.Until(() =>
         {
-            if (GL.ClientWaitSync(fence, flags, 0) != WaitSyncStatus.TimeoutExpired) break;
+            WaitSyncStatus status = GL.ClientWaitSync(fence, flags, 0);
             flags = ClientWaitSyncFlags.None;
-            pause();
-        }
+            return status == WaitSyncStatus.TimeoutExpired ? null : status != WaitSyncStatus.WaitFailed;
+        }, () => abort() || Stopwatch.GetElapsedTime(_began).TotalSeconds >= 2, pause);
         GL.DeleteSync(fence);
-        return _wallMilliseconds = Stopwatch.GetElapsedTime(_began).TotalMilliseconds;
+        double milliseconds = Stopwatch.GetElapsedTime(_began).TotalMilliseconds;
+        if (passed) _wallMilliseconds = milliseconds;
+        return milliseconds;
     }
 
     /// <summary>The oldest finished frame, if any.</summary>
