@@ -26,11 +26,11 @@ internal static class RegionLod
     }
 
     /// <summary>
-    /// Where a level starts. Cubes double once the next finer cube is under about 4 pixels:
-    /// 4 and 8 times the block level's distance.
+    /// Where a level starts: 6 and 12 times the block level's distance, where its cubes are
+    /// about 5 pixels wide.
     /// </summary>
     public static float Threshold(int level, float switchDistance) =>
-        level <= 1 ? switchDistance : switchDistance * (level == 2 ? 4f : 8f);
+        level <= 1 ? switchDistance : switchDistance * (level == 2 ? 6f : 12f);
 
     /// <summary>Blocks per cube edge of a far level.</summary>
     public static int CubeSize(int level) => level <= 1 ? 1 : 1 << (level - 1);

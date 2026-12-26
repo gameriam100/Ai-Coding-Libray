@@ -167,8 +167,8 @@ internal sealed class FarChunkBuilder
 /// <summary>
 /// One merged mesh for a 32^3 region (2x2x2 chunks). Level 1 keeps every block and shows
 /// partial shapes at 4x4x4; levels 2 and 3 draw one cube for 2x2x2 and 4x4x4 blocks. A
-/// coarse cube is filled when any block in it is, so each level covers the finer ones and
-/// neighbouring levels cannot leave a gap. Pure and thread safe, so the renderer can run it
+/// coarse cell covers every block in it (a row one block thick as its bounds, anything wider
+/// as the whole cube), so neighbouring levels cannot leave a gap. Pure and thread safe, so the renderer can run it
 /// on a worker.
 /// </summary>
 internal static class FarRegionMesher
@@ -405,7 +405,8 @@ internal static class FarRegionMesher
         int n = Size / s, p = n + 2;
         var materials = new ushort[n * n * n];
         var occupancy = new byte[p * p * p];
-        // Cells with no full cube but enough partial content: bounds in voxels within the cell.
+        // Cells drawn as their bounds (voxels within the cell): thin rows of blocks, and cells
+        // with no full cube but enough partial content.
         var partial = new List<(int X, int Y, int Z, int MinX, int MinY, int MinZ, int MaxX, int MaxY, int MaxZ, ushort Material)>();
         Span<ushort> tops = stackalloc ushort[s * s];
         bool hasCubes = false;
@@ -415,15 +416,30 @@ internal static class FarRegionMesher
         {
             token.ThrowIfCancellationRequested();
             // The colour seen from above: the topmost block of each column, the commonest wins.
-            int columns = 0;
+            int columns = 0, volume = 0;
+            int minX = s * 16, minY = s * 16, minZ = s * 16, maxX = 0, maxY = 0, maxZ = 0;
+            ushort top = 0;
+            void Grow(int x0, int y0, int z0, int x1, int y1, int z1, ushort material)
+            {
+                minX = Math.Min(minX, x0);
+                minY = Math.Min(minY, y0);
+                minZ = Math.Min(minZ, z0);
+                maxX = Math.Max(maxX, x1);
+                if (y1 > maxY) (maxY, top) = (y1, material);
+                maxZ = Math.Max(maxZ, z1);
+            }
             for (int z = 0; z < s; z++)
             for (int x = 0; x < s; x++)
-            for (int y = s - 1; y >= 0; y--)
             {
-                ushort material = region.Cube(cx * s + x, cy * s + y, cz * s + z);
-                if (material == 0) continue;
-                tops[columns++] = material;
-                break;
+                bool topmost = true;
+                for (int y = s - 1; y >= 0; y--)
+                {
+                    ushort material = region.Cube(cx * s + x, cy * s + y, cz * s + z);
+                    if (material == 0) continue;
+                    if (topmost) tops[columns++] = material;
+                    topmost = false;
+                    Grow(x * 16, y * 16, z * 16, x * 16 + 16, y * 16 + 16, z * 16 + 16, material);
+                }
             }
             if (columns > 0)
             {
@@ -436,14 +452,17 @@ internal static class FarRegionMesher
                         if (tops[j] == tops[i]) count++;
                     if (count > bestCount) (best, bestCount) = (tops[i], count);
                 }
-                materials[cx + n * (cy + n * cz)] = best;
-                occupancy[cx + 1 + p * (cy + 1 + p * (cz + 1))] = 1;
-                hasCubes = true;
-                continue;
+                top = best;
+                // Pillars and walls one block thick keep their outline; anything wider is a cube.
+                if (maxX - minX > 16 && maxZ - minZ > 16)
+                {
+                    materials[cx + n * (cy + n * cz)] = best;
+                    occupancy[cx + 1 + p * (cy + 1 + p * (cz + 1))] = 1;
+                    hasCubes = true;
+                    continue;
+                }
             }
 
-            int volume = 0, minX = s * 16, minY = s * 16, minZ = s * 16, maxX = 0, maxY = 0, maxZ = 0;
-            ushort top = 0;
             for (int z = 0; z < s; z++)
             for (int y = 0; y < s; y++)
             for (int x = 0; x < s; x++)
@@ -452,15 +471,12 @@ internal static class FarRegionMesher
                     continue;
                 volume += box.Mask != 0 ? BitOperations.PopCount(box.Mask) * 64
                     : (box.MaxX - box.MinX) * (box.MaxY - box.MinY) * (box.MaxZ - box.MinZ);
-                minX = Math.Min(minX, x * 16 + box.MinX);
-                minY = Math.Min(minY, y * 16 + box.MinY);
-                minZ = Math.Min(minZ, z * 16 + box.MinZ);
-                maxX = Math.Max(maxX, x * 16 + box.MaxX);
-                if (y * 16 + box.MaxY > maxY) (maxY, top) = (y * 16 + box.MaxY, box.Material);
-                maxZ = Math.Max(maxZ, z * 16 + box.MaxZ);
+                Grow(x * 16 + box.MinX, y * 16 + box.MinY, z * 16 + box.MinZ,
+                    x * 16 + box.MaxX, y * 16 + box.MaxY, z * 16 + box.MaxZ, box.Material);
             }
             // Too little to show at this size: under a 32nd of the cube.
-            if (volume >= s * s * s * 128) partial.Add((cx, cy, cz, minX, minY, minZ, maxX, maxY, maxZ, top));
+            if (columns > 0 || volume >= s * s * s * 128)
+                partial.Add((cx, cy, cz, minX, minY, minZ, maxX, maxY, maxZ, top));
         }
 
         // Faces on the region border are hidden only by full blocks behind their whole area,

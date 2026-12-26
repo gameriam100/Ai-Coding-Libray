@@ -44,10 +44,10 @@ internal static class RegionLodDiagnostics
         Require(RegionLod.Level(0, 95, 100) == 0 && RegionLod.Level(1, 95, 100) == 1, "Keeps its form below.");
         Require(RegionLod.Level(0, 109, 100) == 1 && RegionLod.Level(1, 91, 100) == 0, "Swaps outside the band.");
         Require(RegionLod.Level(1, 1000, 0) == 0, "Off.");
-        Require(RegionLod.Level(0, 399, 100) == 1 && RegionLod.Level(0, 409, 100) == 2 &&
-            RegionLod.Level(2, 395, 100) == 2 && RegionLod.Level(2, 391, 100) == 1, "Level 2 at four times.");
-        Require(RegionLod.Level(0, 809, 100) == 3 && RegionLod.Level(3, 795, 100) == 3 &&
-            RegionLod.Level(2, 805, 100) == 2, "Level 3 at eight times.");
+        Require(RegionLod.Level(0, 599, 100) == 1 && RegionLod.Level(0, 609, 100) == 2 &&
+            RegionLod.Level(2, 595, 100) == 2 && RegionLod.Level(2, 591, 100) == 1, "Level 2 at six times.");
+        Require(RegionLod.Level(0, 1209, 100) == 3 && RegionLod.Level(3, 1195, 100) == 3 &&
+            RegionLod.Level(2, 1205, 100) == 2, "Level 3 at twelve times.");
         Require(RegionLod.CubeSize(1) == 1 && RegionLod.CubeSize(2) == 2 && RegionLod.CubeSize(3) == 4, "Cube sizes.");
     }
 
@@ -156,7 +156,7 @@ internal static class RegionLodDiagnostics
     {
         var builder = new FarChunkBuilder();
         builder.SetCube(0, 0, 0, 1);
-        builder.SetCube(1, 1, 0, 4);
+        builder.SetCube(1, 1, 1, 4);
         builder.SetCube(0, 1, 0, 4);
         var chunks = new Dictionary<(int, int, int), FarChunk> { [(0, 0, 0)] = builder.Build() };
         foreach (int level in new[] { 2, 3 })
@@ -169,6 +169,14 @@ internal static class RegionLodDiagnostics
             // Layers 3, 4 and 5 are the top block's; the bottom block's 0 to 2 are gone.
             Require(output.All(v => v.Layer is >= 3 and <= 5) && output.Any(v => v.Layer == 3), "The top colour.");
         }
+
+        // A pillar stays one block wide.
+        var pillar = new FarChunkBuilder();
+        for (int y = 0; y < 4; y++) pillar.SetCube(1, y, 1, 1);
+        List<PackedVoxelVertex> post = Mesh(new() { [(0, 0, 0)] = pillar.Build() }, 2);
+        Require(post.Count > 0 && post.All(v => Position(v).X is >= 0.99f and <= 2.01f &&
+            Position(v).Z is >= 0.99f and <= 2.01f) && MathF.Abs(post.Max(v => Position(v).Y) - 4f) < 0.01f,
+            "A pillar must keep its outline.");
 
         // A thin slab is not enough for a coarse cube, a thick one keeps its own height.
         var thin = new FarChunkBuilder();
@@ -209,29 +217,52 @@ internal static class RegionLodDiagnostics
             foreach (int level in new[] { 1, 2, 3 })
             {
                 int s = RegionLod.CubeSize(level);
-                // Fill the drawn surface by parity along X: a face pair bounds solid space.
-                var flips = new bool[33, 32, 32];
                 List<PackedVoxelVertex> output = Mesh(chunks, level);
-                for (int q = 0; q < output.Count; q += 4)
+                // Seen along each axis, nothing may show through a block, and nothing may
+                // stick out farther than the coarse cell that holds it.
+                for (int face = 0; face < 6; face++)
                 {
-                    if (output[q].Normal is not (2 or 3)) continue;
-                    var corners = Enumerable.Range(q, 4).Select(i => Position(output[i])).ToArray();
-                    int x = (int)MathF.Round(corners[0].X);
-                    for (int y = (int)MathF.Round(corners.Min(c => c.Y)); y < (int)MathF.Round(corners.Max(c => c.Y)); y++)
-                    for (int z = (int)MathF.Round(corners.Min(c => c.Z)); z < (int)MathF.Round(corners.Max(c => c.Z)); z++)
-                        flips[x, y, z] ^= true;
-                }
-                for (int y = 0; y < 32; y++)
-                for (int z = 0; z < 32; z++)
-                {
-                    bool inside = false;
-                    for (int x = 0; x < 32; x++)
+                    var drawn = new float[32, 32];
+                    for (int u = 0; u < 32; u++)
+                    for (int v = 0; v < 32; v++)
+                        drawn[u, v] = float.MaxValue;
+                    bool positive = face % 2 == 0;
+                    int axis = face switch { 0 or 1 => 1, 2 or 3 => 0, _ => 2 };
+                    // Depth counts from the side the face looks to; u and v are the other axes.
+                    (float D, float U, float V) Split(PackedVoxelVertex vertex)
                     {
-                        inside ^= flips[x, y, z];
-                        bool any = false;
-                        for (int i = 0; i < s * s * s && !any; i++)
-                            any = cube[x / s * s + i % s, y / s * s + i / s % s, z / s * s + i / (s * s)];
-                        Require(inside == any, $"Level {level} drew a wrong cell.");
+                        var (x, y, z) = Position(vertex);
+                        var (d, u, v) = axis switch { 0 => (x, y, z), 1 => (y, x, z), _ => (z, x, y) };
+                        return (positive ? 32 - d : d, u, v);
+                    }
+                    for (int q = 0; q < output.Count; q += 4)
+                    {
+                        if (output[q].Normal != face) continue;
+                        var corners = Enumerable.Range(q, 4).Select(i => Split(output[i])).ToArray();
+                        for (int u = (int)MathF.Round(corners.Min(c => c.U)); u < (int)MathF.Round(corners.Max(c => c.U)); u++)
+                        for (int v = (int)MathF.Round(corners.Min(c => c.V)); v < (int)MathF.Round(corners.Max(c => c.V)); v++)
+                            drawn[u, v] = Math.Min(drawn[u, v], corners[0].D);
+                    }
+                    int First(int u, int v)
+                    {
+                        for (int d = 0; d < 32; d++)
+                        {
+                            int at = positive ? 31 - d : d;
+                            if (axis switch { 0 => cube[at, u, v], 1 => cube[u, at, v], _ => cube[u, v, at] }) return d;
+                        }
+                        return int.MaxValue;
+                    }
+                    for (int u = 0; u < 32; u++)
+                    for (int v = 0; v < 32; v++)
+                    {
+                        int fine = First(u, v), coarse = int.MaxValue;
+                        for (int i = 0; i < s * s; i++)
+                            coarse = Math.Min(coarse, First(u / s * s + i % s, v / s * s + i / s));
+                        if (fine != int.MaxValue)
+                            Require(drawn[u, v] <= fine + 0.01f, $"Level {level} left a hole.");
+                        if (drawn[u, v] != float.MaxValue)
+                            Require(coarse != int.MaxValue && drawn[u, v] >= coarse / s * s - 0.01f,
+                                $"Level {level} grew past its cell.");
                     }
                 }
             }
