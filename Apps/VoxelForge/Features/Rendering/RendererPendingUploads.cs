@@ -192,32 +192,24 @@ internal sealed partial class VoxelOpenGlRenderer
         StreamingFocus? focus = StreamingFocus.Current;
         int Radius((int X, int Y, int Z) chunk) => RegionLod.ChunkRadius(
             chunk.X - center.Item1, chunk.Y - center.Item2, chunk.Z - center.Item3);
-        bool Cached((int X, int Y, int Z) chunk) => focus?.IsCached?.Invoke(chunk) == true;
-        // A chunk behind counts as half as far again; a cached one as farther than any other.
-        double Distance((int X, int Y, int Z) chunk)
-        {
-            double dx = chunk.X - center.Item1, dy = chunk.Y - center.Item2, dz = chunk.Z - center.Item3;
-            double distance = dx * dx + dy * dy + dz * dz;
-            bool behind = focus is not null && StreamingPolicy.Tier(chunk.X, chunk.Y, chunk.Z, focus) == 2;
-            return (behind ? distance * 2.25 : distance) + (Cached(chunk) ? 1e12 : 0);
-        }
-
-        List<(int X, int Y, int Z)>? farthestFirst = null;
+        List<EvictionCandidate>? farthestFirst = null;
+        EvictionCandidate incoming = default;
         int next = 0;
         while (!TryUploadChunk(key, mesh))
         {
             if (farthestFirst is null)
             {
-                farthestFirst = new List<(int X, int Y, int Z)>(_chunks.Keys);
-                farthestFirst.Sort((a, b) => Distance(b).CompareTo(Distance(a)));
+                farthestFirst = EvictionOrder.FarthestFirst(_chunks.Keys, center, focus);
+                incoming = EvictionOrder.Measure(key, center, focus);
             }
-            while (next < farthestFirst.Count && farthestFirst[next] == key) next++;
-            bool dropIncoming = next >= farthestFirst.Count || Distance(farthestFirst[next]) <= Distance(key);
-            var victim = dropIncoming ? key : farthestFirst[next++];
-            EvictChunk(victim);
-            _evictedChunks.Add(victim);
+            while (next < farthestFirst.Count && farthestFirst[next].Chunk == key) next++;
+            bool dropIncoming = next >= farthestFirst.Count || farthestFirst[next].Distance <= incoming.Distance;
+            EvictionCandidate victim = dropIncoming ? incoming : farthestFirst[next++];
+            EvictChunk(victim.Chunk);
+            _evictedChunks.Add(victim.Chunk);
             // Dropping a cached chunk costs no view distance.
-            if (!Cached(victim)) GpuViewCap.Lower(Math.Max(StreamingPolicy.MinimumRadius, Radius(victim) - 1));
+            if (!victim.Cached)
+                GpuViewCap.Lower(Math.Max(StreamingPolicy.MinimumRadius, Radius(victim.Chunk) - 1));
             if (dropIncoming) return;
         }
     }
