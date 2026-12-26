@@ -53,9 +53,11 @@ public partial class MainWindow
 
     private void RenderQuickAccess()
     {
-        RenderQuickRow(FavoriteBlocksPanel, _favoriteIds.Select(id => _blocks.FirstOrDefault(b => b.Id == id)).Where(b => b is not null).Cast<BlockDefinition>().Take(9).ToList(), true);
-        RenderQuickRow(RecentBlocksPanel, _recentIds.Select(id => _blocks.FirstOrDefault(b => b.Id == id)).Where(b => b is not null).Cast<BlockDefinition>().Take(9).ToList(), false);
+        RenderQuickRow(FavoriteBlocksPanel, StarRules.Visible(_favoriteIds, QuickBlock), true);
+        RenderQuickRow(RecentBlocksPanel, StarRules.Visible(_recentIds, QuickBlock), false);
     }
+
+    private BlockDefinition? QuickBlock(string id) => _blocks.FirstOrDefault(b => b.Id == id && !b.IsDeleted);
 
     private void RenderQuickRow(Panel panel, List<BlockDefinition> blocks, bool favorites)
     {
@@ -86,7 +88,7 @@ public partial class MainWindow
         if (_favoriteIds.Contains(blockId)) _favoriteIds.Remove(blockId);
         else
         {
-            if (_favoriteIds.Count >= 9)
+            if (StarRules.IsFull(_favoriteIds, id => QuickBlock(id) is not null))
             {
                 ShowStatus("Stars full");
                 return;
@@ -106,8 +108,9 @@ public partial class MainWindow
             if (data is null) return;
             data.Favorites ??= [];
             data.Recent ??= [];
-            foreach (var id in data.Favorites.Where(id => !string.IsNullOrWhiteSpace(id) && _blocks.Any(b => b.Id == id)).Take(9)) _favoriteIds.Add(id);
-            foreach (var id in data.Recent.Where(id => !string.IsNullOrWhiteSpace(id) && _blocks.Any(b => b.Id == id)).Take(9)) _recentIds.AddLast(id);
+            // Unknown ids stay: a custom block may belong to another world.
+            foreach (var id in data.Favorites.Where(id => !string.IsNullOrWhiteSpace(id)).Take(StarRules.Stored)) _favoriteIds.Add(id);
+            foreach (var id in data.Recent.Where(id => !string.IsNullOrWhiteSpace(id)).Take(StarRules.Shown)) _recentIds.AddLast(id);
         }
         catch { _favoriteIds.Clear(); _recentIds.Clear(); }
     }

@@ -78,7 +78,8 @@ public partial class MainWindow
 
     private void EnterCustomBlockBuildChunk()
     {
-        if (_isBuildingCustomBlock) return;
+        if (_isBuildingCustomBlock || !CanSwitchWorld()) return;
+        CancelActiveVolumeGeneration();
         CancelActiveEditStroke();
         if (_isInteractive)
         {

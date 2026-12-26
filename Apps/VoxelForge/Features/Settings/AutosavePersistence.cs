@@ -51,10 +51,14 @@ public partial class MainWindow
         if (_saveBlockedWorldId == _activeWorldId) _saveBlockedWorldId = "";
     }
 
-    private async Task<ProjectDto?> ReadLatestWorldStateAsync()
+    /// <summary>A world as read from disk. Reading changes nothing about the open world.</summary>
+    private sealed record WorldRead(ProjectDto? Project, bool Failed, Dictionary<string, string>? ChunkFiles);
+
+    private async Task<WorldRead> ReadLatestWorldStateAsync(string id, bool includeLegacy)
     {
-        _worldReadFailed = false;
-        string worldFilePath = WorldFilePath(_activeWorldId);
+        bool failed = false;
+        string worldFilePath = WorldFilePath(id);
+        string manifest = ManifestPathOf(id);
         bool hasWorldSnapshot = File.Exists(worldFilePath);
         DateTime worldSnapshotWriteUtc = hasWorldSnapshot
             ? File.GetLastWriteTimeUtc(worldFilePath)
@@ -62,12 +66,12 @@ public partial class MainWindow
 
         bool hasAutosave = false;
         DateTime autosaveWriteUtc = DateTime.MinValue;
-        if (File.Exists(AutosaveManifestPath))
+        if (File.Exists(manifest))
         {
             hasAutosave = true;
-            autosaveWriteUtc = File.GetLastWriteTimeUtc(AutosaveManifestPath);
+            autosaveWriteUtc = File.GetLastWriteTimeUtc(manifest);
         }
-        else if (_legacyWorldMigrationPending)
+        else if (includeLegacy)
         {
             bool hasLegacyManifest = File.Exists(LegacyAutosaveManifestPath);
             bool hasLegacyJson = File.Exists(AutosavePath);
@@ -95,44 +99,45 @@ public partial class MainWindow
             try
             {
                 ProjectDto snapshot = await Task.Run(() => ReadProjectFile(worldFilePath));
-                if (_legacyWorldMigrationPending)
+                if (includeLegacy)
                 {
-                    _legacyWorldMigrationPending = false;
                     try { if (File.Exists(LegacyMigrationMarkerPath)) File.Delete(LegacyMigrationMarkerPath); } catch { }
                 }
-                return snapshot;
+                return new WorldRead(snapshot, false, null);
             }
             catch
             {
                 // A corrupt or incomplete snapshot must not hide a valid autosave.
-                _worldReadFailed = true;
+                failed = true;
             }
         }
 
-        ProjectDto? autosave = await ReadAutosaveAsync();
-        if (autosave is not null) return autosave;
+        WorldRead autosave = await ReadAutosaveAsync(id, includeLegacy);
+        failed |= autosave.Failed;
+        if (autosave.Project is not null) return autosave with { Failed = failed };
 
         if (hasWorldSnapshot)
         {
-            try { return await Task.Run(() => ReadProjectFile(worldFilePath)); }
-            catch { _worldReadFailed = true; }
+            try { return autosave with { Project = await Task.Run(() => ReadProjectFile(worldFilePath)), Failed = failed }; }
+            catch { failed = true; }
         }
 
-        return null;
+        return autosave with { Failed = failed };
     }
 
-    private async Task<ProjectDto?> ReadAutosaveAsync()
+    private async Task<WorldRead> ReadAutosaveAsync(string id, bool allowLegacyMigration)
     {
-        bool allowLegacyMigration = _legacyWorldMigrationPending;
+        bool failed = false;
+        string ownManifestPath = ManifestPathOf(id), ownChunksFolder = ChunksFolderOf(id);
         var loaded = await Task.Run(() =>
         {
             try
             {
-                bool hasManifest = File.Exists(AutosaveManifestPath);
+                bool hasManifest = File.Exists(ownManifestPath);
                 bool useLegacyManifest = !hasManifest && allowLegacyMigration && File.Exists(LegacyAutosaveManifestPath);
                 bool hasLegacyJson = allowLegacyMigration && File.Exists(AutosavePath);
-                string manifestPath = hasManifest ? AutosaveManifestPath : LegacyAutosaveManifestPath;
-                string chunksFolder = hasManifest ? AutosaveChunksFolder : LegacyAutosaveChunksFolder;
+                string manifestPath = hasManifest ? ownManifestPath : LegacyAutosaveManifestPath;
+                string chunksFolder = hasManifest ? ownChunksFolder : LegacyAutosaveChunksFolder;
 
                 bool shouldReadManifest = hasManifest ||
                     (useLegacyManifest && (!hasLegacyJson || File.GetLastWriteTimeUtc(manifestPath) >= File.GetLastWriteTimeUtc(AutosavePath)));
@@ -176,7 +181,7 @@ public partial class MainWindow
                         }
                         return (Dto: dto, Files: hasManifest ? manifest.ChunkFiles : null);
                     }
-                    _worldReadFailed = true;
+                    failed = true;
                 }
 
                 if (!hasLegacyJson) return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null);
@@ -190,7 +195,7 @@ public partial class MainWindow
             }
             catch
             {
-                _worldReadFailed = true;
+                failed = true;
                 try
                 {
                     if (!allowLegacyMigration || !File.Exists(AutosavePath))
@@ -205,13 +210,12 @@ public partial class MainWindow
             }
         });
 
-        _autosaveChunkFiles = loaded.Files is null ? null : new Dictionary<string, string>(loaded.Files, StringComparer.Ordinal);
         if (allowLegacyMigration)
         {
-            _legacyWorldMigrationPending = false;
             try { if (File.Exists(LegacyMigrationMarkerPath)) File.Delete(LegacyMigrationMarkerPath); } catch { }
         }
-        return loaded.Dto;
+        return new WorldRead(loaded.Dto, failed,
+            loaded.Files is null ? null : new Dictionary<string, string>(loaded.Files, StringComparer.Ordinal));
     }
 
     private async void AutosaveTimer_Tick(object? sender, EventArgs e) => await RunAutosaveAsync();

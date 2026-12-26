@@ -162,7 +162,7 @@ public partial class MainWindow
 
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        CancelActiveVolumeGenerationForShutdown();
+        CancelActiveVolumeGeneration();
         DisablePersistenceForExit();
 
         if (_volumeGenerationShutdownWaitInProgress)

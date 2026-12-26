@@ -85,16 +85,14 @@ public partial class MainWindow
 
     private async void OpenProject_Click(object sender, RoutedEventArgs e)
     {
-        if (_isBuildingCustomBlock)
-        {
-            ShowStatus("Leave Maker");
-            return;
-        }
+        if (!CanSwitchWorld()) return;
         var dialog = new OpenFileDialog
         {
             Filter = "VoxelForge projects (*.vxf;*.json)|*.vxf;*.json|All files (*.*)|*.*"
         };
         if (dialog.ShowDialog(this) != true) return;
+        using IDisposable? gate = TryBeginWorldSwitch();
+        if (gate is null) return;
 
         SaveProjectButton.IsEnabled = false;
         OpenProjectButton.IsEnabled = false;
@@ -113,19 +111,12 @@ public partial class MainWindow
                     AllocatedBytes: Math.Max(0, GC.GetAllocatedBytesForCurrentThread() - allocatedBytesBefore));
             });
             ProjectDto dto = readMetrics.Dto;
-            // The open world is replaced: finish its save first, to go back to on failure.
-            await FlushAutosaveAsync();
             long projectFileBytes = new FileInfo(dialog.FileName).Length;
             long applyAllocatedBytesBefore = GC.GetAllocatedBytesForCurrentThread();
             long applyStartedAt = Stopwatch.GetTimestamp();
-            // A project that loses entries must not replace the world's only copy.
-            try { ApplyProjectDto(dto); }
-            catch
-            {
-                await ReadAndApplyWorldAsync(_activeWorldId);
-                throw;
-            }
-            if (_loadSkipped > 0) BackUpActiveWorld();
+            // The open world is saved first, to go back to on failure. A project that loses
+            // entries must not replace the world's only copy.
+            if (!await ReplaceWorldAsync(_activeWorldId, new WorldRead(dto, false, null), unblock: false)) return;
             TimeSpan applyElapsed = Stopwatch.GetElapsedTime(applyStartedAt);
             long applyAllocatedBytes = Math.Max(0, GC.GetAllocatedBytesForCurrentThread() - applyAllocatedBytesBefore);
             _currentProjectPath = dialog.FileName;

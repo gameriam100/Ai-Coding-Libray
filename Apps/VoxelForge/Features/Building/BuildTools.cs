@@ -624,7 +624,9 @@ public partial class MainWindow
         long revision = _voxelRevision;
         VoxelClip? clip = await CaptureClipAsync(min, max);
         if (clip is null || _voxelRevision != revision) return;
-        VoxelClip result = await Task.Run(() => transform(clip));
+        VoxelClip result;
+        try { result = await Task.Run(() => transform(clip)); }
+        catch (OutOfMemoryException) { ShowStatus("Too big"); return; }
         if (_selectionOperationInProgress || _voxelRevision != revision) return;
         // The source is erased, so nothing of the result may fall outside the world.
         if (!WorldLimits.TryClampOrigin(min, result.SizeX, result.SizeY, result.SizeZ, WorldHeight,

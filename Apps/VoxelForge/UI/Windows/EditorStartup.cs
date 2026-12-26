@@ -29,8 +29,13 @@ public partial class MainWindow : Window
         InitializeWorldView();
 
         _editHistory.SetBudget(HistoryBudgetBytes(), HistoryCost);
-        ProjectDto? autosave = await ReadLatestWorldStateAsync();
-        if (_renderShutdown.IsCancellationRequested) return;
+        WorldRead read = await ReadLatestWorldStateAsync(_activeWorldId, _legacyWorldMigrationPending);
+        // Closing already: apply and write nothing.
+        if (_renderShutdown.IsCancellationRequested || _exitPersistenceDisabled) return;
+        ProjectDto? autosave = read.Project;
+        _worldReadFailed = read.Failed;
+        _autosaveChunkFiles = read.ChunkFiles;
+        _legacyWorldMigrationPending = false;
         bool restored = false;
         if (autosave is not null)
         {
@@ -79,7 +84,7 @@ public partial class MainWindow : Window
         PopulateBlockPalette();
         // An empty Stars tab shows a new player nothing to build with. Chosen here, once:
         // until now the stars could still be the world file's, not the player's.
-        if (_favoriteIds.Count == 0) ShowCategory("terrain");
+        if (!_favoriteIds.Any(id => QuickBlock(id) is not null)) ShowCategory("terrain");
         OpenMenuSection(_activeTab);
         _editorStateInitialized = true;
         // Position the camera from the loaded world before choosing the first

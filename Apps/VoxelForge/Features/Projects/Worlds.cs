@@ -22,8 +22,26 @@ public partial class MainWindow
     private string LegacyAutosaveManifestPath => Path.Combine(AppDataFolder, "autosave.manifest.json");
     private string LegacyMigrationMarkerPath => Path.Combine(WorldsFolder, ".legacy-migration-pending");
     private string ActiveWorldFolder => WorldFolder(_activeWorldId);
-    private string AutosaveChunksFolder => Path.Combine(ActiveWorldFolder, "AutosaveChunks");
-    private string AutosaveManifestPath => Path.Combine(ActiveWorldFolder, "autosave.manifest.json");
+    private string AutosaveChunksFolder => ChunksFolderOf(_activeWorldId);
+    private string AutosaveManifestPath => ManifestPathOf(_activeWorldId);
+    private string ChunksFolderOf(string id) => Path.Combine(WorldFolder(id), "AutosaveChunks");
+    private string ManifestPathOf(string id) => Path.Combine(WorldFolder(id), "autosave.manifest.json");
+
+    /// <summary>Every change of the open world goes through this.</summary>
+    private readonly WorldSwitchGate _worldGate = new();
+
+    /// <summary>Says why in the status. Ask again after every dialog.</summary>
+    private bool CanSwitchWorld()
+    {
+        string? refusal = !_editorStateInitialized ? "Loading"
+            : _isBuildingCustomBlock ? "Leave Maker"
+            : _worldGate.IsBusy ? "Busy"
+            : null;
+        if (refusal is not null) ShowStatus(refusal);
+        return refusal is null;
+    }
+
+    private IDisposable? TryBeginWorldSwitch() => CanSwitchWorld() ? _worldGate.TryEnter() : null;
 
     private string WorldFolder(string id)
     {
@@ -112,14 +130,14 @@ public partial class MainWindow
 
     private async void CreateWorld_Click(object sender, RoutedEventArgs e)
     {
+        if (!CanSwitchWorld()) return;
         string? name = PromptForWorldName("Create world", $"World {_worlds.Count + 1}");
         if (string.IsNullOrWhiteSpace(name)) return;
+        using IDisposable? gate = TryBeginWorldSwitch();
+        if (gate is null) return;
         name = name.Length > 64 ? name[..64] : name;
         try
         {
-            await FlushAutosaveAsync();
-            await SaveActiveWorldSnapshotAsync();
-
             var world = new WorldRecord
             {
                 Id = Guid.NewGuid().ToString("N"),
@@ -127,14 +145,12 @@ public partial class MainWindow
                 CreatedUtc = DateTime.UtcNow,
                 UpdatedUtc = DateTime.UtcNow
             };
-            SaveWorldMetadata(world);
-            _worlds.Add(world);
-            _activeWorldId = world.Id;
-            _legacyWorldMigrationPending = false;
-            _autosaveChunkFiles = null;
-            _autosaveDirty = false;
-            _autosaveRevision++;
-            ApplyProjectDto(new ProjectDto { Blocks = [], SmallBlocks = [] });
+            var empty = new WorldRead(new ProjectDto { Blocks = [], SmallBlocks = [] }, false, null);
+            if (!await ReplaceWorldAsync(world.Id, empty, () =>
+                {
+                    SaveWorldMetadata(world);
+                    _worlds.Add(world);
+                })) return;
             ExportNameBox.Text = world.Name;
             SaveUserSettingsNow();
             await SaveActiveWorldSnapshotAsync();
@@ -151,9 +167,11 @@ public partial class MainWindow
 
     private void RenameWorld_Click(object sender, RoutedEventArgs e)
     {
-        if (WorldsListBox.SelectedItem is not WorldRecord world) return;
+        if (WorldsListBox.SelectedItem is not WorldRecord world || !CanSwitchWorld()) return;
         string? name = PromptForWorldName("Rename world", world.Name);
         if (string.IsNullOrWhiteSpace(name)) return;
+        using IDisposable? gate = TryBeginWorldSwitch();
+        if (gate is null || !_worlds.Contains(world)) return;
         name = name.Trim();
         if (name.Length > 64) name = name[..64];
         if (string.Equals(name, world.Name, StringComparison.Ordinal)) return;
@@ -177,6 +195,8 @@ public partial class MainWindow
     private async void LoadWorld_Click(object sender, RoutedEventArgs e)
     {
         if (WorldsListBox.SelectedItem is not WorldRecord world) return;
+        using IDisposable? gate = TryBeginWorldSwitch();
+        if (gate is null) return;
         try
         {
             await LoadWorldAsync(world);
@@ -188,24 +208,19 @@ public partial class MainWindow
         }
     }
 
-    private async Task LoadWorldAsync(WorldRecord world)
+    /// <summary>
+    /// The caller holds the gate. Throws, leaving the open world and the files alone, when
+    /// the world cannot be read. False when the window is closing.
+    /// </summary>
+    private async Task<bool> LoadWorldAsync(WorldRecord world)
     {
-        if (world.Id == _activeWorldId) return;
+        if (world.Id == _activeWorldId) return true;
 
-        await FlushAutosaveAsync();
-        await SaveActiveWorldSnapshotAsync();
+        // Read first: the open world stays open, editable and saved under its own id.
+        WorldRead read = await ReadLatestWorldStateAsync(world.Id, includeLegacy: false);
+        if (read.Project is null && read.Failed) throw new InvalidDataException("Unreadable world.");
+        if (!await ReplaceWorldAsync(world.Id, read)) return false;
 
-        string previous = _activeWorldId;
-        try
-        {
-            await ReadAndApplyWorldAsync(world.Id);
-        }
-        catch
-        {
-            // The unreadable world stays as it is on disk; show the previous one again.
-            await ReadAndApplyWorldAsync(previous);
-            throw;
-        }
         SaveUserSettingsNow();
         ExportNameBox.Text = world.Name;
         world.UpdatedUtc = DateTime.UtcNow;
@@ -214,27 +229,92 @@ public partial class MainWindow
         FilterWorlds();
         WorldsListBox.SelectedItem = world;
         if (_loadSkipped == 0 && !_worldReadFailed) ShowStatus("Loaded");
+        return true;
     }
 
-    /// <summary>Makes a world active. Throws, leaving its files alone, when it cannot be read.</summary>
-    private async Task ReadAndApplyWorldAsync(string id)
+    /// <summary>
+    /// Saves the open world, then puts <paramref name="read"/> in its place as world
+    /// <paramref name="id"/>. The id and the blocks change in one turn of the UI thread.
+    /// </summary>
+    private async Task<bool> ReplaceWorldAsync(string id, WorldRead read, Action? prepare = null, bool unblock = true)
+    {
+        if (_exitPersistenceDisabled) return false;
+        // Nothing still running may write into the next world.
+        CancelActiveVolumeGeneration();
+        _selectionOperationCancellation?.Cancel();
+        CancelGhost();
+
+        string previous = _activeWorldId;
+        Exception? failure = null;
+        bool replaced = await WorldSwitch.SaveThenReplaceAsync(
+            () => _autosaveRevision,
+            () => _autosaveInProgress || _autosaveBatchGate.IsBatchActive || _selectionOperationInProgress ||
+                  _placeQueue.Count > 0 || _breakQueue.Count > 0 || _connectedActionTask is { IsCompleted: false },
+            SaveOpenWorldAsync,
+            () => _exitPersistenceDisabled,
+            () =>
+            {
+                try
+                {
+                    prepare?.Invoke();
+                    ApplyWorld(id, read, unblock);
+                }
+                catch (Exception exception)
+                {
+                    failure = exception;
+                    _loadingProject = true; // the half replaced world is not saved
+                }
+            });
+        if (failure is null) return replaced;
+
+        try
+        {
+            _activeWorldId = previous;
+            ApplyWorld(previous, await ReadLatestWorldStateAsync(previous, includeLegacy: false), unblock);
+        }
+        catch
+        {
+            _saveBlockedWorldId = previous;
+            _loadingProject = false;
+            throw;
+        }
+        throw new InvalidDataException("The world could not be applied.", failure);
+    }
+
+    private async Task SaveOpenWorldAsync()
+    {
+        if (_connectedActionTask is Task connected) await connected;
+        while (_selectionOperationInProgress) await Task.Delay(10);
+        DrainEdits();
+        await FlushAutosaveAsync();
+        await SaveActiveWorldSnapshotAsync();
+    }
+
+    private void DrainEdits()
+    {
+        FinalizePointerInteractions();
+        while (_placeQueue.Count > 0) FlushEditQueue(_placeQueue, place: true, immediateBuild: false);
+        while (_breakQueue.Count > 0) FlushEditQueue(_breakQueue, place: false, immediateBuild: false);
+        FlushPendingEditChunkChanges(force: true);
+    }
+
+    private void ApplyWorld(string id, WorldRead read, bool unblock)
     {
         _activeWorldId = id;
         _legacyWorldMigrationPending = false;
-        _autosaveChunkFiles = null;
+        _autosaveChunkFiles = read.ChunkFiles;
         _autosaveDirty = false;
         _autosaveRevision++;
+        _worldReadFailed = read.Failed;
 
         _loadingProject = true;
         try
         {
-            ProjectDto? project = await ReadLatestWorldStateAsync();
-            if (project is null && _worldReadFailed) throw new InvalidDataException("Unreadable world.");
             if (_worldReadFailed) BackUpActiveWorld();
-            ApplyProjectDto(project ?? new ProjectDto { Blocks = [], SmallBlocks = [] });
+            ApplyProjectDto(read.Project ?? new ProjectDto { Blocks = [], SmallBlocks = [] });
             // No await up to here, so the queued autosave cannot have written yet.
             if (_loadSkipped > 0) BackUpActiveWorld();
-            else if (!_worldReadFailed) UnblockSaving();
+            else if (!_worldReadFailed && unblock) UnblockSaving();
         }
         finally { _loadingProject = false; }
         if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
@@ -242,20 +322,22 @@ public partial class MainWindow
 
     private async void DeleteWorld_Click(object sender, RoutedEventArgs e)
     {
-        if (WorldsListBox.SelectedItem is not WorldRecord world) return;
+        if (WorldsListBox.SelectedItem is not WorldRecord world || !CanSwitchWorld()) return;
         if (_worlds.Count <= 1)
         {
             ShowStatus("Keep one world");
             return;
         }
         if (!TouchDialog.Confirm(this, UiScale, $"Delete {world.Name}?")) return;
+        using IDisposable? gate = TryBeginWorldSwitch();
+        if (gate is null || !_worlds.Contains(world) || _worlds.Count <= 1) return;
 
         try
         {
             if (world.Id == _activeWorldId)
             {
                 WorldRecord replacement = _worlds.First(item => item.Id != world.Id);
-                await LoadWorldAsync(replacement);
+                if (!await LoadWorldAsync(replacement)) return;
             }
 
             string folder = WorldFolder(world.Id);
@@ -271,43 +353,28 @@ public partial class MainWindow
         }
     }
 
-    private async Task SaveActiveWorldSnapshotAsync(
-        RleVoxelWorld.Snapshot? preparedSnapshot = null,
-        ProjectDto? preparedMetadata = null)
+    private async Task SaveActiveWorldSnapshotAsync()
     {
-        if (_exitPersistenceDisabled || _isBuildingCustomBlock || string.IsNullOrWhiteSpace(_activeWorldId) || SavingBlocked)
+        // An autosave already being written holds older state and must not end up newer than this.
+        while (_autosaveInProgress && !_exitPersistenceDisabled) await Task.Delay(10);
+        // Before startup has applied the world, or while one is replaced, _voxels is not this world.
+        if (_exitPersistenceDisabled || !_editorStateInitialized || _loadingProject || _isBuildingCustomBlock ||
+            string.IsNullOrWhiteSpace(_activeWorldId) || SavingBlocked)
             return;
         long snapshotStarted = Stopwatch.GetTimestamp();
-        bool capturedHere = preparedSnapshot is null || preparedMetadata is null;
-        RleVoxelWorld.Snapshot snapshot = preparedSnapshot ?? _voxels.CaptureSnapshot();
-        ProjectDto metadata = preparedMetadata ?? CreateProjectDto(includeBlocks: false);
-        // World switching and export supply an immutable snapshot/metadata pair.
-        // Ordinary autosaves use the incremental chunk manifest instead.
-        if (capturedHere)
-            _performancePhases.RecordAutosaveSnapshotPreparation(Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
-        string destination = WorldFilePath(_activeWorldId);
-        string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            await Task.Run(() =>
-            {
-                long writeStarted = Stopwatch.GetTimestamp();
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    WriteBinaryProject(stream, metadata, snapshot);
-                File.Move(temporary, destination, true);
-                _performancePhases.RecordAutosaveBackgroundWrite(Stopwatch.GetElapsedTime(writeStarted).TotalMilliseconds);
-            });
-        }
-        finally
-        {
-            try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
-        }
+        RleVoxelWorld.Snapshot snapshot = _voxels.CaptureSnapshot();
+        ProjectDto metadata = CreateProjectDto(includeBlocks: false);
+        _performancePhases.RecordAutosaveSnapshotPreparation(Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
+        long writeStarted = Stopwatch.GetTimestamp();
+        // No await since the capture: the file is dated by it, so a later autosave stays newer.
+        await StampedFile.ReplaceAsync(WorldFilePath(_activeWorldId),
+            stream => WriteBinaryProject(stream, metadata, snapshot));
+        _performancePhases.RecordAutosaveBackgroundWrite(Stopwatch.GetElapsedTime(writeStarted).TotalMilliseconds);
     }
 
     private async void ExportWorldZip_Click(object sender, RoutedEventArgs e)
     {
-        if (WorldsListBox.SelectedItem is not WorldRecord world) return;
+        if (WorldsListBox.SelectedItem is not WorldRecord world || !CanSwitchWorld()) return;
         var dialog = new SaveFileDialog
         {
             Filter = "VoxelForge world archive (*.zip)|*.zip",
@@ -316,13 +383,23 @@ public partial class MainWindow
             FileName = SafeFileName(world.Name) + ".zip"
         };
         if (dialog.ShowDialog(this) != true) return;
+        using IDisposable? gate = TryBeginWorldSwitch();
+        if (gate is null || !_worlds.Contains(world)) return;
+        await ExportWorldAsync(world, dialog.FileName);
+    }
 
-        string destinationPath = dialog.FileName;
+    /// <summary>The caller holds the gate.</summary>
+    private async Task ExportWorldAsync(WorldRecord world, string destinationPath)
+    {
         string temporary = destinationPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             if (world.Id == _activeWorldId)
+            {
+                // No autosave flush: it waits for a running Generate, and the snapshot is all the ZIP needs.
+                DrainEdits();
                 await SaveActiveWorldSnapshotAsync();
+            }
             string worldFile = WorldFilePath(world.Id);
             if (!File.Exists(worldFile)) throw new FileNotFoundException("The world data file is missing.");
 
@@ -352,8 +429,11 @@ public partial class MainWindow
 
     private async void ImportWorldZip_Click(object sender, RoutedEventArgs e)
     {
+        if (!CanSwitchWorld()) return;
         var dialog = new OpenFileDialog { Filter = "VoxelForge world archive (*.zip)|*.zip|All files (*.*)|*.*" };
         if (dialog.ShowDialog(this) != true) return;
+        using IDisposable? gate = TryBeginWorldSwitch();
+        if (gate is null) return;
 
         string sourceZipPath = dialog.FileName;
         string temporaryWorld = Path.Combine(Path.GetTempPath(), "voxelforge-import-" + Guid.NewGuid().ToString("N") + ".vxf");
@@ -405,8 +485,7 @@ public partial class MainWindow
             _worlds.Add(world);
             FilterWorlds();
             WorldsListBox.SelectedItem = world;
-            await LoadWorldAsync(world);
-            ShowStatus("Imported");
+            if (await LoadWorldAsync(world)) ShowStatus("Imported");
         }
         catch (Exception ex)
         {
