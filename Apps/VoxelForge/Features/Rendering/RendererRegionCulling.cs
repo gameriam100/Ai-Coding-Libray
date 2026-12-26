@@ -52,8 +52,11 @@ internal sealed partial class VoxelOpenGlRenderer
             _verticalPlaneRadiusScale = MathF.Sqrt(1f + _verticalTan * _verticalTan);
             _nearPlane = camera.NearPlane;
             _farPlane = camera.FarPlane;
-            _horizontalRenderLimit = Math.Max((float)horizontalRenderDistance, camera.NearPlane);
-            _verticalRenderLimit = (float)verticalRenderDistance;
+            // The 2D view looks from far outside the loaded area: distance limits and
+            // haze measured from its eye would remove everything.
+            _horizontalRenderLimit = camera.Orthographic ? float.MaxValue
+                : Math.Max((float)horizontalRenderDistance, camera.NearPlane);
+            _verticalRenderLimit = camera.Orthographic ? float.MaxValue : (float)verticalRenderDistance;
         }
 
         public bool IntersectsSphere(Vector3 center, float radius)
@@ -152,6 +155,7 @@ internal sealed partial class VoxelOpenGlRenderer
         float verticalEnd = Math.Max(1f, (float)verticalRenderDistance);
         var fog = new Vector4(horizontalEnd * (atmosphericHaze ? 0.45f : 0.7f), horizontalEnd,
             verticalEnd * 0.75f, verticalEnd);
+        if (camera.Orthographic) fog = new Vector4(1e9f, 2e9f, 1e9f, 2e9f);
         Matrix4 viewProjection = view * projection;
 
         GL.ActiveTexture(TextureUnit.Texture2);
