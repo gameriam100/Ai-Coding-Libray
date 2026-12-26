@@ -20,90 +20,19 @@ public partial class MainWindow
 {
     private void UpdateActiveStrokePreview()
     {
-        if (!_strokeActive) return;
         // Placement strokes remain previews until the pointer is released.
-        long now = System.Diagnostics.Stopwatch.GetTimestamp();
-        long previewInterval = Math.Max(1, System.Diagnostics.Stopwatch.Frequency / StrokePreviewFramesPerSecond);
-        if (_lastStrokePreviewBuildTimestamp != 0 &&
-            now - _lastStrokePreviewBuildTimestamp < previewInterval)
-        {
-            _strokePreviewRefreshPending = true;
-            return;
-        }
-        _lastStrokePreviewBuildTimestamp = now;
-        _strokePreviewRefreshPending = false;
-        var validCells = new HashSet<Cell>();
-        var invalidCells = new HashSet<Cell>();
-        var breakTargets = new HashSet<Cell>();
-        foreach (Cell cell in _strokePreviewCells)
-        {
-            bool valid;
-            if (_strokeIsPlacement)
-            {
-                valid = InBounds(cell) && (_brushMode == "Paint"
-                    ? _voxels.TryGetValue(cell, out var existing) && existing.Id != PlacementBlock.Id
-                    : CanPlaceCell(cell));
-                if (valid) validCells.Add(cell); else invalidCells.Add(cell);
-            }
-            else
-            {
-                valid = IsFullBlockOccupied(cell);
-                if (valid) breakTargets.Add(cell); else invalidCells.Add(cell);
-            }
-        }
-
-        var vertices = BuildPreviewSurfaceVertices(
-            validCells, PreviewValidColor,
-            invalidCells, PreviewInvalidColor,
-            null, PreviewWarningColor,
-            breakTargets, PreviewBreakTargetColor,
-            includeInternalCellEdges: true);
-        SetPreviewGeometry(vertices);
+        EditResult edit = ResolveStrokeEdit();
+        ShowEditPreview(edit.Cells, aimed: null, placingBlock: _strokeIsPlacement);
         if (_isInteractive)
-            CoordinatesLabel.Text = $"{(_strokeIsPlacement ? "Place" : "Break")} {_strokePreviewCells.Count:N0}";
+            CoordinatesLabel.Text = $"{(_strokeIsPlacement ? "Place" : "Break")} {edit.Cells.Count:N0}";
     }
 
 
     private void UpdateSmallPlaceStrokePreview()
     {
-        if (!_smallBlocksMode || !_rightDragging || _smallPlaceStrokeCells.Count == 0) return;
-        long now = System.Diagnostics.Stopwatch.GetTimestamp();
-        long previewInterval = Math.Max(1, System.Diagnostics.Stopwatch.Frequency / StrokePreviewFramesPerSecond);
-        if (_lastSmallPlacePreviewBuildTimestamp != 0 &&
-            now - _lastSmallPlacePreviewBuildTimestamp < previewInterval)
-        {
-            _smallPlacePreviewRefreshPending = true;
-            return;
-        }
-
-        _lastSmallPlacePreviewBuildTimestamp = now;
-        _smallPlacePreviewRefreshPending = false;
-        ushort selectedMaterialId = _materials.GetId(PlacementBlock);
-        int firstIndex = Math.Max(0, _smallPlaceStrokeCells.Count - MaximumSmallPlacePreviewCells);
-        var validCells = new HashSet<MicroCell>();
-        var invalidCells = new HashSet<MicroCell>();
-        var warningCells = new HashSet<MicroCell>();
-        for (int i = firstIndex; i < _smallPlaceStrokeCells.Count; i++)
-        {
-            MicroCell target = _smallPlaceStrokeCells[i];
-            if (!InMicroBounds(target)) continue;
-            Cell parent = ToBlockCell(target);
-            bool expandingLargeBlock = _voxels.ContainsKey(parent);
-            bool alreadySelected = !expandingLargeBlock &&
-                _smallVoxels.TryGetValue(target, out ushort existingMaterial) &&
-                existingMaterial == selectedMaterialId;
-            if (alreadySelected || IsPlayerIntersectingMicroCell(target))
-                invalidCells.Add(target);
-            else if (expandingLargeBlock)
-                warningCells.Add(target);
-            else
-                validCells.Add(target);
-        }
-
-        SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(
-            validCells, invalidCells, warningCells, includeInternalCellEdges: true));
-        int visibleCount = _smallPlaceStrokeCells.Count - firstIndex;
-        CoordinatesLabel.Text = $"Place {visibleCount}{(firstIndex > 0 ? "+" : "")}";
+        var cells = new HashSet<MicroCell>(_smallPlaceStrokeCells.Where(CanPlaceMicro));
+        ShowMicroPreview(cells);
+        CoordinatesLabel.Text = $"Place {cells.Count:N0}";
     }
 
     private void CancelConnectedPreviewRequest()
@@ -259,13 +188,15 @@ public partial class MainWindow
                 return;
             }
 
-            double width = await Dispatcher.InvokeAsync(
-                () => GetConnectedComponentOutlineWidth(component),
+            (PreviewColor line, PreviewView view) = await Dispatcher.InvokeAsync(
+                () => (PreviewLineColor(PreviewValidColor), CurrentPreviewView()),
                 DispatcherPriority.Render).Task.ConfigureAwait(false);
 
-            float[] vertices = await Task.Run(
-                () => BuildConnectedGroupOutlinePreviewVertices(component.Cells, width, token), token)
-                .ConfigureAwait(false);
+            (PreviewEdge[] edges, float[] built) = await Task.Run(() =>
+            {
+                PreviewEdge[] outline = PreviewMesh.Outline(component.Cells, line, cancellationToken: token).ToArray();
+                return (outline, PreviewMesh.Build(outline, [], view));
+            }, token).ConfigureAwait(false);
 
             Cell? retryAfterBuild = null;
             await Dispatcher.InvokeAsync(() =>
@@ -308,7 +239,7 @@ public partial class MainWindow
                     _connectedPreviewPendingSourceId = null;
                 }
                 _lastPreviewSignature = $"connected-group:{sourceId}|{revision}";
-                SetPreviewGeometry(vertices);
+                SetPreviewGeometry(edges, built: built, builtFor: view);
                 CoordinatesLabel.Text = $"{_connectedPreviewCells.Count:N0} blocks";
                 ModeLabelText(_connectedPreviewCells.Count > 0);
             }, DispatcherPriority.Render).Task.ConfigureAwait(false);

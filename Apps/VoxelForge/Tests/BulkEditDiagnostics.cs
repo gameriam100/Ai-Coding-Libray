@@ -174,9 +174,17 @@ internal static class BulkEditDiagnostics
             lights.Select(p => (p.Key, p.Value)));
         Cell origin = RandomCell(random);
         var materials = clip.Palette.Select(id => (ushort)Math.Max(0, Array.IndexOf(ids, id))).ToArray();
-        ops.Clips.Add(new ClipStamp(clip, origin, materials));
-
         Cell At(Cell local) => new(origin.X + local.X, origin.Y + local.Y, origin.Z + local.Z);
+        // Sometimes the player stands in a few of the cells: those stay as they are.
+        HashSet<Cell>? skip = random.Next(2) == 0 ? null : blocks.Keys.Concat(micro.Keys.Select(BlockOf))
+            .Where(_ => random.Next(4) == 0).Select(At).ToHashSet();
+        ops.Clips.Add(new ClipStamp(clip, origin, materials, skip));
+        if (skip is not null)
+        {
+            foreach (Cell local in blocks.Keys.Where(local => skip.Contains(At(local))).ToList()) { blocks.Remove(local); lights.Remove(local); }
+            foreach (Cell cell in micro.Keys.Where(cell => skip.Contains(At(BlockOf(cell)))).ToList()) micro.Remove(cell);
+        }
+
         foreach ((Cell local, string id) in blocks)
             model.Write(At(local).X, At(local).Y, At(local).Z, (ushort)Array.IndexOf(ids, id));
         foreach (var page in micro.GroupBy(p => new Cell(p.Key.X >> 4, p.Key.Y >> 4, p.Key.Z >> 4)))
@@ -197,6 +205,8 @@ internal static class BulkEditDiagnostics
             else model.Lights.Remove(cell);
         }
     }
+
+    private static Cell BlockOf(Cell micro) => new(micro.X >> 4, micro.Y >> 4, micro.Z >> 4);
 
     private static EditSource Capture(World world, IEnumerable<ColumnKey> columns)
     {

@@ -18,89 +18,7 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
-    private IEnumerable<Cell> GetBrushCells(Cell center)
-    {
-        int size = Math.Clamp(_brushSize, 1, 16);
-        int start = -(size - 1) / 2;
-        int end = start + size - 1;
-        bool drawing = _brushMode == "Drawing";
-        string axis = drawing ? (_drawingAxis ?? (_drawingPlane == "Floor" ? "y" : "z")) : "";
-        for (int x = start; x <= end; x++)
-        for (int y = start; y <= end; y++)
-        for (int z = start; z <= end; z++)
-        {
-            if (drawing)
-            {
-                if (axis == "y" && y != 0) continue;
-                if (axis == "x" && x != 0) continue;
-                if (axis == "z" && z != 0) continue;
-            }
-            if (!IsInsideBrush(x, y, z, size, _brushShape, drawing, axis)) continue;
-            int px = center.X + x, py = center.Y + y, pz = center.Z + z;
-            yield return new Cell(px, py, pz);
-            if (_mirrorX)
-            {
-                if (drawing && axis == "y") yield return new Cell(center.X - x, py, pz);
-                else if (drawing && axis == "x") yield return new Cell(px, py, center.Z - z);
-                else if (drawing && axis == "z") yield return new Cell(center.X - x, py, pz);
-                else if (!drawing) yield return new Cell(center.X - x, py, pz);
-            }
-            if (_mirrorY)
-            {
-                if (drawing && axis == "y") yield return new Cell(px, py, center.Z - z);
-                else if (drawing && axis == "x") yield return new Cell(px, center.Y - y, pz);
-                else if (drawing && axis == "z") yield return new Cell(px, center.Y - y, pz);
-                else if (!drawing) yield return new Cell(px, center.Y - y, pz);
-            }
-            if (_mirrorX && _mirrorY)
-            {
-                if (drawing && axis == "y") yield return new Cell(center.X - x, py, center.Z - z);
-                else if (drawing && axis == "x") yield return new Cell(px, center.Y - y, center.Z - z);
-                else if (drawing && axis == "z") yield return new Cell(center.X - x, center.Y - y, pz);
-                else if (!drawing) yield return new Cell(center.X - x, center.Y - y, pz);
-            }
-        }
-    }
-
-    private static bool IsInsideBrush(int x, int y, int z, int size, string shape, bool drawing, string axis)
-    {
-        if (shape == "Cube" || size == 1) return true;
-        double radius = Math.Max(0.5, size / 2.0);
-        double nx = (x + 0.5) / radius;
-        double ny = (y + 0.5) / radius;
-        double nz = (z + 0.5) / radius;
-        if (drawing)
-        {
-            if (axis == "y") return shape switch
-            {
-                "Sphere" => nx * nx + nz * nz <= 1.3,
-                "Cylinder" => nx * nx + nz * nz <= 1.2,
-                "Pyramid" => Math.Abs(x) + Math.Abs(z) <= size / 2.0,
-                "Plane" => true,
-                "Cone" => Math.Abs(x) + Math.Abs(z) <= size / 2.0,
-                "Diamond" => Math.Abs(x) + Math.Abs(z) <= size / 2.0,
-                "Hollow cube" => Math.Abs(x) == (size - 1) / 2 || Math.Abs(z) == (size - 1) / 2,
-                "Ring" => nx * nx + nz * nz <= 1.4 && nx * nx + nz * nz >= 0.35,
-                "Dome" => nx * nx + nz * nz <= 1.3,
-                _ => true
-            };
-            if (axis == "x") return Math.Abs(y) + Math.Abs(z) <= size / 2.0;
-            if (axis == "z") return Math.Abs(x) + Math.Abs(y) <= size / 2.0;
-        }
-        return shape switch
-        {
-            "Sphere" => nx * nx + ny * ny + nz * nz <= 1.3,
-            "Cylinder" => nx * nx + nz * nz <= 1.2,
-            "Pyramid" => Math.Abs(x) + Math.Abs(z) <= (size - 1) / 2.0 + (size - 1 - Math.Abs(y)) / 2.0,
-            "Plane" => y == 0,
-            "Cone" => Math.Abs(x) + Math.Abs(z) <= Math.Max(0, (size - 1 - y) / 2.0),
-            "Diamond" => Math.Abs(x) + Math.Abs(y) + Math.Abs(z) <= size / 2.0,
-            "Hollow cube" => Math.Abs(x) == (size - 1) / 2 || Math.Abs(y) == (size - 1) / 2 || Math.Abs(z) == (size - 1) / 2,
-            "Ring" => nx * nx + nz * nz <= 1.4 && nx * nx + nz * nz >= 0.35,
-            "Dome" => nx * nx + nz * nz + ny * ny <= 1.3 && y >= 0,
-            _ => true
-        };
-    }
+    private IEnumerable<Cell> GetBrushCells(Cell center) => EditRules.Brush(center, CurrentBrush());
 
     private void CaptureStrokeUndo()
     {
@@ -131,36 +49,11 @@ public partial class MainWindow
             return false;
         }
 
-        var candidates = new HashSet<Cell>();
-        if (customShape)
-        {
-            for (int i = 0; i < centers.Count; i++)
-            {
-                Cell parent = centers[i];
-                if (!CanPlaceCell(parent)) continue;
-                if (_smallVoxels.ContainsBlockPage(parent.X, parent.Y, parent.Z)) continue;
-                candidates.Add(parent);
-            }
-        }
-        else
-        {
-            bool paint = _brushMode == "Paint";
-            foreach (Cell center in centers)
-            foreach (Cell cell in GetBrushCells(center))
-            {
-                if (!InBounds(cell)) continue;
-                if (paint)
-                {
-                    if (_voxels.TryGetValue(cell, out BlockDefinition? existing) &&
-                        existing.Id != selected.Id)
-                        candidates.Add(cell);
-                }
-                else if (CanPlaceCell(cell))
-                {
-                    candidates.Add(cell);
-                }
-            }
-        }
+        // A 3D block takes one cell per centre and cannot paint.
+        HashSet<Cell> candidates = EditRules.Resolve(
+            customShape ? centers : centers.SelectMany(GetBrushCells),
+            !customShape && _brushMode == "Paint" ? EditKind.Paint : EditKind.Place,
+            MaterialOf(selected), LiveWorld, PlayerBody()).Cells;
 
         if (candidates.Count == 0) return false;
         if (captureUndo) CaptureStrokeUndo();
@@ -217,7 +110,7 @@ public partial class MainWindow
 
     private bool ApplyBreakAt(Cell center, bool rebuild = true, bool immediateBuild = true)
     {
-        var cells = GetBrushCells(center).Where(InBounds).Distinct().Where(_voxels.ContainsKey).ToList();
+        var cells = EditRules.Resolve(GetBrushCells(center), EditKind.Break, default, LiveWorld, null).Cells.ToList();
         if (cells.Count == 0)
         {
             // A block-space parent maps to one 16³ microvoxel page. Ask storage
@@ -286,7 +179,7 @@ public partial class MainWindow
         if (!expandingLargeBlock && alreadySelected) return false;
         if (IsPlayerIntersectingMicroCell(target))
         {
-            ShowStatus("Blocked by player");
+            ShowStatus("Blocked");
             return false;
         }
 

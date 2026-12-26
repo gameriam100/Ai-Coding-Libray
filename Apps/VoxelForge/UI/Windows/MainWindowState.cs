@@ -71,7 +71,6 @@ public partial class MainWindow : Window
     private string? _lastPreviewSignature;
     private bool _previewGeometryActive;
     private float[] _lastPreviewGeometryVertices = Array.Empty<float>();
-    private DateTime _lastPreviewBuild = DateTime.MinValue;
     private DateTime _lastEditTick = DateTime.UtcNow;
     private readonly ObservableCollection<StructureInfo> _structures = new();
     private readonly ObservableCollection<WaypointRecord> _waypoints = new();

@@ -22,6 +22,8 @@ public partial class MainWindow
         public List<(Cell Min, Cell Max)> Erase { get; } = [];
         public List<CellEdit> Blocks { get; } = [];
         public List<(VoxelClip Clip, Cell Origin)> Clips { get; } = [];
+        /// <summary>Cells the clips leave as they are (the player stands there).</summary>
+        public HashSet<Cell> ClipSkips { get; } = [];
     }
 
     private sealed record WorldCopy(RleVoxelStorage Storage, string[] Ids)
@@ -205,7 +207,8 @@ public partial class MainWindow
                     made.Runs.Add((run.X, run.Z, run.StartY, run.Length, materials[run.Id]));
                 foreach ((VoxelClip clip, Cell origin) in plan.Clips)
                     made.Clips.Add(new ClipStamp(clip, origin,
-                        clip.Palette.Select(id => materials.GetValueOrDefault(id)).ToArray()));
+                        clip.Palette.Select(id => materials.GetValueOrDefault(id)).ToArray(),
+                        plan.ClipSkips.Count > 0 ? plan.ClipSkips : null));
                 return (made, EditCompiler.Footprint(made, bounds, token));
             });
             StillCurrent();

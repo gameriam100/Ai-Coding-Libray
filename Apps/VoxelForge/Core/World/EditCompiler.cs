@@ -14,8 +14,11 @@ internal sealed class EditSource
     public long RegionCells;
 }
 
-/// <summary>A clip put at an origin; Materials maps its palette (0 = leave out).</summary>
-internal sealed record ClipStamp(VoxelClip Clip, Cell Origin, ushort[] Materials);
+/// <summary>A clip put at an origin; Materials maps its palette (0 = leave out). Cells in Skip stay as they are.</summary>
+internal sealed record ClipStamp(VoxelClip Clip, Cell Origin, ushort[] Materials, IReadOnlySet<Cell>? Skip = null)
+{
+    public bool Skips(Cell cell) => Skip is not null && Skip.Contains(cell);
+}
 
 /// <summary>A bulk edit, applied in this order: boxes erased, block runs, clips.</summary>
 internal sealed class EditOps
@@ -195,12 +198,20 @@ internal static class EditCompiler
 
         public void Stamp(ClipStamp stamp, int compactMinimum)
         {
-            (VoxelClip clip, Cell origin, ushort[] materials) = stamp;
+            (VoxelClip clip, Cell origin, ushort[] materials, IReadOnlySet<Cell>? skip) = stamp;
+            var skipColumns = skip?.Select(cell => (cell.X - origin.X, cell.Z - origin.Z)).ToHashSet();
             var column = new ushort[clip.SizeY];
             for (int x = 0; x < clip.SizeX; x++)
             for (int z = 0; z < clip.SizeZ; z++)
             {
                 if (!clip.ReadColumn(x, z, column)) continue;
+                if (skipColumns is not null && skipColumns.Contains((x, z)))
+                {
+                    for (int y = 0; y < column.Length; y++)
+                        if (materials[column[y]] is not 0 and ushort single && !stamp.Skips(new Cell(origin.X + x, origin.Y + y, origin.Z + z)))
+                            Write(origin.X + x, origin.Z + z, origin.Y + y, 1, single);
+                    continue;
+                }
                 for (int y = 0; y < column.Length;)
                 {
                     ushort material = materials[column[y]];
@@ -218,7 +229,7 @@ internal static class EditCompiler
             {
                 token.ThrowIfCancellationRequested();
                 var block = new Cell(origin.X + local.X, origin.Y + local.Y, origin.Z + local.Z);
-                if (!world.Contains(block.X, block.Z) || block.Y < 0 || block.Y >= world.Height) continue;
+                if (!world.Contains(block.X, block.Z) || block.Y < 0 || block.Y >= world.Height || stamp.Skips(block)) continue;
                 Array.Clear(occupancy);
                 Array.Clear(pageMaterials);
                 int count = 0;
@@ -245,11 +256,12 @@ internal static class EditCompiler
 
             // Lights of written blocks end as the clip has them.
             var lit = new Dictionary<Cell, int>();
-            foreach ((Cell cell, int range) in clip.Lights(origin)) lit[cell] = range;
+            foreach ((Cell cell, int range) in clip.Lights(origin))
+                if (!stamp.Skips(cell)) lit[cell] = range;
             foreach (Cell cell in source.Lights.Keys)
             {
                 int x = cell.X - origin.X, y = cell.Y - origin.Y, z = cell.Z - origin.Z;
-                if ((uint)x >= clip.SizeX || (uint)y >= clip.SizeY || (uint)z >= clip.SizeZ || lit.ContainsKey(cell)) continue;
+                if ((uint)x >= clip.SizeX || (uint)y >= clip.SizeY || (uint)z >= clip.SizeZ || lit.ContainsKey(cell) || stamp.Skips(cell)) continue;
                 if (materials[clip.PaletteIndexAt(x, y, z)] != 0) _lights[cell] = null;
             }
             foreach ((Cell cell, int range) in lit)

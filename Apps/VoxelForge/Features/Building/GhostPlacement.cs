@@ -15,7 +15,7 @@ public partial class MainWindow
     private GhostKind _ghostKind;
     private (Cell Min, Cell Max) _moveSource;
     private long _moveRevision;
-    private float[]? _ghostOutline;
+    private PreviewEdge[]? _ghostOutline;
     private Cell _ghostOrigin;
 
     private string _ghostStatus = "";
@@ -73,29 +73,26 @@ public partial class MainWindow
             return;
         }
 
-        string signature = $"ghost:{origin.X},{origin.Y},{origin.Z}:{clip.GetHashCode()}";
+        List<Cell> skipped = ClipCellsAtPlayer(clip, origin);
+        string signature = $"ghost:{origin.X},{origin.Y},{origin.Z}:{clip.GetHashCode()}:{string.Join(';', skipped)}";
         if (signature == _lastPreviewSignature) return;
         _lastPreviewSignature = signature;
         _ghostOrigin = origin;
         CoordinatesLabel.Text = $"X {origin.X}  Y {origin.Y}  Z {origin.Z}";
+        if (skipped.Count > 0)
+        {
+            ShowGhostAroundPlayer(clip, origin, skipped);
+            return;
+        }
 
         var max = new Cell(origin.X + clip.SizeX - 1, origin.Y + clip.SizeY - 1, origin.Z + clip.SizeZ - 1);
-        float[] box = BuildSelectionOutlinePreviewVertices(origin, max);
+        PreviewEdge[] box = BuildSelectionOutlinePreviewVertices(origin, max);
         // Big clips show only the box; small ones also their merged outline, built once.
         _ghostOutline ??= BuildGhostOutline(clip);
-        var vertices = new float[_ghostOutline.Length + box.Length];
-        for (int i = 0; i < _ghostOutline.Length; i += 7)
-        {
-            _ghostOutline.AsSpan(i, 7).CopyTo(vertices.AsSpan(i));
-            vertices[i] += origin.X;
-            vertices[i + 1] += origin.Y;
-            vertices[i + 2] += origin.Z;
-        }
-        box.CopyTo(vertices, _ghostOutline.Length);
-        SetPreviewGeometry(vertices);
+        SetPreviewGeometry([.. _ghostOutline.Select(edge => edge.Moved(origin.X, origin.Y, origin.Z)), .. box]);
     }
 
-    private float[] BuildGhostOutline(VoxelClip clip)
+    private PreviewEdge[] BuildGhostOutline(VoxelClip clip)
     {
         if (clip.BlockCount > MaximumOutlinedGhostCells || clip.MicroCount > 64 * MaximumOutlinedGhostCells) return [];
         var cells = new HashSet<Cell>(clip.Blocks().Select(block => block.Cell));
@@ -104,7 +101,7 @@ public partial class MainWindow
             cells.Add(new Cell(cell.X >> 4, cell.Y >> 4, cell.Z >> 4));
             if (cells.Count > MaximumOutlinedGhostCells) return [];
         }
-        return BuildConnectedGroupOutlinePreviewVertices(cells, 0.06, default);
+        return PreviewMesh.Outline(cells, PreviewLineColor(PreviewValidColor)).ToArray();
     }
 
     private async void PlaceGhost(Point point)
@@ -121,11 +118,20 @@ public partial class MainWindow
             return;
         }
 
+        List<Cell> skipped = ClipCellsAtPlayer(clip, origin);
+        // A move that left cells out would lose them: move nothing instead.
+        if (kind == GhostKind.Move && skipped.Count > 0)
+        {
+            ShowStatus("Blocked");
+            return;
+        }
+
         Task<bool> job = RunEditJobAsync(kind == GhostKind.Move ? "Move" : "Place", _ =>
         {
             var plan = new EditPlan();
             if (kind == GhostKind.Move) plan.Erase.Add((sourceMin, sourceMax));
             plan.Clips.Add((clip, origin));
+            plan.ClipSkips.UnionWith(skipped);
             return plan;
         });
         _selectionOperationTask = job;
@@ -145,7 +151,7 @@ public partial class MainWindow
     }
 
     // The outline stays over the parts of a placed clip that are not drawn yet.
-    private float[] _placementOutline = [];
+    private PreviewEdge[] _placementOutline = [];
     private readonly List<RenderChunkKey> _undrawn = [];
     private DispatcherTimer? _undrawnTimer;
     private DateTime _undrawnSince;
@@ -187,7 +193,7 @@ public partial class MainWindow
     }
 
     private float[] WithPlacementOutline(float[] preview) =>
-        _placementOutline.Length == 0 ? preview : [.. preview, .. _placementOutline];
+        _placementOutline.Length == 0 ? preview : [.. preview, .. PreviewMesh.Build(_placementOutline, [], CurrentPreviewView())];
 
     partial void OnStructureTransformKey(bool flip, ref bool handled)
     {

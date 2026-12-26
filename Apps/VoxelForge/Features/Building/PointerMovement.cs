@@ -52,6 +52,7 @@ public partial class MainWindow
     {
         if (!_editorStateInitialized) return;
         if (_interactiveMenuOpen && !_isInteractive) return;
+        _previewPointerAway = false;
         if (_selectionDrag is not null)
         {
             if (_isInteractive && !_interactiveMenuOpen && _rawMouseInput.IsRegistered) return;
@@ -132,14 +133,11 @@ public partial class MainWindow
             _yaw -= dx * 0.006 * _mouseSensitivity;
             _pitch = Math.Clamp(_pitch + dy * 0.0055 * _mouseSensitivity, -1.48, 1.48);
             ScheduleOrbitCameraUpdate();
-        }
-        else if (_leftDragging && leftButtonPressed)
-        {
             _lastPreviewPoint = point;
         }
-        else if (_rightDragging && rightButtonPressed)
+        else if (_leftDragging && leftButtonPressed || _rightDragging && rightButtonPressed)
         {
-            _lastPreviewPoint = point;
+            UpdatePreview(point);
         }
         else
         {
@@ -185,6 +183,7 @@ public partial class MainWindow
         if (target is null) return;
         target = ConstrainStrokeTarget(target.Value);
         target = ApplyVerticalPlayerMovementToStrokeTarget(target.Value);
+        if (!TargetWithinReach(target.Value, point)) return;
         AddStrokeSegment(target.Value, placing: false);
     }
 
@@ -229,11 +228,10 @@ public partial class MainWindow
         target = ConstrainStrokeTarget(target.Value);
 
         Cell verticalTarget = ApplyVerticalPlayerMovementToStrokeTarget(target.Value);
-        if (_strokeHasVerticalPlayerMotion)
+        if (_strokeHasVerticalPlayerMotion && _strokeFaceAxis == 1)
             target = target.Value with { Y = verticalTarget.Y };
-        else if (_brushMode == "Vanilla" && _strokeStartCell is Cell first)
-            target = target.Value with { Y = first.Y };
 
+        if (!TargetWithinReach(target.Value, point)) return;
         AddStrokeSegment(target.Value, placing: true);
     }
 
