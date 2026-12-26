@@ -39,7 +39,15 @@
                     <Border x:Name="StatusToast" Visibility="Collapsed" IsHitTestVisible="False">
                         <TextBlock x:Name="StatusToastText" Foreground="{StaticResource Text}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                     </Border>
-                    <TextBlock x:Name="CoordinatesLabel" Text="" Foreground="{StaticResource Muted}" FontFamily="Consolas" FontSize="15" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="CoordinatesLabel" Foreground="{StaticResource Muted}" FontFamily="Consolas" FontSize="15" TextTrimming="CharacterEllipsis">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -268,7 +276,7 @@
     <UniformGrid Columns="2">
 <Button x:Name="AttributePickBlocksButton" local:Ui.Icon="&#xE8B3;" Content="Pick" Click="AttributePickBlocks_Click"/>
 <Button local:Ui.Icon="&#xE711;" Content="Clear" Click="ClearAttributeSelection_Click"/></UniformGrid>
-    <TextBlock x:Name="AttributeSelectionSummary" Text="No blocks selected" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
+    <TextBlock x:Name="AttributeSelectionSummary" Text="None picked" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
     <CheckBox x:Name="AttributeLightCheckBox" Content="Light source" IsEnabled="False" />
     <DockPanel>
 <TextBlock x:Name="AttributeLightRangeValue" DockPanel.Dock="Right" Text="6 blocks" Style="{StaticResource ValueLabel}" />
@@ -418,7 +426,7 @@
 <Button local:Ui.Icon="&#xE81C;" Content="Recent" Margin="2" Padding="2,0" Focusable="False" Tag="recent" Click="QuickTab_Click"/>
 <Button local:Ui.Icon="&#xE8BE;" Content="Nature" Margin="2" Padding="2,0" Focusable="False" Tag="terrain" Click="Category_Click"/>
 <Button local:Ui.Icon="&#xE80A;" Content="Wool" Margin="2" Padding="2,0" Focusable="False" Tag="wool" Click="Category_Click"/>
-<Button local:Ui.Icon="&#xE71A;" Content="Concrete" Margin="2" Padding="2,0" Focusable="False" Tag="concrete" Click="Category_Click"/>
+<Button local:Ui.Icon="&#xE71A;" Content="Concrete" Margin="2" Padding="0" FontSize="14" Focusable="False" Tag="concrete" Click="Category_Click"/>
 <Button local:Ui.Icon="&#xE790;" Content="Colors" Margin="2" Padding="2,0" Focusable="False" Tag="color" Click="Category_Click"/>
 <Button x:Name="CustomBlocksCategoryButton" local:Ui.Icon="&#xF158;" Content="Mine" Margin="2" Padding="2,0" Focusable="False" Tag="custom" Click="Category_Click"/>
 <Button x:Name="ToolsTabButton" local:Ui.Icon="&#xE90F;" Content="Tools" Margin="2" Padding="2,0" Focusable="False" Click="ToolsTile_Click"/></UniformGrid>
@@ -440,6 +448,7 @@
             <TextBox x:Name="BlockPaletteSearchBox" Padding="44,8,12,8" TextChanged="BlockPaletteSearch_TextChanged" />
             <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="22" Visibility="{Binding Visibility, ElementName=BlockPaletteSearchBox}" Foreground="{StaticResource Muted}" Margin="18,0" HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False" />
         </Grid>
+        <WrapPanel x:Name="BlockPaletteGrid" />
         <StackPanel x:Name="ColorCustomizerPanel" Visibility="Collapsed" Margin="0,4,0,8">
             <WrapPanel x:Name="ColorSwatchPanel" />
             <DockPanel>
@@ -460,7 +469,6 @@
                 <Slider x:Name="ColorValueSlider" Minimum="0" Maximum="100" Value="100" TickFrequency="1" ValueChanged="ColorSlider_ValueChanged" />
             </DockPanel>
         </StackPanel>
-        <WrapPanel x:Name="BlockPaletteGrid" />
     </StackPanel>
 </StackPanel>
                     </ScrollViewer>
@@ -469,7 +477,9 @@
 <StackPanel x:Name="SectionModes">
     <StackPanel x:Name="VolumeGenerationPanel" Visibility="Collapsed">
     <DockPanel>
-<TextBlock x:Name="VolumeGenerationElapsedText" DockPanel.Dock="Right" Text="" Style="{StaticResource ValueLabel}" />
+<TextBlock x:Name="VolumeGenerationElapsedText" DockPanel.Dock="Right">
+<TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource ValueLabel}"><Style.Triggers>
+<Trigger Property="Text" Value="Elapsed: 00:00:00"><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
 <TextBlock Text="Generate" FontSize="18" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="3,18,3,6" /></DockPanel>
     <StackPanel x:Name="VolumeGenerationConfigurationPanel">
         <TextBlock Text="Pattern" Style="{StaticResource FieldLabel}" />
@@ -526,7 +536,7 @@
 <TextBlock x:Name="VolumeGenerationCancelStatusText" />
     </StackPanel>
 </StackPanel>
-    <TextBlock Text="Style" Style="{StaticResource FieldLabel}" />
+    <TextBlock x:Name="EditorModeLabel" Text="Style" Style="{StaticResource FieldLabel}" />
     <ComboBox x:Name="EditorModeBox" SelectionChanged="EditorModeBox_SelectionChanged" >
 <ComboBoxItem Content="Vanilla"/>
 <ComboBoxItem Content="Drawing"/>
@@ -564,12 +574,11 @@
         </StackPanel>
     </StackPanel>
     <StackPanel x:Name="SectionStructures" Visibility="Collapsed">
-    <TextBlock Text="Name" Style="{StaticResource FieldLabel}" />
-<TextBox x:Name="StructureNameBox" Text="My Structure" />
-    <Button x:Name="SaveStructureButton" local:Ui.Icon="&#xE74E;" Content="Save" Style="{StaticResource Primary}" Click="SaveStructure_Click"/>
-    <TextBlock Text="Search" Style="{StaticResource FieldLabel}" />
-<TextBox x:Name="StructureSearchBox" TextChanged="StructureSearch_TextChanged" />
-    <ListBox x:Name="StructuresListBox" Height="200" SelectionChanged="StructuresList_SelectionChanged"
+<Grid>
+        <TextBox x:Name="StructureSearchBox" Padding="44,8,12,8" TextChanged="StructureSearch_TextChanged" />
+        <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="22" Foreground="{StaticResource Muted}" Margin="18,0" HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False" />
+    </Grid>
+    <ListBox x:Name="StructuresListBox" Height="168" SelectionChanged="StructuresList_SelectionChanged"
              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True">
         <ListBox.ItemTemplate><DataTemplate>
 <StackPanel>
@@ -577,15 +586,17 @@
             <TextBlock Text="{Binding Summary}" FontSize="15" Opacity="0.85" />
         </StackPanel></DataTemplate></ListBox.ItemTemplate>
     </ListBox>
-    <UniformGrid Columns="3">
-<Button local:Ui.Icon="&#xE8E5;" Content="Place" Click="PlaceStructure_Click"/>
-<Button local:Ui.Icon="&#xE71A;" Content="Stop" Click="CancelGhost_Click"/>
-<Button local:Ui.Icon="&#xE74D;" Content="Delete" Style="{StaticResource Destructive}" Click="DeleteStructure_Click"/></UniformGrid>
+    <Button local:Ui.Icon="&#xE8E5;" Content="Place" Style="{StaticResource Primary}" MinHeight="72" FontSize="20" Click="PlaceStructure_Click"/>
     <UniformGrid Columns="2">
+<Button local:Ui.Icon="&#xE71A;" Content="Stop" Click="CancelGhost_Click"/>
+<Button local:Ui.Icon="&#xE74D;" Content="Delete" Style="{StaticResource Destructive}" Click="DeleteStructure_Click"/>
 <Button local:Ui.Icon="&#xE7AD;" Content="Rotate" Click="RotateGhost_Click"/>
 <Button local:Ui.Icon="&#xE8CB;" Content="Flip" Click="FlipGhost_Click"/>
 <Button local:Ui.Icon="&#xE8AB;" Content="Mirror X" Click="MirrorGhostX_Click"/>
 <Button local:Ui.Icon="&#xE8AB;" Content="Mirror Z" Click="MirrorGhostZ_Click"/></UniformGrid>
+    <TextBlock Text="Name" Style="{StaticResource FieldLabel}" />
+<TextBox x:Name="StructureNameBox" Text="My Structure" />
+    <Button x:Name="SaveStructureButton" local:Ui.Icon="&#xE74E;" Content="Save" Click="SaveStructure_Click"/>
     <Button local:Ui.Icon="&#xE711;" Content="Clear area" Click="ResetSelection_Click"/>
 </StackPanel>
     <StackPanel x:Name="ConnectedBlocksModePanel" Visibility="Collapsed" />
@@ -627,7 +638,7 @@
 <ComboBoxItem Content="Naturalize"/>
 <ComboBoxItem Content="Scatter"/>
 <ComboBoxItem Content="Stack"/></ComboBox>
-    <Button x:Name="ReplaceFromButton" Content="From: Any" Visibility="Collapsed" Click="ReplaceFrom_Click" />
+    <Button x:Name="ReplaceFromButton" local:Ui.Icon="&#xE8AB;" Content="From: Any" Visibility="Collapsed" Click="ReplaceFrom_Click" />
     <DockPanel>
 <TextBlock x:Name="SelectionAmountValue" DockPanel.Dock="Right" Text="1" Style="{StaticResource ValueLabel}" />
 <TextBlock Text="Amount" Style="{StaticResource FieldLabel}" /></DockPanel>

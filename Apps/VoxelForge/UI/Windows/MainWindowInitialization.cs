@@ -133,7 +133,7 @@ public partial class MainWindow : Window
         // The GPU is unknown until the context exists; start from CPU and RAM.
         ApplyHardwareTuning("", 0, softwareRenderer: false);
         if (!_graphicsPresetInitialized || _graphicsPreset == "Auto")
-            ApplyGraphicsPreset(saveSettings: false);
+            ApplyGraphicsPreset(saveSettings: _presetMigrated);
 
         _renderBackend.RenderWorkReady += RenderBackend_RenderWorkReady;
         _renderBackend.ViewDistanceLowered += RenderBackend_ViewDistanceLowered;
@@ -141,7 +141,6 @@ public partial class MainWindow : Window
         ShowSideTab(tools: false);
         BuildColorSwatches();
         StructuresListBox.ItemsSource = _structures;
-        BlockPaletteGrid.PreviewMouseWheel += BlockPalette_PreviewMouseWheel;
         MoveSpeedSlider.AddHandler(
             UIElement.PreviewMouseWheelEvent,
             new MouseWheelEventHandler(MoveSpeedSlider_PreviewMouseWheel),
@@ -199,6 +198,7 @@ public partial class MainWindow : Window
                 _pitch = latestMotion.Pitch;
                 UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
             }
+            ResetTouch();
             FinalizePointerInteractions();
             _pendingRawMouse.Clear();
             _rawMouseInput.ResetAbsolutePositions();

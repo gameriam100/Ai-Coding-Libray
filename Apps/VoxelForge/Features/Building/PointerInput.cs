@@ -179,7 +179,8 @@ public partial class MainWindow
         {
             if (button == MouseButton.Right)
                 return PointerInteractionMode.SelectionCornerPick;
-            if (button == MouseButton.Left && _selectionA is not null && _selectionB is not null)
+            if (button == MouseButton.Left && _editorMode != "Structures" &&
+                _selectionA is not null && _selectionB is not null)
             {
                 selectionHandle = HitSelectionHandle(point);
                 if (selectionHandle is not null)
@@ -213,7 +214,8 @@ public partial class MainWindow
         // Unpinned editor click: go straight to first person before any button bookkeeping,
         // so a missed earlier release cannot swallow the click.
         if (!_touchActing && BuildViewModeRules.ShouldEnterFirstPersonFromViewportClick(
-            _isPinned, _buildViewMode, menuMouseEdit, GuiPanel.Visibility == Visibility.Visible))
+            _isPinned, _buildViewMode, menuMouseEdit, GuiPanel.Visibility == Visibility.Visible,
+            placing: _ghostClip is not null || IsSelectionToolActive()))
         {
             if (menuMouseEdit) CloseInteractiveMenu();
             else EnterInteractiveMode();
@@ -245,7 +247,7 @@ public partial class MainWindow
                     }
                     UpdateAttributesPanel();
                     UpdateSelectionVisual();
-                    ShowStatus($"{_attributeSelectedBlocks.Count:N0} block(s) selected for attributes.");
+                    ShowStatus($"{_attributeSelectedBlocks.Count:N0} picked");
                 }
             }
             return;
@@ -269,6 +271,8 @@ public partial class MainWindow
             PlaceGhost(point);
             return;
         }
+        // Only the right button places; a left click or long press must not break blocks under the ghost.
+        if (_ghostClip is not null && changedButton == MouseButton.Left && !IsSelectionToolActive()) return;
 
         if (changedButton == MouseButton.Middle)
         {
@@ -283,7 +287,7 @@ public partial class MainWindow
             if (picked is not null)
             {
                 PickBlock(picked);
-                ShowStatus($"Picked {picked.Name}.");
+                ShowStatus(picked.Name);
             }
             if (!_isInteractive)
             {

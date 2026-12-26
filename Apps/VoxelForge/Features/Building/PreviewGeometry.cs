@@ -448,11 +448,11 @@ public partial class MainWindow
 
     private string GetPlacementBlockerMessage(Cell cell)
     {
-        if (!InBounds(cell)) return $"Cannot place at {cell.X}, {cell.Y}, {cell.Z}: outside the build area.";
-        if (_brushMode == "Paint") return "Paint mode only changes existing blocks. Switch Brush Mode to Vanilla to stack or add blocks.";
-        if (_collisionOccupancy.IsOccupied(cell)) return $"Cannot place at {cell.X}, {cell.Y}, {cell.Z}: that cell is already occupied. Aim at the top face to stack.";
-        if (IsPlayerIntersecting(cell)) return "Cannot place inside the player. Move away from the target or leave Play mode.";
-        return $"Placement was blocked at {cell.X}, {cell.Y}, {cell.Z}. Check the brush and selection settings.";
+        if (!InBounds(cell)) return "Outside world";
+        if (_brushMode == "Paint") return "Paint only";
+        if (_collisionOccupancy.IsOccupied(cell)) return "Occupied";
+        if (IsPlayerIntersecting(cell)) return "Blocked by player";
+        return "Blocked";
     }
 
 }

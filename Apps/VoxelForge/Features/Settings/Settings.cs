@@ -281,7 +281,7 @@ public partial class MainWindow
         MemoryBudget.ConfigureMemoryLimit(selected);
         MemoryBudgetValue.Text = $"{selected} GB";
         SaveUserSettings();
-        ShowStatus($"Memory budget set to {selected} GB");
+        ShowStatus($"Memory {selected} GB");
     }
 
     private void UpdateResourceMonitorLifecycle()
@@ -372,18 +372,14 @@ public partial class MainWindow
         double next = PlayerMovementRules.AdjustMoveSpeedFromWheel(previous, delta);
         if (Math.Abs(next - previous) < 1e-9)
         {
-            ShowStatus(next >= 10
-                ? $"Movement speed is already at maximum ({next:0.0}×)."
-                : $"Movement speed is already at minimum ({next:0.0}×).");
+            ShowStatus($"Speed {next:0.0}×");
             return;
         }
         MoveSpeedSlider.Value = next;
         _moveSpeed = next;
         MoveSpeedValue.Text = $"{_moveSpeed:0.0}×";
         SaveUserSettings();
-        ShowStatus(next > previous
-            ? $"Movement speed increased to {_moveSpeed:0.0}×. Scroll back to slow down."
-            : $"Movement speed decreased to {_moveSpeed:0.0}×. Scroll forward to speed up.");
+        ShowStatus($"Speed {_moveSpeed:0.0}×");
     }
     private void SensitivitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {

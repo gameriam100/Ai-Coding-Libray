@@ -77,6 +77,9 @@ public partial class MainWindow : Window
         UpdateStats();
         RenderQuickAccess();
         PopulateBlockPalette();
+        // An empty Stars tab shows a new player nothing to build with. Chosen here, once:
+        // until now the stars could still be the world file's, not the player's.
+        if (_favoriteIds.Count == 0) ShowCategory("terrain");
         OpenMenuSection(_activeTab);
         _editorStateInitialized = true;
         // Position the camera from the loaded world before choosing the first

@@ -8,9 +8,7 @@ public partial class MainWindow
     {
         _attributePickMode = !_attributePickMode;
         UpdateAttributesPanel();
-        ShowStatus(_attributePickMode
-            ? "Block attribute selection active. Click blocks; Shift-click to add or remove."
-            : "Block attribute selection paused.");
+        ShowStatus(_attributePickMode ? "Pick on" : "Pick off");
         FocusViewportForPointerInput();
     }
 
@@ -51,9 +49,7 @@ public partial class MainWindow
         RefreshChunksForCells(selected, immediateBuild: true, chunkPadding: 1);
         ScheduleAutosave();
         UpdateAttributesPanel();
-        ShowStatus(enableLight
-            ? $"Applied Light ({range}-block range) to {selected.Length:N0} block(s)."
-            : $"Removed Light from {selected.Length:N0} block(s).");
+        ShowStatus(enableLight ? $"Light {range}" : "Light off");
     }
 
     private void UpdateAttributesPanel()
@@ -67,9 +63,9 @@ public partial class MainWindow
         AttributePickBlocksButton.Content = _attributePickMode ? "Done" : "Pick";
         AttributeSelectionSummary.Text = selected.Length switch
         {
-            0 => "No blocks selected",
-            1 => $"Selected block: {selected[0].X}, {selected[0].Y}, {selected[0].Z}",
-            _ => $"{selected.Length:N0} blocks selected"
+            0 => "None picked",
+            1 => $"{selected[0].X}, {selected[0].Y}, {selected[0].Z}",
+            _ => $"{selected.Length:N0} picked"
         };
 
         bool hasSelection = selected.Length > 0;

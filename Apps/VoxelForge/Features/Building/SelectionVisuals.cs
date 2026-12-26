@@ -151,7 +151,9 @@ public partial class MainWindow
     private List<SelectionHandleDescriptor> GetSelectionHandleDescriptors()
     {
         var result = new List<SelectionHandleDescriptor>();
-        if (!_selectionVisible || _selectionA is not Cell a || _selectionB is not Cell b || !IsSelectionToolActive())
+        // Structure mode only shows the box to be saved: no handles drawn, filled or dragged.
+        if (!_selectionVisible || _selectionA is not Cell a || _selectionB is not Cell b || !IsSelectionToolActive() ||
+            _editorMode == "Structures")
             return result;
 
         double minX = Math.Min(a.X, b.X), maxX = Math.Max(a.X, b.X) + 1.0;

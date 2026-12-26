@@ -164,9 +164,7 @@ public partial class MainWindow
     {
         if (enabled == _connectedBlocks) return;
         SetEditorMode(enabled ? "Connected Blocks" : "Vanilla", updateControl: true, save: save);
-        ShowStatus(enabled
-            ? "Connected Blocks mode enabled. Click a connected group to replace or break it."
-            : "Connected Blocks mode disabled.");
+        ShowStatus(enabled ? "Connected on" : "Connected off");
     }
 
     private static IEnumerable<T> FindVisualChildren<T>(DependencyObject parent) where T : DependencyObject

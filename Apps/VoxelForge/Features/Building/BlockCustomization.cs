@@ -32,7 +32,7 @@ public partial class MainWindow
             var color = (Color)ColorConverter.ConvertFromString(hex);
             var swatch = new Button
             {
-                Width = 46, MinWidth = 46, Height = 46, MinHeight = 46, Margin = new Thickness(2),
+                Width = 56, MinWidth = 56, Height = 56, MinHeight = 56, Margin = new Thickness(2),
                 Background = new SolidColorBrush(color), ToolTip = hex
             };
             swatch.Click += (_, _) => SetPendingColor(color);
@@ -242,7 +242,7 @@ public partial class MainWindow
         string? name = PromptForBlockName("Rename custom block", block.Name);
         if (string.IsNullOrWhiteSpace(name)) return;
         block.Name = name.Trim()[..Math.Min(32, name.Trim().Length)];
-        RefreshCustomBlock(block, $"Renamed custom block to '{block.Name}'.");
+        RefreshCustomBlock(block, "Renamed");
     }
 
     private void EditCustomTextureBlock(string id)
@@ -256,7 +256,7 @@ public partial class MainWindow
         block.SideTexture = block.OriginalSideTexture = result.Middle;
         block.BottomTexture = block.OriginalBottomTexture = result.Bottom;
         block.Texture = result.Middle;
-        RefreshCustomBlock(block, $"Updated custom block '{block.Name}'.");
+        RefreshCustomBlock(block, "Saved");
     }
 
     private void DuplicateCustomTextureBlock(string id)
@@ -271,23 +271,11 @@ public partial class MainWindow
         duplicate.CustomShapeVoxels = source.CustomShapeVoxels is null ? null : (bool[])source.CustomShapeVoxels.Clone();
         duplicate.CustomShapeMaterials = (byte[]?)source.CustomShapeMaterials?.Clone();
         duplicate.CustomShapeColorIds = source.CustomShapeColorIds;
-        RefreshCustomBlock(duplicate, $"Duplicated '{source.Name}' as '{duplicate.Name}'.");
+        RefreshCustomBlock(duplicate, "Copied");
     }
 
     private string? PromptForBlockName(string title, string initialValue) =>
         TouchDialog.Prompt(this, UiScale, title, initialValue);
-
-    private void BlockPalette_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
-    {
-        if (BlockPaletteScreen.Visibility != Visibility.Visible) return;
-        var blocks = GetActivePaletteBlocks();
-        if (blocks.Count == 0) return;
-        if (e.Delta == 0) return;
-        int increment = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 5 : 1;
-        _activePaletteIndex = Math.Clamp(_activePaletteIndex + (e.Delta < 0 ? increment : -increment), 0, blocks.Count - 1);
-        SelectBlock(blocks[_activePaletteIndex].Id);
-        e.Handled = true;
-    }
 
     private static string ShortBlockName(string value) => value.Replace(" Concrete", "").Replace(" Wool", "");
 
