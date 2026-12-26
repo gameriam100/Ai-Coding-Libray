@@ -62,6 +62,7 @@ public partial class MainWindow
 
         _chunkMeshesKnown.Add(key);
         _chunkMeshesRefused.Remove(key);
+        ReserveChunkBytes(key);
         Interlocked.Increment(ref _activeChunkBuildJobs);
 
         // Build generation is advanced when a job starts and invalidated immediately
@@ -432,6 +433,7 @@ public partial class MainWindow
                     else if (task.IsFaulted && _chunkBuildVersions.IsCurrent(key, version))
                     {
                         _chunkMeshesKnown.Remove(key);
+                        SetChunkBytes(key, 0);
                         System.Diagnostics.Trace.WriteLine($"Chunk render failed: {error}");
                         ShowStatus("Chunk failed");
                     }

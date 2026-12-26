@@ -299,7 +299,7 @@ public partial class MainWindow
     /// </summary>
     private void ForgetEvictedChunks(IReadOnlyList<(int X, int Y, int Z)> evicted)
     {
-        bool atFloor = HorizontalRenderDistanceChunks <= MinRenderDistanceChunks;
+        bool atFloor = HorizontalRenderDistanceChunks <= StreamingPolicy.MinimumRadius;
         Point3D camera = GetBuildPriorityCameraPosition();
         int x = (int)Math.Floor(camera.X / RenderChunkSize), y = (int)Math.Floor(camera.Y / RenderChunkSize),
             z = (int)Math.Floor(camera.Z / RenderChunkSize);
@@ -310,7 +310,10 @@ public partial class MainWindow
                 HorizontalRenderDistanceChunks, VerticalRenderDistanceChunks))
                 RemoveChunkVisual(key, invalidateViewport: false);
             else if (_chunkMeshesKnown.Contains(key))
+            {
                 _chunkMeshesRefused.Add(key);
+                SetChunkBytes(key, 0);
+            }
         }
     }
 

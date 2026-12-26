@@ -1,0 +1,149 @@
+using System.Numerics;
+using System.Windows.Media.Media3D;
+using System.Windows.Threading;
+
+namespace VoxelForge.Native;
+
+// What streaming holds in memory, where it looks, and the view distance memory allows.
+public partial class MainWindow
+{
+    private const long UnknownChunkBytes = 128 * 1024, SmallestChunkEstimate = 32 * 1024;
+    // CPU bytes and GPU bytes of every loaded or building chunk: what unloading gives back.
+    private readonly Dictionary<RenderChunkKey, long> _chunkBytes = new();
+    private long _chunkBytesTotal;
+    private readonly StreamingDistance _streamingDistance = new();
+    private readonly MotionPredictor _motion = new();
+    private readonly System.Diagnostics.Stopwatch _streamingClock = System.Diagnostics.Stopwatch.StartNew();
+    private StreamingFocus _streamingFocus = new(0, 0, 0, 0, 0, 0, 0, 0);
+    private StreamingFocus? _sortedFocus;
+    private DispatcherTimer? _streamingRecheckTimer;
+    private int _shownMemoryRadius = int.MaxValue;
+
+    private long ChunkEstimateBytes => _chunkBytes.Count == 0
+        ? UnknownChunkBytes
+        : Math.Max(SmallestChunkEstimate, _chunkBytesTotal / _chunkBytes.Count);
+
+    private void SetChunkBytes(RenderChunkKey key, long bytes)
+    {
+        if (_chunkBytes.Remove(key, out long previous)) _chunkBytesTotal -= previous;
+        if (bytes <= 0) return;
+        _chunkBytes[key] = bytes;
+        _chunkBytesTotal += bytes;
+    }
+
+    /// <summary>Holds room for a chunk while its snapshot and mesh are being built.</summary>
+    private void ReserveChunkBytes(RenderChunkKey key)
+    {
+        if (!_chunkBytes.ContainsKey(key)) SetChunkBytes(key, ChunkEstimateBytes);
+    }
+
+    private static long ChunkCost(IndexedChunkMesh mesh)
+    {
+        long bytes = 0;
+        // Vertex ranges are handed out in powers of two.
+        if (mesh.VertexCount > 0)
+            bytes = (long)BitOperations.RoundUpToPowerOf2((ulong)mesh.VertexCount * PackedVoxelVertexBuilder.Stride);
+        if (mesh.Light is not null) bytes += mesh.Light.Length;
+        if (mesh.Ray is { } ray)
+        {
+            bytes += RayChunkVolume.CellCount * 4L * 2; // cells on the GPU and kept here
+            foreach (RayShapeData shape in ray.Shapes)
+                bytes += shape.HasMaterials ? 512 + RayShapeData.VoxelCount * 2 : 512;
+        }
+        if (mesh.Far is { } far)
+            bytes += (far.Cells is null ? 0 : far.Cells.Length * 2L) + far.Boxes.Length * 16L;
+        return bytes;
+    }
+
+    private StreamingFocus UpdateStreamingFocus()
+    {
+        Point3D camera = GetBuildPriorityCameraPosition();
+        double now = _streamingClock.Elapsed.TotalSeconds;
+        _motion.Sample(now, camera.X, camera.Y, camera.Z);
+        var ahead = _motion.Predict(now, camera.X, camera.Y, camera.Z);
+        // Only a level first-person view has a front; an orbit camera sees all sides.
+        bool sided = _isInteractive && Math.Abs(_pitch) < 1.2;
+        _streamingFocus = new StreamingFocus(camera.X, camera.Y, camera.Z, ahead.X, ahead.Y, ahead.Z,
+            sided ? -Math.Sin(_yaw) : 0, sided ? -Math.Cos(_yaw) : 0);
+        StreamingFocus.Current = _streamingFocus;
+        return _streamingFocus;
+    }
+
+    /// <summary>True when the view turned or the path ahead moved on since the chunks were sorted.</summary>
+    private bool NoteStreamingMotion()
+    {
+        StreamingFocus focus = UpdateStreamingFocus();
+        return _sortedFocus is not { } sorted || SortIsStale(sorted, focus);
+    }
+
+    private static bool SortIsStale(StreamingFocus sorted, StreamingFocus now)
+    {
+        bool hadSide = sorted.ForwardX != 0 || sorted.ForwardZ != 0, hasSide = now.ForwardX != 0 || now.ForwardZ != 0;
+        if (hadSide != hasSide) return true;
+        // Turned more than 30 degrees.
+        if (hasSide && sorted.ForwardX * now.ForwardX + sorted.ForwardZ * now.ForwardZ < 0.866) return true;
+        static (int, int, int) Chunk(double x, double y, double z) =>
+            (StreamingPolicy.Chunk(x), StreamingPolicy.Chunk(y), StreamingPolicy.Chunk(z));
+        return Chunk(sorted.X, sorted.Y, sorted.Z) != Chunk(now.X, now.Y, now.Z) ||
+            Chunk(sorted.AheadX, sorted.AheadY, sorted.AheadZ) != Chunk(now.AheadX, now.AheadY, now.AheadZ);
+    }
+
+    /// <summary>Bytes the ring of chunks just beyond <paramref name="radius"/> would add.</summary>
+    private long NextRingBytes(int radius, int cameraChunkX, int cameraChunkY, int cameraChunkZ)
+    {
+        long count = 0;
+        int vertical = Math.Max(MinRenderDistanceChunks, Math.Min(radius + 1, _verticalRenderDistanceChunks));
+        foreach (RenderChunkKey key in _cachedRenderChunkKeys)
+            if (!_chunkMeshesKnown.Contains(key) &&
+                IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radius + 1, vertical) &&
+                !IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radius, vertical))
+                count++;
+        return count * ChunkEstimateBytes;
+    }
+
+    private void StepStreamingDistance(bool shortfall, long used, long budget,
+        int cameraChunkX, int cameraChunkY, int cameraChunkZ)
+    {
+        int requested = Math.Min(MemoryBudget.GpuRadiusCap, Math.Clamp(
+            (int)Math.Round(_renderDistanceBlocks / RenderChunkSize), MinRenderDistanceChunks, MaxRenderDistanceChunks));
+        // An empty world (cleared or replaced) starts over at the full distance.
+        if (_chunkBytes.Count == 0 && !shortfall) _streamingDistance.Reset();
+        _streamingDistance.Step(_streamingClock.Elapsed.TotalSeconds, requested, shortfall, used, budget,
+            radius => NextRingBytes(radius, cameraChunkX, cameraChunkY, cameraChunkZ));
+        if (_streamingDistance.Cap == MemoryBudget.MemoryRadiusCap) return;
+
+        MemoryBudget.MemoryRadiusCap = _streamingDistance.Cap;
+        HorizontalRenderDistanceValue.Text = $"{HorizontalRenderDistanceChunks} chunks";
+        VerticalRenderDistanceValue.Text = $"{VerticalRenderDistanceChunks} chunks";
+        if (_streamingDistance.Cap < _shownMemoryRadius)
+            ShowStatus($"\u26A0 Memory: {HorizontalRenderDistanceChunks} chunks");
+        _shownMemoryRadius = _streamingDistance.Cap;
+        _chunkBuildQueueDirty = true;
+        UpdateChunkVisibility();
+        RequestViewportRender();
+    }
+
+    /// <summary>While memory limits streaming, look again although nothing moves.</summary>
+    private void SetStreamingRecheck(bool needed)
+    {
+        if (!needed)
+        {
+            _streamingRecheckTimer?.Stop();
+            return;
+        }
+        if (_streamingRecheckTimer is null)
+        {
+            _streamingRecheckTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(500)
+            };
+            _streamingRecheckTimer.Tick += (_, _) =>
+            {
+                if (_renderShutdown.IsCancellationRequested) { _streamingRecheckTimer.Stop(); return; }
+                _chunkBuildQueueDirty = true;
+                UpdateChunkVisibility();
+            };
+        }
+        if (!_streamingRecheckTimer.IsEnabled) _streamingRecheckTimer.Start();
+    }
+}

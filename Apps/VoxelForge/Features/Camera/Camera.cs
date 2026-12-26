@@ -522,7 +522,8 @@ public partial class MainWindow
         int streamChunkX = (int)Math.Floor(_cameraEye.X / RenderChunkSize);
         int streamChunkY = (int)Math.Floor(_cameraEye.Y / RenderChunkSize);
         int streamChunkZ = (int)Math.Floor(_cameraEye.Z / RenderChunkSize);
-        if (streamChunkX != _lastStreamCameraChunkX || streamChunkY != _lastStreamCameraChunkY || streamChunkZ != _lastStreamCameraChunkZ)
+        if (NoteStreamingMotion() || // turned, or the path ahead moved on
+            streamChunkX != _lastStreamCameraChunkX || streamChunkY != _lastStreamCameraChunkY || streamChunkZ != _lastStreamCameraChunkZ)
         {
             _chunkBuildQueueDirty = true;
             UpdateChunkVisibility();
