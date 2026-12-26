@@ -64,7 +64,7 @@ public partial class MainWindow
             try { pending.Cancel(); } catch (ObjectDisposedException) { }
         }
         _renderBackend.RemoveChunk(key.X, key.Y, key.Z);
-        if (invalidateViewport) OpenGlViewport?.InvalidateVisual();
+        if (invalidateViewport) RequestViewportRender();
     }
 
     private void CancelObsoleteChunkBuild(RenderChunkKey key)

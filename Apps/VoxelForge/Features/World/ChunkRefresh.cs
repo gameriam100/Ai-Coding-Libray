@@ -220,7 +220,7 @@ public partial class MainWindow
             _chunkBuildDebounceTimer.Stop();
             _chunkBuildDebounceTimer.Start();
         }
-        OpenGlViewport?.InvalidateVisual();
+        RequestViewportRender();
     }
 
     private bool AccumulateCompressedMicroRegionChunkKeys(

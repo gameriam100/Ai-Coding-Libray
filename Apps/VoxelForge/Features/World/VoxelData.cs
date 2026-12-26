@@ -612,7 +612,7 @@ public partial class MainWindow
         UpdateSelectionVisual();
         UpdatePreview(_lastPreviewPoint);
         UpdateChunkVisibility(true);
-        OpenGlViewport?.InvalidateVisual();
+        RequestViewportRender();
     }
 
 }

@@ -273,7 +273,7 @@ public partial class MainWindow
         foreach (var key in _urgentChunkRemovalBuffer)
             _urgentChunkBuilds.Remove(key);
         removedAny |= TrimMeshCache();
-        if (removedAny) OpenGlViewport?.InvalidateVisual();
+        if (removedAny) RequestViewportRender();
         // Only after a change that can free room, so standing still never rebuilds.
         if (removedAny || cameraChunkChanged || rangeChanged) RetryRefusedChunks();
 
@@ -306,8 +306,8 @@ public partial class MainWindow
                 });
             // QueueChunkBuild captures its immutable mesh snapshot synchronously on
             // the UI thread. Bound cumulative snapshot preparation per dispatcher
-            // pass so several expensive chunks cannot monopolize one frame.
-            const double snapshotPreparationBudgetMs = 6.0;
+            // pass, so that with the last chunk and a collection it stays under 8 ms.
+            const double snapshotPreparationBudgetMs = 4.0;
             long snapshotBudgetStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             long snapshotBudgetTicks = (long)(snapshotPreparationBudgetMs *
                 System.Diagnostics.Stopwatch.Frequency / 1000.0);
@@ -361,7 +361,7 @@ public partial class MainWindow
                 queued++;
             }
             used = admission.Used;
-            if (admission.Evicted > 0) OpenGlViewport?.InvalidateVisual();
+            if (admission.Evicted > 0) RequestViewportRender();
         }
 
         bool hasMoreInRange = !blocked && HasUnbuiltChunks(Wanted);
