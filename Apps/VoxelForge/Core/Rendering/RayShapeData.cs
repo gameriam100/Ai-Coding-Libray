@@ -71,8 +71,15 @@ internal sealed class RayShapeData
     public int MaxX { get; }
     public int MaxY { get; }
     public int MaxZ { get; }
-    /// <summary>minX | minY&lt;&lt;5 | minZ&lt;&lt;10 | maxX&lt;&lt;15 | maxY&lt;&lt;20 | maxZ&lt;&lt;25 (max exclusive).</summary>
-    public uint PackedBounds => (uint)(MinX | MinY << 5 | MinZ << 10 | MaxX << 15 | MaxY << 20 | MaxZ << 25);
+    /// <summary>
+    /// minX | minY&lt;&lt;5 | minZ&lt;&lt;10 | maxX&lt;&lt;15 | maxY&lt;&lt;20 | maxZ&lt;&lt;25 (max exclusive),
+    /// plus <see cref="SolidBoxBit"/>.
+    /// </summary>
+    public uint PackedBounds => (uint)(MinX | MinY << 5 | MinZ << 10 | MaxX << 15 | MaxY << 20 | MaxZ << 25) |
+        (IsSolidBox ? SolidBoxBit : 0u);
+    public const uint SolidBoxBit = 1u << 30;
+    /// <summary>The bounds are completely filled (cube, slab, pillar): entering them is the hit.</summary>
+    public bool IsSolidBox => OccupiedCount == (MaxX - MinX) * (MaxY - MinY) * (MaxZ - MinZ);
     public int OccupiedCount { get; private set; }
     public string ContentKey { get; }
 

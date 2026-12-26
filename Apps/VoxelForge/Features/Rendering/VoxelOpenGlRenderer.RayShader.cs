@@ -147,6 +147,7 @@ internal sealed partial class VoxelOpenGlRenderer
             for (int i = 0; i < uMaxSteps; i++)
             {
                 int size = 1;
+                bool solid = false;
                 if (!MaskBit(vData.zw, p >> 6))
                 {
                     open = true;
@@ -156,6 +157,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 {
                     ivec3 cp = p >> 4;
                     int index = cp.x + 16 * (cp.y + 16 * cp.z);
+                    bool missed = false;
                     if (index != lastCell)
                     {
                         lastCell = index;
@@ -166,6 +168,27 @@ internal sealed partial class VoxelOpenGlRenderer
                         {
                             slot = int(low) - 1;
                             meta = texelFetch(uShapeMeta, ivec3(slot & 63, (slot >> 6) & 63, slot >> 12), 0);
+                            // Slab test against the shape's bounds, clipped to the proxy box.
+                            uint b = meta.z;
+                            ivec3 boxLow = max((cp << 4) + ivec3(uvec3(b, b >> 5u, b >> 10u) & 31u), vMin);
+                            ivec3 boxHigh = min((cp << 4) + ivec3(uvec3(b >> 15u, b >> 20u, b >> 25u) & 31u), vMax);
+                            vec3 near = (vec3(boxHigh + (boxLow - boxHigh) * forwards) - o) * inverse;
+                            vec3 far = (vec3(boxLow + (boxHigh - boxLow) * forwards) - o) * inverse;
+                            float boxEntry = max(near.x, max(near.y, near.z));
+                            float boxExit = min(far.x, min(far.y, far.z));
+                            missed = max(boxEntry, t) >= boxExit;
+                            solid = !missed && (b & 0x40000000u) != 0u;
+                            if (!missed && boxEntry > t)
+                            {
+                                // Start where the ray enters the bounds, never stepping backwards.
+                                axis = near.x >= near.y && near.x >= near.z ? 0 : (near.y >= near.z ? 1 : 2);
+                                t = boxEntry;
+                                ivec3 at = clamp(ivec3(floor(o + d * t)), boxLow, boxHigh - 1);
+                                at[axis] = forwards[axis] != 0 ? boxLow[axis] : boxHigh[axis] - 1;
+                                p = solid ? at : max(at, p) * forwards + min(at, p) * (1 - forwards);
+                            }
+                            else if (solid)
+                                p = clamp(p, boxLow, boxHigh - 1);
                         }
                     }
                     if ((cell & 0xFFFFu) == 0xFFFFu)
@@ -182,7 +205,14 @@ internal sealed partial class VoxelOpenGlRenderer
                     {
                         open = true;
                         ivec3 l = p & 15;
-                        if (!MaskBit(meta.xy, l >> 2))
+                        if (missed)
+                            size = 16;
+                        else if (solid)
+                        {
+                            hit = true;
+                            break;
+                        }
+                        else if (!MaskBit(meta.xy, l >> 2))
                             size = 4;
                         else
                         {
@@ -199,6 +229,10 @@ internal sealed partial class VoxelOpenGlRenderer
                                 hit = true;
                                 break;
                             }
+                            // The 2^3 block lies in two channels of the word group just read.
+                            int c = l.x & 2;
+                            if ((((bits[c] | bits[c + 1]) >> uint((l.y & 2) + 4 * (l.z & 6))) & 0x33u) == 0u)
+                                size = 2;
                         }
                     }
                 }

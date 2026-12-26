@@ -12,6 +12,7 @@ internal static class RayVolumeDiagnostics
         VerifyChunkVolume();
         VerifyTraversalAgainstBruteForce();
         VerifyStopMarker();
+        VerifyBoxJumps();
     }
 
     private static void Check(bool condition, string message)
@@ -22,7 +23,7 @@ internal static class RayVolumeDiagnostics
     private static bool[] RandomShape(Random random)
     {
         var shape = new bool[4096];
-        switch (random.Next(4))
+        switch (random.Next(6))
         {
             case 0: // sparse dust
                 for (int i = 0; i < 40; i++) shape[random.Next(4096)] = true;
@@ -33,18 +34,31 @@ internal static class RayVolumeDiagnostics
             case 2: // one voxel
                 shape[random.Next(4096)] = true;
                 break;
+            case 3: // one solid box: full cube, slab, pillar or plate
+                int kind = random.Next(4);
+                Fill(shape,
+                    kind == 0 ? (0, 0, 0, 15, 15, 15) :
+                    kind == 1 ? (0, 0, 0, 15, random.Next(1, 16), 15) :
+                    kind == 2 ? (5, 0, 5, 10, 15, 10) :
+                    (random.Next(8), random.Next(8), random.Next(8), random.Next(8, 16), random.Next(8, 16), random.Next(8, 16)));
+                break;
             default: // boxes
                 for (int box = 0; box < 3; box++)
                 {
                     int x0 = random.Next(16), y0 = random.Next(16), z0 = random.Next(16);
                     int x1 = random.Next(x0, 16), y1 = random.Next(y0, 16), z1 = random.Next(z0, 16);
-                    for (int y = y0; y <= y1; y++)
-                        for (int z = z0; z <= z1; z++)
-                            for (int x = x0; x <= x1; x++) shape[x + 16 * (z + 16 * y)] = true;
+                    Fill(shape, (x0, y0, z0, x1, y1, z1));
                 }
                 break;
         }
         return shape;
+    }
+
+    private static void Fill(bool[] shape, (int X0, int Y0, int Z0, int X1, int Y1, int Z1) box)
+    {
+        for (int y = box.Y0; y <= box.Y1; y++)
+            for (int z = box.Z0; z <= box.Z1; z++)
+                for (int x = box.X0; x <= box.X1; x++) shape[x + 16 * (z + 16 * y)] = true;
     }
 
     private static void VerifyShapePacking()
@@ -76,6 +90,8 @@ internal static class RayVolumeDiagnostics
                 (minX, minY, minZ, maxX, maxY, maxZ), "Shape bounds mismatch.");
             uint b = shape.PackedBounds;
             Check((b & 31) == minX && (b >> 25 & 31) == maxZ, "Packed bounds mismatch.");
+            bool solid = count == (maxX - minX) * (maxY - minY) * (maxZ - minZ);
+            Check(shape.IsSolidBox == solid && ((b & RayShapeData.SolidBoxBit) != 0) == solid, "Solid box flag mismatch.");
         }
         Check(RayShapeData.FromOccupancy(new bool[4096]) is null, "Empty shape must be null.");
     }
@@ -257,6 +273,33 @@ internal static class RayVolumeDiagnostics
         }
         Check(hits > 3000 && misses > 300, $"Ray mix is not exercising both outcomes ({hits}/{misses}).");
         Check(maxSteps < 200, $"Empty-space skipping is not effective ({maxSteps} steps).");
+    }
+
+    private static void VerifyBoxJumps()
+    {
+        // A slab is hit where the ray enters its box, with the right face and few steps.
+        var slab = new bool[4096];
+        Fill(slab, (0, 0, 0, 15, 7, 15));
+        var builder = new RayChunkVolume.Builder();
+        builder.SetShape(2, 1, 2, RayShapeData.FromOccupancy(slab)!, 5);
+        RayChunkVolume volume = builder.Build()!;
+        Check(RayVolumeTraversal.Trace(volume, new Vector3(40.5f, 200, 40.5f), -Vector3.UnitY, out var hit) &&
+            hit.Y == 23 && hit.Axis == 1 && hit.Sign == 1 && MathF.Abs(hit.T - 176) < 0.01f && hit.LayerBase == 5 &&
+            hit.Steps <= 1, "A solid box must be hit at once.");
+        Check(RayVolumeTraversal.Trace(volume, new Vector3(0.5f, 20.5f, 40.5f), Vector3.UnitX, out hit) &&
+            hit.X == 32 && hit.Axis == 0 && hit.Sign == -1 && hit.Steps <= 2, "A slab's side face mismatch.");
+        // Above the slab, inside its cell: the ray misses the bounds and leaves the cell.
+        Check(!RayVolumeTraversal.Trace(volume, new Vector3(0.5f, 27.5f, 40.5f), Vector3.UnitX, out _),
+            "A ray past the bounds must miss.");
+
+        // A hollow cage is not solid: the ray jumps to its bounds and walks inside them.
+        var cage = new bool[4096];
+        Fill(cage, (4, 4, 4, 11, 4, 11));
+        Fill(cage, (4, 11, 4, 11, 11, 11));
+        var hollow = new RayChunkVolume.Builder();
+        hollow.SetShape(0, 0, 0, RayShapeData.FromOccupancy(cage)!, 0);
+        Check(RayVolumeTraversal.Trace(hollow.Build()!, new Vector3(8.5f, 8.5f, 8.5f), Vector3.UnitY, out hit) &&
+            hit.Y == 11 && hit.Axis == 1 && hit.Sign == -1, "A ray inside the bounds must walk to the voxel.");
     }
 
     private static void VerifyStopMarker()
