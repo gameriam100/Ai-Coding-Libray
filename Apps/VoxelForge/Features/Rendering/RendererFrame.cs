@@ -79,7 +79,7 @@ internal sealed partial class VoxelOpenGlRenderer
             }
         }
         if (processChunkUploads) ProcessFarBuilds();
-        ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures);
+        ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures, optimizations.SmoothFarTextures);
 
         // The common editor frame has no particles. Avoid entering the shared command
         // lock and copying an empty particle array on those frames.

@@ -5,13 +5,14 @@ using OpenTK.Mathematics;
 namespace VoxelForge.Native;
 internal sealed partial class VoxelOpenGlRenderer
 {
-    private void ApplyAtlasTextureFiltering(bool nearest)
+    private void ApplyAtlasTextureFiltering(bool nearest, bool smoothFar)
     {
-        if (_atlasTexture == 0 || _atlasNearestFilter == nearest) return;
+        if (_atlasTexture == 0 || _atlasNearestFilter == nearest && _atlasSmoothFar == smoothFar) return;
         GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
-        SetAtlasFilter(nearest);
+        SetAtlasFilter(nearest, smoothFar);
         GL.BindTexture(TextureTarget.Texture2DArray, 0);
         _atlasNearestFilter = nearest;
+        _atlasSmoothFar = smoothFar;
     }
 
     private bool EnsureScaledFramebuffer(int width, int height, int samples)
