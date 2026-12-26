@@ -73,13 +73,21 @@ internal sealed class RayShapeData
     public int MaxZ { get; }
     /// <summary>
     /// minX | minY&lt;&lt;5 | minZ&lt;&lt;10 | maxX&lt;&lt;15 | maxY&lt;&lt;20 | maxZ&lt;&lt;25 (max exclusive),
-    /// plus <see cref="SolidBoxBit"/>.
+    /// plus <see cref="SolidBoxBit"/> and <see cref="TestBoundsBit"/>.
     /// </summary>
     public uint PackedBounds => (uint)(MinX | MinY << 5 | MinZ << 10 | MaxX << 15 | MaxY << 20 | MaxZ << 25) |
-        (IsSolidBox ? SolidBoxBit : 0u);
+        (IsSolidBox ? SolidBoxBit : 0u) | (WorthBoundsTest ? TestBoundsBit : 0u);
     public const uint SolidBoxBit = 1u << 30;
+    public const uint TestBoundsBit = 1u << 31;
     /// <summary>The bounds are completely filled (cube, slab, pillar): entering them is the hit.</summary>
-    public bool IsSolidBox => OccupiedCount == (MaxX - MinX) * (MaxY - MinY) * (MaxZ - MinZ);
+    public bool IsSolidBox => OccupiedCount == BoundsVolume;
+    /// <summary>
+    /// Whether a ray entering the cell tests the bounds first. The test costs more than it
+    /// saves when the bounds are most of the cell; a box smaller than the cell but filled
+    /// needs it for the hit, a full cube needs none.
+    /// </summary>
+    public bool WorthBoundsTest => BoundsVolume <= VoxelCount / 2 || (IsSolidBox && BoundsVolume < VoxelCount);
+    private int BoundsVolume => (MaxX - MinX) * (MaxY - MinY) * (MaxZ - MinZ);
     public int OccupiedCount { get; private set; }
     public string ContentKey { get; }
 

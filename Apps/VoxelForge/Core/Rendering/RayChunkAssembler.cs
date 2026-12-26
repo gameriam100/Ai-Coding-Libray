@@ -124,7 +124,9 @@ internal sealed class RayChunkAssembler
     }
 
     /// <param name="isOpaqueCube">Cells the mesh covers completely; rays end there.</param>
-    public RayChunkVolume? Build(Func<int, int, int, bool> isOpaqueCube)
+    /// <param name="isOpaque">Every cell that blocks sight, also -1..16; see
+    /// <see cref="RayChunkVolume.Builder.Build"/>.</param>
+    public RayChunkVolume? Build(Func<int, int, int, bool> isOpaqueCube, Func<int, int, int, bool>? isOpaque = null)
     {
         foreach (var (cell, layers) in _loose)
         {
@@ -142,6 +144,6 @@ internal sealed class RayChunkAssembler
             if (isOpaqueCube(x, y, z)) builder.SetStop(x, y, z);
         foreach (var (cell, entry) in _entries)
             builder.SetShape(cell & 15, (cell >> 4) & 15, cell >> 8, entry.Shape, entry.LayerBase);
-        return builder.Build();
+        return builder.Build(isOpaque);
     }
 }

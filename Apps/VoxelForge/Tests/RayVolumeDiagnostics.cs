@@ -13,6 +13,7 @@ internal static class RayVolumeDiagnostics
         VerifyTraversalAgainstBruteForce();
         VerifyStopMarker();
         VerifyBoxJumps();
+        VerifySealedRooms();
     }
 
     private static void Check(bool condition, string message)
@@ -92,6 +93,10 @@ internal static class RayVolumeDiagnostics
             Check((b & 31) == minX && (b >> 25 & 31) == maxZ, "Packed bounds mismatch.");
             bool solid = count == (maxX - minX) * (maxY - minY) * (maxZ - minZ);
             Check(shape.IsSolidBox == solid && ((b & RayShapeData.SolidBoxBit) != 0) == solid, "Solid box flag mismatch.");
+            int volume = (maxX - minX) * (maxY - minY) * (maxZ - minZ);
+            bool test = volume <= 2048 || (solid && volume < 4096);
+            Check(shape.WorthBoundsTest == test && ((b & RayShapeData.TestBoundsBit) != 0) == test,
+                "Bounds test flag mismatch.");
         }
         Check(RayShapeData.FromOccupancy(new bool[4096]) is null, "Empty shape must be null.");
     }
@@ -161,7 +166,7 @@ internal static class RayVolumeDiagnostics
     private static void VerifyTraversalAgainstBruteForce()
     {
         var random = new Random(2);
-        int hits = 0, misses = 0, maxSteps = 0;
+        int hits = 0, misses = 0, maxSteps = 0, multiBoxWorlds = 0;
         for (int world = 0; world < 24; world++)
         {
             var builder = new RayChunkVolume.Builder();
@@ -182,14 +187,20 @@ internal static class RayVolumeDiagnostics
                     library.Add((shape, layer));
                 }
             }
+            // Some worlds are clustered, so that the volume has several proxy boxes.
+            var cluster = (random.Next(12), random.Next(12), random.Next(12));
             for (int i = 0; i < cellCount; i++)
             {
                 var cell = (random.Next(16), random.Next(16), random.Next(16));
+                if (world % 4 == 3)
+                    cell = i % 2 == 0 ? (cluster.Item1 + random.Next(4), cluster.Item2 + random.Next(4), cluster.Item3 + random.Next(4))
+                        : (random.Next(3), 15 - random.Next(3), random.Next(16));
                 var (shape, layer) = library[random.Next(library.Count)];
                 builder.SetShape(cell.Item1, cell.Item2, cell.Item3, shape, layer);
                 placed[cell] = (shape, layer);
             }
             RayChunkVolume volume = builder.Build()!;
+            multiBoxWorlds += volume.Boxes.Length > 1 ? 1 : 0;
             var voxels = new List<Vector3>();
             foreach (var (cell, value) in placed)
                 for (int y = 0; y < 16; y++)
@@ -197,6 +208,14 @@ internal static class RayVolumeDiagnostics
                         for (int x = 0; x < 16; x++)
                             if (value.Shape.IsOccupied(x, y, z))
                                 voxels.Add(new Vector3(cell.X * 16 + x, cell.Y * 16 + y, cell.Z * 16 + z));
+            // The proxy boxes cover every voxel exactly once.
+            for (int i = 0; i < volume.Boxes.Length; i++)
+                for (int j = i + 1; j < volume.Boxes.Length; j++)
+                    Check(!volume.Boxes[i].Box.Overlaps(volume.Boxes[j].Box), "Proxy boxes must not overlap.");
+            foreach (Vector3 v in voxels)
+                Check(Array.Exists(volume.Boxes, p => !p.IsSealed && v.X >= p.Box.MinX && v.X < p.Box.MaxX &&
+                    v.Y >= p.Box.MinY && v.Y < p.Box.MaxY && v.Z >= p.Box.MinZ && v.Z < p.Box.MaxZ),
+                    "A voxel is outside every proxy box.");
 
             for (int ray = 0; ray < 250; ray++)
             {
@@ -234,8 +253,12 @@ internal static class RayVolumeDiagnostics
                         latest = Math.Min(latest, inner);
                 }
 
-                bool found = RayVolumeTraversal.Trace(volume, origin, direction, out RayVolumeHit hit);
-                string where = $"world {world} ray {ray} origin {origin} direction {direction}";
+                for (int draw = 0; draw < 2; draw++)
+                {
+                RayVolumeHit hit;
+                bool found = draw == 0 ? RayVolumeTraversal.Trace(volume, origin, direction, out hit)
+                    : TraceBoxes(volume, origin, direction, out hit);
+                string where = $"world {world} ray {ray} draw {draw} origin {origin} direction {direction}";
                 if (!found)
                 {
                     Check(latest == double.MaxValue, $"DDA missed a voxel at t={latest}: {where}");
@@ -269,10 +292,68 @@ internal static class RayVolumeDiagnostics
                     Check(MathF.Abs(p - (v + (hit.Sign > 0 ? 1 : 0))) < 0.01f && d * hit.Sign < 0,
                         $"Wrong hit face: {where}");
                 }
+                }
             }
         }
+        Check(multiBoxWorlds > 3, "The proxy boxes are not exercised.");
         Check(hits > 3000 && misses > 300, $"Ray mix is not exercising both outcomes ({hits}/{misses}).");
         Check(maxSteps < 200, $"Empty-space skipping is not effective ({maxSteps} steps).");
+    }
+
+    // The draw: one fragment per proxy box, the depth test keeps the nearest hit.
+    private static bool TraceBoxes(RayChunkVolume volume, Vector3 origin, Vector3 direction, out RayVolumeHit nearest)
+    {
+        nearest = default;
+        bool found = false;
+        foreach (RayChunkVolume.Proxy proxy in volume.Boxes)
+            if (RayVolumeTraversal.Trace(volume, proxy.Box, origin, direction, out RayVolumeHit hit) &&
+                (!found || hit.T < nearest.T))
+                (nearest, found) = (hit, true);
+        return found;
+    }
+
+    private static void VerifySealedRooms()
+    {
+        var full = new bool[4096];
+        Array.Fill(full, true);
+        var post = new bool[4096];
+        Fill(post, (6, 0, 6, 9, 15, 9));
+        RayShapeData shape = RayShapeData.FromOccupancy(post)!, cube = RayShapeData.FromOccupancy(full)!;
+
+        // Walls at 4 and 9 around a 4^3 room with two posts, one post outside.
+        static bool Wall(int x, int y, int z) =>
+            x is >= 4 and <= 9 && y is >= 4 and <= 9 && z is >= 4 and <= 9 &&
+            (x is 4 or 9 || y is 4 or 9 || z is 4 or 9);
+        var builder = new RayChunkVolume.Builder();
+        builder.SetShape(5, 5, 5, shape, 1);
+        builder.SetShape(8, 8, 8, shape, 1);
+        builder.SetShape(13, 1, 1, shape, 1);
+        RayChunkVolume volume = builder.Build(Wall)!;
+        var open = Array.FindAll(volume.Boxes, p => !p.IsSealed);
+        var sealedBoxes = Array.FindAll(volume.Boxes, p => p.IsSealed);
+        Check(open.Length == 1 && open[0].Box.MinX == 13 * 16 + 6 && sealedBoxes.Length == 2,
+            "Only the content of the closed room may be sealed.");
+        foreach (RayChunkVolume.Proxy proxy in sealedBoxes)
+            Check(proxy.Room == new RayChunkVolume.Bounds(4 * 16, 4 * 16, 4 * 16, 10 * 16, 10 * 16, 10 * 16),
+                "The room box must cover the cavity and its walls.");
+
+        // One block missing in the wall: everything is visible from outside.
+        Check(Array.TrueForAll(builder.Build((x, y, z) => Wall(x, y, z) && !(x == 4 && y == 6 && z == 6))!.Boxes,
+            p => !p.IsSealed), "An opening unseals the room.");
+        Check(Array.TrueForAll(builder.Build()!.Boxes, p => !p.IsSealed), "Without face culling nothing is sealed.");
+
+        // Rock around the chunk seals a cavity at its edge, open air there does not.
+        var edge = new RayChunkVolume.Builder();
+        edge.SetShape(0, 0, 0, shape, 1);
+        Check(edge.Build((x, y, z) => (x, y, z) != (0, 0, 0))!.Boxes[0].IsSealed, "A pocket in rock is sealed.");
+        Check(!edge.Build((x, y, z) => (x, y, z) != (0, 0, 0) && x >= 0)!.Boxes[0].IsSealed,
+            "Open air beside the chunk must keep the box.");
+
+        // A full cube shape with nothing but opaque cubes around is never seen; with air it is.
+        var buried = new RayChunkVolume.Builder();
+        buried.SetShape(7, 7, 7, cube, 1);
+        Check(buried.Build((_, _, _) => true) is null, "A buried cube shape needs no box.");
+        Check(!buried.Build((x, y, z) => y <= 7)!.Boxes[0].IsSealed, "A cube shape with air above is visible.");
     }
 
     private static void VerifyBoxJumps()
@@ -291,6 +372,15 @@ internal static class RayVolumeDiagnostics
         // Above the slab, inside its cell: the ray misses the bounds and leaves the cell.
         Check(!RayVolumeTraversal.Trace(volume, new Vector3(0.5f, 27.5f, 40.5f), Vector3.UnitX, out _),
             "A ray past the bounds must miss.");
+
+        // A full cube is hit where the ray enters the cell, without a test.
+        var cube = new bool[4096];
+        Array.Fill(cube, true);
+        var whole = new RayChunkVolume.Builder();
+        whole.SetShape(1, 0, 0, RayShapeData.FromOccupancy(cube)!, 0);
+        whole.SetShape(9, 0, 0, RayShapeData.FromOccupancy(slab)!, 0);
+        Check(RayVolumeTraversal.Trace(whole.Build()!, new Vector3(200, 12.5f, 8.5f), -Vector3.UnitX, out hit) &&
+            hit.X == 31 && hit.Axis == 0 && hit.Sign == 1 && MathF.Abs(hit.T - 168) < 0.01f, "Full cube entry mismatch.");
 
         // A hollow cage is not solid: the ray jumps to its bounds and walks inside them.
         var cage = new bool[4096];
