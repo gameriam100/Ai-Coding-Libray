@@ -40,7 +40,7 @@ With `Optimizations.EdgeDots` the last 16 blocks of the render distance dissolve
 
 ## GPU memory
 
-`MemoryBudget.GpuLimitBytes` bounds buffer and texture growth. When a chunk does not fit (or the driver reports out of memory) the farthest chunks are dropped (those behind the camera first), the incoming one if nothing is farther, and `GpuViewCap` lowers the view distance, not below 3 chunks. The cap resets when the view distance is changed or the world is reloaded. Driver limits are written to `%LOCALAPPDATA%\VoxelForge\renderer.log` at start.
+`MemoryBudget.GpuLimitBytes` bounds buffer and texture growth. When a chunk does not fit (or the driver reports out of memory) the farthest chunks are dropped (those behind the camera first), the incoming one if nothing is farther, and `GpuViewCap` lowers the view distance, not below 3 chunks. The cap resets when the view distance is changed or the world is reloaded. Chunks are measured once per sort: the mesh cache changes under the render thread. Driver limits are written to `%LOCALAPPDATA%\VoxelForge\renderer.log` at start.
 
 ## Streaming and RAM
 
@@ -58,7 +58,7 @@ Loading leaves slack in the managed heap. Once streaming is done and the view ha
 
 - **GPU limit** (`GpuBudget`): the host waits for the frame's fence, then starts the next one no sooner than `gpu / 0.6` after it. Without timestamps the wall time to the fence counts. A CPU stall inside a frame can count in part, which errs on the safe side.
 - **Resolution** (`ResolutionController`, Auto): while frames keep coming the scale steps down until the GPU time fits its share of the frame; a drifting sky has its own controller and rate. A single change, and the picture after things settle, are drawn in full.
-- **Distance** (`DrawDistanceController`): only when the lowest resolution (or the CPU) cannot hold 25 fps, less distance is drawn, never under 48 blocks past the focus. Loaded chunks stay; haze follows.
+- **Distance** (`DrawDistanceController`): only when the lowest resolution (or the CPU) cannot hold 25 fps, less distance is drawn, never under 48 blocks past the focus. Loaded chunks stay; haze follows. While the CPU alone keeps the distance cut, resolution may rise again.
 - **Sharp upscale**: a picture smaller than the window is enlarged by a contrast-adaptive filter.
 
 ## Limits
