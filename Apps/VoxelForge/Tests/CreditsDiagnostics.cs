@@ -19,6 +19,8 @@ internal static class CreditsDiagnostics
                 Property("InformationalVersion").StartsWith($"VoxelForge {version} "), "one version in the project file");
         Require(File.ReadAllText(Path.Combine(root, "UI/Windows/MainWindow.xaml")).Contains($"Title=\"VoxelForge {version}\""),
             "the window title names the version");
+        Require(File.ReadLines(Path.Combine(root, "README.md")).Any(line => line.Trim() == $"**Version:** {version}"),
+            "the README names the version");
 
         var listed = Credits.Contributors.SelectMany(who => who.Versions).ToList();
         Require(listed.All(entry => Regex.IsMatch(entry, @"^\d+\.\d+\.\d+$")), "versions look like 1.2.3");
