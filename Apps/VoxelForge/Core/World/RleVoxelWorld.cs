@@ -10,6 +10,7 @@ public partial class MainWindow
         private readonly VoxelMaterialRegistry _materials;
 
         public event Action? DataReplaced;
+        public RleVoxelStorage Storage => _storage;
 
         public RleVoxelWorld(VoxelMaterialRegistry materials)
         {
