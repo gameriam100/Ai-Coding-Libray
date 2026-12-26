@@ -211,20 +211,38 @@ public partial class MainWindow
         Focusable = false
     };
 
+    private void ApplyTheme(string? theme)
+    {
+        _theme = ThemePalette.Normalize(theme);
+        if (AppTheme.Current == _theme) return;
+        AppTheme.Apply(_theme);
+        // Popups are trees of their own and miss the change: build them again.
+        foreach (Popup? popup in new[] { _fpsPopup, _statusPopup, _padPopup, _actionPopup })
+        {
+            if (popup is null) continue;
+            popup.IsOpen = false;
+            if (popup.Child is Border border) border.Child = null;
+        }
+        _fpsPopup = _statusPopup = _padPopup = _actionPopup = null;
+        _hudModeButton = null;
+        RefreshOverlays();
+    }
+
     private Popup CreateLabelPopup(TextBlock text)
     {
-        text.Foreground = Brushes.White;
+        text.SetResourceReference(TextBlock.ForegroundProperty, "OverlayText");
         text.FontSize = 17;
         text.FontWeight = FontWeights.SemiBold;
         Popup popup = CreateOverlayPopup(OpenGlViewport);
         popup.IsHitTestVisible = false;
-        popup.Child = new Border
+        var label = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(200, 16, 20, 27)),
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(10, 5, 10, 5),
             Child = text
         };
+        label.SetResourceReference(Border.BackgroundProperty, "OverlayBack");
+        popup.Child = label;
         return popup;
     }
 

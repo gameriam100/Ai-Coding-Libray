@@ -177,7 +177,7 @@ public partial class MainWindow
                 ? data.MotionResolutionPercent : 0;
             _showEditorGrid = data.ShowEditorGrid;
             _uiSize = ShellRules.NormalizeUiSize(data.UiSize);
-            _theme = data.Theme == "Light" ? "Light" : "Dark";
+            _theme = ThemePalette.Normalize(data.Theme);
             _gpuLimitEnabled = data.GpuLimitEnabled;
             _edgeDotsEnabled = data.EdgeDotsEnabled;
             _touchHudMode = data.TouchHud is "On" or "Off" ? data.TouchHud : "Auto";
@@ -298,6 +298,7 @@ public partial class MainWindow
         _positionalAudio?.SetMasterVolume((float)_effectsVolume);
         SelectionVisibleBox.IsChecked = _selectionVisible;
         _suppressUiEvents = false;
+        ApplyTheme(_theme);
         ApplyUiScale();
         ApplyHudOptions();
         SelectedBlockLabel.Text = SelectedBlock.Name;

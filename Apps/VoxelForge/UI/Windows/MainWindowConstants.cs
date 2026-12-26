@@ -49,14 +49,4 @@ public partial class MainWindow : Window
     private static readonly Color PreviewWarningColor = Color.FromRgb(0, 0, 0);
     private static readonly Color PreviewInvalidColor = Color.FromRgb(0, 0, 0);
     private static readonly Color PreviewBreakTargetColor = Color.FromRgb(0, 0, 0);
-    private static readonly SolidColorBrush PlacementHintValidBackground = CreateFrozenBrush(Color.FromArgb(232, 240, 253, 244));
-    private static readonly SolidColorBrush PlacementHintWarningBackground = CreateFrozenBrush(Color.FromArgb(238, 255, 251, 235));
-    private static readonly SolidColorBrush PlacementHintBlockedBackground = CreateFrozenBrush(Color.FromArgb(238, 254, 242, 242));
-    private static readonly SolidColorBrush PlacementHintValidBorder = CreateFrozenBrush(Color.FromRgb(34, 197, 94));
-    private static readonly SolidColorBrush PlacementHintWarningBorder = CreateFrozenBrush(Color.FromRgb(217, 119, 6));
-    private static readonly SolidColorBrush PlacementHintBlockedBorder = CreateFrozenBrush(Color.FromRgb(220, 38, 38));
-    private static readonly SolidColorBrush PlacementHintValidText = CreateFrozenBrush(Color.FromRgb(22, 101, 52));
-    private static readonly SolidColorBrush PlacementHintWarningText = CreateFrozenBrush(Color.FromRgb(146, 64, 14));
-    private static readonly SolidColorBrush PlacementHintBlockedText = CreateFrozenBrush(Color.FromRgb(153, 27, 27));
-
 }

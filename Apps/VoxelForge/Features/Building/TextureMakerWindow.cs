@@ -44,8 +44,9 @@ internal sealed partial class TextureMakerWindow : Window
         MinWidth = Math.Min(760 * uiScale, Width);
         MinHeight = Math.Min(560 * uiScale, Height);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = Theme("Bg");
-        Foreground = Theme("Text");
+        SetResourceReference(BackgroundProperty, "Bg");
+        SetResourceReference(ForegroundProperty, "Text");
+        AppTheme.Follow(this);
         FontSize = 16;
         ResizeMode = ResizeMode.CanResize;
         Focusable = true;
@@ -87,11 +88,11 @@ internal sealed partial class TextureMakerWindow : Window
 
         var sidebar = new Border
         {
-            Background = Theme("Panel"),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(6),
             Margin = new Thickness(0, 0, 10, 0)
         };
+        sidebar.SetResourceReference(Border.BackgroundProperty, "Panel");
         Grid.SetColumn(sidebar, 0);
         editor.Children.Add(sidebar);
         var sideScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, PanningMode = PanningMode.VerticalOnly };
@@ -126,7 +127,7 @@ internal sealed partial class TextureMakerWindow : Window
         _colorPreview.Width = 260;
         _colorPreview.Height = 56;
         _colorPreview.Background = new SolidColorBrush(_color);
-        _colorPreview.BorderBrush = Brush("#707070");
+        _colorPreview.SetResourceReference(Border.BorderBrushProperty, "Edge");
         _colorPreview.BorderThickness = new Thickness(2);
         _colorPreview.CornerRadius = new CornerRadius(3);
         _colorPreview.Cursor = Cursors.Hand;
@@ -175,18 +176,19 @@ internal sealed partial class TextureMakerWindow : Window
         }
         sideContent.Children.Add(actions);
 
-        var canvasArea = new Grid { Background = Theme("Panel") };
+        var canvasArea = new Grid();
+        canvasArea.SetResourceReference(Panel.BackgroundProperty, "Panel");
         Grid.SetColumn(canvasArea, 1);
         editor.Children.Add(canvasArea);
         var canvasHost = new Border
         {
-            Background = Brush("#E1E7EE"),
-            BorderBrush = Brush("#94A3B8"),
             BorderThickness = new Thickness(1),
             Padding = new Thickness(10),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
+        canvasHost.SetResourceReference(Border.BackgroundProperty, "CanvasBack");
+        canvasHost.SetResourceReference(Border.BorderBrushProperty, "CanvasEdge");
         canvasArea.Children.Add(new Viewbox { Child = canvasHost, Margin = new Thickness(6) });
         _canvas.Width = 512;
         _canvas.Height = 512;

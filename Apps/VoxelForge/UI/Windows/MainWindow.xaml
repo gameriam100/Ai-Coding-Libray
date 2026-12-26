@@ -4,7 +4,7 @@
         xmlns:local="clr-namespace:VoxelForge.Native"
         Title="VoxelForge 1.7.0"
         Width="1280" Height="780" MinWidth="800" MinHeight="520"
-        WindowStartupLocation="CenterScreen" Background="{StaticResource Bg}"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}"
         Loaded="Window_Loaded" Closing="Window_Closing" LocationChanged="Window_LocationChanged"
         PreviewKeyDown="Window_PreviewKeyDown" PreviewKeyUp="Window_PreviewKeyUp">
     <!-- The GL window is a native popup over OpenGlViewport: nothing in this tree may overlap that cell. -->
@@ -16,13 +16,13 @@
             <RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Grid x:Name="OpenGlViewport" Grid.Row="1" Grid.Column="1" Background="#101B28" Focusable="True"
+        <Grid x:Name="OpenGlViewport" Grid.Row="1" Grid.Column="1" Background="{DynamicResource Bg}" Focusable="True"
               MouseDown="WorldView_MouseDown" MouseMove="WorldView_MouseMove"
               MouseUp="WorldView_MouseUp" MouseWheel="WorldView_MouseWheel"
               MouseLeave="WorldView_MouseLeave" />
 
         <!-- The top bar stands for "editor UI shown": hidden in first person. -->
-        <Border x:Name="GuiPanel" Grid.Row="0" Grid.ColumnSpan="3" Background="{StaticResource Panel}" Padding="4,2">
+        <Border x:Name="GuiPanel" Grid.Row="0" Grid.ColumnSpan="3" Background="{DynamicResource Panel}" Padding="4,2">
             <DockPanel x:Name="TopBarContent">
                 <Button x:Name="MenuPanelButton" local:Ui.Icon="&#xE700;" Content="Menu" DockPanel.Dock="Left" Focusable="False" Click="MenuPanelButton_Click"/>
                 <Button x:Name="UndoButton" local:Ui.Icon="&#xE7A7;" Content="Undo" DockPanel.Dock="Left" Focusable="False" Click="Undo_Click"/>
@@ -37,9 +37,9 @@
                 <Button x:Name="PinButton" local:Ui.Icon="&#xE718;" Content="Pin" DockPanel.Dock="Right" Focusable="False" Click="TogglePin_Click"/>
                 <StackPanel VerticalAlignment="Center" Margin="10,0">
                     <Border x:Name="StatusToast" Visibility="Collapsed" IsHitTestVisible="False">
-                        <TextBlock x:Name="StatusToastText" Foreground="{StaticResource Text}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="StatusToastText" Foreground="{DynamicResource Text}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                     </Border>
-                    <TextBlock x:Name="CoordinatesLabel" Foreground="{StaticResource Muted}" FontFamily="Consolas" FontSize="15" TextTrimming="CharacterEllipsis">
+                    <TextBlock x:Name="CoordinatesLabel" Foreground="{DynamicResource Muted}" FontFamily="Consolas" FontSize="15" TextTrimming="CharacterEllipsis">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Style.Triggers>
@@ -52,11 +52,11 @@
             </DockPanel>
         </Border>
 
-        <Border x:Name="MenuPanel" Grid.Row="1" Grid.Column="0" Width="400" Background="{StaticResource Panel}" Visibility="Collapsed">
+        <Border x:Name="MenuPanel" Grid.Row="1" Grid.Column="0" Width="400" Background="{DynamicResource Panel}" Visibility="Collapsed">
             <DockPanel Margin="6">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                     <Button local:Ui.Icon="&#xE72B;" Content="Back" x:Name="BackMenuButton" DockPanel.Dock="Left" Click="BackMenu_Click" Visibility="Collapsed"/>
-                    <TextBlock x:Name="PaneTitle" Text="Menu" FontSize="20" FontWeight="Bold" Foreground="{StaticResource Text}" VerticalAlignment="Center" Margin="8,0" MinHeight="30" />
+                    <TextBlock x:Name="PaneTitle" Text="Menu" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource Text}" VerticalAlignment="Center" Margin="8,0" MinHeight="30" />
                 </DockPanel>
                 <ScrollViewer x:Name="MenuScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
                     <Grid Margin="0,0,4,0">
@@ -78,7 +78,7 @@
         <Button local:Ui.Icon="&#xE790;" Content="Colors" Click="SelectedBlockShortcut_Click"/>
         <TextBlock Text="Name" Style="{StaticResource FieldLabel}" />
         <TextBox x:Name="CustomBlockNameBox" Text="Custom 3D Block" MaxLength="32" />
-        <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="8" Padding="4" Height="220" Margin="3">
+        <Border Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="8" Padding="4" Height="220" Margin="3">
             <Image x:Name="CustomBlockPreviewImage" Stretch="Uniform" />
         </Border>
         <Button x:Name="CustomBlockFinishButton" local:Ui.Icon="&#xE73E;" Content="Create" Style="{StaticResource Primary}" Click="OpenCustomBlockMaker_Click"/>
@@ -169,13 +169,13 @@
 <ComboBoxItem Content="8x" Tag="8"/></ComboBox>
 <TextBlock x:Name="AntiAliasingStatusText" Visibility="Collapsed" />
 <CheckBox x:Name="PixelCrispUpscalingBox" Content="Sharp upscale" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-<TextBlock Text="Grid" FontSize="18" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="3,18,3,6" />
+<TextBlock Text="Grid" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentText}" Margin="3,18,3,6" />
 <CheckBox x:Name="ShowEditorGridBox" Content="Grid" IsChecked="True" Checked="GridSettings_Changed" Unchecked="GridSettings_Changed" />
 <ComboBox x:Name="GridSizeBox" SelectionChanged="GridSettings_Changed" SelectedIndex="2">
 <ComboBoxItem Content="4 blocks" Tag="0"/>
 <ComboBoxItem Content="2 blocks" Tag="1"/>
 <ComboBoxItem Content="1 block" Tag="2"/></ComboBox>
-<TextBlock Text="Look" FontSize="18" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="3,18,3,6" />
+<TextBlock Text="Look" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentText}" Margin="3,18,3,6" />
 <CheckBox x:Name="RenderSkyBox" Content="Sky" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="RenderVoidBox" Content="Void" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="RenderGridPassBox" Content="Grid lines" IsChecked="True" Checked="GridPass_Changed" Unchecked="GridPass_Changed" />
@@ -187,7 +187,7 @@
 <CheckBox x:Name="NearestBlockTexturesBox" Content="Sharp textures" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="RenderParticlesBox" Content="Particles" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="RenderEditorOverlaysBox" Content="Outlines" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-<TextBlock Text="Engine" FontSize="18" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="3,18,3,6" />
+<TextBlock Text="Engine" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentText}" Margin="3,18,3,6" />
 <CheckBox x:Name="GreedyMeshingBox" Content="Greedy mesh" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="BlockFaceCullingBox" Content="Face culling" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="MicrovoxelLodBox" Content="Far detail" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
@@ -244,20 +244,20 @@
 <Slider x:Name="EffectsVolumeSlider" Minimum="0" Maximum="100" Value="60" TickFrequency="5"  ValueChanged="EffectsVolumeSlider_ValueChanged" />
   </StackPanel>
   <StackPanel x:Name="SettingsAttributionSection" Visibility="Collapsed">
-    <TextBlock Text="gameriam100" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
-<TextBlock Text="Creator" FontSize="16" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="3,0" />
-<TextBlock Text="ChatGPT — OpenAI" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
-<TextBlock Text="AI coding" FontSize="16" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="3,0" />
-<TextBlock Text="Claude — Anthropic" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
-<TextBlock Text="AI coding" FontSize="16" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="3,0" />
-    <TextBlock Text="Microsoft" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
-<TextBlock Text=".NET, WPF" FontSize="16" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="3,0" />
-<TextBlock Text="OpenTK contributors" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
-<TextBlock Text="OpenTK" FontSize="16" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="3,0" />
-<TextBlock Text="NAudio contributors" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
-<TextBlock Text="NAudio" FontSize="16" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="3,0" />
-<TextBlock Text="Khronos Group" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
-<TextBlock Text="OpenGL" FontSize="16" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="3,0" />
+    <TextBlock Text="gameriam100" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
+<TextBlock Text="Creator" FontSize="16" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="3,0" />
+<TextBlock Text="ChatGPT — OpenAI" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
+<TextBlock Text="AI coding" FontSize="16" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="3,0" />
+<TextBlock Text="Claude — Anthropic" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
+<TextBlock Text="AI coding" FontSize="16" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="3,0" />
+    <TextBlock Text="Microsoft" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
+<TextBlock Text=".NET, WPF" FontSize="16" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="3,0" />
+<TextBlock Text="OpenTK contributors" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
+<TextBlock Text="OpenTK" FontSize="16" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="3,0" />
+<TextBlock Text="NAudio contributors" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
+<TextBlock Text="NAudio" FontSize="16" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="3,0" />
+<TextBlock Text="Khronos Group" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
+<TextBlock Text="OpenGL" FontSize="16" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="3,0" />
   </StackPanel>
 </StackPanel>
 <StackPanel x:Name="SectionWorlds" Visibility="Collapsed">
@@ -272,8 +272,8 @@
         <Button local:Ui.Icon="&#xE896;" Content="Import" Click="ImportWorldZip_Click"/>
 <Button local:Ui.Icon="&#xE898;" Content="Export" Click="ExportWorldZip_Click"/>
     </UniformGrid>
-    <TextBlock x:Name="AutoSaveStatus" Text="Auto-save" Foreground="{StaticResource Muted}" FontSize="16" Margin="3,8" />
-    <TextBlock x:Name="StatsLabel" Text="0 blocks" Foreground="{StaticResource Muted}" FontSize="16" Margin="3,0" />
+    <TextBlock x:Name="AutoSaveStatus" Text="Auto-save" Foreground="{DynamicResource Muted}" FontSize="16" Margin="3,8" />
+    <TextBlock x:Name="StatsLabel" Text="0 blocks" Foreground="{DynamicResource Muted}" FontSize="16" Margin="3,0" />
     <TextBox x:Name="ExportNameBox" Text="my_chunk_build" Visibility="Collapsed" />
     <Button x:Name="SaveProjectButton" Content="Export" Click="ExportWorldZip_Click" Visibility="Collapsed" />
     <Button x:Name="OpenProjectButton" Content="Import" Click="ImportWorldZip_Click" Visibility="Collapsed" />
@@ -291,141 +291,141 @@
     <Button x:Name="ApplyBlockAttributesButton" local:Ui.Icon="&#xE73E;" Content="Apply" Style="{StaticResource Primary}" IsEnabled="False" Click="ApplyBlockAttributes_Click"/>
 </StackPanel>
 <StackPanel x:Name="SectionKeybinds" Visibility="Collapsed">
-<TextBlock Text="Build" FontSize="18" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="3,18,3,6" />
+<TextBlock Text="Build" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentText}" Margin="3,18,3,6" />
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Left click" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Break" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Left click" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Break" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Right click" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Place" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Right click" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Place" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Middle click" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Pick" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Middle click" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Pick" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="R" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Rotate" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="R" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Rotate" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="F" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Flip" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="F" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Flip" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="1 - 9" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Hotbar" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="1 - 9" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Hotbar" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="L" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Axis lock" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="L" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Axis lock" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Alt" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Exact face" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
-<TextBlock Text="Edit" FontSize="18" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="3,18,3,6" />
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Alt" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Exact face" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<TextBlock Text="Edit" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentText}" Margin="3,18,3,6" />
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Ctrl+Z" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Undo" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Ctrl+Z" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Undo" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Ctrl+Y" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Redo" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Ctrl+Y" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Redo" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Ctrl+C / X / V" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Copy, cut, paste" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Ctrl+C / X / V" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Copy, cut, paste" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Delete" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Clear area" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Delete" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Clear area" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Enter" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Apply" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Enter" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Apply" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Esc" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Stop, back" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
-<TextBlock Text="Move" FontSize="18" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="3,18,3,6" />
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Esc" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Stop, back" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<TextBlock Text="Move" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentText}" Margin="3,18,3,6" />
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="W A S D" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Move" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="W A S D" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Move" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Space / Shift" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Up, down" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Space / Shift" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Up, down" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Ctrl" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Sprint" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Ctrl" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Sprint" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="E" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Menu" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="E" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Menu" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Wheel" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Zoom, speed" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Wheel" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Zoom, speed" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Home" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Reset view" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
-<TextBlock Text="Touch" FontSize="18" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="3,18,3,6" />
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Home" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Reset view" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<TextBlock Text="Touch" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentText}" Margin="3,18,3,6" />
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Drag" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Look" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Drag" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Look" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Tap" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Act" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Tap" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Act" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Hold" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Break" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Hold" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Break" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Two fingers" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Pan" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Two fingers" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Pan" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
-<TextBlock Text="Pinch" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
-<TextBlock Grid.Column="1" Text="Zoom" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid></StackPanel>
+<Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+<TextBlock Text="Pinch" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"/></Border>
+<TextBlock Grid.Column="1" Text="Zoom" FontSize="16" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid></StackPanel>
                     </Grid>
                 </ScrollViewer>
             </DockPanel>
         </Border>
 
-        <Border x:Name="SidePanel" Grid.Row="1" Grid.Column="2" Width="440" Background="{StaticResource Panel}">
+        <Border x:Name="SidePanel" Grid.Row="1" Grid.Column="2" Width="440" Background="{DynamicResource Panel}">
             <DockPanel Margin="6">
                 <UniformGrid x:Name="BlockTabs" DockPanel.Dock="Top" Columns="4">
 <Button local:Ui.Icon="&#xE734;" Content="Stars" Margin="2" Padding="2,0" Focusable="False" Tag="fav" Click="QuickTab_Click"/>
@@ -449,17 +449,17 @@
         <WrapPanel x:Name="RecentBlocksPanel" Visibility="Collapsed" />
     </StackPanel>
     <StackPanel x:Name="BlockPaletteScreen" Visibility="Collapsed">
-        <TextBlock x:Name="BlockPaletteTitle" Text="Nature" Visibility="Collapsed" FontSize="18" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="3,4" />
+        <TextBlock x:Name="BlockPaletteTitle" Text="Nature" Visibility="Collapsed" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentText}" Margin="3,4" />
         <Grid>
             <TextBox x:Name="BlockPaletteSearchBox" Padding="44,8,12,8" TextChanged="BlockPaletteSearch_TextChanged" />
-            <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="22" Visibility="{Binding Visibility, ElementName=BlockPaletteSearchBox}" Foreground="{StaticResource Muted}" Margin="18,0" HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False" />
+            <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="22" Visibility="{Binding Visibility, ElementName=BlockPaletteSearchBox}" Foreground="{DynamicResource Muted}" Margin="18,0" HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False" />
         </Grid>
         <WrapPanel x:Name="BlockPaletteGrid" />
         <StackPanel x:Name="ColorCustomizerPanel" Visibility="Collapsed" Margin="0,4,0,8">
             <WrapPanel x:Name="ColorSwatchPanel" />
             <DockPanel>
-                <Border x:Name="ColorSelectionPreview" DockPanel.Dock="Left" Width="56" Height="52" CornerRadius="8" BorderBrush="{StaticResource Edge}" BorderThickness="2" Background="White" Margin="3" />
-                <TextBlock x:Name="ColorSelectionHex" DockPanel.Dock="Left" Text="#FFFFFF" VerticalAlignment="Center" Margin="10,0" FontFamily="Consolas" FontSize="16" Foreground="{StaticResource Text}" />
+                <Border x:Name="ColorSelectionPreview" DockPanel.Dock="Left" Width="56" Height="52" CornerRadius="8" BorderBrush="{DynamicResource Edge}" BorderThickness="2" Background="White" Margin="3" />
+                <TextBlock x:Name="ColorSelectionHex" DockPanel.Dock="Left" Text="#FFFFFF" VerticalAlignment="Center" Margin="10,0" FontFamily="Consolas" FontSize="16" Foreground="{DynamicResource Text}" />
                 <Button local:Ui.Icon="&#xE73E;" Content="Use" Style="{StaticResource Primary}" Click="SubmitBlockColor_Click"/>
             </DockPanel>
             <DockPanel>
@@ -486,7 +486,7 @@
 <TextBlock x:Name="VolumeGenerationElapsedText" DockPanel.Dock="Right">
 <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource ValueLabel}"><Style.Triggers>
 <Trigger Property="Text" Value="Elapsed: 00:00:00"><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
-<TextBlock Text="Generate" FontSize="18" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="3,18,3,6" /></DockPanel>
+<TextBlock Text="Generate" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentText}" Margin="3,18,3,6" /></DockPanel>
     <StackPanel x:Name="VolumeGenerationConfigurationPanel">
         <TextBlock Text="Pattern" Style="{StaticResource FieldLabel}" />
 <ComboBox x:Name="VolumeGenerationPatternBox" SelectionChanged="VolumeGenerationPattern_Changed" SelectedIndex="0">
@@ -583,14 +583,14 @@
     <StackPanel x:Name="SectionStructures" Visibility="Collapsed">
 <Grid>
         <TextBox x:Name="StructureSearchBox" Padding="44,8,12,8" TextChanged="StructureSearch_TextChanged" />
-        <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="22" Foreground="{StaticResource Muted}" Margin="18,0" HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False" />
+        <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="22" Foreground="{DynamicResource Muted}" Margin="18,0" HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False" />
     </Grid>
     <ListBox x:Name="StructuresListBox" Height="168" SelectionChanged="StructuresList_SelectionChanged"
              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True">
         <ListBox.ItemTemplate><DataTemplate>
 <StackPanel>
             <TextBlock Text="{Binding Name}" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Text="{Binding Summary}" FontSize="15" Opacity="0.85" />
+            <TextBlock Text="{Binding Summary}" FontSize="15" />
         </StackPanel></DataTemplate></ListBox.ItemTemplate>
     </ListBox>
     <Button local:Ui.Icon="&#xE8E5;" Content="Place" Style="{StaticResource Primary}" MinHeight="72" FontSize="20" Click="PlaceStructure_Click"/>
@@ -658,18 +658,18 @@
             </DockPanel>
         </Border>
 
-        <Border x:Name="BottomBar" Grid.Row="2" Grid.ColumnSpan="3" Background="{StaticResource Panel}" Padding="4,2">
+        <Border x:Name="BottomBar" Grid.Row="2" Grid.ColumnSpan="3" Background="{DynamicResource Panel}" Padding="4,2">
             <WrapPanel HorizontalAlignment="Center">
                 <Button x:Name="PlaceModeButton" local:Ui.Icon="&#xE710;" Content="Place" Tag="Place" Focusable="False" Width="112" Click="BuildMode_Click"/>
                 <Button x:Name="BreakModeButton" local:Ui.Icon="&#xE738;" Content="Break" Tag="Break" Focusable="False" Width="112" Click="BuildMode_Click"/>
                 <Button x:Name="PaintModeButton" local:Ui.Icon="&#xE790;" Content="Paint" Tag="Paint" Focusable="False" Width="112" Click="BuildMode_Click"/>
                 <Button x:Name="SelectModeButton" local:Ui.Icon="&#xE8B3;" Content="Select" Tag="Select" Focusable="False" Width="112" Click="BuildMode_Click"/>
                 <Button x:Name="StructureModeButton" local:Ui.Icon="&#xE7B8;" Content="Structure" Tag="Structure" Focusable="False" Width="136" Click="BuildMode_Click"/>
-                <Border Width="2" Height="44" Background="{StaticResource Edge}" Margin="4,0" />
+                <Border Width="2" Height="44" Background="{DynamicResource Edge}" Margin="4,0" />
                 <Button x:Name="RotateButton" local:Ui.Icon="&#xE7AD;" Content="Rotate" Focusable="False" Width="112" Click="RotateButton_Click"/>
                 <Button x:Name="FlipButton" local:Ui.Icon="&#xE8CB;" Content="Flip" Focusable="False" Width="92" Click="FlipButton_Click"/>
                 <Button x:Name="PickButton" local:Ui.Icon="&#xEF3C;" Content="Pick" Focusable="False" Width="100" Click="PickButton_Click"/>
-                <Border Width="2" Height="44" Background="{StaticResource Edge}" Margin="4,0" />
+                <Border Width="2" Height="44" Background="{DynamicResource Edge}" Margin="4,0" />
                 <Button x:Name="FirstPersonBuildModeButton" local:Ui.Icon="&#xE805;" Content="Walk" Focusable="False" Width="100" Click="EnterViewport_Click"/>
                 <Button x:Name="SpectateBuildModeButton" local:Ui.Icon="&#xE709;" Content="Fly" Focusable="False" Width="92" Visibility="Collapsed" Click="SpectateBuildMode_Click"/>
             </WrapPanel>

@@ -352,7 +352,7 @@ public partial class MainWindow
     private void Theme_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressUiEvents || !IsLoaded || ThemeBox.SelectedItem is not ComboBoxItem item) return;
-        _theme = item.Tag as string == "Light" ? "Light" : "Dark";
+        ApplyTheme(item.Tag as string);
         SaveUserSettings();
     }
 

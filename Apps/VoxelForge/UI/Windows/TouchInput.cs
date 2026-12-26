@@ -267,14 +267,8 @@ public partial class MainWindow
 
     private Button HudButton(string icon, string? label, double width, Action? click = null)
     {
-        var button = new Button
-        {
-            Content = label,
-            Width = width,
-            Height = 64,
-            Focusable = false,
-            Background = new SolidColorBrush(Color.FromArgb(215, 37, 45, 59))
-        };
+        var button = new Button { Content = label, Width = width, Height = 64, Focusable = false };
+        button.SetResourceReference(Control.BackgroundProperty, "OverlayButton");
         Ui.SetIcon(button, icon);
         if (click is not null) button.Click += (_, _) => click();
         return button;

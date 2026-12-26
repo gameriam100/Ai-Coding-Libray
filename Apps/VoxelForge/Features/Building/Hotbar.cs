@@ -100,7 +100,8 @@ public partial class MainWindow
         for (int p = 0; p < 15; p++)
         {
             if (HotbarDigits[index][p] != '1') continue;
-            var pixel = new Rectangle { Width = 3, Height = 3, Fill = Brushes.White };
+            var pixel = new Rectangle { Width = 3, Height = 3 };
+            pixel.SetResourceReference(Shape.FillProperty, "OverlayText");
             Canvas.SetLeft(pixel, p % 3 * 3);
             Canvas.SetTop(pixel, p / 3 * 3);
             digit.Children.Add(pixel);
@@ -114,11 +115,11 @@ public partial class MainWindow
         var slot = new Border
         {
             Width = HotbarSlot, Height = HotbarSlot,
-            Background = new SolidColorBrush(Color.FromArgb(190, 15, 23, 42)),
-            BorderBrush = index == _hotbarIndex ? Brushes.Gold : Brushes.Gray,
             BorderThickness = new Thickness(index == _hotbarIndex ? 4 : 2),
             Child = content
         };
+        slot.SetResourceReference(Border.BackgroundProperty, "HudBack");
+        slot.SetResourceReference(Border.BorderBrushProperty, index == _hotbarIndex ? "HudSelected" : "HudEdge");
         slot.MouseLeftButtonDown += (_, _) => SelectHotbarSlot(index);
         return slot;
     }
