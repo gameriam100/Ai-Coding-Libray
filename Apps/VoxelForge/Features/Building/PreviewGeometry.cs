@@ -38,7 +38,7 @@ public partial class MainWindow
             return;
 
         _previewGeometryActive = hasGeometry;
-        _renderBackend.SetPreviewSurfaces(vertices);
+        _renderBackend.SetPreviewSurfaces(WithPlacementOutline(vertices));
         RequestViewportRender();
     }
 

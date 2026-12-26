@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media.Media3D;
+using System.Windows.Threading;
 
 namespace VoxelForge.Native;
 
@@ -128,7 +129,9 @@ public partial class MainWindow
             return plan;
         });
         _selectionOperationTask = job;
-        if (await job && kind == GhostKind.Move)
+        if (!await job) return;
+        OutlineUntilDrawn(_swappedChunks);
+        if (kind == GhostKind.Move)
         {
             if (_selectionA is not null)
             {
@@ -140,6 +143,51 @@ public partial class MainWindow
             UpdateSelectionVisual();
         }
     }
+
+    // The outline stays over the parts of a placed clip that are not drawn yet.
+    private float[] _placementOutline = [];
+    private readonly List<RenderChunkKey> _undrawn = [];
+    private DispatcherTimer? _undrawnTimer;
+    private DateTime _undrawnSince;
+
+    private void OutlineUntilDrawn(IEnumerable<RenderChunkKey> chunks)
+    {
+        _undrawn.Clear();
+        _undrawn.AddRange(chunks);
+        _placementOutline = [];
+        _undrawnSince = DateTime.UtcNow;
+        _undrawnTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background,
+            (_, _) => UpdatePlacementOutline(), Dispatcher);
+        _undrawnTimer.Start();
+        UpdatePlacementOutline();
+    }
+
+    private void UpdatePlacementOutline()
+    {
+        int before = _undrawn.Count;
+        Point3D camera = GetBuildPriorityCameraPosition();
+        int x = (int)Math.Floor(camera.X / RenderChunkSize), y = (int)Math.Floor(camera.Y / RenderChunkSize),
+            z = (int)Math.Floor(camera.Z / RenderChunkSize);
+        _undrawn.RemoveAll(key => !AwaitsRebuild(key) ||
+            !IsChunkWithinRenderRange(key, x, y, z, HorizontalRenderDistanceChunks, VerticalRenderDistanceChunks));
+        // A chunk that is culled may never be built.
+        if ((DateTime.UtcNow - _undrawnSince).TotalSeconds > 4) _undrawn.Clear();
+        if (_undrawn.Count == 0) _undrawnTimer!.Stop();
+        else if (_undrawn.Count == before && _placementOutline.Length > 0) return;
+
+        // One box around what is still missing; it shrinks as the nearest parts appear.
+        _placementOutline = _undrawn.Count == 0 ? [] : BuildSelectionOutlinePreviewVertices(
+            new Cell(_undrawn.Min(key => key.X) * RenderChunkSize, _undrawn.Min(key => key.Y) * RenderChunkSize,
+                _undrawn.Min(key => key.Z) * RenderChunkSize),
+            new Cell(_undrawn.Max(key => key.X) * RenderChunkSize + RenderChunkSize - 1,
+                _undrawn.Max(key => key.Y) * RenderChunkSize + RenderChunkSize - 1,
+                _undrawn.Max(key => key.Z) * RenderChunkSize + RenderChunkSize - 1));
+        _renderBackend.SetPreviewSurfaces(WithPlacementOutline(_lastPreviewGeometryVertices));
+        RequestViewportRender();
+    }
+
+    private float[] WithPlacementOutline(float[] preview) =>
+        _placementOutline.Length == 0 ? preview : [.. preview, .. _placementOutline];
 
     partial void OnStructureTransformKey(bool flip, ref bool handled)
     {

@@ -19,6 +19,8 @@ public partial class MainWindow
         List<(Cell Cell, ReadOnlyMemory<ulong>? Shape)> Custom);
 
     private EditWorld EditBounds => new(WorldHeight, MaxHorizontalBlockCoordinate);
+    /// <summary>The chunks the last swapped edit changed, nearest first.</summary>
+    private RenderChunkKey[] _swappedChunks = [];
 
     /// <summary>The present values of the given block columns, and of all pages, regions and lights.</summary>
     private EditSource CaptureEditSource(IEnumerable<ColumnKey> columns)
@@ -149,6 +151,7 @@ public partial class MainWindow
         Point3D camera = GetBuildPriorityCameraPosition();
         RenderChunkKey[] nearestFirst = primary.OrderBy(key => ChunkDistanceMath.GetChunkCenterDistanceSquared(
             key.X, key.Y, key.Z, camera.X, camera.Y, camera.Z, RenderChunkSize)).ToArray();
+        _swappedChunks = nearestFirst;
         RefreshDirtyChunkSet(dirty, nearestFirst, immediateBuild: true,
             updatePreview: !_isInteractive, startDebounceOnImmediate: false);
     }
