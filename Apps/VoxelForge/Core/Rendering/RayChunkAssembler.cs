@@ -11,6 +11,7 @@ namespace VoxelForge.Native;
 internal sealed record RayShapeEntry(RayShapeData Shape, ushort LayerBase, ushort[] Layers)
 {
     private ushort _dominant;
+    private bool _pictured;
 
     /// <summary>Loose or compressed microvoxels, not a 3D block: lit and textured like 1.6 drew them.</summary>
     public bool Micro { get; init; }
@@ -33,12 +34,13 @@ internal sealed record RayShapeEntry(RayShapeData Shape, ushort LayerBase, ushor
         }
     }
 
-    public void UseFarLayers(ushort layerBasePlusOne) => _dominant = layerBasePlusOne;
+    public void UseFarLayers(ushort layerBasePlusOne) => (_dominant, _pictured) = (layerBasePlusOne, true);
 
     /// <summary>Puts this shape's bounding box into a block cell of a far chunk.</summary>
     public void AddTo(FarChunkBuilder far, int x, int y, int z) =>
         far.AddBox(x, y, z, Shape.MinX, Shape.MinY, Shape.MinZ, Shape.MaxX, Shape.MaxY, Shape.MaxZ,
-            Shape.OccupiedCount, Dominant, FarShapeMask.Of(Layers), Micro);
+            Shape.OccupiedCount, Dominant, FarShapeMask.Of(Layers), Micro,
+            _pictured ? null : FarShapeMask.Colors(Layers));
 
     public static RayShapeEntry? From(ushort[] layersPlusOne)
     {

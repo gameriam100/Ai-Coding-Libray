@@ -5,6 +5,7 @@ internal static class RegionLodDiagnostics
 {
     public static void RunAll()
     {
+        VerifyFarColors();
         VerifySwitchDistance();
         VerifyLevels();
         VerifySwap();
@@ -106,6 +107,53 @@ internal static class RegionLodDiagnostics
         Require(FarShapeMask.Of(Voxels((x, y, z) => x >= 12 && y < 4 && z < 4)) == 1UL << 3, "Bit order.");
         Require(FarShapeMask.Of(Voxels((x, y, z) => x < 4 && y >= 12 && z < 4)) == 1UL << 12 &&
             FarShapeMask.Of(Voxels((x, y, z) => x < 4 && y < 4 && z >= 12)) == 1UL << 48, "Y then Z.");
+    }
+
+    /// <summary>Far microvoxel blocks of two materials keep both; 3D block pictures are left alone.</summary>
+    private static void VerifyFarColors()
+    {
+        // Stone below, red on top: every 4x4x4 cell has one of the two.
+        var layers = new ushort[4096];
+        for (int i = 0; i < 4096; i++) layers[i] = (ushort)((i >> 8) < 8 ? 3 : 6);
+        ushort[] colors = FarShapeMask.Colors(layers)!;
+        Require(colors[0] == 3 && colors[4 * 3] == 6 && colors[63] == 6, "Colour of each sub-cell.");
+        var one = new ushort[4096];
+        Array.Fill(one, (ushort)3);
+        one[0] = 6;
+        Require(FarShapeMask.Colors(one) is null, "A speck does not need colours.");
+
+        var assembler = new RayChunkAssembler();
+        layers.CopyTo(assembler.Loose(0, 0, 0), 0);
+        assembler.Build((_, _, _) => false);
+        var builder = new FarChunkBuilder();
+        assembler.AddTo(builder);
+        builder.SetCube(1, 0, 0, 9);
+        FarChunk chunk = builder.Build();
+        Require(!chunk.IsCube(0, 0, 0) && chunk.Boxes is [{ Solid: true, Micro: true, Colors: not null }],
+            "A full two-material block stays a coloured box.");
+
+        List<PackedVoxelVertex> output = Mesh(new() { [(0, 0, 0)] = chunk }, 1);
+        int top = output.Count(v => v.Normal == 0 && v.Layer == 5);
+        Require(top == 4 && output.Any(v => v.Normal == 0 && v.Layer == 8), "Red top on the box, cube beside it.");
+        Require(output.Any(v => v.Normal == 4 && v.Layer == 4) && output.Any(v => v.Normal == 4 && v.Layer == 7),
+            "Both materials on the side.");
+        Require(!output.Any(v => v.Normal == 3 && MathF.Abs(Position(v).X - 1f) < 0.01f) &&
+                !output.Any(v => v.Normal == 2 && MathF.Abs(Position(v).X - 1f) < 0.01f),
+            "The shared side of box and cube is not drawn.");
+
+        List<PackedVoxelVertex> plain = Mesh(new() { [(0, 0, 0)] = chunk }, 1, budget: 0);
+        Require(plain.Count > 0 && plain.All(v => v.Layer is 2 or 3 or 4 or 8 or 9 or 10 or 5 or 6 or 7),
+            "Over the budget the box is a cube of its main material.");
+
+        // A 3D block with a far picture keeps the picture instead.
+        var shape = new bool[4096];
+        Array.Fill(shape, true);
+        var materials = new byte[4096];
+        Array.Fill(materials, (byte)1, 0, 2048);
+        RayShapeEntry pictured = RayShapeCache.For(shape, materials, 0, [0, 3], farLayerBase: 30)!;
+        var far = new FarChunkBuilder();
+        pictured.AddTo(far, 2, 2, 2);
+        Require(far.Build().IsCube(2, 2, 2), "A pictured 3D block stays a cube of its picture.");
     }
 
     private static List<PackedVoxelVertex> Mesh(Dictionary<(int, int, int), FarChunk> chunks, int level,

@@ -8,11 +8,13 @@ namespace VoxelForge.Native;
 /// X, Y, Z are chunk-local; min/max are microvoxels 0..16 (max exclusive).
 /// Material is the dominant block's layer base + 1. Mask is the shape at 4x4x4
 /// (see <see cref="FarShapeMask"/>); 0 draws the whole bounds. Micro marks microvoxels,
-/// which are lit like cubes and not like the inside of a 3D block.
+/// which are lit like cubes and not like the inside of a 3D block. Colors holds a material
+/// per 4x4x4 cell (bit order of the mask; 0 means Material) when one is not enough; Solid
+/// marks such a cell that is completely filled.
 /// </summary>
 internal readonly record struct FarBox(byte X, byte Y, byte Z,
     byte MinX, byte MinY, byte MinZ, byte MaxX, byte MaxY, byte MaxZ, ushort Material, ulong Mask = 0,
-    bool Micro = false);
+    bool Micro = false, ushort[]? Colors = null, bool Solid = false);
 
 /// <summary>
 /// A shape at 4x4x4: the sub-cells of 4^3 voxels that hold at least half their voxels,
@@ -32,6 +34,37 @@ internal static class FarShapeMask
         for (int i = 0; i < 64; i++)
             if (counts[i] >= 32) mask |= 1UL << i;
         return new StrongBox<ulong>(mask);
+    }).Value;
+
+    private static readonly ConditionalWeakTable<ushort[], StrongBox<ushort[]?>> ColorCache = new();
+
+    /// <summary>
+    /// The most common material of each 4x4x4 sub-cell, in the mask's bit order (0: empty);
+    /// null when all sub-cells agree, so one material describes the shape.
+    /// </summary>
+    public static ushort[]? Colors(ushort[] layers) => ColorCache.GetValue(layers, static voxels =>
+    {
+        var colors = new ushort[64];
+        Span<ushort> cell = stackalloc ushort[64];
+        ushort first = 0;
+        bool several = false;
+        for (int i = 0; i < 64; i++)
+        {
+            int cx = (i & 3) * 4, cy = ((i >> 2) & 3) * 4, cz = (i >> 4) * 4;
+            for (int j = 0; j < 64; j++)
+                cell[j] = voxels[cx + (j & 3) + 16 * (cz + (j >> 4) + 16 * (cy + ((j >> 2) & 3)))];
+            cell.Sort();
+            for (int j = 0, run = 0, best = 0; j < 64; j++)
+            {
+                if (cell[j] == 0) continue;
+                run = j > 0 && cell[j] == cell[j - 1] ? run + 1 : 1;
+                if (run > best) (best, colors[i]) = (run, cell[j]);
+            }
+            if (colors[i] == 0) continue;
+            if (first == 0) first = colors[i];
+            several |= colors[i] != first;
+        }
+        return new StrongBox<ushort[]?>(several ? colors : null);
     }).Value;
 }
 
@@ -79,6 +112,7 @@ internal sealed class FarChunkBuilder
         public ulong Mask;
         public bool Unmasked;
         public bool Shaped;
+        public ushort[]? Colors;
         public readonly Dictionary<ushort, int> Materials = new();
     }
 
@@ -102,7 +136,8 @@ internal sealed class FarChunkBuilder
     /// material, so a shape placed many times is only scanned once.
     /// </summary>
     public void AddBox(int x, int y, int z, int minX, int minY, int minZ,
-        int maxX, int maxY, int maxZ, int count, ushort material, ulong mask = 0, bool micro = false)
+        int maxX, int maxY, int maxZ, int count, ushort material, ulong mask = 0, bool micro = false,
+        ushort[]? colors = null)
     {
         if (material == 0 || maxX <= minX || maxY <= minY || maxZ <= minZ) return;
         int index = Index(x, y, z);
@@ -113,6 +148,7 @@ internal sealed class FarChunkBuilder
         group.MaxX = Math.Max(group.MaxX, maxX);
         group.MaxY = Math.Max(group.MaxY, maxY);
         group.MaxZ = Math.Max(group.MaxZ, maxZ);
+        group.Colors ??= colors;
         group.Count += count;
         group.Mask |= mask;
         group.Unmasked |= mask == 0;
@@ -149,14 +185,16 @@ internal sealed class FarChunkBuilder
             foreach ((ushort candidate, int count) in group.Materials)
                 if (count > best || (count == best && candidate < material)) (material, best) = (candidate, count);
             int x = index & 15, y = (index >> 4) & 15, z = index >> 8;
-            if (group.Count >= 4096 && group.MinX == 0 && group.MinY == 0 && group.MinZ == 0 &&
-                group.MaxX == 16 && group.MaxY == 16 && group.MaxZ == 16)
+            bool full = group.Count >= 4096 && group.MinX == 0 && group.MinY == 0 && group.MinZ == 0 &&
+                group.MaxX == 16 && group.MaxY == 16 && group.MaxZ == 16;
+            // A full block of several materials stays a box, or it would lose its colours.
+            if (full && group.Colors is null)
                 SetCube(x, y, z, material);
             else
                 boxes.Add(new FarBox((byte)x, (byte)y, (byte)z,
                     (byte)group.MinX, (byte)group.MinY, (byte)group.MinZ,
                     (byte)group.MaxX, (byte)group.MaxY, (byte)group.MaxZ, material,
-                    group.Unmasked ? 0 : group.Mask, !group.Shaped));
+                    group.Unmasked ? 0 : group.Mask, !group.Shaped, group.Colors, full));
         }
         return new FarChunk(_cells, boxes.ToArray());
     }
@@ -221,6 +259,14 @@ internal static class FarRegionMesher
                         Boxes[cx * 16 + box.X + Size * (cy * 16 + box.Y + Size * (cz * 16 + box.Z))] = box;
         }
 
+        /// <summary>The box of a completely filled block of several materials.</summary>
+        public bool SolidBox(int x, int y, int z, out FarBox box)
+        {
+            box = default;
+            return (uint)x < Size && (uint)y < Size && (uint)z < Size &&
+                Boxes.TryGetValue(x + Size * (y + Size * z), out box) && box.Solid;
+        }
+
         /// <summary>Material of the full cube at a region-relative block, or 0.</summary>
         public ushort Cube(int x, int y, int z)
         {
@@ -242,26 +288,6 @@ internal static class FarRegionMesher
         var materials = new ushort[Size * Size * Size];
         var occupancy = new byte[p * p * p];
         bool hasCubes = false;
-        for (int z = -1; z <= Size; z++)
-        for (int y = -1; y <= Size; y++)
-        for (int x = -1; x <= Size; x++)
-        {
-            bool inX = (uint)x < Size, inY = (uint)y < Size, inZ = (uint)z < Size;
-            if ((inX ? 0 : 1) + (inY ? 0 : 1) + (inZ ? 0 : 1) > 1) continue;
-            ushort material = region.Cube(x, y, z);
-            if (material == 0) continue;
-            occupancy[x + 1 + p * (y + 1 + p * (z + 1))] = 1;
-            if (!inX || !inY || !inZ) continue;
-            materials[x + Size * (y + Size * z)] = material;
-            hasCubes = true;
-        }
-
-        if (hasCubes)
-        {
-            var quads = new List<GreedyMeshQuad>();
-            BinaryGreedyMesher.Mesh(Size, materials, occupancy, quads, token: token);
-            CubeFaceVertices.Append(output, quads, 0, 0, 0);
-        }
 
         var shapes = new List<PackedVoxelVertex>();
         bool coarse = true;
@@ -276,12 +302,40 @@ internal static class FarRegionMesher
                 break;
             }
         }
+        for (int z = -1; z <= Size; z++)
+        for (int y = -1; y <= Size; y++)
+        for (int x = -1; x <= Size; x++)
+        {
+            bool inX = (uint)x < Size, inY = (uint)y < Size, inZ = (uint)z < Size;
+            if ((inX ? 0 : 1) + (inY ? 0 : 1) + (inZ ? 0 : 1) > 1) continue;
+            ushort material = region.Cube(x, y, z);
+            if (region.SolidBox(x, y, z, out FarBox solid))
+            {
+                // It hides its neighbours; over the shape budget it is merged like a cube.
+                occupancy[x + 1 + p * (y + 1 + p * (z + 1))] = 1;
+                if (coarse) continue;
+                material = solid.Material;
+            }
+            if (material == 0) continue;
+            occupancy[x + 1 + p * (y + 1 + p * (z + 1))] = 1;
+            if (!inX || !inY || !inZ) continue;
+            materials[x + Size * (y + Size * z)] = material;
+            hasCubes = true;
+        }
+
+        if (hasCubes)
+        {
+            var quads = new List<GreedyMeshQuad>();
+            BinaryGreedyMesher.Mesh(Size, materials, occupancy, quads, token: token);
+            CubeFaceVertices.Append(output, quads, 0, 0, 0);
+        }
+
         if (coarse) output.AddRange(shapes);
 
         foreach ((int index, FarBox box) in region.Boxes)
         {
             token.ThrowIfCancellationRequested();
-            if (coarse && box.Mask != 0) continue;
+            if (box.Mask != 0 && coarse || box.Solid && !coarse) continue;
             int x = index % Size, y = index / Size % Size, z = index / (Size * Size);
             for (int face = 0; face < 6; face++)
             {
@@ -396,17 +450,34 @@ internal static class FarRegionMesher
                 {
                     int first = BitOperations.TrailingZeroCount(bits);
                     int u = first & 3, v = first >> 2;
-                    int width = Math.Min(4 - u, BitOperations.TrailingZeroCount(~(bits >> first)));
+                    ushort material = MaterialAt(box, Point(face, k, u, v));
+                    int width = 1;
+                    while (u + width < 4 && (bits >> (first + width) & 1) != 0 &&
+                        MaterialAt(box, Point(face, k, u + width, v)) == material) width++;
                     int row = ((1 << width) - 1) << u;
                     int height = 1;
-                    while (v + height < 4 && (bits >> (4 * (v + height)) & row) == row) height++;
+                    while (v + height < 4 && (bits >> (4 * (v + height)) & row) == row &&
+                        SameRow(box, face, k, u, v + height, width, material)) height++;
                     for (int r = 0; r < height; r++) bits &= ~(row << (4 * (v + r)));
                     int u0 = Math.Max(u * 4, uMin), u1 = Math.Min((u + width) * 4, uMax);
                     int v0 = Math.Max(v * 4, vMin), v1 = Math.Min((v + height) * 4, vMax);
-                    if (u1 > u0 && v1 > v0) AddFace(output, face, x, y, z, plane, u0, v0, u1, v1, box.Material, Inside(box, plane), box.Micro);
+                    if (u1 > u0 && v1 > v0) AddFace(output, face, x, y, z, plane, u0, v0, u1, v1, material, Inside(box, plane), box.Micro);
                 }
             }
         }
+    }
+
+    private static ushort MaterialAt(in FarBox box, (int X, int Y, int Z) p)
+    {
+        ushort color = box.Colors is null ? (ushort)0 : box.Colors[p.X + 4 * (p.Y + 4 * p.Z)];
+        return color != 0 ? color : box.Material;
+    }
+
+    private static bool SameRow(in FarBox box, int face, int k, int u, int v, int width, ushort material)
+    {
+        for (int i = u; i < u + width; i++)
+            if (MaterialAt(box, Point(face, k, i, v)) != material) return false;
+        return true;
     }
 
     /// <summary>One cube per s x s x s blocks.</summary>
@@ -444,7 +515,8 @@ internal static class FarRegionMesher
                 bool topmost = true;
                 for (int y = s - 1; y >= 0; y--)
                 {
-                    ushort material = region.Cube(cx * s + x, cy * s + y, cz * s + z);
+                    ushort material = region.SolidBox(cx * s + x, cy * s + y, cz * s + z, out FarBox solid)
+                        ? solid.Material : region.Cube(cx * s + x, cy * s + y, cz * s + z);
                     if (material == 0) continue;
                     if (topmost) tops[columns++] = material;
                     topmost = false;
