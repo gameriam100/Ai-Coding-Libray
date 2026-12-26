@@ -17,6 +17,8 @@ internal sealed partial class VoxelOpenGlRenderer
                 break;
             case 1:
                 _blockProgram = CreateProgram(BlockVertexShader, BlockFragmentShader);
+                _blockDotsProgram = CreateProgram(BlockVertexShader,
+                    BlockFragmentShader.Insert(BlockFragmentShader.IndexOf('\n') + 1, "#define VF_DOTS\n"));
                 break;
             case 2:
                 _lineProgram = CreateProgram(LineVertexShader, LineFragmentShader);
@@ -85,18 +87,8 @@ internal sealed partial class VoxelOpenGlRenderer
         _gridColorVao = GL.GenVertexArray();
         _gridColorVbo = GL.GenBuffer();
         InitializeColorBuffer(_gridColorVao, _gridColorVbo);
-        _blockModelViewProjectionLoc = GL.GetUniformLocation(_blockProgram, "uModelViewProjection");
-        _blockRegionTranslationLoc = GL.GetUniformLocation(_blockProgram, "uRegionTranslation");
-        _blockSunLoc = GL.GetUniformLocation(_blockProgram, "uSunDirection");
-        _blockAmbientLoc = GL.GetUniformLocation(_blockProgram, "uAmbientIntensity");
-        _blockDirectLoc = GL.GetUniformLocation(_blockProgram, "uDirectIntensity");
-        _blockSunColorLoc = GL.GetUniformLocation(_blockProgram, "uSunColor");
-        _blockCameraLoc = GL.GetUniformLocation(_blockProgram, "uCameraPosition");
-        _blockAtlasLoc = GL.GetUniformLocation(_blockProgram, "uAtlas");
-        _blockLightLoc = GL.GetUniformLocation(_blockProgram, "uLight");
-        _blockLightSlotsLoc = GL.GetUniformLocation(_blockProgram, "uLightSlots[0]");
-        _blockLightTexelLoc = GL.GetUniformLocation(_blockProgram, "uLightTexel");
-        _blockHaze = HazeLocations.Of(_blockProgram);
+        _blockSolid = BlockUniforms.Of(_blockProgram);
+        _blockDots = BlockUniforms.Of(_blockDotsProgram);
         _lineModelLoc = GL.GetUniformLocation(_lineProgram, "uModel");
         _lineViewLoc = GL.GetUniformLocation(_lineProgram, "uView");
         _lineProjectionLoc = GL.GetUniformLocation(_lineProgram, "uProjection");

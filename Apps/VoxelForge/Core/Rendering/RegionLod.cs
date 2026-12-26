@@ -44,9 +44,6 @@ internal static class RegionLod
         return level;
     }
 
-    public static bool WantsFar(bool isFar, float distance, float switchDistance) =>
-        Level(isFar ? 1 : 0, distance, switchDistance) > 0;
-
     /// <summary>Distance from a point to the nearest point of a 32^3 region.</summary>
     public static float DistanceToRegion(float x, float y, float z, int regionX, int regionY, int regionZ)
     {

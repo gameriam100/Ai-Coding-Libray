@@ -37,12 +37,15 @@ internal sealed partial class VoxelOpenGlRenderer
         """;
 
     // Distance fade into the sky gradient of the view direction (see Sky/Shaders/skybox.frag),
-    // so geometry at the render distance is indistinguishable from the sky behind it.
+    // and the dot dissolve at the render distance. With the dots on the haze stays thin enough
+    // (uHazeCap) for them to show against the sky.
     private const string HazeFunctions = """
         uniform vec3 uHazeHorizon;
         uniform vec3 uHazeUpper;
         uniform vec3 uHazeZenith;
         uniform vec4 uFog; // horizontal start, end, vertical start, end
+        uniform vec4 uDots; // the same four for the dots
+        uniform float uHazeCap;
         vec3 ApplyHaze(vec3 color, vec3 delta)
         {
             float fade = max(smoothstep(uFog.x, uFog.y, length(delta.xz)),
@@ -51,7 +54,22 @@ internal sealed partial class VoxelOpenGlRenderer
             float elevation = delta.y / max(length(delta), 0.0001);
             vec3 sky = mix(mix(uHazeHorizon, uHazeUpper, smoothstep(0.0, 0.24, elevation)),
                            uHazeZenith, smoothstep(0.20, 0.86, elevation));
-            return mix(color, sky, fade);
+            return mix(color, sky, fade * uHazeCap);
+        }
+        // True where this pixel is one of the holes: a 4x4 ordered pattern, four dots to the
+        // block, anchored to the world on the face plane so it does not crawl with the camera.
+        // fade is a level swap (RegionFade.Code), 0 for none.
+        bool Dissolved(vec3 world, vec3 normal, vec3 delta, int fade)
+        {
+            vec3 n = abs(normal);
+            vec2 plane = n.y >= n.x && n.y >= n.z ? world.xz : (n.x >= n.z ? world.zy : world.xy);
+            ivec2 at = ivec2(floor(plane * 4.0)) & 3;
+            const int order[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+            int dotValue = order[at.y * 4 + at.x];
+            if (fade != 0 && (fade >= 32) != (dotValue < (fade & 31))) return true;
+            float cover = min(1.0 - smoothstep(uDots.x, uDots.y, length(delta.xz)),
+                              1.0 - smoothstep(uDots.z, uDots.w, abs(delta.y)));
+            return (float(dotValue) + 0.5) / 16.0 >= cover;
         }
 
         """;
@@ -131,12 +149,17 @@ internal sealed partial class VoxelOpenGlRenderer
         in vec2 vUv;
         flat in float vLayer;
         uniform int uLightSlots[8];
+        uniform int uFade;
         out vec4 FragColor;
 
         """ + HazeFunctions + ShadeFunctions + """
         void main()
         {
             vec4 texel = texture(uAtlas, vec3(vUv, vLayer));
+        #ifdef VF_DOTS
+            // Only this variant can discard, so the other keeps early depth testing.
+            if (Dissolved(vWorldPosition, vNormal, vWorldPosition - uCameraPosition, uFade)) discard;
+        #endif
             vec3 owner = clamp(floor((vRegionPosition - vNormal * 0.01) / 16.0), 0.0, 1.0);
             int slot = uLightSlots[int(owner.x + 2.0 * owner.y + 4.0 * owner.z)];
             vec2 light = ChunkLight(slot, vRegionPosition - owner * 16.0, vNormal);
