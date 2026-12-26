@@ -36,8 +36,8 @@ public partial class MainWindow
         public bool HasSmallBlocks(Cell cell) => window._smallVoxels.ContainsBlockPage(cell.X, cell.Y, cell.Z);
     }
 
-    private EditWorld? _editWorldView;
-    private EditWorld World => _editWorldView ??= new EditWorld(this);
+    private EditWorld? _editWorld;
+    private EditWorld LiveWorld => _editWorld ??= new EditWorld(this);
 
     /// <summary>The player's space, or null when there is no body: orbit view and no-clip.</summary>
     private PlayerVolume? PlayerBody() => _isInteractive && !_noClip
@@ -67,7 +67,7 @@ public partial class MainWindow
     {
         BlockDefinition block = PlacementBlock;
         return CanBeBuilt(block)
-            ? EditRules.Resolve(candidates, PlaceKind, MaterialOf(block), World, PlayerBody())
+            ? EditRules.Resolve(candidates, PlaceKind, MaterialOf(block), LiveWorld, PlayerBody())
             : new EditResult(new HashSet<Cell>(), EditRefusal.None);
     }
 
@@ -78,19 +78,35 @@ public partial class MainWindow
     private EditResult ResolveStrokeEdit()
     {
         if (_strokeIsPlacement) return ResolvePlacement(_strokePreviewCells);
-        EditResult result = EditRules.Resolve(_strokePreviewCells, EditKind.Break, default, World, null);
+        EditResult result = EditRules.Resolve(_strokePreviewCells, EditKind.Break, default, LiveWorld, null);
         BrushSpec brush = CurrentBrush();
         foreach (Cell center in _strokeCenterCells)
-            if (EditRules.BreaksSmallBlocks(center, brush, World)) result.Cells.Add(center);
+            if (EditRules.BreaksSmallBlocks(center, brush, LiveWorld)) result.Cells.Add(center);
         return result;
+    }
+
+    /// <summary>What a right click at this hit would build.</summary>
+    private HashSet<Cell> ResolveClick(Point point, HitInfo hit)
+    {
+        // A click in drawing mode first picks its plane; look through the same plane.
+        var plane = (_drawingAxis, _drawingPlaneCoordinate, _drawingMinY);
+        bool pickPlane = _brushMode == "Drawing" && _drawingAxis is null;
+        if (pickPlane) StartDrawingPlane(hit, point);
+        HashSet<Cell> cells = ResolvePlaceTarget(point, hit) is Cell target
+            ? ResolvePlacement(PlacementCandidates(target)).Cells
+            : [];
+        if (pickPlane) (_drawingAxis, _drawingPlaneCoordinate, _drawingMinY) = plane;
+        return cells;
     }
 
     private bool CanPlaceMicro(MicroCell target)
     {
         if (!InMicroBounds(target) || IsPlayerIntersectingMicroCell(target)) return false;
-        // Placing into a full block turns it into small blocks first, so that always changes it.
-        return _voxels.ContainsKey(ToBlockCell(target)) ||
-            !_smallVoxels.TryGetValue(target, out ushort existing) || existing != _materials.GetId(PlacementBlock);
+        // Placing only fills what is empty. A ray through an exact edge can name a cell inside the wall.
+        if (_brushMode != "Paint") return !IsCanonicalMicrocellOccupied(target, ToBlockCell(target));
+        // Painting into a full block turns it into small blocks first, so that always changes it.
+        return _voxels.ContainsKey(ToBlockCell(target)) || !_smallVoxels.TryGetValue(target, out ushort existing) ||
+            existing != _materials.GetId(PlacementBlock);
     }
 
     private void InvalidatePreview()

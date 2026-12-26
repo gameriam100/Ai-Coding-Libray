@@ -53,7 +53,7 @@ public partial class MainWindow
         HashSet<Cell> candidates = EditRules.Resolve(
             customShape ? centers : centers.SelectMany(GetBrushCells),
             !customShape && _brushMode == "Paint" ? EditKind.Paint : EditKind.Place,
-            MaterialOf(selected), World, PlayerBody()).Cells;
+            MaterialOf(selected), LiveWorld, PlayerBody()).Cells;
 
         if (candidates.Count == 0) return false;
         if (captureUndo) CaptureStrokeUndo();
@@ -110,7 +110,7 @@ public partial class MainWindow
 
     private bool ApplyBreakAt(Cell center, bool rebuild = true, bool immediateBuild = true)
     {
-        var cells = EditRules.Resolve(GetBrushCells(center), EditKind.Break, default, World, null).Cells.ToList();
+        var cells = EditRules.Resolve(GetBrushCells(center), EditKind.Break, default, LiveWorld, null).Cells.ToList();
         if (cells.Count == 0)
         {
             // A block-space parent maps to one 16³ microvoxel page. Ask storage

@@ -238,7 +238,6 @@ public partial class MainWindow
     {
         if (!_isInteractive && !_rightDragging && !_leftDragging)
         {
-            _previewPointerAway = true;
             ClearPreviewGeometry();
         }
     }

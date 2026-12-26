@@ -117,9 +117,7 @@ public partial class MainWindow
 
         // The same on a block and on the floor: what a click would build, and what it aims at.
         Cell? aimed = !hit.IsFloor && _voxels.ContainsKey(hit.Cell) ? hit.Cell : null;
-        HashSet<Cell> cells = ResolvePlaceTarget(point, hit) is Cell target
-            ? ResolvePlacement(PlacementCandidates(target)).Cells
-            : [];
+        HashSet<Cell> cells = ResolveClick(point, hit);
         ShowEditPreview(cells, aimed, placingBlock: true);
         CoordinatesLabel.Text = $"X {hit.Cell.X}  Y {hit.Cell.Y}  Z {hit.Cell.Z}";
     }
