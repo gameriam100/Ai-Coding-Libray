@@ -12,6 +12,6 @@ public partial class MainWindow
         int index = Math.Max(0, blocks.FindIndex(block => block.Id == SelectedBlock.Id));
         BlockDefinition next = blocks[(index + step + blocks.Count) % blocks.Count];
         SelectBlock(next.Id);
-        ShowStatus($"Selected {next.Name}.");
+        ShowStatus(next.Name);
     }
 }

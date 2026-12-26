@@ -34,13 +34,13 @@ public partial class MainWindow
             _selectionA = cell;
             _selectionB = null;
             _selectionPickMode = 0;
-            ShowStatus($"Corner 1: {cell.X}, {cell.Y}, {cell.Z}");
+            ShowStatus("Corner 1");
         }
         else
         {
             _selectionB = cell;
             _selectionPickMode = 0;
-            ShowStatus($"Corner 2: {cell.X}, {cell.Y}, {cell.Z}");
+            ShowStatus("Corner 2");
         }
         UpdateSelectionInfo();
         UpdateSelectionVisual();
@@ -113,7 +113,7 @@ public partial class MainWindow
         long sizeY = Math.Abs((long)firstCorner.Y - secondCorner.Y) + 1;
         long sizeZ = Math.Abs((long)firstCorner.Z - secondCorner.Z) + 1;
         long volume = sizeX * sizeY * sizeZ;
-        CoordinatesLabel.Text = $"{action.ToUpperInvariant()} · {sizeX}×{sizeY}×{sizeZ} · {volume:N0} BLOCKS";
+        CoordinatesLabel.Text = $"{sizeX}×{sizeY}×{sizeZ} · {volume:N0}";
         ModeLabelText(true);
     }
 

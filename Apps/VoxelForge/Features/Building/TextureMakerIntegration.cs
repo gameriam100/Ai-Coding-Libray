@@ -61,8 +61,9 @@ public partial class MainWindow
 
             FinishCustomBlockBuildChunk();
         }
-        catch (Exception ex)
+        catch (Exception exception)
         {
+            System.Diagnostics.Trace.WriteLine($"3D Maker failed: {exception}");
             // Never allow a UI event exception to terminate the editor. Keep the
             // original world snapshot available so the user can retry recovery.
             if (_worldBeforeBlockMaker is not null && !_isBuildingCustomBlock)
@@ -71,7 +72,7 @@ public partial class MainWindow
                 if (!_customBlockPreviewTimer.IsEnabled) _customBlockPreviewTimer.Start();
                 if (_isInteractive && !_interactiveMenuOpen) StartMovementFrames();
             }
-            ShowStatus($"3D Block Maker failed: {ex.Message}");
+            ShowStatus("3D Maker failed");
         }
     }
 

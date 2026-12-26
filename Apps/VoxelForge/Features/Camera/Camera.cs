@@ -562,7 +562,7 @@ public partial class MainWindow
     private void InitializeRawMouseInput()
     {
         if (!_rawMouseInput.Initialize())
-            ShowStatus($"Raw mouse input unavailable (Win32 error {_rawMouseInput.LastErrorCode}); using standard mouse input.");
+            ShowStatus("Raw mouse off");
     }
 
     private bool ConsumePendingRawLook()

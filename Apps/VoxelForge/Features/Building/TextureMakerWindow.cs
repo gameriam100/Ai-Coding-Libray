@@ -149,7 +149,7 @@ internal sealed partial class TextureMakerWindow : Window
         var swatches = new WrapPanel { Margin = new Thickness(0, 5, 0, 10) };
         foreach (string hex in new[] { "#000000", "#FFFFFF", "#FF0000", "#00C832", "#0000FF", "#FFFF00", "#FF00CC", "#00DDEB", "#FF8800", "#8B20E8" })
         {
-            var swatch = new Button { Width = 50, Height = 48, MinWidth = 50, MinHeight = 48, Padding = new Thickness(0), Margin = new Thickness(2), Background = Brush(hex), Tag = hex, ToolTip = hex };
+            var swatch = new Button { Width = 56, Height = 56, MinWidth = 56, MinHeight = 56, Padding = new Thickness(0), Margin = new Thickness(2), Background = Brush(hex), Tag = hex, ToolTip = hex };
             swatch.Click += (_, _) => SetColor((Color)ColorConverter.ConvertFromString(hex)!);
             swatches.Children.Add(swatch);
         }

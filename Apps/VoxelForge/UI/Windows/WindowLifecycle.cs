@@ -98,7 +98,7 @@ public partial class MainWindow
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
                 if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
-                ShowStatus($"First-person cursor lock failed: {failure.Operation} (Win32 error {failure.Win32ErrorCode}).");
+                ShowStatus("Mouse lock failed");
             }));
         }
         catch (InvalidOperationException) { }
@@ -267,7 +267,8 @@ public partial class MainWindow
         }
         catch (Exception exception)
         {
-            ShowStatus($"Shutdown encountered an error: {exception.Message}");
+            System.Diagnostics.Trace.WriteLine($"Shutdown failed: {exception}");
+            ShowStatus("Close failed");
             Volatile.Write(ref _applicationShutdownState, 2);
             Close();
         }
