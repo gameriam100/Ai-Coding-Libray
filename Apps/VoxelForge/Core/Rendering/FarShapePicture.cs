@@ -32,11 +32,12 @@ internal static class FarShapePicture
         if (!several) return null;
 
         var picture = new byte[3][];
+        Span<long> sum = stackalloc long[4];
         for (int face = 0; face < 3; face++)
         {
             var tile = picture[face] = new byte[TileBytes];
             var filled = new bool[Edge * Edge];
-            Span<long> sum = stackalloc long[4];
+            sum.Clear();
             int hits = 0;
             for (int v = 0; v < Edge; v++)
             for (int u = 0; u < Edge; u++)
