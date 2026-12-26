@@ -305,9 +305,17 @@ public partial class MainWindow
 
     private bool _historyStepBusy;
 
+    /// <summary>
+    /// A job that writes into the newest step. Steps hold only what changed, so undo, redo
+    /// and a step of another edit have to wait until it is done.
+    /// </summary>
+    private bool WorldJobRunning => _selectionOperationInProgress || _connectedActionInProgress ||
+        _worldGate.IsBusy || (_volumeGenerationRunning && !_volumeGenerationProducerComplete);
+
     private async void StepHistory(bool undo)
     {
         if (_historyStepBusy) return;
+        if (WorldJobRunning) { ShowStatus("Busy"); return; }
         if (!(undo ? _editHistory.TryPeekUndo(out EditStep step) : _editHistory.TryPeekRedo(out step))) return;
         string name = undo ? "Undo" : "Redo";
         try
@@ -315,7 +323,7 @@ public partial class MainWindow
             if (step.Size <= ImmediateHistorySize)
                 ApplyHistoryStep(undo, PrepareEdit(CaptureEditSource(step.Columns.Keys), step,
                     CaptureCustomShapes(), _customShapeCollision));
-            else if (!_selectionOperationInProgress)
+            else
             {
                 _historyStepBusy = true;
                 Task work = ApplyLargeHistoryStepAsync(undo, step);
@@ -323,7 +331,6 @@ public partial class MainWindow
                 await work;
                 if (_selectionOperationTask == work) _selectionOperationTask = null;
             }
-            else return;
         }
         catch (Exception exception)
         {
@@ -373,6 +380,9 @@ public partial class MainWindow
         {
             AttachHistoryJournal();
         }
+        // A stroke still held starts a new step with its next write.
+        _strokeUndoCaptured = false;
+        UpdateAttributesPanel();
         UpdateStats();
         UpdateSelectionInfo();
         UpdateSelectionVisual();

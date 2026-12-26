@@ -177,6 +177,24 @@ internal sealed class JournaledDictionary<TKey, TValue> : IReadOnlyDictionary<TK
         return true;
     }
 
+    /// <summary>
+    /// Sets (null: removes) the given keys. <paramref name="starting"/> runs once, before the
+    /// first write and only when something differs: the place to start an undo step.
+    /// </summary>
+    public void SetAll(IEnumerable<TKey> keys, TValue? value, Action starting)
+    {
+        bool started = false;
+        foreach (TKey key in keys)
+        {
+            if (_items.TryGetValue(key, out TValue old)
+                ? value is { } same && EqualityComparer<TValue>.Default.Equals(old, same)
+                : value is null) continue;
+            if (!started) { starting(); started = true; }
+            if (value is { } next) this[key] = next;
+            else Remove(key);
+        }
+    }
+
     public void Clear()
     {
         if (Changing is not null)
