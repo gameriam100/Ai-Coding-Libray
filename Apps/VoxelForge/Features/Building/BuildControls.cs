@@ -27,6 +27,7 @@ public partial class MainWindow
     {
         var block = _blocks.FirstOrDefault(b => b.Id == id);
         if (block is null) return;
+        SetPickArmed(false);
         if (block.IsHidden && NormalizeHiddenBlock(block) is { } visible) block = visible;
         else if (block.Id != SelectedBlock.Id) _placementOrientation = default;
         if (_isBuildingCustomBlock && block.ColorSourceId != SolidColorSource) return;

@@ -21,6 +21,7 @@ public partial class MainWindow
 
     private void SetGhost(VoxelClip clip, GhostKind kind)
     {
+        SetPickArmed(false);
         _ghostClip = clip;
         _ghostKind = kind;
         _ghostOutline = null;

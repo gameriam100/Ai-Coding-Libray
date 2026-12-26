@@ -660,8 +660,8 @@
                 <Button x:Name="SelectModeButton" local:Ui.Icon="&#xE8B3;" Content="Select" Tag="Select" Focusable="False" Width="112" Click="BuildMode_Click"/>
                 <Button x:Name="StructureModeButton" local:Ui.Icon="&#xE7B8;" Content="Structure" Tag="Structure" Focusable="False" Width="136" Click="BuildMode_Click"/>
                 <Border Width="2" Height="44" Background="{StaticResource Edge}" Margin="4,0" />
-                <Button local:Ui.Icon="&#xE7AD;" Content="Rotate" Focusable="False" Width="112" Click="RotateButton_Click"/>
-                <Button local:Ui.Icon="&#xE8CB;" Content="Flip" Focusable="False" Width="92" Click="FlipButton_Click"/>
+                <Button x:Name="RotateButton" local:Ui.Icon="&#xE7AD;" Content="Rotate" Focusable="False" Width="112" Click="RotateButton_Click"/>
+                <Button x:Name="FlipButton" local:Ui.Icon="&#xE8CB;" Content="Flip" Focusable="False" Width="92" Click="FlipButton_Click"/>
                 <Button x:Name="PickButton" local:Ui.Icon="&#xEF3C;" Content="Pick" Focusable="False" Width="100" Click="PickButton_Click"/>
                 <Border Width="2" Height="44" Background="{StaticResource Edge}" Margin="4,0" />
                 <Button x:Name="FirstPersonBuildModeButton" local:Ui.Icon="&#xE805;" Content="Walk" Focusable="False" Width="100" Click="EnterViewport_Click"/>

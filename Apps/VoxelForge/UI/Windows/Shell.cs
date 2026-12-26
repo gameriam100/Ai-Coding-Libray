@@ -59,6 +59,14 @@ public partial class MainWindow
         BlocksPanelButton.Content = compact ? null : "Blocks";
         SelectedBlockLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         UpdatePinButton();
+
+        // Narrower still: these three drop their words so the bottom bar stays at two rows.
+        bool shortBar = width / UiScale < 640;
+        foreach (var (button, label, wide) in new[] { (RotateButton, "Rotate", 112), (FlipButton, "Flip", 92), (PickButton, "Pick", 100) })
+        {
+            button.Content = shortBar ? null : label;
+            button.Width = shortBar ? 56 : wide;
+        }
         ApplyShell();
     }
 
@@ -66,6 +74,8 @@ public partial class MainWindow
     {
         bool shown = EditorUiShown;
         BottomBar.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        // Without the bar nothing would show that Pick is armed.
+        if (!shown) SetPickArmed(false);
         MenuPanel.Visibility = shown && _panels.Menu ? Visibility.Visible : Visibility.Collapsed;
         SidePanel.Visibility = shown && _panels.Blocks ? Visibility.Visible : Visibility.Collapsed;
         Ui.SetSelected(MenuPanelButton, _panels.Menu);

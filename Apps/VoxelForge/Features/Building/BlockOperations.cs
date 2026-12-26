@@ -485,6 +485,7 @@ public partial class MainWindow
 
     private void SetPickArmed(bool armed)
     {
+        if (_pickArmed == armed) return;
         _pickArmed = armed;
         Ui.SetSelected(PickButton, armed);
     }

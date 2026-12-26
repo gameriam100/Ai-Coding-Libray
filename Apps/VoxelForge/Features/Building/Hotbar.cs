@@ -45,6 +45,7 @@ public partial class MainWindow
 
     private void SelectHotbarSlot(int index)
     {
+        SetPickArmed(false);
         _hotbarIndex = index;
         if (HotbarSlots[index] is string id) SelectBlock(id);
         RefreshHotbar();
