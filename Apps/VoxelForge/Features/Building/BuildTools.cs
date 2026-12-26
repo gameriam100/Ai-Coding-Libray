@@ -18,8 +18,9 @@ public partial class MainWindow
 
     private sealed class EditPlan
     {
-        /// <summary>Applied in this order: boxes erased, single blocks, clips (their air keeps what is there).</summary>
+        /// <summary>Applied in this order: boxes erased, boxes filled, single blocks, clips (their air keeps what is there).</summary>
         public List<(Cell Min, Cell Max)> Erase { get; } = [];
+        public List<(Cell Min, Cell Max, string Id)> Boxes { get; } = [];
         public List<CellEdit> Blocks { get; } = [];
         public List<(VoxelClip Clip, Cell Origin)> Clips { get; } = [];
         /// <summary>Cells the clips leave as they are (the player stands there).</summary>
@@ -61,6 +62,27 @@ public partial class MainWindow
         return true;
 
         static int Span(int low, int high) => (int)Math.Min(int.MaxValue, (long)high - low + 1);
+    }
+
+    /// <summary>A filled box as one vertical run per column, leaving out the given cells.</summary>
+    private static void AddBoxRuns(EditOps ops, Cell min, Cell max, ushort material, IReadOnlySet<Cell> skip,
+        CancellationToken token)
+    {
+        var skipColumns = skip.Select(cell => (cell.X, cell.Z)).ToHashSet();
+        for (int x = min.X; x <= max.X; x++)
+        {
+            token.ThrowIfCancellationRequested();
+            for (int z = min.Z; z <= max.Z; z++)
+            {
+                if (!skipColumns.Contains((x, z)))
+                {
+                    ops.Runs.Add((x, z, min.Y, max.Y - min.Y + 1, material));
+                    continue;
+                }
+                for (int y = min.Y; y <= max.Y; y++)
+                    if (!skip.Contains(new Cell(x, y, z))) ops.Runs.Add((x, z, y, 1, material));
+            }
+        }
     }
 
     private static MicroVoxelRegionBounds MicroBounds(Cell min, Cell max) => new(
@@ -174,6 +196,7 @@ public partial class MainWindow
             {
                 EditPlan made = compute(world);
                 var used = new HashSet<string>(StringComparer.Ordinal);
+                foreach ((_, _, string id) in made.Boxes) used.Add(id);
                 foreach (CellEdit edit in made.Blocks) used.Add(edit.Id);
                 foreach ((VoxelClip clip, _) in made.Clips) used.UnionWith(clip.Palette);
                 used.Remove("");
@@ -198,12 +221,22 @@ public partial class MainWindow
             }
 
             EditWorld bounds = EditBounds;
+            // Nothing is built into the player.
+            HashSet<Cell> body = PlayerBody()?.Cells().ToHashSet() ?? [];
             var (ops, columns) = await Task.Run(() =>
             {
                 var made = new EditOps();
                 made.Erase.AddRange(plan.Erase);
+                foreach ((Cell min, Cell max, string id) in plan.Boxes)
+                    if (materials.TryGetValue(id, out ushort filled))
+                    {
+                        // What the box held in small blocks goes too.
+                        made.EraseMicro.Add((min, max));
+                        AddBoxRuns(made, min, max, filled, body, token);
+                    }
                 // An unknown id leaves its cell alone.
-                foreach (BlockRun run in EditPlanning.Runs(plan.Blocks.Where(edit => materials.ContainsKey(edit.Id))))
+                foreach (BlockRun run in EditPlanning.Runs(plan.Blocks.Where(edit =>
+                    materials.ContainsKey(edit.Id) && (edit.Id.Length == 0 || !body.Contains(edit.Cell)))))
                     made.Runs.Add((run.X, run.Z, run.StartY, run.Length, materials[run.Id]));
                 foreach ((VoxelClip clip, Cell origin) in plan.Clips)
                     made.Clips.Add(new ClipStamp(clip, origin,
@@ -304,9 +337,57 @@ public partial class MainWindow
             _selectionOperationTask = RunEditJobAsync(name, compute);
     }
 
-    /// <summary>The selection actions other than Fill and Clear.</summary>
+    /// <summary>Fill and Clear take a box of any size: only what is really there costs time.</summary>
+    private void ApplyBoxAction(bool fill)
+    {
+        if (_selectionA is not Cell a || _selectionB is not Cell b)
+        {
+            ShowStatus("\u2B1A Pick 2 corners");
+            return;
+        }
+        (Cell min, Cell max) = Corners(a, b);
+        if (!fill)
+        {
+            StartEditJob("Clear", _ =>
+            {
+                var plan = new EditPlan();
+                plan.Erase.Add((min, max));
+                return plan;
+            });
+            return;
+        }
+
+        BlockDefinition block = PlacementBlock;
+        if (!CanBeBuilt(block))
+        {
+            ShowStatus(_isBuildingCustomBlock ? "No 3D blocks here" : "Empty 3D block");
+            return;
+        }
+        // Counted before anything is prepared: a huge box must not take long only to be refused.
+        EditWorld world = EditBounds;
+        min = new Cell(Math.Max(min.X, world.MinHorizontal), Math.Max(min.Y, 0), Math.Max(min.Z, world.MinHorizontal));
+        max = new Cell(Math.Min(max.X, world.MaxHorizontal), Math.Min(max.Y, world.Height - 1), Math.Min(max.Z, world.MaxHorizontal));
+        if (min.X > max.X || min.Y > max.Y || min.Z > max.Z) { ShowStatus("Outside world"); return; }
+        double volume = ((double)max.X - min.X + 1) * ((double)max.Y - min.Y + 1) * ((double)max.Z - min.Z + 1);
+        long present = _voxels.Count + volume <= WorldLimits.MaxBlocks ? 0
+            : _voxels.EnumerateOccupiedSpansInRegion(min.X, max.X, min.Y, max.Y + 1, min.Z, max.Z)
+                .Sum(span => (long)(Math.Min(span.StartY + span.Length, max.Y + 1) - Math.Max(span.StartY, min.Y)));
+        if (volume - present > Math.Max(0, WorldLimits.MaxBlocks - _voxels.Count))
+        {
+            ShowStatus("World full");
+            return;
+        }
+        StartEditJob("Fill", _ =>
+        {
+            var plan = new EditPlan();
+            plan.Boxes.Add((min, max, block.Id));
+            return plan;
+        });
+    }
+
     private void ApplySelectionTool(string action)
     {
+        if (action is "Fill" or "Clear") { ApplyBoxAction(action == "Fill"); return; }
         if (action == "Curve") { ApplyCurve(); return; }
         if (action == "Flood fill" && _selectionA is Cell seed && _selectionB is null)
         {

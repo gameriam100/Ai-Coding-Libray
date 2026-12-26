@@ -179,31 +179,6 @@ public partial class MainWindow
         AddColumnSpanToChunkIndex(cell.X, cell.Z, cell.Y, 1);
     }
 
-    private void RemoveColumnSpanFromChunkIndex(int x, int z, int startY, int length)
-    {
-        int endY = checked(startY + length);
-        int chunkX = FloorDiv16(x);
-        int chunkZ = FloorDiv16(z);
-        for (int chunkY = FloorDiv16(startY); chunkY <= FloorDiv16(endY - 1); chunkY++)
-        {
-            var key = new RenderChunkKey(chunkX, chunkY, chunkZ);
-            if (!_cellsByChunk.TryGetValue(key, out List<RleVoxelSpan>? spans)) continue;
-            for (int i = spans.Count - 1; i >= 0; i--)
-            {
-                RleVoxelSpan span = spans[i];
-                if (span.X != x || span.Z != z) continue;
-                int spanEnd = checked(span.StartY + span.Length);
-                if (spanEnd <= startY || span.StartY >= endY) continue;
-                spans.RemoveAt(i);
-                if (span.StartY < startY)
-                    spans.Insert(i++, span with { Length = startY - span.StartY });
-                if (spanEnd > endY)
-                    spans.Insert(i, span with { StartY = endY, Length = spanEnd - endY });
-            }
-            if (spans.Count == 0) _cellsByChunk.Remove(key);
-        }
-    }
-
     private void AddColumnSpanToChunkIndex(int x, int z, int startY, int length)
     {
         if (length <= 0) return;
