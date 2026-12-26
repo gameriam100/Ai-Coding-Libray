@@ -183,8 +183,7 @@ public partial class MainWindow
             try { await generationTask; }
             catch (Exception exception) { System.Diagnostics.Trace.WriteLine($"Volume generation shutdown wait failed: {exception}"); }
             finally { _volumeGenerationShutdownWaitInProgress = false; }
-            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
-                Close();
+            CloseLater();
             return;
         }
 
@@ -209,8 +208,7 @@ public partial class MainWindow
             try { await selectionTask; }
             catch (Exception exception) { System.Diagnostics.Trace.WriteLine($"Selection shutdown wait failed: {exception}"); }
             finally { _selectionShutdownWaitInProgress = false; }
-            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
-                Close();
+            CloseLater();
             return;
         }
 
@@ -262,17 +260,24 @@ public partial class MainWindow
         try
         {
             await CompleteWindowShutdownAsync();
-            Volatile.Write(ref _applicationShutdownState, 2);
-            Close();
         }
         catch (Exception exception)
         {
             System.Diagnostics.Trace.WriteLine($"Shutdown failed: {exception}");
             ShowStatus("Close failed");
-            Volatile.Write(ref _applicationShutdownState, 2);
-            Close();
         }
+        Volatile.Write(ref _applicationShutdownState, 2);
+        CloseLater();
     }
+
+    /// <summary>
+    /// Close() throws while the window is still closing, and every wait above can finish
+    /// without yielding, so the next close is always posted.
+    /// </summary>
+    private void CloseLater() => Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+    {
+        if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished) Close();
+    }));
 
     private async Task CompleteWindowShutdownAsync()
     {
