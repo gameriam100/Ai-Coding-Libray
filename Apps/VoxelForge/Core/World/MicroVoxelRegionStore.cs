@@ -464,6 +464,82 @@ internal sealed class MicroVoxelPageMaterialization
 }
 
 /// <summary>
+/// One published, immutable set of regions with a grid over it (built on first use), so
+/// that asking about one place does not walk thousands of regions.
+/// </summary>
+internal sealed class RegionSnapshot(MicroVoxelRegionDescriptor[] items, long cells)
+{
+    private const int CellShift = 8; // 256 microvoxels: one render chunk
+    private const int WideCells = 64;
+    private Grid? _grid;
+
+    public MicroVoxelRegionDescriptor[] Items { get; } = items;
+    public long Cells { get; } = cells;
+
+    private sealed class Grid
+    {
+        public readonly Dictionary<(int, int, int), List<MicroVoxelRegionDescriptor>> Buckets = new();
+        /// <summary>Regions over very many buckets are always looked at.</summary>
+        public readonly List<MicroVoxelRegionDescriptor> Wide = [];
+    }
+
+    private Grid Index()
+    {
+        if (Volatile.Read(ref _grid) is { } ready) return ready;
+        var grid = new Grid();
+        foreach (MicroVoxelRegionDescriptor region in Items)
+        {
+            MicroVoxelRegionBounds b = region.Bounds;
+            if (Buckets(b) > WideCells) { grid.Wide.Add(region); continue; }
+            for (int y = b.MinY >> CellShift; y <= b.MaxY >> CellShift; y++)
+            for (int z = b.MinZ >> CellShift; z <= b.MaxZ >> CellShift; z++)
+            for (int x = b.MinX >> CellShift; x <= b.MaxX >> CellShift; x++)
+            {
+                if (!grid.Buckets.TryGetValue((x, y, z), out List<MicroVoxelRegionDescriptor>? bucket))
+                    grid.Buckets[(x, y, z)] = bucket = [];
+                bucket.Add(region);
+            }
+        }
+        // Two threads may both build it; either result is right.
+        Volatile.Write(ref _grid, grid);
+        return grid;
+    }
+
+    private static double Buckets(MicroVoxelRegionBounds b) =>
+        ((b.MaxX >> CellShift) - (double)(b.MinX >> CellShift) + 1) *
+        ((b.MaxY >> CellShift) - (double)(b.MinY >> CellShift) + 1) *
+        ((b.MaxZ >> CellShift) - (double)(b.MinZ >> CellShift) + 1);
+
+    /// <summary>The regions that may hold the cell.</summary>
+    public IEnumerable<MicroVoxelRegionDescriptor> Near(int x, int y, int z)
+    {
+        if (Items.Length <= 8) return Items;
+        Grid grid = Index();
+        List<MicroVoxelRegionDescriptor>? bucket = grid.Buckets.GetValueOrDefault((x >> CellShift, y >> CellShift, z >> CellShift));
+        if (grid.Wide.Count == 0) return bucket ?? (IEnumerable<MicroVoxelRegionDescriptor>)[];
+        return bucket is null ? grid.Wide : bucket.Concat(grid.Wide);
+    }
+
+    /// <summary>The regions that may intersect the box, each once.</summary>
+    public IEnumerable<MicroVoxelRegionDescriptor> Near(MicroVoxelRegionBounds bounds)
+    {
+        if (Items.Length <= 8) return Items;
+        double asked = Buckets(bounds);
+        if (asked > WideCells) return Items;
+        if (asked == 1) return Near(bounds.MinX, bounds.MinY, bounds.MinZ);
+        Grid grid = Index();
+        var found = new HashSet<MicroVoxelRegionDescriptor>(ReferenceEqualityComparer.Instance);
+        for (int y = bounds.MinY >> CellShift; y <= bounds.MaxY >> CellShift; y++)
+        for (int z = bounds.MinZ >> CellShift; z <= bounds.MaxZ >> CellShift; z++)
+        for (int x = bounds.MinX >> CellShift; x <= bounds.MaxX >> CellShift; x++)
+            if (grid.Buckets.TryGetValue((x, y, z), out List<MicroVoxelRegionDescriptor>? bucket))
+                found.UnionWith(bucket);
+        found.UnionWith(grid.Wide);
+        return found;
+    }
+}
+
+/// <summary>
 /// Non-overlapping compressed region index. Materializing a page removes only that
 /// page's intersection from each descriptor and returns a bounded 16³ payload.
 /// </summary>
@@ -474,19 +550,42 @@ internal sealed class MicroVoxelRegionStore
     public const int OccupancyWordCount = PageCellCount / 64;
 
     private readonly List<MicroVoxelRegionDescriptor> _regions = new();
-    private MicroVoxelRegionDescriptor[] _snapshot = Array.Empty<MicroVoxelRegionDescriptor>();
+    private RegionSnapshot _published = new([], 0);
     private long _occupiedCount;
+
+    /// <summary>Records the published set before it first changes (undo).</summary>
+    public EditStep? Journal;
 
     public int RegionCount => _regions.Count;
     public long OccupiedCount => _occupiedCount;
 
     public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureDescriptors() =>
-        Volatile.Read(ref _snapshot);
+        Volatile.Read(ref _published).Items;
 
     public IReadOnlyList<MicroVoxelRegionDescriptor> CaptureDescriptors(MicroVoxelRegionBounds bounds)
     {
-        MicroVoxelRegionDescriptor[] snapshot = Volatile.Read(ref _snapshot);
-        return snapshot.Where(region => region.IntersectsOccupied(bounds)).ToArray();
+        var found = new List<MicroVoxelRegionDescriptor>();
+        foreach (MicroVoxelRegionDescriptor region in Volatile.Read(ref _published).Near(bounds))
+            if (region.IntersectsOccupied(bounds)) found.Add(region);
+        return found;
+    }
+
+    /// <summary>
+    /// Replaces the whole set with one already known to be valid (no overlaps, the
+    /// given number of occupied cells), such as an undo step or a set built off-thread.
+    /// </summary>
+    public void Swap(MicroVoxelRegionDescriptor[] regions, long occupied)
+    {
+        _regions.Clear();
+        _regions.AddRange(regions);
+        _occupiedCount = occupied;
+        PublishSnapshot(regions);
+    }
+
+    /// <summary>Adds many descriptors at once, checking overlaps once.</summary>
+    public void AddDescriptors(IReadOnlyList<MicroVoxelRegionDescriptor> descriptors)
+    {
+        if (descriptors.Count != 0) ReplaceAll(_regions.Concat(descriptors));
     }
 
     public void Clear()
@@ -540,14 +639,16 @@ internal sealed class MicroVoxelRegionStore
 
     public bool Intersects(MicroVoxelRegionBounds bounds)
     {
-        MicroVoxelRegionDescriptor[] snapshot = Volatile.Read(ref _snapshot);
-        return snapshot.Any(region => region.Bounds.Intersects(bounds));
+        foreach (MicroVoxelRegionDescriptor region in Volatile.Read(ref _published).Near(bounds))
+            if (region.Bounds.Intersects(bounds)) return true;
+        return false;
     }
 
     public bool HasOccupiedIn(MicroVoxelRegionBounds bounds)
     {
-        MicroVoxelRegionDescriptor[] snapshot = Volatile.Read(ref _snapshot);
-        return snapshot.Any(region => region.IntersectsOccupied(bounds));
+        foreach (MicroVoxelRegionDescriptor region in Volatile.Read(ref _published).Near(bounds))
+            if (region.IntersectsOccupied(bounds)) return true;
+        return false;
     }
 
     /// <summary>
@@ -645,8 +746,7 @@ internal sealed class MicroVoxelRegionStore
 
     public bool TryGetMaterial(int x, int y, int z, out ushort materialId)
     {
-        MicroVoxelRegionDescriptor[] snapshot = Volatile.Read(ref _snapshot);
-        foreach (MicroVoxelRegionDescriptor region in snapshot)
+        foreach (MicroVoxelRegionDescriptor region in Volatile.Read(ref _published).Near(x, y, z))
         {
             if (region.TryGetMaterial(x, y, z, out materialId))
                 return true;
@@ -817,8 +917,14 @@ internal sealed class MicroVoxelRegionStore
 
     // Readers on the player simulation and render workers use this immutable
     // publication rather than enumerating the UI-owned mutable region list.
-    private void PublishSnapshot() =>
-        Volatile.Write(ref _snapshot, _regions.ToArray());
+    private void PublishSnapshot() => PublishSnapshot(_regions.ToArray());
+
+    private void PublishSnapshot(MicroVoxelRegionDescriptor[] items)
+    {
+        // Every change ends here, so the old set and its count are still published.
+        Journal?.RecordRegions(_published.Items, _published.Cells);
+        Volatile.Write(ref _published, new RegionSnapshot(items, _occupiedCount));
+    }
 
     private void EnsureNoOverlap(MicroVoxelRegionBounds bounds)
     {

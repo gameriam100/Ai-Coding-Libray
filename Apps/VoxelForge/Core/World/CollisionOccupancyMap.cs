@@ -29,6 +29,19 @@ internal sealed class CollisionOccupancyMap
         Interlocked.Or(ref words[wordIndex], mask);
     }
 
+    /// <summary>Replaces a whole 16³ chunk at once (null or empty: nothing occupied).</summary>
+    public void SetChunk(Cell chunk, ReadOnlySpan<ulong> words)
+    {
+        var key = new ChunkKey(chunk.X, chunk.Y, chunk.Z);
+        if (words.IndexOfAnyExcept(0UL) < 0)
+        {
+            _chunks.TryRemove(key, out _);
+            return;
+        }
+        if (words.Length != WordsPerChunk) throw new ArgumentException("A chunk has 64 words.", nameof(words));
+        _chunks[key] = System.Runtime.InteropServices.MemoryMarshal.Cast<ulong, long>(words).ToArray();
+    }
+
     public void ClearOccupied(Cell cell)
     {
         if (cell.Y < 0) return;

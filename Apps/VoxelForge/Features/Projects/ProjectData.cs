@@ -257,7 +257,6 @@ public partial class MainWindow
             ExportNameBox.Text = string.IsNullOrWhiteSpace(dto.ExportName) ? "my_chunk_build" : dto.ExportName;
             if (player is not null) RestorePlayerState(player);
             _editHistory.Clear(); _strokeUndoCaptured = false;
-            _lightCellsEdited.Clear();
             _paletteBlocksCache.Clear();
             _paletteElementCache.Clear();
             RebuildWorldGuides();

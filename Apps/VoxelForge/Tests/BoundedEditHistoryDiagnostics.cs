@@ -14,7 +14,26 @@ internal static class BoundedEditHistoryDiagnostics
         VerifyNewEditsDiscardRedo();
         VerifyCapacityRetainsNewestEntries();
         VerifyClearResetsBothDirections();
+        VerifyPeekAndClearNotice();
         Console.WriteLine("PASS: bounded composite undo/redo preserves whole-block, materialized microvoxel, and compressed-region snapshots in order.");
+    }
+
+    private static void VerifyPeekAndClearNotice()
+    {
+        var history = new BoundedEditHistory<string>(2);
+        int cleared = 0;
+        history.Cleared += () => cleared++;
+        if (history.TryPeekUndo(out _) || history.TryPeekRedo(out _))
+            throw new InvalidOperationException("Nothing to peek at in an empty history.");
+        history.PushUndo("a");
+        history.PushUndo("b");
+        if (!history.TryPeekUndo(out string top) || top != "b" || history.UndoCount != 2)
+            throw new InvalidOperationException("Peeking must show the newest step and leave it there.");
+        history.TryUndo("c", out _);
+        if (!history.TryPeekRedo(out string next) || next != "c")
+            throw new InvalidOperationException("Peeking redo must show the last undone state.");
+        history.Clear();
+        if (cleared != 1) throw new InvalidOperationException("Clear must be announced once.");
     }
 
     private static void VerifyCompositeUndoRedoOrder()

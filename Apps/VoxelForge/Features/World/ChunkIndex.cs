@@ -103,26 +103,10 @@ public partial class MainWindow
 
     private bool HasRenderableCells(RenderChunkKey key)
     {
-        if (_cellsByChunk.TryGetValue(key, out var blocks) && blocks.Count > 0)
-        {
-            int minX = checked(key.X * RenderChunkSize);
-            int minY = checked(key.Y * RenderChunkSize);
-            int minZ = checked(key.Z * RenderChunkSize);
-            int maxX = checked(minX + RenderChunkSize - 1);
-            int maxY = checked(minY + RenderChunkSize - 1);
-            int maxZ = checked(minZ + RenderChunkSize - 1);
-            if (_hierarchicalVoxelWorld.IntersectsOccupiedBox(
-                VoxelResolution.WholeBlock,
-                minX, minY, minZ, maxX, maxY, maxZ))
-                return true;
-        }
-
-        if (_smallCellsByChunk.TryGetValue(key, out var microBlocks) &&
-            microBlocks.Count > 0 &&
-            _hierarchicalVoxelWorld.IntersectsOccupiedCells(
-                VoxelResolution.MicroVoxel,
-                microBlocks.Select(static cell => (cell.X, cell.Y, cell.Z))))
-            return true;
+        // The indexes are kept with every write, so asking the lazy hierarchy too would
+        // only read its 64³ regions again after a large edit.
+        if (_cellsByChunk.TryGetValue(key, out var blocks) && blocks.Count > 0) return true;
+        if (_smallCellsByChunk.TryGetValue(key, out var microBlocks) && microBlocks.Count > 0) return true;
 
         // Descriptor-only regions are not represented in the materialized-cell
         // candidate set. Keep their immutable bounds as candidates without
