@@ -14,7 +14,23 @@ Built off-thread (`ChunkBuildQueue`) into one `IndexedChunkMesh`:
 
 ## Far regions
 
-Beyond about 16 pixels per block (up to 160 blocks, scaled by hardware tier, never under 48) a 32^3 region is one mesh built from its chunks' far data (`FarRegionMesher`). A region draws its chunks or its far mesh, never both, and keeps its chunks until the mesh is ready. Setting: "Far detail LOD". Off in the 2D view.
+Beyond about 16 pixels per block (up to 160 blocks, scaled by hardware tier, never under 48) a 32^3 region is one mesh built from its chunks' far data (`FarRegionMesher`). A region draws its chunks or its far mesh and keeps what it shows until the next mesh is ready. Setting: "Far detail LOD". Off in the 2D view.
+
+Three levels (`RegionLod`, `LevelSwap`):
+
+| Level | From | Content |
+| --- | --- | --- |
+| 1 | switch distance | Full blocks; custom shapes as 4x4x4 cubes (`FarShapeMask`, a cell is full when half filled). Over `ShapeQuadBudget` quads the region uses one box per shape. |
+| 2 | 6x | One cube per 2x2x2 blocks. |
+| 3 | 12x | One cube per 4x4x4 blocks. |
+
+Coarse cubes take the material of the top blocks. Rows one block wide keep their tight bounds, small loose parts are dropped, and faces on a region border are removed only behind a solid area.
+
+A change of level cross-fades for 250 ms: the two forms use complementary dots (`RegionFade`), frames are requested while it runs.
+
+## Edge dots
+
+With `Optimizations.EdgeDots` the last 16 blocks of the render distance dissolve in a world-anchored 4x4 dot pattern (the 1.6 look) and the haze is limited to 0.45 so the dots stay visible. `discard` exists only in the second block program (`VF_DOTS`), used for regions that touch this band or are cross-fading, so the other regions keep early depth testing. Ray volumes use the same test (`Dissolved`).
 
 ## GPU memory
 
