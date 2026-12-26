@@ -426,7 +426,7 @@
 <Button local:Ui.Icon="&#xE81C;" Content="Recent" Margin="2" Padding="2,0" Focusable="False" Tag="recent" Click="QuickTab_Click"/>
 <Button local:Ui.Icon="&#xE8BE;" Content="Nature" Margin="2" Padding="2,0" Focusable="False" Tag="terrain" Click="Category_Click"/>
 <Button local:Ui.Icon="&#xE80A;" Content="Wool" Margin="2" Padding="2,0" Focusable="False" Tag="wool" Click="Category_Click"/>
-<Button local:Ui.Icon="&#xE71A;" Content="Concrete" Margin="2" Padding="2,0" FontSize="15" Focusable="False" Tag="concrete" Click="Category_Click"/>
+<Button local:Ui.Icon="&#xE71A;" Content="Concrete" Margin="2" Padding="0" FontSize="14" Focusable="False" Tag="concrete" Click="Category_Click"/>
 <Button local:Ui.Icon="&#xE790;" Content="Colors" Margin="2" Padding="2,0" Focusable="False" Tag="color" Click="Category_Click"/>
 <Button x:Name="CustomBlocksCategoryButton" local:Ui.Icon="&#xF158;" Content="Mine" Margin="2" Padding="2,0" Focusable="False" Tag="custom" Click="Category_Click"/>
 <Button x:Name="ToolsTabButton" local:Ui.Icon="&#xE90F;" Content="Tools" Margin="2" Padding="2,0" Focusable="False" Click="ToolsTile_Click"/></UniformGrid>

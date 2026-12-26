@@ -48,9 +48,7 @@ public partial class MainWindow
 
         if (_selectionVisible && _selectionA is Cell a && _selectionB is Cell b && IsSelectionToolActive())
         {
-            // Structure mode only shows the box to be saved: it has no handles.
-            foreach (SelectionHandleDescriptor descriptor in _editorMode == "Structures"
-                         ? [] : GetSelectionHandleDescriptors())
+            foreach (SelectionHandleDescriptor descriptor in GetSelectionHandleDescriptors())
             {
                 if (descriptor.Kind == "resize")
                 {
@@ -153,7 +151,9 @@ public partial class MainWindow
     private List<SelectionHandleDescriptor> GetSelectionHandleDescriptors()
     {
         var result = new List<SelectionHandleDescriptor>();
-        if (!_selectionVisible || _selectionA is not Cell a || _selectionB is not Cell b || !IsSelectionToolActive())
+        // Structure mode only shows the box to be saved: no handles drawn, filled or dragged.
+        if (!_selectionVisible || _selectionA is not Cell a || _selectionB is not Cell b || !IsSelectionToolActive() ||
+            _editorMode == "Structures")
             return result;
 
         double minX = Math.Min(a.X, b.X), maxX = Math.Max(a.X, b.X) + 1.0;
