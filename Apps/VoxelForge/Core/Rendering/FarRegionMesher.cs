@@ -1,12 +1,37 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
 namespace VoxelForge.Native;
 
 /// <summary>
 /// The tight bounds of a partial shape or microvoxel group inside one block cell.
 /// X, Y, Z are chunk-local; min/max are microvoxels 0..16 (max exclusive).
-/// Material is the dominant block's layer base + 1.
+/// Material is the dominant block's layer base + 1. Mask is the shape at 4x4x4
+/// (see <see cref="FarShapeMask"/>); 0 draws the whole bounds.
 /// </summary>
 internal readonly record struct FarBox(byte X, byte Y, byte Z,
-    byte MinX, byte MinY, byte MinZ, byte MaxX, byte MaxY, byte MaxZ, ushort Material);
+    byte MinX, byte MinY, byte MinZ, byte MaxX, byte MaxY, byte MaxZ, ushort Material, ulong Mask = 0);
+
+/// <summary>
+/// A shape at 4x4x4: the sub-cells of 4^3 voxels that hold at least half their voxels,
+/// bit x + 4 * (y + 4 * z). Thin shapes can come out empty.
+/// </summary>
+internal static class FarShapeMask
+{
+    private static readonly ConditionalWeakTable<ushort[], StrongBox<ulong>> Cache = new();
+
+    /// <param name="layers">16^3 voxels, x + 16 * (z + 16 * y); 0 is empty. Scanned once.</param>
+    public static ulong Of(ushort[] layers) => Cache.GetValue(layers, static voxels =>
+    {
+        Span<int> counts = stackalloc int[64];
+        for (int i = 0; i < voxels.Length; i++)
+            if (voxels[i] != 0) counts[((i & 15) >> 2) + 4 * ((i >> 10) + 4 * (((i >> 4) & 15) >> 2))]++;
+        ulong mask = 0;
+        for (int i = 0; i < 64; i++)
+            if (counts[i] >= 32) mask |= 1UL << i;
+        return new StrongBox<ulong>(mask);
+    }).Value;
+}
 
 /// <summary>Immutable far-representation input of one 16^3 chunk.</summary>
 internal sealed class FarChunk
@@ -49,6 +74,8 @@ internal sealed class FarChunkBuilder
     private sealed class Group
     {
         public int MinX = 16, MinY = 16, MinZ = 16, MaxX, MaxY, MaxZ, Count;
+        public ulong Mask;
+        public bool Unmasked;
         public readonly Dictionary<ushort, int> Materials = new();
     }
 
@@ -72,7 +99,7 @@ internal sealed class FarChunkBuilder
     /// material, so a shape placed many times is only scanned once.
     /// </summary>
     public void AddBox(int x, int y, int z, int minX, int minY, int minZ,
-        int maxX, int maxY, int maxZ, int count, ushort material)
+        int maxX, int maxY, int maxZ, int count, ushort material, ulong mask = 0)
     {
         if (material == 0 || maxX <= minX || maxY <= minY || maxZ <= minZ) return;
         int index = Index(x, y, z);
@@ -84,6 +111,8 @@ internal sealed class FarChunkBuilder
         group.MaxY = Math.Max(group.MaxY, maxY);
         group.MaxZ = Math.Max(group.MaxZ, maxZ);
         group.Count += count;
+        group.Mask |= mask;
+        group.Unmasked |= mask == 0;
         group.Materials[material] = group.Materials.GetValueOrDefault(material) + count;
     }
 
@@ -122,7 +151,8 @@ internal sealed class FarChunkBuilder
             else
                 boxes.Add(new FarBox((byte)x, (byte)y, (byte)z,
                     (byte)group.MinX, (byte)group.MinY, (byte)group.MinZ,
-                    (byte)group.MaxX, (byte)group.MaxY, (byte)group.MaxZ, material));
+                    (byte)group.MaxX, (byte)group.MaxY, (byte)group.MaxZ, material,
+                    group.Unmasked ? 0 : group.Mask));
         }
         return new FarChunk(_cells, boxes.ToArray());
     }
@@ -135,23 +165,26 @@ internal sealed class FarChunkBuilder
 }
 
 /// <summary>
-/// One merged mesh for a 32^3 region (2x2x2 chunks) at block resolution. Pure and
-/// thread safe, so the renderer can run it on a worker.
+/// One merged mesh for a 32^3 region (2x2x2 chunks). Level 1 keeps every block and shows
+/// partial shapes at 4x4x4; levels 2 and 3 draw one cube for 2x2x2 and 4x4x4 blocks. A
+/// coarse cube is filled when any block in it is, so each level covers the finer ones and
+/// neighbouring levels cannot leave a gap. Pure and thread safe, so the renderer can run it
+/// on a worker.
 /// </summary>
 internal static class FarRegionMesher
 {
     public const int Size = 32;
+    /// <summary>Most quads the 4x4x4 shapes of a region may take; above it they are plain bounds.</summary>
+    public const int ShapeQuadBudget = 24_000;
+    private const float Unit = 1f / 16f;
 
     /// <param name="chunkAt">Chunk by region-relative chunk coordinate: 0..1 are the
     /// region's own chunks, -1 and 2 are face neighbours used only for culling.
     /// Null means empty or unknown. Must be safe to call from this thread.</param>
     /// <param name="output">Quads in region-local block units with neutral lighting.</param>
     public static void Build(Func<int, int, int, FarChunk?> chunkAt, List<PackedVoxelVertex> output,
-        CancellationToken token = default)
+        CancellationToken token = default, int level = 1, int shapeQuadBudget = ShapeQuadBudget)
     {
-        const int p = Size + 2;
-        var materials = new ushort[Size * Size * Size];
-        var occupancy = new byte[p * p * p];
         var chunks = new FarChunk?[64];
         for (int cz = -1; cz <= 2; cz++)
         for (int cy = -1; cy <= 2; cy++)
@@ -162,23 +195,60 @@ internal static class FarRegionMesher
             if (outside <= 1) chunks[cx + 1 + 4 * (cy + 1 + 4 * (cz + 1))] = chunkAt(cx, cy, cz);
         }
 
-        bool Solid(int x, int y, int z)
+        var region = new Region(chunks);
+        if (level <= 1) BuildBlocks(region, output, shapeQuadBudget, token);
+        else BuildCubes(region, RegionLod.CubeSize(level), output, token);
+    }
+
+    private sealed class Region
+    {
+        private readonly FarChunk?[] _chunks;
+        /// <summary>Partial cells by x + 32 * (y + 32 * z).</summary>
+        public readonly Dictionary<int, FarBox> Boxes = new();
+
+        public Region(FarChunk?[] chunks)
         {
-            FarChunk? chunk = chunks[((x + 16) >> 4) + 4 * (((y + 16) >> 4) + 4 * ((z + 16) >> 4))];
-            return chunk is not null && chunk.IsCube(x & 15, y & 15, z & 15);
+            _chunks = chunks;
+            for (int cz = 0; cz < 2; cz++)
+            for (int cy = 0; cy < 2; cy++)
+            for (int cx = 0; cx < 2; cx++)
+                if (chunks[cx + 1 + 4 * (cy + 1 + 4 * (cz + 1))] is { } chunk)
+                    foreach (FarBox box in chunk.Boxes)
+                        Boxes[cx * 16 + box.X + Size * (cy * 16 + box.Y + Size * (cz * 16 + box.Z))] = box;
         }
 
+        /// <summary>Material of the full cube at a region-relative block, or 0.</summary>
+        public ushort Cube(int x, int y, int z)
+        {
+            FarChunk? chunk = _chunks[((x + 16) >> 4) + 4 * (((y + 16) >> 4) + 4 * ((z + 16) >> 4))];
+            return chunk?.Cells is { } cells ? cells[(x & 15) + 16 * ((y & 15) + 16 * (z & 15))] : (ushort)0;
+        }
+    }
+
+    // Cell coordinates of (along the face axis, u, v), as GreedyMeshQuad orders them.
+    private static (int X, int Y, int Z) Point(int face, int t, int u, int v) => face switch
+    {
+        0 or 1 => (u, t, v), 2 or 3 => (t, v, u), _ => (u, v, t)
+    };
+
+    private static void BuildBlocks(Region region, List<PackedVoxelVertex> output, int shapeQuadBudget,
+        CancellationToken token)
+    {
+        const int p = Size + 2;
+        var materials = new ushort[Size * Size * Size];
+        var occupancy = new byte[p * p * p];
         bool hasCubes = false;
         for (int z = -1; z <= Size; z++)
         for (int y = -1; y <= Size; y++)
         for (int x = -1; x <= Size; x++)
         {
             bool inX = (uint)x < Size, inY = (uint)y < Size, inZ = (uint)z < Size;
-            if ((inX ? 0 : 1) + (inY ? 0 : 1) + (inZ ? 0 : 1) > 1 || !Solid(x, y, z)) continue;
+            if ((inX ? 0 : 1) + (inY ? 0 : 1) + (inZ ? 0 : 1) > 1) continue;
+            ushort material = region.Cube(x, y, z);
+            if (material == 0) continue;
             occupancy[x + 1 + p * (y + 1 + p * (z + 1))] = 1;
             if (!inX || !inY || !inZ) continue;
-            FarChunk chunk = chunks[((x + 16) >> 4) + 4 * (((y + 16) >> 4) + 4 * ((z + 16) >> 4))]!;
-            materials[x + Size * (y + Size * z)] = chunk.Cells![(x & 15) + 16 * ((y & 15) + 16 * (z & 15))];
+            materials[x + Size * (y + Size * z)] = material;
             hasCubes = true;
         }
 
@@ -189,41 +259,241 @@ internal static class FarRegionMesher
             CubeFaceVertices.Append(output, quads, 0, 0, 0);
         }
 
-        const float unit = 1f / 16f;
-        for (int cz = 0; cz < 2; cz++)
-        for (int cy = 0; cy < 2; cy++)
-        for (int cx = 0; cx < 2; cx++)
+        var shapes = new List<PackedVoxelVertex>();
+        bool coarse = true;
+        foreach ((int index, FarBox box) in region.Boxes)
         {
             token.ThrowIfCancellationRequested();
-            FarChunk? chunk = chunks[cx + 1 + 4 * (cy + 1 + 4 * (cz + 1))];
-            if (chunk is null) continue;
-            foreach (FarBox box in chunk.Boxes)
+            if (box.Mask == 0) continue;
+            AddShape(shapes, region, index, box);
+            if (shapes.Count / 4 > shapeQuadBudget)
             {
-                int x = cx * 16 + box.X, y = cy * 16 + box.Y, z = cz * 16 + box.Z;
-                for (int face = 0; face < 6; face++)
+                coarse = false;
+                break;
+            }
+        }
+        if (coarse) output.AddRange(shapes);
+
+        foreach ((int index, FarBox box) in region.Boxes)
+        {
+            token.ThrowIfCancellationRequested();
+            if (coarse && box.Mask != 0) continue;
+            int x = index % Size, y = index / Size % Size, z = index / (Size * Size);
+            for (int face = 0; face < 6; face++)
+            {
+                bool positive = face % 2 == 0;
+                (int plane, int u, int v, int uMax, int vMax) = face switch
                 {
-                    bool positive = face % 2 == 0;
-                    (int plane, int u, int v, int uMax, int vMax) = face switch
-                    {
-                        0 or 1 => (positive ? box.MaxY : box.MinY, box.MinX, box.MinZ, box.MaxX, box.MaxZ),
-                        2 or 3 => (positive ? box.MaxX : box.MinX, box.MinZ, box.MinY, box.MaxZ, box.MaxY),
-                        _ => (positive ? box.MaxZ : box.MinZ, box.MinX, box.MinY, box.MaxX, box.MaxY)
-                    };
-                    if (plane == (positive ? 16 : 0))
-                    {
-                        int step = positive ? 1 : -1;
-                        if (Solid(x + (face is 2 or 3 ? step : 0), y + (face is 0 or 1 ? step : 0),
-                            z + (face is 4 or 5 ? step : 0))) continue;
-                    }
-                    (int cellPlane, int cellU, int cellV) = face switch
-                    {
-                        0 or 1 => (y, x, z), 2 or 3 => (x, z, y), _ => (z, x, y)
-                    };
-                    CubeFaceVertices.Add(output, face, cellPlane + plane * unit, cellU + u * unit, cellV + v * unit,
-                        (uMax - u) * unit, (vMax - v) * unit, CubeFaceVertices.FaceLayer(box.Material - 1, face),
-                        u * unit, v * unit, 0f, 0f, 0f);
+                    0 or 1 => (positive ? box.MaxY : box.MinY, box.MinX, box.MinZ, box.MaxX, box.MaxZ),
+                    2 or 3 => (positive ? box.MaxX : box.MinX, box.MinZ, box.MinY, box.MaxZ, box.MaxY),
+                    _ => (positive ? box.MaxZ : box.MinZ, box.MinX, box.MinY, box.MaxX, box.MaxY)
+                };
+                if (plane == (positive ? 16 : 0))
+                {
+                    var (dx, dy, dz) = Point(face, positive ? 1 : -1, 0, 0);
+                    if (region.Cube(x + dx, y + dy, z + dz) != 0) continue;
+                }
+                AddFace(output, face, x, y, z, plane, u, v, uMax, vMax, box.Material);
+            }
+        }
+    }
+
+    // A face of a sub-block rectangle of one cell; plane, u and v are in voxels.
+    private static void AddFace(List<PackedVoxelVertex> output, int face, int x, int y, int z,
+        int plane, int u, int v, int uMax, int vMax, ushort material)
+    {
+        (int cellPlane, int cellU, int cellV) = face switch
+        {
+            0 or 1 => (y, x, z), 2 or 3 => (x, z, y), _ => (z, x, y)
+        };
+        CubeFaceVertices.Add(output, face, cellPlane + plane * Unit, cellU + u * Unit, cellV + v * Unit,
+            (uMax - u) * Unit, (vMax - v) * Unit, CubeFaceVertices.FaceLayer(material - 1, face),
+            u * Unit, v * Unit, 0f, 0f, 0f);
+    }
+
+    private static bool Bit(ulong mask, (int X, int Y, int Z) p) => (mask >> (p.X + 4 * (p.Y + 4 * p.Z)) & 1) != 0;
+
+    private static (int Min, int Max) Extent(in FarBox box, int axis) => axis switch
+    {
+        0 => (box.MinX, box.MaxX), 1 => (box.MinY, box.MaxY), _ => (box.MinZ, box.MaxZ)
+    };
+
+    /// <summary>The sub-faces (bit u + 4 * v) a neighbouring cell hides completely.</summary>
+    private static int Covered(Region region, int face, int x, int y, int z)
+    {
+        if (region.Cube(x, y, z) != 0) return 0xFFFF;
+        // Partial cells hide only inside this mesh: across the border another level may be drawn.
+        if ((uint)x >= Size || (uint)y >= Size || (uint)z >= Size ||
+            !region.Boxes.TryGetValue(x + Size * (y + Size * z), out FarBox box) || box.Mask == 0) return 0;
+        bool positive = face % 2 == 0;
+        int axis = face switch { 0 or 1 => 1, 2 or 3 => 0, _ => 2 };
+        (int min, int max) = Extent(box, axis);
+        // The neighbour must reach the shared plane: its low side behind a positive face.
+        if (positive ? min != 0 : max != 16) return 0;
+        (int uMin, int uMax) = Extent(box, face is 2 or 3 ? 2 : 0);
+        (int vMin, int vMax) = Extent(box, face is 0 or 1 ? 2 : 1);
+        int covered = 0;
+        for (int v = 0; v < 4; v++)
+        for (int u = 0; u < 4; u++)
+            if (u * 4 >= uMin && u * 4 + 4 <= uMax && v * 4 >= vMin && v * 4 + 4 <= vMax &&
+                Bit(box.Mask, Point(face, positive ? 0 : 3, u, v)))
+                covered |= 1 << (u + 4 * v);
+        return covered;
+    }
+
+    /// <summary>The visible faces of a 4x4x4 shape, merged, and clipped to its bounds.</summary>
+    private static void AddShape(List<PackedVoxelVertex> output, Region region, int index, in FarBox box)
+    {
+        int x = index % Size, y = index / Size % Size, z = index / (Size * Size);
+        for (int face = 0; face < 6; face++)
+        {
+            bool positive = face % 2 == 0;
+            int axis = face switch { 0 or 1 => 1, 2 or 3 => 0, _ => 2 };
+            (int min, int max) = Extent(box, axis);
+            (int uMin, int uMax) = Extent(box, face is 2 or 3 ? 2 : 0);
+            (int vMin, int vMax) = Extent(box, face is 0 or 1 ? 2 : 1);
+            for (int k = 0; k < 4; k++)
+            {
+                int bits = 0;
+                int next = positive ? k + 1 : k - 1;
+                for (int v = 0; v < 4; v++)
+                for (int u = 0; u < 4; u++)
+                    if (Bit(box.Mask, Point(face, k, u, v)) &&
+                        ((uint)next >= 4 || !Bit(box.Mask, Point(face, next, u, v))))
+                        bits |= 1 << (u + 4 * v);
+                if (bits == 0) continue;
+                int plane = positive ? Math.Min(k * 4 + 4, max) : Math.Max(k * 4, min);
+                if (plane == (positive ? 16 : 0))
+                {
+                    var (dx, dy, dz) = Point(face, positive ? 1 : -1, 0, 0);
+                    bits &= ~Covered(region, face, x + dx, y + dy, z + dz);
+                }
+                while (bits != 0)
+                {
+                    int first = BitOperations.TrailingZeroCount(bits);
+                    int u = first & 3, v = first >> 2;
+                    int width = Math.Min(4 - u, BitOperations.TrailingZeroCount(~(bits >> first)));
+                    int row = ((1 << width) - 1) << u;
+                    int height = 1;
+                    while (v + height < 4 && (bits >> (4 * (v + height)) & row) == row) height++;
+                    for (int r = 0; r < height; r++) bits &= ~(row << (4 * (v + r)));
+                    int u0 = Math.Max(u * 4, uMin), u1 = Math.Min((u + width) * 4, uMax);
+                    int v0 = Math.Max(v * 4, vMin), v1 = Math.Min((v + height) * 4, vMax);
+                    if (u1 > u0 && v1 > v0) AddFace(output, face, x, y, z, plane, u0, v0, u1, v1, box.Material);
                 }
             }
+        }
+    }
+
+    /// <summary>One cube per s x s x s blocks.</summary>
+    private static void BuildCubes(Region region, int s, List<PackedVoxelVertex> output, CancellationToken token)
+    {
+        int n = Size / s, p = n + 2;
+        var materials = new ushort[n * n * n];
+        var occupancy = new byte[p * p * p];
+        // Cells with no full cube but enough partial content: bounds in voxels within the cell.
+        var partial = new List<(int X, int Y, int Z, int MinX, int MinY, int MinZ, int MaxX, int MaxY, int MaxZ, ushort Material)>();
+        Span<ushort> tops = stackalloc ushort[s * s];
+        bool hasCubes = false;
+        for (int cz = 0; cz < n; cz++)
+        for (int cy = 0; cy < n; cy++)
+        for (int cx = 0; cx < n; cx++)
+        {
+            token.ThrowIfCancellationRequested();
+            // The colour seen from above: the topmost block of each column, the commonest wins.
+            int columns = 0;
+            for (int z = 0; z < s; z++)
+            for (int x = 0; x < s; x++)
+            for (int y = s - 1; y >= 0; y--)
+            {
+                ushort material = region.Cube(cx * s + x, cy * s + y, cz * s + z);
+                if (material == 0) continue;
+                tops[columns++] = material;
+                break;
+            }
+            if (columns > 0)
+            {
+                ushort best = 0;
+                int bestCount = 0;
+                for (int i = 0; i < columns; i++)
+                {
+                    int count = 0;
+                    for (int j = 0; j < columns; j++)
+                        if (tops[j] == tops[i]) count++;
+                    if (count > bestCount) (best, bestCount) = (tops[i], count);
+                }
+                materials[cx + n * (cy + n * cz)] = best;
+                occupancy[cx + 1 + p * (cy + 1 + p * (cz + 1))] = 1;
+                hasCubes = true;
+                continue;
+            }
+
+            int volume = 0, minX = s * 16, minY = s * 16, minZ = s * 16, maxX = 0, maxY = 0, maxZ = 0;
+            ushort top = 0;
+            for (int z = 0; z < s; z++)
+            for (int y = 0; y < s; y++)
+            for (int x = 0; x < s; x++)
+            {
+                if (!region.Boxes.TryGetValue(cx * s + x + Size * (cy * s + y + Size * (cz * s + z)), out FarBox box))
+                    continue;
+                volume += box.Mask != 0 ? BitOperations.PopCount(box.Mask) * 64
+                    : (box.MaxX - box.MinX) * (box.MaxY - box.MinY) * (box.MaxZ - box.MinZ);
+                minX = Math.Min(minX, x * 16 + box.MinX);
+                minY = Math.Min(minY, y * 16 + box.MinY);
+                minZ = Math.Min(minZ, z * 16 + box.MinZ);
+                maxX = Math.Max(maxX, x * 16 + box.MaxX);
+                if (y * 16 + box.MaxY > maxY) (maxY, top) = (y * 16 + box.MaxY, box.Material);
+                maxZ = Math.Max(maxZ, z * 16 + box.MaxZ);
+            }
+            // Too little to show at this size: under a 32nd of the cube.
+            if (volume >= s * s * s * 128) partial.Add((cx, cy, cz, minX, minY, minZ, maxX, maxY, maxZ, top));
+        }
+
+        // Faces on the region border are hidden only by full blocks behind their whole area,
+        // whatever level the neighbour is drawn at.
+        for (int face = 0; face < 6; face++)
+        for (int v = 0; v < n; v++)
+        for (int u = 0; u < n; u++)
+        {
+            bool positive = face % 2 == 0;
+            bool covered = true;
+            for (int j = 0; j < s && covered; j++)
+            for (int i = 0; i < s && covered; i++)
+            {
+                var (x, y, z) = Point(face, positive ? Size : -1, u * s + i, v * s + j);
+                covered = region.Cube(x, y, z) != 0;
+            }
+            if (!covered) continue;
+            var (hx, hy, hz) = Point(face, positive ? n : -1, u, v);
+            occupancy[hx + 1 + p * (hy + 1 + p * (hz + 1))] = 1;
+        }
+
+        if (hasCubes)
+        {
+            var quads = new List<GreedyMeshQuad>();
+            BinaryGreedyMesher.Mesh(n, materials, occupancy, quads,
+                maxQuadSize: BinaryGreedyMesher.MaxUvQuadSize / s, token: token);
+            foreach (GreedyMeshQuad q in quads)
+                CubeFaceVertices.Add(output, q.Face, q.Plane * s, q.U * s, q.V * s, q.Width * s, q.Height * s,
+                    CubeFaceVertices.FaceLayer(q.Material - 1, q.Face), 0f, 0f, 0f, 0f, 0f);
+        }
+
+        foreach (var cell in partial)
+        for (int face = 0; face < 6; face++)
+        {
+            bool positive = face % 2 == 0;
+            (int plane, int u, int v, int uMax, int vMax) = face switch
+            {
+                0 or 1 => (positive ? cell.MaxY : cell.MinY, cell.MinX, cell.MinZ, cell.MaxX, cell.MaxZ),
+                2 or 3 => (positive ? cell.MaxX : cell.MinX, cell.MinZ, cell.MinY, cell.MaxZ, cell.MaxY),
+                _ => (positive ? cell.MaxZ : cell.MinZ, cell.MinX, cell.MinY, cell.MaxX, cell.MaxY)
+            };
+            if (plane == (positive ? s * 16 : 0))
+            {
+                var (dx, dy, dz) = Point(face, positive ? 1 : -1, 0, 0);
+                if (occupancy[cell.X + dx + 1 + p * (cell.Y + dy + 1 + p * (cell.Z + dz + 1))] != 0) continue;
+            }
+            AddFace(output, face, cell.X * s, cell.Y * s, cell.Z * s, plane, u, v, uMax, vMax, cell.Material);
         }
     }
 }
