@@ -40,6 +40,8 @@ public partial class MainWindow
         UpdateShellForSize();
     }
 
+    private bool OnePanelOnly => ShellRules.OneAtATime(ActualWidth > 0 ? ActualWidth : Width, UiScale);
+
     /// <summary>Called when the window or the UI size changes.</summary>
     private void UpdateShellForSize()
     {
@@ -47,6 +49,7 @@ public partial class MainWindow
         bool narrow = ShellRules.IsNarrow(width, UiScale);
         _panels = ShellRules.Resize(_panels, _narrowShell, narrow);
         _narrowShell = narrow;
+        if (_panels is { Menu: true, Blocks: true } && OnePanelOnly) _panels = _panels with { Menu = false };
 
         // Very narrow: the top bar keeps its icons and drops the words.
         bool compact = width / UiScale < 940;
@@ -67,6 +70,8 @@ public partial class MainWindow
         SidePanel.Visibility = shown && _panels.Blocks ? Visibility.Visible : Visibility.Collapsed;
         Ui.SetSelected(MenuPanelButton, _panels.Menu);
         Ui.SetSelected(BlocksPanelButton, _panels.Blocks);
+        if (_editorStateInitialized && ShellRules.VisiblePage(_activeTab, _panels.Menu) != _activeTab)
+            OpenMenuSection("menu");
         if (!IsLoaded) return;
         UpdateLayout();
         UpdateNativeRendererBounds();
@@ -75,16 +80,14 @@ public partial class MainWindow
 
     private void OpenPanel(bool menu)
     {
-        _panels = ShellRules.Open(_panels, menu, _narrowShell);
+        _panels = ShellRules.Open(_panels, menu, OnePanelOnly);
         ApplyShell();
     }
 
     private void TogglePanel(bool menu)
     {
-        _panels = ShellRules.Toggle(_panels, menu, _narrowShell);
+        _panels = ShellRules.Toggle(_panels, menu, OnePanelOnly);
         ApplyShell();
-        // Attribute picking must not stay armed behind a closed panel.
-        if (!_panels.Menu && _activeTab == "attributes") OpenMenuSection("menu");
     }
 
     private void MenuPanelButton_Click(object sender, RoutedEventArgs e) => TogglePanel(menu: true);

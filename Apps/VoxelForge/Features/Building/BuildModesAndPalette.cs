@@ -99,6 +99,9 @@ public partial class MainWindow
         bool brushMode = _editorMode is "Vanilla" or "Drawing" or "Painting";
         SectionBrush.Visibility = brushMode ? Visibility.Visible : Visibility.Collapsed;
         SectionStructures.Visibility = _editorMode == "Structures" ? Visibility.Visible : Visibility.Collapsed;
+        // The mode bar already says "Structure"; the dropdown would push the saved list down.
+        EditorModeLabel.Visibility = EditorModeBox.Visibility =
+            _editorMode == "Structures" ? Visibility.Collapsed : Visibility.Visible;
         ConnectedBlocksModePanel.Visibility = BuildModeRules.IsConnectedBlocksMode(_editorMode)
             ? Visibility.Visible : Visibility.Collapsed;
         DrawingOptionsPanel.Visibility = _brushMode == "Drawing" ? Visibility.Visible : Visibility.Collapsed;
@@ -142,6 +145,7 @@ public partial class MainWindow
             ShowSideTab(tools: true);
         }
         else if (section != "menu" && _editorStateInitialized) OpenPanel(menu: true);
+        section = ShellRules.VisiblePage(section, _panels.Menu);
 
         if (section == "brush") section = "modes";
         if (section == "selection")
@@ -262,6 +266,11 @@ public partial class MainWindow
             ShowStatus("No 3D blocks here");
             return;
         }
+        ShowCategory(category);
+    }
+
+    private void ShowCategory(string category)
+    {
         _activeCategory = category;
         BlockPaletteSearchBox.Clear();
         BlockPaletteTitle.Text = category switch { "terrain" => "Nature", "wool" => "Wool", "color" => "Colors", "custom" => "Mine", _ => "Concrete" };

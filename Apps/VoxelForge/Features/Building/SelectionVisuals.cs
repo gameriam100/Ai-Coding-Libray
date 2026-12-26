@@ -48,7 +48,9 @@ public partial class MainWindow
 
         if (_selectionVisible && _selectionA is Cell a && _selectionB is Cell b && IsSelectionToolActive())
         {
-            foreach (SelectionHandleDescriptor descriptor in GetSelectionHandleDescriptors())
+            // Structure mode only shows the box to be saved: it has no handles.
+            foreach (SelectionHandleDescriptor descriptor in _editorMode == "Structures"
+                         ? [] : GetSelectionHandleDescriptors())
             {
                 if (descriptor.Kind == "resize")
                 {

@@ -51,8 +51,16 @@ public partial class MainWindow
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
     }
 
+    private bool _startTabChosen;
+
     private void RenderQuickAccess()
     {
+        // An empty Stars tab shows a new player nothing to build with.
+        if (!_startTabChosen)
+        {
+            _startTabChosen = true;
+            if (_favoriteIds.Count == 0) ShowCategory("terrain");
+        }
         RenderQuickRow(FavoriteBlocksPanel, _favoriteIds.Select(id => _blocks.FirstOrDefault(b => b.Id == id)).Where(b => b is not null).Cast<BlockDefinition>().Take(9).ToList(), true);
         RenderQuickRow(RecentBlocksPanel, _recentIds.Select(id => _blocks.FirstOrDefault(b => b.Id == id)).Where(b => b is not null).Cast<BlockDefinition>().Take(9).ToList(), false);
     }
@@ -164,9 +172,7 @@ public partial class MainWindow
     {
         if (enabled == _connectedBlocks) return;
         SetEditorMode(enabled ? "Connected Blocks" : "Vanilla", updateControl: true, save: save);
-        ShowStatus(enabled
-            ? "Connected Blocks mode enabled. Click a connected group to replace or break it."
-            : "Connected Blocks mode disabled.");
+        ShowStatus(enabled ? "Connected on" : "Connected off");
     }
 
     private static IEnumerable<T> FindVisualChildren<T>(DependencyObject parent) where T : DependencyObject

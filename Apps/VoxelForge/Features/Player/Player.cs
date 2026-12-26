@@ -61,17 +61,17 @@ public partial class MainWindow
         if (!_editorStateInitialized) { e.Handled = true; return; }
         Key pressedKey = e.Key == Key.System ? e.SystemKey : e.Key;
         bool gameplayInput = _isInteractive && !_interactiveMenuOpen;
-        bool textInputFocused = Keyboard.FocusedElement is TextBox or ComboBox;
+        bool textInputFocused = TextEntryFocused;
         bool axisLockKey = pressedKey == Key.L;
         if (axisLockKey && !_interactiveMenuOpen && !e.IsRepeat && (!textInputFocused || gameplayInput))
         {
             ToggleAxisLock();
-            if (gameplayInput) { e.Handled = true; return; }
+            e.Handled = true;
+            return;
         }
         bool controlHeld = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         bool shiftHeld = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         bool altHeld = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
-        // A dropdown keeps focus after use in Spectate; only real typing blocks undo/redo.
         bool typingText = Keyboard.FocusedElement is TextBox;
         if (!typingText && controlHeld && !altHeld && pressedKey == Key.U)
         {
@@ -136,7 +136,8 @@ public partial class MainWindow
             return;
         }
         if (textInputFocused && !gameplayInput) return;
-        if (pressedKey is Key.R or Key.F && !controlHeld && !altHeld)
+        // Ctrl is also sprint: while walking it must not swallow rotate and flip.
+        if (pressedKey is Key.R or Key.F && (!controlHeld || gameplayInput) && !altHeld)
         {
             if (!e.IsRepeat) TransformPlacement(flip: pressedKey == Key.F);
             e.Handled = true;
@@ -168,6 +169,10 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>A closed dropdown keeps focus after use; it must not eat the shortcuts.</summary>
+    private static bool TextEntryFocused =>
+        Keyboard.FocusedElement is TextBox or ComboBoxItem or ComboBox { IsDropDownOpen: true };
+
     private void TogglePlayerMenu()
     {
         if (!_editorStateInitialized) return;
@@ -194,8 +199,7 @@ public partial class MainWindow
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
             {
-                if ((!_isInteractive || _interactiveMenuOpen) &&
-                    Keyboard.FocusedElement is TextBox or ComboBox) return;
+                if ((!_isInteractive || _interactiveMenuOpen) && TextEntryFocused) return;
                 TogglePlayerMenu();
             }));
         }
@@ -208,9 +212,7 @@ public partial class MainWindow
         _strokeShiftLockActive = false;
         _strokeLineAxis = null;
         _strokeLineAnchorCell = _strokeLastCenter ?? _strokeStartCell;
-        ShowStatus(_axisLockEnabled
-            ? "Axis lock enabled. Building strokes stay on a straight axis; press L again to disable."
-            : "Axis lock disabled. Building strokes can move freely across the target plane.");
+        ShowStatus(_axisLockEnabled ? "Axis lock on" : "Axis lock off");
         UpdateFirstPersonInputStatusOverlay();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
@@ -221,8 +223,8 @@ public partial class MainWindow
         if (_diagnosticsHudOverlay is null) return;
         _diagnosticsHudOverlay.FirstPersonInputText.Text =
             _isInteractive && !_interactiveMenuOpen
-                ? $"Axis lock {(_axisLockEnabled ? "ON" : "OFF")} · Press L to toggle · Hold either Shift key to descend"
-                : "First-person input: idle";
+                ? (_axisLockEnabled ? "Axis lock on" : "Axis lock off")
+                : "Walk idle";
     }
 
     private static bool IsAltKeyEvent(KeyEventArgs e)
@@ -265,7 +267,7 @@ public partial class MainWindow
             return;
 
         RestoreSnapshot(snapshot.Blocks, snapshot.MaterializedSmallBlocks, snapshot.CompressedSmallBlocks);
-        ShowStatus("Undo.");
+        ShowStatus("Undo");
         ScheduleAutosave();
     }
 
@@ -276,7 +278,7 @@ public partial class MainWindow
             return;
 
         RestoreSnapshot(snapshot.Blocks, snapshot.MaterializedSmallBlocks, snapshot.CompressedSmallBlocks);
-        ShowStatus("Redo.");
+        ShowStatus("Redo");
         ScheduleAutosave();
     }
 

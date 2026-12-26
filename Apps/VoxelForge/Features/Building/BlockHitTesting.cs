@@ -32,9 +32,8 @@ public partial class MainWindow
 
         // An empty ray must not walk thousands of blocks through the voxel store.
         // The editor can still reach the full visible world plus its camera offset.
-        double reach = _infiniteRange || _twoDMode
-            ? GetEditorRayTraceReachBlocks()
-            : _blockRange;
+        double reach = BuildViewModeRules.Reach(_buildViewMode, _infiniteRange || _twoDMode,
+            _blockRange, GetEditorRayTraceReachBlocks());
         HitInfo? blockHit = null;
         double enter = double.NegativeInfinity;
         double exit = reach;
@@ -160,9 +159,8 @@ public partial class MainWindow
         if (direction.LengthSquared < 1e-12) return null;
         direction.Normalize();
         Point3D origin = new(worldOrigin.X * 16, worldOrigin.Y * 16, worldOrigin.Z * 16);
-        double reach = _infiniteRange || _twoDMode
-            ? GetEditorRayTraceReachBlocks() * 16.0
-            : _blockRange * 16.0;
+        double reach = 16.0 * BuildViewModeRules.Reach(_buildViewMode, _infiniteRange || _twoDMode,
+            _blockRange, GetEditorRayTraceReachBlocks());
         double enter = double.NegativeInfinity, exit = reach;
         Vector3D enterNormal = new();
         bool intersects =
