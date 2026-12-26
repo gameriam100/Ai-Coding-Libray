@@ -294,7 +294,8 @@ public partial class MainWindow
 
     /// <summary>
     /// The renderer no longer has these chunks. At the smallest radius a chunk that is
-    /// still in range stays known, or it would be built and dropped again for ever.
+    /// still in range stays known, or it would be built and dropped again for ever; it is
+    /// tried again once something changes (RetryRefusedChunks).
     /// </summary>
     private void ForgetEvictedChunks(IReadOnlyList<(int X, int Y, int Z)> evicted)
     {
@@ -308,6 +309,8 @@ public partial class MainWindow
             if (!atFloor || !IsChunkWithinRenderRange(key, x, y, z,
                 HorizontalRenderDistanceChunks, VerticalRenderDistanceChunks))
                 RemoveChunkVisual(key, invalidateViewport: false);
+            else if (_chunkMeshesKnown.Contains(key))
+                _chunkMeshesRefused.Add(key);
         }
     }
 

@@ -7,6 +7,7 @@ internal static class BaseRenderingDiagnostics
     {
         AtlasSharesAndGrows();
         AtlasEditsAndFallsBack();
+        AtlasDroppedFarPictureIsReported();
         PaddedLightAgreesAcrossChunks();
         VisibilityBounds();
         ThinWallDoesNotLeak();
@@ -59,6 +60,22 @@ internal static class BaseRenderingDiagnostics
         blocks.RemoveAll(b => b.Id == "same");
         atlas.Update(blocks, 6, bases);
         Require(bases["over"] == 3 && atlas.Layers()[3][0] == 7, "freed slot not reused");
+    }
+
+    private static void AtlasDroppedFarPictureIsReported()
+    {
+        var atlas = new AtlasLayoutRegistry();
+        var bases = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        AtlasBlockTextures a = Block("a", 1, 1, 1);
+        AtlasBlockTextures far = Block("a" + FarShapePicture.IdSuffix, 2, 2, 2) with { Optional = true };
+        atlas.Update(new[] { a, far }, 6, bases);
+        // Another block takes the picture's slot in the same call.
+        var next = new[] { a, Block("b", 3, 3, 3) };
+        Require(atlas.Update(next, 6, bases) && bases["b"] == 3, "reused far picture slot not reported");
+        Require(!atlas.Update(next, 6, bases), "dropped far picture reported twice");
+        // Dropped now, slot refilled only by a later call.
+        atlas.Update(new[] { a, far }, 6, bases);
+        Require(atlas.Update(new[] { a }, 6, bases), "freed far picture slot not reported");
     }
 
     private static void PaddedLightAgreesAcrossChunks()

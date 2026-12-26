@@ -61,6 +61,7 @@ public partial class MainWindow
             (DateTime.UtcNow - dirtyAt).TotalMilliseconds < 120.0) return;
 
         _chunkMeshesKnown.Add(key);
+        _chunkMeshesRefused.Remove(key);
         Interlocked.Increment(ref _activeChunkBuildJobs);
 
         // Build generation is advanced when a job starts and invalidated immediately
@@ -478,6 +479,17 @@ public partial class MainWindow
 
     // Chunks whose old mesh is still on the GPU while they wait for a rebuild.
     private readonly HashSet<RenderChunkKey> _chunkMeshesStale = new();
+    // Known chunks the full GPU dropped at the smallest radius; see RetryRefusedChunks.
+    private readonly HashSet<RenderChunkKey> _chunkMeshesRefused = new();
+
+    /// <summary>Lets streaming try each refused chunk once more.</summary>
+    private void RetryRefusedChunks()
+    {
+        if (_chunkMeshesRefused.Count == 0) return;
+        _chunkMeshesKnown.ExceptWith(_chunkMeshesRefused);
+        _chunkMeshesRefused.Clear();
+        _chunkBuildQueueDirty = true;
+    }
 
     /// <summary>Rebuilds every built chunk while the old meshes stay on screen.</summary>
     private void RemeshBuiltChunks()
@@ -490,6 +502,7 @@ public partial class MainWindow
         }
         _chunkMeshesStale.UnionWith(_chunkMeshesKnown);
         _chunkMeshesKnown.Clear();
+        _chunkMeshesRefused.Clear();
         _chunkBuildQueueDirty = true;
         UpdateChunkVisibility(true);
     }

@@ -188,7 +188,7 @@ public partial class MainWindow
             // Invalidate stale CPU results and cancel work that can no longer be
             // published. Each render chunk is visited exactly once per operation.
             _chunkBuildVersions.Advance(key);
-            _chunkMeshesKnown.Remove(key);
+            if (_chunkMeshesKnown.Remove(key)) _chunkMeshesStale.Add(key);
             _renderBackend.CancelPendingChunkUpload(key.X, key.Y, key.Z);
             CancelObsoleteChunkBuild(key);
 
@@ -366,7 +366,7 @@ public partial class MainWindow
             // Preserve the previous mesh until the updated microblock mesh is ready.
             // Only chunks that have become empty are removed immediately.
             _chunkBuildVersions.Advance(key);
-            _chunkMeshesKnown.Remove(key);
+            if (_chunkMeshesKnown.Remove(key)) _chunkMeshesStale.Add(key);
             // Coalesce rapid micro-block edits and cancel a superseded worker.
             CancelObsoleteChunkBuild(key);
             if (HasRenderableCells(key))

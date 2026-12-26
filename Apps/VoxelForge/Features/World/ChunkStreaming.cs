@@ -261,6 +261,8 @@ public partial class MainWindow
         foreach (var key in _urgentChunkRemovalBuffer)
             _urgentChunkBuilds.Remove(key);
         if (removedAny) OpenGlViewport?.InvalidateVisual();
+        // Only after a change that can free room, so standing still never rebuilds.
+        if (removedAny || cameraChunkChanged || rangeChanged) RetryRefusedChunks();
 
         // A chunk is considered in-flight until both CPU meshing and its GPU upload
         // are complete. This hard cap prevents an unbounded queue of completed meshes

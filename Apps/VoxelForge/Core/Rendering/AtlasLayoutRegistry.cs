@@ -29,8 +29,8 @@ internal sealed class AtlasLayoutRegistry
 
     /// <summary>
     /// Fills <paramref name="layerBases"/> for the given blocks. When the atlas is full a block
-    /// uses its fallback's layers. True when an already placed block moved, which means
-    /// meshes built with the old bases are stale.
+    /// uses its fallback's layers. True when an already placed block moved or a far picture
+    /// lost its slot, which means meshes built with the old bases are stale.
     /// </summary>
     public bool Update(IReadOnlyList<AtlasBlockTextures> blocks, int maxLayers,
         Dictionary<string, int> layerBases)
@@ -89,6 +89,10 @@ internal sealed class AtlasLayoutRegistry
             moved |= placed && previous != slot;
             next[b.Id] = slot;
         }
+
+        // A dropped far picture frees its layers, but built far meshes still point at them.
+        foreach (string id in _slotById.Keys)
+            moved |= id.EndsWith(FarShapePicture.IdSuffix, StringComparison.OrdinalIgnoreCase) && !next.ContainsKey(id);
 
         _slotById = next;
         layerBases.Clear();

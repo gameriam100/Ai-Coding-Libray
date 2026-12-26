@@ -55,6 +55,7 @@ public partial class MainWindow
         _chunkBuildVersions.Advance(key);
         _chunkMeshesKnown.Remove(key);
         _chunkMeshesStale.Remove(key);
+        _chunkMeshesRefused.Remove(key);
         if (_chunkBuildCancellations.Remove(key, out var pending))
         {
             try { pending.Cancel(); } catch (ObjectDisposedException) { }

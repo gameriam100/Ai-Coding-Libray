@@ -597,6 +597,7 @@ public partial class MainWindow
         GpuViewCap.Reset();
         _renderBackend.ClearChunks();
         _chunkMeshesKnown.Clear();
+        _chunkMeshesRefused.Clear();
         _chunkDirtySince.Clear();
         _urgentChunkBuilds.Clear();
         _chunkManifestRevision++;
