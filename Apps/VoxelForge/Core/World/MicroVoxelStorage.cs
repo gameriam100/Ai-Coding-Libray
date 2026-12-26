@@ -28,6 +28,8 @@ public partial class MainWindow
         public event Action? DataReplaced;
 
         public long Count => checked(_count + _compressedRegions.OccupiedCount);
+        /// <summary>Microvoxels kept one by one, outside compressed regions.</summary>
+        public long MaterializedCount => _count;
         public bool HasAny => _count != 0 || _compressedRegions.OccupiedCount != 0;
         public int CompressedRegionCount => _compressedRegions.RegionCount;
         public bool IsReadOnly => false;
@@ -138,6 +140,13 @@ public partial class MainWindow
             // ReplaceAll validates every overlap and checked occupancy count before
             // publishing the new immutable region snapshot to background readers.
             _compressedRegions.ReplaceAll(combined);
+            DataReplaced?.Invoke();
+        }
+
+        /// <summary>Frees whole 16³ pages of every region for new regions.</summary>
+        public void CutCompressedPages(IReadOnlyList<MicroVoxelRegionBounds> pages)
+        {
+            _compressedRegions.CutPages(pages);
             DataReplaced?.Invoke();
         }
 

@@ -26,7 +26,7 @@ public partial class MainWindow
         BlockOrientation orientation = oriented ? _placementOrientation : default;
         Color color = TileColor(selected);
         var last = _lastPlacement;
-        if (last.Result is { IsDeleted: false } && last.Selected == selected && last.Orientation == orientation &&
+        if (last.Result is not null && last.Result.IsDeleted == selected.IsDeleted && last.Selected == selected && last.Orientation == orientation &&
             last.Color == color && last.Maker == _isBuildingCustomBlock)
             return last.Result;
 
@@ -36,6 +36,23 @@ public partial class MainWindow
         block = EnsureOrientedBlock(block, orientation);
         _lastPlacement = (selected, orientation, color, _isBuildingCustomBlock, block);
         return block;
+    }
+
+    /// <summary>
+    /// A custom block of another world, or a deleted one, is about to be placed: it
+    /// belongs to this world again, so that its definition is saved with it.
+    /// </summary>
+    private void ReviveBlock(BlockDefinition block)
+    {
+        if (!block.IsDeleted || !block.IsCustom) return;
+        BlockDefinition? source = block.BaseId is null ? block
+            : _blocks.FirstOrDefault(item => item.Id.Equals(block.BaseId, StringComparison.OrdinalIgnoreCase));
+        if (source is null) return;
+        source.IsDeleted = block.IsDeleted = false;
+        _paletteBlocksCache.Remove("custom");
+        _paletteElementCache.Remove("custom");
+        RefreshOrientedVariants();
+        _glAtlasRevision++;
     }
 
     private static bool IsColorTile(BlockDefinition block) => block.Category == "color" && !block.IsHidden;

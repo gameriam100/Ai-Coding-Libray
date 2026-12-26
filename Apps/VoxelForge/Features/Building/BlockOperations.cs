@@ -437,7 +437,7 @@ public partial class MainWindow
                 !_voxels.TryGetValue(seed, out BlockDefinition? currentSource) ||
                 currentSource is null || currentSource.Id != source.Id)
             {
-                ShowStatus("World changed · try again");
+                ShowStatus("World changed");
                 _lastPreviewSignature = null;
                 UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
                 return;
@@ -456,11 +456,11 @@ public partial class MainWindow
                 EmitEditFeedback(changedCells, !breaking, brokenBlock: breaking ? source : null);
                 ScheduleAutosave();
             }
-            ShowStatus(breaking ? $"Broke {changedCells.Count:N0} connected blocks." : $"Replaced {changedCells.Count:N0} connected blocks.");
+            ShowStatus($"{(breaking ? "Broke" : "Replaced")} {changedCells.Count:N0}");
         }
         catch (Exception exception)
         {
-            ShowStatus($"Connected block operation failed: {exception.Message}");
+            ShowStatus("Edit failed");
         }
         finally
         {

@@ -172,6 +172,27 @@ internal sealed class MicroVoxelRegionDescriptor
         }
     }
 
+    /// <summary>
+    /// Rough bytes held by a set of regions. What <paramref name="counted"/> already
+    /// has (the same set, region or pattern, kept by another undo step) is free.
+    /// </summary>
+    internal static long EstimatedBytes(IReadOnlyList<MicroVoxelRegionDescriptor> regions, ISet<object> counted)
+    {
+        if (!counted.Add(regions)) return 0;
+        long bytes = 8L * regions.Count;
+        foreach (MicroVoxelRegionDescriptor region in regions)
+        {
+            if (!counted.Add(region)) continue;
+            bytes += 96;
+            if (region._occupancy is null) continue;
+            // Every region owns its page template; split regions share the pattern.
+            bytes += PatternCellCount * sizeof(ushort);
+            if (counted.Add(region._occupancy))
+                bytes += PatternWordCount * sizeof(ulong) + PatternCellCount * sizeof(ushort);
+        }
+        return bytes;
+    }
+
     public static MicroVoxelRegionDescriptor Uniform(
         MicroVoxelRegionBounds bounds,
         ushort materialId) =>
@@ -572,6 +593,56 @@ internal sealed class MicroVoxelRegionStore
         return removedCount;
     }
 
+    /// <summary>
+    /// Cuts whole 16³ pages out of every region, also where a region holds no cell, so
+    /// that new regions can take their place.
+    /// </summary>
+    public void CutPages(IReadOnlyList<MicroVoxelRegionBounds> pages)
+    {
+        if (pages.Count == 0 || _regions.Count == 0) return;
+        var byPage = new Dictionary<(int X, int Y, int Z), MicroVoxelRegionBounds>(pages.Count);
+        foreach (MicroVoxelRegionBounds page in pages)
+            byPage[(FloorDiv16(page.MinX), FloorDiv16(page.MinY), FloorDiv16(page.MinZ))] = page;
+
+        MicroVoxelRegionDescriptor[] before = _regions.ToArray();
+        _regions.Clear();
+        var cuts = new List<MicroVoxelRegionBounds>();
+        bool changed = false;
+        foreach (MicroVoxelRegionDescriptor region in before)
+        {
+            MicroVoxelRegionBounds bounds = region.Bounds;
+            int minX = FloorDiv16(bounds.MinX), minY = FloorDiv16(bounds.MinY), minZ = FloorDiv16(bounds.MinZ);
+            int maxX = FloorDiv16(bounds.MaxX), maxY = FloorDiv16(bounds.MaxY), maxZ = FloorDiv16(bounds.MaxZ);
+            cuts.Clear();
+            if ((double)(maxX - minX + 1L) * (maxY - minY + 1L) * (maxZ - minZ + 1L) <= byPage.Count)
+            {
+                for (int y = minY; y <= maxY; y++)
+                for (int z = minZ; z <= maxZ; z++)
+                for (int x = minX; x <= maxX; x++)
+                    if (byPage.TryGetValue((x, y, z), out MicroVoxelRegionBounds page)) cuts.Add(page);
+            }
+            else
+            {
+                foreach (MicroVoxelRegionBounds page in byPage.Values)
+                    if (bounds.Intersects(page)) cuts.Add(page);
+            }
+
+            int first = _regions.Count;
+            _regions.Add(region);
+            foreach (MicroVoxelRegionBounds cut in cuts)
+                for (int i = _regions.Count - 1; i >= first; i--)
+                {
+                    MicroVoxelRegionDescriptor part = _regions[i];
+                    if (!part.Bounds.TryIntersect(cut, out MicroVoxelRegionBounds intersection)) continue;
+                    _regions.RemoveAt(i);
+                    _occupiedCount -= part.CountOccupied(intersection);
+                    AddRemainder(part, intersection);
+                    changed = true;
+                }
+        }
+        if (changed) PublishSnapshot();
+    }
+
     public bool TryGetMaterial(int x, int y, int z, out ushort materialId)
     {
         MicroVoxelRegionDescriptor[] snapshot = Volatile.Read(ref _snapshot);
@@ -763,34 +834,41 @@ internal sealed class MicroVoxelRegionStore
 
         // Six disjoint slabs represent the original region minus the cut page.
         if (source.MinX < cut.MinX)
-            _regions.Add(descriptor.WithBounds(new MicroVoxelRegionBounds(
+            Add(new MicroVoxelRegionBounds(
                 source.MinX, source.MinY, source.MinZ,
-                cut.MinX - 1, source.MaxY, source.MaxZ)));
+                cut.MinX - 1, source.MaxY, source.MaxZ));
 
         if (cut.MaxX < source.MaxX)
-            _regions.Add(descriptor.WithBounds(new MicroVoxelRegionBounds(
+            Add(new MicroVoxelRegionBounds(
                 cut.MaxX + 1, source.MinY, source.MinZ,
-                source.MaxX, source.MaxY, source.MaxZ)));
+                source.MaxX, source.MaxY, source.MaxZ));
 
         if (source.MinY < cut.MinY)
-            _regions.Add(descriptor.WithBounds(new MicroVoxelRegionBounds(
+            Add(new MicroVoxelRegionBounds(
                 cut.MinX, source.MinY, source.MinZ,
-                cut.MaxX, cut.MinY - 1, source.MaxZ)));
+                cut.MaxX, cut.MinY - 1, source.MaxZ));
 
         if (cut.MaxY < source.MaxY)
-            _regions.Add(descriptor.WithBounds(new MicroVoxelRegionBounds(
+            Add(new MicroVoxelRegionBounds(
                 cut.MinX, cut.MaxY + 1, source.MinZ,
-                cut.MaxX, source.MaxY, source.MaxZ)));
+                cut.MaxX, source.MaxY, source.MaxZ));
 
         if (source.MinZ < cut.MinZ)
-            _regions.Add(descriptor.WithBounds(new MicroVoxelRegionBounds(
+            Add(new MicroVoxelRegionBounds(
                 cut.MinX, cut.MinY, source.MinZ,
-                cut.MaxX, cut.MaxY, cut.MinZ - 1)));
+                cut.MaxX, cut.MaxY, cut.MinZ - 1));
 
         if (cut.MaxZ < source.MaxZ)
-            _regions.Add(descriptor.WithBounds(new MicroVoxelRegionBounds(
+            Add(new MicroVoxelRegionBounds(
                 cut.MinX, cut.MinY, cut.MaxZ + 1,
-                cut.MaxX, cut.MaxY, source.MaxZ)));
+                cut.MaxX, cut.MaxY, source.MaxZ));
+
+        // A slab of a repeated pattern may hold no cell; an empty region cannot be saved.
+        void Add(MicroVoxelRegionBounds slab)
+        {
+            MicroVoxelRegionDescriptor part = descriptor.WithBounds(slab);
+            if (part.CountOccupied(slab) > 0) _regions.Add(part);
+        }
     }
 
     private static MicroVoxelRegionBounds GetPageBounds(int pageX, int pageY, int pageZ)

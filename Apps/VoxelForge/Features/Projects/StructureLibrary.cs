@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -23,6 +24,7 @@ public partial class MainWindow
             if (clip.BlockCount == 0 && clip.MicroCount == 0) { ShowStatus("Empty"); return; }
             string name = StructureNameBox.Text.Trim();
             clip.Name = name.Length == 0 ? $"Structure {_structures.Count + 1}" : name[..Math.Min(40, name.Length)];
+            clip.Definitions = CustomDefinitions(clip);
             string folder = StructuresFolder;
             await Task.Run(() => StructureStore.Save(folder, clip));
             await LoadStructuresAsync();
@@ -30,12 +32,34 @@ public partial class MainWindow
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            ShowStatus($"Save failed: {exception.Message}");
+            System.Diagnostics.Trace.WriteLine($"Save failed: {exception}");
+            ShowStatus("Save failed");
         }
         finally { SaveStructureButton.IsEnabled = true; }
     }
 
-    private void LoadStructures() => _ = LoadStructuresAsync();
+    private void LoadStructures()
+    {
+        // A tap on the entry that is still selected raises no SelectionChanged.
+        StructuresListBox.PreviewMouseLeftButtonDown -= StructuresList_PointerDown;
+        StructuresListBox.PreviewMouseLeftButtonDown += StructuresList_PointerDown;
+        StructuresListBox.PreviewMouseLeftButtonUp -= StructuresList_PointerUp;
+        StructuresListBox.PreviewMouseLeftButtonUp += StructuresList_PointerUp;
+        _ = LoadStructuresAsync();
+    }
+
+    private bool _pressedSelectedStructure;
+
+    private void StructuresList_PointerDown(object sender, System.Windows.Input.MouseButtonEventArgs e) =>
+        _pressedSelectedStructure = e.OriginalSource is DependencyObject source &&
+            ItemsControl.ContainerFromElement(StructuresListBox, source) is ListBoxItem { IsSelected: true };
+
+    private async void StructuresList_PointerUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        bool again = _pressedSelectedStructure;
+        _pressedSelectedStructure = false;
+        if (again && (_ghostClip is null || _ghostKind != GhostKind.Structure)) await PickStructureAsync();
+    }
 
     private async Task LoadStructuresAsync()
     {
@@ -51,7 +75,8 @@ public partial class MainWindow
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            ShowStatus($"Structures: {exception.Message}");
+            System.Diagnostics.Trace.WriteLine($"Structures failed: {exception}");
+            ShowStatus("Structures failed");
         }
     }
 
@@ -77,12 +102,44 @@ public partial class MainWindow
         try
         {
             VoxelClip clip = await Task.Run(() => StructureStore.Load(info.FilePath));
+            RestoreDefinitions(clip);
             if (request == _structureLoadRequest && _editorMode == "Structures") SetGhost(clip, GhostKind.Structure);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            ShowStatus($"Could not load: {exception.Message}");
+            System.Diagnostics.Trace.WriteLine($"Load failed: {exception}");
+            ShowStatus("Load failed");
         }
+    }
+
+    /// <summary>The library is shared by all worlds, so a structure carries its custom blocks.</summary>
+    private List<JsonElement> CustomDefinitions(VoxelClip clip)
+    {
+        var ids = clip.Palette
+            .Select(id => BlockOrientation.TryParse(id, out string baseId, out _) ? baseId : id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return _blocks.Where(b => b.Category == "custom" && b.BaseId is null && ids.Contains(b.Id))
+            .Select(b => JsonSerializer.SerializeToElement(CustomTextureDto(b), JsonOptions)).ToList();
+    }
+
+    /// <summary>Adds the custom blocks this session does not know yet.</summary>
+    private void RestoreDefinitions(VoxelClip clip)
+    {
+        bool added = false;
+        foreach (JsonElement definition in clip.Definitions ?? [])
+        {
+            CustomTextureBlockDto? dto;
+            try { dto = definition.Deserialize<CustomTextureBlockDto>(JsonOptions); }
+            catch (JsonException) { continue; }
+            if (dto?.Id is null || _blocks.Any(b => b.Id.Equals(dto.Id, StringComparison.OrdinalIgnoreCase))) continue;
+            int count = _blocks.Count;
+            RestoreCustomTextureBlock(dto);
+            added |= _blocks.Count != count;
+        }
+        if (!added) return;
+        _paletteBlocksCache.Remove("custom");
+        _paletteElementCache.Remove("custom");
+        _glAtlasRevision++;
     }
 
     private void DeleteStructure_Click(object sender, RoutedEventArgs e)
@@ -97,7 +154,8 @@ public partial class MainWindow
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            ShowStatus($"Delete failed: {exception.Message}");
+            System.Diagnostics.Trace.WriteLine($"Delete failed: {exception}");
+            ShowStatus("Delete failed");
         }
     }
 }

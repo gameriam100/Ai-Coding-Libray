@@ -17,12 +17,14 @@ public partial class MainWindow
     private float[]? _ghostOutline;
     private Cell _ghostOrigin;
 
+    private string _ghostStatus = "";
+
     private void SetGhost(VoxelClip clip, GhostKind kind)
     {
         _ghostClip = clip;
         _ghostKind = kind;
         _ghostOutline = null;
-        ShowStatus($"{clip.SizeX}\u00D7{clip.SizeY}\u00D7{clip.SizeZ} \u00B7 R F \u00B7 right-click");
+        ShowStatus(_ghostStatus = $"{clip.SizeX}\u00D7{clip.SizeY}\u00D7{clip.SizeZ}");
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
     }
@@ -32,7 +34,12 @@ public partial class MainWindow
         if (_ghostClip is null) return;
         _ghostClip = null;
         _ghostOutline = null;
-        StructuresListBox.SelectedItem = null;
+        // Only the ghost's own status goes with it, not the result of placing.
+        if (StatusToastText.Text == _ghostStatus)
+        {
+            _statusToastTimer.Stop();
+            StatusToast.Visibility = Visibility.Collapsed;
+        }
         _lastPreviewSignature = null;
         ClearPreviewGeometry();
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
@@ -48,7 +55,9 @@ public partial class MainWindow
             : new Cell((int)Math.Round(hit.Normal.X), (int)Math.Round(hit.Normal.Y), (int)Math.Round(hit.Normal.Z));
         Cell target = hit.IsFloor ? hit.Cell : new Cell(hit.Cell.X + normal.X, hit.Cell.Y + normal.Y, hit.Cell.Z + normal.Z);
         origin = EditPlanning.PlacementOrigin(target, normal, _ghostClip.SizeX, _ghostClip.SizeY, _ghostClip.SizeZ);
-        return true;
+        // The ghost shows where it really goes: never partly outside the world.
+        return WorldLimits.TryClampOrigin(origin, _ghostClip.SizeX, _ghostClip.SizeY, _ghostClip.SizeZ,
+            WorldHeight, MaxHorizontalBlockCoordinate, out origin);
     }
 
     private void UpdateGhostPreview(Point point)
@@ -98,13 +107,14 @@ public partial class MainWindow
 
     private async void PlaceGhost(Point point)
     {
-        if (_ghostClip is not VoxelClip clip || _selectionOperationInProgress || !TryGetGhostOrigin(point, out Cell origin))
+        if (_ghostClip is not VoxelClip clip || _selectionOperationInProgress || _ghostTurning ||
+            !TryGetGhostOrigin(point, out Cell origin))
             return;
         GhostKind kind = _ghostKind;
         (Cell sourceMin, Cell sourceMax) = _moveSource;
         if (kind == GhostKind.Move && _voxelRevision != _moveRevision)
         {
-            ShowStatus("World changed: Move again");
+            ShowStatus("World changed");
             CancelGhost();
             return;
         }
@@ -113,7 +123,7 @@ public partial class MainWindow
         {
             var plan = new EditPlan();
             if (kind == GhostKind.Move) AddErase(plan, world, sourceMin, sourceMax);
-            AddClip(plan, clip, origin);
+            AddClip(plan, clip, origin, world.Token);
             return plan;
         });
         _selectionOperationTask = job;
@@ -137,10 +147,18 @@ public partial class MainWindow
         TransformGhost(clip => flip ? clip.FlipY(EditPlanning.OrientId) : clip.RotateY(1, EditPlanning.OrientId));
     }
 
-    private void TransformGhost(Func<VoxelClip, VoxelClip> transform)
+    private bool _ghostTurning;
+
+    private async void TransformGhost(Func<VoxelClip, VoxelClip> transform)
     {
-        if (_ghostClip is not VoxelClip clip || _selectionOperationInProgress) return;
-        _ghostClip = transform(clip);
+        if (_ghostClip is not VoxelClip clip || _selectionOperationInProgress || _ghostTurning) return;
+        _ghostTurning = true;
+        VoxelClip turned;
+        try { turned = await Task.Run(() => transform(clip)); }
+        catch (OutOfMemoryException) { ShowStatus("Too big"); return; }
+        finally { _ghostTurning = false; }
+        if (!ReferenceEquals(_ghostClip, clip)) return;
+        _ghostClip = turned;
         _ghostOutline = null;
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
@@ -150,7 +168,7 @@ public partial class MainWindow
 
     private void FlipGhost_Click(object sender, RoutedEventArgs e) => FlipPlacement();
 
-    private void MirrorGhostX_Click(object sender, RoutedEventArgs e) => TransformGhost(clip => MirrorClip(clip, ClipMirrorAxis.X));
+    private void MirrorGhostX_Click(object sender, RoutedEventArgs e) => TransformGhost(MirrorTransform(ClipMirrorAxis.X));
 
-    private void MirrorGhostZ_Click(object sender, RoutedEventArgs e) => TransformGhost(clip => MirrorClip(clip, ClipMirrorAxis.Z));
+    private void MirrorGhostZ_Click(object sender, RoutedEventArgs e) => TransformGhost(MirrorTransform(ClipMirrorAxis.Z));
 }

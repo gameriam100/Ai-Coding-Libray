@@ -252,11 +252,37 @@ public partial class MainWindow
         _smallVoxels.CaptureMaterializedCells().ToDictionary(
             pair => pair.Key, pair => _materials.GetBlock(pair.Value).Id);
 
-    private WorldEditHistorySnapshot CaptureWorldEditHistorySnapshot() =>
-        new(
+    /// <summary>Block lights of each history step; the snapshot record holds the voxels.</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<WorldEditHistorySnapshot,
+        Dictionary<Cell, BlockAttributeState>> _historyLights = new();
+    /// <summary>Cells whose light a tool changed, which may keep their block.</summary>
+    private readonly HashSet<Cell> _lightCellsEdited = [];
+
+    private WorldEditHistorySnapshot CaptureWorldEditHistorySnapshot()
+    {
+        var snapshot = new WorldEditHistorySnapshot(
             _voxels.CaptureSnapshot(),
             CaptureMaterializedSmallSnapshot(),
-            _smallVoxels.CaptureCompressedRegions().ToArray());
+            // The published array is never changed, so unchanged steps share it.
+            _smallVoxels.CaptureCompressedRegions() as MicroVoxelRegionDescriptor[] ??
+                _smallVoxels.CaptureCompressedRegions().ToArray());
+        _historyLights.Add(snapshot, new Dictionary<Cell, BlockAttributeState>(_blockAttributes));
+        return snapshot;
+    }
+
+    // Asked again for every kept step on each edit, so each answer is kept.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<WorldEditHistorySnapshot,
+        System.Runtime.CompilerServices.StrongBox<long>> _historyCosts = new();
+
+    private long HistoryCost(WorldEditHistorySnapshot snapshot, ISet<object> counted) =>
+        _historyCosts.GetValue(snapshot, s => new(
+            s.Blocks.Storage.EstimatedBytes + 64L * s.MaterializedSmallBlocks.Count +
+            (_historyLights.TryGetValue(s, out var lights) ? 32L * lights.Count : 0))).Value +
+        MicroVoxelRegionDescriptor.EstimatedBytes(snapshot.CompressedSmallBlocks, counted);
+
+    /// <summary>An eighth of the memory, within 128 MB and 1.5 GB.</summary>
+    private static long HistoryBudgetBytes() =>
+        Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8, 128L << 20, 1536L << 20);
 
     private void Undo()
     {
@@ -264,8 +290,8 @@ public partial class MainWindow
             !_editHistory.TryUndo(CaptureWorldEditHistorySnapshot(), out WorldEditHistorySnapshot snapshot))
             return;
 
-        RestoreSnapshot(snapshot.Blocks, snapshot.MaterializedSmallBlocks, snapshot.CompressedSmallBlocks);
-        ShowStatus("Undo.");
+        RestoreHistory(snapshot);
+        ShowStatus("Undo");
         ScheduleAutosave();
     }
 
@@ -275,13 +301,40 @@ public partial class MainWindow
             !_editHistory.TryRedo(CaptureWorldEditHistorySnapshot(), out WorldEditHistorySnapshot snapshot))
             return;
 
-        RestoreSnapshot(snapshot.Blocks, snapshot.MaterializedSmallBlocks, snapshot.CompressedSmallBlocks);
-        ShowStatus("Redo.");
+        RestoreHistory(snapshot);
+        ShowStatus("Redo");
         ScheduleAutosave();
     }
 
     private void PushUndo() =>
         _editHistory.PushUndo(CaptureWorldEditHistorySnapshot());
+
+    private void RestoreHistory(WorldEditHistorySnapshot snapshot)
+    {
+        var changed = new HashSet<Cell>(_lightCellsEdited);
+        foreach (KeyValuePair<Cell, BlockDefinition> pair in _voxels)
+            if (!snapshot.Blocks.TryGetValue(pair.Key, out BlockDefinition target) || target.Id != pair.Value.Id)
+                changed.Add(pair.Key);
+        foreach (KeyValuePair<Cell, BlockDefinition> pair in snapshot.Blocks)
+            if (!_voxels.ContainsKey(pair.Key)) changed.Add(pair.Key);
+
+        RestoreSnapshot(snapshot.Blocks, snapshot.MaterializedSmallBlocks, snapshot.CompressedSmallBlocks);
+
+        if (!_historyLights.TryGetValue(snapshot, out var lights)) return;
+        var relit = new List<Cell>();
+        foreach (Cell cell in changed)
+        {
+            bool had = _blockAttributes.TryGetValue(cell, out BlockAttributeState now);
+            if (lights.TryGetValue(cell, out BlockAttributeState wanted) && _voxels.ContainsKey(cell))
+            {
+                if (had && now.Equals(wanted)) continue;
+                _blockAttributes[cell] = wanted;
+            }
+            else if (!_blockAttributes.Remove(cell)) continue;
+            relit.Add(cell);
+        }
+        if (relit.Count > 0) RefreshChunksForCells(relit, immediateBuild: false, chunkPadding: 1);
+    }
 
     private void RestoreSnapshot(
         RleVoxelWorld.Snapshot snapshot,

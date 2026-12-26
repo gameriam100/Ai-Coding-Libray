@@ -213,6 +213,9 @@ internal static class MicroVoxelRegionPersistenceCodec
             }
         }
 
+        // Older saves can hold split regions without a single cell.
+        descriptors = descriptors.Where(descriptor => descriptor.CountOccupied(descriptor.Bounds) > 0).ToArray();
+
         try
         {
             // Validate the full set once before it is applied to live storage.

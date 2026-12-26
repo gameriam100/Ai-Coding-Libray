@@ -203,13 +203,26 @@ public partial class MainWindow
             return;
         }
 
+        if (action == "Fill")
+        {
+            long volume = ((long)maxX - minX + 1) * ((long)maxY - minY + 1) * ((long)maxZ - minZ + 1);
+            long filled = _voxels.Count + volume <= WorldLimits.MaxBlocks ? 0
+                : _voxels.EnumerateOccupiedSpansInRegion(minX, maxX, minY, maxY + 1, minZ, maxZ)
+                    .Sum(span => (long)(Math.Min(span.StartY + span.Length, maxY + 1) - Math.Max(span.StartY, minY)));
+            if (!WorldLimits.Fits(_voxels.Count, volume - filled, 0, WorldLimits.MaxBlocks))
+            {
+                ShowStatus("World full");
+                return;
+            }
+        }
+
         var cancellation = new CancellationTokenSource();
         _selectionOperationCancellation = cancellation;
         _selectionOperationInProgress = true;
         SelectionApplyButton.IsEnabled = false;
         SelectionOperationProgressPanel.Visibility = Visibility.Visible;
         CancelSelectionOperationButton.IsEnabled = true;
-        SelectionOperationProgressText.Text = $"Preparing {action.ToLowerInvariant()}…";
+        SelectionOperationProgressText.Text = $"{action}…";
         SelectionOperationProgressBar.IsIndeterminate = true;
         SelectionOperationProgressBar.Minimum = 0;
         SelectionOperationProgressBar.Maximum = Math.Max(1, customShapeFill ? totalCustomCells : totalColumns);
@@ -227,6 +240,7 @@ public partial class MainWindow
         bool canceled = false;
         bool interruptedByWorldEdit = false;
         WorldEditHistorySnapshot? undoSnapshot = null;
+        int historyGeneration = _editHistory.Generation;
         Exception? failure = null;
         long sliceStartedAt = Environment.TickCount64;
         long lastProgressUpdateAt = sliceStartedAt;
@@ -267,13 +281,13 @@ public partial class MainWindow
         async Task ClearSmallVoxelsInSelectionAsync(string operationText)
         {
             if (!_smallVoxels.HasAny) return;
-            UpdateProgress($"{operationText}: {removedMicroCells:N0} removed", 0, 1, true);
+            UpdateProgress($"{operationText} {removedMicroCells:N0}", 0, 1, true);
             await ClearMicroBoxAsync(new Cell(minX, minY, minZ), new Cell(maxX, maxY, maxZ),
                 primarySelectionChunks, dirtySelectionChunks, cancellation.Token, async removed =>
                 {
                     removedMicroCells += removed;
                     await YieldToDispatcherIfNeededAsync(
-                        $"{operationText}: {removedMicroCells:N0} removed", removedMicroCells, 1, true);
+                        $"{operationText} {removedMicroCells:N0}", removedMicroCells, 1, true);
                 });
         }
 
@@ -321,14 +335,14 @@ public partial class MainWindow
             if (action is "Fill" or "Clear")
             {
                 string operationText = action == "Fill"
-                    ? "Replacing small blocks"
-                    : "Clearing small blocks";
+                    ? "Replacing"
+                    : "Clearing";
                 await ClearSmallVoxelsInSelectionAsync(operationText);
             }
 
             if (customShapeFill)
             {
-                UpdateProgress("Filling custom 3D blocks: 0%", 0, totalCustomCells, false);
+                UpdateProgress("Filling", 0, totalCustomCells, false);
                 for (long x = minX; x <= maxX; x++)
                 for (long y = minY; y <= maxY; y++)
                 for (long z = minZ; z <= maxZ; z++)
@@ -343,7 +357,7 @@ public partial class MainWindow
                         FlushCustomShapeBatch();
 
                     await YieldToDispatcherIfNeededAsync(
-                        $"Filling custom 3D blocks: {processedCustomCells:N0} / {totalCustomCells:N0}",
+                        $"Filling {processedCustomCells:N0} / {totalCustomCells:N0}",
                         processedCustomCells, totalCustomCells, false);
                 }
 
@@ -353,7 +367,7 @@ public partial class MainWindow
             {
                 if (action == "Fill")
                 {
-                    UpdateProgress($"Fill: 0 / {totalColumns:N0} columns", 0, totalColumns, false);
+                    UpdateProgress($"Fill 0 / {totalColumns:N0}", 0, totalColumns, false);
                     for (long column = 0; column < totalColumns; column++)
                     {
                         cancellation.Token.ThrowIfCancellationRequested();
@@ -365,13 +379,13 @@ public partial class MainWindow
 
                         processedColumns = column + 1;
                         await YieldToDispatcherIfNeededAsync(
-                            $"Fill: {processedColumns:N0} / {totalColumns:N0} columns",
+                            $"Fill {processedColumns:N0} / {totalColumns:N0}",
                             processedColumns, totalColumns, false);
                     }
                 }
                 else
                 {
-                    UpdateProgress("Clearing occupied vertical spans: 0", 0, 1, true);
+                    UpdateProgress("Clearing", 0, 1, true);
                     foreach (RleVoxelSpan span in _voxels.EnumerateOccupiedSpansInRegion(
                         minX, maxX, minY, maxY + 1, minZ, maxZ))
                     {
@@ -383,7 +397,7 @@ public partial class MainWindow
 
                         processedColumns++;
                         await YieldToDispatcherIfNeededAsync(
-                            $"Clearing occupied spans: {processedColumns:N0}",
+                            $"Clearing {processedColumns:N0}",
                             processedColumns, 1, true);
                     }
                 }
@@ -406,7 +420,7 @@ public partial class MainWindow
         {
             bool changed = SelectionEditCommitRules.HasChanges(
                 dirtySelectionChunks.Count, removedMicroCells, customShapePlacedCount);
-            if (changed && undoSnapshot is not null)
+            if (changed && undoSnapshot is not null && historyGeneration == _editHistory.Generation)
                 _editHistory.PushUndo(undoSnapshot);
 
             try
@@ -445,16 +459,10 @@ public partial class MainWindow
             cancellation.Dispose();
             EndAutosaveBatch();
 
-            if (failure is not null)
-                ShowStatus($"Selection {action.ToLowerInvariant()} failed: {failure.Message}");
-            else if (interruptedByWorldEdit)
-                ShowStatus($"Stopped {action.ToLowerInvariant()} because the world changed. Completed changes were kept and can be undone.");
-            else if (canceled && changed)
-                ShowStatus($"Canceled {action.ToLowerInvariant()} after partial changes. Use Undo to revert them.");
-            else if (canceled)
-                ShowStatus("Selection operation canceled.");
-            else
-                ShowStatus($"Applied {action.ToLowerInvariant()} to selection.");
+            ShowStatus(failure is not null ? $"{action} failed"
+                : interruptedByWorldEdit ? "Stopped"
+                : canceled ? "Canceled"
+                : $"\u2714 {action}");
         }
     }
 
@@ -523,7 +531,7 @@ public partial class MainWindow
     {
         _selectionOperationCancellation?.Cancel();
         CancelSelectionOperationButton.IsEnabled = false;
-        SelectionOperationProgressText.Text = "Canceling after the current batch…";
+        SelectionOperationProgressText.Text = "Canceling…";
     }
 
 

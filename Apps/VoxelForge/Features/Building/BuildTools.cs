@@ -22,11 +22,22 @@ public partial class MainWindow
         public List<(Cell Min, Cell Max)> ClearMicro { get; } = [];
         /// <summary>Microvoxels to add, in global microvoxel coordinates.</summary>
         public List<(Cell Cell, string Id)> Micro { get; } = [];
+        /// <summary>Light range of written blocks that glow.</summary>
+        public Dictionary<Cell, int> Lights { get; } = [];
+        /// <summary>Cells written from a clip, the only source that knows their light.</summary>
+        public HashSet<Cell> LightsKnown { get; } = [];
     }
 
     private sealed record WorldCopy(RleVoxelStorage Storage, string[] Ids)
     {
-        public string Get(Cell cell) => Ids[Storage.GetVoxelType(cell.X, cell.Y, cell.Z)];
+        private int _reads;
+        /// <summary>Lets Cancel reach a tool that is still computing.</summary>
+        public CancellationToken Token { get; init; }
+        public string Get(Cell cell)
+        {
+            if ((++_reads & 4095) == 0) Token.ThrowIfCancellationRequested();
+            return Ids[Storage.GetVoxelType(cell.X, cell.Y, cell.Z)];
+        }
     }
 
     private WorldCopy CopyWorld() => new(_voxels.CaptureSnapshot().Storage, _materials.CaptureIds());
@@ -46,7 +57,7 @@ public partial class MainWindow
         (min, max) = Corners(a, b);
         if (!VoxelClip.FitsLimit(Span(min.X, max.X), Span(min.Y, max.Y), Span(min.Z, max.Z)))
         {
-            ShowStatus("Too big (6M max)");
+            ShowStatus("Too big");
             return false;
         }
         return true;
@@ -81,6 +92,11 @@ public partial class MainWindow
                 materialized.AddRange(_smallVoxels.CaptureMaterializedCells(bounds));
             }
 
+            var lights = _blockAttributes
+                .Where(p => p.Value.LightEnabled && p.Key.X >= min.X && p.Key.X <= max.X && p.Key.Y >= min.Y &&
+                    p.Key.Y <= max.Y && p.Key.Z >= min.Z && p.Key.Z <= max.Z)
+                .Select(p => (p.Key, p.Value.LightRange)).ToArray();
+
             return await Task.Run(() =>
             {
                 IEnumerable<(Cell, string)> Blocks()
@@ -102,37 +118,48 @@ public partial class MainWindow
                     if (!bounds.TryIntersect(descriptor.Bounds, out MicroVoxelRegionBounds part)) continue;
                     visited += ((long)part.MaxX - part.MinX + 1) * ((long)part.MaxY - part.MinY + 1) *
                         ((long)part.MaxZ - part.MinZ + 1);
-                    if (visited > 64L * VoxelClip.MaxCells) throw new ArgumentException("Too much detail");
+                    if (visited > 64L * VoxelClip.MaxCells) throw new ArgumentException("Too big");
                     for (int y = part.MinY; y <= part.MaxY; y++)
                     for (int z = part.MinZ; z <= part.MaxZ; z++)
                     for (int x = part.MinX; x <= part.MaxX; x++)
                     {
                         if (!descriptor.TryGetMaterial(x, y, z, out ushort id)) continue;
                         micro[new Cell(x, y, z)] = id;
-                        if (micro.Count > VoxelClip.MaxCells) throw new ArgumentException("Too much detail");
+                        if (micro.Count > VoxelClip.MaxCells) throw new ArgumentException("Too big");
                     }
                 }
                 foreach ((MicroCell cell, ushort id) in materialized) micro[new Cell(cell.X, cell.Y, cell.Z)] = id;
 
-                return VoxelClip.Capture(min, max, Blocks(), micro.Select(p => (p.Key, world.Ids[p.Value])));
+                return VoxelClip.Capture(min, max, Blocks(), micro.Select(p => (p.Key, world.Ids[p.Value])), lights);
             });
         }
-        catch (Exception exception) when (exception is ArgumentException or OverflowException or InvalidDataException)
+        catch (Exception exception) when (exception is ArgumentException or OverflowException or InvalidDataException
+            or OutOfMemoryException)
         {
-            ShowStatus(exception.Message);
+            System.Diagnostics.Trace.WriteLine($"Copy failed: {exception}");
+            ShowStatus("Too big");
             return null;
         }
     }
 
     /// <summary>Adds the writes of a clip at an origin to a plan.</summary>
-    private void AddClip(EditPlan plan, VoxelClip clip, Cell origin)
+    private void AddClip(EditPlan plan, VoxelClip clip, Cell origin, CancellationToken token)
     {
+        int seen = 0;
         foreach ((Cell cell, string id) in clip.Blocks(origin))
-            if (InBounds(cell)) plan.Blocks.Add(new CellEdit(cell, id));
+        {
+            if ((++seen & 4095) == 0) token.ThrowIfCancellationRequested();
+            if (!InBounds(cell)) continue;
+            plan.Blocks.Add(new CellEdit(cell, id));
+            plan.LightsKnown.Add(cell);
+        }
+        foreach ((Cell cell, int range) in clip.Lights(origin))
+            if (InBounds(cell)) plan.Lights[cell] = range;
         if (clip.MicroCount == 0) return;
         var parents = new HashSet<Cell>();
         foreach ((Cell cell, string id) in clip.MicroVoxels(origin))
         {
+            if ((++seen & 4095) == 0) token.ThrowIfCancellationRequested();
             var parent = new Cell(cell.X >> 4, cell.Y >> 4, cell.Z >> 4);
             if (!InBounds(parent)) continue;
             if (parents.Add(parent))
@@ -179,11 +206,12 @@ public partial class MainWindow
         var feedback = new List<Cell>(64);
         bool changed = false, completed = false;
         string? message = null;
+        var lit = new List<Cell>();
         BeginAutosaveBatch();
         try
         {
             long revision = _voxelRevision;
-            WorldCopy world = CopyWorld();
+            WorldCopy world = CopyWorld() with { Token = cancellation.Token };
             EditPlan plan = await Task.Run(() => compute(world));
             cancellation.Token.ThrowIfCancellationRequested();
             if (_voxelRevision != revision) throw new SelectionOperationInterruptedException();
@@ -201,6 +229,7 @@ public partial class MainWindow
                         block = null;
                         unknown++;
                     }
+                    else ReviveBlock(block);
                     resolved.Add(id, block);
                 }
                 return block;
@@ -208,24 +237,79 @@ public partial class MainWindow
             foreach (string id in plan.Blocks.Select(edit => edit.Id).Concat(plan.Micro.Select(m => m.Id)).Distinct().ToList())
                 if (id.Length > 0) Resolve(id);
 
-            List<BlockRun> runs = await Task.Run(() =>
+            // Lights of the written cells before the edit: they end as the plan says.
+            var oldLights = _blockAttributes.ToDictionary(p => p.Key, p => p.Value);
+            var (runs, added, removed, lightChanges, micro) = await Task.Run(() =>
             {
                 var last = new Dictionary<Cell, string>();
                 foreach (CellEdit edit in plan.Blocks)
                 {
+                    cancellation.Token.ThrowIfCancellationRequested();
                     if (edit.Id.Length == 0) last[edit.Cell] = "";
                     else if (resolved[edit.Id] is { } block && InBounds(edit.Cell)) last[edit.Cell] = block.Id;
                 }
-                return EditPlanning.Runs(last
-                    .Where(pair => !string.Equals(world.Get(pair.Key), pair.Value, StringComparison.OrdinalIgnoreCase))
-                    .Select(pair => new CellEdit(pair.Key, pair.Value)));
+                long more = 0, less = 0;
+                var changes = new List<(Cell Cell, int Range)>();
+                var written = new List<CellEdit>();
+                foreach ((Cell cell, string id) in last)
+                {
+                    string before = world.Get(cell);
+                    int range = id.Length > 0 ? plan.Lights.GetValueOrDefault(cell) : 0;
+                    bool differs = !string.Equals(before, id, StringComparison.OrdinalIgnoreCase);
+                    if (differs)
+                    {
+                        written.Add(new CellEdit(cell, id));
+                        if (before.Length == 0) more++;
+                        else if (id.Length == 0) less++;
+                    }
+                    // Writing a block drops its light, so a kept one counts as a change then.
+                    int had = oldLights.TryGetValue(cell, out BlockAttributeState state) && state.LightEnabled
+                        ? state.LightRange : 0;
+                    if (differs ? range > 0 || had > 0 : range != had && plan.LightsKnown.Contains(cell))
+                        changes.Add((cell, range));
+                }
+                // The 3D Maker reads single cells only.
+                var (pages, single) = MicroPageCompactor.Split(plan.Micro
+                    .Where(m => resolved[m.Id] is not null)
+                    .Select(m => (m.Cell, _materials.GetId(resolved[m.Id]!))),
+                    _isBuildingCustomBlock ? int.MaxValue : WorldLimits.CompactPageCells);
+                return (EditPlanning.Runs(written), more, less, changes, (Pages: pages, Single: single));
             });
             cancellation.Token.ThrowIfCancellationRequested();
             if (_voxelRevision != revision) throw new SelectionOperationInterruptedException();
             if (unknown > 0) message = $"{name}: {unknown} unknown";
 
             var clear = plan.ClearMicro.Where(box => HasMicroIn(box.Min, box.Max)).ToList();
-            if (runs.Count == 0 && clear.Count == 0 && plan.Micro.Count == 0)
+            bool singleFits = WorldLimits.Fits(_smallVoxels.MaterializedCount, micro.Single.Count, 0,
+                WorldLimits.MaxSingleMicro);
+            bool pagesFit = micro.Pages.Count == 0 || WorldLimits.Fits(_smallVoxels.CompressedRegionCount,
+                micro.Pages.Count, 0, WorldLimits.MaxPatternRegions);
+            if (!singleFits || !pagesFit)
+            {
+                // What the edit clears makes room; only counted when it matters.
+                (long cells, long regions) = MicroPageCompactor.CountInside(
+                    _smallVoxels.CaptureMaterializedCells().Select(p => new Cell(p.Key.X, p.Key.Y, p.Key.Z)),
+                    _smallVoxels.CaptureCompressedRegions(), clear);
+                singleFits = WorldLimits.Fits(_smallVoxels.MaterializedCount, micro.Single.Count, cells,
+                    WorldLimits.MaxSingleMicro);
+                pagesFit = micro.Pages.Count == 0 || WorldLimits.Fits(_smallVoxels.CompressedRegionCount,
+                    micro.Pages.Count, regions, WorldLimits.MaxPatternRegions);
+            }
+            int lightsAdded = 0, lightsRemoved = 0;
+            foreach ((Cell cell, int range) in lightChanges)
+            {
+                bool had = oldLights.TryGetValue(cell, out BlockAttributeState state) && state.LightEnabled;
+                if (range > 0 && !had) lightsAdded++;
+                else if (range <= 0 && had) lightsRemoved++;
+            }
+            if (!WorldLimits.Fits(_voxels.Count, added, removed, WorldLimits.MaxBlocks) || !singleFits || !pagesFit ||
+                !WorldLimits.Fits(oldLights.Count, lightsAdded, lightsRemoved, WorldLimits.MaxLights))
+            {
+                message = "World full";
+                return false;
+            }
+
+            if (runs.Count == 0 && clear.Count == 0 && plan.Micro.Count == 0 && lightChanges.Count == 0)
             {
                 message ??= $"{name}: nothing to change";
                 return false;
@@ -235,7 +319,7 @@ public partial class MainWindow
             _strokeUndoCaptured = false;
             changed = true;
             SelectionOperationProgressBar.IsIndeterminate = false;
-            long total = runs.Count + plan.Micro.Count, done = 0, slice = Environment.TickCount64;
+            long total = runs.Count + micro.Single.Count, done = 0, slice = Environment.TickCount64;
             SelectionOperationProgressBar.Maximum = Math.Max(1, total);
 
             async Task SliceAsync()
@@ -265,32 +349,56 @@ public partial class MainWindow
                 await SliceAsync();
             }
 
-            foreach ((Cell cell, string id) in plan.Micro)
+            // Full pages go in as patterns, like generated volumes: fast, small and saveable.
+            if (micro.Pages.Count > 0)
             {
-                var micro = new MicroCell(cell.X, cell.Y, cell.Z);
-                if (resolved[id] is { } block && SetSmallVoxel(micro, block))
-                    AddMicroCellChunkKey(micro, primary, dirty);
+                // A repeated region may cover a cleared block with empty cells only.
+                _smallVoxels.CutCompressedPages(micro.Pages.Select(page => page.Bounds).ToArray());
+                _smallVoxels.AddCompressedRegions(micro.Pages);
+                _voxelRevision++;
+                _lastPreviewSignature = null;
+                RefreshChunksForCompressedMicroRegions(micro.Pages.Select(page => page.Bounds), immediateBuild: true);
+            }
+            foreach ((Cell cell, ushort material) in micro.Single)
+            {
+                var small = new MicroCell(cell.X, cell.Y, cell.Z);
+                if (SetSmallVoxel(small, _materials.GetBlock(material)))
+                    AddMicroCellChunkKey(small, primary, dirty);
                 done++;
                 await SliceAsync();
+            }
+
+            foreach ((Cell cell, int range) in lightChanges)
+            {
+                if (range > 0 && _voxels.ContainsKey(cell)) _blockAttributes[cell] = new BlockAttributeState(true, range);
+                else _blockAttributes.Remove(cell);
+                _lightCellsEdited.Add(cell);
+                lit.Add(cell);
             }
             completed = true;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            message = changed ? $"{name} canceled \u00B7 Undo reverts" : $"{name} canceled";
+            message = "Canceled";
         }
         catch (SelectionOperationInterruptedException)
         {
-            message = $"{name} stopped: world changed";
+            message = "Stopped";
         }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
+        catch (OutOfMemoryException exception)
         {
             System.Diagnostics.Trace.WriteLine($"{name} failed: {exception}");
-            message = $"{name} failed: {exception.Message}";
+            message = "Too big";
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Trace.WriteLine($"{name} failed: {exception}");
+            message = $"{name} failed";
         }
         finally
         {
             if (dirty.Count > 0) RefreshChunksForDirtyChunkKeys(primary, dirty, lights);
+            if (lit.Count > 0) RefreshChunksForCells(lit, immediateBuild: true, chunkPadding: 1);
             if (changed)
             {
                 if (feedback.Count > 0) EmitEditFeedback(feedback, placing: true);
@@ -340,7 +448,8 @@ public partial class MainWindow
             foreach (Cell cell in cells)
             {
                 plan.Blocks.Add(new CellEdit(cell, block));
-                if (plan.Blocks.Count > BuildToolShapes.MaxCells) throw new ArgumentException("Too big (6M max)");
+                if (plan.Blocks.Count > BuildToolShapes.MaxCells) throw new ArgumentException("Too big");
+                if ((plan.Blocks.Count & 4095) == 0) _selectionOperationCancellation?.Token.ThrowIfCancellationRequested();
             }
             return plan;
         }
@@ -358,7 +467,7 @@ public partial class MainWindow
             case "Shell" or "Ceiling" or "Pillars" or "Checkerboard":
                 StartEditJob(action, _ => Fill(EditPlanning.Pattern(min, max, action)));
                 break;
-            case "Line": StartEditJob(action, _ => Fill(BuildToolShapes.Line(a, b, amount))); break;
+            case "Line": StartEditJob(action, world => Fill(BuildToolShapes.Line(a, b, amount, world.Token))); break;
             case "Flood fill": ApplyFlood(a, min, max); break;
             case "Replace":
                 // Variants of a block count as that block.
@@ -409,7 +518,7 @@ public partial class MainWindow
         {
             var plan = new EditPlan();
             List<Cell> cells = BuildToolShapes.FloodFill(start, world.Get, min, max, 1_000_000, out bool truncated);
-            if (truncated) throw new ArgumentException("Too big (1M max)");
+            if (truncated) throw new ArgumentException("Too big");
             plan.Blocks.AddRange(cells.Select(cell => new CellEdit(cell, block)));
             return plan;
         });
@@ -422,10 +531,10 @@ public partial class MainWindow
         _curvePoints.Clear();   // the next tap starts a new curve
         string block = PlacementBlock.Id;
         int thickness = (int)SelectionAmountSlider.Value;
-        StartEditJob("Curve", _ =>
+        StartEditJob("Curve", world =>
         {
             var plan = new EditPlan();
-            plan.Blocks.AddRange(BuildToolShapes.Curve(points, thickness).Select(cell => new CellEdit(cell, block)));
+            plan.Blocks.AddRange(BuildToolShapes.Curve(points, thickness, world.Token).Select(cell => new CellEdit(cell, block)));
             return plan;
         });
     }
@@ -444,6 +553,11 @@ public partial class MainWindow
     private async Task<bool> CopySelectionAsync()
     {
         if (_selectionOperationInProgress || !TryGetSelectionBox(out Cell min, out Cell max)) return false;
+        return await CopyBoxAsync(min, max);
+    }
+
+    private async Task<bool> CopyBoxAsync(Cell min, Cell max)
+    {
         VoxelClip? clip = await CaptureClipAsync(min, max);
         if (clip is null) return false;
         if (clip.BlockCount == 0 && clip.MicroCount == 0) { ShowStatus("Empty"); return false; }
@@ -456,7 +570,13 @@ public partial class MainWindow
 
     private async Task CutSelectionAsync()
     {
-        if (!await CopySelectionAsync() || !TryGetSelectionBox(out Cell min, out Cell max)) return;
+        // The selection is only visible, and so only cut, in the modes that use it.
+        if (!BuildModeRules.UsesRegionSelection(_editorMode) || _selectionOperationInProgress ||
+            !TryGetSelectionBox(out Cell min, out Cell max)) return;
+        // Erase exactly what was copied, even if the selection moves while copying.
+        long revision = _voxelRevision;
+        if (!await CopyBoxAsync(min, max)) return;
+        if (_voxelRevision != revision) { ShowStatus("Stopped"); return; }
         StartEditJob("Cut", world =>
         {
             var plan = new EditPlan();
@@ -495,7 +615,7 @@ public partial class MainWindow
     private async void MirrorSelectionZ_Click(object sender, RoutedEventArgs e) => await MirrorSelectionAsync(ClipMirrorAxis.Z);
 
     private async Task MirrorSelectionAsync(ClipMirrorAxis axis) =>
-        await TransformSelectionAsync("Mirror", clip => MirrorClip(clip, axis));
+        await TransformSelectionAsync("Mirror", MirrorTransform(axis));
 
     /// <summary>Turns or mirrors the content of the selection around its minimum corner.</summary>
     private async Task TransformSelectionAsync(string name, Func<VoxelClip, VoxelClip> transform)
@@ -504,13 +624,21 @@ public partial class MainWindow
         long revision = _voxelRevision;
         VoxelClip? clip = await CaptureClipAsync(min, max);
         if (clip is null || _voxelRevision != revision) return;
-        VoxelClip result = transform(clip);
+        VoxelClip result = await Task.Run(() => transform(clip));
+        if (_selectionOperationInProgress || _voxelRevision != revision) return;
+        // The source is erased, so nothing of the result may fall outside the world.
+        if (!WorldLimits.TryClampOrigin(min, result.SizeX, result.SizeY, result.SizeZ, WorldHeight,
+                MaxHorizontalBlockCoordinate, out Cell inside) || inside != min)
+        {
+            ShowStatus("Outside world");
+            return;
+        }
         var newMax = new Cell(min.X + result.SizeX - 1, min.Y + result.SizeY - 1, min.Z + result.SizeZ - 1);
         _selectionOperationTask = RunEditJobAsync(name, world =>
         {
             var plan = new EditPlan();
             AddErase(plan, world, min, max);
-            AddClip(plan, result, min);
+            AddClip(plan, result, min, world.Token);
             return plan;
         });
         if (await (Task<bool>)_selectionOperationTask)
@@ -522,24 +650,39 @@ public partial class MainWindow
         }
     }
 
-    private VoxelClip MirrorClip(VoxelClip clip, ClipMirrorAxis axis)
+    /// <summary>
+    /// The mirror as a function safe to run off the UI thread: the block shapes are
+    /// collected here, the transform only reads them.
+    /// </summary>
+    private Func<VoxelClip, VoxelClip> MirrorTransform(ClipMirrorAxis axis)
     {
-        var blocksById = _blocks.ToDictionary(block => block.Id, StringComparer.OrdinalIgnoreCase);
-        var shapes = new Dictionary<string, ushort[]?>(StringComparer.OrdinalIgnoreCase);
-        foreach (string id in clip.Palette)
+        var shapes = new Dictionary<string, (bool[] Voxels, byte[]? Materials)>(StringComparer.OrdinalIgnoreCase);
+        foreach (BlockDefinition block in _blocks)
+            if (block.CustomShapeVoxels is { Length: 4096 } voxels)
+                shapes[block.Id] = (voxels, block.CustomShapeMaterials);
+        return clip =>
         {
-            ushort[]? shape = null;
-            if (TryResolveBlock(id, blocksById, out BlockDefinition? block) && block.CustomShapeVoxels is { Length: 4096 } voxels)
+            VoxelClip result = clip.Mirror(axis, EditPlanning.OrientId, id =>
             {
-                shape = new ushort[4096];
+                // A variant not made yet has the shape of its base, turned.
+                bool turned = false;
+                BlockOrientation orientation = default;
+                if (!shapes.TryGetValue(id, out var found))
+                {
+                    if (!BlockOrientation.TryParse(id, out string baseId, out orientation) ||
+                        !shapes.TryGetValue(baseId, out found)) return null;
+                    turned = true;
+                }
+                bool[] voxels = turned ? orientation.Apply(found.Voxels) : found.Voxels;
+                byte[]? materials = turned && found.Materials is not null ? orientation.Apply(found.Materials) : found.Materials;
+                var shape = new ushort[4096];
                 for (int i = 0; i < 4096; i++)
-                    if (voxels[i]) shape[i] = (ushort)(1 + (block.CustomShapeMaterials?[i] ?? 0));
-            }
-            shapes[id] = shape;
-        }
-        VoxelClip result = clip.Mirror(axis, EditPlanning.OrientId, id => shapes.GetValueOrDefault(id), out int unmatched);
-        if (unmatched > 0) ShowStatus($"{unmatched} shape(s) not mirrored");
-        return result;
+                    if (voxels[i]) shape[i] = (ushort)(1 + (materials?[i] ?? 0));
+                return shape;
+            }, out int unmatched);
+            if (unmatched > 0) Dispatcher.BeginInvoke(() => ShowStatus("Partly mirrored"));
+            return result;
+        };
     }
 
     /// <summary>Repeats the selection away from the camera, along its main view axis.</summary>
@@ -555,12 +698,12 @@ public partial class MainWindow
         long revision = _voxelRevision;
         VoxelClip? clip = await CaptureClipAsync(min, max);
         if (clip is null || _voxelRevision != revision) return;
-        if ((long)(clip.BlockCount + clip.MicroCount) * count > VoxelClip.MaxCells) { ShowStatus("Too big (6M max)"); return; }
-        StartEditJob("Stack", _ =>
+        if ((long)(clip.BlockCount + clip.MicroCount) * count > VoxelClip.MaxCells) { ShowStatus("Too big"); return; }
+        StartEditJob("Stack", world =>
         {
             var plan = new EditPlan();
             foreach (Cell offset in BuildToolShapes.StackOffsets(clip.SizeX, clip.SizeY, clip.SizeZ, direction, count))
-                AddClip(plan, clip, new Cell(min.X + offset.X, min.Y + offset.Y, min.Z + offset.Z));
+                AddClip(plan, clip, new Cell(min.X + offset.X, min.Y + offset.Y, min.Z + offset.Z), world.Token);
             return plan;
         });
     }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -26,11 +27,13 @@ internal sealed class VoxelClip
     private readonly string[] _palette;
     private readonly ushort[] _cells;
     private readonly Dictionary<int, ushort[]> _micro;
+    private Dictionary<int, int> _lights;
 
     private VoxelClip(int sizeX, int sizeY, int sizeZ, string[] palette, ushort[] cells, Dictionary<int, ushort[]> micro)
     {
         SizeX = sizeX; SizeY = sizeY; SizeZ = sizeZ;
         _palette = palette; _cells = cells; _micro = micro;
+        _lights = [];
         foreach (ushort value in cells) if (value != 0) BlockCount++;
         foreach (ushort[] page in micro.Values)
             foreach (ushort value in page) if (value != 0) MicroCount++;
@@ -45,6 +48,8 @@ internal sealed class VoxelClip
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Structure";
     public DateTime SavedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>Custom block definitions the palette needs; opaque here, kept in the file.</summary>
+    public List<JsonElement>? Definitions { get; set; }
 
     public static bool FitsLimit(int sizeX, int sizeY, int sizeZ) =>
         sizeX is > 0 and <= MaxEdge && sizeY is > 0 and <= MaxEdge && sizeZ is > 0 and <= MaxEdge &&
@@ -57,7 +62,8 @@ internal sealed class VoxelClip
     public static VoxelClip Capture(
         Cell a, Cell b,
         IEnumerable<(Cell Cell, string Id)> blocks,
-        IEnumerable<(Cell Cell, string Id)>? microVoxels = null)
+        IEnumerable<(Cell Cell, string Id)>? microVoxels = null,
+        IEnumerable<(Cell Cell, int Range)>? lights = null)
     {
         var min = new Cell(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z));
         long sx = Math.Abs((long)a.X - b.X) + 1, sy = Math.Abs((long)a.Y - b.Y) + 1, sz = Math.Abs((long)a.Z - b.Z) + 1;
@@ -87,7 +93,25 @@ internal sealed class VoxelClip
             page[index] = palette.Index(id);
         }
 
-        return new VoxelClip((int)sx, (int)sy, (int)sz, palette.ToArray(), cells, micro);
+        var clip = new VoxelClip((int)sx, (int)sy, (int)sz, palette.ToArray(), cells, micro);
+        foreach ((Cell cell, int range) in lights ?? [])
+        {
+            long x = (long)cell.X - min.X, y = (long)cell.Y - min.Y, z = (long)cell.Z - min.Z;
+            if (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) continue;
+            int index = (int)(y + sy * (z + sz * x));
+            if (cells[index] != 0) clip._lights[index] = range;
+        }
+        return clip;
+    }
+
+    /// <summary>Lit blocks and their range, offset like Blocks.</summary>
+    public IEnumerable<(Cell Cell, int Range)> Lights(Cell origin = default)
+    {
+        foreach ((int index, int range) in _lights)
+        {
+            Cell local = Local(index);
+            yield return (new Cell(origin.X + local.X, origin.Y + local.Y, origin.Z + local.Z), range);
+        }
     }
 
     public string Get(int x, int y, int z)
@@ -230,7 +254,16 @@ internal sealed class VoxelClip
             micro[y + SizeY * (z + newSizeZ * x)] = turned;
         }
 
-        return new VoxelClip(newSizeX, SizeY, newSizeZ, _palette, cells, micro) { Name = Name, Id = Id, SavedAt = SavedAt };
+        var lights = new Dictionary<int, int>(_lights.Count);
+        foreach ((int index, int range) in _lights)
+        {
+            Cell from = Local(index);
+            (int x, int y, int z) = map(from.X, from.Y, from.Z);
+            lights[y + SizeY * (z + newSizeZ * x)] = range;
+        }
+
+        return new VoxelClip(newSizeX, SizeY, newSizeZ, _palette, cells, micro)
+            { Name = Name, Id = Id, SavedAt = SavedAt, Definitions = Definitions, _lights = lights };
     }
 
     private VoxelClip MapPalette(Func<string, string> map)
@@ -254,7 +287,8 @@ internal sealed class VoxelClip
             micro[block] = mapped;
         }
 
-        return new VoxelClip(SizeX, SizeY, SizeZ, palette.ToArray(), cells, micro) { Name = Name, Id = Id, SavedAt = SavedAt };
+        return new VoxelClip(SizeX, SizeY, SizeZ, palette.ToArray(), cells, micro)
+            { Name = Name, Id = Id, SavedAt = SavedAt, Definitions = Definitions, _lights = _lights };
     }
 
     private Cell Local(int index) =>
@@ -266,7 +300,10 @@ internal sealed class VoxelClip
         var file = new FileDto
         {
             Version = 2, Id = Id, Name = Name, Size = [SizeX, SizeY, SizeZ], Palette = [.. _palette],
-            Runs = [], BlockCount = BlockCount, SavedAt = SavedAt, Micro = _micro.Count == 0 ? null : []
+            Runs = [], BlockCount = BlockCount, SavedAt = SavedAt, Micro = _micro.Count == 0 ? null : [],
+            Definitions = Definitions is { Count: > 0 } ? Definitions : null,
+            Lights = _lights.Count == 0 ? null : Lights().Select(l => new LightDto
+                { X = l.Cell.X, Y = l.Cell.Y, Z = l.Cell.Z, Range = l.Range }).ToList()
         };
         for (int start = 0; start < _cells.Length;)
         {
@@ -364,13 +401,23 @@ internal sealed class VoxelClip
         }
         return Finish(palette, micro);
 
-        VoxelClip Finish(PaletteBuilder built, Dictionary<int, ushort[]> pages) =>
-            new(sx, sy, sz, built.ToArray(), cells, pages)
+        VoxelClip Finish(PaletteBuilder built, Dictionary<int, ushort[]> pages)
+        {
+            var clip = new VoxelClip(sx, sy, sz, built.ToArray(), cells, pages)
             {
                 Id = string.IsNullOrWhiteSpace(file.Id) ? Guid.NewGuid().ToString("N") : file.Id,
                 Name = string.IsNullOrWhiteSpace(file.Name) ? "Structure" : file.Name.Trim(),
-                SavedAt = file.SavedAt
+                SavedAt = file.SavedAt,
+                Definitions = file.Definitions
             };
+            foreach (LightDto? light in file.Lights ?? [])
+            {
+                if (light is null || (uint)light.X >= sx || (uint)light.Y >= sy || (uint)light.Z >= sz) continue;
+                int index = light.Y + sy * (light.Z + sz * light.X);
+                if (cells[index] != 0) clip._lights[index] = Math.Clamp(light.Range, 1, 16);
+            }
+            return clip;
+        }
     }
 
     private static readonly JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true };
@@ -406,6 +453,18 @@ internal sealed class VoxelClip
         public DateTime SavedAt { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<PageDto>? Micro { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<JsonElement>? Definitions { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<LightDto>? Lights { get; set; }
+    }
+
+    private sealed class LightDto
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public int Z { get; set; }
+        public int Range { get; set; }
     }
 
     private sealed class RunDto
