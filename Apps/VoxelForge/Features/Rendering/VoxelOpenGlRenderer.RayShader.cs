@@ -236,7 +236,8 @@ internal sealed partial class VoxelOpenGlRenderer
             if (Dissolved(world, normal, fromCamera, int(vData.x >> 16u))) discard;
             float range = length(fromCamera);
             ivec3 l = p & 15;
-            int layer = int(cell >> 16);
+            bool micro = (cell & 0x80000000u) != 0u; // RayChunkVolume.MicroFlag
+            int layer = int((cell >> 16) & 0x7FFFu);
             if (meta.w != 0u)
             {
                 int m = int(meta.w) - 1;
@@ -249,7 +250,10 @@ internal sealed partial class VoxelOpenGlRenderer
             vec4 texel = textureGrad(uAtlas, vec3(uv, float(layer)),
                 FaceUv(PlaneStep(uPixelRight, direction, normal, range), normal),
                 FaceUv(PlaneStep(uPixelUp, direction, normal, range), normal));
-            vec3 color = Shade(texel.rgb, normal, ChunkLight(int(vData.y), local, normal));
+            // Faces inside a 3D block (not on the cell border); microvoxels are lit like cubes.
+            int plane = l[axis] + (normal[axis] > 0.0 ? 1 : 0);
+            vec3 color = !micro && plane != 0 && plane != 16 ? ShadeInner(texel.rgb, normal)
+                : Shade(texel.rgb, normal, ChunkLight(int(vData.y), local, normal));
             FragColor = vec4(ApplyHaze(color, fromCamera), 1.0);
             vec4 clip = vec4(world, 1.0) * uModelViewProjection;
             gl_FragDepth = clamp((clip.z / clip.w) * 0.5 + 0.5, 0.0, 1.0);

@@ -7,10 +7,12 @@ namespace VoxelForge.Native;
 /// The tight bounds of a partial shape or microvoxel group inside one block cell.
 /// X, Y, Z are chunk-local; min/max are microvoxels 0..16 (max exclusive).
 /// Material is the dominant block's layer base + 1. Mask is the shape at 4x4x4
-/// (see <see cref="FarShapeMask"/>); 0 draws the whole bounds.
+/// (see <see cref="FarShapeMask"/>); 0 draws the whole bounds. Micro marks microvoxels,
+/// which are lit like cubes and not like the inside of a 3D block.
 /// </summary>
 internal readonly record struct FarBox(byte X, byte Y, byte Z,
-    byte MinX, byte MinY, byte MinZ, byte MaxX, byte MaxY, byte MaxZ, ushort Material, ulong Mask = 0);
+    byte MinX, byte MinY, byte MinZ, byte MaxX, byte MaxY, byte MaxZ, ushort Material, ulong Mask = 0,
+    bool Micro = false);
 
 /// <summary>
 /// A shape at 4x4x4: the sub-cells of 4^3 voxels that hold at least half their voxels,
@@ -76,6 +78,7 @@ internal sealed class FarChunkBuilder
         public int MinX = 16, MinY = 16, MinZ = 16, MaxX, MaxY, MaxZ, Count;
         public ulong Mask;
         public bool Unmasked;
+        public bool Shaped;
         public readonly Dictionary<ushort, int> Materials = new();
     }
 
@@ -99,7 +102,7 @@ internal sealed class FarChunkBuilder
     /// material, so a shape placed many times is only scanned once.
     /// </summary>
     public void AddBox(int x, int y, int z, int minX, int minY, int minZ,
-        int maxX, int maxY, int maxZ, int count, ushort material, ulong mask = 0)
+        int maxX, int maxY, int maxZ, int count, ushort material, ulong mask = 0, bool micro = false)
     {
         if (material == 0 || maxX <= minX || maxY <= minY || maxZ <= minZ) return;
         int index = Index(x, y, z);
@@ -113,6 +116,7 @@ internal sealed class FarChunkBuilder
         group.Count += count;
         group.Mask |= mask;
         group.Unmasked |= mask == 0;
+        group.Shaped |= !micro;
         group.Materials[material] = group.Materials.GetValueOrDefault(material) + count;
     }
 
@@ -152,7 +156,7 @@ internal sealed class FarChunkBuilder
                 boxes.Add(new FarBox((byte)x, (byte)y, (byte)z,
                     (byte)group.MinX, (byte)group.MinY, (byte)group.MinZ,
                     (byte)group.MaxX, (byte)group.MaxY, (byte)group.MaxZ, material,
-                    group.Unmasked ? 0 : group.Mask));
+                    group.Unmasked ? 0 : group.Mask, !group.Shaped));
         }
         return new FarChunk(_cells, boxes.ToArray());
     }
@@ -294,14 +298,14 @@ internal static class FarRegionMesher
                     if (region.Cube(x + dx, y + dy, z + dz) != 0 ||
                         HiddenByBox(region, face, x + dx, y + dy, z + dz, u, v, uMax, vMax, coarse)) continue;
                 }
-                AddFace(output, face, x, y, z, plane, u, v, uMax, vMax, box.Material);
+                AddFace(output, face, x, y, z, plane, u, v, uMax, vMax, box.Material, Inside(box, plane));
             }
         }
     }
 
     // A face of a sub-block rectangle of one cell; plane, u and v are in voxels.
     private static void AddFace(List<PackedVoxelVertex> output, int face, int x, int y, int z,
-        int plane, int u, int v, int uMax, int vMax, ushort material)
+        int plane, int u, int v, int uMax, int vMax, ushort material, bool inner = false)
     {
         (int cellPlane, int cellU, int cellV) = face switch
         {
@@ -309,8 +313,11 @@ internal static class FarRegionMesher
         };
         CubeFaceVertices.Add(output, face, cellPlane + plane * Unit, cellU + u * Unit, cellV + v * Unit,
             (uMax - u) * Unit, (vMax - v) * Unit, CubeFaceVertices.FaceLayer(material - 1, face),
-            u * Unit, v * Unit, 0f, 0f, 0f);
+            u * Unit, v * Unit, 0f, 0f, 0f, inner);
     }
+
+    // A face of a 3D block that is not on its cell's border.
+    private static bool Inside(in FarBox box, int plane) => !box.Micro && plane is > 0 and < 16;
 
     private static bool Bit(ulong mask, (int X, int Y, int Z) p) => (mask >> (p.X + 4 * (p.Y + 4 * p.Z)) & 1) != 0;
 
@@ -393,7 +400,7 @@ internal static class FarRegionMesher
                     for (int r = 0; r < height; r++) bits &= ~(row << (4 * (v + r)));
                     int u0 = Math.Max(u * 4, uMin), u1 = Math.Min((u + width) * 4, uMax);
                     int v0 = Math.Max(v * 4, vMin), v1 = Math.Min((v + height) * 4, vMax);
-                    if (u1 > u0 && v1 > v0) AddFace(output, face, x, y, z, plane, u0, v0, u1, v1, box.Material);
+                    if (u1 > u0 && v1 > v0) AddFace(output, face, x, y, z, plane, u0, v0, u1, v1, box.Material, Inside(box, plane));
                 }
             }
         }

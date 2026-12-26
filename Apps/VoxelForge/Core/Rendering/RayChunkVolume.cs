@@ -14,6 +14,8 @@ internal sealed class RayChunkVolume
     public const int Size = 16;
     public const int CellCount = Size * Size * Size;
     public const uint StopMarker = 0xFFFF;
+    /// <summary>Bit 31 of a cell: microvoxels, not a 3D block. The layer base keeps bits 16..30.</summary>
+    public const uint MicroFlag = 0x80000000u;
 
     /// <summary>Tight box in chunk microvoxels, max exclusive.</summary>
     public readonly record struct Bounds(int MinX, int MinY, int MinZ, int MaxX, int MaxY, int MaxZ)
@@ -59,7 +61,7 @@ internal sealed class RayChunkVolume
         private readonly Dictionary<string, int> _indices = new(StringComparer.Ordinal);
         private readonly List<RayShapeData> _shapes = new();
 
-        public void SetShape(int x, int y, int z, RayShapeData shape, ushort layerBase)
+        public void SetShape(int x, int y, int z, RayShapeData shape, ushort layerBase, bool micro = false)
         {
             ArgumentNullException.ThrowIfNull(shape);
             int cell = CellIndex(x, y, z);
@@ -69,7 +71,7 @@ internal sealed class RayChunkVolume
                 _shapes.Add(shape);
                 _indices.Add(shape.ContentKey, index);
             }
-            _cells[cell] = (uint)(index + 1) | (uint)layerBase << 16;
+            _cells[cell] = (uint)(index + 1) | (uint)layerBase << 16 | (micro ? MicroFlag : 0u);
         }
 
         public void SetStop(int x, int y, int z) => _cells[CellIndex(x, y, z)] = StopMarker;

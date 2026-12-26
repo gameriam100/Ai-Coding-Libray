@@ -130,7 +130,7 @@ internal static class RegionLodDiagnostics
         var one = new Dictionary<(int, int, int), FarChunk> { [(0, 0, 0)] = builder.Build() };
         List<PackedVoxelVertex> output = Mesh(one, 1);
         Require(output.Count > 6 * 4, "The legs must stay apart.");
-        Require(output.Any(v => v.Normal == 1 && MathF.Abs(Position(v).Y - 1.75f) < 0.01f),
+        Require(output.Any(v => (v.Normal & 7) == 1 && MathF.Abs(Position(v).Y - 1.75f) < 0.01f),
             "The underside of the top is missing.");
         Require(Mesh(one, 1, budget: 4).Count == 6 * 4, "Over the budget a shape is its bounds.");
 
@@ -237,7 +237,7 @@ internal static class RegionLodDiagnostics
                     }
                     for (int q = 0; q < output.Count; q += 4)
                     {
-                        if (output[q].Normal != face) continue;
+                        if ((output[q].Normal & 7) != face) continue;
                         var corners = Enumerable.Range(q, 4).Select(i => Split(output[i])).ToArray();
                         for (int u = (int)MathF.Round(corners.Min(c => c.U)); u < (int)MathF.Round(corners.Max(c => c.U)); u++)
                         for (int v = (int)MathF.Round(corners.Min(c => c.V)); v < (int)MathF.Round(corners.Max(c => c.V)); v++)
@@ -278,7 +278,7 @@ internal static class RegionLodDiagnostics
             for (int z = 0; z < 2; z++)
                 if (complete || y + z == 0) next.SetCube(0, y, z, 1);
             var chunks = new Dictionary<(int, int, int), FarChunk> { [(1, 0, 0)] = mine.Build(), [(2, 0, 0)] = next.Build() };
-            bool faced = Mesh(chunks, 2).Any(v => v.Normal == 2);
+            bool faced = Mesh(chunks, 2).Any(v => (v.Normal & 7) == 2);
             Require(faced != complete, "A border face must go only behind a solid area.");
         }
     }
