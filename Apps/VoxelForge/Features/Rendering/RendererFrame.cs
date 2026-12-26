@@ -223,7 +223,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
             if (skybox is not null)
             {
-                skybox.Draw(camera, renderWidth, renderHeight);
+                skybox.Draw(camera, renderWidth, renderHeight, optimizations.AtmosphericFade && !camera.Orthographic);
                 _lastTotalDrawCalls++;
             }
             if (skyPassStart != 0)
