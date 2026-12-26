@@ -9,13 +9,28 @@ internal sealed record StreamingFocus(
     double X, double Y, double Z,
     double AheadX, double AheadY, double AheadZ,
     double ForwardX, double ForwardZ,
-    Func<(int X, int Y, int Z), bool>? IsCached = null)
+    Func<(int X, int Y, int Z), bool>? IsCached = null,
+    double DrawnBlocks = 0)
 {
     private static StreamingFocus? _current;
     public static StreamingFocus? Current
     {
         get => Volatile.Read(ref _current);
         set => Volatile.Write(ref _current, value);
+    }
+}
+
+/// <summary>
+/// How far from the streaming position the last frame drew, in blocks, while a slow machine
+/// cuts the view distance; 0 while the whole view is drawn. Written by the render thread.
+/// </summary>
+internal static class DrawnDistance
+{
+    private static double _blocks;
+    public static double Blocks
+    {
+        get => Volatile.Read(ref _blocks);
+        set => Volatile.Write(ref _blocks, value);
     }
 }
 
@@ -33,6 +48,10 @@ internal static class StreamingPolicy
     public static bool IsNear(int dx, int dy, int dz) =>
         Math.Abs((long)dy) <= NearRadius && (long)dx * dx + (long)dz * dz <= NearRadius * NearRadius;
 
+    /// <summary>The camera's chunk and those touching it.</summary>
+    public static bool IsBeside(int dx, int dy, int dz) =>
+        Math.Abs((long)dx) <= 1 && Math.Abs((long)dy) <= 1 && Math.Abs((long)dz) <= 1;
+
     /// <summary>0 near, 1 in front, 2 the rest.</summary>
     public static int Tier(int chunkX, int chunkY, int chunkZ, StreamingFocus focus)
     {
@@ -43,16 +62,58 @@ internal static class StreamingPolicy
         return noSide || dx * focus.ForwardX + dz * focus.ForwardZ >= FrontCosine * length ? 1 : 2;
     }
 
-    /// <summary>Lower loads first: nearest ring, then in front, then the rest; by distance inside each.</summary>
+    /// <summary>A chunk this far beyond the drawn distance is loaded ahead of being drawn again.</summary>
+    private const double DrawnMargin = ChunkSize;
+    /// <summary>Time between two hidden chunks: they load only when nothing else does.</summary>
+    public const int HiddenLoadMilliseconds = 50;
+
+    /// <summary>True while the cut view distance keeps the chunk from being drawn.</summary>
+    public static bool IsHidden(int chunkX, int chunkZ, StreamingFocus focus)
+    {
+        if (focus.DrawnBlocks <= 0) return false;
+        double limit = focus.DrawnBlocks + DrawnMargin;
+        return Square(chunkX * (double)ChunkSize + 8 - focus.X) +
+            Square(chunkZ * (double)ChunkSize + 8 - focus.Z) > limit * limit;
+    }
+
+    /// <summary>Lower loads first: nearest ring, then in front, then the rest; by distance inside each.
+    /// Chunks the view does not reach just now come after all others.</summary>
     public static double Priority(int chunkX, int chunkY, int chunkZ, StreamingFocus focus)
     {
         double x = chunkX * (double)ChunkSize + 8, y = chunkY * (double)ChunkSize + 8, z = chunkZ * (double)ChunkSize + 8;
         double here = Square(x - focus.X) + Square(y - focus.Y) + Square(z - focus.Z);
         double ahead = Square(x - focus.AheadX) + Square(y - focus.AheadY) + Square(z - focus.AheadZ);
-        return Tier(chunkX, chunkY, chunkZ, focus) * TierWeight + Math.Min(here, ahead);
+        int tier = Tier(chunkX, chunkY, chunkZ, focus);
+        if (tier > 0 && IsHidden(chunkX, chunkZ, focus)) tier += 2;
+        return tier * TierWeight + Math.Min(here, ahead);
     }
 
     public static int Chunk(double block) => (int)Math.Floor(block / ChunkSize);
+
+    /// <summary>
+    /// With more chunks than this showing nothing (first load, teleport), each first gets its
+    /// far data as a draft: the whole view is there at once and sharpens near to far.
+    /// </summary>
+    public const int DraftBurst = 128;
+
+    /// <summary>Extra blocks, so a chunk has its full data before its region can be drawn from its chunks.</summary>
+    public const float FullDetailMargin = 24f;
+
+    /// <summary>
+    /// True while the chunk's region is drawn as a far mesh both from the camera and from
+    /// where it will be (the camera plus the lead), so far data is all the chunk needs.
+    /// </summary>
+    /// <param name="switchDistance">Where regions become far meshes; 0 when they never do.</param>
+    public static bool IsFarOnly(int chunkX, int chunkY, int chunkZ, double x, double y, double z,
+        double leadX, double leadY, double leadZ, float switchDistance)
+    {
+        if (switchDistance <= 0) return false;
+        float limit = switchDistance + RegionLod.Hysteresis + FullDetailMargin;
+        int rx = ChunkRegionMath.FloorDivTwo(chunkX), ry = ChunkRegionMath.FloorDivTwo(chunkY),
+            rz = ChunkRegionMath.FloorDivTwo(chunkZ);
+        return RegionLod.DistanceToRegion((float)x, (float)y, (float)z, rx, ry, rz) > limit &&
+            RegionLod.DistanceToRegion((float)(x + leadX), (float)(y + leadY), (float)(z + leadZ), rx, ry, rz) > limit;
+    }
 
     private static double Square(double value) => value * value;
 }
@@ -182,5 +243,17 @@ internal sealed class StreamingDistance
         Cap = Cap + 1 >= requested ? int.MaxValue : Cap + 1;
         _lastChange = _lastRaise = seconds;
         return true;
+    }
+
+    /// <summary>
+    /// Something else lowered the distance (the graphics memory is full): grow back from there
+    /// as from a shortfall, waiting longer when the last try did not hold.
+    /// </summary>
+    public void Lowered(double seconds, int radius)
+    {
+        if (seconds - _lastRaise < 5) _raiseWait = Math.Min(30, _raiseWait * 2);
+        _lastRaise = double.NegativeInfinity; // one failed try counts once
+        Cap = radius;
+        _lastChange = seconds;
     }
 }

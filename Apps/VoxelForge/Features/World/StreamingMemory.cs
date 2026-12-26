@@ -74,7 +74,8 @@ public partial class MainWindow
         long cached = _meshCache.Bytes;
         long wanted = _chunkBytesTotal - cached + _renderBackend.PendingChunkUploadBytes +
             MemoryBudget.MaxLoadsInFlight * ChunkEstimateBytes;
-        long allowed = ChunkCacheBudget.Bytes(MemoryBudget.TotalLimitBytes, MemoryBudget.GpuLimitBytes,
+        // The 2D view draws all that is loaded, so it keeps nothing for later.
+        long allowed = _twoDMode && !_isInteractive ? 0 : ChunkCacheBudget.Bytes(MemoryBudget.TotalLimitBytes, MemoryBudget.GpuLimitBytes,
             MemoryBudget.GpuBytes, wanted,
             MemoryBudget.Pressure != MemoryPressure.Normal || MemoryBudget.ViewRadiusCap != int.MaxValue);
         bool removed = false;
@@ -113,7 +114,7 @@ public partial class MainWindow
         // Only a level first-person view has a front; an orbit camera sees all sides.
         bool sided = _isInteractive && Math.Abs(_pitch) < 1.2;
         _streamingFocus = new StreamingFocus(camera.X, camera.Y, camera.Z, ahead.X, ahead.Y, ahead.Z,
-            sided ? -Math.Sin(_yaw) : 0, sided ? -Math.Cos(_yaw) : 0, _meshCache.Contains);
+            sided ? -Math.Sin(_yaw) : 0, sided ? -Math.Cos(_yaw) : 0, _meshCache.Contains, DrawnDistance.Blocks);
         StreamingFocus.Current = _streamingFocus;
         return _streamingFocus;
     }
@@ -129,6 +130,8 @@ public partial class MainWindow
     {
         bool hadSide = sorted.ForwardX != 0 || sorted.ForwardZ != 0, hasSide = now.ForwardX != 0 || now.ForwardZ != 0;
         if (hadSide != hasSide) return true;
+        // The cut view distance moved by a chunk or more.
+        if (Math.Abs(sorted.DrawnBlocks - now.DrawnBlocks) >= RenderChunkSize) return true;
         // Turned more than 30 degrees.
         if (hasSide && sorted.ForwardX * now.ForwardX + sorted.ForwardZ * now.ForwardZ < 0.866) return true;
         static (int, int, int) Chunk(double x, double y, double z) =>

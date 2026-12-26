@@ -34,6 +34,12 @@ A 4x4x4 cube of a multi-material shape keeps its most common material. A full bl
 
 A change of level cross-fades for 250 ms: the two forms use complementary dots (`RegionFade`), frames are requested while it runs.
 
+### Chunks seen only through their region
+
+A chunk whose region is farther than the switch distance plus a margin, from the camera and from where it will be in a second (`StreamingPolicy.IsFarOnly`), is built as far data alone: no occupancy capture, mesh or ray volume (`FarOnly`). It gets a light volume only if a block shades it or a lamp reaches it; under the open sky the default full light is the same, apart from the corner shading, which is lost at that distance. Before its region can be drawn from chunks it goes back to streaming for its full data (`UpdateChunkDetail`); the renderer keeps the far mesh up while any chunk of the region is far-only, so there is no hole. A chunk that had its full data keeps it when it is rebuilt. Far-only results without light cost the GPU nothing and skip the per-frame upload and in-flight limits.
+
+Streaming fills holes first: a chunk waiting for its full data is on screen as far mesh, so it queues after every chunk that shows nothing, unless it touches the camera's chunk (`StreamingPolicy.IsBeside`). When more than `StreamingPolicy.DraftBurst` wanted chunks show nothing (first load, teleport), each of them beyond the camera's neighbours is first built as a draft: far data without light, the same path as above, so the whole view appears at once as exact blocks without corner shading, and the drafts are then upgraded near to far. A region that shows nothing otherwise may start its far mesh with up to 32 builds in flight (4 for rebuilds) and show a slightly old one.
+
 ## The 1.6 look
 
 Defaults draw faces as 1.6 did; keep it that way.
@@ -56,9 +62,11 @@ With `Optimizations.EdgeDots` the last 16 blocks of the render distance dissolve
 
 The RAM setting bounds what streaming can free again: meshes, light and ray data, uploads and snapshots, on CPU and GPU (`ChunkCost`). The process size never gates loading; only the PC's free memory and driver refusals do, as a safety net.
 
-Order (`StreamingPolicy.Priority`): chunks within 3 of the camera, then those in view, then the rest, each nearest first, counting the position about one second ahead. Uploads use the same order. Near chunks always load. A chunk that does not fit replaces worse loaded ones; when one in view still does not fit, `StreamingDistance` shortens the view in steps (never below 3), shows "Memory: N chunks", and grows it back when the next ring fits.
+Order (`StreamingPolicy.Priority`): chunks within 3 of the camera, then those in view, then the rest, each nearest first, counting the position about one second ahead. Uploads use the same order. Near chunks always load. A chunk that does not fit replaces worse loaded ones; when one in view still does not fit, `StreamingDistance` shortens the view in steps (never below 3), shows "Memory: N chunks", and grows it back when the next ring fits. `GpuViewCap` (see GPU memory) grows back the same way, when the next ring would fit beside what was loaded when the graphics memory was full. Neither cap grows before everything inside it is loaded.
 
-A finished chunk that leaves the view keeps its meshes (`ChunkMeshCache`, oldest dropped first), so walking back builds nothing. The cache gets at most an eighth of the RAM setting and of the GPU limit, only what the wanted chunks leave free, and nothing while memory limits the view or the GPU budget is over 80 % used. Edits, remeshing and a full GPU drop cached chunks first.
+While a slow machine draws less than the view distance (speed cap), chunks more than one chunk beyond the drawn distance (`DrawnDistance`) load after all others and only when nothing else is on its way, one every 50 ms (`StreamingPolicy.IsHidden`).
+
+A finished chunk that leaves the view keeps its meshes (`ChunkMeshCache`, oldest dropped first), so walking back builds nothing. The cache gets at most an eighth of the RAM setting and of the GPU limit, only what the wanted chunks leave free, and nothing while memory limits the view or the GPU budget is over 80 % used. Edits, remeshing and a full GPU drop cached chunks first. The 2D view draws all that is loaded and keeps none.
 
 Loading leaves slack in the managed heap. Once streaming is done and the view has rested, one compacting collection gives it back (`HeapTrim`, only for heaps up to 384 MB of live data).
 

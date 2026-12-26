@@ -209,6 +209,7 @@ public partial class MainWindow
             manifestChanged || rangeChanged || force ||
             ChunkDistanceMath.GetSquaredDistance3D(sortDx, sortDy, sortDz) >= (UInt128)16;
         bool orderStale = _sortedFocus is null || SortIsStale(_sortedFocus, focus);
+        UpdateChunkDetail(focus);
 
         // Streaming retention still updates at every 16-block boundary, but the
         // chunks are only gathered again after four chunks of travel or a world/range change.
@@ -272,7 +273,7 @@ public partial class MainWindow
         foreach (var key in _urgentChunkRemovalBuffer)
             _urgentChunkBuilds.Remove(key);
         removedAny |= TrimMeshCache();
-        if (removedAny) OpenGlViewport?.InvalidateVisual();
+        if (removedAny) RequestViewportRender();
         // Only after a change that can free room, so standing still never rebuilds.
         if (removedAny || cameraChunkChanged || rangeChanged) RetryRefusedChunks();
 
@@ -296,7 +297,7 @@ public partial class MainWindow
         if (buildSlots > 0)
         {
             var admission = new StreamingAdmission<RenderChunkKey>(_cachedRenderChunkKeys, used, budget,
-                ChunkEstimateBytes, key => _chunkBytes.GetValueOrDefault(key),
+                ChunkEstimateBytes, key => AwaitsFullDetail(key) ? 0 : _chunkBytes.GetValueOrDefault(key),
                 key => StreamingPolicy.IsNear(key.X - cameraChunkX, key.Y - cameraChunkY, key.Z - cameraChunkZ),
                 key =>
                 {
@@ -305,11 +306,17 @@ public partial class MainWindow
                 });
             // QueueChunkBuild captures its immutable mesh snapshot synchronously on
             // the UI thread. Bound cumulative snapshot preparation per dispatcher
-            // pass so several expensive chunks cannot monopolize one frame.
-            const double snapshotPreparationBudgetMs = 6.0;
+            // pass, so that with the last chunk and a collection it stays under 8 ms.
+            const double snapshotPreparationBudgetMs = 4.0;
             long snapshotBudgetStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             long snapshotBudgetTicks = (long)(snapshotPreparationBudgetMs *
                 System.Diagnostics.Stopwatch.Frequency / 1000.0);
+            // A chunk that shows nothing is a hole; one that waits for full detail is on screen
+            // as far mesh already. Holes go first, except right beside the camera.
+            _deferredUpgrades.Clear();
+            // Best chunk of those a slow machine does not draw just now.
+            int hidden = -1;
+            bool drafting = HasManyHoles(Wanted);
             for (int i = 0; i < _cachedRenderChunkKeys.Length; i++)
             {
                 if (queued > 0 &&
@@ -321,6 +328,18 @@ public partial class MainWindow
                 RenderChunkKey key = _cachedRenderChunkKeys[i];
                 if (!Wanted(key)) continue;
                 if (_chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key)) continue;
+                bool beside = StreamingPolicy.IsBeside(
+                    key.X - cameraChunkX, key.Y - cameraChunkY, key.Z - cameraChunkZ);
+                if (!beside && StreamingPolicy.IsHidden(key.X, key.Z, focus))
+                {
+                    if (hidden < 0) hidden = i;
+                    continue;
+                }
+                if (AwaitsFullDetail(key) && !beside)
+                {
+                    _deferredUpgrades.Add(i);
+                    continue;
+                }
                 if (!admission.TryAdmit(i))
                 {
                     // Chunks behind may stay out; a missing one in view shortens the distance.
@@ -330,12 +349,33 @@ public partial class MainWindow
                             horizontalRadiusChunks, verticalRadiusChunks);
                     break;
                 }
-                QueueChunkBuild(key, bypassDebounce: true);
+                QueueChunkBuild(key, bypassDebounce: true,
+                    draft: drafting && !beside && !_chunkMeshesStale.Contains(key));
                 queued++;
                 if (queued >= buildSlots) break;
             }
+            foreach (int i in _deferredUpgrades)
+            {
+                if (queued >= buildSlots || snapshotBudgetSpent) break;
+                if (queued > 0 &&
+                    System.Diagnostics.Stopwatch.GetTimestamp() - snapshotBudgetStarted >= snapshotBudgetTicks)
+                {
+                    snapshotBudgetSpent = true;
+                    break;
+                }
+                if (!admission.TryAdmit(i)) break;
+                QueueChunkBuild(_cachedRenderChunkKeys[i], bypassDebounce: true);
+                queued++;
+            }
+            // Never counts as a shortfall: nothing that is on screen is missing.
+            if (hidden >= 0 && HasSpareTimeForHidden(queued) && admission.TryAdmit(hidden))
+            {
+                QueueChunkBuild(_cachedRenderChunkKeys[hidden], bypassDebounce: true);
+                _lastHiddenLoad = _streamingClock.ElapsedMilliseconds;
+                queued++;
+            }
             used = admission.Used;
-            if (admission.Evicted > 0) OpenGlViewport?.InvalidateVisual();
+            if (admission.Evicted > 0) RequestViewportRender();
         }
 
         bool hasMoreInRange = !blocked && HasUnbuiltChunks(Wanted);
@@ -352,8 +392,13 @@ public partial class MainWindow
                 ScheduleHeapTrim();
             }
         }
-        SetStreamingRecheck(blocked || MemoryBudget.MemoryRadiusCap != int.MaxValue);
-        StepStreamingDistance(shortfall, used, budget, cameraChunkX, cameraChunkY, cameraChunkZ);
+        SetStreamingRecheck(blocked || MemoryBudget.ViewRadiusCap != int.MaxValue);
+        // The caps grow only once all inside them is loaded (that includes what a slow
+        // machine leaves out for now): before that, "used" says nothing about what fits.
+        bool loading = hasMoreInRange || queued > 0 || activeBuilds > 0 || pendingUploads > 0;
+        StepStreamingDistance(shortfall, loading ? budget : used, budget,
+            cameraChunkX, cameraChunkY, cameraChunkZ);
+        StepGpuViewCap(loading, cameraChunkX, cameraChunkY, cameraChunkZ);
     }
 
     /// <summary>

@@ -243,7 +243,14 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         get
         {
             if (Volatile.Read(ref _pendingGpuWork) == 0) return 0;
-            lock (_commandSync) return _pendingChunkUploads.Count;
+            lock (_commandSync)
+            {
+                // Plain far-only chunks cost nothing to take over and do not hold back streaming.
+                int count = 0;
+                foreach (IndexedChunkMesh mesh in _pendingChunkUploads.Values)
+                    if (!mesh.FreeToUpload) count++;
+                return count;
+            }
         }
     }
 

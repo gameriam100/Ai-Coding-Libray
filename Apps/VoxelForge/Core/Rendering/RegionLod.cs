@@ -44,6 +44,19 @@ internal static class RegionLod
         return level;
     }
 
+    /// <summary>
+    /// The level a region should show. A chunk with far data only forces a far mesh; such a
+    /// mesh does not count for the hysteresis, so a near region goes back to its chunks.
+    /// </summary>
+    /// <param name="forced">The last result's value for this region.</param>
+    public static (int Level, bool Forced) Wanted(int shown, bool forced, float distance, float switchDistance,
+        bool farOnly)
+    {
+        int level = Level(forced ? 0 : shown, distance, switchDistance);
+        forced = level == 0 && (farOnly || (forced && shown > 0));
+        return (farOnly ? Math.Max(level, 1) : level, forced);
+    }
+
     /// <summary>Distance from a point to the nearest point of a 32^3 region.</summary>
     public static float DistanceToRegion(float x, float y, float z, int regionX, int regionY, int regionZ)
     {
@@ -139,6 +152,11 @@ internal static class GpuViewCap
         while (Interlocked.CompareExchange(ref _radius, radiusChunks, current) != current);
         return true;
     }
+
+    /// <summary>There is room again. Does nothing when the radius was lowered meanwhile.</summary>
+    /// <param name="from">The radius the caller decided from.</param>
+    public static bool Raise(int from, int to) =>
+        to > from && Interlocked.CompareExchange(ref _radius, to, from) == from;
 
     /// <summary>The world or the chosen view distance changed: try the full radius again.</summary>
     public static void Reset() => Volatile.Write(ref _radius, int.MaxValue);

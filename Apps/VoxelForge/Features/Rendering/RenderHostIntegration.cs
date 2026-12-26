@@ -363,6 +363,7 @@ public partial class MainWindow
                 if (chunks != int.MaxValue && chunks != _shownGpuCap) ShowStatus("GPU full");
                 _shownGpuCap = chunks;
                 ForgetEvictedChunks(evicted);
+                NoteGpuFull(chunks);
                 _chunkBuildQueueDirty = true;
                 UpdateChunkVisibility(true);
             }));

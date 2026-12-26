@@ -10,6 +10,9 @@ internal static class StreamingPolicyDiagnostics
         VerifyAdmission();
         VerifyDistance();
         VerifyWorkers();
+        VerifyFarOnly();
+        VerifyHiddenByCut();
+        VerifyGpuGrowsBack();
         Console.WriteLine("Streaming policy diagnostics passed.");
     }
 
@@ -25,6 +28,8 @@ internal static class StreamingPolicyDiagnostics
     {
         Require(StreamingPolicy.IsNear(3, 0, 0) && StreamingPolicy.IsNear(2, -3, 2) &&
             !StreamingPolicy.IsNear(3, 0, 1) && !StreamingPolicy.IsNear(0, 4, 0), "Near is three chunks around.");
+        Require(StreamingPolicy.IsBeside(1, -1, 1) && !StreamingPolicy.IsBeside(2, 0, 0) &&
+            !StreamingPolicy.IsBeside(0, -2, 0) && !StreamingPolicy.IsBeside(0, 0, 2), "Beside is the touching chunks.");
         StreamingFocus east = East();
         double Rank(int x, int z) => StreamingPolicy.Priority(x, 0, z, east);
         Require(Rank(-3, 0) < Rank(4, 0), "The nearest ring comes first, also behind.");
@@ -34,6 +39,37 @@ internal static class StreamingPolicyDiagnostics
             StreamingPolicy.Tier(0, 0, 9, east) == 2, "Front is a cone around the view.");
         Require(StreamingPolicy.Tier(-6, 0, 0, east with { ForwardX = 0 }) == 1, "No direction prefers no side.");
         Require(StreamingPolicy.Priority(12, 0, 0, East(8 + 96)) < Rank(8, 0), "The predicted position counts.");
+    }
+
+    // A slow machine draws 64 blocks: what lies beyond loads after everything else.
+    private static void VerifyHiddenByCut()
+    {
+        StreamingFocus all = East(), cut = all with { DrawnBlocks = 64 };
+        Require(!StreamingPolicy.IsHidden(30, 0, all), "Without a cut nothing is hidden.");
+        Require(StreamingPolicy.IsHidden(6, 0, cut) && StreamingPolicy.IsHidden(0, -6, cut) &&
+            !StreamingPolicy.IsHidden(4, 0, cut) && !StreamingPolicy.IsHidden(3, 3, cut), "One chunk past the drawn distance.");
+        double Rank(int x, StreamingFocus focus) => StreamingPolicy.Priority(x, 0, 0, focus);
+        Require(Rank(6, all) < Rank(-4, all), "Uncut: in front first.");
+        Require(Rank(-4, cut) < Rank(6, cut), "Cut: the drawn chunk behind comes before the hidden one in front.");
+        Require(Rank(6, cut) < Rank(-6, cut), "Hidden ones keep their order.");
+        Require(Rank(3, cut) == Rank(3, all), "Near chunks are never put back.");
+    }
+
+    // The graphics memory was full: the distance comes back ring by ring when it fits.
+    private static void VerifyGpuGrowsBack()
+    {
+        var distance = new StreamingDistance();
+        static long Ring(int radius) => 10;
+        distance.Lowered(0, 6);
+        Require(distance.Cap == 6, "Taken over from the renderer.");
+        Require(!distance.Step(0.5, 12, false, 50, 100, Ring), "Not at once.");
+        Require(!distance.Step(2, 12, false, 85, 100, Ring), "Not without room.");
+        Require(distance.Step(2, 12, false, 50, 100, Ring) && distance.Cap == 7, "Room: one ring back.");
+        // It did not fit after all: the next try waits twice as long, however many notices come.
+        distance.Lowered(2.5, 6);
+        distance.Lowered(2.6, 6);
+        Require(!distance.Step(4, 12, false, 50, 100, Ring), "A failed try waits longer.");
+        Require(distance.Step(4.7, 12, false, 50, 100, Ring) && distance.Cap == 7, "Two seconds, not four.");
     }
 
     private static void VerifyPrediction()
@@ -151,6 +187,41 @@ internal static class StreamingPolicyDiagnostics
         var raised = Failed(out start);
         raised.ResetWait();
         Require(raised.Step(start + 1, 12, false, 0, 100, Ring) && raised.Cap == 11, "More memory: at once.");
+    }
+
+    private static void VerifyFarOnly()
+    {
+        // Camera at the origin, switch distance 100: far data is enough beyond 132 blocks.
+        static bool Far(int chunkX, double leadX = 0, float switchDistance = 100) =>
+            StreamingPolicy.IsFarOnly(chunkX, 0, 0, 1, 1, 1, leadX, 0, 0, switchDistance);
+        Require(!Far(0) && !Far(6) && !Far(8), "Near regions get full data.");
+        Require(Far(10) && Far(-12), "Distant regions need far data only.");
+        Require(Far(8) == Far(9) && Far(10) == Far(11), "Both chunks of a region agree.");
+        Require(!Far(10, leadX: 40), "Full data ahead of the movement, before the camera is there.");
+        Require(Far(-12, leadX: 40), "Behind stays far.");
+        Require(!Far(30, switchDistance: 0), "Without far meshes everything is built in full.");
+        float near = 100 + RegionLod.Hysteresis;
+        for (int chunk = 0; chunk < 40; chunk++)
+            if (Far(chunk))
+                Require(RegionLod.DistanceToRegion(1, 1, 1, chunk >> 1, 0, 0) > near,
+                    $"Chunk {chunk}: a far-only region is never one the renderer draws from chunks.");
+
+        var builder = new FarChunkBuilder();
+        builder.SetCube(1, 2, 3, 5);
+        FarChunk data = builder.Build();
+        IndexedChunkMesh farOnly = IndexedChunkMesh.Empty with { FarOnly = true, Far = data };
+        Require(!farOnly.IsEmpty && (IndexedChunkMesh.Empty with { Far = data }).IsEmpty &&
+            (IndexedChunkMesh.Empty with { FarOnly = true }).IsEmpty, "Only far-only data keeps a faceless chunk.");
+
+        var again = new FarChunkBuilder();
+        again.SetCube(1, 2, 3, 5);
+        Require(data.Same(again.Build()), "Same blocks, same far mesh.");
+        again = new FarChunkBuilder();
+        again.SetCube(1, 2, 3, 6);
+        Require(!data.Same(again.Build()), "Another material changes the far mesh.");
+        again = new FarChunkBuilder();
+        again.AddVoxels(1, 2, 3, 0, 0, 0, 16, 8, 16, 5);
+        Require(!data.Same(again.Build()), "A slab is not a cube.");
     }
 
     private static void VerifyWorkers()

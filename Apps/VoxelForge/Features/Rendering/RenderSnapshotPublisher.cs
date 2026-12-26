@@ -116,10 +116,7 @@ public partial class MainWindow
                 _motionScalePercent, _hardwareTuning.MotionScaleFloor, _activeAntiAliasingSamples,
                 _hardwareTuning.UploadMilliseconds,
                 GpuLimitPercent: _gpuLimitEnabled ? DefaultGpuLimitPercent : 0,
-                FarDistance: _microvoxelLodEnabled && !camera.Orthographic
-                    ? RegionLod.SwitchDistance(pixelWidth * _renderResolutionScale, camera.FieldOfViewRadians,
-                        _hardwareTuning.Tier switch { HardwareTier.Low => 0.75, HardwareTier.High => 1.25, _ => 1.0 })
-                    : 0f,
+                FarDistance: FarSwitchDistance(pixelWidth),
                 StreamCenter: new OpenTK.Mathematics.Vector3((float)streamCenter.X, (float)streamCenter.Y, (float)streamCenter.Z));
             if (collectPhaseMetrics)
             {
@@ -127,6 +124,7 @@ public partial class MainWindow
                     1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 _performancePhases.RecordRenderSnapshotPreparation(snapshotPreparationMilliseconds);
             }
+            NoteDetailView();
             _renderCoordinator.Publish(in frameSnapshot);
             _renderHost.RequestRender();
         }

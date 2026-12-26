@@ -11,7 +11,8 @@ namespace VoxelForge.Native;
 /// </summary>
 internal sealed partial class VoxelOpenGlRenderer
 {
-    private const int MaxFarBuildsInFlight = 4;
+    // Rebuilds keep their old mesh on screen and can wait; a region that shows nothing cannot.
+    private const int MaxFarBuildsInFlight = 4, MaxFirstFarBuildsInFlight = 32;
 
     private sealed class FarMesh
     {
@@ -24,6 +25,7 @@ internal sealed partial class VoxelOpenGlRenderer
     {
         public long Revision;
         public bool Building;
+        public bool Forced;
         public readonly LevelSwap Swap = new();
         private readonly FarMesh[] _meshes = [new(), new(), new()];
         public FarMesh At(int level) => _meshes[level - 1];
@@ -51,7 +53,13 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             if (!_farChunks.Remove(key)) return;
         }
-        else _farChunks[key] = chunk;
+        else
+        {
+            // A chunk that gets its full data has the same far form: nothing to rebuild.
+            bool same = _farChunks.TryGetValue(key, out FarChunk? previous) && previous.Same(chunk);
+            _farChunks[key] = chunk;
+            if (same) return;
+        }
 
         var region = new GraphicsRegionKey(ChunkRegionMath.FloorDivTwo(key.X),
             ChunkRegionMath.FloorDivTwo(key.Y), ChunkRegionMath.FloorDivTwo(key.Z));
@@ -68,27 +76,35 @@ internal sealed partial class VoxelOpenGlRenderer
     }
 
     /// <summary>What a region shows this frame; null draws just its chunks.</summary>
-    private FarRegion? UpdateFarRegion(GraphicsRegionKey region, Vector3 eye, float switchDistance, double now)
+    /// <param name="farOnly">A chunk of the region has far data only and cannot be drawn itself.</param>
+    private FarRegion? UpdateFarRegion(GraphicsRegionKey region, Vector3 eye, float switchDistance, bool farOnly,
+        double now)
     {
         _farRegions.TryGetValue(region, out FarRegion? state);
-        int wanted = RegionLod.Level(state?.Swap.Level ?? 0,
-            RegionLod.DistanceToRegion(eye.X, eye.Y, eye.Z, region.X, region.Y, region.Z), switchDistance);
+        // The far mesh stays up until the full data of all its chunks has arrived.
+        (int wanted, bool forced) = RegionLod.Wanted(state?.Swap.Level ?? 0, state?.Forced ?? false,
+            RegionLod.DistanceToRegion(eye.X, eye.Y, eye.Z, region.X, region.Y, region.Z), switchDistance, farOnly);
         if (state is null)
         {
             if (wanted == 0) return null;
             _farRegions.Add(region, state = new FarRegion());
         }
+        state.Forced = forced;
         LevelSwap swap = state.Swap;
         // A shown mesh may lag an edit by a frame; a swap needs a current one.
         bool Stale(int level) => level > 0 && state.At(level).BuiltRevision != state.Revision;
         int build = Stale(wanted) ? wanted : Stale(swap.Level) ? swap.Level : 0;
-        if (build > 0 && !state.Building && _farBuildsInFlight < MaxFarBuildsInFlight)
+        bool showsNothing = farOnly && swap.Level == 0;
+        if (build > 0 && !state.Building &&
+            _farBuildsInFlight < (showsNothing ? MaxFirstFarBuildsInFlight : MaxFarBuildsInFlight))
             StartFarBuild(region, state, build);
 
         if ((swap.Level > 0 && !state.At(swap.Level).HasMesh) || (swap.From > 0 && !state.At(swap.From).HasMesh))
             swap.Drop();
         bool wasSwapping = swap.Swapping;
-        swap.Update(wanted, wanted == 0 || (state.At(wanted).HasMesh && !Stale(wanted)), now);
+        // While chunks stream in, a mesh is rarely current. For chunks that show nothing
+        // otherwise, a slightly old one is better.
+        swap.Update(wanted, wanted == 0 || (state.At(wanted).HasMesh && (!Stale(wanted) || showsNothing)), now);
         // Keep one mesh per region once the old form has gone.
         if (wasSwapping && !swap.Swapping && swap.Level > 0)
             for (int level = 1; level <= RegionLod.Levels; level++)

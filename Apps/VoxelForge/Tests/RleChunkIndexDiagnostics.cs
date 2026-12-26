@@ -10,7 +10,22 @@ internal static class RleChunkIndexDiagnostics
         VerifyChunkRemovalAndReplacement();
         VerifySparseRegionColumnEnumeration();
         VerifyOccupiedSpanCaptureAndMutation();
+        VerifyCloneAnswersHeights();
         Console.WriteLine("PASS: RLE span splitting/merging, negative chunk indexing, sparse region queries, occupied vertical spans, and mutation-safe clearing.");
+    }
+
+    // The copy drops the height cache; what it answers must not change.
+    private static void VerifyCloneAnswersHeights()
+    {
+        var storage = new RleVoxelStorage();
+        storage.SetVoxelSpan(3, -5, 0, 9, 2);
+        if (storage.GetSurfaceHeight(3, -5, 256) != 8)
+            throw new InvalidDataException("A column reported the wrong height.");
+
+        RleVoxelStorage clone = storage.Clone();
+        storage.SetVoxelSpan(3, -5, 9, 5, 2);
+        if (clone.GetSurfaceHeight(3, -5, 256) != 8 || storage.GetSurfaceHeight(3, -5, 256) != 13)
+            throw new InvalidDataException("A copy lost or shared a column height.");
     }
 
     private static void VerifySpanSplittingAndMerging()
