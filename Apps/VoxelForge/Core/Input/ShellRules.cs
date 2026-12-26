@@ -30,17 +30,20 @@ internal static class ShellRules
     /// <summary>Panel widths before the UI size scales them.</summary>
     public const double MenuWidth = 400, BlocksWidth = 440, NarrowestPanel = 300;
 
-    /// <summary>Screen width the 3D view keeps beside the panels; the UI size does not scale it.</summary>
-    public const double SmallestView = 240;
+    /// <summary>One key of the touch pad, and the three in a row with their margins (unscaled).</summary>
+    public const double PadKeyWidth = 68, PadWidth = 3 * (PadKeyWidth + 6);
+
+    /// <summary>Screen width the 3D view keeps beside the panels: room for the touch pad and its margins.</summary>
+    public static double SmallestView(double uiScale) => Math.Max(250, Math.Ceiling(PadWidth * uiScale) + 28);
 
     /// <summary>Only one panel when even two narrow ones would squeeze the 3D view away.</summary>
     public static bool OneAtATime(double windowWidth, double uiScale) =>
-        windowWidth - 2 * NarrowestPanel * uiScale < SmallestView;
+        windowWidth - 2 * NarrowestPanel * uiScale < SmallestView(uiScale);
 
     /// <summary>Widths (unscaled) of the open panels; they give up space before the view does.</summary>
     public static (double Menu, double Blocks) PanelWidths(double windowWidth, double uiScale, PanelState state)
     {
-        double room = (windowWidth - SmallestView) / uiScale;
+        double room = (windowWidth - SmallestView(uiScale)) / uiScale;
         if (state is not { Menu: true, Blocks: true })
             return (Math.Clamp(room, NarrowestPanel, MenuWidth), Math.Clamp(room, NarrowestPanel, BlocksWidth));
         // Both reach the narrowest width at the same moment.
