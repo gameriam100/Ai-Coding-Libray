@@ -1,7 +1,8 @@
 namespace VoxelForge.Native;
 
+/// <param name="Optional">An extra that is simply left out when the atlas is full.</param>
 internal readonly record struct AtlasBlockTextures(
-    string Id, string? FallbackId, byte[] Top, byte[] Bottom, byte[] Side);
+    string Id, string? FallbackId, byte[] Top, byte[] Bottom, byte[] Side, bool Optional = false);
 
 /// <summary>
 /// Places each block's [top, bottom, side] triple in the atlas. Identical triples share
@@ -93,7 +94,7 @@ internal sealed class AtlasLayoutRegistry
         layerBases.Clear();
         foreach (var pair in next) layerBases[pair.Key] = pair.Value * LayersPerSlot;
         foreach (AtlasBlockTextures b in fallbacks)
-            layerBases[b.Id] = b.FallbackId is not null && next.TryGetValue(b.FallbackId, out int s)
+            if (!b.Optional) layerBases[b.Id] = b.FallbackId is not null && next.TryGetValue(b.FallbackId, out int s)
                 ? s * LayersPerSlot : 0;
         return moved;
     }

@@ -57,6 +57,7 @@ public partial class MainWindow
         var placements = new List<BakedPlacement>(instances.Count);
         var materialLayersByShape = new Dictionary<BakedBlockShape, int[]>();
         var definitions = new Dictionary<BakedBlockShape, BakedCustomShapeSnapshot>();
+        var farLayersByShape = new Dictionary<BakedBlockShape, int>();
         foreach (BakedBlockInstance instance in instances)
         {
             if (!layerBases.TryGetValue(instance.BlockId, out int layerBase)) continue;
@@ -73,6 +74,9 @@ public partial class MainWindow
                 }
             }
             definitions[instance.Shape] = customShapes[instance.BlockId];
+            if (!farLayersByShape.ContainsKey(instance.Shape))
+                farLayersByShape.Add(instance.Shape,
+                    layerBases.TryGetValue(instance.BlockId + FarShapePicture.IdSuffix, out int far1) ? far1 : -1);
             placements.Add(new BakedPlacement(
                 instance.Cell.X - key.X * RenderChunkSize,
                 instance.Cell.Y - key.Y * RenderChunkSize,
@@ -88,8 +92,8 @@ public partial class MainWindow
         foreach (BakedPlacement placement in meshed)
         {
             BakedCustomShapeSnapshot definition = definitions[placement.Shape];
-            RayShapeCache.For(definition.Occupancy, definition.Materials, placement.LayerBase, placement.Layers)
-                ?.AddTo(far, placement.X, placement.Y, placement.Z);
+            RayShapeCache.For(definition.Occupancy, definition.Materials, placement.LayerBase, placement.Layers,
+                farLayersByShape[placement.Shape])?.AddTo(far, placement.X, placement.Y, placement.Z);
         }
 
         bool Solid(int x, int y, int z) => IsChunkOccupied(occupancy, x, y, z);
@@ -101,7 +105,7 @@ public partial class MainWindow
             if (cullHiddenFaces && BakedChunkMesher.IsBuried(placement, Solid, ShapeAt)) continue;
             BakedCustomShapeSnapshot definition = definitions[placement.Shape];
             if (RayShapeCache.For(definition.Occupancy, definition.Materials,
-                placement.LayerBase, placement.Layers) is { } entry)
+                placement.LayerBase, placement.Layers, farLayersByShape[placement.Shape]) is { } entry)
                 assembler.Add(placement.X, placement.Y, placement.Z, entry);
         }
 

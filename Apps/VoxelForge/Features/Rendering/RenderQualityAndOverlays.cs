@@ -83,9 +83,40 @@ public partial class MainWindow
                 Tile(block.TopTexture ?? block.Texture),
                 Tile(block.BottomTexture ?? block.Texture),
                 Tile(block.SideTexture ?? block.Texture)));
+        AddFarShapePictures(textures, maxLayers, Tile);
         bool moved = _atlasLayout.Update(textures, maxLayers, _blockLayerBases);
         _renderBackend.SetTextureAtlas(_atlasLayout.Layers());
         if (moved) RemeshBuiltChunks();
+    }
+
+    // Multi-material shapes get a picture for their far boxes, after all blocks and
+    // only up to half of the layers they leave free.
+    private void AddFarShapePictures(List<AtlasBlockTextures> textures, int maxLayers,
+        Func<BitmapSource?, byte[]> tile)
+    {
+        int room = (maxLayers / AtlasLayoutRegistry.LayersPerSlot - _blocks.Count) / 2;
+        byte[][] Faces(BlockDefinition block) => new[]
+        {
+            tile(block.TopTexture ?? block.Texture),
+            tile(block.BottomTexture ?? block.Texture),
+            tile(block.SideTexture ?? block.Texture)
+        };
+        var byId = new Dictionary<string, BlockDefinition>(StringComparer.OrdinalIgnoreCase);
+        foreach (var block in _blocks) byId.TryAdd(block.Id, block);
+        foreach (var block in _blocks)
+        {
+            if (room <= 0) return;
+            if (block.CustomShapeVoxels is not { Length: RayShapeData.VoxelCount } shape ||
+                block.CustomShapeMaterials is not { Length: RayShapeData.VoxelCount } materials ||
+                block.CustomShapeColorIds is not { Length: > 0 } colorIds) continue;
+            byte[][] own = Faces(block);
+            byte[][]? picture = FarShapePicture.Bake(shape, materials,
+                Array.ConvertAll(colorIds, id => byId.TryGetValue(id, out var color) ? Faces(color) : own), own);
+            if (picture is null) continue;
+            textures.Add(new AtlasBlockTextures(block.Id + FarShapePicture.IdSuffix, null,
+                picture[0], picture[1], picture[2], Optional: true));
+            room--;
+        }
     }
 
     private static byte[] BitmapToBgra16(BitmapSource? source)

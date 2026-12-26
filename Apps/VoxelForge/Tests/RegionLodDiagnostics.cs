@@ -11,6 +11,7 @@ internal static class RegionLodDiagnostics
         VerifyGpuCap();
         VerifyFarContent();
         VerifyInsideCube();
+        VerifyFarPicture();
         Console.WriteLine("Region LOD diagnostics passed.");
     }
 
@@ -26,6 +27,7 @@ internal static class RegionLodDiagnostics
         Require(RegionLod.SwitchDistance(320, fov, 1) == 48f, "Lower clamp.");
         Require(RegionLod.SwitchDistance(8000, fov, 1) == 160f, "Upper clamp.");
         Require(RegionLod.SwitchDistance(8000, fov, 0.75) == 120f, "Tier scale.");
+        Require(RegionLod.SwitchDistance(320, fov, 0.75) == 48f, "A weak tier keeps the minimum.");
         Require(RegionLod.DistanceToRegion(16, 16, 16, 0, 0, 0) == 0f, "Inside a region.");
         Require(RegionLod.DistanceToRegion(-6, 16, 40, 0, 0, 0) == 10f, "Nearest point of a region.");
     }
@@ -65,6 +67,46 @@ internal static class RegionLodDiagnostics
         }
         finally { GpuViewCap.Reset(); }
         Require(GpuViewCap.Clamp(12) == 12, "Reset.");
+    }
+
+    // Lower half material 0, upper half material 1: the far picture must keep both.
+    private static void VerifyFarPicture()
+    {
+        static byte[][] Tiles(byte value) => new[] { Fill(value), Fill(value), Fill(value) };
+        static byte[] Fill(byte value) { var t = new byte[1024]; Array.Fill(t, value); return t; }
+        var occupancy = new bool[4096];
+        var materials = new byte[4096];
+        var layers = new ushort[4096];
+        for (int i = 0; i < 4096; i++)
+        {
+            int x = i & 15, y = i >> 8;
+            occupancy[i] = x < 12;
+            materials[i] = (byte)(y < 8 ? 0 : 1);
+            if (occupancy[i]) layers[i] = (ushort)(y < 8 ? 4 : 7);
+        }
+        byte[][] own = Tiles(1);
+        byte[][] palette0 = Tiles(40), palette1 = Tiles(200);
+        byte[][]? picture = FarShapePicture.Bake(occupancy, materials, new[] { palette0, palette1 }, own);
+        Require(picture is not null, "Two materials need a picture.");
+        Require(picture![0][0] == 200 && picture[1][0] == 40, "Top and bottom show what is seen.");
+        Require(picture[2][0] == 40 && picture[2][15 * 64] == 200, "Sides keep their bands.");
+        Require(picture[0][15 * 4] == 200 && picture[1][15 * 4] == 40, "Gaps take the average colour.");
+        Array.Clear(materials);
+        Require(FarShapePicture.Bake(occupancy, materials, new[] { palette0 }, own) is null, "One material needs none.");
+
+        for (int i = 0; i < 4096; i++) materials[i] = (byte)((i >> 8) < 8 ? 0 : 1);
+        RayShapeEntry entry = RayShapeCache.For(occupancy, materials, 3, new[] { 3, 6 }, 30)!;
+        Require(entry.Dominant == 31, "The far box uses the picture.");
+        Require(RayShapeCache.For(occupancy, materials, 3, new[] { 3, 6 })!.Dominant != 31, "Else its main material.");
+
+        var registry = new AtlasLayoutRegistry();
+        var bases = new Dictionary<string, int>();
+        registry.Update(new[]
+        {
+            new AtlasBlockTextures("a", null, Fill(1), Fill(1), Fill(1)),
+            new AtlasBlockTextures("a#far", null, Fill(2), Fill(2), Fill(2), Optional: true)
+        }, 3, bases);
+        Require(bases.ContainsKey("a") && !bases.ContainsKey("a#far"), "A full atlas drops the picture, not a block.");
     }
 
     private static void VerifyInsideCube()

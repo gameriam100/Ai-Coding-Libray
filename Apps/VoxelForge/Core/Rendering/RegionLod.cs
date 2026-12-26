@@ -12,12 +12,14 @@ internal static class RegionLod
 
     /// <summary>
     /// Blocks from the camera beyond which a region is drawn as one mesh: where a
-    /// block is about 16 pixels wide, scaled by the hardware tier.
+    /// block is about 16 pixels wide, scaled by the hardware tier and never nearer than
+    /// the minimum (weak machines would otherwise swap while blocks are still large).
     /// </summary>
     public static float SwitchDistance(double renderWidth, double horizontalFov, double tierScale)
     {
         double tangent = Math.Tan(Math.Clamp(horizontalFov, 0.05, Math.PI - 0.05) * 0.5);
-        return (float)(Math.Clamp(renderWidth / (32.0 * tangent), MinimumDistance, MaximumDistance) * tierScale);
+        double distance = Math.Clamp(renderWidth / (32.0 * tangent), MinimumDistance, MaximumDistance) * tierScale;
+        return (float)Math.Max(MinimumDistance, distance);
     }
 
     /// <summary>A region keeps its current form inside the hysteresis band.</summary>

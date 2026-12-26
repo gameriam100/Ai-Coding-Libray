@@ -12,7 +12,8 @@ internal sealed record RayShapeEntry(RayShapeData Shape, ushort LayerBase, ushor
 {
     private ushort _dominant;
 
-    /// <summary>The most common material (layer base + 1): the colour of the far box.</summary>
+    /// <summary>The atlas layers (base + 1) of the far box: the shape's baked picture,
+    /// else its most common material.</summary>
     public ushort Dominant
     {
         get
@@ -28,6 +29,8 @@ internal sealed record RayShapeEntry(RayShapeData Shape, ushort LayerBase, ushor
             return _dominant = best;
         }
     }
+
+    public void UseFarLayers(ushort layerBasePlusOne) => _dominant = layerBasePlusOne;
 
     /// <summary>Puts this shape's bounding box into a block cell of a far chunk.</summary>
     public void AddTo(FarChunkBuilder far, int x, int y, int z) =>
@@ -48,11 +51,13 @@ internal static class RayShapeCache
     private static readonly ConditionalWeakTable<bool[], Dictionary<Key, RayShapeEntry?>> Cache = new();
 
     /// <param name="materialLayers">Layer base per material index, or null for one material.</param>
-    public static RayShapeEntry? For(bool[] occupancy, byte[]? voxelMaterials, int layerBase, int[]? materialLayers)
+    /// <param name="farLayerBase">Layer base of the shape's far picture, or -1.</param>
+    public static RayShapeEntry? For(bool[] occupancy, byte[]? voxelMaterials, int layerBase, int[]? materialLayers,
+        int farLayerBase = -1)
     {
         if (voxelMaterials is null || materialLayers is null) (voxelMaterials, materialLayers) = (null, null);
         var key = new Key(voxelMaterials, materialLayers is null
-            ? layerBase.ToString() : layerBase + ":" + string.Join(',', materialLayers));
+            ? layerBase.ToString() : layerBase + ":" + string.Join(',', materialLayers) + ":" + farLayerBase);
         Dictionary<Key, RayShapeEntry?> entries = Cache.GetValue(occupancy, static _ => new());
         lock (entries)
         {
@@ -65,7 +70,9 @@ internal static class RayShapeCache
                     ? materialLayers[voxelMaterials[i]] : layerBase;
                 layers[i] = checked((ushort)(layer + 1));
             }
-            return entries[key] = RayShapeEntry.From(layers);
+            RayShapeEntry? entry = RayShapeEntry.From(layers);
+            if (materialLayers is not null && farLayerBase >= 0) entry?.UseFarLayers(checked((ushort)(farLayerBase + 1)));
+            return entries[key] = entry;
         }
     }
 }

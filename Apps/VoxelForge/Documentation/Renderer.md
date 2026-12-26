@@ -14,7 +14,7 @@ Built off-thread (`ChunkBuildQueue`) into one `IndexedChunkMesh`:
 
 ## Far regions
 
-Beyond about 16 pixels per block (48 to 160 blocks, scaled by hardware tier) a 32^3 region is one mesh built from its chunks' far data (`FarRegionMesher`). A region draws its chunks or its far mesh, never both, and keeps its chunks until the mesh is ready. Setting: "Far detail LOD". Off in the 2D view.
+Beyond about 16 pixels per block (up to 160 blocks, scaled by hardware tier, never under 48) a 32^3 region is one mesh built from its chunks' far data (`FarRegionMesher`). A region draws its chunks or its far mesh, never both, and keeps its chunks until the mesh is ready. Setting: "Far detail LOD". Off in the 2D view.
 
 ## GPU memory
 
@@ -22,5 +22,5 @@ Beyond about 16 pixels per block (48 to 160 blocks, scaled by hardware tier) a 3
 
 ## Limits
 
-- Far boxes use a shape's most common material, so multi-material shapes change colour at the switch.
+- Far boxes of multi-material custom shapes use a 16x16 top, bottom and side picture baked into the atlas (`FarShapePicture`); cells merged from several sources, loose microvoxels and shapes that no longer fit the atlas use their most common material.
 - GLSL: ASCII only, loop bounds from uniforms (Intel).
