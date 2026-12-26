@@ -5,12 +5,12 @@
 
 Audit baseline: VoxelForge 1.6.089 on `main`. The recent first-person fixes span native cursor visibility, WPF/Raw Input/GLFW routing, button-transition deduplication, and cursor clipping. The code scan found three concrete risks: Raw Input registration is treated as proof of a live event route; alternate button paths are suppressed during that state; and same-packet look deltas are applied after button hit-testing. The fallback capture path and dispatcher-dependent clip watchdog also need Windows runtime validation. These are source-level findings, not proof of the user's exact runtime failure.
 
-1. **Update 1 — make mouse-button routing authoritative and release-safe (in implementation as PR #217).**
-   - Keep Raw Input as the preferred source when registered, but leave native GLFW button callbacks active as a secondary route. WPF remains the final route when the native renderer is unavailable; route selection must not treat `IsRegistered` as proof that every Raw Input button packet is delivered.
-   - Pair short-lived source mirrors with the shared button-state gate so a complete press/release cycle delivered through Raw Input is not replayed by the native or WPF route, even if one route processes both transitions first. If Raw Input misses a button transition, the native route can still deliver it.
-   - Capture the native renderer window while a first-person button is held. Reconcile the logical held-button mask against Windows' physical left/right/middle button state and synthesize a release when an up event was lost; clear the native capture bit during recovery.
-   - Preserve intentional unlock and reset behavior on focus loss, menu transitions, gameplay exit, and source shutdown.
-   - **Acceptance:** Raw Input, silent/missing Raw Input button events, native fallback, and WPF fallback all preserve left/right/middle down/up exactly once. Hold-to-place/break, full fast click cycles, releasing outside the viewport, and focus/menu resets cannot leave a button logically or natively stuck.
+1. **Update 1 — mouse-button routing and release recovery (implemented in PR #217; VoxelForge 1.6.090).**
+   - Implemented Raw Input as the preferred source while keeping native GLFW button callbacks active as a secondary route. WPF remains the final route when the native renderer is unavailable; route selection does not treat `IsRegistered` as proof that every Raw Input button packet is delivered.
+   - Implemented short-lived source mirrors with the shared button-state gate so complete press/release cycles delivered through multiple paths are deduplicated, including when Raw Input and native callbacks arrive in different orders.
+   - Implemented native window capture while a first-person button is held, plus physical left/right/middle button-state reconciliation to synthesize releases when an up event was missed.
+   - Added regression diagnostics for source selection, full cross-source click cycles, native fallback when Raw Input is silent, and missing-release detection. Standalone diagnostics, incremental WPF build, and x64 single-file publish passed in Windows CI.
+   - **Remaining acceptance:** physically test Raw Input enabled but button events suppressed, forced registration failure, native-renderer-unavailable WPF fallback, hold-to-place/break, rapid clicks, releasing outside the viewport, and focus/menu transitions on Windows. CI does not validate physical cursor capture or in-app placement behavior.
 
 2. **Update 2 — centralize first-person pointer-lock lifecycle and enforcement.**
    - Give cursor hiding, the OS clip rectangle, and any required native capture one lifecycle owner with explicit locked/unlocked state.
