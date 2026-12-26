@@ -419,6 +419,7 @@ public partial class MainWindow
     {
         if (_curvePoints.Count < 2) { ShowStatus("\u2934 Tap 2+ points"); return; }
         Cell[] points = [.. _curvePoints];
+        _curvePoints.Clear();   // the next tap starts a new curve
         string block = PlacementBlock.Id;
         int thickness = (int)SelectionAmountSlider.Value;
         StartEditJob("Curve", _ =>
