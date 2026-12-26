@@ -10,7 +10,8 @@ internal static class MemoryBudget
     private const long Mb = 1024L * 1024L;
     private static long _totalLimitBytes = 2L * 1024L * Mb;
     public static long TotalLimitBytes => Interlocked.Read(ref _totalLimitBytes);
-    public const long GpuLimitBytes = 544L * Mb;
+    private static long _gpuLimitBytes = 544L * Mb;
+    public static long GpuLimitBytes => Interlocked.Read(ref _gpuLimitBytes);
     private const long GpuBaselineBytes = 96L * Mb;
     private const long ChunkReserveBytes = 4L * Mb;
     private static long _highBytes = 1720L * Mb;
@@ -28,7 +29,17 @@ internal static class MemoryBudget
     private const int RecoverSamples = 10;
     private const int MaxRadiusReduction = 8;
 
-    public const int MaxMeshWorkers = 2;
+    private static int _maxMeshWorkers = 2;
+    private static int _normalLoadsInFlight = 8;
+    public static int MaxMeshWorkers => Volatile.Read(ref _maxMeshWorkers);
+
+    /// <summary>Applies the limits that depend on the machine rather than on a preset.</summary>
+    public static void ConfigureHardwareLimits(int meshWorkers, int loadsInFlight, long gpuLimitBytes)
+    {
+        Volatile.Write(ref _maxMeshWorkers, Math.Max(1, meshWorkers));
+        Volatile.Write(ref _normalLoadsInFlight, Math.Max(1, loadsInFlight));
+        Interlocked.Exchange(ref _gpuLimitBytes, gpuLimitBytes);
+    }
 
     public static void ConfigureMemoryLimit(int gigabytes)
     {
@@ -70,7 +81,7 @@ internal static class MemoryBudget
 
     public static int MaxLoadsInFlight => Pressure switch
     {
-        MemoryPressure.Normal => 3,
+        MemoryPressure.Normal => Volatile.Read(ref _normalLoadsInFlight),
         MemoryPressure.High => 2,
         _ => 1
     };

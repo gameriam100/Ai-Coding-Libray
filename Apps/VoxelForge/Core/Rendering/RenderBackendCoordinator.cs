@@ -13,6 +13,7 @@ internal sealed class RenderBackendCoordinator
     private long _lastConsumedSequence;
     private RenderFrameSnapshot _lastSnapshot;
     private bool _hasLastSnapshot;
+    private int _invalidated;
     private int _contextOwnerThreadId;
     private int _renderCalls;
     private long _lastSnapshotAgeMicroseconds;
@@ -22,19 +23,41 @@ internal sealed class RenderBackendCoordinator
     public RenderBackendCoordinator(IVoxelRenderBackend backend)
     {
         _backend = backend ?? throw new ArgumentNullException(nameof(backend));
+        _backend.Invalidated += Invalidate;
+        _backend.RenderWorkReady += Invalidate;
     }
+
+    /// <summary>Raised from any thread when the render thread should look for work.</summary>
+    public event Action? Woken;
+
+    /// <summary>Something outside the snapshot changed what a frame would show.</summary>
+    public void Invalidate()
+    {
+        Interlocked.Exchange(ref _invalidated, 1);
+        Woken?.Invoke();
+    }
+
+    public bool ConsumeInvalidation() => Interlocked.Exchange(ref _invalidated, 0) != 0;
 
     public int ContextOwnerThreadId => Volatile.Read(ref _contextOwnerThreadId);
     public int RenderCalls => Volatile.Read(ref _renderCalls);
     public long LastSnapshotAgeMicroseconds => Interlocked.Read(ref _lastSnapshotAgeMicroseconds);
     public RenderFrameMetrics LastFrameMetrics => _backend.LastFrameMetrics;
+    public bool IsInitializationPending => _backend.IsInitializationPending;
+    public int PendingChunkUploadCount => _backend.PendingChunkUploadCount;
+    public bool HasLiveParticles => _backend.HasLiveParticles;
+    public double SkySpeed => _backend.GetSkyTimeSpeed() ?? 0;
     public bool HasPendingUploads => _backend.HasPendingUploads;
     public long PendingChunkUploadBytes => _backend.PendingChunkUploadBytes;
     public long PublishedSequence => _mailbox.PublishedSequence;
     public bool GraphicsShutdownRequested => Volatile.Read(ref _graphicsShutdownRequested) != 0;
     public bool GraphicsResourcesReleased => Volatile.Read(ref _graphicsReleaseState) == 2;
 
-    public void RequestGraphicsShutdown() => Interlocked.Exchange(ref _graphicsShutdownRequested, 1);
+    public void RequestGraphicsShutdown()
+    {
+        Interlocked.Exchange(ref _graphicsShutdownRequested, 1);
+        Woken?.Invoke();
+    }
 
     public bool TryReleaseGraphicsResourcesOnContextThread()
     {
@@ -55,13 +78,36 @@ internal sealed class RenderBackendCoordinator
         }
     }
 
-    public void Publish(in RenderFrameSnapshot snapshot) => _mailbox.Publish(in snapshot);
+    public void Publish(in RenderFrameSnapshot snapshot)
+    {
+        _mailbox.Publish(in snapshot);
+        Woken?.Invoke();
+    }
 
     /// <summary>
-    /// Runs only on the thread that owns the current OpenGL context. The native
-    /// GameWindow can reuse the last published frame while supplying a fresh delta.
+    /// Reads the newest published frame. <paramref name="changed"/> ignores fields
+    /// that do not alter the picture, so republishing an idle scene draws nothing.
     /// </summary>
-    public bool RenderLatestOnContextThread(bool reuseLastSnapshot = false, TimeSpan frameDelta = default)
+    public bool TryGetSnapshot(out RenderFrameSnapshot snapshot, out bool changed, out bool cameraChanged)
+    {
+        changed = cameraChanged = false;
+        if (_mailbox.TryReadLatest(ref _lastConsumedSequence, out RenderFrameSnapshot latest, out long ageUs))
+        {
+            changed = !_hasLastSnapshot || Picture(latest) != Picture(_lastSnapshot);
+            cameraChanged = _hasLastSnapshot && latest.Camera != _lastSnapshot.Camera;
+            _lastSnapshot = latest;
+            _hasLastSnapshot = true;
+            Interlocked.Exchange(ref _lastSnapshotAgeMicroseconds, ageUs);
+        }
+        snapshot = _lastSnapshot;
+        return _hasLastSnapshot;
+
+        static RenderFrameSnapshot Picture(in RenderFrameSnapshot frame) =>
+            frame with { Delta = default, CollectDiagnostics = false, CollectGpuDiagnostics = false };
+    }
+
+    /// <summary>Runs only on the thread that owns the current OpenGL context.</summary>
+    public bool RenderOnContextThread(in RenderFrameSnapshot snapshot)
     {
         BindOrValidateContextThread();
         if (GraphicsShutdownRequested)
@@ -69,21 +115,6 @@ internal sealed class RenderBackendCoordinator
             TryReleaseGraphicsResourcesOnContextThread();
             return false;
         }
-
-        if (_mailbox.TryReadLatest(ref _lastConsumedSequence, out RenderFrameSnapshot latest, out long ageUs))
-        {
-            _lastSnapshot = latest;
-            _hasLastSnapshot = true;
-            Interlocked.Exchange(ref _lastSnapshotAgeMicroseconds, ageUs);
-        }
-        else if (!reuseLastSnapshot || !_hasLastSnapshot)
-        {
-            return false;
-        }
-
-        RenderFrameSnapshot snapshot = _lastSnapshot;
-        if (reuseLastSnapshot)
-            snapshot = snapshot with { Delta = frameDelta };
 
         _backend.Render(in snapshot);
         if (_backend.IsInitializationPending) return false;

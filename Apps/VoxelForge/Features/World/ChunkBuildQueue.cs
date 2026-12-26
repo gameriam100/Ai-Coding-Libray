@@ -399,7 +399,7 @@ public partial class MainWindow
 
                     DrainUrgentChunkBuilds();
                     _chunkBuildQueueDirty = true;
-                    ScheduleChunkStreaming();
+                    if (_openGlAvailable && _renderChunksEnabled) ContinueChunkStreaming();
                 }));
             }
             catch (InvalidOperationException) { }

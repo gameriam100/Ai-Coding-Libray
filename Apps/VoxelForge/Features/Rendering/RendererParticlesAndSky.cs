@@ -43,12 +43,17 @@ internal sealed partial class VoxelOpenGlRenderer
     {
         if (_disposed) return;
         int count = Math.Clamp(particleCount ?? particles.Count, 0, Math.Min(MaxParticleInstances, particles.Count));
+        bool visibleChange;
         lock (_commandSync)
         {
+            visibleChange = count > 0 || _particleInstanceCount > 0;
             for (int i = 0; i < count; i++) _particleInstances[i] = particles[i];
             Volatile.Write(ref _particleInstanceCount, count);
         }
+        if (visibleChange) Invalidated?.Invoke();
     }
+
+    public bool HasLiveParticles => Volatile.Read(ref _particleInstanceCount) > 0;
 
     private void InitializeParticleBuffers()
     {
@@ -88,6 +93,7 @@ internal sealed partial class VoxelOpenGlRenderer
     }
 
     public event Action? RenderWorkReady;
+    public event Action? Invalidated;
 
     private readonly Action _renderPreparationReadyHandler;
 
@@ -117,6 +123,7 @@ internal sealed partial class VoxelOpenGlRenderer
             _pendingSkyTime = normalizedTime;
             _skyboxMesh?.SetTime(normalizedTime);
         }
+        Invalidated?.Invoke();
     }
 
     public void SetSkyTimeSpeed(double multiplier)
@@ -127,6 +134,7 @@ internal sealed partial class VoxelOpenGlRenderer
             _pendingSkyTimeSpeed = multiplier;
             _skyboxMesh?.SetTimeSpeed(multiplier);
         }
+        Invalidated?.Invoke();
     }
 
     public bool HasPendingUploads

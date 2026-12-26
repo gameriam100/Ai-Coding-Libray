@@ -159,6 +159,7 @@ public partial class MainWindow : Window
         public int VerticalRenderDistanceChunks { get; set; } = DefaultVerticalRenderDistanceChunks;
         public double RenderResolutionScale { get; set; } = 1.0;
         public int RenderScaleMigrationVersion { get; set; }
+        public int MotionResolutionPercent { get; set; }
         public int VisualQualityMigrationVersion { get; set; }
         public int SkylightLightingVersion { get; set; }
         public bool ShowEditorGrid { get; set; } = true;

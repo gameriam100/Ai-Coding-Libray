@@ -215,7 +215,6 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _settingsSaveTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly DispatcherTimer _statusToastTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2.5) };
     private readonly DispatcherTimer _skyTimeUiTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
-    private readonly DispatcherTimer _skyAnimationTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(8) };
     private readonly DispatcherTimer _framePacingRetryTimer = new(DispatcherPriority.Render);
     private bool _updatingSkyTimeUi;
     private double? _savedSkyTime;
@@ -261,7 +260,6 @@ public partial class MainWindow : Window
     private bool _showEditorGrid = true;
     private int _gridDetail = 2;
     private long _lastRenderTimestamp;
-    private long _lastUploadGpuTimingSampleTimestamp;
     private long _fpsWindowStartTimestamp;
     private long _lastNativeRenderTimestamp;
     private long _lastDiagnosticsHudUpdateTimestamp;
@@ -298,7 +296,6 @@ public partial class MainWindow : Window
     private int _lastStreamRenderRadius = -1;
     private int _lastStreamVerticalRenderRadius = -1;
     private int _lastStreamRetentionBufferChunks = -1;
-    private long _nextChunkStreamDispatchTimestamp;
     private readonly IVoxelRenderBackend _renderBackend;
     private readonly RenderBackendCoordinator _renderCoordinator;
     private readonly OpenTkRenderHost _renderHost;
@@ -344,7 +341,10 @@ public partial class MainWindow : Window
     private bool _adaptiveMeshWorkersEnabled = true;
     private bool _emergencyFallbackEnabled;
     private int _memoryBudgetGb = 2;
-    private string _graphicsPreset = "Low";
+    private string _graphicsPreset = "Auto";
+    private int _motionScalePercent; // 0 = Auto
+    private HardwareTuning _hardwareTuning;
+    private bool _gpuTuned;
     private bool _graphicsPresetInitialized;
     private double _measuredFps;
     private int _glAtlasRevision = 1;

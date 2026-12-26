@@ -77,18 +77,13 @@ public partial class MainWindow
             double verticalRenderDistance = fallbackActive
                 ? Math.Min(effectiveVerticalRenderDistance, 96.0)
                 : effectiveVerticalRenderDistance;
-            long lastOrbitInput = Volatile.Read(ref _lastOrbitCameraInputTimestamp);
-            bool orbitCameraInMotion = lastOrbitInput != 0 &&
-                System.Diagnostics.Stopwatch.GetTimestamp() - lastOrbitInput <=
-                System.Diagnostics.Stopwatch.Frequency * 0.18;
-            // Custom 3D blocks add substantial fragment work when many shapes fill
-            // the viewport. Render camera motion at 75% resolution (56% of pixels),
-            // then restore the configured scale 180 ms after the last orbit input.
-            // This is temporary and does not change saved render-quality settings.
+            // The render thread lowers this further while the camera moves.
             float configuredRenderScale = (float)_renderResolutionScale;
             float renderScale = fallbackActive
                 ? Math.Min(configuredRenderScale, 0.5f)
-                : orbitCameraInMotion ? Math.Min(configuredRenderScale, 0.75f) : configuredRenderScale;
+                : configuredRenderScale;
+            _activeAntiAliasingSamples = fallbackActive ? 0
+                : _antiAliasingSamples; // the renderer clamps to what the driver offers
             bool customBlockBuildMode = _isBuildingCustomBlock;
             RenderQualitySettings renderQuality = new(
                 !customBlockBuildMode && _showEditorGrid && _renderGridEnabled && !fallbackActive,
@@ -113,25 +108,15 @@ public partial class MainWindow
             Point3D gridCenter = _isInteractive ? _cameraEye : _focus;
             OpenTK.Mathematics.Vector2 gridAnchor = new((float)gridCenter.X, (float)gridCenter.Z);
             bool collectGpuDiagnostics = diagnosticsActive;
-            if (!collectGpuDiagnostics && _renderBackend.HasPendingUploads)
-            {
-                // Sample sparsely under upload pressure; OpenGL timer queries are nonblocking.
-                long now = System.Diagnostics.Stopwatch.GetTimestamp();
-                long sampleInterval = System.Diagnostics.Stopwatch.Frequency / 8;
-                if (_lastUploadGpuTimingSampleTimestamp == 0 ||
-                    now - _lastUploadGpuTimingSampleTimestamp >= sampleInterval)
-                {
-                    _lastUploadGpuTimingSampleTimestamp = now;
-                    collectGpuDiagnostics = true;
-                }
-            }
             if (_benchmarkRunning && _benchmarkCollectRenderSamples)
                 renderQuality = ApplyBenchmarkRenderQuality(renderQuality);
             var frameSnapshot = new RenderFrameSnapshot(
                 delta, camera, gridAnchor, pixelWidth, pixelHeight, renderDistance,
                 verticalRenderDistance, renderScale, renderQuality, renderOptimizations,
                 diagnosticsActive, collectGpuDiagnostics,
-                _isInteractive && !_interactiveMenuOpen && IsActive);
+                _isInteractive && !_interactiveMenuOpen && IsActive,
+                _motionScalePercent, _hardwareTuning.MotionScaleFloor, _activeAntiAliasingSamples,
+                _hardwareTuning.UploadMilliseconds);
             if (collectPhaseMetrics)
             {
                 double snapshotPreparationMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - snapshotPreparationStart) *
@@ -162,7 +147,8 @@ public partial class MainWindow
         Volatile.Read(ref _activeChunkBuildJobs) > 0 ||
         _chunkBuildCancellations.Count > 0 ||
         _urgentChunkBuilds.Count > 0 ||
-        (_chunkBuildQueueDirty && (_chunkStreamingTimer.IsEnabled || _chunkBuildDebounceTimer.IsEnabled));
+        (_chunkBuildQueueDirty && (Volatile.Read(ref _chunkVisibilityUpdatePending) != 0 ||
+            _chunkStreamingTimer.IsEnabled || _chunkBuildDebounceTimer.IsEnabled));
 
     private void EnsureWorkerSchedulerSampling()
     {

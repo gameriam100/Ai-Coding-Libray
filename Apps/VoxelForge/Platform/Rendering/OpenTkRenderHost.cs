@@ -29,6 +29,7 @@ internal sealed class OpenTkRenderHost : IDisposable
     private const int GwlHwndParent = -8;
     private const int GwlWndProc = -4;
     private const uint WmSetCursor = 0x0020;
+    private const uint WmPaint = 0x000F;
     private const ushort HitTestClient = 1;
     private const int IdcArrow = 32512;
     private const int WsPopup = unchecked((int)0x80000000);
@@ -73,6 +74,7 @@ internal sealed class OpenTkRenderHost : IDisposable
     private int _cursorModeApplied = -1;
     private int _frameRateLimit = 60;
     private int _frameRateLimitRevision;
+    private readonly AutoResetEvent _wake = new(false);
 
     public event Action? ContextReady;
     public event Action<RenderPointerButton, bool, double, double>? PointerButtonChanged;
@@ -88,6 +90,7 @@ internal sealed class OpenTkRenderHost : IDisposable
     public OpenTkRenderHost(RenderBackendCoordinator coordinator)
     {
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
+        _coordinator.Woken += () => _wake.Set();
     }
 
     public int FramebufferWidth => Math.Max(1, Volatile.Read(ref _framebufferWidth));
@@ -204,6 +207,7 @@ internal sealed class OpenTkRenderHost : IDisposable
             _height = Math.Max(1, height);
             ApplyBoundsLocked();
         }
+        _coordinator.Invalidate();
     }
 
     public void SetClip(int clipLeftPixels, int clipRightPixels)
@@ -214,11 +218,13 @@ internal sealed class OpenTkRenderHost : IDisposable
             _clipRightPixels = Math.Clamp(clipRightPixels, 0, Math.Max(0, _width - 1 - _clipLeftPixels));
             ApplyClipRegionLocked();
         }
+        _coordinator.Invalidate();
     }
 
     public void SetVisible(bool visible)
     {
-        Volatile.Write(ref _visibleRequested, visible ? 1 : 0);
+        int previous = Interlocked.Exchange(ref _visibleRequested, visible ? 1 : 0);
+        if (visible && previous == 0) _coordinator.Invalidate();
         lock (_sync)
         {
             if (_nativeHandle == IntPtr.Zero) return;
@@ -233,14 +239,16 @@ internal sealed class OpenTkRenderHost : IDisposable
         int previous = Interlocked.Exchange(ref _frameRateLimit, limit);
         if (previous != limit)
             Interlocked.Increment(ref _frameRateLimitRevision);
+        _wake.Set();
     }
 
-    public void RequestRender()
+    public void RequestRender() => _wake.Set();
+
+    public void RequestClose()
     {
-        // The render worker continuously consumes the latest published snapshot.
+        Interlocked.Exchange(ref _closeRequested, 1);
+        _wake.Set();
     }
-
-    public void RequestClose() => Interlocked.Exchange(ref _closeRequested, 1);
 
     public void SetCursorHidden(bool hidden)
     {
@@ -425,6 +433,10 @@ internal sealed class OpenTkRenderHost : IDisposable
             long previousTimestamp = Stopwatch.GetTimestamp();
             long nextFrameDeadline = previousTimestamp;
             int observedPacingRevision = Volatile.Read(ref _frameRateLimitRevision);
+            var planner = new FramePlanner();
+            var motion = new MotionResolutionController();
+            var clock = Stopwatch.StartNew();
+            bool wasMoving = false, idled = false;
             while (true)
             {
                 if (_coordinator.GraphicsShutdownRequested)
@@ -438,9 +450,9 @@ internal sealed class OpenTkRenderHost : IDisposable
 
                 if (Volatile.Read(ref _visibleRequested) == 0)
                 {
-                    Thread.Sleep(12);
-                    previousTimestamp = Stopwatch.GetTimestamp();
-                    nextFrameDeadline = previousTimestamp;
+                    // Hidden: no work at all until something wakes the thread.
+                    _wake.WaitOne(250);
+                    idled = true;
                     continue;
                 }
 
@@ -457,21 +469,73 @@ internal sealed class OpenTkRenderHost : IDisposable
                 if (intervalTicks > 0)
                     WaitUntil(nextFrameDeadline, framePacingTimer);
 
+                if (!_coordinator.TryGetSnapshot(out RenderFrameSnapshot snapshot,
+                    out bool changed, out bool cameraChanged))
+                {
+                    _wake.WaitOne(100);
+                    continue;
+                }
+
+                bool gpuWork = _coordinator.HasPendingUploads;
+                int pendingBefore = gpuWork ? _coordinator.PendingChunkUploadCount : 0;
+                FramePlan plan = planner.Plan(new FrameDemand(
+                    Continuous: snapshot.CollectDiagnostics,
+                    SnapshotChanged: changed,
+                    CameraChanged: cameraChanged,
+                    Invalidated: _coordinator.ConsumeInvalidation(),
+                    Initializing: _coordinator.IsInitializationPending,
+                    GpuWork: gpuWork,
+                    Particles: _coordinator.HasLiveParticles && snapshot.Quality.DrawParticlePass,
+                    SkySpeed: snapshot.Quality.DrawSkyPass ? _coordinator.SkySpeed : 0),
+                    clock.ElapsedMilliseconds);
+                if (!plan.Draw)
+                {
+                    _wake.WaitOne(plan.WaitMilliseconds);
+                    idled = true;
+                    continue;
+                }
+
+                if (plan.InMotion && !wasMoving) motion.MotionStarted();
+                wasMoving = plan.InMotion;
+                float staticScale = snapshot.RenderScale;
+                float scale = motion.Scale(snapshot.MotionScalePercent, staticScale,
+                    snapshot.MotionScaleFloor, plan.InMotion);
+                bool automatic = plan.InMotion && snapshot.MotionScalePercent == 0;
+
                 long frameStart = Stopwatch.GetTimestamp();
                 TimeSpan delta = Stopwatch.GetElapsedTime(previousTimestamp, frameStart);
                 previousTimestamp = frameStart;
                 if (delta > TimeSpan.FromMilliseconds(250))
                     delta = TimeSpan.FromMilliseconds(250);
 
+                snapshot = snapshot with
+                {
+                    Delta = delta,
+                    RenderScale = scale,
+                    InMotion = plan.InMotion,
+                    AfterIdle = idled,
+                    CollectGpuDiagnostics = snapshot.CollectGpuDiagnostics || automatic
+                };
+                idled = false;
+
                 GL.Viewport(0, 0, FramebufferWidth, FramebufferHeight);
-                bool rendered = _coordinator.RenderLatestOnContextThread(
-                    reuseLastSnapshot: true, frameDelta: delta);
+                bool rendered = _coordinator.RenderOnContextThread(in snapshot);
+                RenderFrameMetrics metrics = _coordinator.LastFrameMetrics;
                 if (rendered)
-                    NotifyFrameRendered(_coordinator.LastFrameMetrics);
+                {
+                    if (automatic && metrics.GpuSamplesCompleted > 0)
+                        motion.Observe(metrics.GpuMilliseconds / metrics.GpuSamplesCompleted,
+                            MotionResolutionController.TargetGpuMilliseconds(targetFramesPerSecond),
+                            staticScale, snapshot.MotionScaleFloor);
+                    NotifyFrameRendered(metrics);
+                }
 
                 // The render thread owns the current OpenGL context, so swap is
                 // safe here. Swap interval is zero; our deadline enforces the cap.
                 window.Context.SwapBuffers();
+                planner.Drawn(clock.ElapsedMilliseconds, scale < staticScale - 0.001f,
+                    rendered && pendingBefore > 0 && metrics.UploadedBytes == 0 &&
+                    _coordinator.PendingChunkUploadCount >= pendingBefore);
                 nextFrameDeadline = FrameRatePacing.AdvanceDeadline(
                     nextFrameDeadline, intervalTicks, Stopwatch.GetTimestamp());
             }
@@ -619,6 +683,9 @@ internal sealed class OpenTkRenderHost : IDisposable
             return new IntPtr(1);
         }
 
+        // An uncovered or restored window needs its contents again.
+        if (message == WmPaint) _coordinator.Invalidate();
+
         IntPtr previousProcedure = _previousWindowProcedure;
         return previousProcedure == IntPtr.Zero
             ? DefWindowProc(hwnd, message, wParam, lParam)
@@ -651,7 +718,10 @@ internal sealed class OpenTkRenderHost : IDisposable
         int oldWidth = Interlocked.Exchange(ref _framebufferWidth, width);
         int oldHeight = Interlocked.Exchange(ref _framebufferHeight, height);
         if (oldWidth != width || oldHeight != height)
+        {
             FramebufferResized?.Invoke(width, height);
+            _coordinator.Invalidate();
+        }
     }
 
     private void ApplyBoundsLocked()

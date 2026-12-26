@@ -19,13 +19,26 @@ internal sealed partial class VoxelOpenGlRenderer
         _atlasNearestFilter = nearest;
     }
 
-    private bool EnsureScaledFramebuffer(int width, int height)
+    private bool EnsureScaledFramebuffer(int width, int height, int samples)
     {
         if (_scaledFramebufferUnavailable) return false;
-        if (_scaledFramebuffer != 0 && _scaledWidth == width && _scaledHeight == height)
+        if (_multisampleUnavailable) samples = 0;
+        // Compare the request, not the result: a refused multisample target must not
+        // be retried (and the whole target rebuilt) on every frame.
+        if (_scaledFramebuffer != 0 && _scaledWidth == width && _scaledHeight == height &&
+            samples == _scaledSamples)
             return true;
 
         DeleteScaledFramebufferResources();
+        int requestedSamples = samples;
+        long resolveBytes = (long)width * height * 8L;
+        long multisampleBytes = (long)width * height * 8L * samples;
+        if (samples > 0 && MemoryBudget.GpuBytes + resolveBytes + multisampleBytes > MemoryBudget.GpuLimitBytes)
+        {
+            samples = 0;
+            multisampleBytes = 0;
+        }
+
         _scaledFramebuffer = GL.GenFramebuffer();
         _scaledColorTexture = GL.GenTexture();
         _scaledDepthBuffer = GL.GenRenderbuffer();
@@ -57,15 +70,55 @@ internal sealed partial class VoxelOpenGlRenderer
             return false;
         }
 
+        if (samples > 0 && !TryCreateMultisampleTarget(width, height, samples))
+        {
+            _multisampleUnavailable = true;
+            samples = 0;
+            multisampleBytes = 0;
+        }
+
         _scaledWidth = width;
         _scaledHeight = height;
-        _scaledGpuBytes = (long)width * height * 8L;
+        _scaledSamples = requestedSamples;
+        _scaledGpuBytes = resolveBytes + multisampleBytes;
         MemoryBudget.AddGpu(_scaledGpuBytes);
         return true;
     }
 
+    private bool TryCreateMultisampleTarget(int width, int height, int samples)
+    {
+        _multisampleFramebuffer = GL.GenFramebuffer();
+        _multisampleColorBuffer = GL.GenRenderbuffer();
+        _multisampleDepthBuffer = GL.GenRenderbuffer();
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, _multisampleFramebuffer);
+        GL.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _multisampleColorBuffer);
+        GL.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, samples,
+            RenderbufferStorage.Rgba8, width, height);
+        GL.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0,
+            RenderbufferTarget.Renderbuffer, _multisampleColorBuffer);
+        GL.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _multisampleDepthBuffer);
+        GL.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, samples,
+            RenderbufferStorage.DepthComponent24, width, height);
+        GL.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthAttachment,
+            RenderbufferTarget.Renderbuffer, _multisampleDepthBuffer);
+        FramebufferErrorCode status = GL.CheckFramebufferStatus(FramebufferTarget.Framebuffer);
+        GL.BindRenderbuffer(RenderbufferTarget.Renderbuffer, 0);
+        if (status == FramebufferErrorCode.FramebufferComplete) return true;
+        DeleteMultisampleTarget();
+        return false;
+    }
+
+    private void DeleteMultisampleTarget()
+    {
+        if (_multisampleFramebuffer != 0) GL.DeleteFramebuffer(_multisampleFramebuffer);
+        if (_multisampleColorBuffer != 0) GL.DeleteRenderbuffer(_multisampleColorBuffer);
+        if (_multisampleDepthBuffer != 0) GL.DeleteRenderbuffer(_multisampleDepthBuffer);
+        _multisampleFramebuffer = _multisampleColorBuffer = _multisampleDepthBuffer = 0;
+    }
+
     private void DeleteScaledFramebufferResources()
     {
+        DeleteMultisampleTarget();
         if (_scaledFramebuffer != 0) GL.DeleteFramebuffer(_scaledFramebuffer);
         if (_scaledColorTexture != 0) GL.DeleteTexture(_scaledColorTexture);
         if (_scaledDepthBuffer != 0) GL.DeleteRenderbuffer(_scaledDepthBuffer);
@@ -74,12 +127,22 @@ internal sealed partial class VoxelOpenGlRenderer
         _scaledDepthBuffer = 0;
         _scaledWidth = 0;
         _scaledHeight = 0;
+        _scaledSamples = 0;
         MemoryBudget.AddGpu(-_scaledGpuBytes);
         _scaledGpuBytes = 0;
     }
 
-    private void PresentScaledFrame(int destinationFramebuffer, int outputWidth, int outputHeight)
+    private void PresentScaledFrame(int destinationFramebuffer, int renderWidth, int renderHeight,
+        int outputWidth, int outputHeight, bool linear)
     {
+        if (_multisampleFramebuffer != 0)
+        {
+            GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _multisampleFramebuffer);
+            GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, _scaledFramebuffer);
+            GL.BlitFramebuffer(0, 0, renderWidth, renderHeight, 0, 0, renderWidth, renderHeight,
+                ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
+        }
+
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, destinationFramebuffer);
         GL.Viewport(0, 0, outputWidth, outputHeight);
         GL.Disable(EnableCap.DepthTest);
@@ -89,7 +152,22 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.UseProgram(_presentProgram);
         GL.ActiveTexture(TextureUnit.Texture0);
         GL.BindTexture(TextureTarget.Texture2D, _scaledColorTexture);
+        if (_scaledFilterCrisp == linear)
+        {
+            int filter = (int)(linear ? TextureMagFilter.Linear : TextureMagFilter.Nearest);
+            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, filter);
+            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, filter);
+            _scaledFilterCrisp = !linear;
+        }
+        if (_presentUvScaleLoc == 0 && _presentUvMaxLoc == 0)
+        {
+            _presentUvScaleLoc = GL.GetUniformLocation(_presentProgram, "uUvScale");
+            _presentUvMaxLoc = GL.GetUniformLocation(_presentProgram, "uUvMax");
+        }
         GL.Uniform1(_presentTextureLoc, 0);
+        GL.Uniform2(_presentUvScaleLoc, renderWidth / (float)_scaledWidth, renderHeight / (float)_scaledHeight);
+        // Stay half a texel inside so filtering never reads beyond the drawn corner.
+        GL.Uniform2(_presentUvMaxLoc, (renderWidth - 0.5f) / _scaledWidth, (renderHeight - 0.5f) / _scaledHeight);
         GL.BindVertexArray(_presentVao);
         GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
         _lastTotalDrawCalls++;
@@ -97,6 +175,22 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.BindTexture(TextureTarget.Texture2D, 0);
         GL.DepthMask(true);
         GL.Enable(EnableCap.DepthTest);
+    }
+
+    public long VideoMemoryBytes { get; private set; }
+
+    /// <summary>Dedicated video memory from the vendor extensions, else the registry.</summary>
+    private long QueryVideoMemoryBytes()
+    {
+        while (GL.GetError() != ErrorCode.NoError) { }
+        // GL_NVX_gpu_memory_info dedicated video memory, in KiB.
+        GL.GetInteger((GetPName)0x9047, out int nvidiaKb);
+        if (GL.GetError() == ErrorCode.NoError && nvidiaKb > 0) return nvidiaKb * 1024L;
+        // GL_ATI_meminfo reports free memory, close enough right after startup.
+        var free = new int[4];
+        GL.GetInteger((GetPName)0x87FB, free);
+        if (GL.GetError() == ErrorCode.NoError && free[0] > 0) return free[0] * 1024L;
+        return CpuHardwareProfile.TryReadVideoMemoryBytes(GpuRenderer);
     }
 
     private static float[] BuildCrosshairVertices()

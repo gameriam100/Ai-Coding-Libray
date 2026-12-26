@@ -180,42 +180,10 @@ internal sealed partial class VoxelOpenGlRenderer
         }
     }
 
-    private int GetChunkUploadBudget()
-    {
-        RenderFrameMetrics previous = LastFrameMetrics;
-        if (IsSoftwareRenderer || previous.CpuMilliseconds <= 0 ||
-            previous.FrameCallbackIntervalMilliseconds > 20.5)
-            return 1;
+    // The per-frame time cap bounds the stall; these only bound the batch.
+    private int GetChunkUploadBudget() => IsSoftwareRenderer ? 1 : MaxChunkUploadsPerFrame;
 
-        if (!HasRecentGpuSample()) return 1;
-
-        double gpuMs = _lastGpuSampleMilliseconds;
-        if (previous.CpuMilliseconds < 4.0 && gpuMs < 5.0) return 2;
-        if (previous.CpuMilliseconds < 7.0 && gpuMs < 9.0) return 2;
-        return 1;
-    }
-
-    private long GetChunkUploadByteBudget()
-    {
-        RenderFrameMetrics previous = LastFrameMetrics;
-        if (IsSoftwareRenderer || previous.CpuMilliseconds <= 0 ||
-            previous.FrameCallbackIntervalMilliseconds > 20.5)
-            return 512L * 1024L;
-
-        if (!HasRecentGpuSample())
-            return 512L * 1024L;
-
-        // Keep uploads small while either side of the render pipeline is busy.
-        if (previous.CpuMilliseconds >= 7.0 || _lastGpuSampleMilliseconds >= 9.0)
-            return 1L * 1024L * 1024L;
-        if (previous.CpuMilliseconds >= 4.0 || _lastGpuSampleMilliseconds >= 5.0)
-            return 1L * 1024L * 1024L;
-        return MaxChunkUploadBytesPerFrame;
-    }
-
-    private bool HasRecentGpuSample() =>
-        _gpuTimerQueriesSupported && _lastGpuSampleTimestamp != 0 &&
-        System.Diagnostics.Stopwatch.GetTimestamp() - _lastGpuSampleTimestamp <= System.Diagnostics.Stopwatch.Frequency;
+    private long GetChunkUploadByteBudget() => IsSoftwareRenderer ? 512L * 1024L : MaxChunkUploadBytesPerFrame;
 
     private void OrphanAndUploadElementBuffer(int capacityBytes, int requiredBytes, uint[] data)
     {

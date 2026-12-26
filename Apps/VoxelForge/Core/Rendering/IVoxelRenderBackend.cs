@@ -97,6 +97,10 @@ internal interface IVoxelRenderBackend : IDisposable
     int LastRayVoxelBatchCount { get; }
     long LastRayVoxelProxyVertexCount { get; }
     event Action? RenderWorkReady;
+    /// <summary>Raised by any call that changes what the next frame shows.</summary>
+    event Action? Invalidated;
+    bool HasLiveParticles { get; }
+    long VideoMemoryBytes { get; }
     RenderFrameMetrics LastFrameMetrics { get; }
 
     void SetChunkMesh(int chunkX, int chunkY, int chunkZ, IndexedChunkMesh mesh);

@@ -18,7 +18,7 @@ internal readonly record struct CpuHardwareProfile(
     {
         get
         {
-            int cpuLimit = Math.Clamp(LogicalProcessorCount - 2, 1, 4);
+            int cpuLimit = Math.Clamp(LogicalProcessorCount - 2, 1, 8);
             long memory = TotalPhysicalMemoryBytes > 0 ? TotalPhysicalMemoryBytes : RuntimeMemoryBudgetBytes;
             if (memory > 0 && memory < 8L * 1024 * 1024 * 1024) cpuLimit = 1;
             else if (memory > 0 && memory < 12L * 1024 * 1024 * 1024) cpuLimit = Math.Min(cpuLimit, 2);
@@ -93,6 +93,31 @@ internal readonly record struct CpuHardwareProfile(
         }
         catch { }
         return fallback;
+    }
+
+    public static long TryReadVideoMemoryBytes(string gpuName)
+    {
+        try
+        {
+            using RegistryKey? adapters = Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
+            if (adapters is null) return 0;
+            foreach (string name in adapters.GetSubKeyNames())
+            {
+                if (name.Length != 4) continue;
+                try
+                {
+                    using RegistryKey? adapter = adapters.OpenSubKey(name);
+                    if (adapter?.GetValue("DriverDesc") is string description &&
+                        gpuName.Contains(description, StringComparison.OrdinalIgnoreCase) &&
+                        adapter.GetValue("HardwareInformation.qwMemorySize") is long bytes)
+                        return bytes;
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return 0;
     }
 
     private static long ReadTotalPhysicalMemory()
