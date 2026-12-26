@@ -15,19 +15,11 @@ internal static class MemoryBudget
     private const long GpuBaselineBytes = 96L * Mb;
     private const long ChunkReserveBytes = 4L * Mb;
     private static long _highBytes = 1720L * Mb;
-    private static long _criticalBytes = 1880L * Mb;
-    private static long _resumeBytes = 1560L * Mb;
-    private static long _managedHeapSoftLimitBytes = 896L * Mb;
-    public static long ManagedHeapSoftLimitBytes => Interlocked.Read(ref _managedHeapSoftLimitBytes);
     private static long _managedHeapHighBytes = 768L * Mb;
-    private static long _managedHeapResumeBytes = 704L * Mb;
     private const long HighAvailableBytes = 192L * Mb;
     private const long CriticalAvailableBytes = 96L * Mb;
     private const long ResumeAvailableBytes = 256L * Mb;
     private const long SampleIntervalMilliseconds = 500;
-    private const int CooldownSamples = 3;
-    private const int RecoverSamples = 10;
-    private const int MaxRadiusReduction = 8;
 
     private static int _maxMeshWorkers = 2;
     private static int _normalLoadsInFlight = 8;
@@ -36,22 +28,26 @@ internal static class MemoryBudget
     /// <summary>Applies the limits that depend on the machine rather than on a preset.</summary>
     public static void ConfigureHardwareLimits(int meshWorkers, int loadsInFlight, long gpuLimitBytes)
     {
-        Volatile.Write(ref _maxMeshWorkers, Math.Max(1, meshWorkers));
+        Volatile.Write(ref _maxMeshWorkers,
+            Math.Max(CpuWorkerScheduler.MinimumWorkers(Environment.ProcessorCount), meshWorkers));
         Volatile.Write(ref _normalLoadsInFlight, Math.Max(1, loadsInFlight));
         Interlocked.Exchange(ref _gpuLimitBytes, gpuLimitBytes);
     }
 
+    public const int MaximumGigabytes = 8;
+
+    /// <summary>The largest RAM setting offered: half of the PC's memory, at least the old 2 GB.</summary>
+    public static int MaximumGigabytesFor(long physicalBytes) =>
+        (int)Math.Clamp((long)Math.Round(physicalBytes / (double)(1024L * Mb)) / 2, 2, MaximumGigabytes);
+
     public static void ConfigureMemoryLimit(int gigabytes)
     {
-        int selected = Math.Clamp(gigabytes, 1, 2);
+        int selected = Math.Clamp(gigabytes, 1, MaximumGigabytes);
         long total = selected * 1024L * Mb;
         Interlocked.Exchange(ref _totalLimitBytes, total);
         Interlocked.Exchange(ref _highBytes, total * 84 / 100);
-        Interlocked.Exchange(ref _criticalBytes, total * 92 / 100);
-        Interlocked.Exchange(ref _resumeBytes, total * 76 / 100);
-        Interlocked.Exchange(ref _managedHeapSoftLimitBytes, total * 44 / 100);
         Interlocked.Exchange(ref _managedHeapHighBytes, total * 38 / 100);
-        Interlocked.Exchange(ref _managedHeapResumeBytes, total * 34 / 100);
+        Changed?.Invoke(); // a smaller setting applies although nothing moves
     }
 
     private static readonly Process CurrentProcess = Process.GetCurrentProcess();
@@ -62,9 +58,7 @@ internal static class MemoryBudget
     private static long _lastSampleTimestamp;
     private static int _sampling;
     private static int _pressure;
-    private static int _radiusReduction;
-    private static int _cooldown;
-    private static int _calmSamples;
+    private static int _memoryRadiusCap = int.MaxValue;
     private static int _gpuRefusals;
     private static int _gpuRefusalStreak;
     private static long _gpuRefusalEvents;
@@ -82,15 +76,24 @@ internal static class MemoryBudget
     public static int MaxLoadsInFlight => Pressure switch
     {
         MemoryPressure.Normal => Volatile.Read(ref _normalLoadsInFlight),
-        MemoryPressure.High => 2,
-        _ => 1
+        MemoryPressure.High => Math.Min(4, Volatile.Read(ref _normalLoadsInFlight)),
+        _ => 2
     };
 
     public static int RetentionBufferChunks =>
-        Pressure == MemoryPressure.Normal && GpuRadiusCap == int.MaxValue ? 1 : 0;
+        Pressure == MemoryPressure.Normal && ViewRadiusCap == int.MaxValue ? 1 : 0;
 
     /// <summary>View radius in chunks that fits in GPU memory; int.MaxValue while everything fits.</summary>
     public static int GpuRadiusCap => GpuViewCap.Radius;
+
+    /// <summary>View radius in chunks that streaming fits in the RAM setting.</summary>
+    public static int MemoryRadiusCap
+    {
+        get => Volatile.Read(ref _memoryRadiusCap);
+        set => Volatile.Write(ref _memoryRadiusCap, value);
+    }
+
+    public static int ViewRadiusCap => Math.Min(GpuRadiusCap, MemoryRadiusCap);
 
     /// <summary>The driver refused memory: stop growing beyond what is allocated now.</summary>
     public static void NoteGpuOutOfMemory() => Interlocked.Exchange(ref _gpuLimitBytes, GpuBytes);
@@ -105,8 +108,9 @@ internal static class MemoryBudget
     public static int ClampSamples(int requestedSamples) => Math.Clamp(requestedSamples, 0, 8);
 
     public static int ClampRadius(int radiusChunks, int minimumChunks) =>
-        Math.Max(minimumChunks, GpuViewCap.Clamp(radiusChunks - Volatile.Read(ref _radiusReduction)));
+        Math.Max(minimumChunks, Math.Min(radiusChunks, ViewRadiusCap));
 
+    /// <summary>For volume generation. Streaming budgets only what it can free, see ChunkStreaming.</summary>
     public static bool CanAdmitChunk() =>
         Pressure == MemoryPressure.Normal &&
         TotalBytes + ChunkReserveBytes <= Interlocked.Read(ref _highBytes) &&
@@ -125,7 +129,7 @@ internal static class MemoryBudget
             Interlocked.Add(ref _gpuRefusedBytes, refusedBytes);
     }
 
-    /// <summary>The pressure level or the view radius changed. Raised on a worker thread.</summary>
+    /// <summary>The pressure level (on a worker thread) or the RAM setting changed.</summary>
     public static event Action? Changed;
     private static System.Threading.Timer? _recoveryTimer;
 
@@ -161,15 +165,13 @@ internal static class MemoryBudget
 
             MemoryPressure next = Classify();
             MemoryPressure previous = (MemoryPressure)Interlocked.Exchange(ref _pressure, (int)next);
-            int reduction = Volatile.Read(ref _radiusReduction);
-            AdjustRadius(next);
             // Recovery must be noticed even when nothing moves or loads any more.
-            if (next != MemoryPressure.Normal || Volatile.Read(ref _radiusReduction) > 0)
+            if (next != MemoryPressure.Normal)
             {
                 _recoveryTimer ??= new System.Threading.Timer(static _ => Sample());
                 _recoveryTimer.Change(SampleIntervalMilliseconds + 20, Timeout.Infinite);
             }
-            if (next != previous || Volatile.Read(ref _radiusReduction) != reduction) Changed?.Invoke();
+            if (next != previous) Changed?.Invoke();
         }
         catch (Exception)
         {
@@ -181,71 +183,23 @@ internal static class MemoryBudget
         }
     }
 
+    // Only the PC's free memory and the driver count here. The process size is no measure:
+    // unloading chunks cannot lower it, and integrated GPUs put driver memory in it too.
     private static MemoryPressure Classify()
     {
-        long total = TotalBytes;
         long available = AvailablePhysicalBytes;
-        long managedHeap = ManagedHeapBytes;
         int gpuRefusals = Interlocked.Exchange(ref _gpuRefusals, 0);
         int gpuRefusalStreak = gpuRefusals > 0
             ? Interlocked.Increment(ref _gpuRefusalStreak)
             : Interlocked.Exchange(ref _gpuRefusalStreak, 0);
-        if (total >= Interlocked.Read(ref _criticalBytes) || total >= TotalLimitBytes ||
-            (available > 0 && available < CriticalAvailableBytes) ||
-            gpuRefusalStreak >= 2)
+        if ((available > 0 && available < CriticalAvailableBytes) || gpuRefusalStreak >= 2)
             return MemoryPressure.Critical;
-        // A single transient allocation refusal is a warning. Repeated refusals in
-        // consecutive sampling windows indicate sustained GPU-budget saturation and trigger
-        // the existing bounded radius-reduction recovery path.
-        if (gpuRefusals > 0 || managedHeap >= ManagedHeapSoftLimitBytes)
+        // A single transient allocation refusal is a warning.
+        if (gpuRefusals > 0 || (available > 0 && available < HighAvailableBytes))
             return MemoryPressure.High;
-        if (total >= Interlocked.Read(ref _highBytes) || managedHeap >= Interlocked.Read(ref _managedHeapHighBytes) ||
-            (available > 0 && available < HighAvailableBytes))
-            return MemoryPressure.High;
-        if (Pressure != MemoryPressure.Normal &&
-            (total > Interlocked.Read(ref _resumeBytes) || managedHeap > Interlocked.Read(ref _managedHeapResumeBytes) ||
-             (available > 0 && available < ResumeAvailableBytes)))
+        if (Pressure != MemoryPressure.Normal && available > 0 && available < ResumeAvailableBytes)
             return MemoryPressure.High;
         return MemoryPressure.Normal;
-    }
-
-    private static void AdjustRadius(MemoryPressure pressure)
-    {
-        if (_cooldown > 0)
-        {
-            _cooldown--;
-            return;
-        }
-
-        int reduction = Volatile.Read(ref _radiusReduction);
-        if (pressure == MemoryPressure.Critical)
-        {
-            _calmSamples = 0;
-            int next = Math.Min(MaxRadiusReduction, reduction + 2);
-            if (next == reduction) return;
-            Volatile.Write(ref _radiusReduction, next);
-            _cooldown = CooldownSamples;
-            return;
-        }
-
-        // High pressure already throttles chunk admission and in-flight loads.
-        // Shrinking the visible radius here evicts meshes and causes avoidable
-        // unload/rebuild churn after a transient allocation warning.
-        if (pressure == MemoryPressure.High)
-        {
-            _calmSamples = 0;
-            return;
-        }
-
-        if (reduction == 0 || TotalBytes >= Interlocked.Read(ref _resumeBytes) || ManagedHeapBytes > Interlocked.Read(ref _managedHeapResumeBytes))
-        {
-            _calmSamples = 0;
-            return;
-        }
-        if (++_calmSamples < RecoverSamples) return;
-        _calmSamples = 0;
-        Volatile.Write(ref _radiusReduction, reduction - 1);
-        _cooldown = CooldownSamples;
     }
 
     [StructLayout(LayoutKind.Sequential)]

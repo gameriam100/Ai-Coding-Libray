@@ -299,7 +299,7 @@ public partial class MainWindow
     /// </summary>
     private void ForgetEvictedChunks(IReadOnlyList<(int X, int Y, int Z)> evicted)
     {
-        bool atFloor = HorizontalRenderDistanceChunks <= MinRenderDistanceChunks;
+        bool atFloor = HorizontalRenderDistanceChunks <= StreamingPolicy.MinimumRadius;
         Point3D camera = GetBuildPriorityCameraPosition();
         int x = (int)Math.Floor(camera.X / RenderChunkSize), y = (int)Math.Floor(camera.Y / RenderChunkSize),
             z = (int)Math.Floor(camera.Z / RenderChunkSize);
@@ -310,7 +310,10 @@ public partial class MainWindow
                 HorizontalRenderDistanceChunks, VerticalRenderDistanceChunks))
                 RemoveChunkVisual(key, invalidateViewport: false);
             else if (_chunkMeshesKnown.Contains(key))
+            {
                 _chunkMeshesRefused.Add(key);
+                SetChunkBytes(key, 0);
+            }
         }
     }
 
@@ -321,7 +324,9 @@ public partial class MainWindow
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
-                if (!_renderShutdown.IsCancellationRequested) UpdateChunkVisibility();
+                if (_renderShutdown.IsCancellationRequested) return;
+                _chunkBuildQueueDirty = true;
+                UpdateChunkVisibility();
             }));
         }
         catch (InvalidOperationException) { }
@@ -354,7 +359,8 @@ public partial class MainWindow
                 if (_renderShutdown.IsCancellationRequested) return;
                 HorizontalRenderDistanceValue.Text = $"{HorizontalRenderDistanceChunks} chunks";
                 VerticalRenderDistanceValue.Text = $"{VerticalRenderDistanceChunks} chunks";
-                if (chunks != _shownGpuCap) ShowStatus("GPU full");
+                // Unlimited here means only cached chunks were dropped.
+                if (chunks != int.MaxValue && chunks != _shownGpuCap) ShowStatus("GPU full");
                 _shownGpuCap = chunks;
                 ForgetEvictedChunks(evicted);
                 _chunkBuildQueueDirty = true;

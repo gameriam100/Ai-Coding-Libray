@@ -275,7 +275,7 @@ public partial class MainWindow
     private void MemoryBudgetSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_suppressUiEvents || !IsLoaded) return;
-        int selected = Math.Clamp((int)Math.Round(MemoryBudgetSlider.Value), 1, 2);
+        int selected = Math.Clamp((int)Math.Round(MemoryBudgetSlider.Value), 1, MemoryBudget.MaximumGigabytes);
         if (_memoryBudgetGb == selected) return;
         _memoryBudgetGb = selected;
         MemoryBudget.ConfigureMemoryLimit(selected);

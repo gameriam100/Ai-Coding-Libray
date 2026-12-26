@@ -55,6 +55,7 @@ public partial class MainWindow : Window
     private long _chunkManifestRevision;
     private long _publishedChunkManifestRevision = -1;
     private RenderChunkKey[] _cachedRenderChunkKeys = Array.Empty<RenderChunkKey>();
+    private RenderChunkKey[] _gatheredChunkKeys = Array.Empty<RenderChunkKey>();
     private int _lastChunkPrioritySortX = int.MinValue;
     private int _lastChunkPrioritySortY = int.MinValue;
     private int _lastChunkPrioritySortZ = int.MinValue;
@@ -248,7 +249,7 @@ public partial class MainWindow : Window
         (int)Math.Round(_renderDistanceBlocks / RenderChunkSize),
         MinRenderDistanceChunks, MaxRenderDistanceChunks), MinRenderDistanceChunks);
     private int HorizontalRenderDistanceChunks => RenderDistanceChunks;
-    private int VerticalRenderDistanceChunks => Math.Max(MinRenderDistanceChunks, Math.Min(MemoryBudget.GpuRadiusCap,
+    private int VerticalRenderDistanceChunks => Math.Max(MinRenderDistanceChunks, Math.Min(MemoryBudget.ViewRadiusCap,
         Math.Clamp(_verticalRenderDistanceChunks, MinRenderDistanceChunks, MaxRenderDistanceChunks)));
     private double EffectiveRenderDistanceBlocks => RenderDistanceChunks * (double)RenderChunkSize;
     private double _renderResolutionScale = 1.0;
