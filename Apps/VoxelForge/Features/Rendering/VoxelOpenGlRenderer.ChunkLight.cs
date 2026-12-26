@@ -33,7 +33,19 @@ internal sealed partial class VoxelOpenGlRenderer
         return true;
     }
 
-    /// <summary>Stores a chunk's light; returns slot 0 when it needs none or none fits.</summary>
+    /// <summary>Takes a slot for a chunk that needs one and has none; false when none fits.</summary>
+    private bool TryReserveChunkLight((int X, int Y, int Z) key, byte[]? light, out bool added)
+    {
+        added = false;
+        if (light is null || _chunkLightSlots.ContainsKey(key)) return true;
+        if (!_lightSlots.TryAllocate(out int slot) &&
+            (!GrowLight(_light.Capacity + 1) || !_lightSlots.TryAllocate(out slot))) return false;
+        _chunkLightSlots[key] = slot;
+        added = true;
+        return true;
+    }
+
+    /// <summary>Stores a chunk's light in its reserved slot; slot 0 when it needs none.</summary>
     private int SetChunkLight((int X, int Y, int Z) key, byte[]? light)
     {
         if (light is null)
@@ -41,14 +53,7 @@ internal sealed partial class VoxelOpenGlRenderer
             RemoveChunkLight(key);
             return 0;
         }
-        if (!_chunkLightSlots.TryGetValue(key, out int slot))
-        {
-            if (!_lightSlots.TryAllocate(out slot))
-            {
-                if (!GrowLight(_light.Capacity + 1) || !_lightSlots.TryAllocate(out slot)) return 0;
-            }
-            _chunkLightSlots[key] = slot;
-        }
+        if (!_chunkLightSlots.TryGetValue(key, out int slot)) return 0;
         UploadLightSlot(slot, light);
         return slot;
     }

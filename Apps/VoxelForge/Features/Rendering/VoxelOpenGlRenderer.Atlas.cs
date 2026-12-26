@@ -26,10 +26,18 @@ internal sealed partial class VoxelOpenGlRenderer
             while (capacity < count + 16) capacity *= 2;
             capacity = Math.Min(capacity, maxLayers);
             int texture = GL.GenTexture();
+            DrainGlErrors();
             GL.BindTexture(TextureTarget.Texture2DArray, texture);
             for (int level = 0, size = TextureSize; level < AtlasMipLevels; level++, size >>= 1)
                 GL.TexImage3D(TextureTarget.Texture2DArray, level, PixelInternalFormat.Rgba8,
                     size, size, capacity, 0, PixelFormat.Bgra, PixelType.UnsignedByte, IntPtr.Zero);
+            if (RefusedByDriver())
+            {
+                // Keep drawing with the old atlas; new blocks look wrong rather than crash.
+                GL.DeleteTexture(texture);
+                GL.BindTexture(TextureTarget.Texture2DArray, 0);
+                return;
+            }
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMaxLevel, AtlasMipLevels - 1);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);

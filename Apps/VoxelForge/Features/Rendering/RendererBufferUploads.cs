@@ -20,6 +20,20 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, (IntPtr)requiredBytes, data);
     }
 
+    private static void DrainGlErrors()
+    {
+        for (int i = 0; i < 16 && GL.GetError() != ErrorCode.NoError; i++) { }
+    }
+
+    /// <summary>True when the last allocation ran the driver out of memory.</summary>
+    private static bool RefusedByDriver()
+    {
+        if (GL.GetError() != ErrorCode.OutOfMemory) return false;
+        MemoryBudget.NoteGpuOutOfMemory();
+        System.Diagnostics.Trace.WriteLine($"OpenGL out of memory at {MemoryBudget.GpuBytes >> 20} MB");
+        return true;
+    }
+
     private void AccountChunkMeshRemoval(ChunkGpuMesh mesh)
     {
         Interlocked.Decrement(ref _residentChunkMeshCount);
@@ -74,7 +88,14 @@ internal sealed partial class VoxelOpenGlRenderer
         if (_chunkVao == 0) _chunkVao = GL.GenVertexArray();
         int previousBuffer = _chunkVbo, replacementBuffer = GL.GenBuffer();
         GL.BindBuffer(BufferTarget.CopyWriteBuffer, replacementBuffer);
+        DrainGlErrors();
         GL.BufferData(BufferTarget.CopyWriteBuffer, (IntPtr)nextCapacity, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+        if (RefusedByDriver())
+        {
+            GL.BindBuffer(BufferTarget.CopyWriteBuffer, 0);
+            GL.DeleteBuffer(replacementBuffer);
+            return false;
+        }
         if (previousBuffer != 0)
         {
             GL.BindBuffer(BufferTarget.CopyReadBuffer, previousBuffer);

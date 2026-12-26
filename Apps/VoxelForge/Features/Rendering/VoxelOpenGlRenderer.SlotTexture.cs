@@ -40,10 +40,17 @@ internal sealed partial class VoxelOpenGlRenderer
             }
 
             int texture = GL.GenTexture();
+            DrainGlErrors();
             GL.ActiveTexture(TextureUnit.Texture7);
             GL.BindTexture(TextureTarget.Texture3D, texture);
             GL.TexImage3D(TextureTarget.Texture3D, 0, internalFormat, Width, Height, layers * grid.SizeZ, 0,
                 format, type, IntPtr.Zero);
+            if (RefusedByDriver())
+            {
+                GL.DeleteTexture(texture);
+                GL.ActiveTexture(TextureUnit.Texture0);
+                return false;
+            }
             int filter = (int)(linear ? All.Linear : All.Nearest);
             GL.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureMinFilter, filter);
             GL.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureMagFilter, filter);

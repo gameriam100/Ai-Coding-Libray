@@ -594,6 +594,7 @@ public partial class MainWindow
         _voxelRevision++;
         _lastPreviewSignature = null;
         foreach (var key in _chunkBuildVersions.GetKeys()) RemoveChunkVisual(key);
+        GpuViewCap.Reset();
         _renderBackend.ClearChunks();
         _chunkMeshesKnown.Clear();
         _chunkDirtySince.Clear();

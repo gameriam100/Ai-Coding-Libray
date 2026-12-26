@@ -330,12 +330,13 @@ public partial class MainWindow
                     var vertices = new List<PackedVoxelVertex>();
                     var assembler = new RayChunkAssembler();
                     var rayCells = new HashSet<int>();
+                    var far = new FarChunkBuilder();
 
                     BlockCellSnapshot[] plainCells = Array.FindAll(cells,
                         entry => !customShapes.ContainsKey(entry.BlockId));
                     if (plainCells.Length > 0)
                         BuildPlainBlockVertices(key, plainCells, occupancy, layerBasesSnapshot,
-                            greedyMeshing, faceCulling, vertices, token);
+                            greedyMeshing, faceCulling, vertices, far, token);
 
                     if (customShapes.Count > 0)
                     {
@@ -366,7 +367,7 @@ public partial class MainWindow
 
                         if (bakedInstances.Count > 0)
                             BuildCustomBlocks(key, bakedInstances, customShapes, occupancy, shapeAt,
-                                layerBasesSnapshot, faceCulling, vertices, assembler, rayCells, token);
+                                layerBasesSnapshot, faceCulling, vertices, assembler, rayCells, far, token);
                     }
 
                     AddMicroVoxels(assembler, key, smallCells, compressedRegions,
@@ -374,11 +375,14 @@ public partial class MainWindow
                     // Rays end at cubes the mesh draws; ray shapes themselves are not stops.
                     RayChunkVolume? ray = assembler.IsEmpty ? null : assembler.Build((x, y, z) =>
                         IsChunkOccupied(occupancy, x, y, z) && !rayCells.Contains(x + 16 * (y + 16 * z)));
+                    assembler.AddTo(far);
+                    FarChunk farChunk = far.Build();
 
                     IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.BuildPacked(vertices, token)
                         with
                         {
-                            Ray = ray, Light = light, Connectivity = connectivity
+                            Ray = ray, Light = light, Connectivity = connectivity,
+                            Far = farChunk.IsEmpty ? null : farChunk
                         };
                     buildCompleted = true;
                     return indexedMesh;

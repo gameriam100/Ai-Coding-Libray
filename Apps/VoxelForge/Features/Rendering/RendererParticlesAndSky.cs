@@ -94,6 +94,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
     public event Action? RenderWorkReady;
     public event Action? Invalidated;
+    public event Action<int>? ViewDistanceLowered;
 
     private readonly Action _renderPreparationReadyHandler;
 

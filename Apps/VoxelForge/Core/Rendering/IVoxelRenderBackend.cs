@@ -6,8 +6,7 @@ internal readonly record struct RenderOptimizationSettings(
     bool AmbientOcclusion = true,
     bool SunlightShading = true,
     bool AtmosphericFade = false,
-    bool NearestBlockTextures = true,
-    bool MicrovoxelLod = true);
+    bool NearestBlockTextures = true);
 
 internal readonly record struct RenderQualitySettings(
     bool ShowGrid,
@@ -99,6 +98,9 @@ internal interface IVoxelRenderBackend : IDisposable
     event Action? RenderWorkReady;
     /// <summary>Raised by any call that changes what the next frame shows.</summary>
     event Action? Invalidated;
+    /// <summary>GPU memory ran short and <see cref="MemoryBudget.GpuRadiusCap"/> was lowered.</summary>
+    event Action<int>? ViewDistanceLowered;
+    int LastFarRegionDrawCount { get; }
     bool HasLiveParticles { get; }
     long VideoMemoryBytes { get; }
     RenderFrameMetrics LastFrameMetrics { get; }

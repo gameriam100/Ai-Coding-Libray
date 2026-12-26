@@ -5,6 +5,8 @@ using OpenTK.Mathematics;
 namespace VoxelForge.Native;
 internal sealed partial class VoxelOpenGlRenderer
 {
+    public int Maximum3DTextureSize { get; private set; }
+
     private bool EnsureInitialized()
     {
         if (_initialized) return true;
@@ -64,12 +66,13 @@ internal sealed partial class VoxelOpenGlRenderer
         try { GL.GetInteger((GetPName)0x80A9, out int samples); ActiveSamples = Math.Max(0, samples); } catch { ActiveSamples = 0; }
         VideoMemoryBytes = QueryVideoMemoryBytes();
         try { GL.GetInteger((GetPName)0x88FF, out int maxLayers); MaximumArrayTextureLayers = maxLayers; } catch { MaximumArrayTextureLayers = 0; }
+        try { GL.GetInteger((GetPName)0x8073, out int max3D); Maximum3DTextureSize = max3D; } catch { Maximum3DTextureSize = 0; }
         string rendererText = $"{GpuVendor} {GpuRenderer}".ToLowerInvariant();
         IsSoftwareRenderer = new[] { "llvmpipe", "softpipe", "swiftshader", "lavapipe", "gdi generic", "microsoft basic render driver", "microsoft warp", "software rasterizer" }
             .Any(token => rendererText.Contains(token, StringComparison.Ordinal));
         bool minimumVersion = SupportsRequiredOpenGl;
         GraphicsCapabilitiesSummary =
-            $"OpenGL {OpenGlMajorVersion}.{OpenGlMinorVersion} {(IsCoreProfile ? "core" : "non-core/unknown profile")} · minimum 3.3: {(minimumVersion ? "supported" : "NOT CONFIRMED")} · driver: {GraphicsApiVersion} · GLSL: {ShadingLanguageVersion} · max texture: {MaximumTextureSize:N0}px · max renderbuffer: {MaximumRenderbufferSize:N0}px · max vertex attributes: {MaximumVertexAttributes} · driver max MSAA: {MaximumSamples} · active context samples: {ActiveSamples} · GPU timer queries: lazy diagnostics-only initialization" + (IsSoftwareRenderer ? " · WARNING: SOFTWARE RENDERER DETECTED." : ".");
+            $"OpenGL {OpenGlMajorVersion}.{OpenGlMinorVersion} {(IsCoreProfile ? "core" : "non-core/unknown profile")} · minimum 3.3: {(minimumVersion ? "supported" : "NOT CONFIRMED")} · driver: {GraphicsApiVersion} · GLSL: {ShadingLanguageVersion} · max texture: {MaximumTextureSize:N0}px · max renderbuffer: {MaximumRenderbufferSize:N0}px · max 3D texture: {Maximum3DTextureSize:N0} · max array layers: {MaximumArrayTextureLayers:N0} · video memory: {VideoMemoryBytes >> 20:N0} MB · max vertex attributes: {MaximumVertexAttributes} · driver max MSAA: {MaximumSamples} · active context samples: {ActiveSamples} · GPU timer queries: lazy diagnostics-only initialization" + (IsSoftwareRenderer ? " · WARNING: SOFTWARE RENDERER DETECTED." : ".");
     }
 
     private void InitializeRendererResources()

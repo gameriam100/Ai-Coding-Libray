@@ -23,6 +23,7 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         _gpuTimerQueriesSupported = false;
 
+        ClearFarRegions();
         ReleaseRayResources();
 
         foreach (var mesh in _chunks.Values)

@@ -404,6 +404,7 @@ public partial class MainWindow
         SetGraphicsPresetCustom();
         int chunks = Math.Clamp((int)Math.Round(HorizontalRenderDistanceSlider.Value), MinRenderDistanceChunks, MaxRenderDistanceChunks);
         _renderDistanceBlocks = chunks * RenderChunkSize;
+        GpuViewCap.Reset();
         _chunkBuildQueueDirty = true;
         UpdateChunkVisibility(true);
         UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
@@ -418,6 +419,7 @@ public partial class MainWindow
         SetGraphicsPresetCustom();
         _verticalRenderDistanceChunks = Math.Clamp((int)Math.Round(VerticalRenderDistanceSlider.Value),
             MinRenderDistanceChunks, MaxRenderDistanceChunks);
+        GpuViewCap.Reset();
         _chunkBuildQueueDirty = true;
         UpdateChunkVisibility(true);
         VerticalRenderDistanceValue.Text = $"{VerticalRenderDistanceChunks} chunks";

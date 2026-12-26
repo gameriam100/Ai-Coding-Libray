@@ -7,7 +7,6 @@ internal static class IndexedChunkMeshDiagnostics
         VerifyIndexedGeometryMatchesTriangleStream();
         VerifyEmptyMesh();
         VerifyPackedListBuilder();
-        VerifyBaseMeshLodRange();
         VerifyRayOnlyChunkMesh();
         VerifyIncompleteQuadIsRejected();
         VerifyUInt32IndexRange();
@@ -25,9 +24,8 @@ internal static class IndexedChunkMeshDiagnostics
 
         const int floatsPerVertex = IndexedChunkMeshBuilder.FloatsPerVertex;
         const int quadCount = 3;
-        if (mesh.VertexCount != quadCount * 4 || mesh.IndexCount != quadCount * 6 ||
-            mesh.BaseQuadCount != 2 || mesh.BaseIndexCount != 12)
-            throw new InvalidOperationException("Packed indexed mesh vertex, index, or base LOD range is incorrect.");
+        if (mesh.VertexCount != quadCount * 4 || mesh.IndexCount != quadCount * 6)
+            throw new InvalidOperationException("Packed indexed mesh vertex or index count is incorrect.");
 
         int expectedIndices = 0;
         for (int quad = 0; quad < quadCount; quad++)
@@ -94,22 +92,9 @@ internal static class IndexedChunkMeshDiagnostics
             new() { X = 1 }, new() { X = 2 }, new() { X = 3 }, new() { X = 4 }
         };
         IndexedChunkMesh mesh = IndexedChunkMeshBuilder.BuildPacked(vertices, CancellationToken.None);
-        if (mesh.VertexCount != 4 || mesh.IndexCount != 6 || mesh.BaseIndexCount != 6 ||
+        if (mesh.VertexCount != 4 || mesh.IndexCount != 6 ||
             mesh.Vertices[3].X != 4 || IndexedChunkMeshBuilder.GetSharedQuadIndex(5) != 3)
             throw new InvalidOperationException("Shared packed-list mesh output was incorrect.");
-    }
-
-    private static void VerifyBaseMeshLodRange()
-    {
-        var vertices = new List<PackedVoxelVertex>
-        {
-            new() { X = 1 }, new() { X = 2 }, new() { X = 3 }, new() { X = 4 },
-            new() { X = 5 }, new() { X = 6 }, new() { X = 7 }, new() { X = 8 }
-        };
-        IndexedChunkMesh mesh = IndexedChunkMeshBuilder.BuildPacked(vertices, 1, CancellationToken.None);
-        if (mesh.QuadCount != 2 || mesh.BaseQuadCount != 1 ||
-            mesh.IndexCount != 12 || mesh.BaseIndexCount != 6)
-            throw new InvalidOperationException("Distant LOD did not preserve the base-block index range.");
     }
 
     private static void VerifyRayOnlyChunkMesh()

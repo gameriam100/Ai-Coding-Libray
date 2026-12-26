@@ -10,6 +10,30 @@ namespace VoxelForge.Native;
 /// </summary>
 internal sealed record RayShapeEntry(RayShapeData Shape, ushort LayerBase, ushort[] Layers)
 {
+    private ushort _dominant;
+
+    /// <summary>The most common material (layer base + 1): the colour of the far box.</summary>
+    public ushort Dominant
+    {
+        get
+        {
+            if (_dominant != 0) return _dominant;
+            var counts = new Dictionary<ushort, int>();
+            foreach (ushort layer in Layers)
+                if (layer != 0) counts[layer] = counts.GetValueOrDefault(layer) + 1;
+            ushort best = 0;
+            int bestCount = 0;
+            foreach ((ushort layer, int count) in counts)
+                if (count > bestCount || (count == bestCount && layer < best)) (best, bestCount) = (layer, count);
+            return _dominant = best;
+        }
+    }
+
+    /// <summary>Puts this shape's bounding box into a block cell of a far chunk.</summary>
+    public void AddTo(FarChunkBuilder far, int x, int y, int z) =>
+        far.AddBox(x, y, z, Shape.MinX, Shape.MinY, Shape.MinZ, Shape.MaxX, Shape.MaxY, Shape.MaxZ,
+            Shape.OccupiedCount, Dominant);
+
     public static RayShapeEntry? From(ushort[] layersPlusOne)
     {
         RayShapeData? shape = RayShapeData.FromLayers(layersPlusOne, out ushort layerBase);
@@ -56,6 +80,13 @@ internal sealed class RayChunkAssembler
     private readonly Dictionary<int, ushort[]> _loose = new();
 
     public bool IsEmpty => _entries.Count == 0 && _loose.Count == 0;
+
+    /// <summary>Everything ray traced, for the far chunk. Complete after <see cref="Build"/>.</summary>
+    public void AddTo(FarChunkBuilder far)
+    {
+        foreach (var (cell, entry) in _entries)
+            entry.AddTo(far, cell & 15, (cell >> 4) & 15, cell >> 8);
+    }
 
     public void Add(int x, int y, int z, RayShapeEntry entry)
     {

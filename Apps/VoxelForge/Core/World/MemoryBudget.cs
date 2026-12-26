@@ -86,7 +86,14 @@ internal static class MemoryBudget
         _ => 1
     };
 
-    public static int RetentionBufferChunks => Pressure == MemoryPressure.Normal ? 1 : 0;
+    public static int RetentionBufferChunks =>
+        Pressure == MemoryPressure.Normal && GpuRadiusCap == int.MaxValue ? 1 : 0;
+
+    /// <summary>View radius in chunks that fits in GPU memory; int.MaxValue while everything fits.</summary>
+    public static int GpuRadiusCap => GpuViewCap.Radius;
+
+    /// <summary>The driver refused memory: stop growing beyond what is allocated now.</summary>
+    public static void NoteGpuOutOfMemory() => Interlocked.Exchange(ref _gpuLimitBytes, GpuBytes);
 
     public static float MaxRenderScale => Pressure switch
     {
@@ -98,11 +105,10 @@ internal static class MemoryBudget
     public static int ClampSamples(int requestedSamples) => Math.Clamp(requestedSamples, 0, 8);
 
     public static int ClampRadius(int radiusChunks, int minimumChunks) =>
-        Math.Max(minimumChunks, radiusChunks - Volatile.Read(ref _radiusReduction));
+        Math.Max(minimumChunks, GpuViewCap.Clamp(radiusChunks - Volatile.Read(ref _radiusReduction)));
 
     public static bool CanAdmitChunk() =>
         Pressure == MemoryPressure.Normal &&
-        GpuBytes + ChunkReserveBytes <= GpuLimitBytes &&
         TotalBytes + ChunkReserveBytes <= Interlocked.Read(ref _highBytes) &&
         ManagedHeapBytes < Interlocked.Read(ref _managedHeapHighBytes) &&
         (AvailablePhysicalBytes == 0 || AvailablePhysicalBytes >= HighAvailableBytes);
@@ -166,14 +172,13 @@ internal static class MemoryBudget
     private static MemoryPressure Classify()
     {
         long total = TotalBytes;
-        long gpu = GpuBytes;
         long available = AvailablePhysicalBytes;
         long managedHeap = ManagedHeapBytes;
         int gpuRefusals = Interlocked.Exchange(ref _gpuRefusals, 0);
         int gpuRefusalStreak = gpuRefusals > 0
             ? Interlocked.Increment(ref _gpuRefusalStreak)
             : Interlocked.Exchange(ref _gpuRefusalStreak, 0);
-        if (total >= Interlocked.Read(ref _criticalBytes) || total >= TotalLimitBytes || gpu >= GpuLimitBytes ||
+        if (total >= Interlocked.Read(ref _criticalBytes) || total >= TotalLimitBytes ||
             (available > 0 && available < CriticalAvailableBytes) ||
             gpuRefusalStreak >= 2)
             return MemoryPressure.Critical;
@@ -182,7 +187,7 @@ internal static class MemoryBudget
         // the existing bounded radius-reduction recovery path.
         if (gpuRefusals > 0 || managedHeap >= ManagedHeapSoftLimitBytes)
             return MemoryPressure.High;
-        if (total >= Interlocked.Read(ref _highBytes) || gpu >= GpuLimitBytes * 9 / 10 || managedHeap >= Interlocked.Read(ref _managedHeapHighBytes) ||
+        if (total >= Interlocked.Read(ref _highBytes) || managedHeap >= Interlocked.Read(ref _managedHeapHighBytes) ||
             (available > 0 && available < HighAvailableBytes))
             return MemoryPressure.High;
         if (Pressure != MemoryPressure.Normal &&

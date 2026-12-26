@@ -54,7 +54,16 @@ internal sealed class FarChunkBuilder
 
     /// <summary>Adds voxels [min, max) of one material to a block cell.</summary>
     public void AddVoxels(int x, int y, int z, int minX, int minY, int minZ,
-        int maxX, int maxY, int maxZ, ushort material)
+        int maxX, int maxY, int maxZ, ushort material) =>
+        AddBox(x, y, z, minX, minY, minZ, maxX, maxY, maxZ,
+            (maxX - minX) * (maxY - minY) * (maxZ - minZ), material);
+
+    /// <summary>
+    /// Adds a part of a block cell known by its bounds, voxel count and dominant
+    /// material, so a shape placed many times is only scanned once.
+    /// </summary>
+    public void AddBox(int x, int y, int z, int minX, int minY, int minZ,
+        int maxX, int maxY, int maxZ, int count, ushort material)
     {
         if (material == 0 || maxX <= minX || maxY <= minY || maxZ <= minZ) return;
         int index = Index(x, y, z);
@@ -65,7 +74,6 @@ internal sealed class FarChunkBuilder
         group.MaxX = Math.Max(group.MaxX, maxX);
         group.MaxY = Math.Max(group.MaxY, maxY);
         group.MaxZ = Math.Max(group.MaxZ, maxZ);
-        int count = (maxX - minX) * (maxY - minY) * (maxZ - minZ);
         group.Count += count;
         group.Materials[material] = group.Materials.GetValueOrDefault(material) + count;
     }

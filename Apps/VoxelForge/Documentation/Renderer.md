@@ -1,0 +1,26 @@
+# Renderer
+
+OpenGL 3.3. A frame is drawn only when the picture can have changed: every content path must publish a snapshot or raise `IVoxelRenderBackend.Invalidated`.
+
+## A 16^3 chunk
+
+Built off-thread (`ChunkBuildQueue`) into one `IndexedChunkMesh`:
+
+- **Mesh**: plain blocks (`BinaryGreedyMesher`) and simple custom shapes (`BakedChunkMesher`, at most 24 quads).
+- **Ray volume**: complex shapes and microvoxels (`RayChunkAssembler`). All visible volumes are one instanced draw. `RayVolumeTraversal` is the CPU reference of the shader.
+- **Light**: an 18^3 RG8 volume (sun, block light) with soft corners.
+- **Connectivity**: which faces see each other, for cave culling.
+- **Far data**: full cubes plus one box per partial cell.
+
+## Far regions
+
+Beyond about 16 pixels per block (48 to 160 blocks, scaled by hardware tier) a 32^3 region is one mesh built from its chunks' far data (`FarRegionMesher`). A region draws its chunks or its far mesh, never both, and keeps its chunks until the mesh is ready. Setting: "Far detail LOD". Off in the 2D view.
+
+## GPU memory
+
+`MemoryBudget.GpuLimitBytes` bounds buffer and texture growth. When a chunk does not fit (or the driver reports out of memory) the farthest chunks are dropped, the incoming one if nothing is farther, and `GpuViewCap` lowers the view distance. The cap resets when the view distance is changed or the world is reloaded. Driver limits are written to `%LOCALAPPDATA%\VoxelForge\renderer.log` at start.
+
+## Limits
+
+- Far boxes use a shape's most common material, so multi-material shapes change colour at the switch.
+- GLSL: ASCII only, loop bounds from uniforms (Intel).

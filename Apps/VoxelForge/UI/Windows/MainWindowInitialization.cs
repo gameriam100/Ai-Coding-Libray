@@ -132,6 +132,7 @@ public partial class MainWindow : Window
             ApplyGraphicsPreset(saveSettings: false);
 
         _renderBackend.RenderWorkReady += RenderBackend_RenderWorkReady;
+        _renderBackend.ViewDistanceLowered += RenderBackend_ViewDistanceLowered;
         SourceInitialized += Window_SourceInitialized;
         StructuresListBox.ItemsSource = _structures;
         BlockPaletteGrid.PreviewMouseWheel += BlockPalette_PreviewMouseWheel;
@@ -176,11 +177,6 @@ public partial class MainWindow : Window
             if (!_orbitCameraUpdatePending) return;
             _orbitCameraUpdatePending = false;
             UpdateCamera();
-        };
-        _cameraQualityRestoreTimer.Tick += (_, _) =>
-        {
-            _cameraQualityRestoreTimer.Stop();
-            RequestViewportRender();
         };
         _pointerButtonRecoveryTimer.Tick += (_, _) =>
         {

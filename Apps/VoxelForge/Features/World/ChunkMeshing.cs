@@ -23,7 +23,7 @@ public partial class MainWindow
     private static void BuildPlainBlockVertices(
         RenderChunkKey key, BlockCellSnapshot[] cells, byte[] occupancy,
         IReadOnlyDictionary<string, int> layerBases, bool greedyMeshing, bool cullHiddenFaces,
-        List<PackedVoxelVertex> output, CancellationToken token)
+        List<PackedVoxelVertex> output, FarChunkBuilder far, CancellationToken token)
     {
         var materials = new ushort[RenderChunkSize * RenderChunkSize * RenderChunkSize];
         foreach (BlockCellSnapshot entry in cells)
@@ -33,6 +33,7 @@ public partial class MainWindow
             int y = entry.Cell.Y - key.Y * RenderChunkSize;
             int z = entry.Cell.Z - key.Z * RenderChunkSize;
             materials[x + RenderChunkSize * (y + RenderChunkSize * z)] = (ushort)(layerBase + 1);
+            far.SetCube(x, y, z, (ushort)(layerBase + 1));
         }
         var quads = new List<GreedyMeshQuad>();
         BinaryGreedyMesher.Mesh(RenderChunkSize, materials, occupancy, quads, cullHiddenFaces,
@@ -51,7 +52,7 @@ public partial class MainWindow
         byte[] occupancy, BakedBlockShape?[] shapeAt,
         IReadOnlyDictionary<string, int> layerBases, bool cullHiddenFaces,
         List<PackedVoxelVertex> output, RayChunkAssembler assembler, HashSet<int> rayCells,
-        CancellationToken token)
+        FarChunkBuilder far, CancellationToken token)
     {
         var placements = new List<BakedPlacement>(instances.Count);
         var materialLayersByShape = new Dictionary<BakedBlockShape, int[]>();
@@ -82,6 +83,14 @@ public partial class MainWindow
         var meshed = new List<BakedPlacement>(placements.Count);
         var ray = new List<BakedPlacement>();
         BakedChunkMesher.Split(placements, meshed, ray);
+
+        // Ray shapes reach the far chunk through the assembler, merged with microvoxels.
+        foreach (BakedPlacement placement in meshed)
+        {
+            BakedCustomShapeSnapshot definition = definitions[placement.Shape];
+            RayShapeCache.For(definition.Occupancy, definition.Materials, placement.LayerBase, placement.Layers)
+                ?.AddTo(far, placement.X, placement.Y, placement.Z);
+        }
 
         bool Solid(int x, int y, int z) => IsChunkOccupied(occupancy, x, y, z);
         BakedBlockShape? ShapeAt(int x, int y, int z) => shapeAt[x + 1 + 18 * (y + 1 + 18 * (z + 1))];

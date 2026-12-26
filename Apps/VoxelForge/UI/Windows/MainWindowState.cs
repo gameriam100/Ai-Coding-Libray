@@ -225,7 +225,6 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _orbitCameraUpdateTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(8) };
     // Restore full render resolution shortly after orbit input stops; the low-resolution
     // motion pass reduces fragment work on integrated GPUs without permanently changing quality.
-    private readonly DispatcherTimer _cameraQualityRestoreTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(180) };
     // Physical release recovery needs the UI dispatcher; OS cursor clipping is
     // maintained independently by FirstPersonPointerLockController.
     private readonly DispatcherTimer _pointerButtonRecoveryTimer = new(DispatcherPriority.Input)
@@ -253,8 +252,8 @@ public partial class MainWindow : Window
         (int)Math.Round(_renderDistanceBlocks / RenderChunkSize),
         MinRenderDistanceChunks, MaxRenderDistanceChunks), MinRenderDistanceChunks);
     private int HorizontalRenderDistanceChunks => RenderDistanceChunks;
-    private int VerticalRenderDistanceChunks => Math.Clamp(
-        _verticalRenderDistanceChunks, MinRenderDistanceChunks, MaxRenderDistanceChunks);
+    private int VerticalRenderDistanceChunks => Math.Max(MinRenderDistanceChunks, Math.Min(MemoryBudget.GpuRadiusCap,
+        Math.Clamp(_verticalRenderDistanceChunks, MinRenderDistanceChunks, MaxRenderDistanceChunks)));
     private double EffectiveRenderDistanceBlocks => RenderDistanceChunks * (double)RenderChunkSize;
     private double _renderResolutionScale = 1.0;
     private bool _showEditorGrid = true;

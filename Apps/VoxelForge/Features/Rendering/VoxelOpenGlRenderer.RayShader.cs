@@ -351,7 +351,7 @@ internal sealed partial class VoxelOpenGlRenderer
         foreach (RenderChunkEntry chunk in residentChunks)
         {
             if (!_rayChunks.TryGetValue((chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ), out RayChunkGpu? ray) ||
-                !IsChunkDrawable(chunk, frustum))
+                !IsChunkDrawable(chunk, frustum) || _farDrawn.Contains(chunk.Region))
                 continue;
             chunks++;
             RayChunkVolume volume = ray.Volume;

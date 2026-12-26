@@ -24,8 +24,6 @@ public partial class MainWindow
         // display frames. Keep the newest yaw/pitch and apply WPF camera properties
         // once per display interval, after queued input has had a chance to run.
         Interlocked.Exchange(ref _lastOrbitCameraInputTimestamp, System.Diagnostics.Stopwatch.GetTimestamp());
-        _cameraQualityRestoreTimer.Stop();
-        _cameraQualityRestoreTimer.Start();
         _orbitCameraUpdatePending = true;
         if (!_orbitCameraUpdateTimer.IsEnabled)
             _orbitCameraUpdateTimer.Start();

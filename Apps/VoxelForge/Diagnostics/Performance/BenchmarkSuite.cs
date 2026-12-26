@@ -733,7 +733,7 @@ public partial class MainWindow
             long allocStart = GC.GetAllocatedBytesForCurrentThread();
             long start = Stopwatch.GetTimestamp();
             var output = new List<PackedVoxelVertex>(Math.Max(64, cells.Length));
-            BuildPlainBlockVertices(key, cells, occupancy, layerBases, greedy, faceCull, output, cancellationToken);
+            BuildPlainBlockVertices(key, cells, occupancy, layerBases, greedy, faceCull, output, new FarChunkBuilder(), cancellationToken);
             byte[]? sunLevels = sunlight
                 ? BuildAmbientLightMap(occupancy, skylightSnapshot, key.Y * RenderChunkSize, cancellationToken)
                 : null;

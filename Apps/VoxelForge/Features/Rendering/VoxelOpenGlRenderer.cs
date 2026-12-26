@@ -36,7 +36,11 @@ internal readonly record struct RenderFrameSnapshot(
     int Samples = 0,
     double UploadMilliseconds = 2.5,
     bool InMotion = false,
-    bool AfterIdle = false);
+    bool AfterIdle = false,
+    // Regions farther than this are drawn as one mesh each; 0 turns that off.
+    float FarDistance = 0f,
+    // What chunk streaming is centred on: the camera, or the focus it orbits.
+    Vector3 StreamCenter = default);
 
 /// <summary>
 /// Hardware accelerated OpenGL 3.3 renderer hosted by OpenTK native render window.

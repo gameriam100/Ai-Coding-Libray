@@ -5,7 +5,8 @@ using OpenTK.Mathematics;
 namespace VoxelForge.Native;
 internal sealed partial class VoxelOpenGlRenderer
 {
-    private void ProcessPendingUploads(int chunkUploadBudget, long chunkUploadByteBudget, bool processChunkUploads)
+    private void ProcessPendingUploads(int chunkUploadBudget, long chunkUploadByteBudget, bool processChunkUploads,
+        Vector3 streamCenter)
     {
         byte[][]? atlasLayers;
         bool clearChunks;
@@ -91,6 +92,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
         if (clearChunks)
         {
+            ClearFarRegions();
             ClearRayChunks();
             ClearChunkLight();
             _visibility.Clear();
@@ -105,6 +107,7 @@ internal sealed partial class VoxelOpenGlRenderer
             for (int removalIndex = 0; removalIndex < removalCount; removalIndex++)
             {
                 var key = _pendingRemovalScratch[removalIndex];
+                SetFarChunk(key, null);
                 RemoveRayChunk(key);
                 RemoveChunkLight(key);
                 _visibility.Remove(key);
@@ -114,6 +117,7 @@ internal sealed partial class VoxelOpenGlRenderer
             // Compact the resident list once for the entire removal batch instead
             // of shifting it once per removed chunk.
             RebuildResidentEntriesFromChunks();
+            ReleaseEmptyFarRegions();
         }
 
         long uploadStarted = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -127,131 +131,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 RequeueChunkUpload(pair.Key, pair.Value);
                 continue;
             }
-            if (pair.Value.IsEmpty)
-            {
-                RemoveRayChunk(pair.Key);
-                RemoveChunkLight(pair.Key);
-                // A chunk without faces can still block the view (solid rock).
-                _visibility.Set(pair.Key, pair.Value.Connectivity);
-                if (_chunks.Remove(pair.Key, out var emptyOld))
-                {
-                    RemoveResidentChunkEntry(pair.Key);
-                    DeleteChunkGpuMesh(emptyOld);
-                }
-                continue;
-            }
-
-            IndexedChunkMesh indexedMesh = pair.Value;
-            bool hasPrevious = _chunks.TryGetValue(pair.Key, out var previous);
-
-            // Ray data goes into its own slots first; the previous slots stay in use
-            // until the whole replacement is known to fit.
-            RayChunkGpu? ray = null;
-            if (indexedMesh.Ray is not null && !TryUploadRayChunk(indexedMesh.Ray, out ray))
-            {
-                RequeueChunkUpload(pair.Key, indexedMesh);
-                continue;
-            }
-
-            if (indexedMesh.VertexCount == 0)
-            {
-                // Ray-only chunks need no vertex range, only ordering metadata.
-                CommitRayChunk(pair.Key, ray);
-                _visibility.Set(pair.Key, indexedMesh.Connectivity);
-                var rayMesh = new ChunkGpuMesh(-1, 0, 0, 0, SetChunkLight(pair.Key, indexedMesh.Light));
-                UpsertResidentChunkEntry(pair.Key, rayMesh);
-                _chunks[pair.Key] = rayMesh;
-
-                if (!hasPrevious)
-                    Interlocked.Increment(ref _residentChunkMeshCount);
-                Interlocked.Add(ref _residentChunkVertexCount, -(hasPrevious ? previous!.VertexCount : 0));
-                Interlocked.Add(ref _residentChunkIndexCount, -(hasPrevious ? previous!.IndexCount : 0));
-                Interlocked.Add(ref _residentChunkVertexBufferBytes, -(hasPrevious ? previous!.VertexCapacityBytes : 0));
-
-                if (hasPrevious && previous!.VertexCapacityBytes > 0)
-                    _chunkVertexRanges.Free(previous.VertexOffsetBytes, previous.VertexCapacityBytes);
-                continue;
-            }
-
-            int requiredVertexBytes = checked(indexedMesh.VertexCount * BytesPerVertex);
-            int vertexCapacityBytes = NextChunkBufferCapacity(requiredVertexBytes);
-            bool reusePreviousRanges = hasPrevious && previous!.VertexCapacityBytes >= vertexCapacityBytes;
-            bool resizedPreviousRange = false;
-            if (!EnsureSharedQuadIndexBuffer())
-            {
-                ReleaseRayChunk(ray);
-                RequeueChunkUpload(pair.Key, indexedMesh);
-                MemoryBudget.NoteGpuRefusal((long)IndexedChunkMeshBuilder.MaxQuadsPerChunk * 6L * sizeof(uint));
-                continue;
-            }
-            if (hasPrevious && previous!.VertexCapacityBytes > 0 && !reusePreviousRanges)
-                resizedPreviousRange = _chunkVertexRanges.TryResizeInPlace(
-                    previous.VertexOffsetBytes, previous.VertexCapacityBytes, vertexCapacityBytes);
-            bool retainPreviousRange = reusePreviousRanges || resizedPreviousRange;
-            long bufferGrowthBytes = retainPreviousRange ? 0 : GetRequiredSharedBufferGrowthBytes(vertexCapacityBytes);
-            if (bufferGrowthBytes > 0 && MemoryBudget.GpuBytes + bufferGrowthBytes > MemoryBudget.GpuLimitBytes)
-            {
-                ReleaseRayChunk(ray);
-                RequeueChunkUpload(pair.Key, indexedMesh);
-                MemoryBudget.NoteGpuRefusal(bufferGrowthBytes);
-                continue;
-            }
-            int vertexOffsetBytes = retainPreviousRange ? previous!.VertexOffsetBytes : -1;
-            int committedVertexCapacityBytes = reusePreviousRanges ? previous!.VertexCapacityBytes : vertexCapacityBytes;
-            bool allocatedVertexRange = false;
-            bool meshCommitted = false;
-
-            if (!retainPreviousRange)
-            {
-                if (!TryAllocateChunkRange(vertexCapacityBytes, out vertexOffsetBytes))
-                {
-                    ReleaseRayChunk(ray);
-                    RequeueChunkUpload(pair.Key, indexedMesh);
-                    MemoryBudget.NoteGpuRefusal(vertexCapacityBytes);
-                    continue;
-                }
-                allocatedVertexRange = true;
-            }
-
-            try
-            {
-                GL.BindVertexArray(_chunkVao);
-                GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
-                UploadPackedChunkVertices(vertexOffsetBytes, indexedMesh.Vertices);
-                GL.BindVertexArray(0);
-                _lastUploadedBytes += requiredVertexBytes;
-                var uploadedMesh = new ChunkGpuMesh(vertexOffsetBytes,
-                    indexedMesh.VertexCount, indexedMesh.IndexCount,
-                    committedVertexCapacityBytes, SetChunkLight(pair.Key, indexedMesh.Light));
-                _visibility.Set(pair.Key, indexedMesh.Connectivity);
-                UpsertResidentChunkEntry(pair.Key, uploadedMesh);
-                _chunks[pair.Key] = uploadedMesh;
-                meshCommitted = true;
-                CommitRayChunk(pair.Key, ray);
-
-                if (!hasPrevious)
-                    Interlocked.Increment(ref _residentChunkMeshCount);
-                Interlocked.Add(ref _residentChunkVertexCount, indexedMesh.VertexCount - (hasPrevious ? previous!.VertexCount : 0));
-                Interlocked.Add(ref _residentChunkIndexCount, indexedMesh.IndexCount - (hasPrevious ? previous!.IndexCount : 0));
-                Interlocked.Add(ref _residentChunkVertexBufferBytes,
-                    committedVertexCapacityBytes - (hasPrevious ? previous!.VertexCapacityBytes : 0));
-
-                if (hasPrevious && !retainPreviousRange && previous!.VertexCapacityBytes > 0)
-                    _chunkVertexRanges.Free(previous.VertexOffsetBytes, previous.VertexCapacityBytes);
-            }
-            catch
-            {
-                GL.BindVertexArray(0);
-                RebuildResidentEntriesFromChunks();
-                if (!meshCommitted)
-                {
-                    ReleaseRayChunk(ray);
-                    if (allocatedVertexRange) _chunkVertexRanges.Free(vertexOffsetBytes, vertexCapacityBytes);
-                    if (resizedPreviousRange)
-                        _chunkVertexRanges.TryResizeInPlace(vertexOffsetBytes, vertexCapacityBytes, previous!.VertexCapacityBytes);
-                }
-                throw;
-            }
+            UploadChunkOrMakeRoom(pair.Key, pair.Value, streamCenter);
         }
 
         if (overlayPending)
@@ -277,7 +157,140 @@ internal sealed partial class VoxelOpenGlRenderer
             // compact region ranges once after the whole upload batch from the sorted
             // resident chunk list, so every range is valid before the next draw.
             RebuildResidentRegionEntries();
+            ReleaseEmptyFarRegions();
         }
+    }
+
+    /// <summary>
+    /// Uploads a chunk. When GPU memory runs out, the farthest chunks are dropped first
+    /// (the incoming one if nothing is farther) and the view distance is lowered so that
+    /// they are not streamed again.
+    /// </summary>
+    private void UploadChunkOrMakeRoom((int X, int Y, int Z) key, IndexedChunkMesh mesh, Vector3 streamCenter)
+    {
+        var center = ((int)MathF.Floor(streamCenter.X / 16f), (int)MathF.Floor(streamCenter.Y / 16f),
+            (int)MathF.Floor(streamCenter.Z / 16f));
+        (int Radius, long Squared) Distance((int X, int Y, int Z) chunk)
+        {
+            int dx = chunk.X - center.Item1, dy = chunk.Y - center.Item2, dz = chunk.Z - center.Item3;
+            return (RegionLod.ChunkRadius(dx, dy, dz), (long)dx * dx + (long)dy * dy + (long)dz * dz);
+        }
+
+        List<(int X, int Y, int Z)>? farthestFirst = null;
+        int next = 0;
+        while (!TryUploadChunk(key, mesh))
+        {
+            if (farthestFirst is null)
+            {
+                farthestFirst = new List<(int X, int Y, int Z)>(_chunks.Keys);
+                farthestFirst.Sort((a, b) => Distance(b).CompareTo(Distance(a)));
+            }
+            while (next < farthestFirst.Count && farthestFirst[next] == key) next++;
+            var incoming = Distance(key);
+            bool dropIncoming = next >= farthestFirst.Count || Distance(farthestFirst[next]).CompareTo(incoming) <= 0;
+            var victim = dropIncoming ? key : farthestFirst[next++];
+            EvictChunk(victim);
+            LowerViewDistance(Distance(victim).Radius - 1);
+            if (dropIncoming) return;
+        }
+    }
+
+    private void EvictChunk((int X, int Y, int Z) key)
+    {
+        SetFarChunk(key, null);
+        RemoveRayChunk(key);
+        RemoveChunkLight(key);
+        if (_chunks.Remove(key, out var old))
+        {
+            RemoveResidentChunkEntry(key);
+            DeleteChunkGpuMesh(old);
+        }
+    }
+
+    private void LowerViewDistance(int radiusChunks)
+    {
+        if (GpuViewCap.Lower(Math.Max(1, radiusChunks)))
+            ViewDistanceLowered?.Invoke(MemoryBudget.GpuRadiusCap);
+    }
+
+    /// <summary>Changes nothing and returns false when the chunk does not fit.</summary>
+    private bool TryUploadChunk((int X, int Y, int Z) key, IndexedChunkMesh mesh)
+    {
+        if (mesh.IsEmpty)
+        {
+            SetFarChunk(key, mesh.Far);
+            RemoveRayChunk(key);
+            RemoveChunkLight(key);
+            // A chunk without faces can still block the view (solid rock).
+            _visibility.Set(key, mesh.Connectivity);
+            if (_chunks.Remove(key, out var emptyOld))
+            {
+                RemoveResidentChunkEntry(key);
+                DeleteChunkGpuMesh(emptyOld);
+            }
+            return true;
+        }
+
+        bool hasPrevious = _chunks.TryGetValue(key, out var previous);
+        if (!TryReserveChunkLight(key, mesh.Light, out bool lightAdded)) return false;
+        // Ray data goes into its own slots first; the previous slots stay in use
+        // until the whole replacement is known to fit.
+        RayChunkGpu? ray = null;
+        if (mesh.Ray is not null && !TryUploadRayChunk(mesh.Ray, out ray))
+        {
+            if (lightAdded) RemoveChunkLight(key);
+            return false;
+        }
+
+        // Ray-only chunks need no vertex range, only ordering metadata.
+        int offset = -1, capacity = 0;
+        bool reuse = false, resized = false;
+        if (mesh.VertexCount > 0)
+        {
+            capacity = NextChunkBufferCapacity(checked(mesh.VertexCount * BytesPerVertex));
+            reuse = hasPrevious && previous!.VertexCapacityBytes >= capacity;
+            if (EnsureSharedQuadIndexBuffer())
+            {
+                if (reuse)
+                    (offset, capacity) = (previous!.VertexOffsetBytes, previous.VertexCapacityBytes);
+                else if (hasPrevious && previous!.VertexCapacityBytes > 0 && _chunkVertexRanges.TryResizeInPlace(
+                    previous.VertexOffsetBytes, previous.VertexCapacityBytes, capacity))
+                    (offset, resized) = (previous.VertexOffsetBytes, true);
+                else if (!TryAllocateChunkRange(capacity, out offset))
+                    offset = -1;
+            }
+            if (offset < 0)
+            {
+                ReleaseRayChunk(ray);
+                if (lightAdded) RemoveChunkLight(key);
+                return false;
+            }
+            GL.BindVertexArray(_chunkVao);
+            GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
+            UploadPackedChunkVertices(offset, mesh.Vertices);
+            GL.BindVertexArray(0);
+            _lastUploadedBytes += (long)mesh.VertexCount * BytesPerVertex;
+        }
+
+        var uploaded = new ChunkGpuMesh(offset, mesh.VertexCount, mesh.IndexCount, capacity,
+            SetChunkLight(key, mesh.Light));
+        _visibility.Set(key, mesh.Connectivity);
+        UpsertResidentChunkEntry(key, uploaded);
+        _chunks[key] = uploaded;
+        CommitRayChunk(key, ray);
+        SetFarChunk(key, mesh.Far);
+
+        if (hasPrevious)
+        {
+            AccountChunkMeshRemoval(previous!);
+            if (!reuse && !resized && previous!.VertexCapacityBytes > 0)
+                _chunkVertexRanges.Free(previous.VertexOffsetBytes, previous.VertexCapacityBytes);
+        }
+        Interlocked.Increment(ref _residentChunkMeshCount);
+        Interlocked.Add(ref _residentChunkVertexCount, uploaded.VertexCount);
+        Interlocked.Add(ref _residentChunkIndexCount, uploaded.IndexCount);
+        Interlocked.Add(ref _residentChunkVertexBufferBytes, capacity);
+        return true;
     }
 
 }

@@ -263,6 +263,7 @@ public partial class MainWindow
                         _renderBackend.VideoMemoryBytes, _renderBackend.IsSoftwareRenderer);
                     if (_graphicsPreset == "Auto" && !_benchmarkRunning)
                         ApplyGraphicsPreset(saveSettings: false);
+                    LogRendererLimits();
                 }
                 if (!_softwareGpuWarningShown && _renderBackend.IsSoftwareRenderer)
                 {
@@ -287,6 +288,39 @@ public partial class MainWindow
         {
             Interlocked.Exchange(ref _renderMetricsDispatchPending, 0);
         }
+    }
+
+    /// <summary>Written once per start, to explain what a weak machine was given.</summary>
+    private void LogRendererLimits()
+    {
+        try
+        {
+            string logDirectory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoxelForge");
+            Directory.CreateDirectory(logDirectory);
+            File.WriteAllText(Path.Combine(logDirectory, "renderer.log"),
+                $"[{DateTimeOffset.Now:O}] {_renderBackend.GpuVendor} {_renderBackend.GpuRenderer}{Environment.NewLine}" +
+                $"{_renderBackend.GraphicsCapabilitiesSummary}{Environment.NewLine}" +
+                $"tier {_hardwareTuning.Tier} | GPU budget {MemoryBudget.GpuLimitBytes >> 20} MB{Environment.NewLine}");
+        }
+        catch { }
+    }
+
+    private void RenderBackend_ViewDistanceLowered(int chunks)
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                if (_renderShutdown.IsCancellationRequested) return;
+                HorizontalRenderDistanceValue.Text = $"{HorizontalRenderDistanceChunks} chunks";
+                VerticalRenderDistanceValue.Text = $"{VerticalRenderDistanceChunks} chunks";
+                ShowStatus($"\u26A0 GPU full · view {HorizontalRenderDistanceChunks}");
+                _chunkBuildQueueDirty = true;
+                UpdateChunkVisibility(true);
+            }));
+        }
+        catch (InvalidOperationException) { }
     }
 
     private void RenderHost_Failed(Exception exception)

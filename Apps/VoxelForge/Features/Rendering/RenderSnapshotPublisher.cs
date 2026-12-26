@@ -101,12 +101,12 @@ public partial class MainWindow
                 _blockAmbientOcclusionEnabled,
                 _blockSunlightShadingEnabled,
                 _blockAtmosphericFadeEnabled,
-                _nearestBlockTexturesEnabled,
-                _microvoxelLodEnabled);
+                _nearestBlockTexturesEnabled);
             // Grid/floor are centered on the active world focus, not the orbit camera eye.
             // Orbiting and looking around therefore do not regenerate the ground patch.
             Point3D gridCenter = _isInteractive ? _cameraEye : _focus;
             OpenTK.Mathematics.Vector2 gridAnchor = new((float)gridCenter.X, (float)gridCenter.Z);
+            Point3D streamCenter = GetBuildPriorityCameraPosition();
             bool collectGpuDiagnostics = diagnosticsActive;
             if (_benchmarkRunning && _benchmarkCollectRenderSamples)
                 renderQuality = ApplyBenchmarkRenderQuality(renderQuality);
@@ -116,7 +116,12 @@ public partial class MainWindow
                 diagnosticsActive, collectGpuDiagnostics,
                 _isInteractive && !_interactiveMenuOpen && IsActive,
                 _motionScalePercent, _hardwareTuning.MotionScaleFloor, _activeAntiAliasingSamples,
-                _hardwareTuning.UploadMilliseconds);
+                _hardwareTuning.UploadMilliseconds,
+                FarDistance: _microvoxelLodEnabled && !camera.Orthographic
+                    ? RegionLod.SwitchDistance(pixelWidth * _renderResolutionScale, camera.FieldOfViewRadians,
+                        _hardwareTuning.Tier switch { HardwareTier.Low => 0.75, HardwareTier.High => 1.25, _ => 1.0 })
+                    : 0f,
+                StreamCenter: new OpenTK.Mathematics.Vector3((float)streamCenter.X, (float)streamCenter.Y, (float)streamCenter.Z));
             if (collectPhaseMetrics)
             {
                 double snapshotPreparationMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - snapshotPreparationStart) *

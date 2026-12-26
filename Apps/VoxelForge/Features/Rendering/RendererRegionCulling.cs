@@ -105,8 +105,9 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private void DrawChunks(RenderCameraState camera, Matrix4 view, Matrix4 projection,
         double renderDistance, double verticalRenderDistance, float aspect,
-        int renderWidth, int renderHeight, bool atmosphericHaze)
+        int renderWidth, int renderHeight, bool atmosphericHaze, float farDistance)
     {
+        ProcessFarBuilds();
         var residentChunks = _residentChunks;
         int residentChunkCount = residentChunks.Count;
         // Ray-only chunks intentionally do not allocate the legacy triangle VAO.
@@ -173,10 +174,12 @@ internal sealed partial class VoxelOpenGlRenderer
 
         int visibleChunkCount = 0;
         int drawSubmissionCount = 0;
+        _farDrawn.Clear();
         foreach (RenderRegionEntry regionEntry in _frontToBackRegions)
         {
             if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
-            int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection);
+            int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
+                camera.Position, farDistance);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
             drawSubmissionCount++;
@@ -207,7 +210,7 @@ internal sealed partial class VoxelOpenGlRenderer
     }
 
     private int DrawChunkRegion(RenderRegionEntry regionEntry, List<RenderChunkEntry> residentChunks,
-        RenderFrustum frustum, Matrix4 viewProjection)
+        RenderFrustum frustum, Matrix4 viewProjection, Vector3 eye, float farDistance)
     {
         // Treat stale or malformed region metadata as an empty region rather than
         // allowing an index exception to abort the entire GL frame (including grid
@@ -238,7 +241,13 @@ internal sealed partial class VoxelOpenGlRenderer
             _multiDrawBaseVertices[drawCount] = chunkEntry.Mesh.BaseVertex;
             drawCount++;
         }
-        if (drawCount == 0) return 0;
+        // Cave culling and the frustum still decide on the chunks.
+        bool visible = drawCount > 0;
+        for (int i = 0; i < regionEntry.ChunkCount && !visible; i++)
+            visible = IsChunkDrawable(residentChunks[regionEntry.FirstChunkIndex + i], frustum);
+        if (!visible) return 0;
+        FarRegion? far = SelectFarRegion(region, eye, farDistance);
+        if (far is null && drawCount == 0) return 0;
 
         Matrix4 modelViewProjection = regionEntry.RegionModel * viewProjection;
         GL.UniformMatrix4(_blockModelViewProjectionLoc, true, ref modelViewProjection);
@@ -247,6 +256,16 @@ internal sealed partial class VoxelOpenGlRenderer
             region.Y * (float)ChunkRegionSize,
             region.Z * (float)ChunkRegionSize);
         GL.Uniform1(_blockLightSlotsLoc, 8, _regionLightSlots);
+        if (far is not null)
+        {
+            // One mesh stands in for all the region's chunks, ray content included.
+            _farDrawn.Add(region);
+            Interlocked.Increment(ref _lastFarRegionDrawCount);
+            if (far.VertexCount > 0)
+                GL.DrawElementsBaseVertex(PrimitiveType.Triangles, far.VertexCount / 4 * 6,
+                    DrawElementsType.UnsignedInt, IntPtr.Zero, far.Offset / BytesPerVertex);
+            return 1;
+        }
         GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles,
             _multiDrawCounts, DrawElementsType.UnsignedInt,
             _multiDrawOffsets, drawCount, _multiDrawBaseVertices);

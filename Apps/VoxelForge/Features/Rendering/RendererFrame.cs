@@ -37,6 +37,7 @@ internal sealed partial class VoxelOpenGlRenderer
         _lastTotalDrawCalls = 0;
         Interlocked.Exchange(ref _lastRayVoxelInstanceCount, 0);
         Volatile.Write(ref _lastRayVoxelBatchCount, 0);
+        Volatile.Write(ref _lastFarRegionDrawCount, 0);
         Interlocked.Exchange(ref _lastRayVoxelProxyVertexCount, 0);
         _lastUploadedBytes = 0;
         _lastBufferOrphanCount = 0;
@@ -68,7 +69,8 @@ internal sealed partial class VoxelOpenGlRenderer
             if (hasProcessableCommands)
             {
                 long uploadStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                ProcessPendingUploads(GetChunkUploadBudget(), GetChunkUploadByteBudget(), processChunkUploads);
+                ProcessPendingUploads(GetChunkUploadBudget(), GetChunkUploadByteBudget(), processChunkUploads,
+                    frame.StreamCenter);
                 if (collectDiagnostics)
                     uploadCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
@@ -197,7 +199,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 GL.Enable(EnableCap.CullFace);
                 GL.CullFace(TriangleFace.Back);
                 DrawChunks(camera, view, projection, renderDistance, verticalRenderDistance, aspect,
-                    renderWidth, renderHeight, optimizations.AtmosphericFade);
+                    renderWidth, renderHeight, optimizations.AtmosphericFade, frame.FarDistance);
                 GL.Disable(EnableCap.CullFace);
                 if (collectDiagnostics)
                     chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;

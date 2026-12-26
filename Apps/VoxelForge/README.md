@@ -48,6 +48,7 @@ Use **Run Full Tests** in the in-game diagnostics panel for the performance benc
 - [AI start guide](AI_START_HERE.md)
 - [Complete update log](Documentation/UpdateLog.md)
 - [Update plans](Documentation/UpdatePlans.md)
+- [Renderer](Documentation/Renderer.md)
 - [First-person Windows acceptance matrix](Documentation/FirstPersonWindowsAcceptance.md)
 
 Keep changes small and focused. Build and run tests after code changes.

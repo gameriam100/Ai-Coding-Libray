@@ -327,6 +327,7 @@ public partial class MainWindow
         _particles.Clear();
         _renderBackend.SetParticles(Array.Empty<ParticleInstance>());
         _renderBackend.RenderWorkReady -= RenderBackend_RenderWorkReady;
+        _renderBackend.ViewDistanceLowered -= RenderBackend_ViewDistanceLowered;
         _renderHost.Dispose();
         if (_renderHost.IsRenderThreadStopped)
             _renderBackend.Dispose();
