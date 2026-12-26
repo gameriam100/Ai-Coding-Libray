@@ -188,6 +188,10 @@ public partial class MainWindow
                 break;
         }
 
+        // These are baked into the chunk meshes and their light.
+        bool remesh = (_greedyMeshingEnabled, _blockFaceCullingEnabled, _blockAmbientOcclusionEnabled,
+            _blockSunlightShadingEnabled) != (true, true, ambientOcclusion, sunlightShading) &&
+            _chunkMeshesKnown.Count > 0;
         _graphicsPresetInitialized = true;
         bool wasSuppressed = _suppressUiEvents;
         _suppressUiEvents = true;
@@ -238,6 +242,7 @@ public partial class MainWindow
         AdaptiveMeshWorkersBox.IsChecked = _adaptiveMeshWorkersEnabled;
         EmergencyFallbackBox.IsChecked = _emergencyFallbackEnabled;
         _suppressUiEvents = wasSuppressed;
+        if (remesh) RemeshBuiltChunks();
 
         RenderResolutionStatusText.Text = string.Empty;
         RenderResolutionStatusText.Visibility = Visibility.Collapsed;
@@ -254,7 +259,7 @@ public partial class MainWindow
         if (saveSettings)
         {
             SaveUserSettings();
-            ShowStatus($"{_graphicsPreset} graphics applied");
+            ShowStatus($"{_graphicsPreset} graphics");
         }
     }
 

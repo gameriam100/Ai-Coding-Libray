@@ -29,7 +29,7 @@ public partial class MainWindow
     {
         _emergencyPerformanceGuard.Reset();
         _emergencyQualityFallbackActive = false;
-        ShowStatus(_emergencyFallbackEnabled ? "Visual quality restored · fallback armed" : "Visual quality restored");
+        ShowStatus("Quality restored");
         RequestViewportRender();
     }
 
@@ -46,7 +46,7 @@ public partial class MainWindow
         if (!_emergencyPerformanceGuard.Observe(metrics, IsViewportUnderActiveLoad())) return;
 
         _emergencyQualityFallbackActive = true;
-        ShowStatus($"Emergency visual quality enabled · {_emergencyPerformanceGuard.ActivationReason}");
+        ShowStatus("Low quality");
         RequestViewportRender();
     }
 

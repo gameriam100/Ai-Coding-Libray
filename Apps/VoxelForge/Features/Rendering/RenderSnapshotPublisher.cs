@@ -84,6 +84,8 @@ public partial class MainWindow
                 : configuredRenderScale;
             _activeAntiAliasingSamples = fallbackActive ? 0
                 : _antiAliasingSamples; // the renderer clamps to what the driver offers
+            // The sky paints the void itself, so the switch only works without it.
+            if (RenderVoidBox.IsEnabled == _renderSkyEnabled) RenderVoidBox.IsEnabled = !_renderSkyEnabled;
             bool customBlockBuildMode = _isBuildingCustomBlock;
             RenderQualitySettings renderQuality = new(
                 !customBlockBuildMode && _showEditorGrid && _renderGridEnabled && !fallbackActive,
@@ -134,7 +136,8 @@ public partial class MainWindow
         catch (Exception ex)
         {
             // Keep the editor alive if a driver or shader fails; surface the issue in the status area.
-            if (StatusToastText is not null) StatusToastText.Text = $"Graphics renderer: {ex.Message}";
+            System.Diagnostics.Trace.WriteLine($"Render snapshot failed: {ex}");
+            if (StatusToastText is not null) StatusToastText.Text = "Graphics error";
             if (StatusToast is not null) StatusToast.Visibility = Visibility.Visible;
         }
         finally
