@@ -324,6 +324,7 @@ public partial class MainWindow
     private void StartVolumeGeneration_Click(object sender, RoutedEventArgs e)
     {
         if (_volumeGenerationRunning || _renderShutdown.IsCancellationRequested) return;
+        if (_worldGate.IsBusy) { ShowStatus("Busy"); return; }
         if (!TryCreateVolumeGenerationRequest(
                 out VolumeGenerationRequest? request,
                 out VolumeGenerationPatternTemplate? repeatedPattern,
@@ -619,7 +620,7 @@ public partial class MainWindow
         UpdateVolumeGenerationProgress();
     }
 
-    private void CancelActiveVolumeGenerationForShutdown()
+    private void CancelActiveVolumeGeneration()
     {
         _activeVolumeGenerationLease?.Cancel();
         _volumeGenerationGate.CancelCurrent();

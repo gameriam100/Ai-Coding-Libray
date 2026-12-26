@@ -88,8 +88,12 @@ public partial class MainWindow
         _loadSkipped = 0;
         // Nothing of the old world's tools may reach the new one.
         _selectionOperationCancellation?.Cancel();
+        CancelActiveVolumeGeneration();
         CancelGhost();
         _curvePoints.Clear();
+        // After startup the player's settings and quick access stay; the copies in the file
+        // only matter for the first load, before settings.json and quick-access.json are read.
+        PlayerState? player = _editorStateInitialized ? CapturePlayerState() : null;
         _loadingProject = true;
         try
         {
@@ -251,6 +255,7 @@ public partial class MainWindow
             }
             _activeTab = dto.ActiveTab == "export" ? "worlds" : new[] { "modes", "blocks", "brush", "selection", "structures", "waypoints", "attributes", "settings", "worlds", "keybinds" }.Contains(dto.ActiveTab) ? dto.ActiveTab : "blocks";
             ExportNameBox.Text = string.IsNullOrWhiteSpace(dto.ExportName) ? "my_chunk_build" : dto.ExportName;
+            if (player is not null) RestorePlayerState(player);
             _editHistory.Clear(); _strokeUndoCaptured = false;
             _lightCellsEdited.Clear();
             _paletteBlocksCache.Clear();
