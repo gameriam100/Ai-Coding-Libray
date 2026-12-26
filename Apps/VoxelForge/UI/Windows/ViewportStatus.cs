@@ -21,7 +21,6 @@ public partial class MainWindow
     private void UpdateStats()
     {
         if (StatsLabel is not null) StatsLabel.Text = $"{_voxels.Count:N0} blocks";
-        if (WorldSizeLabel is not null) WorldSizeLabel.Text = string.Empty;
     }
 
 }

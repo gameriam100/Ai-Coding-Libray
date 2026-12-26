@@ -20,6 +20,20 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, (IntPtr)requiredBytes, data);
     }
 
+    private static void DrainGlErrors()
+    {
+        for (int i = 0; i < 16 && GL.GetError() != ErrorCode.NoError; i++) { }
+    }
+
+    /// <summary>True when the last allocation ran the driver out of memory.</summary>
+    private static bool RefusedByDriver()
+    {
+        if (GL.GetError() != ErrorCode.OutOfMemory) return false;
+        MemoryBudget.NoteGpuOutOfMemory();
+        System.Diagnostics.Trace.WriteLine($"OpenGL out of memory at {MemoryBudget.GpuBytes >> 20} MB");
+        return true;
+    }
+
     private void AccountChunkMeshRemoval(ChunkGpuMesh mesh)
     {
         Interlocked.Decrement(ref _residentChunkMeshCount);
@@ -74,7 +88,14 @@ internal sealed partial class VoxelOpenGlRenderer
         if (_chunkVao == 0) _chunkVao = GL.GenVertexArray();
         int previousBuffer = _chunkVbo, replacementBuffer = GL.GenBuffer();
         GL.BindBuffer(BufferTarget.CopyWriteBuffer, replacementBuffer);
+        DrainGlErrors();
         GL.BufferData(BufferTarget.CopyWriteBuffer, (IntPtr)nextCapacity, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+        if (RefusedByDriver())
+        {
+            GL.BindBuffer(BufferTarget.CopyWriteBuffer, 0);
+            GL.DeleteBuffer(replacementBuffer);
+            return false;
+        }
         if (previousBuffer != 0)
         {
             GL.BindBuffer(BufferTarget.CopyReadBuffer, previousBuffer);
@@ -107,6 +128,22 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.BindBuffer(BufferTarget.CopyWriteBuffer, 0);
         MemoryBudget.AddGpu(additionalBytes);
         return true;
+    }
+
+    /// <summary>With no live range left, returns the vertex buffer to its starting size.</summary>
+    private void ShrinkChunkBuffer()
+    {
+        const int starting = 8 * 1024 * 1024;
+        if (_chunkVertexBufferCapacityBytes <= starting || _chunkVertexRanges.AllocatedRanges.Any()) return;
+        GL.BindBuffer(BufferTarget.CopyWriteBuffer, _chunkVbo);
+        DrainGlErrors();
+        GL.BufferData(BufferTarget.CopyWriteBuffer, (IntPtr)starting, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+        bool refused = RefusedByDriver();
+        GL.BindBuffer(BufferTarget.CopyWriteBuffer, 0);
+        if (refused) return;
+        MemoryBudget.AddGpu(starting - (long)_chunkVertexBufferCapacityBytes);
+        _chunkVertexBufferCapacityBytes = starting;
+        _chunkVertexRanges.Reset(starting);
     }
 
     private bool EnsureSharedQuadIndexBuffer()
@@ -164,58 +201,10 @@ internal sealed partial class VoxelOpenGlRenderer
         }
     }
 
-    private void RequeueRayVoxelUpload(
-        (int X, int Y, int Z) key, RayVoxelChunkData data)
-    {
-        lock (_commandSync)
-        {
-            if (!_disposed &&
-                !_clearChunksPending &&
-                !_pendingChunkRemovals.Contains(key) &&
-                !_pendingChunkUploads.ContainsKey(key) &&
-                !_cancelledInFlightRayVoxelUploadKeys.Contains(key) &&
-                _chunks.ContainsKey(key))
-                _pendingRayVoxelUploads.SetLatest(key, data);
-            Volatile.Write(ref _pendingGpuWork, HasPendingGpuCommands_NoLock() ? 1 : 0);
-        }
-    }
+    // The per-frame time cap bounds the stall; these only bound the batch.
+    private int GetChunkUploadBudget() => IsSoftwareRenderer ? 1 : MaxChunkUploadsPerFrame;
 
-    private int GetChunkUploadBudget()
-    {
-        RenderFrameMetrics previous = LastFrameMetrics;
-        if (IsSoftwareRenderer || previous.CpuMilliseconds <= 0 ||
-            previous.FrameCallbackIntervalMilliseconds > 20.5)
-            return 1;
-
-        if (!HasRecentGpuSample()) return 1;
-
-        double gpuMs = _lastGpuSampleMilliseconds;
-        if (previous.CpuMilliseconds < 4.0 && gpuMs < 5.0) return 2;
-        if (previous.CpuMilliseconds < 7.0 && gpuMs < 9.0) return 2;
-        return 1;
-    }
-
-    private long GetChunkUploadByteBudget()
-    {
-        RenderFrameMetrics previous = LastFrameMetrics;
-        if (IsSoftwareRenderer || previous.CpuMilliseconds <= 0 ||
-            previous.FrameCallbackIntervalMilliseconds > 20.5)
-            return 512L * 1024L;
-
-        if (!HasRecentGpuSample())
-            return 512L * 1024L;
-
-        // Keep uploads small while either side of the render pipeline is busy.
-        if (previous.CpuMilliseconds >= 7.0 || _lastGpuSampleMilliseconds >= 9.0)
-            return 1L * 1024L * 1024L;
-        if (previous.CpuMilliseconds >= 4.0 || _lastGpuSampleMilliseconds >= 5.0)
-            return 1L * 1024L * 1024L;
-        return MaxChunkUploadBytesPerFrame;
-    }
-
-    private bool HasRecentGpuSample() =>
-        _gpuTimerQueriesSupported && _lastGpuSampleTimestamp != 0 &&
-        System.Diagnostics.Stopwatch.GetTimestamp() - _lastGpuSampleTimestamp <= System.Diagnostics.Stopwatch.Frequency;
+    private long GetChunkUploadByteBudget() => IsSoftwareRenderer ? 512L * 1024L : MaxChunkUploadBytesPerFrame;
 
     private void OrphanAndUploadElementBuffer(int capacityBytes, int requiredBytes, uint[] data)
     {

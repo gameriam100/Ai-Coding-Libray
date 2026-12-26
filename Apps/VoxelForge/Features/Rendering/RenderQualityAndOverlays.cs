@@ -29,7 +29,7 @@ public partial class MainWindow
     {
         _emergencyPerformanceGuard.Reset();
         _emergencyQualityFallbackActive = false;
-        ShowStatus(_emergencyFallbackEnabled ? "Visual quality restored · fallback armed" : "Visual quality restored");
+        ShowStatus("Quality restored");
         RequestViewportRender();
     }
 
@@ -46,22 +46,77 @@ public partial class MainWindow
         if (!_emergencyPerformanceGuard.Observe(metrics, IsViewportUnderActiveLoad())) return;
 
         _emergencyQualityFallbackActive = true;
-        ShowStatus($"Emergency visual quality enabled · {_emergencyPerformanceGuard.ActivationReason}");
+        ShowStatus("Low quality");
         RequestViewportRender();
     }
 
-    private void UploadOpenGlTextureAtlas()
+    private readonly AtlasLayoutRegistry _atlasLayout = new();
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<BitmapSource, byte[]> _atlasTiles = new();
+    private byte[]? _missingAtlasTile;
+    private int _atlasBlockCount = -1;
+    private int _atlasMaxLayers;
+
+    /// <summary>
+    /// Assigns every block its layers in _blockLayerBases and sends the atlas to the
+    /// renderer, when blocks, textures or the driver's layer limit changed.
+    /// </summary>
+    private void SyncBlockAtlas()
     {
+        int maxLayers = _renderBackend.MaximumArrayTextureLayers;
+        if (maxLayers <= 0) maxLayers = 2048;
+        if (_glUploadedAtlasRevision == _glAtlasRevision && _atlasBlockCount == _blocks.Count &&
+            _atlasMaxLayers == maxLayers) return;
+        _glUploadedAtlasRevision = _glAtlasRevision;
+        _atlasBlockCount = _blocks.Count;
+        _atlasMaxLayers = maxLayers;
         _particleTextureColorCache.Clear();
-        var layers = new List<byte[]>(_blocks.Count * 3);
+
+        byte[] Tile(BitmapSource? source)
+        {
+            if (source is null) return _missingAtlasTile ??= BitmapToBgra16(null);
+            if (!source.IsFrozen) return BitmapToBgra16(source);
+            return _atlasTiles.GetValue(source, BitmapToBgra16);
+        }
+        var textures = new List<AtlasBlockTextures>(_blocks.Count);
+        foreach (var block in _blocks)
+            textures.Add(new AtlasBlockTextures(block.Id, block.BaseId,
+                Tile(block.TopTexture ?? block.Texture),
+                Tile(block.BottomTexture ?? block.Texture),
+                Tile(block.SideTexture ?? block.Texture)));
+        AddFarShapePictures(textures, maxLayers, Tile);
+        bool moved = _atlasLayout.Update(textures, maxLayers, _blockLayerBases);
+        _renderBackend.SetTextureAtlas(_atlasLayout.Layers());
+        if (moved) RemeshBuiltChunks();
+    }
+
+    // Multi-material shapes get a picture for their far boxes, after all blocks and
+    // only up to half of the layers they leave free.
+    private void AddFarShapePictures(List<AtlasBlockTextures> textures, int maxLayers,
+        Func<BitmapSource?, byte[]> tile)
+    {
+        int room = (maxLayers / AtlasLayoutRegistry.LayersPerSlot - _blocks.Count) / 2;
+        byte[][] Faces(BlockDefinition block) => new[]
+        {
+            tile(block.TopTexture ?? block.Texture),
+            tile(block.BottomTexture ?? block.Texture),
+            tile(block.SideTexture ?? block.Texture)
+        };
+        var byId = new Dictionary<string, BlockDefinition>(StringComparer.OrdinalIgnoreCase);
+        foreach (var block in _blocks) byId.TryAdd(block.Id, block);
         foreach (var block in _blocks)
         {
-            layers.Add(BitmapToBgra16(block.TopTexture ?? block.Texture));
-            layers.Add(BitmapToBgra16(block.BottomTexture ?? block.Texture));
-            layers.Add(BitmapToBgra16(block.SideTexture ?? block.Texture));
+            if (room <= 0) return;
+            if (block.CustomShapeVoxels is not { Length: RayShapeData.VoxelCount } shape ||
+                block.CustomShapeMaterials is not { Length: RayShapeData.VoxelCount } materials ||
+                block.CustomShapeColorIds is not { Length: > 0 } colorIds) continue;
+            byte[][] own = Faces(block);
+            byte[][]? picture = FarShapePicture.Bake(shape, materials,
+                Array.ConvertAll(colorIds, id => byId.TryGetValue(id, out var color) ? Faces(color) : own), own);
+            if (picture is null) continue;
+            textures.Add(new AtlasBlockTextures(block.Id + FarShapePicture.IdSuffix, null,
+                picture[0], picture[1], picture[2], Optional: true));
+            room--;
         }
-        _renderBackend.SetTextureAtlas(layers);
-        _glUploadedAtlasRevision = _glAtlasRevision;
     }
 
     private static byte[] BitmapToBgra16(BitmapSource? source)

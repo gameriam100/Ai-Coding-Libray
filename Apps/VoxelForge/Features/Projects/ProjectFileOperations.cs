@@ -23,7 +23,7 @@ public partial class MainWindow
     {
         if (_isBuildingCustomBlock)
         {
-            ShowStatus("Leave the 3D Block Maker before saving a project.");
+            ShowStatus("Leave Maker");
             return;
         }
         var dialog = new SaveFileDialog
@@ -64,12 +64,13 @@ public partial class MainWindow
             temporaryPath = null;
             _currentProjectPath = destinationPath;
             AutoSaveStatus.Text = "Project saved";
-            ShowStatus("Project saved.");
+            ShowStatus("Saved");
         }
         catch (Exception ex)
         {
             AutoSaveStatus.Text = "Save failed";
-            ShowStatus($"Save failed: {ex.Message}");
+            System.Diagnostics.Trace.WriteLine($"Save failed: {ex}");
+            ShowStatus("Save failed");
         }
         finally
         {
@@ -84,16 +85,14 @@ public partial class MainWindow
 
     private async void OpenProject_Click(object sender, RoutedEventArgs e)
     {
-        if (_isBuildingCustomBlock)
-        {
-            ShowStatus("Leave the 3D Block Maker before opening a project.");
-            return;
-        }
+        if (!CanSwitchWorld()) return;
         var dialog = new OpenFileDialog
         {
             Filter = "VoxelForge projects (*.vxf;*.json)|*.vxf;*.json|All files (*.*)|*.*"
         };
         if (dialog.ShowDialog(this) != true) return;
+        using IDisposable? gate = TryBeginWorldSwitch();
+        if (gate is null) return;
 
         SaveProjectButton.IsEnabled = false;
         OpenProjectButton.IsEnabled = false;
@@ -115,17 +114,21 @@ public partial class MainWindow
             long projectFileBytes = new FileInfo(dialog.FileName).Length;
             long applyAllocatedBytesBefore = GC.GetAllocatedBytesForCurrentThread();
             long applyStartedAt = Stopwatch.GetTimestamp();
-            ApplyProjectDto(dto);
+            // The open world is saved first, to go back to on failure. A project that loses
+            // entries must not replace the world's only copy.
+            if (!await ReplaceWorldAsync(_activeWorldId, new WorldRead(dto, false, null), unblock: false)) return;
             TimeSpan applyElapsed = Stopwatch.GetElapsedTime(applyStartedAt);
             long applyAllocatedBytes = Math.Max(0, GC.GetAllocatedBytesForCurrentThread() - applyAllocatedBytesBefore);
             _currentProjectPath = dialog.FileName;
             AutoSaveStatus.Text = "Project loaded";
-            ShowStatus($"Opened project · file {projectFileBytes / (1024.0 * 1024.0):N1} MB · {dto.Blocks.Count:N0} blocks · {dto.SmallBlocks.Count:N0} microvoxels · {dto.BlockAttributes.Count:N0} attributes · {dto.CustomColorBlocks.Count + dto.CustomTextureBlocks.Count:N0} custom definitions · read {readMetrics.Elapsed.TotalMilliseconds:N0} ms / {readMetrics.AllocatedBytes / (1024.0 * 1024.0):N1} MB · apply {applyElapsed.TotalMilliseconds:N0} ms / {applyAllocatedBytes / (1024.0 * 1024.0):N1} MB.");
+            System.Diagnostics.Trace.WriteLine($"Opened {projectFileBytes} bytes, read {readMetrics.Elapsed.TotalMilliseconds:N0} ms ({readMetrics.AllocatedBytes} B), apply {applyElapsed.TotalMilliseconds:N0} ms ({applyAllocatedBytes} B)");
+            ShowStatus($"{dto.Blocks.Count:N0} blocks");
         }
         catch (Exception ex)
         {
             AutoSaveStatus.Text = "Open failed";
-            ShowStatus($"Open failed: {ex.Message}");
+            System.Diagnostics.Trace.WriteLine($"Open failed: {ex}");
+            ShowStatus("Open failed");
         }
         finally
         {

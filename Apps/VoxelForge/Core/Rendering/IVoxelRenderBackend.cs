@@ -6,8 +6,7 @@ internal readonly record struct RenderOptimizationSettings(
     bool AmbientOcclusion = true,
     bool SunlightShading = true,
     bool AtmosphericFade = false,
-    bool NearestBlockTextures = true,
-    bool MicrovoxelLod = true);
+    bool NearestBlockTextures = true);
 
 internal readonly record struct RenderQualitySettings(
     bool ShowGrid,
@@ -97,6 +96,17 @@ internal interface IVoxelRenderBackend : IDisposable
     int LastRayVoxelBatchCount { get; }
     long LastRayVoxelProxyVertexCount { get; }
     event Action? RenderWorkReady;
+    /// <summary>Raised by any call that changes what the next frame shows.</summary>
+    event Action? Invalidated;
+    /// <summary>
+    /// GPU memory ran short: these chunks were dropped (or never taken) and
+    /// <see cref="MemoryBudget.GpuRadiusCap"/> is the given radius. They must be
+    /// forgotten so that they are built again once they are in range.
+    /// </summary>
+    event Action<int, IReadOnlyList<(int X, int Y, int Z)>>? ViewDistanceLowered;
+    int LastFarRegionDrawCount { get; }
+    bool HasLiveParticles { get; }
+    long VideoMemoryBytes { get; }
     RenderFrameMetrics LastFrameMetrics { get; }
 
     void SetChunkMesh(int chunkX, int chunkY, int chunkZ, IndexedChunkMesh mesh);
@@ -107,6 +117,8 @@ internal interface IVoxelRenderBackend : IDisposable
     void RemoveChunk(int chunkX, int chunkY, int chunkZ);
     void ClearChunks();
     void SetTextureAtlas(IReadOnlyList<byte[]> layers);
+    /// <summary>GL_MAX_ARRAY_TEXTURE_LAYERS; 0 until the context has been queried.</summary>
+    int MaximumArrayTextureLayers { get; }
     void SetParticles(IReadOnlyList<ParticleInstance> particles, int? particleCount = null);
     void Render(in RenderFrameSnapshot frame);
     void NotifyViewportResized();

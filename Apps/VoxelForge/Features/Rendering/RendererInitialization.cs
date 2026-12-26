@@ -5,6 +5,8 @@ using OpenTK.Mathematics;
 namespace VoxelForge.Native;
 internal sealed partial class VoxelOpenGlRenderer
 {
+    public int Maximum3DTextureSize { get; private set; }
+
     private bool EnsureInitialized()
     {
         if (_initialized) return true;
@@ -15,7 +17,6 @@ internal sealed partial class VoxelOpenGlRenderer
                 break;
             case 1:
                 _blockProgram = CreateProgram(BlockVertexShader, BlockFragmentShader);
-                _blockOpaqueProgram = CreateProgram(BlockVertexShader, BlockOpaqueFragmentShader);
                 break;
             case 2:
                 _lineProgram = CreateProgram(LineVertexShader, LineFragmentShader);
@@ -63,12 +64,15 @@ internal sealed partial class VoxelOpenGlRenderer
         try { GL.GetInteger((GetPName)0x8869, out int maxAttributes); MaximumVertexAttributes = maxAttributes; } catch { MaximumVertexAttributes = 0; }
         try { GL.GetInteger((GetPName)0x9126, out int profileMask); IsCoreProfile = (profileMask & 1) != 0; } catch { IsCoreProfile = false; }
         try { GL.GetInteger((GetPName)0x80A9, out int samples); ActiveSamples = Math.Max(0, samples); } catch { ActiveSamples = 0; }
+        VideoMemoryBytes = QueryVideoMemoryBytes();
+        try { GL.GetInteger((GetPName)0x88FF, out int maxLayers); MaximumArrayTextureLayers = maxLayers; } catch { MaximumArrayTextureLayers = 0; }
+        try { GL.GetInteger((GetPName)0x8073, out int max3D); Maximum3DTextureSize = max3D; } catch { Maximum3DTextureSize = 0; }
         string rendererText = $"{GpuVendor} {GpuRenderer}".ToLowerInvariant();
         IsSoftwareRenderer = new[] { "llvmpipe", "softpipe", "swiftshader", "lavapipe", "gdi generic", "microsoft basic render driver", "microsoft warp", "software rasterizer" }
             .Any(token => rendererText.Contains(token, StringComparison.Ordinal));
         bool minimumVersion = SupportsRequiredOpenGl;
         GraphicsCapabilitiesSummary =
-            $"OpenGL {OpenGlMajorVersion}.{OpenGlMinorVersion} {(IsCoreProfile ? "core" : "non-core/unknown profile")} · minimum 3.3: {(minimumVersion ? "supported" : "NOT CONFIRMED")} · driver: {GraphicsApiVersion} · GLSL: {ShadingLanguageVersion} · max texture: {MaximumTextureSize:N0}px · max renderbuffer: {MaximumRenderbufferSize:N0}px · max vertex attributes: {MaximumVertexAttributes} · driver max MSAA: {MaximumSamples} · active context samples: {ActiveSamples} · GPU timer queries: lazy diagnostics-only initialization" + (IsSoftwareRenderer ? " · WARNING: SOFTWARE RENDERER DETECTED." : ".");
+            $"OpenGL {OpenGlMajorVersion}.{OpenGlMinorVersion} {(IsCoreProfile ? "core" : "non-core/unknown profile")} · minimum 3.3: {(minimumVersion ? "supported" : "NOT CONFIRMED")} · driver: {GraphicsApiVersion} · GLSL: {ShadingLanguageVersion} · max texture: {MaximumTextureSize:N0}px · max renderbuffer: {MaximumRenderbufferSize:N0}px · max 3D texture: {Maximum3DTextureSize:N0} · max array layers: {MaximumArrayTextureLayers:N0} · video memory: {VideoMemoryBytes >> 20:N0} MB · max vertex attributes: {MaximumVertexAttributes} · driver max MSAA: {MaximumSamples} · active context samples: {ActiveSamples} · GPU timer queries: lazy diagnostics-only initialization" + (IsSoftwareRenderer ? " · WARNING: SOFTWARE RENDERER DETECTED." : ".");
     }
 
     private void InitializeRendererResources()
@@ -82,16 +86,6 @@ internal sealed partial class VoxelOpenGlRenderer
         _gridColorVbo = GL.GenBuffer();
         InitializeColorBuffer(_gridColorVao, _gridColorVbo);
         _blockModelViewProjectionLoc = GL.GetUniformLocation(_blockProgram, "uModelViewProjection");
-        _opaqueModelViewProjectionLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uModelViewProjection");
-        _opaqueRegionTranslationLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uRegionTranslation");
-        _opaqueSunLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uSunDirection");
-        _opaqueAmbientLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uAmbientIntensity");
-        _opaqueDirectLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uDirectIntensity");
-        _opaqueSunColorLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uSunColor");
-        _opaqueCameraLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uCameraPosition");
-        _opaqueAtlasLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uAtlas");
-        _opaqueAtmosphereLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uAtmosphereEnabled");
-        _opaqueSimpleDetailLightingLoc = GL.GetUniformLocation(_blockOpaqueProgram, "uSimpleDetailLighting");
         _blockRegionTranslationLoc = GL.GetUniformLocation(_blockProgram, "uRegionTranslation");
         _blockSunLoc = GL.GetUniformLocation(_blockProgram, "uSunDirection");
         _blockAmbientLoc = GL.GetUniformLocation(_blockProgram, "uAmbientIntensity");
@@ -99,17 +93,10 @@ internal sealed partial class VoxelOpenGlRenderer
         _blockSunColorLoc = GL.GetUniformLocation(_blockProgram, "uSunColor");
         _blockCameraLoc = GL.GetUniformLocation(_blockProgram, "uCameraPosition");
         _blockAtlasLoc = GL.GetUniformLocation(_blockProgram, "uAtlas");
-        _blockAtmosphereLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEnabled");
-        _blockSimpleDetailLightingLoc = GL.GetUniformLocation(_blockProgram, "uSimpleDetailLighting");
-        _blockEdgeFadeHorizontalStartLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeHorizontalStart");
-        _blockEdgeFadeHorizontalEndLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeHorizontalEnd");
-        _blockEdgeFadeVerticalStartLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeVerticalStart");
-        _blockEdgeFadeVerticalEndLoc = GL.GetUniformLocation(_blockProgram, "uEdgeFadeVerticalEnd");
-        _blockLodFadeStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeStartSquared");
-        _blockLodFadeEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeEndSquared");
-        _blockLodFadeEnabledLoc = GL.GetUniformLocation(_blockProgram, "uLodFadeEnabled");
-        _blockAtmosphereStartSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereStartSquared");
-        _blockAtmosphereEndSquaredLoc = GL.GetUniformLocation(_blockProgram, "uAtmosphereEndSquared");
+        _blockLightLoc = GL.GetUniformLocation(_blockProgram, "uLight");
+        _blockLightSlotsLoc = GL.GetUniformLocation(_blockProgram, "uLightSlots[0]");
+        _blockLightTexelLoc = GL.GetUniformLocation(_blockProgram, "uLightTexel");
+        _blockHaze = HazeLocations.Of(_blockProgram);
         _lineModelLoc = GL.GetUniformLocation(_lineProgram, "uModel");
         _lineViewLoc = GL.GetUniformLocation(_lineProgram, "uView");
         _lineProjectionLoc = GL.GetUniformLocation(_lineProgram, "uProjection");
@@ -139,13 +126,13 @@ internal sealed partial class VoxelOpenGlRenderer
         InitializeColorBuffer(_overlayLineVao, _overlayLineVbo);
         InitializeColorBuffer(_previewVao, _previewVbo);
         InitializeColorBuffer(_selectionFillVao, _selectionFillVbo);
-        _atlasTexture = GL.GenTexture();
+        InitializeLightTexture();
         GL.ClearColor(0.018f, 0.028f, 0.045f, 1f);
         GL.Enable(EnableCap.DepthTest);
         GL.DepthFunc(DepthFunction.Lequal);
         GL.Disable(EnableCap.CullFace);
         GL.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
-        InitializeRayVoxelShader();
+        InitializeRayResources();
     }
 
     private void InitializeGpuTimerQueries()
@@ -262,12 +249,12 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private bool HasPendingGpuCommands_NoLock() =>
         _atlasUploadPending || _clearChunksPending || _pendingChunkUploads.Count > 0 ||
-        _pendingRayVoxelUploads.Count > 0 || _pendingChunkRemovals.Count > 0 ||
+        _pendingChunkRemovals.Count > 0 ||
         _overlayLinesPending || _previewSurfacesPending || _selectionFillPending;
 
     private bool HasProcessableGpuCommands_NoLock(bool includeChunkUploads) =>
         _atlasUploadPending || _clearChunksPending || _pendingChunkRemovals.Count > 0 ||
-        (includeChunkUploads && (_pendingChunkUploads.Count > 0 || _pendingRayVoxelUploads.Count > 0)) ||
+        (includeChunkUploads && _pendingChunkUploads.Count > 0) ||
         _overlayLinesPending || _previewSurfacesPending || _selectionFillPending;
 
 }

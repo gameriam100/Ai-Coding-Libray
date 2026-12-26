@@ -21,10 +21,10 @@ internal sealed class CpuWorkerScheduler
 {
     private readonly int _maximumWorkers;
     private readonly int _recommendedWorkers;
-    private readonly int[] _jobsByConcurrency = new int[5];
-    private readonly long[] _buildTicksByConcurrency = new long[5];
-    private readonly long[] _allocatedBytesByConcurrency = new long[5];
-    private readonly long[] _inputCellsByConcurrency = new long[5];
+    private readonly int[] _jobsByConcurrency = new int[9];
+    private readonly long[] _buildTicksByConcurrency = new long[9];
+    private readonly long[] _allocatedBytesByConcurrency = new long[9];
+    private readonly long[] _inputCellsByConcurrency = new long[9];
     private int _currentLimit;
     private int _activeWorkers;
     private int _peakActiveWorkers;
@@ -40,7 +40,7 @@ internal sealed class CpuWorkerScheduler
 
     public CpuWorkerScheduler(CpuHardwareProfile profile)
     {
-        _maximumWorkers = Math.Clamp(profile.MaximumSafeMeshWorkers, 1, 4);
+        _maximumWorkers = Math.Clamp(profile.MaximumSafeMeshWorkers, 1, 8);
         _recommendedWorkers = Math.Clamp(profile.RecommendedMeshWorkers, 1, _maximumWorkers);
         _currentLimit = _recommendedWorkers;
     }
@@ -62,7 +62,7 @@ internal sealed class CpuWorkerScheduler
     {
         int active = Interlocked.Increment(ref _activeWorkers);
         UpdateMaximum(ref _peakActiveWorkers, active);
-        return Math.Clamp(active, 1, 4);
+        return Math.Clamp(active, 1, 8);
     }
 
     /// <summary>
@@ -100,7 +100,7 @@ internal sealed class CpuWorkerScheduler
 
     public void RecordBuild(int concurrencyLevel, double milliseconds, long allocatedBytes, int inputCells)
     {
-        int level = Math.Clamp(concurrencyLevel, 1, 4);
+        int level = Math.Clamp(concurrencyLevel, 1, 8);
         Interlocked.Increment(ref _jobsByConcurrency[level]);
         Interlocked.Add(ref _buildTicksByConcurrency[level], ToStopwatchTicks(milliseconds));
         Interlocked.Add(ref _allocatedBytesByConcurrency[level], Math.Max(0, allocatedBytes));

@@ -6,60 +6,21 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <!-- New Core files are picked up automatically. Excluded files need OpenTK, WPF, or MainWindow-private types. -->
+    <Compile Include="../Core/**/*.cs" LinkBase="Source/Core"
+             Exclude="../Core/Concurrency/PlayerInputBuffers.cs;../Core/Concurrency/RenderFrameMailbox.cs;../Core/Performance/EmergencyPerformanceGuard.cs;../Core/Rendering/IVoxelRenderBackend.cs;../Core/Rendering/RenderBackendCoordinator.cs;../Core/Rendering/RenderPreparationWorker.cs;../Core/World/MemoryBudget.cs;../Core/World/MicroVoxelStorage.cs;../Core/World/RleVoxelWorld.cs;../Core/World/VoxelMaterialRegistry.cs" />
     <Compile Include="../Features/Projects/BinaryProjectArchiveCodec.cs" Link="Source/BinaryProjectArchiveCodec.cs" />
     <Compile Include="../Features/Projects/WorldPersistenceSourceSelector.cs" Link="Source/WorldPersistenceSourceSelector.cs" />
-    <Compile Include="../Core/World/BoundedEditHistory.cs" Link="Source/BoundedEditHistory.cs" />
-    <Compile Include="../Core/World/VolumeGenerationPreflight.cs" Link="Source/VolumeGenerationPreflight.cs" />
-    <Compile Include="../Core/World/MicroVoxelRegionStore.cs" Link="Source/MicroVoxelRegionStore.cs" />
-    <Compile Include="../Core/World/MicroVoxelRegionPersistenceCodec.cs" Link="Source/MicroVoxelRegionPersistenceCodec.cs" />
-    <Compile Include="../Core/World/MicroVoxelRegionPersistenceBinaryCodec.cs" Link="Source/MicroVoxelRegionPersistenceBinaryCodec.cs" />
-    <Compile Include="../Core/World/VolumeGenerationCoordinator.cs" Link="Source/VolumeGenerationCoordinator.cs" />
-    <Compile Include="../Core/World/VolumeGenerationCommitScope.cs" Link="Source/VolumeGenerationCommitScope.cs" />
-    <Compile Include="../Core/Performance/CpuWorkerScheduler.cs" Link="Source/CpuWorkerScheduler.cs" />
     <Compile Include="../Platform/Hardware/GraphicsHardware.cs" Link="Source/GraphicsHardware.cs" />
-    <Compile Include="../Core/World/AutosaveBatchGate.cs" Link="Source/AutosaveBatchGate.cs" />
-    <Compile Include="../Core/World/VoxelRegionTracking.cs" Link="Source/VoxelRegionTracking.cs" />
-    <Compile Include="../Core/World/RleVoxelStorage.cs" Link="Source/RleVoxelStorage.cs" />
-    <Compile Include="../Core/World/CollisionOccupancyMap.cs" Link="Source/CollisionOccupancyMap.cs" />
-    <Compile Include="../Core/World/HierarchicalVoxelChunk.cs" Link="Source/HierarchicalVoxelChunk.cs" />
-    <Compile Include="../Core/World/HierarchicalVoxelWorldStore.cs" Link="Source/HierarchicalVoxelWorldStore.cs" />
-    <Compile Include="../Core/World/HierarchicalVoxelCollisionProjection.cs" Link="Source/HierarchicalVoxelCollisionProjection.cs" />
-    <Compile Include="../Core/World/CustomShapeCollisionMap.cs" Link="Source/CustomShapeCollisionMap.cs" />
-    <Compile Include="../Core/World/PlayerCollisionResolver.cs" Link="Source/PlayerCollisionResolver.cs" />
     <Compile Include="../Features/Player/PlayerMovementRules.cs" Link="Source/PlayerMovementRules.cs" />
-    <Compile Include="../Core/Rendering/ChunkOccupancySnapshotBuilder.cs" Link="Source/ChunkOccupancySnapshotBuilder.cs" />
-    <Compile Include="../Core/Rendering/ChunkOccupancyRules.cs" Link="Source/ChunkOccupancyRules.cs" />
-    <Compile Include="../Core/Rendering/ChunkDistanceMath.cs" Link="Source/ChunkDistanceMath.cs" />
-    <Compile Include="../Core/Rendering/ChunkRangeMath.cs" Link="Source/ChunkRangeMath.cs" />
-    <Compile Include="../Core/Rendering/ChunkRegionMath.cs" Link="Source/ChunkRegionMath.cs" />
-    <Compile Include="../Core/Rendering/MicroVoxelRayPayloadBuilder.cs" Link="Source/MicroVoxelRayPayloadBuilder.cs" />
-    <Compile Include="../Core/Rendering/RayVoxelChunkData.cs" Link="Source/RayVoxelChunkData.cs" />
-    <Compile Include="../Core/Rendering/PendingRayVoxelUploadQueue.cs" Link="Source/PendingRayVoxelUploadQueue.cs" />
-    <Compile Include="../Core/Concurrency/ChunkBuildVersionTracker.cs" Link="Source/ChunkBuildVersionTracker.cs" />
-    <Compile Include="../Core/Concurrency/AtomicMouseDeltaBuffer.cs" Link="Source/AtomicMouseDeltaBuffer.cs" />
-    <Compile Include="../Core/Concurrency/RevisionedLatestMailbox.cs" Link="Source/RevisionedLatestMailbox.cs" />
-    <Compile Include="../Core/Concurrency/PointerButtonEventGate.cs" Link="Source/PointerButtonEventGate.cs" />
-    <Compile Include="../Core/Concurrency/OrderedPointerPacketRouter.cs" Link="Source/OrderedPointerPacketRouter.cs" />
     <Compile Include="../Features/Building/FirstPersonPointerInputRules.cs" Link="Source/FirstPersonPointerInputRules.cs" />
-    <Compile Include="../Core/Concurrency/PointerLockRules.cs" Link="Source/PointerLockRules.cs" />
-    <Compile Include="../Core/Concurrency/FirstPersonPointerLockController.cs" Link="Source/FirstPersonPointerLockController.cs" />
     <Compile Include="../Diagnostics/Performance/PerformancePhaseCollector.cs" Link="Source/PerformancePhaseCollector.cs" />
-    <Compile Include="../Core/Rendering/IndexedChunkMesh.cs" Link="Source/IndexedChunkMesh.cs" />
-    <Compile Include="../Core/Rendering/VoxelFaceWinding.cs" Link="Source/VoxelFaceWinding.cs" />
-    <Compile Include="../Core/Rendering/PackedVoxelVertex.cs" Link="Source/PackedVoxelVertex.cs" />
     <Compile Include="../Features/Building/BuildInteractionRules.cs" Link="Source/BuildInteractionRules.cs" />
     <Compile Include="../Features/Building/HierarchicalRayTraversal.cs" Link="Source/HierarchicalRayTraversal.cs" />
     <Compile Include="../Features/Building/BuildModeRules.cs" Link="Source/BuildModeRules.cs" />
     <Compile Include="../Features/Building/FirstPersonActionRules.cs" Link="Source/FirstPersonActionRules.cs" />
     <Compile Include="../Features/Building/BakedBlockShape.cs" Link="Source/BakedBlockShape.cs" />
     <Compile Include="../Features/Building/BakedChunkMesher.cs" Link="Source/BakedChunkMesher.cs" />
-    <Compile Include="../Core/Rendering/VoxelShapeGeometryCache.cs" Link="Source/VoxelShapeGeometryCache.cs" />
-    <Compile Include="../Core/Rendering/GpuRangeAllocator.cs" Link="Source/GpuRangeAllocator.cs" />
-    <Compile Include="../Core/Rendering/ResidentRegionRangeRules.cs" Link="Source/ResidentRegionRangeRules.cs" />
-    <Compile Include="../Core/Rendering/ResidentRegionRangeIndex.cs" Link="Source/ResidentRegionRangeIndex.cs" />
-    <Compile Include="../Core/Rendering/GpuObjectPairTransaction.cs" Link="Source/GpuObjectPairTransaction.cs" />
-    <Compile Include="../Core/Rendering/ChunkVisibilityCandidateFilter.cs" Link="Source/ChunkVisibilityCandidateFilter.cs" />
-    <Compile Include="../Core/Rendering/FrameRatePacing.cs" Link="Source/FrameRatePacing.cs" />
     <Compile Include="../Diagnostics/Performance/RleVoxelStorageDiagnostics.cs" Link="Source/RleVoxelStorageDiagnostics.cs" />
   </ItemGroup>
 </Project>

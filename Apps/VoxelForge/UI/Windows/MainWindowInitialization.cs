@@ -31,7 +31,6 @@ public partial class MainWindow : Window
         SelectedBlock = _blocks.FirstOrDefault(b => b.Id == "grass_block")
             ?? _blocks.FirstOrDefault()
             ?? throw new InvalidOperationException("VoxelForge has no registered blocks.");
-        for (int i = 0; i < _blocks.Count; i++) _blockLayerBases[_blocks[i].Id] = i * 3;
         _suppressUiEvents = true;
         try
         {
@@ -61,8 +60,10 @@ public partial class MainWindow : Window
         _renderHost.PointerWheel += RenderHost_PointerWheel;
         _renderHost.MenuToggleRequested += RenderHost_MenuToggleRequested;
         _renderHost.KeyPressed += RenderHost_KeyPressed;
+        _renderHost.TouchPointer += RenderHost_Touch;
+        PreviewTouchDown += (_, _) => NoteTouch();
         _renderHost.FrameRendered += RenderHost_FrameRendered;
-        GuiPanel.IsVisibleChanged += (_, _) => UpdateNativeRendererBounds();
+        GuiPanel.IsVisibleChanged += (_, _) => ApplyShell();
         SidePanel.SizeChanged += (_, _) => UpdateNativeRendererBounds();
         OpenGlViewport.IsVisibleChanged += (_, _) =>
         {
@@ -84,16 +85,17 @@ public partial class MainWindow : Window
         {
             _statusToastTimer.Stop();
             StatusToast.Visibility = Visibility.Collapsed;
+            if (_statusPopup is not null) _statusPopup.IsOpen = false;
         };
         _skyTimeUiTimer.Tick += SkyTimeUiTimer_Tick;
         _skyTimeUiTimer.Start();
-        _skyAnimationTimer.Tick += (_, _) => RequestViewportRender();
-        Deactivated += (_, _) => RefreshHotbar();
-        Activated += (_, _) => RefreshHotbar();
-        OpenGlViewport.SizeChanged += (_, _) => RefreshHotbar();
+        Deactivated += (_, _) => RefreshOverlays();
+        Activated += (_, _) => RefreshOverlays();
+        OpenGlViewport.SizeChanged += (_, _) => RefreshOverlays();
+        LocationChanged += (_, _) => RefreshOverlays();
         Closed += (_, _) =>
         {
-            _settingsSaveTimer.Stop(); _skyTimeUiTimer.Stop(); _skyAnimationTimer.Stop();
+            _settingsSaveTimer.Stop(); _skyTimeUiTimer.Stop();
             _pointerButtonRecoveryTimer.Stop();
             DetachWindowMessageHook();
             _pointerLockController.Dispose();
@@ -128,14 +130,17 @@ public partial class MainWindow : Window
         // Load saved rendering preferences before creating the fixed OpenGL context.
         LoadUserSettings();
         MemoryBudget.ConfigureMemoryLimit(_memoryBudgetGb);
-        if (!_graphicsPresetInitialized)
-            ApplyGraphicsPreset(saveSettings: false);
+        // The GPU is unknown until the context exists; start from CPU and RAM.
+        ApplyHardwareTuning("", 0, softwareRenderer: false);
+        if (!_graphicsPresetInitialized || _graphicsPreset == "Auto")
+            ApplyGraphicsPreset(saveSettings: _presetMigrated);
 
-        _activeAntiAliasingSamples = 0;
         _renderBackend.RenderWorkReady += RenderBackend_RenderWorkReady;
+        _renderBackend.ViewDistanceLowered += RenderBackend_ViewDistanceLowered;
         SourceInitialized += Window_SourceInitialized;
+        ShowSideTab(tools: false);
+        BuildColorSwatches();
         StructuresListBox.ItemsSource = _structures;
-        BlockPaletteGrid.PreviewMouseWheel += BlockPalette_PreviewMouseWheel;
         MoveSpeedSlider.AddHandler(
             UIElement.PreviewMouseWheelEvent,
             new MouseWheelEventHandler(MoveSpeedSlider_PreviewMouseWheel),
@@ -143,11 +148,6 @@ public partial class MainWindow : Window
         WaypointsListBox.ItemsSource = _waypoints;
         OpenGlViewport.SizeChanged += (_, _) =>
         {
-            if (GuiPanel is not null)
-            {
-                GuiPanel.Width = ActualWidth <= 950 ? 290 : 380;
-                SidePanel.Width = Math.Clamp(ActualWidth * 0.2875, 288, 359);
-            }
             _renderBackend.NotifyViewportResized();
             UpdateNativeRendererBounds();
             UpdateCamera();
@@ -163,6 +163,7 @@ public partial class MainWindow : Window
         };
         SizeChanged += (_, _) =>
         {
+            UpdateShellForSize();
             UpdateNativeRendererBounds();
             ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
         };
@@ -178,11 +179,6 @@ public partial class MainWindow : Window
             _orbitCameraUpdatePending = false;
             UpdateCamera();
         };
-        _cameraQualityRestoreTimer.Tick += (_, _) =>
-        {
-            _cameraQualityRestoreTimer.Stop();
-            RequestViewportRender();
-        };
         _pointerButtonRecoveryTimer.Tick += (_, _) =>
         {
             if (_pointerLockController.IsLocked)
@@ -194,7 +190,6 @@ public partial class MainWindow : Window
         _particleTimer.Tick += ParticleTimer_Tick;
         Deactivated += (_, _) =>
         {
-            _skyAnimationTimer.Stop();
             PlayerMotionSnapshot? finalMotion = StopMovementFrames(retainLatestCamera: true);
             if (finalMotion is PlayerMotionSnapshot latestMotion)
             {
@@ -203,6 +198,7 @@ public partial class MainWindow : Window
                 _pitch = latestMotion.Pitch;
                 UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
             }
+            ResetTouch();
             FinalizePointerInteractions();
             _pendingRawMouse.Clear();
             _rawMouseInput.ResetAbsolutePositions();
@@ -210,7 +206,6 @@ public partial class MainWindow : Window
         };
         Activated += (_, _) =>
         {
-            UpdateSkyAnimationTimer();
             RequestViewportRender();
             if (_isInteractive && !_interactiveMenuOpen)
             {
@@ -236,7 +231,6 @@ public partial class MainWindow : Window
         {
             UpdateCamera();
             UpdateSelectionActionDescription();
-            UpdateSelectionPickBanner();
             if (_editorStateInitialized) UpdateChunkVisibility(true);
             _renderHost.Start(new WindowInteropHelper(this).Handle);
             UpdateNativeRendererBounds();

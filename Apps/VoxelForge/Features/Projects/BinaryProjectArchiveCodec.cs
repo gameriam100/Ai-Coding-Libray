@@ -18,8 +18,8 @@ internal static class BinaryProjectArchiveCodec
     private static readonly byte[] Magic = "VXFP"u8.ToArray();
     internal const ushort CurrentVersion = 2;
     internal const int MaximumMetadataBytes = 64 * 1024 * 1024;
-    internal const int MaximumRuns = 2_000_000;
-    internal const int MaximumBlocks = 2_000_000;
+    internal const int MaximumRuns = WorldLimits.MaxLoadBlocks;
+    internal const int MaximumBlocks = WorldLimits.MaxLoadBlocks;
     internal const int MaximumPaletteEntries = ushort.MaxValue;
 
     internal static void Write(Stream destination, BinaryProjectArchive archive)
@@ -57,8 +57,46 @@ internal static class BinaryProjectArchiveCodec
     internal static BinaryProjectArchive Read(Stream source, int maxHorizontalCoordinate, int worldHeight,
         ISet<string> knownBlockIds)
     {
-        ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(knownBlockIds);
+        return Read(source, maxHorizontalCoordinate, worldHeight, knownBlockIds.Contains);
+    }
+
+    internal static BinaryProjectArchive Read(Stream source, int maxHorizontalCoordinate, int worldHeight,
+        Func<string, bool> isKnownBlockId)
+    {
+        ArgumentNullException.ThrowIfNull(isKnownBlockId);
+        return Read(source, maxHorizontalCoordinate, worldHeight, _ => isKnownBlockId);
+    }
+
+    /// <summary>The custom blocks a project defines in its own metadata.</summary>
+    internal static HashSet<string> DefinedBlockIds(byte[] metadata)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using JsonDocument document = JsonDocument.Parse(metadata);
+        if (document.RootElement.ValueKind != JsonValueKind.Object) return ids;
+        foreach (JsonProperty property in document.RootElement.EnumerateObject())
+        {
+            if (!(property.Name.Equals("CustomTextureBlocks", StringComparison.OrdinalIgnoreCase) ||
+                  property.Name.Equals("CustomColorBlocks", StringComparison.OrdinalIgnoreCase)) ||
+                property.Value.ValueKind != JsonValueKind.Array) continue;
+            foreach (JsonElement block in property.Value.EnumerateArray())
+            {
+                if (block.ValueKind != JsonValueKind.Object) continue;
+                foreach (JsonProperty field in block.EnumerateObject())
+                    if (field.Name.Equals("Id", StringComparison.OrdinalIgnoreCase) &&
+                        field.Value.ValueKind == JsonValueKind.String)
+                        ids.Add(field.Value.GetString()!);
+            }
+        }
+        return ids;
+    }
+
+    /// <summary>The palette check is built from the metadata, which may define blocks.</summary>
+    internal static BinaryProjectArchive Read(Stream source, int maxHorizontalCoordinate, int worldHeight,
+        Func<byte[], Func<string, bool>> knownFor)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(knownFor);
         using var header = new BinaryReader(source, Encoding.UTF8, leaveOpen: true);
         byte[] magic = header.ReadBytes(4);
         if (!magic.SequenceEqual(Magic)) throw new InvalidDataException("Invalid VoxelForge project signature.");
@@ -72,13 +110,14 @@ internal static class BinaryProjectArchiveCodec
         byte[] metadata = reader.ReadBytes(metadataLength);
         if (metadata.Length != metadataLength) throw new EndOfStreamException("The project metadata is incomplete.");
         using (JsonDocument.Parse(metadata)) { }
+        Func<string, bool> isKnownBlockId = knownFor(metadata);
 
         int paletteCount = ReadCount(reader, MaximumPaletteEntries, "palette size");
         var palette = new string[paletteCount];
         for (int i = 0; i < palette.Length; i++)
         {
             string id = ReadString(reader);
-            if (!knownBlockIds.Contains(id)) throw new InvalidDataException($"This project uses an unknown block type: {id}.");
+            if (!isKnownBlockId(id)) throw new InvalidDataException($"This project uses an unknown block type: {id}.");
             palette[i] = id;
         }
 

@@ -14,11 +14,13 @@ internal sealed partial class TextureMakerWindow
     private static TextBlock SidebarHeading(string text) => new()
     {
         Text = text,
-        FontSize = 10,
+        FontSize = 16,
         FontWeight = FontWeights.Bold,
-        Foreground = Brush("#A3A3A3"),
-        Margin = new Thickness(0, 5, 0, 5)
+        Foreground = Theme("AccentText"),
+        Margin = new Thickness(2, 8, 0, 4)
     };
+
+    private static Brush Theme(string key) => (Brush)Application.Current.FindResource(key);
 
     private static SolidColorBrush Brush(string hex) => new((Color)ColorConverter.ConvertFromString(hex)!);
 
@@ -72,34 +74,22 @@ internal sealed partial class TextureMakerWindow
         {
             _faceButtons[i].Visibility = IsFaceVisible(i) ? Visibility.Visible : Visibility.Collapsed;
             _faceButtons[i].Content = _modeBox.SelectedIndex == 0 ? "All faces" : _faceNames[i];
-            bool active = i == _faceIndex;
-            _faceButtons[i].Background = active ? Brush("#DBEAFE") : Brushes.White;
-            _faceButtons[i].BorderBrush = active ? Brush("#2563EB") : Brush("#CBD5E1");
+            // Cube for all faces, else up, sideways, down.
+            Ui.SetIcon(_faceButtons[i], _modeBox.SelectedIndex == 0 ? "\uF158" : i == 0 ? "\uE74A" : i == 1 ? "\uE8AB" : "\uE74B");
+            Ui.SetSelected(_faceButtons[i], i == _faceIndex);
         }
     }
 
     private void UpdateToolButtons(Panel panel)
     {
         foreach (Button button in panel.Children.OfType<Button>().Where(button => button.Tag is string))
-        {
-            bool active = string.Equals(button.Tag?.ToString(), _tool, StringComparison.OrdinalIgnoreCase);
-            button.Background = active ? Brush("#155E75") : Brush("#292929");
-            button.Foreground = Brushes.White;
-            button.BorderBrush = active ? Brush("#38BDF8") : Brush("#505050");
-            button.BorderThickness = active ? new Thickness(3) : new Thickness(1.5);
-            button.Effect = active ? new System.Windows.Media.Effects.DropShadowEffect { Color = Color.FromRgb(56, 189, 248), BlurRadius = 9, ShadowDepth = 0, Opacity = 0.85 } : null;
-        }
+            Ui.SetSelected(button, string.Equals(button.Tag?.ToString(), _tool, StringComparison.OrdinalIgnoreCase));
     }
 
     private void UpdateBrushButtons(Panel panel)
     {
         foreach (Button button in panel.Children.OfType<Button>())
-        {
-            bool active = button.Tag is int size && size == _brushSize;
-            button.Background = active ? Brush("#25445C") : Brush("#292929");
-            button.Foreground = Brush("#E6E6E6");
-            button.BorderBrush = active ? Brush("#4AA3DF") : Brush("#404040");
-        }
+            Ui.SetSelected(button, button.Tag is int size && size == _brushSize);
     }
 
     private void Canvas_MouseDown(object sender, MouseButtonEventArgs e)

@@ -61,17 +61,17 @@ public partial class MainWindow
         if (!_editorStateInitialized) { e.Handled = true; return; }
         Key pressedKey = e.Key == Key.System ? e.SystemKey : e.Key;
         bool gameplayInput = _isInteractive && !_interactiveMenuOpen;
-        bool textInputFocused = Keyboard.FocusedElement is TextBox or ComboBox;
+        bool textInputFocused = TextEntryFocused;
         bool axisLockKey = pressedKey == Key.L;
         if (axisLockKey && !_interactiveMenuOpen && !e.IsRepeat && (!textInputFocused || gameplayInput))
         {
             ToggleAxisLock();
-            if (gameplayInput) { e.Handled = true; return; }
+            e.Handled = true;
+            return;
         }
         bool controlHeld = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         bool shiftHeld = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         bool altHeld = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
-        // A dropdown keeps focus after use in Spectate; only real typing blocks undo/redo.
         bool typingText = Keyboard.FocusedElement is TextBox;
         if (!typingText && controlHeld && !altHeld && pressedKey == Key.U)
         {
@@ -84,6 +84,30 @@ public partial class MainWindow
         if (((pressedKey == Key.Y && controlHeld) ||
              (pressedKey == Key.Z && controlHeld && shiftHeld)) && !typingText)
         { Redo(); e.Handled = true; return; }
+        if (pressedKey == Key.Escape && _pickArmed)
+        {
+            SetPickArmed(false);
+            e.Handled = true;
+            return;
+        }
+        if (pressedKey == Key.Escape && _ghostClip is not null)
+        {
+            CancelGhost();
+            e.Handled = true;
+            return;
+        }
+        if (controlHeld && !altHeld && !typingText && pressedKey is Key.C or Key.X or Key.V &&
+            (!_isInteractive || BuildModeRules.UsesRegionSelection(_editorMode)))
+        {
+            if (!e.IsRepeat)
+            {
+                if (pressedKey == Key.C) _ = CopySelectionAsync();
+                else if (pressedKey == Key.X) _ = CutSelectionAsync();
+                else PasteClipboard();
+            }
+            e.Handled = true;
+            return;
+        }
         if (pressedKey == Key.Escape && _selectionPickMode != 0)
         {
             CancelSelectionPick();
@@ -106,7 +130,7 @@ public partial class MainWindow
             if (_selectionA is Cell && _selectionB is Cell)
                 ApplySelection_Click(this, new RoutedEventArgs());
             else
-                ShowStatus("Right-click Position 1 and Position 2 before pressing Enter.");
+                ShowStatus("Pick 2 corners");
             e.Handled = true;
             return;
         }
@@ -118,6 +142,13 @@ public partial class MainWindow
             return;
         }
         if (textInputFocused && !gameplayInput) return;
+        // Ctrl is also sprint: while walking it must not swallow rotate and flip.
+        if (pressedKey is Key.R or Key.F && (!controlHeld || gameplayInput) && !altHeld)
+        {
+            if (!e.IsRepeat) TransformPlacement(flip: pressedKey == Key.F);
+            e.Handled = true;
+            return;
+        }
         if (IsAltKeyEvent(e))
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
@@ -143,6 +174,10 @@ public partial class MainWindow
             e.Handled = true;
         }
     }
+
+    /// <summary>A closed dropdown keeps focus after use; it must not eat the shortcuts.</summary>
+    private static bool TextEntryFocused =>
+        Keyboard.FocusedElement is TextBox or ComboBoxItem or ComboBox { IsDropDownOpen: true };
 
     private void TogglePlayerMenu()
     {
@@ -170,8 +205,7 @@ public partial class MainWindow
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
             {
-                if ((!_isInteractive || _interactiveMenuOpen) &&
-                    Keyboard.FocusedElement is TextBox or ComboBox) return;
+                if ((!_isInteractive || _interactiveMenuOpen) && TextEntryFocused) return;
                 TogglePlayerMenu();
             }));
         }
@@ -181,24 +215,25 @@ public partial class MainWindow
     private void ToggleAxisLock()
     {
         _axisLockEnabled = !_axisLockEnabled;
+        Ui.SetSelected(AxisLockButton, _axisLockEnabled);
         _strokeShiftLockActive = false;
         _strokeLineAxis = null;
         _strokeLineAnchorCell = _strokeLastCenter ?? _strokeStartCell;
-        ShowStatus(_axisLockEnabled
-            ? "Axis lock enabled. Building strokes stay on a straight axis; press L again to disable."
-            : "Axis lock disabled. Building strokes can move freely across the target plane.");
+        ShowStatus(_axisLockEnabled ? "Axis lock on" : "Axis lock off");
         UpdateFirstPersonInputStatusOverlay();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
     }
+
+    private void AxisLockButton_Click(object sender, RoutedEventArgs e) => ToggleAxisLock();
 
     private void UpdateFirstPersonInputStatusOverlay()
     {
         if (_diagnosticsHudOverlay is null) return;
         _diagnosticsHudOverlay.FirstPersonInputText.Text =
             _isInteractive && !_interactiveMenuOpen
-                ? $"Axis lock {(_axisLockEnabled ? "ON" : "OFF")} · Press L to toggle · Hold either Shift key to descend"
-                : "First-person input: idle";
+                ? (_axisLockEnabled ? "Axis lock on" : "Axis lock off")
+                : "Walk idle";
     }
 
     private static bool IsAltKeyEvent(KeyEventArgs e)
@@ -228,11 +263,37 @@ public partial class MainWindow
         _smallVoxels.CaptureMaterializedCells().ToDictionary(
             pair => pair.Key, pair => _materials.GetBlock(pair.Value).Id);
 
-    private WorldEditHistorySnapshot CaptureWorldEditHistorySnapshot() =>
-        new(
+    /// <summary>Block lights of each history step; the snapshot record holds the voxels.</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<WorldEditHistorySnapshot,
+        Dictionary<Cell, BlockAttributeState>> _historyLights = new();
+    /// <summary>Cells whose light a tool changed, which may keep their block.</summary>
+    private readonly HashSet<Cell> _lightCellsEdited = [];
+
+    private WorldEditHistorySnapshot CaptureWorldEditHistorySnapshot()
+    {
+        var snapshot = new WorldEditHistorySnapshot(
             _voxels.CaptureSnapshot(),
             CaptureMaterializedSmallSnapshot(),
-            _smallVoxels.CaptureCompressedRegions().ToArray());
+            // The published array is never changed, so unchanged steps share it.
+            _smallVoxels.CaptureCompressedRegions() as MicroVoxelRegionDescriptor[] ??
+                _smallVoxels.CaptureCompressedRegions().ToArray());
+        _historyLights.Add(snapshot, new Dictionary<Cell, BlockAttributeState>(_blockAttributes));
+        return snapshot;
+    }
+
+    // Asked again for every kept step on each edit, so each answer is kept.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<WorldEditHistorySnapshot,
+        System.Runtime.CompilerServices.StrongBox<long>> _historyCosts = new();
+
+    private long HistoryCost(WorldEditHistorySnapshot snapshot, ISet<object> counted) =>
+        _historyCosts.GetValue(snapshot, s => new(
+            s.Blocks.Storage.EstimatedBytes + 64L * s.MaterializedSmallBlocks.Count +
+            (_historyLights.TryGetValue(s, out var lights) ? 32L * lights.Count : 0))).Value +
+        MicroVoxelRegionDescriptor.EstimatedBytes(snapshot.CompressedSmallBlocks, counted);
+
+    /// <summary>An eighth of the memory, within 128 MB and 1.5 GB.</summary>
+    private static long HistoryBudgetBytes() =>
+        Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8, 128L << 20, 1536L << 20);
 
     private void Undo()
     {
@@ -240,8 +301,8 @@ public partial class MainWindow
             !_editHistory.TryUndo(CaptureWorldEditHistorySnapshot(), out WorldEditHistorySnapshot snapshot))
             return;
 
-        RestoreSnapshot(snapshot.Blocks, snapshot.MaterializedSmallBlocks, snapshot.CompressedSmallBlocks);
-        ShowStatus("Undo.");
+        RestoreHistory(snapshot);
+        ShowStatus("Undo");
         ScheduleAutosave();
     }
 
@@ -251,13 +312,40 @@ public partial class MainWindow
             !_editHistory.TryRedo(CaptureWorldEditHistorySnapshot(), out WorldEditHistorySnapshot snapshot))
             return;
 
-        RestoreSnapshot(snapshot.Blocks, snapshot.MaterializedSmallBlocks, snapshot.CompressedSmallBlocks);
-        ShowStatus("Redo.");
+        RestoreHistory(snapshot);
+        ShowStatus("Redo");
         ScheduleAutosave();
     }
 
     private void PushUndo() =>
         _editHistory.PushUndo(CaptureWorldEditHistorySnapshot());
+
+    private void RestoreHistory(WorldEditHistorySnapshot snapshot)
+    {
+        var changed = new HashSet<Cell>(_lightCellsEdited);
+        foreach (KeyValuePair<Cell, BlockDefinition> pair in _voxels)
+            if (!snapshot.Blocks.TryGetValue(pair.Key, out BlockDefinition target) || target.Id != pair.Value.Id)
+                changed.Add(pair.Key);
+        foreach (KeyValuePair<Cell, BlockDefinition> pair in snapshot.Blocks)
+            if (!_voxels.ContainsKey(pair.Key)) changed.Add(pair.Key);
+
+        RestoreSnapshot(snapshot.Blocks, snapshot.MaterializedSmallBlocks, snapshot.CompressedSmallBlocks);
+
+        if (!_historyLights.TryGetValue(snapshot, out var lights)) return;
+        var relit = new List<Cell>();
+        foreach (Cell cell in changed)
+        {
+            bool had = _blockAttributes.TryGetValue(cell, out BlockAttributeState now);
+            if (lights.TryGetValue(cell, out BlockAttributeState wanted) && _voxels.ContainsKey(cell))
+            {
+                if (had && now.Equals(wanted)) continue;
+                _blockAttributes[cell] = wanted;
+            }
+            else if (!_blockAttributes.Remove(cell)) continue;
+            relit.Add(cell);
+        }
+        if (relit.Count > 0) RefreshChunksForCells(relit, immediateBuild: false, chunkPadding: 1);
+    }
 
     private void RestoreSnapshot(
         RleVoxelWorld.Snapshot snapshot,

@@ -41,7 +41,7 @@ public partial class MainWindow
             if (_strokeIsPlacement)
             {
                 valid = InBounds(cell) && (_brushMode == "Paint"
-                    ? _voxels.TryGetValue(cell, out var existing) && existing.Id != SelectedBlock.Id
+                    ? _voxels.TryGetValue(cell, out var existing) && existing.Id != PlacementBlock.Id
                     : CanPlaceCell(cell));
                 if (valid) validCells.Add(cell); else invalidCells.Add(cell);
             }
@@ -60,7 +60,7 @@ public partial class MainWindow
             includeInternalCellEdges: true);
         SetPreviewGeometry(vertices);
         if (_isInteractive)
-            CoordinatesLabel.Text = $"{(_strokeIsPlacement ? "PLACE" : "BREAK")} · {_strokeCenterCells.Count} CENTERS · {_strokePreviewCells.Count} BLOCKS";
+            CoordinatesLabel.Text = $"{(_strokeIsPlacement ? "Place" : "Break")} {_strokePreviewCells.Count:N0}";
     }
 
 
@@ -78,7 +78,7 @@ public partial class MainWindow
 
         _lastSmallPlacePreviewBuildTimestamp = now;
         _smallPlacePreviewRefreshPending = false;
-        ushort selectedMaterialId = _materials.GetId(SelectedBlock);
+        ushort selectedMaterialId = _materials.GetId(PlacementBlock);
         int firstIndex = Math.Max(0, _smallPlaceStrokeCells.Count - MaximumSmallPlacePreviewCells);
         var validCells = new HashSet<MicroCell>();
         var invalidCells = new HashSet<MicroCell>();
@@ -103,7 +103,7 @@ public partial class MainWindow
         SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(
             validCells, invalidCells, warningCells, includeInternalCellEdges: true));
         int visibleCount = _smallPlaceStrokeCells.Count - firstIndex;
-        CoordinatesLabel.Text = $"PLACE · {visibleCount}{(firstIndex > 0 ? "+" : "")} MICROBLOCKS";
+        CoordinatesLabel.Text = $"Place {visibleCount}{(firstIndex > 0 ? "+" : "")}";
     }
 
     private void CancelConnectedPreviewRequest()
@@ -142,7 +142,7 @@ public partial class MainWindow
                 _connectedPreviewPendingSourceId, source.Id))
         {
             _connectedPreviewPendingSeed = seed;
-            CoordinatesLabel.Text = "CONNECTED · SCANNING";
+            CoordinatesLabel.Text = "Scanning";
             ModeLabelText(false);
             return;
         }
@@ -164,7 +164,7 @@ public partial class MainWindow
                     _connectedPreviewMaxX, _connectedPreviewMaxY, _connectedPreviewMaxZ);
                 StartConnectedGroupPreviewBuild(seed, source.Id, _voxelRevision, null, cached, clearCurrentGeometry: false);
             }
-            CoordinatesLabel.Text = $"CONNECTED · {_connectedPreviewCells.Count:N0} BLOCKS · LMB BREAK · RMB REPLACE";
+            CoordinatesLabel.Text = $"{_connectedPreviewCells.Count:N0} blocks";
             ModeLabelText(_connectedPreviewCells.Count > 0);
             return;
         }
@@ -180,7 +180,7 @@ public partial class MainWindow
         }
 
         StartConnectedGroupPreviewBuild(seed, source.Id, _voxelRevision, snapshot, null, clearCurrentGeometry: true);
-        CoordinatesLabel.Text = "CONNECTED · SCANNING";
+        CoordinatesLabel.Text = "Scanning";
         ModeLabelText(false);
     }
 
@@ -309,7 +309,7 @@ public partial class MainWindow
                 }
                 _lastPreviewSignature = $"connected-group:{sourceId}|{revision}";
                 SetPreviewGeometry(vertices);
-                CoordinatesLabel.Text = $"CONNECTED · {_connectedPreviewCells.Count:N0} BLOCKS · LMB BREAK · RMB REPLACE";
+                CoordinatesLabel.Text = $"{_connectedPreviewCells.Count:N0} blocks";
                 ModeLabelText(_connectedPreviewCells.Count > 0);
             }, DispatcherPriority.Render).Task.ConfigureAwait(false);
 
@@ -323,6 +323,7 @@ public partial class MainWindow
         }
         catch (Exception exception)
         {
+            System.Diagnostics.Trace.WriteLine($"Connected preview failed: {exception}");
             try
             {
                 await Dispatcher.InvokeAsync(() =>
@@ -332,7 +333,7 @@ public partial class MainWindow
                         _connectedPreviewPendingSeed = null;
                         _connectedPreviewPendingRevision = -1;
                         _connectedPreviewPendingSourceId = null;
-                        ShowStatus($"Connected preview failed: {exception.Message}");
+                        ShowStatus("Preview failed");
                     }
                 }, DispatcherPriority.Background).Task.ConfigureAwait(false);
             }

@@ -26,7 +26,7 @@ public partial class MainWindow
     private bool IsPointerOverInteractiveMenu(Point viewportPoint)
     {
         if (!_isInteractive || !_interactiveMenuOpen) return false;
-        return IsOver(GuiPanel) || IsOver(SidePanel);
+        return IsOver(GuiPanel) || IsOver(MenuPanel) || IsOver(SidePanel) || IsOver(BottomBar);
 
         bool IsOver(FrameworkElement panel)
         {
@@ -49,7 +49,7 @@ public partial class MainWindow
         }
         if (!restoreGameplayFocus && GuiPanel is not null &&
             GuiPanel.Visibility == Visibility.Visible &&
-            (GuiPanel.IsKeyboardFocusWithin || SidePanel.IsKeyboardFocusWithin))
+            IsChromeFocusWithin)
             return;
         if (restoreGameplayFocus) Keyboard.ClearFocus();
         OpenGlViewport.Focus();
@@ -67,6 +67,7 @@ public partial class MainWindow
         if (!_isInteractive || _interactiveMenuOpen || !IsActive ||
             !IsFirstPersonPointerSourceActive(PointerButtonInputSource.RawInput)) return;
         Point center = RendererViewportCenter;
+        if (pressed) NoteMouse();
         if (pressed)
             RunBuildAction("Click", () => WorldView_MouseDownCore(button, center, nativeInput: true,
                 inputSource: PointerButtonInputSource.RawInput));
@@ -121,6 +122,7 @@ public partial class MainWindow
             _isPinned, _buildViewMode, GuiPanel.Visibility == Visibility.Visible);
         try
         {
+            if (e.StylusDevice is null) NoteMouse();
             if (!IsFirstPersonPointerSourceActive(PointerButtonInputSource.Wpf))
             {
                 e.Handled = true;
@@ -177,7 +179,8 @@ public partial class MainWindow
         {
             if (button == MouseButton.Right)
                 return PointerInteractionMode.SelectionCornerPick;
-            if (button == MouseButton.Left && _selectionA is not null && _selectionB is not null)
+            if (button == MouseButton.Left && _editorMode != "Structures" &&
+                _selectionA is not null && _selectionB is not null)
             {
                 selectionHandle = HitSelectionHandle(point);
                 if (selectionHandle is not null)
@@ -210,8 +213,9 @@ public partial class MainWindow
         if (menuMouseEdit && IsPointerOverInteractiveMenu(viewportPoint)) return;
         // Unpinned editor click: go straight to first person before any button bookkeeping,
         // so a missed earlier release cannot swallow the click.
-        if (BuildViewModeRules.ShouldEnterFirstPersonFromViewportClick(
-            _isPinned, _buildViewMode, menuMouseEdit, GuiPanel.Visibility == Visibility.Visible))
+        if (!_touchActing && BuildViewModeRules.ShouldEnterFirstPersonFromViewportClick(
+            _isPinned, _buildViewMode, menuMouseEdit, GuiPanel.Visibility == Visibility.Visible,
+            placing: _pickArmed || _ghostClip is not null || IsSelectionToolActive()))
         {
             if (menuMouseEdit) CloseInteractiveMenu();
             else EnterInteractiveMode();
@@ -223,6 +227,14 @@ public partial class MainWindow
         if (changedButton is MouseButton.Left or MouseButton.Right)
             RecordFirstPersonBuildActionPose();
         CaptureWorldPointer(nativeInput);
+
+        // One-shot: this click only picks, then building is back to normal.
+        if (_pickArmed && changedButton is MouseButton.Left or MouseButton.Right)
+        {
+            SetPickArmed(false);
+            PickBlockAt(point);
+            return;
+        }
 
         if (_activeTab == "attributes")
         {
@@ -243,7 +255,7 @@ public partial class MainWindow
                     }
                     UpdateAttributesPanel();
                     UpdateSelectionVisual();
-                    ShowStatus($"{_attributeSelectedBlocks.Count:N0} block(s) selected for attributes.");
+                    ShowStatus($"{_attributeSelectedBlocks.Count:N0} picked");
                 }
             }
             return;
@@ -262,21 +274,18 @@ public partial class MainWindow
         _lastMouse = point;
         _lastPreviewPoint = point;
 
+        if (_ghostClip is not null && changedButton == MouseButton.Right)
+        {
+            PlaceGhost(point);
+            return;
+        }
+        // Only the right button places; a left click or long press must not break blocks under the ghost.
+        if (_ghostClip is not null && changedButton == MouseButton.Left && !IsSelectionToolActive()) return;
+
         if (changedButton == MouseButton.Middle)
         {
             if (IsSelectionToolActive()) return;
-            var pickHit = GetHit(point);
-            BlockDefinition? picked = null;
-            if (pickHit?.SmallCell is { } pickedMicro &&
-                _smallVoxels.TryGetValue(pickedMicro, out ushort smallPicked))
-                picked = _materials.GetBlock(smallPicked);
-            else if (pickHit is not null && _voxels.TryGetValue(pickHit.Cell, out var largePicked))
-                picked = largePicked;
-            if (picked is not null)
-            {
-                SelectBlock(picked.Id);
-                ShowStatus($"Picked {picked.Name}.");
-            }
+            PickBlockAt(point);
             if (!_isInteractive)
             {
                 _isOrbiting = true;
@@ -418,7 +427,7 @@ public partial class MainWindow
             }
             else
             {
-                ShowStatus("No block face is in reach. Move closer or check the camera and build area.");
+                ShowStatus("Out of reach");
             }
             CaptureWorldPointer(nativeInput);
         }
@@ -460,11 +469,11 @@ public partial class MainWindow
             Cell parent = ToBlockCell(target);
             bool expandingLargeBlock = _voxels.ContainsKey(parent);
             bool alreadySelected = _smallVoxels.TryGetValue(target, out ushort existing) &&
-                existing == _materials.GetId(SelectedBlock);
+                existing == _materials.GetId(PlacementBlock);
             if (!expandingLargeBlock && alreadySelected) continue;
             if (IsPlayerIntersectingMicroCell(target))
             {
-                ShowStatus("Cannot place a small block inside the player.");
+                ShowStatus("Blocked by player");
                 continue;
             }
 
@@ -474,7 +483,7 @@ public partial class MainWindow
                 touched.AddRange(ExpandBlockToMicroCells(parent));
                 changedParents.Add(parent);
             }
-            if (SetSmallVoxel(target, SelectedBlock))
+            if (SetSmallVoxel(target, PlacementBlock))
             {
                 touched.Add(target);
                 changedParents.Add(parent);

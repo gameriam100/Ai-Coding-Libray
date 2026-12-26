@@ -34,7 +34,7 @@ public partial class MainWindow
         SettingsWorldSection.Visibility = Visibility.Collapsed;
         SettingsEffectsSection.Visibility = Visibility.Collapsed;
         SettingsAttributionSection.Visibility = Visibility.Collapsed;
-        BackMenuButton.Content = "‹ Menu";
+        BackMenuButton.Content = "Back";
         PaneTitle.Text = "Settings";
         SaveUserSettings();
     }
@@ -49,15 +49,15 @@ public partial class MainWindow
         SettingsWorldSection.Visibility = page == "world" ? Visibility.Visible : Visibility.Collapsed;
         SettingsEffectsSection.Visibility = page == "effects" ? Visibility.Visible : Visibility.Collapsed;
         SettingsAttributionSection.Visibility = page == "attribution" ? Visibility.Visible : Visibility.Collapsed;
-        BackMenuButton.Content = "‹ Settings";
+        BackMenuButton.Content = "Back";
         PaneTitle.Text = page switch
         {
-            "graphics" => "Graphics and Performance",
-            "time" => "World Time",
+            "graphics" => "Graphics",
+            "time" => "Time",
             "controls" => "Controls",
             "world" => "World",
-            "effects" => "Effects",
-            "attribution" => "Attribution",
+            "effects" => "Sound",
+            "attribution" => "Credits",
             _ => "Settings"
         };
         SaveUserSettings();
@@ -102,7 +102,6 @@ public partial class MainWindow
             if (_renderChunksEnabled)
             {
                 _chunkBuildQueueDirty = true;
-                Interlocked.Exchange(ref _nextChunkStreamDispatchTimestamp, 0);
                 UpdateChunkVisibility(true);
             }
             else
@@ -118,7 +117,7 @@ public partial class MainWindow
     {
         if (_suppressUiEvents || !IsLoaded || GraphicsPresetBox.SelectedItem is not ComboBoxItem item) return;
         string preset = item.Tag?.ToString() ?? "";
-        if (preset is not ("Low" or "Medium" or "High" or "Very High" or "Custom")) return;
+        if (preset is not ("Auto" or "Low" or "Medium" or "High" or "Very High" or "Custom")) return;
         _graphicsPreset = preset;
         _graphicsPresetInitialized = true;
         if (preset == "Custom")
@@ -141,6 +140,15 @@ public partial class MainWindow
 
         switch (_graphicsPreset)
         {
+            case "Auto":
+                renderDistanceChunks = _hardwareTuning.RenderDistanceChunks;
+                renderScale = _hardwareTuning.StaticRenderScale;
+                antiAliasing = _hardwareTuning.AntiAliasingSamples;
+                ambientOcclusion = true;
+                sunlightShading = true;
+                atmosphericFade = false;
+                particles = true;
+                break;
             case "Low":
                 renderDistanceChunks = 4;
                 renderScale = 0.5;
@@ -180,6 +188,10 @@ public partial class MainWindow
                 break;
         }
 
+        // These are baked into the chunk meshes and their light.
+        bool remesh = (_greedyMeshingEnabled, _blockFaceCullingEnabled, _blockAmbientOcclusionEnabled,
+            _blockSunlightShadingEnabled) != (true, true, ambientOcclusion, sunlightShading) &&
+            _chunkMeshesKnown.Count > 0;
         _graphicsPresetInitialized = true;
         bool wasSuppressed = _suppressUiEvents;
         _suppressUiEvents = true;
@@ -187,6 +199,7 @@ public partial class MainWindow
         _verticalRenderDistanceChunks = renderDistanceChunks;
         _renderResolutionScale = renderScale;
         _antiAliasingSamples = antiAliasing;
+        _motionScalePercent = 0;
         _renderSkyEnabled = true;
         _renderVoidEnabled = true;
         _renderFloorEnabled = true;
@@ -210,6 +223,8 @@ public partial class MainWindow
         VerticalRenderDistanceValue.Text = $"{renderDistanceChunks} chunks";
         RenderResolutionScaleBox.SelectedItem = RenderResolutionScaleBox.Items.Cast<ComboBoxItem>()
             .FirstOrDefault(x => x.Tag?.ToString() == _renderResolutionScale.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+        MotionResolutionBox.SelectedItem = MotionResolutionBox.Items.Cast<ComboBoxItem>()
+            .FirstOrDefault(x => x.Tag?.ToString() == "0");
         PixelCrispUpscalingBox.IsChecked = _pixelCrispUpscalingEnabled;
         AntiAliasingBox.SelectedItem = AntiAliasingBox.Items.Cast<ComboBoxItem>()
             .FirstOrDefault(x => x.Tag?.ToString() == _antiAliasingSamples.ToString());
@@ -227,21 +242,16 @@ public partial class MainWindow
         AdaptiveMeshWorkersBox.IsChecked = _adaptiveMeshWorkersEnabled;
         EmergencyFallbackBox.IsChecked = _emergencyFallbackEnabled;
         _suppressUiEvents = wasSuppressed;
+        if (remesh) RemeshBuiltChunks();
 
-        RenderResolutionStatusText.Text = renderScale < 1.0
-            ? "Reduced render resolution · full-size block picking"
-            : "Full render resolution · full-size block picking";
-        RenderResolutionStatusText.Visibility = Visibility.Visible;
-        AntiAliasingStatusText.Text = _openGlAvailable && _activeAntiAliasingSamples != _antiAliasingSamples
-            ? "MSAA change applies after restarting VoxelForge."
-            : string.Empty;
-        AntiAliasingStatusText.Visibility = string.IsNullOrEmpty(AntiAliasingStatusText.Text)
-            ? Visibility.Collapsed : Visibility.Visible;
+        RenderResolutionStatusText.Text = string.Empty;
+        RenderResolutionStatusText.Visibility = Visibility.Collapsed;
+        AntiAliasingStatusText.Text = string.Empty;
+        AntiAliasingStatusText.Visibility = Visibility.Collapsed;
 
         if (_openGlAvailable && _editorStateInitialized && _renderChunksEnabled)
         {
             _chunkBuildQueueDirty = true;
-            Interlocked.Exchange(ref _nextChunkStreamDispatchTimestamp, 0);
             UpdateChunkVisibility(true);
             UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
         }
@@ -249,7 +259,7 @@ public partial class MainWindow
         if (saveSettings)
         {
             SaveUserSettings();
-            ShowStatus($"{_graphicsPreset} graphics applied");
+            ShowStatus($"{_graphicsPreset} graphics");
         }
     }
 
@@ -271,7 +281,7 @@ public partial class MainWindow
         MemoryBudget.ConfigureMemoryLimit(selected);
         MemoryBudgetValue.Text = $"{selected} GB";
         SaveUserSettings();
-        ShowStatus($"Memory budget set to {selected} GB");
+        ShowStatus($"Memory {selected} GB");
     }
 
     private void UpdateResourceMonitorLifecycle()
@@ -313,11 +323,31 @@ public partial class MainWindow
         _renderResolutionScale = item.Tag?.ToString() switch
         {
             "1" => 1.0,
+            "0.75" => 0.75,
             _ => 0.5
         };
-        RenderResolutionStatusText.Text = $"{_renderResolutionScale * 100:0}% · Full-size picking";
         RequestViewportRender();
         SaveUserSettings();
+    }
+
+    private void MotionResolution_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressUiEvents || MotionResolutionBox.SelectedItem is not ComboBoxItem item ||
+            !int.TryParse(item.Tag?.ToString(), out int percent)) return;
+        SetGraphicsPresetCustom();
+        _motionScalePercent = percent;
+        RequestViewportRender();
+        SaveUserSettings();
+    }
+
+    /// <summary>Machine limits apply under every preset; Auto also takes its quality from them.</summary>
+    private void ApplyHardwareTuning(string gpuName, long videoMemoryBytes, bool softwareRenderer)
+    {
+        _hardwareTuning = HardwareTuner.Tune(new HardwareInfo(gpuName, videoMemoryBytes,
+            CpuHardware.LogicalProcessorCount, CpuHardware.TotalPhysicalMemoryBytes, softwareRenderer));
+        MemoryBudget.ConfigureHardwareLimits(_hardwareTuning.MeshWorkers,
+            _hardwareTuning.LoadsInFlight, _hardwareTuning.GpuLimitBytes);
+        _cpuWorkerScheduler.SetFixedLimit(_hardwareTuning.MeshWorkers);
     }
 
     private void MoveSpeedSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -342,18 +372,14 @@ public partial class MainWindow
         double next = PlayerMovementRules.AdjustMoveSpeedFromWheel(previous, delta);
         if (Math.Abs(next - previous) < 1e-9)
         {
-            ShowStatus(next >= 10
-                ? $"Movement speed is already at maximum ({next:0.0}×)."
-                : $"Movement speed is already at minimum ({next:0.0}×).");
+            ShowStatus($"Speed {next:0.0}×");
             return;
         }
         MoveSpeedSlider.Value = next;
         _moveSpeed = next;
         MoveSpeedValue.Text = $"{_moveSpeed:0.0}×";
         SaveUserSettings();
-        ShowStatus(next > previous
-            ? $"Movement speed increased to {_moveSpeed:0.0}×. Scroll back to slow down."
-            : $"Movement speed decreased to {_moveSpeed:0.0}×. Scroll forward to speed up.");
+        ShowStatus($"Speed {_moveSpeed:0.0}×");
     }
     private void SensitivitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -379,8 +405,8 @@ public partial class MainWindow
         SetGraphicsPresetCustom();
         int chunks = Math.Clamp((int)Math.Round(HorizontalRenderDistanceSlider.Value), MinRenderDistanceChunks, MaxRenderDistanceChunks);
         _renderDistanceBlocks = chunks * RenderChunkSize;
+        GpuViewCap.Reset();
         _chunkBuildQueueDirty = true;
-        Interlocked.Exchange(ref _nextChunkStreamDispatchTimestamp, 0);
         UpdateChunkVisibility(true);
         UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
         HorizontalRenderDistanceValue.Text = $"{HorizontalRenderDistanceChunks} chunks";
@@ -394,8 +420,8 @@ public partial class MainWindow
         SetGraphicsPresetCustom();
         _verticalRenderDistanceChunks = Math.Clamp((int)Math.Round(VerticalRenderDistanceSlider.Value),
             MinRenderDistanceChunks, MaxRenderDistanceChunks);
+        GpuViewCap.Reset();
         _chunkBuildQueueDirty = true;
-        Interlocked.Exchange(ref _nextChunkStreamDispatchTimestamp, 0);
         UpdateChunkVisibility(true);
         VerticalRenderDistanceValue.Text = $"{VerticalRenderDistanceChunks} chunks";
         RequestViewportRender();
@@ -410,6 +436,7 @@ public partial class MainWindow
         _antiAliasingSamples = samples;
         AntiAliasingStatusText.Text = string.Empty;
         AntiAliasingStatusText.Visibility = Visibility.Collapsed;
+        RequestViewportRender();
         SaveUserSettings();
     }
 
@@ -470,7 +497,6 @@ public partial class MainWindow
     {
         double? time = _renderBackend.GetSkyTime();
         if (time is null) return;
-        UpdateSkyAnimationTimer();
         double hours = time.Value * 24.0;
         SkyTimeValue.Text = $"{(int)hours:00}:{(int)Math.Floor((hours - Math.Floor(hours)) * 60):00}";
         if (!SkyTimeSlider.IsMouseCaptureWithin)
@@ -478,19 +504,6 @@ public partial class MainWindow
             _updatingSkyTimeUi = true;
             SkyTimeSlider.Value = hours >= 24 ? 0 : hours;
             _updatingSkyTimeUi = false;
-        }
-    }
-
-    private void UpdateSkyAnimationTimer()
-    {
-        double? speed = _renderBackend.GetSkyTimeSpeed();
-        if (IsActive && speed is double value && value != 0)
-        {
-            if (!_skyAnimationTimer.IsEnabled) _skyAnimationTimer.Start();
-        }
-        else
-        {
-            _skyAnimationTimer.Stop();
         }
     }
 
@@ -522,7 +535,6 @@ public partial class MainWindow
                 System.Globalization.CultureInfo.InvariantCulture, out double speed)) return;
         _savedSkyTimeSpeed = speed;
         _renderBackend.SetSkyTimeSpeed(speed);
-        UpdateSkyAnimationTimer();
         RequestViewportRender();
         SaveUserSettings();
     }

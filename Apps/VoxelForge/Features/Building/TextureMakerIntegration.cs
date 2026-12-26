@@ -20,7 +20,7 @@ public partial class MainWindow
     private bool _hasBlockMakerCameraSnapshot;
     private void OpenTextureMaker_Click(object sender, RoutedEventArgs e)
     {
-        var editor = new TextureMakerWindow { Owner = this };
+        var editor = new TextureMakerWindow(uiScale: UiScale) { Owner = this };
         if (editor.ShowDialog() != true || editor.Result is not TextureMakerResult result)
             return;
 
@@ -33,15 +33,11 @@ public partial class MainWindow
         _glAtlasRevision++;
         _paletteBlocksCache.Remove("custom");
         _paletteElementCache.Remove("custom");
-        _activeCategory = "custom";
-        BlockHomeScreen.Visibility = Visibility.Collapsed;
-        BlockPaletteScreen.Visibility = Visibility.Visible;
-        BlockPaletteTitle.Text = "Custom Blocks";
-        PopulateBlockPalette(forceRebuild: true);
         SelectBlock(block.Id);
+        ShowCategory("custom");
         RequestViewportRender();
         ScheduleAutosave();
-        ShowStatus($"Created custom block '{block.Name}'. Built-in blocks and textures were not changed.");
+        ShowStatus($"Created {block.Name}");
     }
 
     private void OpenCustomBlockMaker_Click(object sender, RoutedEventArgs e)
@@ -61,8 +57,9 @@ public partial class MainWindow
 
             FinishCustomBlockBuildChunk();
         }
-        catch (Exception ex)
+        catch (Exception exception)
         {
+            System.Diagnostics.Trace.WriteLine($"3D Maker failed: {exception}");
             // Never allow a UI event exception to terminate the editor. Keep the
             // original world snapshot available so the user can retry recovery.
             if (_worldBeforeBlockMaker is not null && !_isBuildingCustomBlock)
@@ -71,13 +68,14 @@ public partial class MainWindow
                 if (!_customBlockPreviewTimer.IsEnabled) _customBlockPreviewTimer.Start();
                 if (_isInteractive && !_interactiveMenuOpen) StartMovementFrames();
             }
-            ShowStatus($"3D Block Maker failed: {ex.Message}");
+            ShowStatus("3D Maker failed");
         }
     }
 
     private void EnterCustomBlockBuildChunk()
     {
-        if (_isBuildingCustomBlock) return;
+        if (_isBuildingCustomBlock || !CanSwitchWorld()) return;
+        CancelActiveVolumeGeneration();
         CancelActiveEditStroke();
         if (_isInteractive)
         {
@@ -101,7 +99,6 @@ public partial class MainWindow
         if (FindName("BlockHomeScreen") is FrameworkElement homeScreen) homeScreen.Visibility = Visibility.Collapsed;
         if (FindName("BlockPaletteScreen") is FrameworkElement paletteScreen) paletteScreen.Visibility = Visibility.Collapsed;
         CustomBlockMakerEmptyText.Visibility = Visibility.Collapsed;
-        if (FindName("BlocksMenuBlockMakerButton") is Button blocksEntry) blocksEntry.Visibility = Visibility.Collapsed;
         OpenMenuSection("maker");
         _customBlockPreviewTimer.Tick -= CustomBlockPreviewTimer_Tick;
         _customBlockPreviewTimer.Tick += CustomBlockPreviewTimer_Tick;
@@ -138,9 +135,8 @@ public partial class MainWindow
         RebuildWorldVisuals();
         UpdateSelectionInfo();
         UpdateStats();
-        SetCustomBlockMakerButtonText("Teleport to 3D Maker");
         RenderCustomBlockPreview();
-        ShowStatus("3D Block Maker: pick colors under Blocks and build inside the 16 × 16 × 16 chunk. Its floor becomes the block's bottom face.");
+        ShowStatus("3D Maker · 16×16×16");
         if (_isInteractive && !_interactiveMenuOpen) StartMovementFrames();
     }
 
@@ -171,7 +167,7 @@ public partial class MainWindow
             if ((uint)cell.X >= 16 || (uint)cell.Y >= 16 || (uint)cell.Z >= 16) continue;
             shape[(cell.Y * 16 + cell.Z) * 16 + cell.X] = true;
         }
-        foreach (var pair in _smallVoxels)
+        foreach (var pair in MakerMicroCells())
         {
             MicroCell cell = pair.Key;
             if ((uint)cell.X >= 256 || (uint)cell.Y >= 256 || (uint)cell.Z >= 256) continue;
@@ -195,7 +191,7 @@ public partial class MainWindow
             if ((uint)cell.X < 16 && (uint)cell.Y < 16 && (uint)cell.Z < 16)
                 Paint((cell.Y * 16 + cell.Z) * 16 + cell.X, pair.Value.Color);
         }
-        foreach (var pair in _smallVoxels)
+        foreach (var pair in MakerMicroCells())
         {
             MicroCell cell = pair.Key;
             if ((uint)cell.X < 256 && (uint)cell.Y < 256 && (uint)cell.Z < 256)
@@ -205,7 +201,7 @@ public partial class MainWindow
         var materialCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in _voxels)
             if (pair.Key.Y > 0) materialCounts[pair.Value.Id] = materialCounts.GetValueOrDefault(pair.Value.Id) + 1;
-        foreach (var pair in _smallVoxels)
+        foreach (var pair in MakerMicroCells())
         {
             BlockDefinition material = _materials.GetBlock(pair.Value);
             materialCounts[material.Id] = materialCounts.GetValueOrDefault(material.Id) + 1;
@@ -253,26 +249,21 @@ public partial class MainWindow
                 _glAtlasRevision++;
                 _paletteBlocksCache.Clear();
                 _paletteElementCache.Clear();
-                _activeCategory = "custom";
-                BlockHomeScreen.Visibility = Visibility.Visible;
-                BlockPaletteScreen.Visibility = Visibility.Collapsed;
-                PopulateBlockPalette(forceRebuild: true);
                 SelectBlock(block.Id);
-                ShowStatus($"Created '{block.Name}' from the 16 × 16 × 16 build chunk.");
+                ShowStatus($"Created {block.Name}");
             }
             else
             {
-                ShowStatus("The custom block was empty, so no block was created.");
+                ShowStatus("Empty · not created");
             }
 
             _customBlockPreviewTimer.Stop();
             if (FindName("CustomBlockMakerPanel") is FrameworkElement makerPanel) makerPanel.Visibility = Visibility.Collapsed;
             if (FindName("BlockHomeScreen") is FrameworkElement homeScreen) homeScreen.Visibility = Visibility.Visible;
-            if (FindName("BlocksMenuBlockMakerButton") is Button blocksEntry) blocksEntry.Visibility = Visibility.Visible;
             CustomBlockMakerEmptyText.Visibility = Visibility.Visible;
             SetMakerColorScreen(false);
-            SetCustomBlockMakerButtonText("Teleport to 3D Maker");
             OpenMenuSection("blocks");
+            ShowCategory("custom");
             RebuildWorldVisuals();
             UpdateSelectionInfo();
             UpdateStats();
@@ -287,6 +278,30 @@ public partial class MainWindow
     }
 
     private void CustomBlockPreviewTimer_Tick(object? sender, EventArgs e) => RenderCustomBlockPreview();
+
+    /// <summary>
+    /// Small voxels of the 16x16x16 maker room. A generated (compressed) page gives one
+    /// cell: the maker only asks which blocks are filled and with what.
+    /// </summary>
+    private IEnumerable<KeyValuePair<MicroCell, ushort>> MakerMicroCells()
+    {
+        foreach (KeyValuePair<MicroCell, ushort> entry in _smallVoxels.EnumerateMaterializedCells())
+            yield return entry;
+        if (_smallVoxels.CaptureCompressedRegions().Count == 0) yield break;
+        for (int page = 0; page < 4096; page++)
+        {
+            int x = (page & 15) * 16, y = (page >> 8) * 16, z = (page >> 4 & 15) * 16;
+            var bounds = new MicroVoxelRegionBounds(x, y, z, x + 15, y + 15, z + 15);
+            if (!_smallVoxels.HasCompressedRegionIn(bounds)) continue;
+            for (int i = 0; i < 4096; i++)
+            {
+                var cell = new MicroCell(x + (i & 15), y + (i >> 8), z + (i >> 4 & 15));
+                if (!_smallVoxels.TryGetValue(cell, out ushort material)) continue;
+                yield return new(cell, material);
+                break;
+            }
+        }
+    }
 
     private void RenderCustomBlockPreview()
     {
@@ -305,7 +320,7 @@ public partial class MainWindow
                 colors[(cell.Y * 16 + cell.Z) * 16 + cell.X] = pair.Value.Color;
             }
         }
-        foreach (var pair in _smallVoxels)
+        foreach (var pair in MakerMicroCells())
         {
             MicroCell cell = pair.Key;
             int x = cell.X / 16, y = cell.Y / 16, z = cell.Z / 16;
@@ -353,12 +368,6 @@ public partial class MainWindow
         _customBlockPreviewLastVoxelRevision = _voxelRevision;
     }
 
-    private void SetCustomBlockMakerButtonText(string text)
-    {
-        MakerTileTitle.Text = text;
-        if (FindName("BlocksMenuBlockMakerButton") is Button blocksButton) blocksButton.ToolTip = text; // icon tab keeps its icon
-    }
-
     private BlockDefinition AddCustomTextureBlock(
         string id, string name, BitmapSource top, BitmapSource middle, BitmapSource bottom)
     {
@@ -391,7 +400,6 @@ public partial class MainWindow
         };
         _blocks.Add(custom);
         _voxels.RegisterBlock(custom);
-        _blockLayerBases[custom.Id] = (_blocks.Count - 1) * 3;
         return custom;
     }
 

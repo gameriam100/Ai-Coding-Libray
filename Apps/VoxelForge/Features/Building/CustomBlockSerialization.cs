@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -91,8 +92,12 @@ public partial class MainWindow
         BlockDefinition? block = _blocks.FirstOrDefault(item => item.Id == id && item.IsCustom && !item.IsDeleted);
         if (block is null) return;
 
+        // Orientation variants go with their base block.
+        BlockDefinition[] variants = _blocks.Where(item => string.Equals(item.BaseId, id, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var ids = variants.Select(item => item.Id).Append(id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         List<Cell> occupiedCells = _voxels
-            .Where(pair => string.Equals(pair.Value.Id, id, StringComparison.OrdinalIgnoreCase))
+            .Where(pair => ids.Contains(pair.Value.Id))
             .Select(pair => pair.Key)
             .ToList();
         if (occupiedCells.Count > 0)
@@ -101,8 +106,19 @@ public partial class MainWindow
             RefreshChunksForCells(removedCells);
         }
 
-        List<MicroCell> smallCells = _smallVoxels
-            .Where(pair => string.Equals(_materials.GetBlock(pair.Value).Id, id, StringComparison.OrdinalIgnoreCase))
+        var changedRegions = new List<MicroVoxelRegionBounds>();
+        var removedMaterials = variants.Append(block).Select(item => _materials.GetId(item)).ToHashSet();
+        List<MicroVoxelRegionDescriptor> remaining = MicroPageCompactor.Without(
+            _smallVoxels.CaptureCompressedRegions(), removedMaterials, changedRegions);
+        if (changedRegions.Count > 0)
+        {
+            _smallVoxels.RestoreCompressedRegions(remaining);
+            _voxelRevision++;
+            RefreshChunksForCompressedMicroRegions(changedRegions, immediateBuild: true);
+        }
+
+        List<MicroCell> smallCells = _smallVoxels.CaptureMaterializedCells()
+            .Where(pair => ids.Contains(_materials.GetBlock(pair.Value).Id))
             .Select(pair => pair.Key)
             .ToList();
         foreach (MicroCell cell in smallCells)
@@ -111,8 +127,26 @@ public partial class MainWindow
             RefreshChunksForMicroCells(smallCells);
 
         block.IsDeleted = true;
+        foreach (BlockDefinition variant in variants) variant.IsDeleted = true;
         _favoriteIds.Remove(id);
         _recentIds.Remove(id);
+        // Its slots would otherwise bring it back with the next placing.
+        bool slotsChanged = false;
+        for (int i = 0; i < HotbarSize; i++)
+            if (HotbarSlots[i] is string slot && ids.Contains(slot))
+            {
+                HotbarSlots[i] = null;
+                slotsChanged = true;
+            }
+        if (slotsChanged)
+        {
+            try { File.WriteAllText(HotbarPath, JsonSerializer.Serialize(HotbarSlots)); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                System.Diagnostics.Trace.WriteLine($"Hotbar not saved: {exception}");
+            }
+            RefreshHotbar();
+        }
         if (SelectedBlock.Id == id)
             SelectedBlock = FindBlock("grass_block");
 
@@ -127,7 +161,7 @@ public partial class MainWindow
         SelectBlock(SelectedBlock.Id);
         RequestViewportRender();
         ScheduleAutosave();
-        ShowStatus($"Deleted custom block '{block.Name}' and removed {occupiedCells.Count + smallCells.Count:N0} placed instances. Built-in blocks were left unchanged.");
+        ShowStatus("Deleted");
     }
 
 }

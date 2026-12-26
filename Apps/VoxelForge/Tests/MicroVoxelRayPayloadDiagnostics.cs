@@ -10,24 +10,20 @@ internal static class MicroVoxelRayPayloadDiagnostics
         NegativeCoordinatesUseFloorDivision();
         AllSixPageFacesRemainRepresented();
         CancellationStopsPagePreparation();
-        Console.WriteLine("PASS: compressed microvoxel regions prepare grouped 16³ DDA payloads with shared templates.");
+        SourcesInOneCellMergeAndOpaqueCubesStopRays();
+        SparseContentGetsOneProxyBoxPerOctant();
+        Console.WriteLine("PASS: compressed microvoxel regions become ray chunk volumes with shared shapes.");
     }
 
     private static void FullPagesShareOneShapeAcrossAChunk()
     {
         var descriptor = MicroVoxelRegionDescriptor.Uniform(
             new MicroVoxelRegionBounds(0, 0, 0, 255, 255, 255), 1);
-        var builder = new RayVoxelChunkDataBuilder();
-        MicroVoxelRayPayloadBuilder.AddCompressedRegions(
-            builder, 0, 0, 0, [descriptor], LayerMap((1, 0)), EmptyParentOccupancy(), null);
+        RayChunkVolume volume = Volume(0, [descriptor], LayerMap((1, 6)))!;
 
-        RayVoxelChunkData data = builder.Build();
-        Equal(4096, data.Instances.Length, "16³ parent pages in one render chunk");
-        Equal(1, data.Shapes.Length, "shared full-page shape");
-        Equal(4096 * 15L + RayVoxelShape.VoxelCount, data.UploadBytes, "grouped page upload size");
-        Equal((byte)1, data.Shapes[0].GetVoxel(0, 0, 0), "full-page origin");
-        Equal((byte)1, data.Shapes[0].GetVoxel(15, 15, 15), "full-page far corner");
-        Equal(4096, data.Shapes[0].OccupiedVoxelCount, "full-page occupancy");
+        Equal(1, volume.Shapes.Length, "shared full-page shape");
+        Equal(4096, volume.Shapes[0].OccupiedCount, "full-page occupancy");
+        Equal(4096, volume.Cells.Count(cell => cell == (1u | 6u << 16)), "16³ cells with shape and layer");
     }
 
     private static void PartialDescriptorsMergeIntoOneRayPage()
@@ -36,21 +32,14 @@ internal static class MicroVoxelRayPayloadDiagnostics
             new MicroVoxelRegionBounds(0, 0, 0, 7, 15, 15), 1);
         var right = MicroVoxelRegionDescriptor.Uniform(
             new MicroVoxelRegionBounds(8, 0, 0, 15, 15, 15), 2);
-        var builder = new RayVoxelChunkDataBuilder();
+        RayChunkVolume volume = Volume(0, [left, right], LayerMap((1, 0), (2, 3)))!;
 
-        MicroVoxelRayPayloadBuilder.AddCompressedRegions(
-            builder, 0, 0, 0, [left, right], LayerMap((1, 0), (2, 3)),
-            EmptyParentOccupancy(), null);
-
-        RayVoxelChunkData data = builder.Build();
-        Equal(1, data.Instances.Length, "merged page count");
-        Equal(1, data.Shapes.Length, "merged page shape count");
-        RayVoxelShape shape = data.Shapes[0];
-        Equal(4096, shape.OccupiedVoxelCount, "merged occupancy count");
-        Equal((byte)1, shape.GetVoxel(0, 8, 8), "left material code");
-        Equal((byte)2, shape.GetVoxel(8, 8, 8), "right material code");
-        Equal((byte)2, shape.GetVoxel(15, 0, 0), "right edge material");
-        Equal((ushort)0, data.Instances[0].Palette, "minimum palette base");
+        Equal(1, volume.Cells.Count(cell => cell != 0), "merged page count");
+        RayShapeData shape = volume.Shapes[0];
+        Equal(4096, shape.OccupiedCount, "merged occupancy count");
+        Equal((ushort)1, Material(shape, 0, 8, 8), "left material");
+        Equal((ushort)4, Material(shape, 8, 8, 8), "right material");
+        Equal((ushort)4, Material(shape, 15, 0, 0), "right edge material");
     }
 
     private static void RepeatedPagesKeepTheirTranslatedPatternAndMaterials()
@@ -68,31 +57,23 @@ internal static class MicroVoxelRayPayloadDiagnostics
         var descriptor = MicroVoxelRegionDescriptor.Repeated(
             new MicroVoxelRegionBounds(0, 0, 0, 31, 15, 15),
             patternX, patternY, patternZ, occupancy, materials);
-        var builder = new RayVoxelChunkDataBuilder();
-        MicroVoxelRayPayloadBuilder.AddCompressedRegions(
-            builder, 0, 0, 0, [descriptor], LayerMap((4, 6)), EmptyParentOccupancy(), null);
+        RayChunkVolume volume = Volume(0, [descriptor], LayerMap((4, 6)))!;
 
-        RayVoxelChunkData data = builder.Build();
-        Equal(2, data.Instances.Length, "two repeated-pattern pages");
-        Equal(1, data.Shapes.Length, "identical repeated-page shape sharing");
-        Equal((ushort)6, data.Instances[0].Palette, "relative material palette");
-        Equal((byte)1, data.Shapes[0].GetVoxel(0, 0, 0), "translated occupancy at page-local origin");
-        Equal(data.Instances[0].ShapeIndex, data.Instances[1].ShapeIndex,
-            "second page reuses the translated template shape");
+        Equal(1, volume.Shapes.Length, "identical repeated-page shape sharing");
+        Equal(1u | 6u << 16, volume.Cells[0], "first repeated-pattern page");
+        Equal(volume.Cells[0], volume.Cells[1], "second page reuses the translated template shape");
+        Equal(true, volume.Shapes[0].IsOccupied(0, 0, 0), "translated occupancy at page-local origin");
     }
 
     private static void NegativeCoordinatesUseFloorDivision()
     {
         var descriptor = MicroVoxelRegionDescriptor.Uniform(
             new MicroVoxelRegionBounds(-16, 0, 0, -1, 15, 15), 1);
-        var builder = new RayVoxelChunkDataBuilder();
-        MicroVoxelRayPayloadBuilder.AddCompressedRegions(
-            builder, -1, 0, 0, [descriptor], LayerMap((1, 0)), EmptyParentOccupancy(), null);
+        RayChunkVolume volume = Volume(-1, [descriptor], LayerMap((1, 0)))!;
 
-        RayVoxelChunkData data = builder.Build();
-        Equal(1, data.Instances.Length, "negative page count");
-        Equal((byte)15, data.Instances[0].X, "negative page local X");
-        Equal(4096, data.Shapes[0].OccupiedVoxelCount, "negative page occupancy");
+        Equal(1, volume.Cells.Count(cell => cell != 0), "negative page count");
+        Equal(true, volume.Cells[15] != 0, "negative page local X");
+        Equal(4096, volume.Shapes[0].OccupiedCount, "negative page occupancy");
     }
 
     private static void AllSixPageFacesRemainRepresented()
@@ -115,14 +96,74 @@ internal static class MicroVoxelRayPayloadDiagnostics
         var descriptor = MicroVoxelRegionDescriptor.Repeated(
             new MicroVoxelRegionBounds(0, 0, 0, 15, 15, 15),
             0, 0, 0, occupancy, materials);
-        var builder = new RayVoxelChunkDataBuilder();
-        MicroVoxelRayPayloadBuilder.AddCompressedRegions(
-            builder, 0, 0, 0, [descriptor], LayerMap((1, 0)), EmptyParentOccupancy(), null);
-
-        RayVoxelChunkData data = builder.Build();
+        RayChunkVolume volume = Volume(0, [descriptor], LayerMap((1, 0)))!;
         foreach (var (x, y, z) in points)
-            Equal((byte)1, data.Shapes[data.Instances[0].ShapeIndex].GetVoxel(x, y, z),
-                $"six-face sample ({x},{y},{z})");
+            Equal(true, volume.Shapes[0].IsOccupied(x, y, z), $"six-face sample ({x},{y},{z})");
+    }
+
+    private static void SourcesInOneCellMergeAndOpaqueCubesStopRays()
+    {
+        var bottom = new bool[4096];
+        Array.Fill(bottom, true, 0, 256);
+        var assembler = new RayChunkAssembler();
+        assembler.Add(0, 0, 0, RayShapeCache.For(bottom, null, 3, null)!);
+        assembler.Loose(0, 0, 0)[15 * 256] = 10; // one voxel on top
+        assembler.Loose(2, 0, 0)[0] = 10;        // hidden inside an opaque cube
+        RayChunkVolume volume = assembler.Build((x, y, z) => (x, y, z) is (1, 0, 0) or (2, 0, 0))!;
+
+        Equal(1, volume.Shapes.Length, "one merged shape");
+        Equal(257, volume.Shapes[0].OccupiedCount, "custom shape and microvoxel merged");
+        Equal((ushort)10, Material(volume.Shapes[0], 0, 15, 0), "microvoxel material");
+        Equal((ushort)4, Material(volume.Shapes[0], 0, 0, 0), "shape material");
+        Equal(RayChunkVolume.StopMarker, volume.Cells[1], "opaque cube stop");
+        Equal(RayChunkVolume.StopMarker, volume.Cells[2], "microvoxels inside a cube are dropped");
+
+        // A ray starting inside the cube leaves it; one reaching it from air ends on it.
+        RayChunkVolume wide = WideVolume();
+        Equal(true, RayVolumeTraversal.Trace(wide, new System.Numerics.Vector3(24, 1, 8),
+            new System.Numerics.Vector3(-1, 0, 0), out _), "ray starting in a cube leaves it");
+        Equal(false, RayVolumeTraversal.Trace(wide, new System.Numerics.Vector3(40, 1, 8),
+            new System.Numerics.Vector3(-1, 0, 0), out _), "cube hides what is behind it");
+    }
+
+    private static void SparseContentGetsOneProxyBoxPerOctant()
+    {
+        var full = new ushort[4096];
+        Array.Fill(full, (ushort)1);
+        var assembler = new RayChunkAssembler();
+        assembler.Add(0, 0, 0, RayShapeEntry.From(full)!);
+        assembler.Add(15, 15, 15, RayShapeEntry.From(full)!);
+        RayChunkVolume sparse = assembler.Build(static (_, _, _) => false)!;
+        Equal(2, sparse.Boxes.Length, "two far corners");
+        Equal(new RayChunkVolume.Bounds(240, 240, 240, 256, 256, 256), sparse.Boxes[1], "tight corner box");
+
+        assembler = new RayChunkAssembler();
+        assembler.Add(7, 0, 0, RayShapeEntry.From(full)!);
+        assembler.Add(8, 0, 0, RayShapeEntry.From(full)!);
+        Equal(1, assembler.Build(static (_, _, _) => false)!.Boxes.Length, "touching cells share one box");
+    }
+
+    // Shape cells at x = 0 and 3 with an opaque cube at x = 1, so bounds cover the cube.
+    private static RayChunkVolume WideVolume()
+    {
+        var full = new ushort[4096];
+        Array.Fill(full, (ushort)1);
+        var assembler = new RayChunkAssembler();
+        assembler.Add(0, 0, 0, RayShapeEntry.From(full)!);
+        assembler.Add(3, 0, 0, RayShapeEntry.From(full)!);
+        return assembler.Build((x, y, z) => (x, y, z) is (1, 0, 0))!;
+    }
+
+    private static ushort Material(RayShapeData shape, int x, int y, int z) =>
+        shape.Materials[x + 16 * (y + 16 * z)];
+
+    private static RayChunkVolume? Volume(int chunkX, MicroVoxelRegionDescriptor[] regions,
+        Dictionary<ushort, int> layers)
+    {
+        var assembler = new RayChunkAssembler();
+        MicroVoxelRayPayloadBuilder.AddCompressedRegions(
+            assembler, chunkX, 0, 0, regions, layers, EmptyParentOccupancy());
+        return assembler.Build(static (_, _, _) => false);
     }
 
     private static void CancellationStopsPagePreparation()
@@ -133,8 +174,8 @@ internal static class MicroVoxelRayPayloadDiagnostics
         cancellation.Cancel();
         Throws<OperationCanceledException>(() =>
             MicroVoxelRayPayloadBuilder.AddCompressedRegions(
-                new RayVoxelChunkDataBuilder(), 0, 0, 0, [descriptor],
-                LayerMap((1, 0)), EmptyParentOccupancy(), null, cancellation.Token));
+                new RayChunkAssembler(), 0, 0, 0, [descriptor],
+                LayerMap((1, 0)), EmptyParentOccupancy(), cancellation.Token));
     }
 
     private static Dictionary<ushort, int> LayerMap(params (ushort Id, int LayerBase)[] pairs) =>

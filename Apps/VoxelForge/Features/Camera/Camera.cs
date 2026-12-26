@@ -150,14 +150,25 @@ public partial class MainWindow
             minY = Math.Min(minY, cell.Y); maxY = Math.Max(maxY, cell.Y);
             minZ = Math.Min(minZ, cell.Z); maxZ = Math.Max(maxZ, cell.Z);
         }
-        foreach (MicroCell micro in _smallVoxels.Keys)
+        foreach (Cell cell in MicroExtentCells())
         {
-            Cell cell = ToBlockCell(micro);
             minX = Math.Min(minX, cell.X); maxX = Math.Max(maxX, cell.X);
             minY = Math.Min(minY, cell.Y); maxY = Math.Max(maxY, cell.Y);
             minZ = Math.Min(minZ, cell.Z); maxZ = Math.Max(maxZ, cell.Z);
         }
         return new Point3D((minX + maxX + 1) * 0.5, Math.Clamp((minY + maxY + 1) * 0.5, 1, WorldHeight - 1), (minZ + maxZ + 1) * 0.5);
+    }
+
+    /// <summary>Blocks that span the microvoxels: single cells and compressed region corners.</summary>
+    private IEnumerable<Cell> MicroExtentCells()
+    {
+        foreach (KeyValuePair<MicroCell, ushort> entry in _smallVoxels.EnumerateMaterializedCells())
+            yield return ToBlockCell(entry.Key);
+        foreach (MicroVoxelRegionDescriptor region in _smallVoxels.CaptureCompressedRegions())
+        {
+            yield return new Cell(region.Bounds.MinX >> 4, region.Bounds.MinY >> 4, region.Bounds.MinZ >> 4);
+            yield return new Cell(region.Bounds.MaxX >> 4, region.Bounds.MaxY >> 4, region.Bounds.MaxZ >> 4);
+        }
     }
 
     private void ResetCamera()
@@ -168,9 +179,9 @@ public partial class MainWindow
         double extent = 16;
         foreach (Cell cell in _voxels.EnumerateCells())
             extent = Math.Max(extent, Math.Max(Math.Abs(cell.X - _focus.X), Math.Max(Math.Abs(cell.Y - _focus.Y), Math.Abs(cell.Z - _focus.Z))));
-        foreach (MicroCell micro in _smallVoxels.Keys)
+        foreach (Cell cell in MicroExtentCells())
         {
-            double x = micro.X / 16.0, y = micro.Y / 16.0, z = micro.Z / 16.0;
+            double x = cell.X, y = cell.Y, z = cell.Z;
             extent = Math.Max(extent, Math.Max(Math.Abs(x - _focus.X), Math.Max(Math.Abs(y - _focus.Y), Math.Abs(z - _focus.Z))));
         }
         _distance = Math.Clamp(extent * 2.0, 25, 2048);
@@ -210,10 +221,7 @@ public partial class MainWindow
 
     private void UpdateViewportHudVisibility()
     {
-        RefreshHotbar();
-        if (ViewportInfo is not null)
-            ViewportInfo.Visibility = GuiPanel.Visibility == Visibility.Visible
-                ? Visibility.Collapsed : Visibility.Visible;
+        RefreshOverlays();
     }
 
     private void EnterInteractiveMode()
@@ -369,8 +377,12 @@ public partial class MainWindow
             bool locked = _pointerLockController.IsClipApplied;
             if (!locked && ++attempts < 10) return;
             timer.Stop();
-            if (locked) StartMovementFrames();
-            else Title = $"VoxelForge - mouse lock failed (active={IsActive}, view={_renderHost.IsVisibleRequested}, error={_pointerLockController.LastWin32ErrorCode})";
+            if (locked || _touchActive) StartMovementFrames();
+            else
+            {
+                System.Diagnostics.Trace.WriteLine($"Mouse lock failed (active={IsActive}, view={_renderHost.IsVisibleRequested}, error={_pointerLockController.LastWin32ErrorCode})");
+                ShowStatus("Mouse lock failed");
+            }
         };
         timer.Start();
     }
@@ -536,7 +548,7 @@ public partial class MainWindow
     {
         bool viewportAvailable = OpenGlViewport.IsVisible && IsVisible &&
             WindowState != System.Windows.WindowState.Minimized && _renderHost.IsVisibleRequested;
-        bool locked = !forceUnlocked && PointerLockRules.ShouldKeepPointerClipped(
+        bool locked = !forceUnlocked && !_touchActive && PointerLockRules.ShouldKeepPointerClipped(
             _isInteractive, _interactiveMenuOpen, IsActive, viewportAvailable,
             RendererViewportWidthDip, RendererViewportHeightDip);
 
@@ -565,7 +577,7 @@ public partial class MainWindow
     private void InitializeRawMouseInput()
     {
         if (!_rawMouseInput.Initialize())
-            ShowStatus($"Raw mouse input unavailable (Win32 error {_rawMouseInput.LastErrorCode}); using standard mouse input.");
+            ShowStatus("Raw mouse off");
     }
 
     private bool ConsumePendingRawLook()

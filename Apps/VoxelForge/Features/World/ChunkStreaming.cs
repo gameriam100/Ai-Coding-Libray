@@ -21,6 +21,7 @@ public partial class MainWindow
     {
         if (!_openGlAvailable || _renderShutdown.IsCancellationRequested || !_chunkBuildVersions.IsCurrent(key, version)) return;
         _chunkDirtySince.Remove(key);
+        _chunkMeshesStale.Remove(key);
         _renderBackend.SetChunkMesh(key.X, key.Y, key.Z, mesh);
         RequestViewportRender();
     }
@@ -242,6 +243,10 @@ public partial class MainWindow
             if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
                 streamHorizontalRadiusChunks, streamVerticalRadiusChunks))
                 _chunkMeshRemovalBuffer.Add(key);
+        foreach (var key in _chunkMeshesStale)
+            if (!_chunkMeshesKnown.Contains(key) && !IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY,
+                cameraChunkZ, streamHorizontalRadiusChunks, streamVerticalRadiusChunks))
+                _chunkMeshRemovalBuffer.Add(key);
         foreach (var key in _chunkMeshRemovalBuffer)
         {
             RemoveChunkVisual(key, invalidateViewport: false);
@@ -256,6 +261,8 @@ public partial class MainWindow
         foreach (var key in _urgentChunkRemovalBuffer)
             _urgentChunkBuilds.Remove(key);
         if (removedAny) OpenGlViewport?.InvalidateVisual();
+        // Only after a change that can free room, so standing still never rebuilds.
+        if (removedAny || cameraChunkChanged || rangeChanged) RetryRefusedChunks();
 
         // A chunk is considered in-flight until both CPU meshing and its GPU upload
         // are complete. This hard cap prevents an unbounded queue of completed meshes
@@ -267,15 +274,13 @@ public partial class MainWindow
         int pipelineSlots = Math.Max(0, MemoryBudget.MaxLoadsInFlight - outstanding);
         int buildSlots = Math.Min(cpuSlots, pipelineSlots);
         int queued = 0;
-        long nowTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
-        long nextDispatch = Interlocked.Read(ref _nextChunkStreamDispatchTimestamp);
-        bool delayElapsed = nextDispatch == 0 || nowTimestamp >= nextDispatch;
-        if (buildSlots > 0 && delayElapsed)
+        bool snapshotBudgetSpent = false;
+        if (buildSlots > 0)
         {
             // QueueChunkBuild captures its immutable mesh snapshot synchronously on
             // the UI thread. Bound cumulative snapshot preparation per dispatcher
             // pass so several expensive chunks cannot monopolize one frame.
-            const double snapshotPreparationBudgetMs = 4.0;
+            const double snapshotPreparationBudgetMs = 6.0;
             long snapshotBudgetStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             long snapshotBudgetTicks = (long)(snapshotPreparationBudgetMs *
                 System.Diagnostics.Stopwatch.Frequency / 1000.0);
@@ -283,7 +288,10 @@ public partial class MainWindow
             {
                 if (queued > 0 &&
                     System.Diagnostics.Stopwatch.GetTimestamp() - snapshotBudgetStarted >= snapshotBudgetTicks)
+                {
+                    snapshotBudgetSpent = true;
                     break;
+                }
                 if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
                     streamHorizontalRadiusChunks, streamVerticalRadiusChunks)) continue;
                 if (_chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key)) continue;
@@ -292,9 +300,6 @@ public partial class MainWindow
                 queued++;
                 if (queued >= buildSlots) break;
             }
-            if (queued > 0)
-                Interlocked.Exchange(ref _nextChunkStreamDispatchTimestamp,
-                    nowTimestamp + (long)(ChunkStreamDelayMilliseconds * System.Diagnostics.Stopwatch.Frequency / 1000.0));
         }
 
         bool hasMoreInRange = HasUnbuiltChunksInRenderRange(cameraChunkX, cameraChunkY, cameraChunkZ,
@@ -302,8 +307,19 @@ public partial class MainWindow
         bool hasUrgentInRange = _urgentChunkBuilds.Any(key => IsChunkWithinRenderRange(key,
             cameraChunkX, cameraChunkY, cameraChunkZ, streamHorizontalRadiusChunks, streamVerticalRadiusChunks));
         _chunkBuildQueueDirty = hasMoreInRange || hasUrgentInRange;
-        if (_chunkBuildQueueDirty) ScheduleChunkStreaming();
+        if (snapshotBudgetSpent) ContinueChunkStreaming();
+        else if (_chunkBuildQueueDirty) ScheduleChunkStreaming();
         else _chunkStreamingTimer.Stop();
+    }
+
+    /// <summary>
+    /// Refills free worker slots without waiting for the timer. The pass is posted
+    /// at Background priority, so input and drawing still run between passes.
+    /// </summary>
+    private void ContinueChunkStreaming()
+    {
+        _chunkStreamingTimer.Stop();
+        UpdateChunkVisibility();
     }
 
     private void CreateStarterBuild()

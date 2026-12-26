@@ -42,8 +42,8 @@ public partial class MainWindow
                         audio.SetMasterVolume((float)_effectsVolume);
                     else if (error is not null)
                     {
-                        StatusToastText.Text = $"Audio output unavailable: {error.GetBaseException().Message}";
-                        StatusToast.Visibility = Visibility.Visible;
+                        System.Diagnostics.Trace.WriteLine($"Audio unavailable: {error}");
+                        ShowStatus("No sound");
                     }
                 }));
             }
@@ -71,7 +71,7 @@ public partial class MainWindow
         {
             BlockDefinition? block = null;
             if (placing)
-                block = SelectedBlock;
+                block = PlacementBlock;
             else if (brokenBlocks is not null && brokenBlocks.TryGetValue(cell, out var mappedBlock))
                 block = mappedBlock;
             else if (brokenBlock is not null)

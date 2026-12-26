@@ -398,7 +398,7 @@ internal static class BuildingInteractionDiagnostics
 
     private static void VerifyCustomShapeSurfaceTraversal()
     {
-        var occupancy = new bool[RayVoxelShape.VoxelCount];
+        var occupancy = new bool[RayShapeData.VoxelCount];
         occupancy[8 + 16 * (8 + 16 * 8)] = true;
 
         // Ray travels through a cut-out and reaches the one occupied fine voxel

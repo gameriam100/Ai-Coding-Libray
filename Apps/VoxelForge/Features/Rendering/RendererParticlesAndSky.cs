@@ -43,12 +43,17 @@ internal sealed partial class VoxelOpenGlRenderer
     {
         if (_disposed) return;
         int count = Math.Clamp(particleCount ?? particles.Count, 0, Math.Min(MaxParticleInstances, particles.Count));
+        bool visibleChange;
         lock (_commandSync)
         {
+            visibleChange = count > 0 || _particleInstanceCount > 0;
             for (int i = 0; i < count; i++) _particleInstances[i] = particles[i];
             Volatile.Write(ref _particleInstanceCount, count);
         }
+        if (visibleChange) Invalidated?.Invoke();
     }
+
+    public bool HasLiveParticles => Volatile.Read(ref _particleInstanceCount) > 0;
 
     private void InitializeParticleBuffers()
     {
@@ -88,6 +93,9 @@ internal sealed partial class VoxelOpenGlRenderer
     }
 
     public event Action? RenderWorkReady;
+    public event Action? Invalidated;
+    public event Action<int, IReadOnlyList<(int X, int Y, int Z)>>? ViewDistanceLowered;
+    private readonly List<(int X, int Y, int Z)> _evictedChunks = new();
 
     private readonly Action _renderPreparationReadyHandler;
 
@@ -97,7 +105,11 @@ internal sealed partial class VoxelOpenGlRenderer
         _renderPreparation = new RenderPreparationWorker(phaseTimings);
         _renderPreparationReadyHandler = () => RenderWorkReady?.Invoke();
         _renderPreparation.WorkCompleted += _renderPreparationReadyHandler;
+        // The pressure level clamps the render scale, so a change needs a new frame.
+        MemoryBudget.Changed += OnMemoryBudgetChanged;
     }
+
+    private void OnMemoryBudgetChanged() => Invalidated?.Invoke();
 
     public double? GetSkyTime()
     {
@@ -117,6 +129,7 @@ internal sealed partial class VoxelOpenGlRenderer
             _pendingSkyTime = normalizedTime;
             _skyboxMesh?.SetTime(normalizedTime);
         }
+        Invalidated?.Invoke();
     }
 
     public void SetSkyTimeSpeed(double multiplier)
@@ -127,6 +140,7 @@ internal sealed partial class VoxelOpenGlRenderer
             _pendingSkyTimeSpeed = multiplier;
             _skyboxMesh?.SetTimeSpeed(multiplier);
         }
+        Invalidated?.Invoke();
     }
 
     public bool HasPendingUploads
@@ -134,6 +148,9 @@ internal sealed partial class VoxelOpenGlRenderer
         get
         {
             if (_renderPreparation.HasCompleted)
+                return true;
+            // Far meshes left over by the time cap: keep drawing until they are uploaded.
+            if (!_farBuilt.IsEmpty && Volatile.Read(ref _chunkUploadsPaused) == 0)
                 return true;
             if (Volatile.Read(ref _pendingGpuWork) == 0)
                 return false;
@@ -147,10 +164,10 @@ internal sealed partial class VoxelOpenGlRenderer
     private void DrawVoid(Matrix4 view, Matrix4 projection)
     {
         if (_voidVertexCount <= 0) return;
-        // A translucent blue-slate void lets the brighter horizon sky blend through
-        // its distant edge instead of ending at a hard black line.
+        // Haze, like the lower half of the sky: empty space is never a dark slab.
+        Vector3 haze = HazeColors().Horizon;
         DrawLinesOrTriangles(_voidVao, PrimitiveType.Triangles, _voidVertexCount, view, projection,
-            0.10f, 0.17f, 0.23f, 0.78f, blend: true);
+            haze.X, haze.Y, haze.Z, 1f, blend: true);
     }
 
     private void DrawFloor(Matrix4 view, Matrix4 projection)

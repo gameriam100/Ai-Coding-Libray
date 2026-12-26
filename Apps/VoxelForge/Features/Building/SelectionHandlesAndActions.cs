@@ -147,9 +147,11 @@ public partial class MainWindow
 
     private sealed class SelectionOperationInterruptedException : Exception { }
 
-    private void ApplySelection_Click(object sender, RoutedEventArgs e) =>
-        StartSelectionOperation(
-            (SelectionActionBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Fill");
+    private void ApplySelection_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedAction == "Stack") StackSelection_Click(sender, e);
+        else StartSelectionOperation(SelectedAction);
+    }
 
     private void DeleteSelectedArea() => StartSelectionOperation("Clear");
 
@@ -162,7 +164,7 @@ public partial class MainWindow
             return;
         }
 
-        RunBuildAction("Selection", () => ApplySelectionPattern(action));
+        RunBuildAction("Selection", () => ApplySelectionTool(action));
     }
 
     private async Task ApplySelectionOperationAsync(string action)
@@ -170,7 +172,7 @@ public partial class MainWindow
         if (_selectionOperationInProgress) return;
         if (_selectionA is null || _selectionB is null)
         {
-            ShowStatus("Pick both selection corners first.");
+            ShowStatus("Pick 2 corners");
             return;
         }
 
@@ -185,20 +187,33 @@ public partial class MainWindow
         long totalColumns = width * depth;
         long totalCustomCells = totalColumns * height;
 
-        BlockDefinition selectedBlock = SelectedBlock;
+        BlockDefinition selectedBlock = PlacementBlock;
         bool[]? customShape = selectedBlock.CustomShapeVoxels is { Length: 4096 } shape
             ? shape
             : null;
         bool customShapeFill = action == "Fill" && customShape is not null;
         if (customShapeFill && _isBuildingCustomBlock)
         {
-            ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
+            ShowStatus("No 3D blocks here");
             return;
         }
         if (customShapeFill && !customShape!.Any(static occupied => occupied))
         {
-            ShowStatus("The selected 3D block has no occupied voxels to fill.");
+            ShowStatus("Empty 3D block");
             return;
+        }
+
+        if (action == "Fill")
+        {
+            long volume = ((long)maxX - minX + 1) * ((long)maxY - minY + 1) * ((long)maxZ - minZ + 1);
+            long filled = _voxels.Count + volume <= WorldLimits.MaxBlocks ? 0
+                : _voxels.EnumerateOccupiedSpansInRegion(minX, maxX, minY, maxY + 1, minZ, maxZ)
+                    .Sum(span => (long)(Math.Min(span.StartY + span.Length, maxY + 1) - Math.Max(span.StartY, minY)));
+            if (!WorldLimits.Fits(_voxels.Count, volume - filled, 0, WorldLimits.MaxBlocks))
+            {
+                ShowStatus("World full");
+                return;
+            }
         }
 
         var cancellation = new CancellationTokenSource();
@@ -207,7 +222,7 @@ public partial class MainWindow
         SelectionApplyButton.IsEnabled = false;
         SelectionOperationProgressPanel.Visibility = Visibility.Visible;
         CancelSelectionOperationButton.IsEnabled = true;
-        SelectionOperationProgressText.Text = $"Preparing {action.ToLowerInvariant()}…";
+        SelectionOperationProgressText.Text = $"{action}…";
         SelectionOperationProgressBar.IsIndeterminate = true;
         SelectionOperationProgressBar.Minimum = 0;
         SelectionOperationProgressBar.Maximum = Math.Max(1, customShapeFill ? totalCustomCells : totalColumns);
@@ -225,6 +240,7 @@ public partial class MainWindow
         bool canceled = false;
         bool interruptedByWorldEdit = false;
         WorldEditHistorySnapshot? undoSnapshot = null;
+        int historyGeneration = _editHistory.Generation;
         Exception? failure = null;
         long sliceStartedAt = Environment.TickCount64;
         long lastProgressUpdateAt = sliceStartedAt;
@@ -265,78 +281,14 @@ public partial class MainWindow
         async Task ClearSmallVoxelsInSelectionAsync(string operationText)
         {
             if (!_smallVoxels.HasAny) return;
-
-            UpdateProgress($"{operationText}: {removedMicroCells:N0} removed", 0, 1, true);
-            cancellation.Token.ThrowIfCancellationRequested();
-
-            var microSelectionBounds = new MicroVoxelRegionBounds(
-                checked((int)((long)minX * 16L)),
-                checked((int)((long)minY * 16L)),
-                checked((int)((long)minZ * 16L)),
-                checked((int)((long)maxX * 16L + 15L)),
-                checked((int)((long)maxY * 16L + 15L)),
-                checked((int)((long)maxZ * 16L + 15L)));
-
-            // Remove descriptor-backed cells as one bounded cuboid subtraction.
-            // Do not materialize each 16³ page of a large repeated region merely
-            // because every parent block in this selection is being replaced.
-            IReadOnlyList<MicroVoxelRegionDescriptor> compressed =
-                _smallVoxels.CaptureCompressedRegions(microSelectionBounds);
-            var removedCompressedBounds = new List<MicroVoxelRegionBounds>();
-            long expectedCompressedRemoval = 0;
-            foreach (MicroVoxelRegionDescriptor descriptor in compressed)
-            {
-                if (!descriptor.Bounds.TryIntersect(
-                    microSelectionBounds, out MicroVoxelRegionBounds intersection))
-                    continue;
-                long occupied = descriptor.CountOccupied(intersection);
-                if (occupied == 0) continue;
-                expectedCompressedRemoval = checked(expectedCompressedRemoval + occupied);
-                removedCompressedBounds.Add(intersection);
-            }
-
-            long removedCompressed = _smallVoxels.RemoveCompressedRegion(microSelectionBounds);
-            if (removedCompressed != expectedCompressedRemoval)
-                throw new InvalidOperationException(
-                    $"Compressed selection removal count mismatch. Expected {expectedCompressedRemoval}, removed {removedCompressed}.");
-
-            if (removedCompressed > 0)
-            {
-                foreach (MicroVoxelRegionBounds bounds in removedCompressedBounds)
-                    _microCollisionOccupancy.ClearOccupiedBox(
-                        new Cell(bounds.MinX, bounds.MinY, bounds.MinZ),
-                        new Cell(bounds.MaxX, bounds.MaxY, bounds.MaxZ));
-
-                // The descriptor store changed even when no render chunk is resident
-                // or inside the camera candidate window. Advance the manifest so a
-                // later camera move cannot reuse a candidate set from before removal.
-                _chunkManifestRevision++;
-                AccumulateCompressedMicroRegionChunkKeys(
-                    removedCompressedBounds, primarySelectionChunks, dirtySelectionChunks);
-
-                removedMicroCells += removedCompressed;
-                await YieldToDispatcherIfNeededAsync(
-                    $"{operationText}: {removedMicroCells:N0} removed",
-                    removedMicroCells, 1, true);
-            }
-
-            // Then clear only the materialized pages. This iterator is independent
-            // of compressed descriptors elsewhere in the world and does not
-            // allocate a page list or expand descriptor content.
-            foreach (MicroCell cell in _smallVoxels.EnumerateMaterializedBlockRegion(
-                new Cell(minX, minY, minZ), new Cell(maxX, maxY, maxZ)))
-            {
-                cancellation.Token.ThrowIfCancellationRequested();
-                if (RemoveSmallVoxel(cell))
+            UpdateProgress($"{operationText} {removedMicroCells:N0}", 0, 1, true);
+            await ClearMicroBoxAsync(new Cell(minX, minY, minZ), new Cell(maxX, maxY, maxZ),
+                primarySelectionChunks, dirtySelectionChunks, cancellation.Token, async removed =>
                 {
-                    AddMicroCellChunkKey(cell, primarySelectionChunks, dirtySelectionChunks);
-                    removedMicroCells++;
-                }
-
-                await YieldToDispatcherIfNeededAsync(
-                    $"{operationText}: {removedMicroCells:N0} removed",
-                    removedMicroCells, 1, true);
-            }
+                    removedMicroCells += removed;
+                    await YieldToDispatcherIfNeededAsync(
+                        $"{operationText} {removedMicroCells:N0}", removedMicroCells, 1, true);
+                });
         }
 
         void FlushCustomShapeBatch()
@@ -383,14 +335,14 @@ public partial class MainWindow
             if (action is "Fill" or "Clear")
             {
                 string operationText = action == "Fill"
-                    ? "Replacing small blocks"
-                    : "Clearing small blocks";
+                    ? "Replacing"
+                    : "Clearing";
                 await ClearSmallVoxelsInSelectionAsync(operationText);
             }
 
             if (customShapeFill)
             {
-                UpdateProgress("Filling custom 3D blocks: 0%", 0, totalCustomCells, false);
+                UpdateProgress("Filling", 0, totalCustomCells, false);
                 for (long x = minX; x <= maxX; x++)
                 for (long y = minY; y <= maxY; y++)
                 for (long z = minZ; z <= maxZ; z++)
@@ -405,7 +357,7 @@ public partial class MainWindow
                         FlushCustomShapeBatch();
 
                     await YieldToDispatcherIfNeededAsync(
-                        $"Filling custom 3D blocks: {processedCustomCells:N0} / {totalCustomCells:N0}",
+                        $"Filling {processedCustomCells:N0} / {totalCustomCells:N0}",
                         processedCustomCells, totalCustomCells, false);
                 }
 
@@ -415,7 +367,7 @@ public partial class MainWindow
             {
                 if (action == "Fill")
                 {
-                    UpdateProgress($"Fill: 0 / {totalColumns:N0} columns", 0, totalColumns, false);
+                    UpdateProgress($"Fill 0 / {totalColumns:N0}", 0, totalColumns, false);
                     for (long column = 0; column < totalColumns; column++)
                     {
                         cancellation.Token.ThrowIfCancellationRequested();
@@ -427,13 +379,13 @@ public partial class MainWindow
 
                         processedColumns = column + 1;
                         await YieldToDispatcherIfNeededAsync(
-                            $"Fill: {processedColumns:N0} / {totalColumns:N0} columns",
+                            $"Fill {processedColumns:N0} / {totalColumns:N0}",
                             processedColumns, totalColumns, false);
                     }
                 }
                 else
                 {
-                    UpdateProgress("Clearing occupied vertical spans: 0", 0, 1, true);
+                    UpdateProgress("Clearing", 0, 1, true);
                     foreach (RleVoxelSpan span in _voxels.EnumerateOccupiedSpansInRegion(
                         minX, maxX, minY, maxY + 1, minZ, maxZ))
                     {
@@ -445,7 +397,7 @@ public partial class MainWindow
 
                         processedColumns++;
                         await YieldToDispatcherIfNeededAsync(
-                            $"Clearing occupied spans: {processedColumns:N0}",
+                            $"Clearing {processedColumns:N0}",
                             processedColumns, 1, true);
                     }
                 }
@@ -468,7 +420,7 @@ public partial class MainWindow
         {
             bool changed = SelectionEditCommitRules.HasChanges(
                 dirtySelectionChunks.Count, removedMicroCells, customShapePlacedCount);
-            if (changed && undoSnapshot is not null)
+            if (changed && undoSnapshot is not null && historyGeneration == _editHistory.Generation)
                 _editHistory.PushUndo(undoSnapshot);
 
             try
@@ -507,16 +459,71 @@ public partial class MainWindow
             cancellation.Dispose();
             EndAutosaveBatch();
 
-            if (failure is not null)
-                ShowStatus($"Selection {action.ToLowerInvariant()} failed: {failure.Message}");
-            else if (interruptedByWorldEdit)
-                ShowStatus($"Stopped {action.ToLowerInvariant()} because the world changed. Completed changes were kept and can be undone.");
-            else if (canceled && changed)
-                ShowStatus($"Canceled {action.ToLowerInvariant()} after partial changes. Use Undo to revert them.");
-            else if (canceled)
-                ShowStatus("Selection operation canceled.");
-            else
-                ShowStatus($"Applied {action.ToLowerInvariant()} to selection.");
+            ShowStatus(failure is not null ? $"{action} failed"
+                : interruptedByWorldEdit ? "Stopped"
+                : canceled ? "Canceled"
+                : $"\u2714 {action}");
+        }
+    }
+
+    /// <summary>Removes the microvoxels of a block box; removed reports progress and may yield.</summary>
+    private async Task ClearMicroBoxAsync(
+        Cell min, Cell max,
+        HashSet<RenderChunkKey> primaryChunks, HashSet<RenderChunkKey> dirtyChunks,
+        CancellationToken cancellationToken, Func<long, Task> removed)
+    {
+        if (!_smallVoxels.HasAny) return;
+        cancellationToken.ThrowIfCancellationRequested();
+        MicroVoxelRegionBounds box = MicroBounds(min, max);
+
+        // Remove descriptor-backed cells as one bounded cuboid subtraction.
+        // Do not materialize each 16³ page of a large repeated region merely
+        // because every parent block in this box is being replaced.
+        IReadOnlyList<MicroVoxelRegionDescriptor> compressed = _smallVoxels.CaptureCompressedRegions(box);
+        var removedBounds = new List<MicroVoxelRegionBounds>();
+        long expected = 0;
+        foreach (MicroVoxelRegionDescriptor descriptor in compressed)
+        {
+            if (!descriptor.Bounds.TryIntersect(box, out MicroVoxelRegionBounds intersection)) continue;
+            long occupied = descriptor.CountOccupied(intersection);
+            if (occupied == 0) continue;
+            expected = checked(expected + occupied);
+            removedBounds.Add(intersection);
+        }
+
+        long removedCompressed = _smallVoxels.RemoveCompressedRegion(box);
+        if (removedCompressed != expected)
+            throw new InvalidOperationException(
+                $"Compressed selection removal count mismatch. Expected {expected}, removed {removedCompressed}.");
+
+        if (removedCompressed > 0)
+        {
+            foreach (MicroVoxelRegionBounds bounds in removedBounds)
+                _microCollisionOccupancy.ClearOccupiedBox(
+                    new Cell(bounds.MinX, bounds.MinY, bounds.MinZ),
+                    new Cell(bounds.MaxX, bounds.MaxY, bounds.MaxZ));
+
+            // The descriptor store changed even when no render chunk is resident
+            // or inside the camera candidate window. Advance the manifest so a
+            // later camera move cannot reuse a candidate set from before removal.
+            _chunkManifestRevision++;
+            AccumulateCompressedMicroRegionChunkKeys(removedBounds, primaryChunks, dirtyChunks);
+            await removed(removedCompressed);
+        }
+
+        // Then clear only the materialized pages. This iterator is independent
+        // of compressed descriptors elsewhere in the world and does not
+        // allocate a page list or expand descriptor content.
+        foreach (MicroCell cell in _smallVoxels.EnumerateMaterializedBlockRegion(min, max))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            long count = 0;
+            if (RemoveSmallVoxel(cell))
+            {
+                AddMicroCellChunkKey(cell, primaryChunks, dirtyChunks);
+                count = 1;
+            }
+            await removed(count);
         }
     }
 
@@ -524,55 +531,8 @@ public partial class MainWindow
     {
         _selectionOperationCancellation?.Cancel();
         CancelSelectionOperationButton.IsEnabled = false;
-        SelectionOperationProgressText.Text = "Canceling after the current batch…";
+        SelectionOperationProgressText.Text = "Canceling…";
     }
 
-    private void ApplySelectionPattern(string action)
-    {
-        if (_selectionA is null || _selectionB is null)
-        {
-            ShowStatus("Pick both selection corners first.");
-            return;
-        }
-
-        var a = _selectionA.Value;
-        var b = _selectionB.Value;
-        int minX = Math.Min(a.X, b.X), maxX = Math.Max(a.X, b.X);
-        int minY = Math.Min(a.Y, b.Y), maxY = Math.Max(a.Y, b.Y);
-        int minZ = Math.Min(a.Z, b.Z), maxZ = Math.Max(a.Z, b.Z);
-        PushUndo();
-        var changedCells = new List<Cell>();
-
-        for (int x = minX; x <= maxX; x++)
-        for (int y = minY; y <= maxY; y++)
-        for (int z = minZ; z <= maxZ; z++)
-        {
-            bool ex = x == minX || x == maxX;
-            bool ey = y == minY || y == maxY;
-            bool ez = z == minZ || z == maxZ;
-            bool shell = ex || ey || ez;
-            bool edge = (ex && ey) || (ex && ez) || (ey && ez);
-            bool checker = ((x - minX) + (y - minY) + (z - minZ)) % 2 == 0;
-            var cell = new Cell(x, y, z);
-            bool occupied = _voxels.ContainsKey(cell);
-            bool write = action switch
-            {
-                "Replace" => occupied,
-                "Hollow" => shell,
-                "Walls" => ex || ez,
-                "Ceiling" => y == maxY,
-                "Frame" => edge,
-                "Pillars" => ex && ez,
-                "Checkerboard" => checker,
-                _ => false
-            };
-            if (!write || (action == "Replace" && !occupied)) continue;
-            if (SetVoxelChanged(cell, SelectedBlock)) changedCells.Add(cell);
-        }
-
-        RefreshChunksForCells(changedCells);
-        ScheduleAutosave();
-        ShowStatus($"Applied {action.ToLowerInvariant()} to selection.");
-    }
 
 }

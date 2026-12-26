@@ -8,9 +8,7 @@ public partial class MainWindow
     {
         _attributePickMode = !_attributePickMode;
         UpdateAttributesPanel();
-        ShowStatus(_attributePickMode
-            ? "Block attribute selection active. Click blocks; Shift-click to add or remove."
-            : "Block attribute selection paused.");
+        ShowStatus(_attributePickMode ? "Pick on" : "Pick off");
         FocusViewportForPointerInput();
     }
 
@@ -33,13 +31,19 @@ public partial class MainWindow
         Cell[] selected = _attributeSelectedBlocks.ToArray();
         if (selected.Length == 0)
         {
-            ShowStatus("Select one or more blocks first.");
+            ShowStatus("Pick blocks");
             UpdateAttributesPanel();
             return;
         }
 
         bool enableLight = AttributeLightCheckBox.IsChecked == true;
         int range = Math.Clamp((int)Math.Round(AttributeLightRangeSlider.Value), 1, 16);
+        if (enableLight && !WorldLimits.Fits(_blockAttributes.Count,
+            selected.Count(cell => !_blockAttributes.ContainsKey(cell)), 0, WorldLimits.MaxLights))
+        {
+            ShowStatus("World full");
+            return;
+        }
         foreach (Cell cell in selected)
         {
             if (enableLight)
@@ -51,9 +55,7 @@ public partial class MainWindow
         RefreshChunksForCells(selected, immediateBuild: true, chunkPadding: 1);
         ScheduleAutosave();
         UpdateAttributesPanel();
-        ShowStatus(enableLight
-            ? $"Applied Light ({range}-block range) to {selected.Length:N0} block(s)."
-            : $"Removed Light from {selected.Length:N0} block(s).");
+        ShowStatus(enableLight ? $"Light {range}" : "Light off");
     }
 
     private void UpdateAttributesPanel()
@@ -64,12 +66,12 @@ public partial class MainWindow
 
         _attributeSelectedBlocks.RemoveWhere(cell => !_voxels.ContainsKey(cell));
         Cell[] selected = _attributeSelectedBlocks.ToArray();
-        AttributePickBlocksButton.Content = _attributePickMode ? "✔ Done" : "⬚ Pick";
+        AttributePickBlocksButton.Content = _attributePickMode ? "Done" : "Pick";
         AttributeSelectionSummary.Text = selected.Length switch
         {
-            0 => "No blocks selected",
-            1 => $"Selected block: {selected[0].X}, {selected[0].Y}, {selected[0].Z}",
-            _ => $"{selected.Length:N0} blocks selected"
+            0 => "None picked",
+            1 => $"{selected[0].X}, {selected[0].Y}, {selected[0].Z}",
+            _ => $"{selected.Length:N0} picked"
         };
 
         bool hasSelection = selected.Length > 0;
@@ -108,31 +110,14 @@ public partial class MainWindow
         return sources.ToArray();
     }
 
-    private static byte ComputeBlockLightBucket(Cell cell, BlockLightSource[] sources)
-    {
-        float best = 0f;
-        foreach (BlockLightSource source in sources)
-        {
-            float dx = cell.X - source.Cell.X;
-            float dy = cell.Y - source.Cell.Y;
-            float dz = cell.Z - source.Cell.Z;
-            float distanceSquared = dx * dx + dy * dy + dz * dz;
-            float radius = Math.Clamp(source.Range, 1, 16) + 1f;
-            if (distanceSquared >= radius * radius) continue;
-            float intensity = 1f - MathF.Sqrt(distanceSquared) / radius;
-            if (intensity > best) best = intensity;
-            if (best >= 0.999f) break;
-        }
-        return (byte)Math.Clamp((int)MathF.Round(best * 255f), 0, 255);
-    }
-
     private static byte[] BuildAmbientLightMap(
-        byte[] occupancy, SkylightHeightSnapshot skylight, int originY, CancellationToken token)
+        byte[] occupancy, SkylightHeightSnapshot skylight, int originY, CancellationToken token,
+        int padding = 0)
     {
-        const int width = 18;
-        const int height = 18;
-        const int depth = 18;
-        const int volume = width * height * depth;
+        int width = 18 + 2 * padding;
+        int height = width;
+        int depth = width;
+        int volume = width * height * depth;
         var levels = new byte[volume];
         var queue = new int[volume];
         int head = 0, tail = 0;
@@ -145,13 +130,14 @@ public partial class MainWindow
         {
             int index = x + width * (y + height * z);
             if (occupancy[index] != 0) continue;
-            int worldY = originY + y - 1;
+            int worldY = originY + y - 1 - padding;
             if (worldY < 0) continue;
             int surfaceHeight = skylight.GetSurfaceHeight(skylight.MinX + x, skylight.MinZ + z);
             // Every air cell above its own column's highest block is directly
             // skylit. This keeps exposed side walls and top faces bright even
             // when their chunk boundary is many blocks away.
-            if (surfaceHeight >= 0 && worldY <= surfaceHeight) continue;
+            // An empty cell at the surface height is a partial block on top: sky lit.
+            if (surfaceHeight >= 0 && worldY < surfaceHeight) continue;
             levels[index] = 7;
             queue[tail++] = index;
         }
@@ -186,20 +172,5 @@ public partial class MainWindow
         }
 
         return levels;
-    }
-
-    private static int GetFaceAmbientLightLevel(byte[] levels, int x, int y, int z, int face)
-    {
-        int lx = x + 1, ly = y + 1, lz = z + 1;
-        switch (face)
-        {
-            case 0: ly++; break;
-            case 1: ly--; break;
-            case 2: lx++; break;
-            case 3: lx--; break;
-            case 4: lz++; break;
-            default: lz--; break;
-        }
-        return levels[lx + 18 * (ly + 18 * lz)];
     }
 }

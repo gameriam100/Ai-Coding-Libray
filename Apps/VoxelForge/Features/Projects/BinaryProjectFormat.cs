@@ -52,7 +52,13 @@ public partial class MainWindow
 
         var knownBlockIds = _blocks.Select(block => block.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         BinaryProjectArchive archive = BinaryProjectArchiveCodec.Read(
-            stream, MaxHorizontalBlockCoordinate, WorldHeight, knownBlockIds);
+            stream, MaxHorizontalBlockCoordinate, WorldHeight,
+            metadata =>
+            {
+                // A file from another session or PC brings its own custom blocks.
+                knownBlockIds.UnionWith(BinaryProjectArchiveCodec.DefinedBlockIds(metadata));
+                return id => BlockIds.CanResolve(id, knownBlockIds.Contains);
+            });
         var dto = JsonSerializer.Deserialize<ProjectDto>(archive.Metadata, JsonOptions)
                   ?? throw new InvalidDataException("The project metadata is invalid.");
         var blocks = new List<BlockDto>();

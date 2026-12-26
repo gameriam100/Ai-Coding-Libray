@@ -162,7 +162,7 @@ public partial class MainWindow
             return false;
 
         BlockDefinition block = _materials.GetBlock(blockMaterial);
-        if (block.CustomShapeVoxels is not { Length: RayVoxelShape.VoxelCount } shape)
+        if (block.CustomShapeVoxels is not { Length: RayShapeData.VoxelCount } shape)
             return true;
 
         int localX = micro.X & 15;

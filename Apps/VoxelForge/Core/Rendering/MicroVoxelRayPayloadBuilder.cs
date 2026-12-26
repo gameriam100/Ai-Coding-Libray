@@ -1,32 +1,27 @@
 using System.IO;
-using System.Security.Cryptography;
 
 namespace VoxelForge.Native;
 
 /// <summary>
-/// Converts compressed microvoxel descriptors into the renderer's existing grouped
-/// 16³ DDA instances. Work is bounded to one 16-block render chunk at a time; a
-/// repeated or uniform page template is prepared once and shared across its instances.
+/// Turns compressed microvoxel descriptors into ray shapes for one 16-block render chunk.
+/// A repeated or uniform page is prepared once and shared by every cell that uses it.
 /// </summary>
 internal static class MicroVoxelRayPayloadBuilder
 {
     private const int ChunkEdge = 16;
     private const int MicroChunkEdge = ChunkEdge * MicroVoxelRegionStore.PageEdge;
 
-    private sealed record PageTemplate(bool[] Occupancy, byte[] Materials, ushort Palette, string ShapeKey);
-
     public static void AddCompressedRegions(
-        RayVoxelChunkDataBuilder builder,
+        RayChunkAssembler assembler,
         int chunkX,
         int chunkY,
         int chunkZ,
         IReadOnlyList<MicroVoxelRegionDescriptor> regions,
         IReadOnlyDictionary<ushort, int> materialLayerBases,
         byte[] parentBlockOccupancy,
-        Func<int, int, int, byte>? getBlockLight,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(assembler);
         ArgumentNullException.ThrowIfNull(regions);
         ArgumentNullException.ThrowIfNull(materialLayerBases);
         ArgumentNullException.ThrowIfNull(parentBlockOccupancy);
@@ -36,8 +31,7 @@ internal static class MicroVoxelRayPayloadBuilder
         if (regions.Count == 0) return;
 
         MicroVoxelRegionBounds chunkBounds = GetChunkBounds(chunkX, chunkY, chunkZ);
-        var fullPageTemplates = new Dictionary<MicroVoxelRegionDescriptor, PageTemplate>();
-        var partialPageLayers = new Dictionary<(int X, int Y, int Z), int[]>();
+        var fullPageTemplates = new Dictionary<MicroVoxelRegionDescriptor, RayShapeEntry>();
         var pageMaterials = new ushort[MicroVoxelRegionDescriptor.PatternCellCount];
 
         foreach (MicroVoxelRegionDescriptor descriptor in regions)
@@ -73,39 +67,29 @@ internal static class MicroVoxelRayPayloadBuilder
                             if ((ulong)localX >= ChunkEdge || (ulong)localY >= ChunkEdge || (ulong)localZ >= ChunkEdge)
                                 throw new InvalidOperationException("A compressed page resolved outside its owning render chunk.");
 
-                            if (fullPage)
+                            bool hidden = ChunkOccupancyRules.IsParentVolumeFullyOccluded(
+                                parentBlockOccupancy, (int)localX, (int)localY, (int)localZ);
+                            // A page enclosed by opaque cubes needs no work.
+                            if (!hidden && fullPage)
                             {
-                                if (!fullPageTemplates.TryGetValue(descriptor, out PageTemplate? template))
+                                if (!fullPageTemplates.TryGetValue(descriptor, out RayShapeEntry? template))
                                 {
                                     descriptor.CopyFullPageMaterialTemplate(pageMaterials);
-                                    template = BuildTemplate(pageMaterials, materialLayerBases);
+                                    var layers = new ushort[MicroVoxelRegionDescriptor.PatternCellCount];
+                                    CopyLayers(pageMaterials, layers, materialLayerBases);
+                                    template = RayShapeEntry.From(layers) ?? throw new InvalidOperationException(
+                                        "An empty compressed page must not produce a ray shape.");
                                     fullPageTemplates.Add(descriptor, template);
                                 }
-
-                                AddPage(builder, template, (int)localX, (int)localY, (int)localZ,
-                                    pageX, pageY, pageZ, chunkX, chunkY, chunkZ,
-                                    parentBlockOccupancy, getBlockLight);
+                                assembler.Add((int)localX, (int)localY, (int)localZ, template);
                             }
-                            else
+                            else if (!hidden)
                             {
-                                var pageKey = (pageX, pageY, pageZ);
-                                if (!partialPageLayers.TryGetValue(pageKey, out int[]? layers))
-                                    partialPageLayers.Add(pageKey, layers = new int[MicroVoxelRegionDescriptor.PatternCellCount]);
-
                                 int copied = descriptor.CopyPageMaterials(pageX, pageY, pageZ, pageMaterials);
                                 if (copied == 0)
                                     throw new InvalidOperationException("A compressed page count changed while its immutable descriptor was being rendered.");
-
-                                for (int index = 0; index < pageMaterials.Length; index++)
-                                {
-                                    ushort materialId = pageMaterials[index];
-                                    if (materialId == 0) continue;
-                                    if (!materialLayerBases.TryGetValue(materialId, out int layerBase))
-                                        throw new InvalidDataException($"Microvoxel material ID {materialId} has no render-layer mapping.");
-                                    if (layers[index] != 0)
-                                        throw new InvalidOperationException("Compressed microvoxel descriptors overlap within one render page.");
-                                    layers[index] = checked(layerBase + 1);
-                                }
+                                CopyLayers(pageMaterials, assembler.Loose((int)localX, (int)localY, (int)localZ),
+                                    materialLayerBases);
                             }
                         }
 
@@ -116,86 +100,19 @@ internal static class MicroVoxelRayPayloadBuilder
                 if (pageY == maxPageY) break;
             }
         }
-
-        foreach (KeyValuePair<(int X, int Y, int Z), int[]> entry in partialPageLayers)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var (pageX, pageY, pageZ) = entry.Key;
-            long localX = (long)pageX - (long)chunkX * ChunkEdge;
-            long localY = (long)pageY - (long)chunkY * ChunkEdge;
-            long localZ = (long)pageZ - (long)chunkZ * ChunkEdge;
-            PageTemplate template = BuildTemplate(entry.Value);
-            AddPage(builder, template, (int)localX, (int)localY, (int)localZ,
-                pageX, pageY, pageZ, chunkX, chunkY, chunkZ,
-                parentBlockOccupancy, getBlockLight);
-        }
     }
 
-    private static void AddPage(
-        RayVoxelChunkDataBuilder builder,
-        PageTemplate template,
-        int localX,
-        int localY,
-        int localZ,
-        int pageX,
-        int pageY,
-        int pageZ,
-        int chunkX,
-        int chunkY,
-        int chunkZ,
-        byte[] parentBlockOccupancy,
-        Func<int, int, int, byte>? getBlockLight)
-    {
-        if (ChunkOccupancyRules.IsParentVolumeFullyOccluded(
-            parentBlockOccupancy, localX, localY, localZ))
-            return;
-
-        builder.Add("micro", localX, localY, localZ,
-            template.Occupancy, template.Materials,
-            palette: template.Palette,
-            blockLight: getBlockLight?.Invoke(pageX, pageY, pageZ) ?? 0,
-            shapeKey: template.ShapeKey);
-    }
-
-    private static PageTemplate BuildTemplate(
-        ReadOnlySpan<ushort> materialIds,
+    private static void CopyLayers(ReadOnlySpan<ushort> materialIds, ushort[] layers,
         IReadOnlyDictionary<ushort, int> materialLayerBases)
     {
-        var layers = new int[MicroVoxelRegionDescriptor.PatternCellCount];
         for (int i = 0; i < materialIds.Length; i++)
         {
             ushort materialId = materialIds[i];
             if (materialId == 0) continue;
             if (!materialLayerBases.TryGetValue(materialId, out int layerBase))
                 throw new InvalidDataException($"Microvoxel material ID {materialId} has no render-layer mapping.");
-            layers[i] = checked(layerBase + 1);
+            layers[i] = checked((ushort)(layerBase + 1));
         }
-        return BuildTemplate(layers);
-    }
-
-    private static PageTemplate BuildTemplate(int[] layers)
-    {
-        int palette = int.MaxValue;
-        for (int i = 0; i < layers.Length; i++)
-            if (layers[i] != 0)
-                palette = Math.Min(palette, layers[i] - 1);
-        if (palette == int.MaxValue)
-            throw new InvalidOperationException("An empty compressed page must not produce a ray-renderer instance.");
-        palette = Math.Clamp(palette, 0, ushort.MaxValue);
-
-        var occupied = new bool[MicroVoxelRegionDescriptor.PatternCellCount];
-        var materials = new byte[MicroVoxelRegionDescriptor.PatternCellCount];
-        for (int i = 0; i < layers.Length; i++)
-        {
-            int layer = layers[i];
-            if (layer == 0) continue;
-            occupied[i] = true;
-            materials[i] = (byte)(Math.Clamp((int)Math.Round((layer - 1 - palette) / 3.0), 0, 254) + 1);
-        }
-
-        return new PageTemplate(
-            occupied, materials, (ushort)palette,
-            "micro:" + Convert.ToHexString(SHA256.HashData(materials)));
     }
 
     private static MicroVoxelRegionBounds GetChunkBounds(int chunkX, int chunkY, int chunkZ)

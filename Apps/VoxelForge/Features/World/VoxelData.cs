@@ -90,6 +90,7 @@ public partial class MainWindow
     private void SetVoxel(Cell cell, BlockDefinition block)
     {
         if (!InBounds(cell)) return;
+        ReviveBlock(block);
         // A full-size block owns the entire 16³ microcell volume. Replacing or
         // restoring a large block therefore removes any microvoxels in that cell.
         RemoveSmallVoxelsInBlock(cell);
@@ -127,6 +128,7 @@ public partial class MainWindow
             Cell cell = update.Key;
             BlockDefinition block = update.Value;
             if (!InBounds(cell)) continue;
+            ReviveBlock(block);
 
             if (_voxels.TryGetValue(cell, out BlockDefinition? existing) && existing.Id == block.Id)
                 pending.Remove(cell);
@@ -205,6 +207,7 @@ public partial class MainWindow
         if (length <= 0 || startY < 0 || startY >= WorldHeight || !InBounds(new Cell(x, startY, z)))
             return;
 
+        ReviveBlock(block);
         int actualLength = Math.Min(length, WorldHeight - startY);
         int changedCount = 0;
         int lastChangedChunkY = int.MinValue;
@@ -332,6 +335,7 @@ public partial class MainWindow
     private bool SetSmallVoxel(MicroCell cell, BlockDefinition block)
     {
         if (!InMicroBounds(cell)) return false;
+        ReviveBlock(block);
         ushort materialId = _materials.GetId(block);
         if (_smallVoxels.TryGetValue(cell, out ushort existing) && existing == materialId) return false;
 
@@ -473,7 +477,7 @@ public partial class MainWindow
         }
 
         _collisionOccupancy.SetOccupiedVerticalSpan(x, z, startY, length);
-        if (block.CustomShapeVoxels is not { Length: RayVoxelShape.VoxelCount } shape)
+        if (block.CustomShapeVoxels is not { Length: RayShapeData.VoxelCount } shape)
         {
             for (int y = startY; y < startY + length; y++)
                 _customShapeCollision.Remove(new Cell(x, y, z));
@@ -594,8 +598,10 @@ public partial class MainWindow
         _voxelRevision++;
         _lastPreviewSignature = null;
         foreach (var key in _chunkBuildVersions.GetKeys()) RemoveChunkVisual(key);
+        GpuViewCap.Reset();
         _renderBackend.ClearChunks();
         _chunkMeshesKnown.Clear();
+        _chunkMeshesRefused.Clear();
         _chunkDirtySince.Clear();
         _urgentChunkBuilds.Clear();
         _chunkManifestRevision++;

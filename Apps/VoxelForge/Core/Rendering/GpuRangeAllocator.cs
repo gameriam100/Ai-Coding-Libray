@@ -97,6 +97,14 @@ internal sealed class GpuRangeAllocator
         InsertFreeRange(previousCapacity, newCapacity - previousCapacity);
     }
 
+    /// <summary>Drops every range and sets a new, possibly smaller, capacity.</summary>
+    public void Reset(int capacity)
+    {
+        if (capacity < 0) throw new ArgumentOutOfRangeException(nameof(capacity));
+        Capacity = capacity;
+        Reset();
+    }
+
     public void Reset()
     {
         _freeRanges.Clear();

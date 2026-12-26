@@ -10,7 +10,8 @@ internal static class MemoryBudget
     private const long Mb = 1024L * 1024L;
     private static long _totalLimitBytes = 2L * 1024L * Mb;
     public static long TotalLimitBytes => Interlocked.Read(ref _totalLimitBytes);
-    public const long GpuLimitBytes = 544L * Mb;
+    private static long _gpuLimitBytes = 544L * Mb;
+    public static long GpuLimitBytes => Interlocked.Read(ref _gpuLimitBytes);
     private const long GpuBaselineBytes = 96L * Mb;
     private const long ChunkReserveBytes = 4L * Mb;
     private static long _highBytes = 1720L * Mb;
@@ -28,7 +29,17 @@ internal static class MemoryBudget
     private const int RecoverSamples = 10;
     private const int MaxRadiusReduction = 8;
 
-    public const int MaxMeshWorkers = 2;
+    private static int _maxMeshWorkers = 2;
+    private static int _normalLoadsInFlight = 8;
+    public static int MaxMeshWorkers => Volatile.Read(ref _maxMeshWorkers);
+
+    /// <summary>Applies the limits that depend on the machine rather than on a preset.</summary>
+    public static void ConfigureHardwareLimits(int meshWorkers, int loadsInFlight, long gpuLimitBytes)
+    {
+        Volatile.Write(ref _maxMeshWorkers, Math.Max(1, meshWorkers));
+        Volatile.Write(ref _normalLoadsInFlight, Math.Max(1, loadsInFlight));
+        Interlocked.Exchange(ref _gpuLimitBytes, gpuLimitBytes);
+    }
 
     public static void ConfigureMemoryLimit(int gigabytes)
     {
@@ -70,12 +81,19 @@ internal static class MemoryBudget
 
     public static int MaxLoadsInFlight => Pressure switch
     {
-        MemoryPressure.Normal => 3,
+        MemoryPressure.Normal => Volatile.Read(ref _normalLoadsInFlight),
         MemoryPressure.High => 2,
         _ => 1
     };
 
-    public static int RetentionBufferChunks => Pressure == MemoryPressure.Normal ? 1 : 0;
+    public static int RetentionBufferChunks =>
+        Pressure == MemoryPressure.Normal && GpuRadiusCap == int.MaxValue ? 1 : 0;
+
+    /// <summary>View radius in chunks that fits in GPU memory; int.MaxValue while everything fits.</summary>
+    public static int GpuRadiusCap => GpuViewCap.Radius;
+
+    /// <summary>The driver refused memory: stop growing beyond what is allocated now.</summary>
+    public static void NoteGpuOutOfMemory() => Interlocked.Exchange(ref _gpuLimitBytes, GpuBytes);
 
     public static float MaxRenderScale => Pressure switch
     {
@@ -87,11 +105,10 @@ internal static class MemoryBudget
     public static int ClampSamples(int requestedSamples) => Math.Clamp(requestedSamples, 0, 8);
 
     public static int ClampRadius(int radiusChunks, int minimumChunks) =>
-        Math.Max(minimumChunks, radiusChunks - Volatile.Read(ref _radiusReduction));
+        Math.Max(minimumChunks, GpuViewCap.Clamp(radiusChunks - Volatile.Read(ref _radiusReduction)));
 
     public static bool CanAdmitChunk() =>
         Pressure == MemoryPressure.Normal &&
-        GpuBytes + ChunkReserveBytes <= GpuLimitBytes &&
         TotalBytes + ChunkReserveBytes <= Interlocked.Read(ref _highBytes) &&
         ManagedHeapBytes < Interlocked.Read(ref _managedHeapHighBytes) &&
         (AvailablePhysicalBytes == 0 || AvailablePhysicalBytes >= HighAvailableBytes);
@@ -107,6 +124,10 @@ internal static class MemoryBudget
         if (refusedBytes > 0)
             Interlocked.Add(ref _gpuRefusedBytes, refusedBytes);
     }
+
+    /// <summary>The pressure level or the view radius changed. Raised on a worker thread.</summary>
+    public static event Action? Changed;
+    private static System.Threading.Timer? _recoveryTimer;
 
     public static void Sample()
     {
@@ -139,8 +160,16 @@ internal static class MemoryBudget
                 Interlocked.Exchange(ref _availablePhysicalBytes, (long)Math.Min(memory.AvailablePhysical, (ulong)long.MaxValue));
 
             MemoryPressure next = Classify();
-            Volatile.Write(ref _pressure, (int)next);
+            MemoryPressure previous = (MemoryPressure)Interlocked.Exchange(ref _pressure, (int)next);
+            int reduction = Volatile.Read(ref _radiusReduction);
             AdjustRadius(next);
+            // Recovery must be noticed even when nothing moves or loads any more.
+            if (next != MemoryPressure.Normal || Volatile.Read(ref _radiusReduction) > 0)
+            {
+                _recoveryTimer ??= new System.Threading.Timer(static _ => Sample());
+                _recoveryTimer.Change(SampleIntervalMilliseconds + 20, Timeout.Infinite);
+            }
+            if (next != previous || Volatile.Read(ref _radiusReduction) != reduction) Changed?.Invoke();
         }
         catch (Exception)
         {
@@ -155,14 +184,13 @@ internal static class MemoryBudget
     private static MemoryPressure Classify()
     {
         long total = TotalBytes;
-        long gpu = GpuBytes;
         long available = AvailablePhysicalBytes;
         long managedHeap = ManagedHeapBytes;
         int gpuRefusals = Interlocked.Exchange(ref _gpuRefusals, 0);
         int gpuRefusalStreak = gpuRefusals > 0
             ? Interlocked.Increment(ref _gpuRefusalStreak)
             : Interlocked.Exchange(ref _gpuRefusalStreak, 0);
-        if (total >= Interlocked.Read(ref _criticalBytes) || total >= TotalLimitBytes || gpu >= GpuLimitBytes ||
+        if (total >= Interlocked.Read(ref _criticalBytes) || total >= TotalLimitBytes ||
             (available > 0 && available < CriticalAvailableBytes) ||
             gpuRefusalStreak >= 2)
             return MemoryPressure.Critical;
@@ -171,7 +199,7 @@ internal static class MemoryBudget
         // the existing bounded radius-reduction recovery path.
         if (gpuRefusals > 0 || managedHeap >= ManagedHeapSoftLimitBytes)
             return MemoryPressure.High;
-        if (total >= Interlocked.Read(ref _highBytes) || gpu >= GpuLimitBytes * 9 / 10 || managedHeap >= Interlocked.Read(ref _managedHeapHighBytes) ||
+        if (total >= Interlocked.Read(ref _highBytes) || managedHeap >= Interlocked.Read(ref _managedHeapHighBytes) ||
             (available > 0 && available < HighAvailableBytes))
             return MemoryPressure.High;
         if (Pressure != MemoryPressure.Normal &&

@@ -49,15 +49,12 @@ internal static class Program
             WorldPersistenceDiagnostics.RunAll();
             BinaryProjectArchiveDiagnostics.RunAll();
             RleChunkIndexDiagnostics.RunAll();
-            VoxelShapeGeometryCacheDiagnostics.RunAll();
             ChunkOccupancySnapshotDiagnostics.RunAll();
             ChunkOccupancyRulesDiagnostics.RunAll();
             ChunkDistanceMathDiagnostics.RunAll();
             Console.WriteLine("PASS: overflow-safe chunk priority sorting, movement thresholds, and center-distance math completed.");
             Console.WriteLine("PASS: six-face grouped-ray occlusion and one-cell occupancy halo boundaries completed.");
-            RayVoxelChunkDataDiagnostics.RunAll();
             MicroVoxelRayPayloadDiagnostics.RunAll();
-            PendingRayVoxelUploadQueueDiagnostics.RunAll();
             Console.WriteLine("PASS: ray payload retry coalescing, invalidation, and upload-budget scheduling completed.");
             ChunkBuildVersionTrackerDiagnostics.RunAll();
             PerformancePhaseCollectorDiagnostics.RunAll();
@@ -69,6 +66,7 @@ internal static class Program
             Console.WriteLine("PASS: first-person hold-repeat gating, viewport clip watchdog, and mouse-input checks completed.");
             Console.WriteLine("PASS: atomic mouse-delta accumulation, clearing, and concurrent input checks completed.");
             Console.WriteLine("PASS: signed collision occupancy, six-face winding, packed mesh, GPU range, and chunk visibility checks completed.");
+            RegressionSuiteAttribute.RunDiscovered();
             Console.WriteLine("PASS: all storage and mesh regression checks completed.");
             return 0;
         }

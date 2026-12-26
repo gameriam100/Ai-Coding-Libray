@@ -69,8 +69,10 @@ public partial class MainWindow
                 RenderDistanceBlocks = _renderDistanceBlocks,
                 VerticalRenderDistanceChunks = _verticalRenderDistanceChunks,
                 RenderResolutionScale = _renderResolutionScale,
+                MotionResolutionPercent = _motionScalePercent,
+                UiSize = _uiSize, TouchHud = _touchHudMode, ShowFps = _showFps, ShowDiagnostics = _showDiagnosticsBox,
                 RenderScaleMigrationVersion = 1,
-                VisualQualityMigrationVersion = 4,
+                VisualQualityMigrationVersion = HardwareTuner.SettingsVersion,
                 SkylightLightingVersion = 1,
                 ShowEditorGrid = _showEditorGrid,
                 GridDetail = _gridDetail,
@@ -119,6 +121,8 @@ public partial class MainWindow
         catch { }
     }
 
+    private bool _presetMigrated;
+
     private void LoadUserSettings()
     {
         try
@@ -130,7 +134,10 @@ public partial class MainWindow
             bool restoreWorldRenderDefaults = data.VisualQualityMigrationVersion < 3;
             bool restorePreviewOverlayDefaults = data.VisualQualityMigrationVersion < 4;
             bool applyBalancedDefaults = data.VisualQualityMigrationVersion < 2 && data.GraphicsPreset == "Medium";
-            _activeWorldId = data.ActiveWorldId ?? "";
+            // Settings are read again after the world list has picked a valid world. An id
+            // from an older file (missing, or a deleted world) must not replace it: every
+            // later save would fail.
+            if (!_editorInitializationStarted) _activeWorldId = data.ActiveWorldId ?? "";
             _activeTab = data.ActiveTab is "menu" or "modes" or "blocks" or "maker" or
                 "waypoints" or "attributes" or "settings" or "worlds" or "export" or "keybinds"
                 ? data.ActiveTab : "menu";
@@ -163,8 +170,15 @@ public partial class MainWindow
                 data.VerticalRenderDistanceChunks, MinRenderDistanceChunks, MaxRenderDistanceChunks);
             _renderResolutionScale = data.RenderScaleMigrationVersion < 1
                 ? 1.0
-                : data.RenderResolutionScale >= 0.875 ? 1.0 : 0.5;
+                : data.RenderResolutionScale >= 0.875 ? 1.0
+                : data.RenderResolutionScale >= 0.625 ? 0.75 : 0.5;
+            _motionScalePercent = data.MotionResolutionPercent is 100 or 75 or 50 or 35
+                ? data.MotionResolutionPercent : 0;
             _showEditorGrid = data.ShowEditorGrid;
+            _uiSize = ShellRules.NormalizeUiSize(data.UiSize);
+            _touchHudMode = data.TouchHud is "On" or "Off" ? data.TouchHud : "Auto";
+            _showFps = data.ShowFps;
+            _showDiagnosticsBox = data.ShowDiagnostics;
             _renderSkyEnabled = applyVisualDefaults || data.RenderSkyEnabled;
             _renderVoidEnabled = restoreWorldRenderDefaults || data.RenderVoidEnabled;
             _renderFloorEnabled = true;
@@ -184,10 +198,13 @@ public partial class MainWindow
             _adaptiveMeshWorkersEnabled = data.AdaptiveMeshWorkersEnabled;
             _emergencyFallbackEnabled = data.EmergencyFallbackEnabled;
             _memoryBudgetGb = Math.Clamp(data.MemoryBudgetGb, 1, 2);
-            _graphicsPreset = data.GraphicsPreset is "Low" or "Medium" or "High" or "Very High" or "Custom"
+            _graphicsPreset = data.GraphicsPreset is "Auto" or "Low" or "Medium" or "High" or "Very High" or "Custom"
                 ? data.GraphicsPreset
                 : "Custom";
             _graphicsPresetInitialized = true;
+            string migrated = HardwareTuner.MigratePreset(_graphicsPreset, data.VisualQualityMigrationVersion);
+            _presetMigrated |= migrated != _graphicsPreset;
+            _graphicsPreset = migrated;
             if (applyBalancedDefaults)
             {
                 _renderDistanceBlocks = 6 * RenderChunkSize;
@@ -208,8 +225,8 @@ public partial class MainWindow
                 _savedSkyTimeSpeed = savedSkySpeed;
                 _renderBackend.SetSkyTimeSpeed(savedSkySpeed);
             }
-            if (_blocks.Any(b => b.Id == data.SelectedBlockId)) SelectedBlock = FindBlock(data.SelectedBlockId);
-            if (applyVisualDefaults || restoreWorldRenderDefaults || restorePreviewOverlayDefaults) SaveUserSettings();
+            if (_blocks.Any(b => b.Id == data.SelectedBlockId)) SelectedBlock = VisibleBlock(FindBlock(data.SelectedBlockId));
+            if (data.VisualQualityMigrationVersion < HardwareTuner.SettingsVersion) SaveUserSettings();
         }
         catch (Exception exception)
         {
@@ -257,9 +274,13 @@ public partial class MainWindow
             .FirstOrDefault(x => x.Tag?.ToString() == _savedSkyTimeSpeed.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
         GraphicsPresetBox.SelectedItem = GraphicsPresetBox.Items.Cast<ComboBoxItem>()
             .FirstOrDefault(x => x.Tag?.ToString() == _graphicsPreset);
-        DiagnosticsHudBorder.Visibility = Visibility.Visible;
+        UiSizeBox.SelectedItem = UiSizeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _uiSize);
+        TouchHudBox.SelectedItem = TouchHudBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _touchHudMode);
+        ShowFpsBox.IsChecked = _showFps;
+        ShowDiagnosticsBox.IsChecked = _showDiagnosticsBox;
         GridSizeBox.SelectedItem = GridSizeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _gridDetail.ToString());
         RenderResolutionScaleBox.SelectedItem = RenderResolutionScaleBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _renderResolutionScale.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+        MotionResolutionBox.SelectedItem = MotionResolutionBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _motionScalePercent.ToString());
         RenderResolutionStatusText.Text = string.Empty;
         RenderResolutionStatusText.Visibility = Visibility.Collapsed;
         AntiAliasingBox.SelectedItem = AntiAliasingBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _antiAliasingSamples.ToString());
@@ -269,13 +290,11 @@ public partial class MainWindow
         EffectsVolumeSlider.Value = _effectsVolume * 100;
         _positionalAudio?.SetMasterVolume((float)_effectsVolume);
         SelectionVisibleBox.IsChecked = _selectionVisible;
-        PinButton.Content = _isPinned ? "📌" : "📍";
-        PinButton.ToolTip = _isPinned
-            ? "Pinned: viewport clicks keep this menu open"
-            : "Unpinned: viewport clicks enter first-person mode";
         _suppressUiEvents = false;
+        ApplyUiScale();
+        ApplyHudOptions();
         SelectedBlockLabel.Text = SelectedBlock.Name;
-        SelectedBlockPreview.Background = PixelPreviewBrush(SelectedBlock.Texture!);
+        SelectedBlockPreview.Background = PixelPreviewBrush(DisplayTexture(SelectedBlock));
         UpdateBrushSizeLabel();
         MoveSpeedValue.Text = $"{_moveSpeed:0.0}×"; SensitivityValue.Text = $"{Math.Round(_mouseSensitivity * 200):0}%";
         FrameRateValue.Text = _maxFrameRate <= 0 ? "Uncapped" : $"{GetEffectiveFrameRateLimit()} FPS";

@@ -79,6 +79,10 @@ public partial class MainWindow
 
                 switch (key)
                 {
+                    case OpenTK.Windowing.GraphicsLibraryFramework.Keys.R:
+                    case OpenTK.Windowing.GraphicsLibraryFramework.Keys.F:
+                        TransformPlacement(flip: key == OpenTK.Windowing.GraphicsLibraryFramework.Keys.F);
+                        break;
                     case OpenTK.Windowing.GraphicsLibraryFramework.Keys.L:
                         ToggleAxisLock();
                         break;
@@ -94,7 +98,7 @@ public partial class MainWindow
                             if (_selectionA is Cell && _selectionB is Cell)
                                 ApplySelection_Click(this, new RoutedEventArgs());
                             else
-                                ShowStatus("Right-click Position 1 and Position 2 before pressing Enter.");
+                                ShowStatus("Pick 2 corners");
                         }
                         break;
                 }
@@ -153,6 +157,7 @@ public partial class MainWindow
                 if (_renderShutdown.IsCancellationRequested) return;
 
                 if (!IsFirstPersonPointerSourceActive(PointerButtonInputSource.NativeRenderer)) return;
+                if (pressed) NoteMouse();
                 bool firstPersonGameplay = _isInteractive && !_interactiveMenuOpen;
                 Point point;
                 if (firstPersonGameplay)
@@ -252,10 +257,20 @@ public partial class MainWindow
                 if (_renderShutdown.IsCancellationRequested || Dispatcher.HasShutdownStarted) return;
                 Interlocked.Exchange(ref _lastRenderTimestamp, System.Diagnostics.Stopwatch.GetTimestamp());
                 UpdateDiagnosticsHudIfDue();
+                if (!_gpuTuned && !_renderBackend.IsInitializationPending)
+                {
+                    _gpuTuned = true;
+                    MemoryBudget.Changed += MemoryBudget_Changed;
+                    ApplyHardwareTuning($"{_renderBackend.GpuVendor} {_renderBackend.GpuRenderer}",
+                        _renderBackend.VideoMemoryBytes, _renderBackend.IsSoftwareRenderer);
+                    if (_graphicsPreset == "Auto" && !_benchmarkRunning)
+                        ApplyGraphicsPreset(saveSettings: false);
+                    LogRendererLimits();
+                }
                 if (!_softwareGpuWarningShown && _renderBackend.IsSoftwareRenderer)
                 {
                     _softwareGpuWarningShown = true;
-                    ShowStatus("Software OpenGL renderer detected · select a high-performance GPU for VoxelForge in Windows Graphics Settings");
+                    ShowStatus("Software GPU");
                 }
                 if (!_benchmarkRunning)
                     ApplyEmergencyQualityFallbackIfNeeded(metrics);
@@ -277,6 +292,78 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// The renderer no longer has these chunks. At the smallest radius a chunk that is
+    /// still in range stays known, or it would be built and dropped again for ever; it is
+    /// tried again once something changes (RetryRefusedChunks).
+    /// </summary>
+    private void ForgetEvictedChunks(IReadOnlyList<(int X, int Y, int Z)> evicted)
+    {
+        bool atFloor = HorizontalRenderDistanceChunks <= MinRenderDistanceChunks;
+        Point3D camera = GetBuildPriorityCameraPosition();
+        int x = (int)Math.Floor(camera.X / RenderChunkSize), y = (int)Math.Floor(camera.Y / RenderChunkSize),
+            z = (int)Math.Floor(camera.Z / RenderChunkSize);
+        foreach (var (cx, cy, cz) in evicted)
+        {
+            var key = new RenderChunkKey(cx, cy, cz);
+            if (!atFloor || !IsChunkWithinRenderRange(key, x, y, z,
+                HorizontalRenderDistanceChunks, VerticalRenderDistanceChunks))
+                RemoveChunkVisual(key, invalidateViewport: false);
+            else if (_chunkMeshesKnown.Contains(key))
+                _chunkMeshesRefused.Add(key);
+        }
+    }
+
+    // A lowered or recovered view radius needs chunks streamed although nothing moved.
+    private void MemoryBudget_Changed()
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                if (!_renderShutdown.IsCancellationRequested) UpdateChunkVisibility();
+            }));
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    /// <summary>Written once per start, to explain what a weak machine was given.</summary>
+    private void LogRendererLimits()
+    {
+        try
+        {
+            string logDirectory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoxelForge");
+            Directory.CreateDirectory(logDirectory);
+            File.WriteAllText(Path.Combine(logDirectory, "renderer.log"),
+                $"[{DateTimeOffset.Now:O}] {_renderBackend.GpuVendor} {_renderBackend.GpuRenderer}{Environment.NewLine}" +
+                $"{_renderBackend.GraphicsCapabilitiesSummary}{Environment.NewLine}" +
+                $"tier {_hardwareTuning.Tier} | GPU budget {MemoryBudget.GpuLimitBytes >> 20} MB{Environment.NewLine}");
+        }
+        catch { }
+    }
+
+    private int _shownGpuCap = int.MaxValue;
+
+    private void RenderBackend_ViewDistanceLowered(int chunks, IReadOnlyList<(int X, int Y, int Z)> evicted)
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                if (_renderShutdown.IsCancellationRequested) return;
+                HorizontalRenderDistanceValue.Text = $"{HorizontalRenderDistanceChunks} chunks";
+                VerticalRenderDistanceValue.Text = $"{VerticalRenderDistanceChunks} chunks";
+                if (chunks != _shownGpuCap) ShowStatus("GPU full");
+                _shownGpuCap = chunks;
+                ForgetEvictedChunks(evicted);
+                _chunkBuildQueueDirty = true;
+                UpdateChunkVisibility(true);
+            }));
+        }
+        catch (InvalidOperationException) { }
+    }
+
     private void RenderHost_Failed(Exception exception)
     {
         try
@@ -294,12 +381,9 @@ public partial class MainWindow
             Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
             {
                 _openGlAvailable = false;
-                if (DiagnosticsHudText is not null)
-                {
-                    DiagnosticsHudText.Text = $"RENDER ERROR · {exception.GetType().Name}: {exception.Message}";
-                    DiagnosticsHudBorder.Visibility = Visibility.Visible;
-                }
-                ShowStatus($"OpenGL renderer startup failed: {exception.Message}");
+                System.Diagnostics.Trace.WriteLine($"Renderer failed: {exception}");
+                ShowStatus("3D view failed");
+                _statusToastTimer.Stop(); // the view stays dead, so the message stays
             }));
         }
         catch (InvalidOperationException) { }
@@ -320,7 +404,7 @@ public partial class MainWindow
                 else if (_openGlAvailable && !_renderShutdown.IsCancellationRequested)
                 {
                     _openGlAvailable = false;
-                    ShowStatus("The native render window closed.");
+                    ShowStatus("Graphics closed");
                 }
             }));
         }
@@ -337,44 +421,26 @@ public partial class MainWindow
 
     private void UpdateNativeRendererBounds()
     {
-        if (!IsLoaded || OpenGlViewport is null || GuiPanel is null) return;
+        if (!IsLoaded || OpenGlViewport is null) return;
         try
         {
-            const double viewportInsetDip = 8;
-            double leftDip = viewportInsetDip;
-            double rightDip = Math.Max(leftDip + 1, OpenGlViewport.ActualWidth - viewportInsetDip);
+            // The panels sit beside the viewport cell, so the GL window simply fills it.
+            double widthDip = Math.Max(1, OpenGlViewport.ActualWidth);
             double heightDip = Math.Max(1, OpenGlViewport.ActualHeight);
-            _rendererViewportLeftDip = leftDip;
-            _rendererViewportWidthDip = Math.Max(1, rightDip - leftDip);
+            _rendererViewportLeftDip = 0;
+            _rendererViewportWidthDip = widthDip;
             _rendererViewportHeightDip = heightDip;
-            Point topLeft = OpenGlViewport.PointToScreen(new Point(leftDip, 0));
-            Point bottomRight = OpenGlViewport.PointToScreen(new Point(rightDip, heightDip));
-            int left = (int)Math.Round(topLeft.X);
-            int top = (int)Math.Round(topLeft.Y);
+            Point topLeft = OpenGlViewport.PointToScreen(new Point(0, 0));
+            Point bottomRight = OpenGlViewport.PointToScreen(new Point(widthDip, heightDip));
             int width = Math.Max(1, (int)Math.Round(bottomRight.X - topLeft.X));
             int height = Math.Max(1, (int)Math.Round(bottomRight.Y - topLeft.Y));
-            int clipLeftPixels = 0;
-            if (GuiPanel.Visibility == Visibility.Visible && GuiPanel.ActualWidth > 0)
-            {
-                double panelEdgeDip = GuiPanel.Margin.Left + GuiPanel.ActualWidth + 18;
-                Point panelEdge = OpenGlViewport.PointToScreen(new Point(panelEdgeDip, 0));
-                clipLeftPixels = Math.Clamp((int)Math.Round(panelEdge.X - topLeft.X), 0, width - 1);
-            }
-            int clipRightPixels = 0;
-            if (SidePanel.Visibility == Visibility.Visible)
-            {
-                double sideEdgeDip = OpenGlViewport.ActualWidth - SidePanel.Width - SidePanel.Margin.Right - 6;
-                Point sideEdge = OpenGlViewport.PointToScreen(new Point(sideEdgeDip, 0));
-                clipRightPixels = Math.Clamp((int)Math.Round(bottomRight.X - sideEdge.X), 0, width - 1);
-            }
-            if (width - clipLeftPixels - clipRightPixels < 160 || height < 120)
+            if (width < 160 || height < 120)
             {
                 _renderHost.SetVisible(false);
                 return;
             }
 
-            _renderHost.SetBounds(left, top, width, height);
-            _renderHost.SetClip(clipLeftPixels, clipRightPixels);
+            _renderHost.SetBounds((int)Math.Round(topLeft.X), (int)Math.Round(topLeft.Y), width, height);
             _renderHost.SetVisible(OpenGlViewport.IsVisible &&
                 WindowState != System.Windows.WindowState.Minimized && IsVisible);
             UpdateDiagnosticsHudOverlayBounds();

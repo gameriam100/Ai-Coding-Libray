@@ -18,14 +18,17 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         double renderDistance = frame.RenderDistance;
         double verticalRenderDistance = frame.VerticalRenderDistance;
-        float renderScale = Math.Clamp(frame.RenderScale, 0.5f, MemoryBudget.MaxRenderScale);
+        float renderScale = Math.Clamp(frame.RenderScale, 0.35f, MemoryBudget.MaxRenderScale);
+        _uploadTimeCapMilliseconds = frame.UploadMilliseconds;
         RenderQualitySettings quality = frame.Quality;
         RenderOptimizationSettings optimizations = frame.Optimizations;
         bool collectDiagnostics = frame.CollectDiagnostics;
-        bool collectGpuDiagnostics = collectDiagnostics && frame.CollectGpuDiagnostics;
+        // Automatic motion resolution asks for GPU timing without the other diagnostics.
+        bool collectGpuDiagnostics = frame.CollectGpuDiagnostics;
         long frameStart = System.Diagnostics.Stopwatch.GetTimestamp();
         long previousFrameTimestamp = Interlocked.Exchange(ref _lastRenderCallbackTimestamp, frameStart);
-        long frameIntervalTicks = previousFrameTimestamp > 0 ? frameStart - previousFrameTimestamp : 0;
+        // A frame after an idle wait has no meaningful callback interval.
+        long frameIntervalTicks = previousFrameTimestamp > 0 && !frame.AfterIdle ? frameStart - previousFrameTimestamp : 0;
         double measuredFrameIntervalMilliseconds = frameIntervalTicks > 0 &&
             frameIntervalTicks <= (long)(1.5 * System.Diagnostics.Stopwatch.Frequency)
             ? frameIntervalTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency
@@ -35,6 +38,7 @@ internal sealed partial class VoxelOpenGlRenderer
         _lastTotalDrawCalls = 0;
         Interlocked.Exchange(ref _lastRayVoxelInstanceCount, 0);
         Volatile.Write(ref _lastRayVoxelBatchCount, 0);
+        Volatile.Write(ref _lastFarRegionDrawCount, 0);
         Interlocked.Exchange(ref _lastRayVoxelProxyVertexCount, 0);
         _lastUploadedBytes = 0;
         _lastBufferOrphanCount = 0;
@@ -57,6 +61,8 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         bool processChunkUploads = quality.DrawChunkPass;
         Volatile.Write(ref _chunkUploadsPaused, processChunkUploads ? 0 : 1);
+        _frameUploads = 0;
+        _frameUploadMilliseconds = 0;
         if (Volatile.Read(ref _pendingGpuWork) != 0)
         {
             bool hasProcessableCommands;
@@ -66,11 +72,13 @@ internal sealed partial class VoxelOpenGlRenderer
             if (hasProcessableCommands)
             {
                 long uploadStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                ProcessPendingUploads(GetChunkUploadBudget(), GetChunkUploadByteBudget(), processChunkUploads);
+                ProcessPendingUploads(GetChunkUploadBudget(), GetChunkUploadByteBudget(), processChunkUploads,
+                    frame.StreamCenter);
                 if (collectDiagnostics)
                     uploadCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
         }
+        if (processChunkUploads) ProcessFarBuilds();
         ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures);
 
         // The common editor frame has no particles. Avoid entering the shared command
@@ -103,8 +111,13 @@ internal sealed partial class VoxelOpenGlRenderer
         int renderWidth = Math.Max(1, (int)Math.Round(pixelWidth * renderScale));
         int renderHeight = Math.Max(1, (int)Math.Round(pixelHeight * renderScale));
         int presentationFramebuffer = 0;
+        int samples = _multisampleUnavailable ? 0 : Math.Clamp(frame.Samples, 0, Math.Max(0, MaximumSamples));
+        if (samples < 2) samples = 0;
         bool renderScaled = renderScale < 0.999f;
-        if (renderScaled)
+        bool offscreen = renderScaled || samples > 0;
+        // Anti-aliasing was switched off: give its memory back.
+        if (samples == 0 && _multisampleFramebuffer != 0) DeleteScaledFramebufferResources();
+        if (offscreen)
         {
             if (Interlocked.Exchange(ref _presentationFramebufferRefreshPending, 0) != 0 ||
                 Volatile.Read(ref _presentationFramebufferCaptured) == 0)
@@ -118,7 +131,8 @@ internal sealed partial class VoxelOpenGlRenderer
             bool framebufferReady = false;
             try
             {
-                framebufferReady = EnsureScaledFramebuffer(renderWidth, renderHeight);
+                // Allocated once at full size; reduced scales draw into a corner of it.
+                framebufferReady = EnsureScaledFramebuffer(pixelWidth, pixelHeight, samples);
             }
             catch
             {
@@ -128,21 +142,12 @@ internal sealed partial class VoxelOpenGlRenderer
 
             if (framebufferReady)
             {
-                // Keep scaled block rendering pixel-crisp. Linear upscaling blurs silhouettes
-                // and makes axis-aligned voxel edges look soft and uneven.
-                if (!_scaledFilterCrisp)
-                {
-                    GL.BindTexture(TextureTarget.Texture2D, _scaledColorTexture);
-                    GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
-                    GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
-                    GL.BindTexture(TextureTarget.Texture2D, 0);
-                    _scaledFilterCrisp = true;
-                }
-                GL.BindFramebuffer(FramebufferTarget.Framebuffer, _scaledFramebuffer);
+                GL.BindFramebuffer(FramebufferTarget.Framebuffer,
+                    _multisampleFramebuffer != 0 ? _multisampleFramebuffer : _scaledFramebuffer);
             }
             else
             {
-                renderScaled = false;
+                offscreen = renderScaled = false;
                 renderWidth = pixelWidth;
                 renderHeight = pixelHeight;
                 GL.BindFramebuffer(FramebufferTarget.Framebuffer, presentationFramebuffer);
@@ -172,7 +177,8 @@ internal sealed partial class VoxelOpenGlRenderer
         try
         {
             long skyPassStart = collectDiagnostics && quality.DrawSkyPass ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-            GL.ClearColor(0.42f, 0.68f, 0.91f, 1.0f);
+            Vector3 haze = HazeColors().Horizon;
+            GL.ClearColor(haze.X, haze.Y, haze.Z, 1.0f);
             SkyboxMesh? skybox = quality.DrawSkyPass ? _skyboxMesh : null;
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
@@ -197,7 +203,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 GL.Enable(EnableCap.CullFace);
                 GL.CullFace(TriangleFace.Back);
                 DrawChunks(camera, view, projection, renderDistance, verticalRenderDistance, aspect,
-                    renderWidth, renderHeight, optimizations.MicrovoxelLod);
+                    renderWidth, renderHeight, optimizations.AtmosphericFade, frame.FarDistance);
                 GL.Disable(EnableCap.CullFace);
                 if (collectDiagnostics)
                     chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -209,7 +215,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
             if (skybox is not null)
             {
-                skybox.Draw(camera, renderWidth, renderHeight, quality.DrawVoidPass);
+                skybox.Draw(camera, renderWidth, renderHeight);
                 _lastTotalDrawCalls++;
             }
             if (skyPassStart != 0)
@@ -217,7 +223,8 @@ internal sealed partial class VoxelOpenGlRenderer
 
             // Transparent world backdrops and editor guides are layered after
             // the sky; depth testing still keeps them behind nearer solid blocks.
-            if (quality.DrawVoidPass && _voidVertexCount > 0)
+            // The lower sky already is the void colour.
+            if (skybox is null && quality.DrawVoidPass && _voidVertexCount > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 DrawVoid(view, projection);
@@ -257,10 +264,12 @@ internal sealed partial class VoxelOpenGlRenderer
                     editorOverlayPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
 
-            if (renderScaled)
+            if (offscreen)
             {
                 long presentStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                PresentScaledFrame(presentationFramebuffer, pixelWidth, pixelHeight);
+                // Static reduced scales may stay blocky-crisp; moving frames are smoothed.
+                PresentScaledFrame(presentationFramebuffer, renderWidth, renderHeight, pixelWidth, pixelHeight,
+                    linear: renderScaled && (frame.InMotion || !optimizations.PixelCrispUpscaling));
                 if (collectDiagnostics)
                     presentCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - presentStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }

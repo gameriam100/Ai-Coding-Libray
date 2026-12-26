@@ -1,0 +1,170 @@
+using System.Runtime.InteropServices;
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+
+namespace VoxelForge.Native;
+
+/// <summary>
+/// Pooled GPU storage of the ray chunks. Shapes are shared by content and reference
+/// counted; each chunk owns one 16^3 cell slot.
+/// </summary>
+internal sealed partial class VoxelOpenGlRenderer
+{
+    // Cells hold shape slot + 1 in 16 bits, so at most 15 layers of 4096 shapes.
+    private readonly SlotTexture _shapeBits = new(new GpuSlotGrid(64, 64, 4, 4, 2),
+        PixelInternalFormat.Rgba32ui, PixelFormat.RgbaInteger, PixelType.UnsignedInt, 16, maximumLayers: 15);
+    private readonly SlotTexture _shapeMeta = new(new GpuSlotGrid(64, 64, 1, 1, 1),
+        PixelInternalFormat.Rgba32ui, PixelFormat.RgbaInteger, PixelType.UnsignedInt, 16, maximumLayers: 15);
+    private readonly SlotTexture _shapeMaterials = new(new GpuSlotGrid(16, 16, 16, 16, 16),
+        PixelInternalFormat.R16ui, PixelFormat.RedInteger, PixelType.UnsignedShort, 2);
+    private readonly SlotTexture _cells = new(new GpuSlotGrid(16, 8, 16, 16, 16),
+        PixelInternalFormat.R32ui, PixelFormat.RedInteger, PixelType.UnsignedInt, 4);
+    private GpuSlotPool<string> _shapeSlots = new(0);
+    private GpuSlotAllocator _materialSlots = new(0);
+    private GpuSlotAllocator _cellSlots = new(0);
+    private readonly Dictionary<int, int> _shapeMaterialSlots = new();
+    private readonly Dictionary<(int X, int Y, int Z), RayChunkGpu> _rayChunks = new();
+
+    private sealed record RayChunkGpu(RayChunkVolume Volume, int CellSlot);
+
+    public int RayVoxelGpuShapeCount => _shapeSlots.UsedCount;
+    public int RayVoxelGpuChunkCount => _rayChunks.Count;
+    public long RayVoxelGpuTextureBytes => _shapeBits.Bytes + _shapeMeta.Bytes + _shapeMaterials.Bytes + _cells.Bytes;
+
+    /// <summary>One layer of each pool, so a ray draw always has textures.</summary>
+    private void ReserveStartingRayPools()
+    {
+        ReserveShapes(1);
+        ReserveMaterials(1);
+        _cells.Reserve(1);
+        _cellSlots.Grow(_cells.Capacity);
+    }
+
+    /// <summary>
+    /// Gives a cleared world's pool memory back: pools only grow, and a heavy world's
+    /// empty pools would keep the next one from fitting the GPU budget.
+    /// </summary>
+    private void ShrinkGpuPools()
+    {
+        _shapeBits.Delete();
+        _shapeMeta.Delete();
+        _shapeMaterials.Delete();
+        _cells.Delete();
+        _shapeSlots = new(0);
+        _materialSlots = new(0);
+        _cellSlots = new(0);
+        _shapeMaterialSlots.Clear();
+        ReserveStartingRayPools();
+        _light.Delete();
+        _lightSlots = new(1, reserved: 1);
+        InitializeLightTexture();
+        ShrinkChunkBuffer();
+    }
+
+    private bool ReserveShapes(int slots)
+    {
+        if (!_shapeBits.Reserve(slots) || !_shapeMeta.Reserve(slots)) return false;
+        _shapeSlots.Grow(Math.Min(_shapeBits.Capacity, _shapeMeta.Capacity));
+        return true;
+    }
+
+    private bool ReserveMaterials(int slots)
+    {
+        if (!_shapeMaterials.Reserve(slots)) return false;
+        _materialSlots.Grow(_shapeMaterials.Capacity);
+        return true;
+    }
+
+    /// <summary>
+    /// Puts a chunk's shapes and cells into free slots. Nothing is taken when it does
+    /// not all fit.
+    /// </summary>
+    private bool TryUploadRayChunk(RayChunkVolume volume, out RayChunkGpu? chunk)
+    {
+        chunk = null;
+        RayShapeData[] shapes = volume.Shapes;
+        var keys = new string[shapes.Length];
+        int missing = 0, missingMaterials = 0;
+        for (int i = 0; i < shapes.Length; i++)
+        {
+            keys[i] = shapes[i].ContentKey;
+            if (_shapeSlots.References(keys[i]) != 0) continue;
+            missing++;
+            if (shapes[i].HasMaterials) missingMaterials++;
+        }
+        if (missing > _shapeSlots.FreeCount && !ReserveShapes(_shapeSlots.UsedCount + missing)) return false;
+        if (missingMaterials > _materialSlots.FreeCount &&
+            !ReserveMaterials(_materialSlots.UsedCount + missingMaterials)) return false;
+        if (_cellSlots.FreeCount == 0)
+        {
+            if (!_cells.Reserve(_cellSlots.UsedCount + 1)) return false;
+            _cellSlots.Grow(_cells.Capacity);
+        }
+
+        var slots = new int[shapes.Length];
+        var added = new List<int>();
+        if (!_shapeSlots.TryAcquireAll(keys, slots, added)) return false;
+        foreach (int index in added)
+        {
+            RayShapeData shape = shapes[index];
+            int slot = slots[index], material = 0;
+            if (shape.HasMaterials)
+            {
+                _materialSlots.TryAllocate(out int materialSlot);
+                _shapeMaterialSlots[slot] = materialSlot;
+                _shapeMaterials.Upload(materialSlot, shape.Materials.ToArray());
+                material = materialSlot + 1;
+                _lastUploadedBytes += RayShapeData.VoxelCount * 2;
+            }
+            _shapeBits.Upload(slot, shape.Bits.ToArray());
+            _shapeMeta.Upload(slot, new[]
+            {
+                (uint)shape.CoarseMask, (uint)(shape.CoarseMask >> 32), shape.PackedBounds, (uint)material
+            });
+            _lastUploadedBytes += RayShapeData.WordCount * 4 + 16;
+        }
+
+        var cells = (uint[])volume.Cells.Clone();
+        for (int i = 0; i < cells.Length; i++)
+        {
+            uint local = cells[i] & 0xFFFF;
+            if (local != 0 && local != RayChunkVolume.StopMarker)
+                cells[i] = (cells[i] & 0xFFFF0000u) | (uint)(slots[local - 1] + 1);
+        }
+        _cellSlots.TryAllocate(out int cellSlot);
+        _cells.Upload(cellSlot, cells);
+        _lastUploadedBytes += cells.Length * 4;
+        chunk = new RayChunkGpu(volume, cellSlot);
+        return true;
+    }
+
+    private void ReleaseRayChunk(RayChunkGpu? chunk)
+    {
+        if (chunk is null) return;
+        _cellSlots.Free(chunk.CellSlot);
+        foreach (RayShapeData shape in chunk.Volume.Shapes)
+        {
+            _shapeSlots.TryGetSlot(shape.ContentKey, out int slot);
+            if (_shapeSlots.Release(shape.ContentKey) && _shapeMaterialSlots.Remove(slot, out int material))
+                _materialSlots.Free(material);
+        }
+    }
+
+    /// <summary>Replaces a chunk's ray data with already uploaded slots (or none).</summary>
+    private void CommitRayChunk((int X, int Y, int Z) key, RayChunkGpu? chunk)
+    {
+        RemoveRayChunk(key);
+        if (chunk is not null) _rayChunks[key] = chunk;
+    }
+
+    private void RemoveRayChunk((int X, int Y, int Z) key)
+    {
+        if (_rayChunks.Remove(key, out RayChunkGpu? previous)) ReleaseRayChunk(previous);
+    }
+
+    private void ClearRayChunks()
+    {
+        foreach (RayChunkGpu chunk in _rayChunks.Values) ReleaseRayChunk(chunk);
+        _rayChunks.Clear();
+    }
+}

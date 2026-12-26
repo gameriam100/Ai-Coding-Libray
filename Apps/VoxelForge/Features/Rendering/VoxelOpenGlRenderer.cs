@@ -30,7 +30,17 @@ internal readonly record struct RenderFrameSnapshot(
     RenderOptimizationSettings Optimizations,
     bool CollectDiagnostics,
     bool CollectGpuDiagnostics,
-    bool ShowCrosshair);
+    bool ShowCrosshair,
+    int MotionScalePercent = 0,
+    float MotionScaleFloor = 0.35f,
+    int Samples = 0,
+    double UploadMilliseconds = 2.5,
+    bool InMotion = false,
+    bool AfterIdle = false,
+    // Regions farther than this are drawn as one mesh each; 0 turns that off.
+    float FarDistance = 0f,
+    // What chunk streaming is centred on: the camera, or the focus it orbits.
+    Vector3 StreamCenter = default);
 
 /// <summary>
 /// Hardware accelerated OpenGL 3.3 renderer hosted by OpenTK native render window.
@@ -43,8 +53,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private const int TextureSize = 16;
     private const int WorldHeight = 300;
     private const float ChunkEdgeFadeWidth = 16f;
-    private const int MaxChunkUploadsPerFrame = 3;
-    private const long MaxChunkUploadBytesPerFrame = 3L * 1024L * 1024L;
+    private const int MaxChunkUploadsPerFrame = 16;
+    private const long MaxChunkUploadBytesPerFrame = 4L * 1024L * 1024L;
     private const int MaxParticleInstances = 1024;
     private const int ParticleFloatsPerInstance = 11;
 
@@ -78,22 +88,17 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _lastChunkResidentTestCount;
     private int _lastChunkDrawSubmissionCount;
     private readonly Dictionary<(int X, int Y, int Z), IndexedChunkMesh> _pendingChunkUploads = new();
-    private readonly PendingRayVoxelUploadQueue<RayVoxelChunkData> _pendingRayVoxelUploads = new();
-    private readonly HashSet<(int X, int Y, int Z)> _inFlightRayVoxelUploadKeys = new();
-    private readonly HashSet<(int X, int Y, int Z)> _cancelledInFlightRayVoxelUploadKeys = new();
     private readonly HashSet<(int X, int Y, int Z)> _pendingChunkRemovals = new();
     // Reused by the GL render callback so idle frames do not allocate empty queue snapshots.
     private readonly KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh>[] _pendingUploadScratch =
         new KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh>[MaxChunkUploadsPerFrame];
-    private readonly KeyValuePair<(int X, int Y, int Z), RayVoxelChunkData>[] _pendingRayVoxelUploadScratch =
-        new KeyValuePair<(int X, int Y, int Z), RayVoxelChunkData>[MaxChunkUploadsPerFrame];
     private (int X, int Y, int Z)[] _pendingRemovalScratch = Array.Empty<(int X, int Y, int Z)>();
     private bool _clearChunksPending;
 
     private int _blockProgram;
-    private int _blockOpaqueProgram;
-    private int _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc, _opaqueSunLoc;
-    private int _opaqueAmbientLoc, _opaqueDirectLoc, _opaqueSunColorLoc, _opaqueCameraLoc, _opaqueAtlasLoc, _opaqueAtmosphereLoc;
+    private int _blockLightLoc, _blockLightSlotsLoc, _blockLightTexelLoc;
+    private HazeLocations _blockHaze;
+    private readonly int[] _regionLightSlots = new int[8];
     private SkyboxMesh? _skyboxMesh;
     private readonly object _skyTimeSync = new();
     private double? _pendingSkyTime;
@@ -132,17 +137,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _voidVertexCount;
     private int _atlasTexture;
     private int _atlasLayers;
-    private int _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc, _blockAtmosphereLoc;
-    private int _blockAmbientLoc, _blockDirectLoc, _blockSunColorLoc, _blockSimpleDetailLightingLoc;
-    private int _opaqueSimpleDetailLightingLoc;
-    private int _blockEdgeFadeHorizontalStartLoc;
-    private int _blockEdgeFadeHorizontalEndLoc;
-    private int _blockEdgeFadeVerticalStartLoc;
-    private int _blockEdgeFadeVerticalEndLoc;
-    private int _blockLodFadeStartSquaredLoc;
-    private int _blockLodFadeEndSquaredLoc;
-    private int _blockLodFadeEnabledLoc;
-    private int _blockAtmosphereStartSquaredLoc, _blockAtmosphereEndSquaredLoc;
+    private int _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc;
+    private int _blockAmbientLoc, _blockDirectLoc, _blockSunColorLoc;
     private bool _atlasNearestFilter = true;
     private int _lineModelLoc, _lineViewLoc, _lineProjectionLoc, _lineColorLoc;
     private int _overlayProgram, _overlayViewLoc, _overlayProjectionLoc;
@@ -150,7 +146,14 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _presentProgram, _presentTextureLoc, _presentVao;
     private int _crosshairVao, _crosshairVbo, _crosshairVertexCount;
     private int _scaledFramebuffer, _scaledColorTexture, _scaledDepthBuffer;
-    private int _scaledWidth, _scaledHeight;
+    private int _scaledWidth, _scaledHeight, _scaledSamples;
+    private int _multisampleFramebuffer, _multisampleColorBuffer, _multisampleDepthBuffer;
+    private int _presentUvScaleLoc, _presentUvMaxLoc;
+    private bool _multisampleUnavailable;
+    private double _uploadTimeCapMilliseconds = 2.5;
+    // What this frame's chunk uploads used of that cap; far meshes share the rest.
+    private int _frameUploads;
+    private double _frameUploadMilliseconds;
     private long _scaledGpuBytes;
     private bool _scaledFramebufferUnavailable;
     // native OpenTK renderer's presentation target remains stable until the viewport/context is
@@ -238,7 +241,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         get
         {
             if (Volatile.Read(ref _pendingGpuWork) == 0) return 0;
-            lock (_commandSync) return _pendingChunkUploads.Count + _pendingRayVoxelUploads.Count;
+            lock (_commandSync) return _pendingChunkUploads.Count;
         }
     }
 
@@ -252,13 +255,12 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
                 long total = 0;
                 foreach (IndexedChunkMesh mesh in _pendingChunkUploads.Values)
                     total = checked(total + mesh.UploadBytes);
-                return checked(total + _pendingRayVoxelUploads.GetTotalBytes(static data => data.UploadBytes));
+                return total;
             }
         }
     }
 
-    private byte[]? _pendingAtlasPixels;
-    private int _pendingAtlasLayerCount;
+    private byte[][]? _pendingAtlasLayers;
     private bool _atlasUploadPending;
 
 

@@ -17,7 +17,7 @@ public partial class MainWindow
             _rightDragging = false;
             _strokeUndoCaptured = false;
             ReleaseWorldPointerCapture();
-            ShowStatus($"{name} failed: {ex.Message}");
+            ShowStatus($"{name} failed");
         }
     }
 }

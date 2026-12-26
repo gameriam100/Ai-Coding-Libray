@@ -98,7 +98,7 @@ public partial class MainWindow
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
                 if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
-                ShowStatus($"First-person cursor lock failed: {failure.Operation} (Win32 error {failure.Win32ErrorCode}).");
+                ShowStatus("Mouse lock failed");
             }));
         }
         catch (InvalidOperationException) { }
@@ -162,7 +162,7 @@ public partial class MainWindow
 
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        CancelActiveVolumeGenerationForShutdown();
+        CancelActiveVolumeGeneration();
         DisablePersistenceForExit();
 
         if (_volumeGenerationShutdownWaitInProgress)
@@ -267,7 +267,8 @@ public partial class MainWindow
         }
         catch (Exception exception)
         {
-            ShowStatus($"Shutdown encountered an error: {exception.Message}");
+            System.Diagnostics.Trace.WriteLine($"Shutdown failed: {exception}");
+            ShowStatus("Close failed");
             Volatile.Write(ref _applicationShutdownState, 2);
             Close();
         }
@@ -327,6 +328,7 @@ public partial class MainWindow
         _particles.Clear();
         _renderBackend.SetParticles(Array.Empty<ParticleInstance>());
         _renderBackend.RenderWorkReady -= RenderBackend_RenderWorkReady;
+        _renderBackend.ViewDistanceLowered -= RenderBackend_ViewDistanceLowered;
         _renderHost.Dispose();
         if (_renderHost.IsRenderThreadStopped)
             _renderBackend.Dispose();
@@ -350,6 +352,7 @@ public partial class MainWindow
         StatusToast.Visibility = Visibility.Visible;
         _statusToastTimer.Stop();
         _statusToastTimer.Start();
+        if (!EditorUiShown) RefreshOverlays();
     }
 
     private static string SafeFileName(string value)

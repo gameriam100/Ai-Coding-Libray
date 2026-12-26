@@ -50,12 +50,12 @@ internal static class BakedChunkMesherDiagnostics
         var culled = new List<PackedVoxelVertex>();
         BakedChunkMesher.Build(placements, static (_, _, _) => false, ShapeAt,
             static (_, _, _, _) => 7, true, 0, 0, 0,
-            culled, new List<PackedVoxelVertex>(), CancellationToken.None);
+            culled, CancellationToken.None);
 
         var unculled = new List<PackedVoxelVertex>();
         BakedChunkMesher.Build(placements, static (_, _, _) => false, ShapeAt,
             static (_, _, _, _) => 7, false, 0, 0, 0,
-            unculled, new List<PackedVoxelVertex>(), CancellationToken.None);
+            unculled, CancellationToken.None);
 
         if (unculled.Count <= culled.Count)
             throw new InvalidOperationException("Disabling block face culling did not restore shared internal faces.");
@@ -81,19 +81,15 @@ internal static class BakedChunkMesherDiagnostics
             _ => null
         };
 
-        var culledOuter = new List<PackedVoxelVertex>();
-        var culledDetail = new List<PackedVoxelVertex>();
+        var culled = new List<PackedVoxelVertex>();
         BakedChunkMesher.Build(placements, (x, y, z) => ShapeAt(x, y, z) is not null,
-            ShapeAt, static (_, _, _, _) => 7, true, 0, 0, 0,
-            culledOuter, culledDetail, CancellationToken.None);
+            ShapeAt, static (_, _, _, _) => 7, true, 0, 0, 0, culled, CancellationToken.None);
 
-        var fullOuter = new List<PackedVoxelVertex>();
-        var fullDetail = new List<PackedVoxelVertex>();
+        var full = new List<PackedVoxelVertex>();
         BakedChunkMesher.Build(placements, (x, y, z) => ShapeAt(x, y, z) is not null,
-            ShapeAt, static (_, _, _, _) => 7, false, 0, 0, 0,
-            fullOuter, fullDetail, CancellationToken.None);
+            ShapeAt, static (_, _, _, _) => 7, false, 0, 0, 0, full, CancellationToken.None);
 
-        if (culledOuter.Count != fullOuter.Count || culledDetail.Count != fullDetail.Count)
+        if (culled.Count != full.Count)
             throw new InvalidOperationException(
                 "Adjacent partial custom blocks must keep boundary faces that the neighboring shape does not cover.");
     }
@@ -116,17 +112,42 @@ internal static class BakedChunkMesherDiagnostics
             _ => null
         };
 
-        var outer = new List<PackedVoxelVertex>();
-        var detail = new List<PackedVoxelVertex>();
+        var output = new List<PackedVoxelVertex>();
         BakedChunkMesher.Build(
             [new BakedPlacement(1, 1, 1, 0, center, null)],
             (x, y, z) => ShapeAt(x, y, z) is not null,
-            ShapeAt, static (_, _, _, _) => 7, true, 0, 0, 0,
-            outer, detail, CancellationToken.None);
+            ShapeAt, static (_, _, _, _) => 7, true, 0, 0, 0, output, CancellationToken.None);
 
-        if (detail.Count != center.DetailQuadCount * 4)
+        if (output.Count != center.Quads.Length * 4 || center.DetailQuadCount == 0)
             throw new InvalidOperationException(
                 "Interior geometry must remain visible when neighboring custom blocks only partially cover their faces.");
+    }
+
+    private static void VerifyRaySplit()
+    {
+        var slabData = new bool[4096];
+        for (int i = 0; i < 4096; i++) slabData[i] = i < 2048;
+        var checker = new bool[4096];
+        for (int i = 0; i < 4096; i++) checker[i] = (((i & 15) + (i >> 4 & 15) + (i >> 8)) & 1) == 0;
+        BakedBlockShape slab = BakedBlockShape.For(slabData, null, null);
+        BakedBlockShape noisy = BakedBlockShape.For(checker, null, null);
+        var mesh = new List<BakedPlacement>();
+        var ray = new List<BakedPlacement>();
+        BakedChunkMesher.Split(
+            [new BakedPlacement(0, 0, 0, 0, slab, null), new BakedPlacement(1, 0, 0, 0, noisy, null)], mesh, ray);
+        if (mesh.Count != 1 || mesh[0].Shape != slab || ray.Count != 1 || ray[0].Shape != noisy)
+            throw new InvalidOperationException("Simple shapes are meshed and complex shapes ray traced.");
+
+        // A shape with interior faces past the per-chunk limit moves to the ray volume.
+        var stepped = new bool[4096];
+        for (int i = 0; i < 4096; i++) stepped[i] = (i >> 8) < 8 || ((i >> 4) & 15) >= 8;
+        BakedBlockShape stairs = BakedBlockShape.For(stepped, null, null);
+        var many = Enumerable.Range(0, 16000).Select(_ => new BakedPlacement(0, 0, 0, 0, stairs, null)).ToList();
+        mesh.Clear(); ray.Clear();
+        BakedChunkMesher.Split(many, mesh, ray);
+        if (stairs.DetailQuadCount < 2 || ray.Count == 0 || mesh.Count + ray.Count != many.Count ||
+            mesh.Count * stairs.DetailQuadCount > BakedChunkMesher.MaxInteriorQuads)
+            throw new InvalidOperationException("The meshed interior faces must stay within the per-chunk limit.");
     }
 
     public static void RunAll()
@@ -135,41 +156,30 @@ internal static class BakedChunkMesherDiagnostics
         VerifyFaceCullingSetting();
         VerifyPartialCustomNeighborsPreserveExposedGeometry();
         VerifyPartialNeighborsDoNotHideCustomBlockDetail();
+        VerifyRaySplit();
 
         var shapeData = new bool[16 * 16 * 16];
         shapeData[0] = true;
         BakedBlockShape shape = BakedBlockShape.For(shapeData, null, null);
         var placement = new BakedPlacement(3, 4, 5, 12, shape, null);
-        var baseVertices = new List<PackedVoxelVertex>();
-        var detailVertices = new List<PackedVoxelVertex>();
-
-        int baseQuadCount = BakedChunkMesher.Build(
+        var vertices = new List<PackedVoxelVertex>();
+        BakedChunkMesher.Build(
             [placement],
             static (_, _, _) => false,
             static (_, _, _) => null,
             static (_, _, _, _) => 7,
             false,
             0, 0, 0,
-            baseVertices, detailVertices, CancellationToken.None);
+            vertices, CancellationToken.None);
 
-        int expectedOuterQuads = shape.Quads.Count(quad => quad.OnEdge);
-        int expectedDetailQuads = shape.DetailQuadCount;
-        if (baseQuadCount != expectedOuterQuads || baseVertices.Count != expectedOuterQuads * 4)
-            throw new InvalidOperationException("Custom block outer faces were not kept in the always-visible chunk mesh range.");
-        if (detailVertices.Count != expectedDetailQuads * 4 || expectedDetailQuads == 0)
-            throw new InvalidOperationException("Custom block interior microvoxel geometry was not combined into the chunk detail mesh.");
-
-        foreach (PackedVoxelVertex vertex in baseVertices)
-        {
-            if (vertex.Sunlight != byte.MaxValue || vertex.Reserved != 0)
-                throw new InvalidOperationException("Custom-block outer faces should use neutral sunlight and no per-block light.");
-        }
-        foreach (PackedVoxelVertex vertex in detailVertices)
+        if (vertices.Count != shape.Quads.Length * 4 || shape.DetailQuadCount == 0)
+            throw new InvalidOperationException("A meshed custom block needs its outer and interior faces.");
+        foreach (PackedVoxelVertex vertex in vertices)
         {
             if (vertex.Layer < 12 || vertex.Layer > 14)
-                throw new InvalidOperationException("Combined custom-block detail lost its face texture layer.");
+                throw new InvalidOperationException("Custom-block faces lost their texture layer.");
             if (vertex.Sunlight != byte.MaxValue || vertex.Reserved != 0)
-                throw new InvalidOperationException("Custom-block detail should use the simplified lighting payload.");
+                throw new InvalidOperationException("Custom-block faces should use neutral sunlight and no per-block light.");
         }
     }
 }

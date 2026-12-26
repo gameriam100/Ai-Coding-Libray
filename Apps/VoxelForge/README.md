@@ -2,7 +2,7 @@
 
 > **For AI coding assistants:** Read [AI_START_HERE.md](AI_START_HERE.md) before inspecting or changing code. It contains the project map, architecture guardrails, and resource-efficient workflow.
 
-**Version:** 1.6.100  
+**Version:** 1.7.0  
 **Platform:** 64-bit Windows 10 or later  
 **Built with:** C#, .NET 10, WPF, and OpenGL 3.3
 
@@ -22,6 +22,12 @@ VoxelForge is x64-only. It does not support 32-bit Windows.
 
 First-person mode uses creative/fly movement rather than grounded FPS physics. WASD moves horizontally relative to camera yaw, Space ascends, Shift descends, and Ctrl sprints. Gravity, jumping, stepping, and crouching are not part of this control model.
 
+## Controls worth knowing
+
+- **R** rotates the block, structure or paste you are placing in four steps; **F** flips it upside down.
+- **Tools > Selection** has copy, cut, paste, move, stack, mirror and the shape tools. **Structures** places saved builds at the cursor.
+- On a touch screen: tap to place, hold to break, drag to look, two fingers to pan, pinch to zoom.
+
 ## Tests
 
 Run the standalone tests from the repository root:
@@ -30,7 +36,7 @@ Run the standalone tests from the repository root:
 dotnet run --project Apps/VoxelForge/Tests/RleStorage.Tests.csproj -c Release
 ```
 
-Use **Run Full Tests** in the in-game diagnostics panel for the performance benchmark. Use **Copy diagnostics** to copy a compact report.
+Turn on **Settings > Graphics > Test box**, then use **Run Full Tests** for the performance benchmark. Use **Copy diagnostics** to copy a compact report.
 
 ## Project layout
 
@@ -48,6 +54,7 @@ Use **Run Full Tests** in the in-game diagnostics panel for the performance benc
 - [AI start guide](AI_START_HERE.md)
 - [Complete update log](Documentation/UpdateLog.md)
 - [Update plans](Documentation/UpdatePlans.md)
+- [Renderer](Documentation/Renderer.md)
 - [First-person Windows acceptance matrix](Documentation/FirstPersonWindowsAcceptance.md)
 
 Keep changes small and focused. Build and run tests after code changes.

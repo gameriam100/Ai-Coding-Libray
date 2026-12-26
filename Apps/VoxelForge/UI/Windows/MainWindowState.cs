@@ -72,7 +72,7 @@ public partial class MainWindow : Window
     private float[] _lastPreviewGeometryVertices = Array.Empty<float>();
     private DateTime _lastPreviewBuild = DateTime.MinValue;
     private DateTime _lastEditTick = DateTime.UtcNow;
-    private readonly ObservableCollection<StructureRecord> _structures = new();
+    private readonly ObservableCollection<StructureInfo> _structures = new();
     private readonly ObservableCollection<WaypointRecord> _waypoints = new();
     private readonly HashSet<string> _favoriteIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly LinkedList<string> _recentIds = new();
@@ -215,7 +215,6 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _settingsSaveTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly DispatcherTimer _statusToastTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2.5) };
     private readonly DispatcherTimer _skyTimeUiTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
-    private readonly DispatcherTimer _skyAnimationTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(8) };
     private readonly DispatcherTimer _framePacingRetryTimer = new(DispatcherPriority.Render);
     private bool _updatingSkyTimeUi;
     private double? _savedSkyTime;
@@ -226,7 +225,6 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _orbitCameraUpdateTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(8) };
     // Restore full render resolution shortly after orbit input stops; the low-resolution
     // motion pass reduces fragment work on integrated GPUs without permanently changing quality.
-    private readonly DispatcherTimer _cameraQualityRestoreTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(180) };
     // Physical release recovery needs the UI dispatcher; OS cursor clipping is
     // maintained independently by FirstPersonPointerLockController.
     private readonly DispatcherTimer _pointerButtonRecoveryTimer = new(DispatcherPriority.Input)
@@ -254,14 +252,13 @@ public partial class MainWindow : Window
         (int)Math.Round(_renderDistanceBlocks / RenderChunkSize),
         MinRenderDistanceChunks, MaxRenderDistanceChunks), MinRenderDistanceChunks);
     private int HorizontalRenderDistanceChunks => RenderDistanceChunks;
-    private int VerticalRenderDistanceChunks => Math.Clamp(
-        _verticalRenderDistanceChunks, MinRenderDistanceChunks, MaxRenderDistanceChunks);
+    private int VerticalRenderDistanceChunks => Math.Max(MinRenderDistanceChunks, Math.Min(MemoryBudget.GpuRadiusCap,
+        Math.Clamp(_verticalRenderDistanceChunks, MinRenderDistanceChunks, MaxRenderDistanceChunks)));
     private double EffectiveRenderDistanceBlocks => RenderDistanceChunks * (double)RenderChunkSize;
     private double _renderResolutionScale = 1.0;
     private bool _showEditorGrid = true;
     private int _gridDetail = 2;
     private long _lastRenderTimestamp;
-    private long _lastUploadGpuTimingSampleTimestamp;
     private long _fpsWindowStartTimestamp;
     private long _lastNativeRenderTimestamp;
     private long _lastDiagnosticsHudUpdateTimestamp;
@@ -298,7 +295,6 @@ public partial class MainWindow : Window
     private int _lastStreamRenderRadius = -1;
     private int _lastStreamVerticalRenderRadius = -1;
     private int _lastStreamRetentionBufferChunks = -1;
-    private long _nextChunkStreamDispatchTimestamp;
     private readonly IVoxelRenderBackend _renderBackend;
     private readonly RenderBackendCoordinator _renderCoordinator;
     private readonly OpenTkRenderHost _renderHost;
@@ -344,7 +340,10 @@ public partial class MainWindow : Window
     private bool _adaptiveMeshWorkersEnabled = true;
     private bool _emergencyFallbackEnabled;
     private int _memoryBudgetGb = 2;
-    private string _graphicsPreset = "Low";
+    private string _graphicsPreset = "Auto";
+    private int _motionScalePercent; // 0 = Auto
+    private HardwareTuning _hardwareTuning;
+    private bool _gpuTuned;
     private bool _graphicsPresetInitialized;
     private double _measuredFps;
     private int _glAtlasRevision = 1;

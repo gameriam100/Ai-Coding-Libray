@@ -27,6 +27,9 @@ public partial class MainWindow
     {
         var block = _blocks.FirstOrDefault(b => b.Id == id);
         if (block is null) return;
+        SetPickArmed(false);
+        if (block.IsHidden && NormalizeHiddenBlock(block) is { } visible) block = visible;
+        else if (block.Id != SelectedBlock.Id) _placementOrientation = default;
         if (_isBuildingCustomBlock && block.ColorSourceId != SolidColorSource) return;
         SelectedBlock = block;
         AssignHotbarSlot(block.Id);
@@ -37,15 +40,9 @@ public partial class MainWindow
             if (paletteIndex >= 0) _activePaletteIndex = paletteIndex;
         }
         SelectedBlockLabel.Text = block.Name;
-        SelectedBlockPreview.Background = PixelPreviewBrush(block.Texture!);
-        ColorCustomizerPanel.Visibility = block.Category == "color" ? Visibility.Visible : Visibility.Collapsed;
-        if (block.Category == "color")
-        {
-            _pendingColorBlock = block;
-            _pendingBlockColor = block.Color;
-            ColorWheelImage.Source ??= CreateColorWheelBitmap();
-            UpdateColorSelectionPreview();
-        }
+        SelectedBlockPreview.Background = PixelPreviewBrush(DisplayTexture(block));
+        UpdateColorPicker();
+        HighlightBlockTiles();
         _recentIds.Remove(block.Id);
         _recentIds.AddFirst(block.Id);
         while (_recentIds.Count > 9) _recentIds.RemoveLast();
@@ -57,34 +54,22 @@ public partial class MainWindow
 
     private void RenderQuickAccess()
     {
-        RenderQuickRow(FavoriteBlocksPanel, _favoriteIds.Select(id => _blocks.FirstOrDefault(b => b.Id == id)).Where(b => b is not null).Cast<BlockDefinition>().Take(9).ToList(), true);
-        RenderQuickRow(RecentBlocksPanel, _recentIds.Select(id => _blocks.FirstOrDefault(b => b.Id == id)).Where(b => b is not null).Cast<BlockDefinition>().Take(9).ToList(), false);
+        RenderQuickRow(FavoriteBlocksPanel, StarRules.Visible(_favoriteIds, QuickBlock), true);
+        RenderQuickRow(RecentBlocksPanel, StarRules.Visible(_recentIds, QuickBlock), false);
     }
+
+    private BlockDefinition? QuickBlock(string id) => _blocks.FirstOrDefault(b => b.Id == id && !b.IsDeleted);
 
     private void RenderQuickRow(Panel panel, List<BlockDefinition> blocks, bool favorites)
     {
         panel.Children.Clear();
         foreach (BlockDefinition block in blocks)
         {
-            var button = new Button
-            {
-                Tag = block.Id,
-                ToolTip = block.Name,
-                Width = 34,
-                Height = 34,
-                MinWidth = 34,
-                MaxWidth = 34,
-                Padding = new Thickness(1),
-                Margin = new Thickness(2),
-                BorderThickness = new Thickness(1),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(219, 227, 236)),
-                Background = PixelPreviewBrush(block.Texture!)
-            };
-            button.Click += PaletteBlock_Click;
+            Button button = CreateBlockTile(block);
             if (favorites)
             {
                 var menu = new ContextMenu();
-                var remove = new MenuItem { Header = "Remove favorite" };
+                var remove = new MenuItem { Header = "Unstar" };
                 remove.Click += (_, _) =>
                 {
                     _favoriteIds.Remove(block.Id);
@@ -96,6 +81,7 @@ public partial class MainWindow
             }
             panel.Children.Add(button);
         }
+        HighlightBlockTiles();
     }
 
     private void ToggleFavorite(string blockId)
@@ -103,9 +89,9 @@ public partial class MainWindow
         if (_favoriteIds.Contains(blockId)) _favoriteIds.Remove(blockId);
         else
         {
-            if (_favoriteIds.Count >= 9)
+            if (StarRules.IsFull(_favoriteIds, id => QuickBlock(id) is not null))
             {
-                ShowStatus("Favorites full (9/9). Remove one before adding another.");
+                ShowStatus("Stars full");
                 return;
             }
             _favoriteIds.Add(blockId);
@@ -123,8 +109,9 @@ public partial class MainWindow
             if (data is null) return;
             data.Favorites ??= [];
             data.Recent ??= [];
-            foreach (var id in data.Favorites.Where(id => !string.IsNullOrWhiteSpace(id) && _blocks.Any(b => b.Id == id)).Take(9)) _favoriteIds.Add(id);
-            foreach (var id in data.Recent.Where(id => !string.IsNullOrWhiteSpace(id) && _blocks.Any(b => b.Id == id)).Take(9)) _recentIds.AddLast(id);
+            // Unknown ids stay: a custom block may belong to another world.
+            foreach (var id in data.Favorites.Where(id => !string.IsNullOrWhiteSpace(id)).Take(StarRules.Stored)) _favoriteIds.Add(id);
+            foreach (var id in data.Recent.Where(id => !string.IsNullOrWhiteSpace(id)).Take(StarRules.Shown)) _recentIds.AddLast(id);
         }
         catch { _favoriteIds.Clear(); _recentIds.Clear(); }
     }
@@ -181,9 +168,7 @@ public partial class MainWindow
     {
         if (enabled == _connectedBlocks) return;
         SetEditorMode(enabled ? "Connected Blocks" : "Vanilla", updateControl: true, save: save);
-        ShowStatus(enabled
-            ? "Connected Blocks mode enabled. Click a connected group to replace or break it."
-            : "Connected Blocks mode disabled.");
+        ShowStatus(enabled ? "Connected on" : "Connected off");
     }
 
     private static IEnumerable<T> FindVisualChildren<T>(DependencyObject parent) where T : DependencyObject
