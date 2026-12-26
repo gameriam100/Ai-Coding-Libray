@@ -226,7 +226,21 @@ public partial class MainWindow
                 _strokeIsPlacement && _brushMode != "Paint" ? _strokePlacementAxisCell : _strokeBreakAxisCell,
                 CurrentReach(), out Cell cell))
             return null;
+        if (_strokeLastCenter is Cell last && last != cell && OnSeamOf(last, ray)) return last;
         return InBounds(cell) ? cell : null;
+    }
+
+    /// <summary>The ray is still within the seam margin of this cell on the locked plane.</summary>
+    private bool OnSeamOf(Cell cell, Ray3D ray)
+    {
+        Vector3D direction = ray.Direction;
+        direction.Normalize();
+        Span<int> low = [cell.X, cell.Y, cell.Z];
+        double along = _strokeFaceAxis == 0 ? direction.X : _strokeFaceAxis == 1 ? direction.Y : direction.Z;
+        return AimRules.KeepsFace(ray.Origin.X, ray.Origin.Y, ray.Origin.Z, direction.X, direction.Y, direction.Z,
+            _strokeFaceAxis, along > 0 ? -1 : 1, _strokeFacePlane,
+            low[(_strokeFaceAxis + 1) % 3], low[(_strokeFaceAxis + 2) % 3], 1.0,
+            double.PositiveInfinity, CurrentReach(), out _);
     }
 
 }

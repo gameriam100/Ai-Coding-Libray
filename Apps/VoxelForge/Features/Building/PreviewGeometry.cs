@@ -25,14 +25,25 @@ public partial class MainWindow
         return brush;
     }
 
-    /// <summary>Above this many lines and faces, small camera moves reuse the built triangles.</summary>
+    /// <summary>
+    /// Above this many lines and faces the triangles are built once: building them again for
+    /// every camera move would stall, and the width cap still holds.
+    /// </summary>
     private const int LargePreview = 6000;
 
-    private void SetPreviewGeometry(PreviewEdge[] edges, PreviewQuad[]? faces = null)
+    /// <summary><paramref name="built"/> are triangles already made for <paramref name="builtFor"/>.</summary>
+    private void SetPreviewGeometry(PreviewEdge[] edges, PreviewQuad[]? faces = null,
+        float[]? built = null, PreviewView builtFor = default)
     {
         _previewEdges = edges;
         _previewFaces = faces ?? [];
-        _previewSourceChanged = true;
+        _previewSourceChanged = built is null;
+        if (built is not null)
+        {
+            _previewBuilt = built;
+            _previewBuiltView = builtFor;
+            _previewBuiltAim = null;
+        }
         if (edges.Length == 0 && _previewFaces.Length == 0)
         {
             _previewCells.Clear();
@@ -46,8 +57,7 @@ public partial class MainWindow
     {
         PreviewView view = CurrentPreviewView();
         bool large = _previewEdges.Length + _previewFaces.Length > LargePreview;
-        if (_previewSourceChanged || _previewAim != _previewBuiltAim ||
-            view != _previewBuiltView && !(large && IsSmallMove(view, _previewBuiltView)))
+        if (_previewSourceChanged || !large && (view != _previewBuiltView || _previewAim != _previewBuiltAim))
         {
             _previewSourceChanged = false;
             _previewBuiltView = view;
@@ -103,11 +113,6 @@ public partial class MainWindow
         }
         return new PreviewView(0, 0, 0, 0, 0, -1, 0.001);
     }
-
-    private static bool IsSmallMove(PreviewView now, PreviewView before) =>
-        Math.Abs(now.EyeX - before.EyeX) < 0.25 && Math.Abs(now.EyeY - before.EyeY) < 0.25 &&
-        Math.Abs(now.EyeZ - before.EyeZ) < 0.25 && Math.Abs(now.UnitsPerPixel - before.UnitsPerPixel) < 1e-6 &&
-        now.ForwardX * before.ForwardX + now.ForwardY * before.ForwardY + now.ForwardZ * before.ForwardZ > 0.999;
 
     private static PreviewColor PreviewLineColor(Color color) =>
         new(color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
