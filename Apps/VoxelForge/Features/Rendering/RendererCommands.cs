@@ -23,6 +23,7 @@ internal sealed partial class VoxelOpenGlRenderer
             _pendingChunkUploads[key] = mesh ?? IndexedChunkMesh.Empty;
             Volatile.Write(ref _pendingGpuWork, 1);
         }
+        Invalidated?.Invoke();
     }
 
     // Calls from the application publish immutable latest-value state. The native OpenTK renderer
@@ -30,34 +31,43 @@ internal sealed partial class VoxelOpenGlRenderer
     public void SetOverlayLines(float[] vertices)
     {
         if (_disposed) return;
+        vertices ??= Array.Empty<float>();
+        if (IsSameGeometry(ref _lastOverlayLines, vertices)) return;
         lock (_commandSync)
         {
-            _pendingOverlayLines = vertices ?? Array.Empty<float>();
+            _pendingOverlayLines = vertices;
             _overlayLinesPending = true;
             Volatile.Write(ref _pendingGpuWork, 1);
         }
+        Invalidated?.Invoke();
     }
 
     public void SetPreviewSurfaces(float[] vertices)
     {
         if (_disposed) return;
+        vertices ??= Array.Empty<float>();
+        if (IsSameGeometry(ref _lastPreviewSurfaces, vertices)) return;
         lock (_commandSync)
         {
-            _pendingPreviewSurfaces = vertices ?? Array.Empty<float>();
+            _pendingPreviewSurfaces = vertices;
             _previewSurfacesPending = true;
             Volatile.Write(ref _pendingGpuWork, 1);
         }
+        Invalidated?.Invoke();
     }
 
     public void SetSelectionFill(float[] vertices)
     {
         if (_disposed) return;
+        vertices ??= Array.Empty<float>();
+        if (IsSameGeometry(ref _lastSelectionFill, vertices)) return;
         lock (_commandSync)
         {
-            _pendingSelectionFill = vertices ?? Array.Empty<float>();
+            _pendingSelectionFill = vertices;
             _selectionFillPending = true;
             Volatile.Write(ref _pendingGpuWork, 1);
         }
+        Invalidated?.Invoke();
     }
 
     public void CancelPendingChunkUpload(int chunkX, int chunkY, int chunkZ)
@@ -85,6 +95,7 @@ internal sealed partial class VoxelOpenGlRenderer
             _pendingChunkRemovals.Add(key);
             Volatile.Write(ref _pendingGpuWork, 1);
         }
+        Invalidated?.Invoke();
     }
 
     public void ClearChunks()
@@ -100,6 +111,7 @@ internal sealed partial class VoxelOpenGlRenderer
             _clearChunksPending = true;
             Volatile.Write(ref _pendingGpuWork, 1);
         }
+        Invalidated?.Invoke();
     }
 
     public void SetTextureAtlas(IReadOnlyList<byte[]> layers)
@@ -134,11 +146,23 @@ internal sealed partial class VoxelOpenGlRenderer
             _atlasUploadPending = true;
             Volatile.Write(ref _pendingGpuWork, 1);
         }
+        Invalidated?.Invoke();
     }
 
     public void NotifyViewportResized()
     {
         Interlocked.Exchange(ref _presentationFramebufferRefreshPending, 1);
+        Invalidated?.Invoke();
+    }
+
+    private float[]? _lastOverlayLines, _lastPreviewSurfaces, _lastSelectionFill;
+
+    private static bool IsSameGeometry(ref float[]? last, float[] next)
+    {
+        // The same array instance may have been edited in place, so it never matches.
+        bool same = last is not null && !ReferenceEquals(last, next) && next.AsSpan().SequenceEqual(last);
+        last = next;
+        return same;
     }
 
 }

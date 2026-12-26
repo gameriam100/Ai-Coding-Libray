@@ -30,7 +30,13 @@ internal readonly record struct RenderFrameSnapshot(
     RenderOptimizationSettings Optimizations,
     bool CollectDiagnostics,
     bool CollectGpuDiagnostics,
-    bool ShowCrosshair);
+    bool ShowCrosshair,
+    int MotionScalePercent = 0,
+    float MotionScaleFloor = 0.35f,
+    int Samples = 0,
+    double UploadMilliseconds = 2.5,
+    bool InMotion = false,
+    bool AfterIdle = false);
 
 /// <summary>
 /// Hardware accelerated OpenGL 3.3 renderer hosted by OpenTK native render window.
@@ -43,8 +49,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private const int TextureSize = 16;
     private const int WorldHeight = 300;
     private const float ChunkEdgeFadeWidth = 16f;
-    private const int MaxChunkUploadsPerFrame = 3;
-    private const long MaxChunkUploadBytesPerFrame = 3L * 1024L * 1024L;
+    private const int MaxChunkUploadsPerFrame = 16;
+    private const long MaxChunkUploadBytesPerFrame = 4L * 1024L * 1024L;
     private const int MaxParticleInstances = 1024;
     private const int ParticleFloatsPerInstance = 11;
 
@@ -150,7 +156,11 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _presentProgram, _presentTextureLoc, _presentVao;
     private int _crosshairVao, _crosshairVbo, _crosshairVertexCount;
     private int _scaledFramebuffer, _scaledColorTexture, _scaledDepthBuffer;
-    private int _scaledWidth, _scaledHeight;
+    private int _scaledWidth, _scaledHeight, _scaledSamples;
+    private int _multisampleFramebuffer, _multisampleColorBuffer, _multisampleDepthBuffer;
+    private int _presentUvScaleLoc, _presentUvMaxLoc;
+    private bool _multisampleUnavailable;
+    private double _uploadTimeCapMilliseconds = 2.5;
     private long _scaledGpuBytes;
     private bool _scaledFramebufferUnavailable;
     // native OpenTK renderer's presentation target remains stable until the viewport/context is

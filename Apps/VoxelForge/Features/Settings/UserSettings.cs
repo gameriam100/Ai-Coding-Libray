@@ -69,6 +69,7 @@ public partial class MainWindow
                 RenderDistanceBlocks = _renderDistanceBlocks,
                 VerticalRenderDistanceChunks = _verticalRenderDistanceChunks,
                 RenderResolutionScale = _renderResolutionScale,
+                MotionResolutionPercent = _motionScalePercent,
                 RenderScaleMigrationVersion = 1,
                 VisualQualityMigrationVersion = 4,
                 SkylightLightingVersion = 1,
@@ -163,7 +164,10 @@ public partial class MainWindow
                 data.VerticalRenderDistanceChunks, MinRenderDistanceChunks, MaxRenderDistanceChunks);
             _renderResolutionScale = data.RenderScaleMigrationVersion < 1
                 ? 1.0
-                : data.RenderResolutionScale >= 0.875 ? 1.0 : 0.5;
+                : data.RenderResolutionScale >= 0.875 ? 1.0
+                : data.RenderResolutionScale >= 0.625 ? 0.75 : 0.5;
+            _motionScalePercent = data.MotionResolutionPercent is 100 or 75 or 50 or 35
+                ? data.MotionResolutionPercent : 0;
             _showEditorGrid = data.ShowEditorGrid;
             _renderSkyEnabled = applyVisualDefaults || data.RenderSkyEnabled;
             _renderVoidEnabled = restoreWorldRenderDefaults || data.RenderVoidEnabled;
@@ -184,7 +188,7 @@ public partial class MainWindow
             _adaptiveMeshWorkersEnabled = data.AdaptiveMeshWorkersEnabled;
             _emergencyFallbackEnabled = data.EmergencyFallbackEnabled;
             _memoryBudgetGb = Math.Clamp(data.MemoryBudgetGb, 1, 2);
-            _graphicsPreset = data.GraphicsPreset is "Low" or "Medium" or "High" or "Very High" or "Custom"
+            _graphicsPreset = data.GraphicsPreset is "Auto" or "Low" or "Medium" or "High" or "Very High" or "Custom"
                 ? data.GraphicsPreset
                 : "Custom";
             _graphicsPresetInitialized = true;
@@ -260,6 +264,7 @@ public partial class MainWindow
         DiagnosticsHudBorder.Visibility = Visibility.Visible;
         GridSizeBox.SelectedItem = GridSizeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _gridDetail.ToString());
         RenderResolutionScaleBox.SelectedItem = RenderResolutionScaleBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _renderResolutionScale.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+        MotionResolutionBox.SelectedItem = MotionResolutionBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _motionScalePercent.ToString());
         RenderResolutionStatusText.Text = string.Empty;
         RenderResolutionStatusText.Visibility = Visibility.Collapsed;
         AntiAliasingBox.SelectedItem = AntiAliasingBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _antiAliasingSamples.ToString());

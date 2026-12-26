@@ -211,10 +211,17 @@ internal sealed partial class VoxelOpenGlRenderer
             RebuildResidentEntriesFromChunks();
         }
 
+        long uploadStarted = System.Diagnostics.Stopwatch.GetTimestamp();
         for (int uploadIndex = 0; uploadIndex < uploadCount; uploadIndex++)
         {
             var pair = _pendingUploadScratch[uploadIndex];
             _pendingUploadScratch[uploadIndex] = default;
+            if (!UploadTimeBudget.MayStartAnother(uploadIndex,
+                System.Diagnostics.Stopwatch.GetElapsedTime(uploadStarted).TotalMilliseconds, _uploadTimeCapMilliseconds))
+            {
+                RequeueChunkUpload(pair.Key, pair.Value);
+                continue;
+            }
             if (pair.Value.IsEmpty)
             {
                 RemoveChunkRayVoxelData(pair.Key);

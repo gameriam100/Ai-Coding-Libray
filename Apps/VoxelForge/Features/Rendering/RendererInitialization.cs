@@ -63,6 +63,7 @@ internal sealed partial class VoxelOpenGlRenderer
         try { GL.GetInteger((GetPName)0x8869, out int maxAttributes); MaximumVertexAttributes = maxAttributes; } catch { MaximumVertexAttributes = 0; }
         try { GL.GetInteger((GetPName)0x9126, out int profileMask); IsCoreProfile = (profileMask & 1) != 0; } catch { IsCoreProfile = false; }
         try { GL.GetInteger((GetPName)0x80A9, out int samples); ActiveSamples = Math.Max(0, samples); } catch { ActiveSamples = 0; }
+        VideoMemoryBytes = QueryVideoMemoryBytes();
         string rendererText = $"{GpuVendor} {GpuRenderer}".ToLowerInvariant();
         IsSoftwareRenderer = new[] { "llvmpipe", "softpipe", "swiftshader", "lavapipe", "gdi generic", "microsoft basic render driver", "microsoft warp", "software rasterizer" }
             .Any(token => rendererText.Contains(token, StringComparison.Ordinal));

@@ -87,13 +87,12 @@ public partial class MainWindow : Window
         };
         _skyTimeUiTimer.Tick += SkyTimeUiTimer_Tick;
         _skyTimeUiTimer.Start();
-        _skyAnimationTimer.Tick += (_, _) => RequestViewportRender();
         Deactivated += (_, _) => RefreshHotbar();
         Activated += (_, _) => RefreshHotbar();
         OpenGlViewport.SizeChanged += (_, _) => RefreshHotbar();
         Closed += (_, _) =>
         {
-            _settingsSaveTimer.Stop(); _skyTimeUiTimer.Stop(); _skyAnimationTimer.Stop();
+            _settingsSaveTimer.Stop(); _skyTimeUiTimer.Stop();
             _pointerButtonRecoveryTimer.Stop();
             DetachWindowMessageHook();
             _pointerLockController.Dispose();
@@ -128,10 +127,11 @@ public partial class MainWindow : Window
         // Load saved rendering preferences before creating the fixed OpenGL context.
         LoadUserSettings();
         MemoryBudget.ConfigureMemoryLimit(_memoryBudgetGb);
-        if (!_graphicsPresetInitialized)
+        // The GPU is unknown until the context exists; start from CPU and RAM.
+        ApplyHardwareTuning("", 0, softwareRenderer: false);
+        if (!_graphicsPresetInitialized || _graphicsPreset == "Auto")
             ApplyGraphicsPreset(saveSettings: false);
 
-        _activeAntiAliasingSamples = 0;
         _renderBackend.RenderWorkReady += RenderBackend_RenderWorkReady;
         SourceInitialized += Window_SourceInitialized;
         StructuresListBox.ItemsSource = _structures;
@@ -194,7 +194,6 @@ public partial class MainWindow : Window
         _particleTimer.Tick += ParticleTimer_Tick;
         Deactivated += (_, _) =>
         {
-            _skyAnimationTimer.Stop();
             PlayerMotionSnapshot? finalMotion = StopMovementFrames(retainLatestCamera: true);
             if (finalMotion is PlayerMotionSnapshot latestMotion)
             {
@@ -210,7 +209,6 @@ public partial class MainWindow : Window
         };
         Activated += (_, _) =>
         {
-            UpdateSkyAnimationTimer();
             RequestViewportRender();
             if (_isInteractive && !_interactiveMenuOpen)
             {

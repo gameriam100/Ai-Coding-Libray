@@ -18,14 +18,16 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         double renderDistance = frame.RenderDistance;
         double verticalRenderDistance = frame.VerticalRenderDistance;
-        float renderScale = Math.Clamp(frame.RenderScale, 0.5f, MemoryBudget.MaxRenderScale);
+        float renderScale = Math.Clamp(frame.RenderScale, 0.35f, MemoryBudget.MaxRenderScale);
+        _uploadTimeCapMilliseconds = frame.UploadMilliseconds;
         RenderQualitySettings quality = frame.Quality;
         RenderOptimizationSettings optimizations = frame.Optimizations;
         bool collectDiagnostics = frame.CollectDiagnostics;
         bool collectGpuDiagnostics = collectDiagnostics && frame.CollectGpuDiagnostics;
         long frameStart = System.Diagnostics.Stopwatch.GetTimestamp();
         long previousFrameTimestamp = Interlocked.Exchange(ref _lastRenderCallbackTimestamp, frameStart);
-        long frameIntervalTicks = previousFrameTimestamp > 0 ? frameStart - previousFrameTimestamp : 0;
+        // A frame after an idle wait has no meaningful callback interval.
+        long frameIntervalTicks = previousFrameTimestamp > 0 && !frame.AfterIdle ? frameStart - previousFrameTimestamp : 0;
         double measuredFrameIntervalMilliseconds = frameIntervalTicks > 0 &&
             frameIntervalTicks <= (long)(1.5 * System.Diagnostics.Stopwatch.Frequency)
             ? frameIntervalTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency
@@ -103,8 +105,13 @@ internal sealed partial class VoxelOpenGlRenderer
         int renderWidth = Math.Max(1, (int)Math.Round(pixelWidth * renderScale));
         int renderHeight = Math.Max(1, (int)Math.Round(pixelHeight * renderScale));
         int presentationFramebuffer = 0;
+        int samples = _multisampleUnavailable ? 0 : Math.Clamp(frame.Samples, 0, Math.Max(0, MaximumSamples));
+        if (samples < 2) samples = 0;
         bool renderScaled = renderScale < 0.999f;
-        if (renderScaled)
+        bool offscreen = renderScaled || samples > 0;
+        // Anti-aliasing was switched off: give its memory back.
+        if (samples == 0 && _multisampleFramebuffer != 0) DeleteScaledFramebufferResources();
+        if (offscreen)
         {
             if (Interlocked.Exchange(ref _presentationFramebufferRefreshPending, 0) != 0 ||
                 Volatile.Read(ref _presentationFramebufferCaptured) == 0)
@@ -118,7 +125,8 @@ internal sealed partial class VoxelOpenGlRenderer
             bool framebufferReady = false;
             try
             {
-                framebufferReady = EnsureScaledFramebuffer(renderWidth, renderHeight);
+                // Allocated once at full size; reduced scales draw into a corner of it.
+                framebufferReady = EnsureScaledFramebuffer(pixelWidth, pixelHeight, samples);
             }
             catch
             {
@@ -128,21 +136,12 @@ internal sealed partial class VoxelOpenGlRenderer
 
             if (framebufferReady)
             {
-                // Keep scaled block rendering pixel-crisp. Linear upscaling blurs silhouettes
-                // and makes axis-aligned voxel edges look soft and uneven.
-                if (!_scaledFilterCrisp)
-                {
-                    GL.BindTexture(TextureTarget.Texture2D, _scaledColorTexture);
-                    GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
-                    GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
-                    GL.BindTexture(TextureTarget.Texture2D, 0);
-                    _scaledFilterCrisp = true;
-                }
-                GL.BindFramebuffer(FramebufferTarget.Framebuffer, _scaledFramebuffer);
+                GL.BindFramebuffer(FramebufferTarget.Framebuffer,
+                    _multisampleFramebuffer != 0 ? _multisampleFramebuffer : _scaledFramebuffer);
             }
             else
             {
-                renderScaled = false;
+                offscreen = renderScaled = false;
                 renderWidth = pixelWidth;
                 renderHeight = pixelHeight;
                 GL.BindFramebuffer(FramebufferTarget.Framebuffer, presentationFramebuffer);
@@ -257,10 +256,12 @@ internal sealed partial class VoxelOpenGlRenderer
                     editorOverlayPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
 
-            if (renderScaled)
+            if (offscreen)
             {
                 long presentStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                PresentScaledFrame(presentationFramebuffer, pixelWidth, pixelHeight);
+                // Static reduced scales may stay blocky-crisp; moving frames are smoothed.
+                PresentScaledFrame(presentationFramebuffer, renderWidth, renderHeight, pixelWidth, pixelHeight,
+                    linear: renderScaled && (frame.InMotion || !optimizations.PixelCrispUpscaling));
                 if (collectDiagnostics)
                     presentCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - presentStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }

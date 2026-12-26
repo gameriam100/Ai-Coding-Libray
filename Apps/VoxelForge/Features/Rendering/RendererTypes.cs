@@ -30,8 +30,10 @@ internal sealed partial class VoxelOpenGlRenderer
         #version 330 core
         in vec2 vUv;
         uniform sampler2D uSource;
+        uniform vec2 uUvScale;
+        uniform vec2 uUvMax;
         out vec4 FragColor;
-        void main() { FragColor = texture(uSource, vUv); }
+        void main() { FragColor = texture(uSource, min(vUv * uUvScale, uUvMax)); }
         """;
 
     private const string BlockVertexShader = """

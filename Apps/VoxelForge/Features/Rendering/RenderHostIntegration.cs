@@ -252,6 +252,14 @@ public partial class MainWindow
                 if (_renderShutdown.IsCancellationRequested || Dispatcher.HasShutdownStarted) return;
                 Interlocked.Exchange(ref _lastRenderTimestamp, System.Diagnostics.Stopwatch.GetTimestamp());
                 UpdateDiagnosticsHudIfDue();
+                if (!_gpuTuned && !_renderBackend.IsInitializationPending)
+                {
+                    _gpuTuned = true;
+                    ApplyHardwareTuning($"{_renderBackend.GpuVendor} {_renderBackend.GpuRenderer}",
+                        _renderBackend.VideoMemoryBytes, _renderBackend.IsSoftwareRenderer);
+                    if (_graphicsPreset == "Auto" && !_benchmarkRunning)
+                        ApplyGraphicsPreset(saveSettings: false);
+                }
                 if (!_softwareGpuWarningShown && _renderBackend.IsSoftwareRenderer)
                 {
                     _softwareGpuWarningShown = true;
