@@ -40,7 +40,7 @@ With `Optimizations.EdgeDots` the last 16 blocks of the render distance dissolve
 
 ## GPU memory
 
-`MemoryBudget.GpuLimitBytes` bounds buffer and texture growth. When a chunk does not fit (or the driver reports out of memory) the farthest chunks are dropped (those behind the camera first), the incoming one if nothing is farther, and `GpuViewCap` lowers the view distance, not below 3 chunks. Driver limits are written to `%LOCALAPPDATA%\VoxelForge\renderer.log` at start.
+`MemoryBudget.GpuLimitBytes` bounds buffer and texture growth. When a chunk does not fit (or the driver reports out of memory) the farthest chunks are dropped (those behind the camera first), the incoming one if nothing is farther, and `GpuViewCap` lowers the view distance, not below 3 chunks. The cap resets when the view distance is changed or the world is reloaded. Driver limits are written to `%LOCALAPPDATA%\VoxelForge\renderer.log` at start.
 
 ## Streaming and RAM
 
