@@ -91,7 +91,7 @@ public partial class MainWindow
         _strokeCenterSet.Clear();
         _strokePreviewCells.Clear();
         _strokePreviewTruncated = false;
-        if (clearGeometry) SetPreviewGeometry(Array.Empty<float>());
+        if (clearGeometry) SetPreviewGeometry([]);
     }
 
     private static IEnumerable<Cell> TraceVoxelLine(Cell start, Cell end)

@@ -71,7 +71,7 @@ public partial class MainWindow
         }
         else if (IsSelectionToolActive())
         {
-            SetPreviewGeometry(Array.Empty<float>());
+            SetPreviewGeometry([]);
         }
 
         if (_activeTab == "attributes")
@@ -196,24 +196,11 @@ public partial class MainWindow
 
     private double GetSelectionHandleScale(Point3D center) => GetWorldUnitsPerScreenPixel(center);
 
-    private float[] BuildSelectionOutlinePreviewVertices(Cell a, Cell b)
-    {
-        double x0 = Math.Min(a.X, b.X) - 0.025, x1 = Math.Max(a.X, b.X) + 1.025;
-        double y0 = Math.Min(a.Y, b.Y) - 0.025, y1 = Math.Max(a.Y, b.Y) + 1.025;
-        double z0 = Math.Min(a.Z, b.Z) - 0.025, z1 = Math.Max(a.Z, b.Z) + 1.025;
-        Point3D[] corners =
-        [
-            new(x0,y0,z0), new(x1,y0,z0), new(x1,y1,z0), new(x0,y1,z0),
-            new(x0,y0,z1), new(x1,y0,z1), new(x1,y1,z1), new(x0,y1,z1)
-        ];
-        int[] edges = [0,1,1,2,2,3,3,0,4,5,5,6,6,7,7,4,0,4,1,5,2,6,3,7];
-        Point3D center = new((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
-        double width = Math.Clamp(GetWorldUnitsPerScreenPixel(center) * 3.0, 0.06, 8.0);
-        var output = new List<float>(edges.Length / 2 * 24 * 7);
-        for (int i = 0; i < edges.Length; i += 2)
-            AppendThickPreviewEdge(output, corners[edges[i]], corners[edges[i + 1]], PreviewValidColor, width);
-        return output.ToArray();
-    }
+    private PreviewEdge[] BuildSelectionOutlinePreviewVertices(Cell a, Cell b) => PreviewMesh.Box(
+        Math.Min(a.X, b.X) - 0.025f, Math.Min(a.Y, b.Y) - 0.025f, Math.Min(a.Z, b.Z) - 0.025f,
+        Math.Max(a.X, b.X) + 1.025f, Math.Max(a.Y, b.Y) + 1.025f, Math.Max(a.Z, b.Z) + 1.025f,
+        // A selection is often seen from far away: it keeps its width on screen.
+        PreviewLineColor(PreviewValidColor), capped: false);
 
     private Point? ProjectWorldPoint(Point3D world)
     {

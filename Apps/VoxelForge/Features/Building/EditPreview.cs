@@ -22,10 +22,19 @@ public partial class MainWindow
     private long _previewFlushStamp;
     private long _previewWorldRevision = -1;
     private DispatcherTimer? _previewTimer;
-    private float[] _previewSource = Array.Empty<float>();
+    private PreviewEdge[] _previewEdges = [];
+    private PreviewQuad[] _previewFaces = [];
+    private float[] _previewBuilt = Array.Empty<float>();
+    private PreviewView _previewBuiltView;
+    private bool _previewSourceChanged;
+    /// <summary>The block face under the aim, to frame it when it fills the screen.</summary>
+    private AimFace? _previewAim;
+    private AimFace? _previewBuiltAim;
     /// <summary>The blocks the shown preview will change.</summary>
     private HashSet<Cell> _previewCells = new();
     private HashSet<MicroCell> _previewMicroCells = new();
+
+    private readonly record struct AimFace(Cell Cell, int Axis, int Sign, double X, double Y, double Z);
 
     private sealed class EditWorld(MainWindow window) : IEditWorld
     {
@@ -166,58 +175,116 @@ public partial class MainWindow
             return;
         }
         Point point = _isInteractive && !_interactiveMenuOpen ? RendererViewportCenter : _lastPreviewPoint;
-        RunBuildAction("Preview", () => RebuildPreview(point));
+        RunBuildAction("Preview", () =>
+        {
+            RebuildPreview(point);
+            _previewAim = AimFaceAt(point);
+        });
         // The eye may have moved while the preview stayed the same.
         PublishPreviewGeometry();
     }
 
-    /// <summary>Draws the cells of an edit and, thinner, the block that is aimed at.</summary>
+    private AimFace? AimFaceAt(Point point)
+    {
+        if (_smallBlocksMode || _ghostClip is not null || IsSelectionToolActive() || _activeTab == "attributes" ||
+            _brushMode == "Drawing" && _drawingAxis is not null ||
+            GetHit(point) is not { IsFloor: false } hit || !_voxels.TryGetValue(hit.Cell, out BlockDefinition? block) ||
+            block.CustomShapeVoxels is not null)
+            return null;
+        Vector3D normal = ResolveHitFaceNormal(hit, GetRay(point)?.Direction ?? hit.Normal);
+        int axis = DominantAxis(normal);
+        return new AimFace(hit.Cell, axis, VectorAxisValue(normal, axis) < 0 ? -1 : 1, hit.Point.X, hit.Point.Y, hit.Point.Z);
+    }
+
+    /// <summary>
+    /// Draws the cells of an edit with one outline around them, the block itself see-through
+    /// where one is placed, and thinner the block that is aimed at.
+    /// </summary>
     private void ShowEditPreview(HashSet<Cell> cells, Cell? aimed, bool placingBlock)
     {
-        bool ghost = placingBlock && _brushMode != "Paint" && NeedsBlockGhost;
-        string signature = $"edit|{PlacementBlock.Id}|{ghost}|{aimed}|{_previewWorldRevision}";
+        bool ghost = placingBlock && _brushMode != "Paint";
+        string signature = $"edit|{PlacementBlock.Id}|{ghost}|{aimed}|{_previewWorldRevision}|{_glAtlasRevision}";
         if (signature == _lastPreviewSignature && _previewCells.SetEquals(cells)) return;
         _lastPreviewSignature = signature;
         _previewCells = new HashSet<Cell>(cells);
         _previewMicroCells.Clear();
 
-        float[] vertices = BuildPreviewSurfaceVertices(cells, PreviewValidColor,
-            new HashSet<Cell>(), PreviewInvalidColor, includeInternalCellEdges: true);
-        if (ghost) vertices = WithBlockGhost(vertices, cells);
+        PreviewColor line = PreviewLineColor(PreviewValidColor);
+        List<PreviewEdge> edges = PreviewMesh.Outline(cells, line);
         if (aimed is Cell aim && !cells.Contains(aim))
-            vertices =
-            [
-                .. vertices,
-                .. BuildPreviewSurfaceVertices([aim], PreviewValidColor, [], PreviewInvalidColor,
-                    includeInternalCellEdges: true, widthScale: 0.5)
-            ];
-        SetPreviewGeometry(vertices);
+            edges.AddRange(PreviewMesh.Outline(new HashSet<Cell> { aim }, line, scale: 0.5f));
+        SetPreviewGeometry(edges.ToArray(), ghost ? BlockGhost(cells) : null);
+    }
+
+    private const float GhostAlpha = 0.62f;
+
+    private static float GhostShade(int face) => face switch { 0 => 1f, 1 => 0.55f, 2 or 3 => 0.7f, _ => 0.85f };
+
+    /// <summary>The placed block as it will look (shape, texture, orientation), see-through.</summary>
+    private PreviewQuad[] BlockGhost(IReadOnlySet<Cell> cells)
+    {
+        if (cells.Count == 0) return [];
+        BlockDefinition block = PlacementBlock;
+        BakedBlockShape shape = block.CustomShapeVoxels is { Length: 4096 } voxels
+            ? BakedBlockShape.For(voxels, block.CustomShapeMaterials, block.CustomShapeColorIds)
+            : BakedBlockShape.Cube;
+        byte[]?[] tiles = new[] { block.TopTexture, block.BottomTexture, block.SideTexture }
+            .Select(texture => texture is null ? null : TilePixels(texture)).ToArray();
+        Color[]? materialColors = shape.Materials?
+            .Select(id => _blocks.FirstOrDefault(item => item.Id == id)?.Color ?? Colors.White).ToArray();
+
+        PreviewColor Pixel(int face, int material, int u, int v)
+        {
+            float shade = GhostShade(face);
+            byte[]? tile = tiles[face switch { 0 => 0, 1 => 1, _ => 2 }];
+            if (materialColors is not null && material < materialColors.Length || tile is null)
+            {
+                Color flat = materialColors is not null && material < materialColors.Length
+                    ? materialColors[material] : block.Color;
+                return new PreviewColor(flat.R / 255f * shade, flat.G / 255f * shade, flat.B / 255f * shade, GhostAlpha);
+            }
+            int p = ((15 - v) * 16 + u) * 4;
+            return new PreviewColor(tile[p + 2] / 255f * shade, tile[p + 1] / 255f * shade, tile[p] / 255f * shade,
+                GhostAlpha * tile[p + 3] / 255f);
+        }
+
+        var averages = new Dictionary<(int Face, int Material), PreviewColor>();
+        PreviewColor Average(int face, int material)
+        {
+            if (averages.TryGetValue((face, material), out PreviewColor color)) return color;
+            float r = 0, g = 0, b = 0, a = 0;
+            for (int v = 0; v < 16; v++)
+            for (int u = 0; u < 16; u++)
+            {
+                PreviewColor pixel = Pixel(face, material, u, v);
+                r += pixel.R; g += pixel.G; b += pixel.B; a += pixel.A;
+            }
+            return averages[(face, material)] = new PreviewColor(r / 256, g / 256, b / 256, a / 256);
+        }
+
+        return PreviewGhost.Faces(cells, shape, Pixel, Average).ToArray();
     }
 
     private void ShowMicroPreview(HashSet<MicroCell> cells)
     {
-        const int MaximumOutlinedSeparately = 512;
+        const int MaximumFilled = 512;
         _previewCells.Clear();
         _previewMicroCells = cells;
-        if (cells.Count <= MaximumOutlinedSeparately)
-        {
-            SetPreviewGeometry(BuildSmallPreviewSurfaceVertices(cells, [], [], includeInternalCellEdges: true));
-            return;
-        }
-
-        // A long stroke shows one outline around all of it.
         var units = new HashSet<Cell>(cells.Select(cell => new Cell(cell.X, cell.Y, cell.Z)));
-        MicroCell last = cells.Last();
-        double width = Math.Clamp(GetWorldUnitsPerScreenPixel(
-            new Point3D(last.X / 16.0, last.Y / 16.0, last.Z / 16.0)) * 3.0, 0.15 / 16, 2.0);
-        float[] vertices = BuildConnectedGroupOutlinePreviewVertices(units, width * 16, default);
-        for (int i = 0; i < vertices.Length; i += 7)
+        PreviewEdge[] edges = PreviewMesh.Outline(units, PreviewLineColor(PreviewValidColor), size: 1f / 16f).ToArray();
+        PreviewQuad[] faces = [];
+        if (_brushMode != "Paint" && units.Count <= MaximumFilled)
         {
-            vertices[i] /= 16;
-            vertices[i + 1] /= 16;
-            vertices[i + 2] /= 16;
+            Color fill = PlacementBlock.Color;
+            PreviewColor Fill(int face, int material)
+            {
+                float shade = GhostShade(face);
+                return new PreviewColor(fill.R / 255f * shade, fill.G / 255f * shade, fill.B / 255f * shade, GhostAlpha);
+            }
+            faces = PreviewGhost.Faces(units, BakedBlockShape.Cube, (face, material, _, _) => Fill(face, material),
+                Fill, size: 1f / 16f, flat: true).ToArray();
         }
-        SetPreviewGeometry(vertices);
+        SetPreviewGeometry(edges, faces);
     }
 
     /// <summary>The cells of the player that a clip at this origin would write.</summary>
@@ -238,9 +305,8 @@ public partial class MainWindow
         var max = new Cell(origin.X + clip.SizeX - 1, origin.Y + clip.SizeY - 1, origin.Z + clip.SizeZ - 1);
         SetPreviewGeometry(
         [
-            .. BuildConnectedGroupOutlinePreviewVertices(cells, 0.03, default),
-            .. BuildPreviewSurfaceVertices([], PreviewValidColor,
-                skipped.Where(cell => cell != eye).ToHashSet(), PreviewRefusedColor, includeInternalCellEdges: true),
+            .. PreviewMesh.Outline(cells, PreviewLineColor(PreviewValidColor)),
+            .. PreviewMesh.Outline(skipped.Where(cell => cell != eye).ToHashSet(), PreviewLineColor(PreviewRefusedColor)),
             .. BuildSelectionOutlinePreviewVertices(origin, max)
         ]);
     }

@@ -188,12 +188,9 @@ public partial class MainWindow
                 return;
             }
 
-            double width = await Dispatcher.InvokeAsync(
-                () => GetConnectedComponentOutlineWidth(component),
-                DispatcherPriority.Render).Task.ConfigureAwait(false);
-
-            float[] vertices = await Task.Run(
-                () => BuildConnectedGroupOutlinePreviewVertices(component.Cells, width, token), token)
+            PreviewColor line = PreviewLineColor(PreviewValidColor);
+            PreviewEdge[] edges = await Task.Run(
+                () => PreviewMesh.Outline(component.Cells, line, cancellationToken: token).ToArray(), token)
                 .ConfigureAwait(false);
 
             Cell? retryAfterBuild = null;
@@ -237,7 +234,7 @@ public partial class MainWindow
                     _connectedPreviewPendingSourceId = null;
                 }
                 _lastPreviewSignature = $"connected-group:{sourceId}|{revision}";
-                SetPreviewGeometry(vertices);
+                SetPreviewGeometry(edges);
                 CoordinatesLabel.Text = $"{_connectedPreviewCells.Count:N0} blocks";
                 ModeLabelText(_connectedPreviewCells.Count > 0);
             }, DispatcherPriority.Render).Task.ConfigureAwait(false);
