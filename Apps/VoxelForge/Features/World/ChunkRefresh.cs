@@ -172,10 +172,10 @@ public partial class MainWindow
         }
 
         // A descriptor may span millions of render chunks. Only already-known
-        // chunks can have stale resident visuals/builds that need removal, so
+        // chunks (current or waiting for a rebuild) can have visuals to remove, so
         // intersect that bounded set directly instead of enumerating descriptor
         // volume.
-        foreach (RenderChunkKey key in _chunkMeshesKnown)
+        foreach (RenderChunkKey key in _chunkMeshesKnown.Concat(_chunkMeshesStale))
             if (ChunkIntersectsChangedBounds(key))
                 affectedPrimary.Add(key);
 
