@@ -186,7 +186,7 @@ public partial class MainWindow
 
     private AimFace? AimFaceAt(Point point)
     {
-        if (_smallBlocksMode || _ghostClip is not null || IsSelectionToolActive() || _activeTab == "attributes" ||
+        if (_smallBlocksMode || _ghostClip is null && IsSelectionToolActive() || _activeTab == "attributes" ||
             _brushMode == "Drawing" && _drawingAxis is not null ||
             GetHit(point) is not { IsFloor: false } hit || !_voxels.TryGetValue(hit.Cell, out BlockDefinition? block) ||
             block.CustomShapeVoxels is not null)
