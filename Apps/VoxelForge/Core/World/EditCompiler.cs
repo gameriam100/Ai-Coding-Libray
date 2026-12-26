@@ -38,6 +38,11 @@ internal readonly record struct EditWorld(int Height, int MaxHorizontal, int? Lo
 {
     public int MinHorizontal => Lowest ?? -MaxHorizontal;
     public bool Contains(int x, int z) => x >= MinHorizontal && x <= MaxHorizontal && z >= MinHorizontal && z <= MaxHorizontal;
+
+    /// <summary>True when a box of microvoxels lies inside.</summary>
+    public bool ContainsMicro(long minX, long minY, long minZ, long maxX, long maxY, long maxZ) =>
+        minX >= MinHorizontal * 16L && maxX <= MaxHorizontal * 16L + 15 && minY >= 0 && maxY < Height * 16L &&
+        minZ >= MinHorizontal * 16L && maxZ <= MaxHorizontal * 16L + 15;
 }
 
 /// <summary>Turns building operations into the new values of what they change.</summary>

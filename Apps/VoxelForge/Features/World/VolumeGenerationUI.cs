@@ -156,14 +156,8 @@ public partial class MainWindow
             long maxX = checked((long)originX + width - 1L);
             long maxY = checked((long)originY + height - 1L);
             long maxZ = checked((long)originZ + depth - 1L);
-            long horizontalLimit = (long)MaxHorizontalBlockCoordinate * 16L;
-            if (originX < -horizontalLimit || maxX > horizontalLimit ||
-                originZ < -horizontalLimit || maxZ > horizontalLimit)
-            {
-                error = "Outside world";
-                return false;
-            }
-            if (originY < 0 || maxY >= (long)WorldHeight * 16L)
+            // The 3D Maker has its own small room.
+            if (!EditBounds.ContainsMicro(originX, originY, originZ, maxX, maxY, maxZ))
             {
                 error = "Outside world";
                 return false;
@@ -509,6 +503,8 @@ public partial class MainWindow
                 token.ThrowIfCancellationRequested();
                 if (_voxelRevision != revision) continue;
                 if (prepared is null) return "Space used";
+                // Asked here, at the swap: the player walks while the edit is prepared.
+                if (PlayerBody() is PlayerVolume body && VolumeGenerationMerge.Buries(regions, body)) return "Blocked";
                 if (!FitsWorldLimits(prepared)) return "World full";
                 PushUndo();
                 _strokeUndoCaptured = false;

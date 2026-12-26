@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 
 namespace VoxelForge.Native;
 
@@ -19,6 +20,13 @@ internal static class VolumeGenerationMerge
         if (region.CountOccupied(bounds) != page.OccupiedCount)
             throw new InvalidDataException("A generated page's occupancy count does not match its payload.");
         return region;
+    }
+
+    /// <summary>True when a region would put a small block where the player is.</summary>
+    public static bool Buries(IReadOnlyList<MicroVoxelRegionDescriptor> additions, PlayerVolume player)
+    {
+        MicroVoxelRegionBounds body = player.MicroBounds();
+        return additions.Any(region => region.IntersectsOccupied(body));
     }
 
     /// <summary>
