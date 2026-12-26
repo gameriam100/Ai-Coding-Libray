@@ -72,7 +72,7 @@ public partial class MainWindow
                 MotionResolutionPercent = _motionScalePercent,
                 UiSize = _uiSize, TouchHud = _touchHudMode, ShowFps = _showFps, ShowDiagnostics = _showDiagnosticsBox,
                 RenderScaleMigrationVersion = 1,
-                VisualQualityMigrationVersion = 4,
+                VisualQualityMigrationVersion = HardwareTuner.SettingsVersion,
                 SkylightLightingVersion = 1,
                 ShowEditorGrid = _showEditorGrid,
                 GridDetail = _gridDetail,
@@ -120,6 +120,8 @@ public partial class MainWindow
         }
         catch { }
     }
+
+    private bool _presetMigrated;
 
     private void LoadUserSettings()
     {
@@ -197,6 +199,9 @@ public partial class MainWindow
                 ? data.GraphicsPreset
                 : "Custom";
             _graphicsPresetInitialized = true;
+            string migrated = HardwareTuner.MigratePreset(_graphicsPreset, data.VisualQualityMigrationVersion);
+            _presetMigrated |= migrated != _graphicsPreset;
+            _graphicsPreset = migrated;
             if (applyBalancedDefaults)
             {
                 _renderDistanceBlocks = 6 * RenderChunkSize;
@@ -218,7 +223,7 @@ public partial class MainWindow
                 _renderBackend.SetSkyTimeSpeed(savedSkySpeed);
             }
             if (_blocks.Any(b => b.Id == data.SelectedBlockId)) SelectedBlock = VisibleBlock(FindBlock(data.SelectedBlockId));
-            if (applyVisualDefaults || restoreWorldRenderDefaults || restorePreviewOverlayDefaults) SaveUserSettings();
+            if (data.VisualQualityMigrationVersion < HardwareTuner.SettingsVersion) SaveUserSettings();
         }
         catch (Exception exception)
         {

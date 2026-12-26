@@ -23,6 +23,12 @@ internal readonly record struct HardwareTuning(
 
 internal static class HardwareTuner
 {
+    public const int SettingsVersion = 5;
+
+    /// <summary>"Low" was the old default nobody chose: before version 5 it becomes "Auto", once.</summary>
+    public static string MigratePreset(string preset, int settingsVersion) =>
+        settingsVersion < SettingsVersion && preset == "Low" ? "Auto" : preset;
+
     private const long Mb = 1024L * 1024L;
     private const long Gb = 1024L * Mb;
 
@@ -30,9 +36,11 @@ internal static class HardwareTuner
     {
         string gpu = (info.GpuName ?? "").ToUpperInvariant();
         bool intel = gpu.Contains("INTEL");
-        bool arc = intel && gpu.Contains("ARC");
+        // Only the A and B series cards (A380, B580) are discrete; "Arc Graphics" is built into the CPU.
+        bool arcNamed = intel && gpu.Contains("ARC");
+        bool arc = arcNamed && System.Text.RegularExpressions.Regex.IsMatch(gpu, @"\b[AB]\d{2,3}M?\b");
         // Plain "Intel(R) HD/UHD Graphics" is far weaker than Iris Xe.
-        bool weakIntel = intel && !arc && !gpu.Contains("IRIS") && gpu.Contains("HD GRAPHICS");
+        bool weakIntel = intel && !arcNamed && !gpu.Contains("IRIS") && gpu.Contains("HD GRAPHICS");
         // Integrated GPUs report a token amount of dedicated memory; ignore it there.
         bool discrete = arc || gpu.Contains("GEFORCE") || gpu.Contains("RTX") || gpu.Contains("GTX") ||
             gpu.Contains("QUADRO") || gpu.Contains("RADEON RX") || gpu.Contains("RADEON PRO");
