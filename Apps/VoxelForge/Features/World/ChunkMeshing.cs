@@ -43,10 +43,11 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Simple shapes are meshed with their interior faces; complex ones go to the ray
-    /// volume, where their neighbours still cull against them.
+    /// Simple shapes, and a chunk's complex ones when they are few, are meshed with their
+    /// interior faces; the rest go to the ray volume, where their neighbours still cull
+    /// against them.
     /// </summary>
-    private static void BuildCustomBlocks(
+    private void BuildCustomBlocks(
         RenderChunkKey key, List<BakedBlockInstance> instances,
         IReadOnlyDictionary<string, BakedCustomShapeSnapshot> customShapes,
         byte[] occupancy, BakedBlockShape?[] shapeAt,
@@ -86,7 +87,8 @@ public partial class MainWindow
 
         var meshed = new List<BakedPlacement>(placements.Count);
         var ray = new List<BakedPlacement>();
-        BakedChunkMesher.Split(placements, meshed, ray);
+        BakedChunkMesher.Split(placements, meshed, ray,
+            BakedChunkMesher.ComplexQuadBudget(_hardwareTuning.Tier));
 
         // Ray shapes reach the far chunk through the assembler, merged with microvoxels.
         foreach (BakedPlacement placement in meshed)
