@@ -44,6 +44,12 @@ internal static class RegionLodDiagnostics
         Require(RegionLod.Level(0, 95, 100) == 0 && RegionLod.Level(1, 95, 100) == 1, "Keeps its form below.");
         Require(RegionLod.Level(0, 109, 100) == 1 && RegionLod.Level(1, 91, 100) == 0, "Swaps outside the band.");
         Require(RegionLod.Level(1, 1000, 0) == 0, "Off.");
+        Require(RegionLod.Wanted(0, false, 95, 100, farOnly: true) == (1, true) &&
+            RegionLod.Wanted(1, true, 95, 100, farOnly: false) == (0, true) &&
+            RegionLod.Wanted(1, false, 95, 100, farOnly: false) == (1, false),
+            "A forced far mesh goes back to chunks in the band.");
+        Require(RegionLod.Wanted(1, true, 109, 100, farOnly: false) == (1, false) &&
+            RegionLod.Wanted(0, true, 95, 100, farOnly: false) == (0, false), "Forced ends.");
         Require(RegionLod.Level(0, 599, 100) == 1 && RegionLod.Level(0, 609, 100) == 2 &&
             RegionLod.Level(2, 595, 100) == 2 && RegionLod.Level(2, 591, 100) == 1, "Level 2 at six times.");
         Require(RegionLod.Level(0, 1209, 100) == 3 && RegionLod.Level(3, 1195, 100) == 3 &&

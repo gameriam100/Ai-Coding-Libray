@@ -9,6 +9,9 @@ public partial class MainWindow
     /// <summary>Chunks whose last build made far data only.</summary>
     private readonly HashSet<RenderChunkKey> _farOnlyChunks = new();
     private readonly List<RenderChunkKey> _farOnlyUpgradeBuffer = new();
+    private readonly List<int> _deferredUpgrades = new();
+    // Far-only chunks that need more, to be sent back once their build has arrived.
+    private readonly HashSet<RenderChunkKey> _awaitingUpgrade = new();
     // The camera, its lead and the switch distance the far-only choices were made with.
     private (Point3D Eye, Vector3D Lead, float Switch) _detailView;
 
@@ -35,6 +38,20 @@ public partial class MainWindow
     private bool AwaitsFullDetail(RenderChunkKey key) =>
         _farOnlyChunks.Contains(key) && !_chunkMeshesKnown.Contains(key);
 
+    /// <summary>More than <see cref="StreamingPolicy.DraftBurst"/> wanted chunks show nothing.</summary>
+    private bool HasManyHoles(Func<RenderChunkKey, bool> wanted)
+    {
+        if (_detailView.Switch <= 0) return false;
+        int holes = 0;
+        foreach (RenderChunkKey key in _cachedRenderChunkKeys)
+        {
+            if (!wanted(key) || _chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key) ||
+                _farOnlyChunks.Contains(key) || _chunkMeshesStale.Contains(key)) continue;
+            if (++holes > StreamingPolicy.DraftBurst) return true;
+        }
+        return false;
+    }
+
     /// <summary>
     /// Sends far-only chunks that are about to be seen as chunks back to streaming. Their far
     /// data stays on screen until the full build arrives.
@@ -43,16 +60,25 @@ public partial class MainWindow
     {
         var (eye, switchDistance) = CurrentDetailView();
         var lead = new Vector3D(focus.AheadX - focus.X, focus.AheadY - focus.Y, focus.AheadZ - focus.Z);
-        if (switchDistance == _detailView.Switch && (eye - _detailView.Eye).LengthSquared < 16 &&
-            (lead - _detailView.Lead).LengthSquared < 16) return;
-        _detailView = (eye, lead, switchDistance);
+        if (switchDistance != _detailView.Switch || (eye - _detailView.Eye).LengthSquared >= 16 ||
+            (lead - _detailView.Lead).LengthSquared >= 16)
+        {
+            _detailView = (eye, lead, switchDistance);
+            foreach (RenderChunkKey key in _farOnlyChunks)
+                if (_chunkMeshesKnown.Contains(key) && !IsFarOnlyNow(key))
+                    _awaitingUpgrade.Add(key);
+        }
+        if (_awaitingUpgrade.Count == 0) return;
 
+        // Normally only the builds in flight wait here, so this is cheap on every pass.
         _farOnlyUpgradeBuffer.Clear();
-        foreach (RenderChunkKey key in _farOnlyChunks)
-            if (_chunkMeshesKnown.Contains(key) && !_chunkBuildCancellations.ContainsKey(key) && !IsFarOnlyNow(key))
+        foreach (RenderChunkKey key in _awaitingUpgrade)
+            if (!_chunkBuildCancellations.ContainsKey(key))
                 _farOnlyUpgradeBuffer.Add(key);
         foreach (RenderChunkKey key in _farOnlyUpgradeBuffer)
         {
+            _awaitingUpgrade.Remove(key);
+            if (!_farOnlyChunks.Contains(key) || !_chunkMeshesKnown.Contains(key) || IsFarOnlyNow(key)) continue;
             _meshCache.Remove(CacheKey(key));
             _chunkMeshesKnown.Remove(key);
             _chunkMeshesStale.Add(key);

@@ -311,6 +311,10 @@ public partial class MainWindow
             long snapshotBudgetStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             long snapshotBudgetTicks = (long)(snapshotPreparationBudgetMs *
                 System.Diagnostics.Stopwatch.Frequency / 1000.0);
+            // A chunk that shows nothing is a hole; one that waits for full detail is on screen
+            // as far mesh already. Holes go first, except right beside the camera.
+            _deferredUpgrades.Clear();
+            bool drafting = HasManyHoles(Wanted);
             for (int i = 0; i < _cachedRenderChunkKeys.Length; i++)
             {
                 if (queued > 0 &&
@@ -322,6 +326,13 @@ public partial class MainWindow
                 RenderChunkKey key = _cachedRenderChunkKeys[i];
                 if (!Wanted(key)) continue;
                 if (_chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key)) continue;
+                bool beside = StreamingPolicy.IsBeside(
+                    key.X - cameraChunkX, key.Y - cameraChunkY, key.Z - cameraChunkZ);
+                if (AwaitsFullDetail(key) && !beside)
+                {
+                    _deferredUpgrades.Add(i);
+                    continue;
+                }
                 if (!admission.TryAdmit(i))
                 {
                     // Chunks behind may stay out; a missing one in view shortens the distance.
@@ -331,9 +342,23 @@ public partial class MainWindow
                             horizontalRadiusChunks, verticalRadiusChunks);
                     break;
                 }
-                QueueChunkBuild(key, bypassDebounce: true);
+                QueueChunkBuild(key, bypassDebounce: true,
+                    draft: drafting && !beside && !_chunkMeshesStale.Contains(key));
                 queued++;
                 if (queued >= buildSlots) break;
+            }
+            foreach (int i in _deferredUpgrades)
+            {
+                if (queued >= buildSlots || snapshotBudgetSpent) break;
+                if (queued > 0 &&
+                    System.Diagnostics.Stopwatch.GetTimestamp() - snapshotBudgetStarted >= snapshotBudgetTicks)
+                {
+                    snapshotBudgetSpent = true;
+                    break;
+                }
+                if (!admission.TryAdmit(i)) break;
+                QueueChunkBuild(_cachedRenderChunkKeys[i], bypassDebounce: true);
+                queued++;
             }
             used = admission.Used;
             if (admission.Evicted > 0) OpenGlViewport?.InvalidateVisual();

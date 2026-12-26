@@ -26,6 +26,8 @@ internal static class StreamingPolicyDiagnostics
     {
         Require(StreamingPolicy.IsNear(3, 0, 0) && StreamingPolicy.IsNear(2, -3, 2) &&
             !StreamingPolicy.IsNear(3, 0, 1) && !StreamingPolicy.IsNear(0, 4, 0), "Near is three chunks around.");
+        Require(StreamingPolicy.IsBeside(1, -1, 1) && !StreamingPolicy.IsBeside(2, 0, 0) &&
+            !StreamingPolicy.IsBeside(0, -2, 0) && !StreamingPolicy.IsBeside(0, 0, 2), "Beside is the touching chunks.");
         StreamingFocus east = East();
         double Rank(int x, int z) => StreamingPolicy.Priority(x, 0, z, east);
         Require(Rank(-3, 0) < Rank(4, 0), "The nearest ring comes first, also behind.");

@@ -17,7 +17,7 @@ using System.Windows.Threading;
 namespace VoxelForge.Native;
 public partial class MainWindow
 {
-    private void QueueChunkBuild(RenderChunkKey key, bool bypassDebounce = false)
+    private void QueueChunkBuild(RenderChunkKey key, bool bypassDebounce = false, bool draft = false)
     {
         if (!_renderChunksEnabled) return;
         // Layer bases captured below must match the atlas the renderer will hold.
@@ -61,7 +61,11 @@ public partial class MainWindow
             (DateTime.UtcNow - dirtyAt).TotalMilliseconds < 120.0) return;
 
         // A rebuild of a chunk that had its full data keeps it, so its look does not change.
-        bool farOnly = IsFarOnlyNow(key) && (!_chunkMeshesStale.Contains(key) || _farOnlyChunks.Contains(key));
+        // A draft is far data for a chunk that needs more; it goes back for that.
+        bool farNow = IsFarOnlyNow(key);
+        bool farOnly = draft || (farNow && (!_chunkMeshesStale.Contains(key) || _farOnlyChunks.Contains(key)));
+        draft &= !farNow;
+        if (draft) _awaitingUpgrade.Add(key);
         if (farOnly) _farOnlyChunks.Add(key);
         else _farOnlyChunks.Remove(key);
         _chunkMeshesKnown.Add(key);

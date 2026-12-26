@@ -33,6 +33,10 @@ internal static class StreamingPolicy
     public static bool IsNear(int dx, int dy, int dz) =>
         Math.Abs((long)dy) <= NearRadius && (long)dx * dx + (long)dz * dz <= NearRadius * NearRadius;
 
+    /// <summary>The camera's chunk and those touching it.</summary>
+    public static bool IsBeside(int dx, int dy, int dz) =>
+        Math.Abs((long)dx) <= 1 && Math.Abs((long)dy) <= 1 && Math.Abs((long)dz) <= 1;
+
     /// <summary>0 near, 1 in front, 2 the rest.</summary>
     public static int Tier(int chunkX, int chunkY, int chunkZ, StreamingFocus focus)
     {
@@ -53,6 +57,12 @@ internal static class StreamingPolicy
     }
 
     public static int Chunk(double block) => (int)Math.Floor(block / ChunkSize);
+
+    /// <summary>
+    /// With more chunks than this showing nothing (first load, teleport), each first gets its
+    /// far data as a draft: the whole view is there at once and sharpens near to far.
+    /// </summary>
+    public const int DraftBurst = 128;
 
     /// <summary>Extra blocks, so a chunk has its full data before its region can be drawn from its chunks.</summary>
     public const float FullDetailMargin = 24f;
