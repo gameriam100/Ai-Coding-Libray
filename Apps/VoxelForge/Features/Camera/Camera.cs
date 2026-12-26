@@ -57,6 +57,11 @@ public partial class MainWindow
             camera.Width = Math.Max(64.0, EffectiveRenderDistanceBlocks * 2.0);
             camera.NearPlaneDistance = 0.1;
             camera.FarPlaneDistance = 20000;
+            if (_meshCache.Count > 0)
+            {
+                _chunkBuildQueueDirty = true;
+                UpdateChunkVisibility();
+            }
             if (refreshSelectionOverlay) RefreshSelectionOverlayAfterCameraChange();
             if (updateVisibility) UpdateChunkVisibilityForCameraMovement();
             if (invalidateViewport) RequestViewportRender();

@@ -74,7 +74,8 @@ public partial class MainWindow
         long cached = _meshCache.Bytes;
         long wanted = _chunkBytesTotal - cached + _renderBackend.PendingChunkUploadBytes +
             MemoryBudget.MaxLoadsInFlight * ChunkEstimateBytes;
-        long allowed = ChunkCacheBudget.Bytes(MemoryBudget.TotalLimitBytes, MemoryBudget.GpuLimitBytes,
+        // The 2D view draws all that is loaded, so it keeps nothing for later.
+        long allowed = _twoDMode && !_isInteractive ? 0 : ChunkCacheBudget.Bytes(MemoryBudget.TotalLimitBytes, MemoryBudget.GpuLimitBytes,
             MemoryBudget.GpuBytes, wanted,
             MemoryBudget.Pressure != MemoryPressure.Normal || MemoryBudget.ViewRadiusCap != int.MaxValue);
         bool removed = false;
