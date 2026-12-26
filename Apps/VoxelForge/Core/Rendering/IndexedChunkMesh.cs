@@ -8,6 +8,10 @@ internal sealed record IndexedChunkMesh(PackedVoxelVertex[] Vertices, int QuadCo
 {
     public static IndexedChunkMesh Empty { get; } = new(Array.Empty<PackedVoxelVertex>(), 0);
     public bool IsEmpty => QuadCount == 0 && !HasRayVoxelData && !HasDetails;
+    /// <summary>RG8 18^3 light volume; null means full skylight and no block light.</summary>
+    public byte[]? Light { get; init; }
+    /// <summary>Face pairs joined through this chunk, kept even when it has no faces.</summary>
+    public ushort Connectivity { get; init; } = ChunkVisibilityGraph.AllConnected;
     public DetailBatch[] Details { get; init; } = Array.Empty<DetailBatch>();
     public bool HasDetails => Details.Length > 0;
     public RayVoxelChunkData RayVoxelData { get; init; } = RayVoxelChunkData.Empty;
@@ -23,7 +27,7 @@ internal sealed record IndexedChunkMesh(PackedVoxelVertex[] Vertices, int QuadCo
     public int IndexCount => checked(QuadCount * 6);
     public int BaseIndexCount => checked(BaseQuadCount * 6);
     public long UploadBytes => checked((long)Vertices.Length * PackedVoxelVertexBuilder.Stride +
-        RayVoxelData.UploadBytes + Details.Sum(d => (long)d.Instances.Length * sizeof(float)));
+        (Light?.Length ?? 0) + RayVoxelData.UploadBytes + Details.Sum(d => (long)d.Instances.Length * sizeof(float)));
 }
 
 internal static class IndexedChunkMeshBuilder

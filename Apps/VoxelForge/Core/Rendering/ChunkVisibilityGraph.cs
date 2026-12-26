@@ -107,6 +107,19 @@ internal sealed class ChunkVisibilityGraph
         Revision++;
     }
 
+    /// <summary>Inclusive chunk box around every stored chunk; chunks outside it are open.</summary>
+    public bool TryGetBounds(out (int X, int Y, int Z) min, out (int X, int Y, int Z) max)
+    {
+        min = (int.MaxValue, int.MaxValue, int.MaxValue);
+        max = (int.MinValue, int.MinValue, int.MinValue);
+        foreach (var (x, y, z) in _chunks.Keys)
+        {
+            min = (Math.Min(min.X, x), Math.Min(min.Y, y), Math.Min(min.Z, z));
+            max = (Math.Max(max.X, x), Math.Max(max.Y, y), Math.Max(max.Z, z));
+        }
+        return _chunks.Count > 0;
+    }
+
     public ushort Get((int X, int Y, int Z) chunk) => _chunks.GetValueOrDefault(chunk, AllConnected);
 
     /// <summary>

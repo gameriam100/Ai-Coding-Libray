@@ -8,7 +8,7 @@ internal readonly record struct ChunkOccupancyColumnSnapshot(
 
 /// <summary>
 /// Expands immutable RLE column-transition snapshots into a chunk's 18-cubed
-/// occupancy halo. The caller captures transitions from live world storage;
+/// occupancy halo (or a larger cube when light needs padding). The caller captures transitions from live world storage;
 /// this CPU-heavy expansion can then run on a mesh worker without touching it.
 /// </summary>
 internal static class ChunkOccupancySnapshotBuilder
@@ -20,26 +20,27 @@ internal static class ChunkOccupancySnapshotBuilder
         int minY,
         int maxY,
         IReadOnlyList<ChunkOccupancyColumnSnapshot> columns,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int size = HaloSize)
     {
         ArgumentNullException.ThrowIfNull(columns);
-        var occupancy = new byte[HaloSize * HaloSize * HaloSize];
+        var occupancy = new byte[size * size * size];
         for (int columnIndex = 0; columnIndex < columns.Count; columnIndex++)
         {
             if ((columnIndex & 15) == 0) cancellationToken.ThrowIfCancellationRequested();
             ChunkOccupancyColumnSnapshot column = columns[columnIndex];
-            if ((uint)column.LocalX >= HaloSize || (uint)column.LocalZ >= HaloSize)
+            if ((uint)column.LocalX >= size || (uint)column.LocalZ >= size)
                 throw new ArgumentOutOfRangeException(nameof(columns), "Column coordinates must fit the chunk halo.");
 
-            int columnOffset = column.LocalX + HaloSize * HaloSize * column.LocalZ;
+            int columnOffset = column.LocalX + size * size * column.LocalZ;
             if (column.Transitions.Length == 0)
             {
                 if (!column.FallbackOccupied) continue;
                 for (int y = minY; y <= maxY; y++)
                 {
                     int localY = y - originY + 1;
-                    if ((uint)localY < HaloSize)
-                        occupancy[columnOffset + HaloSize * localY] = 1;
+                    if ((uint)localY < size)
+                        occupancy[columnOffset + size * localY] = 1;
                 }
                 continue;
             }
@@ -54,8 +55,8 @@ internal static class ChunkOccupancySnapshotBuilder
                     for (int y = currentY; y < endY; y++)
                     {
                         int localY = y - originY + 1;
-                        if ((uint)localY < HaloSize)
-                            occupancy[columnOffset + HaloSize * localY] = 1;
+                        if ((uint)localY < size)
+                            occupancy[columnOffset + size * localY] = 1;
                     }
                 }
                 currentY = endY;
@@ -67,12 +68,31 @@ internal static class ChunkOccupancySnapshotBuilder
                 for (int y = currentY; y <= maxY; y++)
                 {
                     int localY = y - originY + 1;
-                    if ((uint)localY < HaloSize)
-                        occupancy[columnOffset + HaloSize * localY] = 1;
+                    if ((uint)localY < size)
+                        occupancy[columnOffset + size * localY] = 1;
                 }
             }
         }
 
         return occupancy;
+    }
+
+    /// <summary>True when a column has an empty cell below its highest block inside [minY, maxY].</summary>
+    public static bool HasAirBelow(IReadOnlyList<RleSurfaceTransition> transitions, bool fallbackOccupied,
+        int minY, int maxY, int surfaceHeight)
+    {
+        int top = Math.Min(maxY + 1, surfaceHeight);
+        if (top <= minY) return false;
+        if (transitions.Count == 0) return !fallbackOccupied;
+        int currentY = minY;
+        bool occupied = transitions[0].BelowType != 0;
+        foreach (RleSurfaceTransition transition in transitions)
+        {
+            int endY = Math.Clamp(transition.Y, minY, maxY + 1);
+            if (!occupied && currentY < Math.Min(endY, top)) return true;
+            currentY = endY;
+            occupied = transition.AboveType != 0;
+        }
+        return !occupied && currentY < top;
     }
 }
