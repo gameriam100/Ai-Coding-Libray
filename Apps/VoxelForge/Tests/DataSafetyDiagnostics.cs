@@ -32,7 +32,7 @@ internal static class DataSafetyDiagnostics
         var cells = new List<(Cell, ushort)>();
         for (int x = -16; x < 64; x++)
         for (int y = 0; y < 80; y++)
-        for (int z = 0; z < 80; z++) cells.Add((new Cell(x, y, z), (ushort)(1 + ((x + 3 * y + 7 * z) & 3))));
+        for (int z = 0; z < 80; z++) cells.Add((new Cell(x, y, z), (ushort)(1 + ((x + 2 * y + 3 * z) & 3))));
         cells.Add((new Cell(200, 3, -40), 3));
         var (pages, single) = MicroPageCompactor.Split(cells);
         Check(pages.Count == 125 && single.Count == 1, $"pages {pages.Count}, single {single.Count}");
