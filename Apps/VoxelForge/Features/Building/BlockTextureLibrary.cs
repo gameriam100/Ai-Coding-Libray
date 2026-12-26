@@ -35,14 +35,11 @@ internal static class BlockTextureLibrary
 
     private static IReadOnlyDictionary<string, BitmapSource> Load()
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "Assets", "Textures", "block_texture_atlas_16x16.png");
-        if (!File.Exists(path))
-            throw new FileNotFoundException("The built-in 16x16 block texture atlas was not packaged with VoxelForge.", path);
-
+        using Stream stripStream = AssetSource.Open(AssetSource.BlockAtlas);
         var atlas = new BitmapImage();
         atlas.BeginInit();
         atlas.CacheOption = BitmapCacheOption.OnLoad;
-        atlas.UriSource = new Uri(path, UriKind.Absolute);
+        atlas.StreamSource = stripStream;
         atlas.EndInit();
         atlas.Freeze();
 
@@ -58,14 +55,11 @@ internal static class BlockTextureLibrary
         }
 
         
-        string naturePath = Path.Combine(AppContext.BaseDirectory, "Assets", "Textures", "block_nature_atlas_16x16.png");
-        if (!File.Exists(naturePath))
-            throw new FileNotFoundException("The updated nature block texture atlas was not packaged with VoxelForge.", naturePath);
-
+        using Stream natureStream = AssetSource.Open(AssetSource.NatureAtlas);
         var natureAtlas = new BitmapImage();
         natureAtlas.BeginInit();
         natureAtlas.CacheOption = BitmapCacheOption.OnLoad;
-        natureAtlas.UriSource = new Uri(naturePath, UriKind.Absolute);
+        natureAtlas.StreamSource = natureStream;
         natureAtlas.EndInit();
         natureAtlas.Freeze();
 
@@ -88,13 +82,11 @@ internal static class BlockTextureLibrary
             textures[natureTextureNames[i]] = tile;
         }
 
-        string colorPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Textures", "block_color_atlas_16x16.png");
-        if (!File.Exists(colorPath))
-            throw new FileNotFoundException("The color block texture atlas was not packaged with VoxelForge.", colorPath);
+        using Stream colorStream = AssetSource.Open(AssetSource.ColorAtlas);
         var colorAtlas = new BitmapImage();
         colorAtlas.BeginInit();
         colorAtlas.CacheOption = BitmapCacheOption.OnLoad;
-        colorAtlas.UriSource = new Uri(colorPath, UriKind.Absolute);
+        colorAtlas.StreamSource = colorStream;
         colorAtlas.EndInit();
         colorAtlas.Freeze();
         string[] colorTextureNames =

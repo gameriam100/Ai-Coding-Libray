@@ -23,4 +23,8 @@
     <Compile Include="../Features/Building/BakedChunkMesher.cs" Link="Source/BakedChunkMesher.cs" />
     <Compile Include="../Diagnostics/Performance/RleVoxelStorageDiagnostics.cs" Link="Source/RleVoxelStorageDiagnostics.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- AssetDiagnostics reads one built-in file the way the app does. -->
+    <EmbeddedResource Include="../Sky/sky.config.json" LogicalName="Sky/sky.config.json" />
+  </ItemGroup>
 </Project>

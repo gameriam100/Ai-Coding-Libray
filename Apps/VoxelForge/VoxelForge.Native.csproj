@@ -54,6 +54,15 @@
     <Content Include="Assets/Textures/block_nature_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets/Textures/block_color_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Built in too, so VoxelForge.exe starts alone; the copies above still win (Core/AssetSource.cs). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets/Textures/block_texture_atlas_16x16.png" LogicalName="Assets/Textures/block_texture_atlas_16x16.png" />
+    <EmbeddedResource Include="Assets/Textures/block_nature_atlas_16x16.png" LogicalName="Assets/Textures/block_nature_atlas_16x16.png" />
+    <EmbeddedResource Include="Assets/Textures/block_color_atlas_16x16.png" LogicalName="Assets/Textures/block_color_atlas_16x16.png" />
+    <EmbeddedResource Include="Sky/sky.config.json" LogicalName="Sky/sky.config.json" />
+    <EmbeddedResource Include="Sky/Shaders/skybox.vert" LogicalName="Sky/Shaders/skybox.vert" />
+    <EmbeddedResource Include="Sky/Shaders/skybox.frag" LogicalName="Sky/Shaders/skybox.frag" />
+  </ItemGroup>
   <ItemGroup>
     <ApplicationDefinition Include="App/App.xaml" />
     <Page Include="UI/Windows/MainWindow.xaml" />

@@ -52,18 +52,8 @@ internal sealed class SkyboxMesh : IDisposable
 
     public SkyboxMesh()
     {
-        string skyDirectory = Path.Combine(AppContext.BaseDirectory, "Sky");
-        string configPath = Path.Combine(skyDirectory, "sky.config.json");
-        string shaderDirectory = Path.Combine(skyDirectory, "Shaders");
-        string vertexPath = Path.Combine(shaderDirectory, "skybox.vert");
-        string fragmentPath = Path.Combine(shaderDirectory, "skybox.frag");
-
-        if (!File.Exists(configPath))
-            throw new FileNotFoundException("Sky configuration was not copied to the application output.", configPath);
-        if (!File.Exists(vertexPath) || !File.Exists(fragmentPath))
-            throw new FileNotFoundException("Sky shader files were not copied to the application output.", vertexPath);
-
-        using JsonDocument config = JsonDocument.Parse(File.ReadAllText(configPath));
+        string configJson = AssetSource.ReadText(AssetSource.SkyConfig);
+        using JsonDocument config = JsonDocument.Parse(configJson);
         JsonElement skybox = config.RootElement.GetProperty("skybox");
         JsonElement celestial = skybox.GetProperty("celestial");
         JsonElement sunConfig = celestial.GetProperty("sun");
@@ -109,9 +99,9 @@ internal sealed class SkyboxMesh : IDisposable
         if (_keyframes.Length < 2)
             throw new InvalidDataException("Sky requires at least two color keyframes.");
 
-        _clock = SkyTimeSystem.Load(configPath);
-        string vertexSource = File.ReadAllText(vertexPath);
-        string fragmentSource = File.ReadAllText(fragmentPath);
+        _clock = SkyTimeSystem.Parse(configJson);
+        string vertexSource = AssetSource.ReadText(AssetSource.SkyVertexShader);
+        string fragmentSource = AssetSource.ReadText(AssetSource.SkyFragmentShader);
         _program = CreateProgram(vertexSource, fragmentSource);
 
         _cameraForwardLocation = GL.GetUniformLocation(_program, "uCameraForward");
