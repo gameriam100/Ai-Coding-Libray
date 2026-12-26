@@ -17,6 +17,8 @@ public partial class MainWindow
     private bool _touchSeen;
     private bool _touchActive;  // the last input was a finger: first person must not grab the cursor
     private bool _touchActing;  // a tap is being turned into a click
+    private MouseButton? _touchDrag;  // the button a one-finger tool drag holds down
+    private Point _touchDragPoint;
     private long _lastTouchTimestamp;
     private string _touchHudMode = "Auto";
     private Popup? _padPopup;
@@ -67,10 +69,12 @@ public partial class MainWindow
         TouchGesture gesture = default;
         switch (phase)
         {
-            case TouchPhase.Down: gesture = _gestures.Down(id, point.X, point.Y, now); break;
+            case TouchPhase.Down:
+                gesture = _gestures.Down(id, point.X, point.Y, now, !_gestures.Active && FingerDragsTool(point));
+                break;
             case TouchPhase.Move: gesture = _gestures.Move(id, point.X, point.Y, now); break;
             case TouchPhase.Up: gesture = _gestures.Up(id, point.X, point.Y, now); break;
-            case TouchPhase.Cancel: _gestures.Cancel(id); break;
+            case TouchPhase.Cancel: gesture = _gestures.Cancel(id); break;
         }
         ApplyGesture(gesture);
 
@@ -92,8 +96,14 @@ public partial class MainWindow
         bool playing = _isInteractive && !_interactiveMenuOpen;
         switch (gesture.Kind)
         {
-            case TouchGestureKind.Tap: TouchAct(new Point(gesture.X, gesture.Y), breaking: _tapBreaks); break;
-            case TouchGestureKind.LongPress: TouchAct(new Point(gesture.X, gesture.Y), breaking: true); break;
+            case TouchGestureKind.Tap: TouchAct(new Point(gesture.X, gesture.Y), longPress: false); break;
+            case TouchGestureKind.LongPress: TouchAct(new Point(gesture.X, gesture.Y), longPress: true); break;
+            case TouchGestureKind.DragStart:
+                BeginTouchDrag(new Point(gesture.X - gesture.DX, gesture.Y - gesture.DY));
+                MoveTouchDrag(new Point(gesture.X, gesture.Y));
+                break;
+            case TouchGestureKind.DragMove: MoveTouchDrag(new Point(gesture.X, gesture.Y)); break;
+            case TouchGestureKind.DragEnd: EndTouchDrag(); break;
             case TouchGestureKind.Look when playing:
                 _pendingRawMouse.Add(gesture.DX * 1.6, gesture.DY * 1.6);
                 break;
@@ -120,12 +130,11 @@ public partial class MainWindow
     }
 
     /// <summary>Tap and long press become a click of the matching button, so every mode behaves as with a mouse.</summary>
-    private void TouchAct(Point viewportPoint, bool breaking)
+    private void TouchAct(Point viewportPoint, bool longPress)
     {
         bool corners = IsSelectionToolActive() || _ghostClip is not null;
-        MouseButton button = _activeTab == "attributes" ? MouseButton.Left
-            : breaking ? MouseButton.Left : MouseButton.Right;
-        if (corners && !breaking) button = MouseButton.Right;
+        MouseButton button = _activeTab == "attributes" || TouchGestures.Breaks(longPress, _tapBreaks, corners)
+            ? MouseButton.Left : MouseButton.Right;
         _touchActing = true;
         try
         {
@@ -139,6 +148,55 @@ public partial class MainWindow
             });
         }
         finally { _touchActing = false; }
+    }
+
+    /// <summary>In the orbit view a finger draws, or moves a selection handle, instead of turning the camera.</summary>
+    private bool FingerDragsTool(Point viewportPoint)
+    {
+        if (_isInteractive || _ghostClip is not null || _activeTab == "attributes") return false;
+        if (_editorMode == "Drawing") return true;
+        return _editorMode == "Selection" && _selectionA is not null && _selectionB is not null &&
+            HitSelectionHandle(ToRendererViewportPoint(viewportPoint)) is not null;
+    }
+
+    private void BeginTouchDrag(Point viewportPoint)
+    {
+        MouseButton button = _editorMode == "Selection" || _tapBreaks ? MouseButton.Left : MouseButton.Right;
+        _touchDrag = button;
+        _touchDragPoint = viewportPoint;
+        _touchActing = true;
+        try
+        {
+            RunBuildAction("Drag", () =>
+            {
+                _lastMouse = _lastPreviewPoint = ResolveBuildPointerPosition(viewportPoint, menuMouseEdit: false);
+                WorldView_MouseDownCore(button, viewportPoint, nativeInput: true,
+                    inputSource: PointerButtonInputSource.NativeRenderer);
+            });
+        }
+        finally { _touchActing = false; }
+    }
+
+    private void MoveTouchDrag(Point viewportPoint)
+    {
+        if (_touchDrag is not MouseButton button) return;
+        _touchDragPoint = viewportPoint;
+        RunBuildAction("Drag", () => WorldView_MouseMoveCore(viewportPoint,
+            button == MouseButton.Left, button == MouseButton.Right, false, nativeInput: true));
+    }
+
+    private void EndTouchDrag()
+    {
+        if (_touchDrag is not MouseButton button) return;
+        _touchDrag = null;
+        RunBuildAction("Drag", () => WorldView_MouseUpCore(button, _touchDragPoint, nativeInput: true,
+            inputSource: PointerButtonInputSource.NativeRenderer));
+    }
+
+    private void ResetTouch()
+    {
+        _longPressTimer?.Stop();
+        ApplyGesture(_gestures.Reset());
     }
 
     private void TouchHud_Changed(object sender, SelectionChangedEventArgs e)
@@ -183,6 +241,7 @@ public partial class MainWindow
         if (!padFits) { _padPopup.IsOpen = false; SetPadMask(0); }
         if (!actionsFit) _actionPopup.IsOpen = false;
         UpdateTouchHudModeButton();
+        SetPadMask(_padMask); // walking and flying drive a held pad differently
     }
 
     private void UpdateTouchHudModeButton()
@@ -274,6 +333,7 @@ public partial class MainWindow
     /// <summary>In spectate the pad slides the orbit target over the ground.</summary>
     private void MoveFocusFromPad()
     {
+        if (_isInteractive) return; // walking reads the pad as movement keys
         long now = Environment.TickCount64;
         double step = Math.Max(6, _distance * 0.8) * Math.Min(100, now - _padTick) / 1000.0;
         _padTick = now;

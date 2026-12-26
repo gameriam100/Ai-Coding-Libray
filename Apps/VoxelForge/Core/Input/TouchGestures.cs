@@ -1,6 +1,6 @@
 namespace VoxelForge.Native;
 
-internal enum TouchGestureKind { None, Look, Tap, LongPress, PanZoom }
+internal enum TouchGestureKind { None, Look, Tap, LongPress, PanZoom, DragStart, DragMove, DragEnd }
 
 /// <summary>DX/DY are pixels since the last event; Zoom is the finger distance ratio (above 1 = apart).</summary>
 internal readonly record struct TouchGesture(TouchGestureKind Kind, double X = 0, double Y = 0,
@@ -8,6 +8,7 @@ internal readonly record struct TouchGesture(TouchGestureKind Kind, double X = 0
 
 /// <summary>
 /// One finger: drag looks, tap acts, holding still breaks. Two fingers: drag pans, pinch zooms.
+/// A finger put down as "draggable" (on a selection handle, or drawing) drags the tool instead of looking.
 /// Fed with raw contacts; knows nothing about windows.
 /// </summary>
 internal sealed class TouchGestures
@@ -19,12 +20,14 @@ internal sealed class TouchGestures
     private long _startTime;
     private bool _moved;     // past the slop: it can no longer be a tap
     private bool _consumed;  // long press or second finger: nothing more until all fingers lift
+    private bool _draggable;
+    private bool _dragging;
 
     public double Slop { get; set; } = 14;
     public bool Active => _contacts.Count > 0;
     public bool AwaitingLongPress => _contacts.Count == 1 && !_moved && !_consumed;
 
-    public TouchGesture Down(int id, double x, double y, long now)
+    public TouchGesture Down(int id, double x, double y, long now, bool draggable = false)
     {
         _contacts.RemoveAll(contact => contact.Id == id);
         if (_contacts.Count >= 2) return default;
@@ -32,9 +35,14 @@ internal sealed class TouchGestures
         if (_contacts.Count == 1)
         {
             (_startX, _startY, _startTime) = (x, y, now);
-            _moved = _consumed = false;
+            _moved = _consumed = _dragging = false;
+            _draggable = draggable;
         }
-        else _consumed = true;
+        else
+        {
+            _consumed = true;
+            return EndDrag();
+        }
         return default;
     }
 
@@ -59,8 +67,14 @@ internal sealed class TouchGestures
             if (Math.Abs(x - _startX) <= Slop && Math.Abs(y - _startY) <= Slop) return default;
             _moved = true;
             old = new Contact(id, _startX, _startY); // do not lose the movement inside the slop
+            if (_draggable)
+            {
+                _dragging = true;
+                return new TouchGesture(TouchGestureKind.DragStart, x, y, x - old.X, y - old.Y);
+            }
         }
-        return new TouchGesture(TouchGestureKind.Look, x, y, x - old.X, y - old.Y);
+        return new TouchGesture(_dragging ? TouchGestureKind.DragMove : TouchGestureKind.Look,
+            x, y, x - old.X, y - old.Y);
     }
 
     /// <summary>Call while a finger is down and still.</summary>
@@ -76,6 +90,11 @@ internal sealed class TouchGestures
         int index = _contacts.FindIndex(contact => contact.Id == id);
         if (index < 0) return default;
         _contacts.RemoveAt(index);
+        if (_dragging)
+        {
+            _dragging = false;
+            return new TouchGesture(TouchGestureKind.DragEnd, x, y);
+        }
         if (_contacts.Count > 0 || _consumed || _moved) return default;
         return now - _startTime >= LongPressMilliseconds
             ? new TouchGesture(TouchGestureKind.LongPress, _startX, _startY)
@@ -83,8 +102,29 @@ internal sealed class TouchGestures
     }
 
     /// <summary>A contact the system took away must not act.</summary>
-    public void Cancel(int id)
+    public TouchGesture Cancel(int id)
     {
-        if (_contacts.RemoveAll(contact => contact.Id == id) > 0) _consumed = true;
+        if (_contacts.RemoveAll(contact => contact.Id == id) == 0) return default;
+        _consumed = true;
+        return EndDrag();
     }
+
+    /// <summary>Forget every finger: a release can get lost when another window takes over.</summary>
+    public TouchGesture Reset()
+    {
+        _contacts.Clear();
+        _consumed = true;
+        return EndDrag();
+    }
+
+    private TouchGesture EndDrag()
+    {
+        if (!_dragging) return default;
+        _dragging = false;
+        return new TouchGesture(TouchGestureKind.DragEnd);
+    }
+
+    /// <summary>Which button a tap or long press stands for. Corners and ghosts always take a tap.</summary>
+    public static bool Breaks(bool longPress, bool breakMode, bool placingCorners) =>
+        longPress || (breakMode && !placingCorners);
 }

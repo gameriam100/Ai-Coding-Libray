@@ -9,6 +9,8 @@ internal static class ShellDiagnostics
         DragLooks();
         TwoFingers();
         Panels();
+        ToolDrag();
+        ClickRules();
     }
 
     private static void TapAndLongPress()
@@ -69,15 +71,65 @@ internal static class ShellDiagnostics
 
         PanelState state = ShellRules.WideDefault;
         Require(!state.Menu && state.Blocks, "right open by default");
-        Require(ShellRules.Toggle(state, menu: true, narrow: false) == new PanelState(true, true), "both when wide");
+        Require(ShellRules.Toggle(state, menu: true, single: false) == new PanelState(true, true), "both when wide");
         state = ShellRules.Resize(state, wasNarrow: false, narrow: true);
         Require(state == default, "both close when narrow");
-        state = ShellRules.Toggle(state, menu: true, narrow: true);
-        state = ShellRules.Toggle(state, menu: false, narrow: true);
+        state = ShellRules.Toggle(state, menu: true, single: true);
+        state = ShellRules.Toggle(state, menu: false, single: true);
         Require(state == new PanelState(false, true), "one at a time when narrow");
-        Require(ShellRules.Toggle(state, menu: false, narrow: true) == default, "toggle closes");
+        Require(ShellRules.Toggle(state, menu: false, single: true) == default, "toggle closes");
         Require(ShellRules.Resize(state, wasNarrow: true, narrow: true) == state, "no change without crossing");
         Require(ShellRules.Resize(default, wasNarrow: true, narrow: false) == ShellRules.WideDefault, "wide again");
+    }
+
+    private static void ToolDrag()
+    {
+        var g = new TouchGestures();
+        g.Down(1, 100, 100, 0, draggable: true);
+        Require(g.Move(1, 104, 104, 5).Kind == TouchGestureKind.None, "jitter does not start a drag");
+        TouchGesture start = g.Move(1, 130, 100, 10);
+        Require(start.Kind == TouchGestureKind.DragStart && start.X - start.DX == 100, "drag starts where the finger landed");
+        Require(g.Move(1, 150, 100, 20).Kind == TouchGestureKind.DragMove, "drag moves the tool, not the camera");
+        Require(g.Up(1, 150, 100, 30).Kind == TouchGestureKind.DragEnd, "drag ends");
+
+        g.Down(1, 0, 0, 100, draggable: true);
+        g.Move(1, 40, 0, 110);
+        Require(g.Down(2, 90, 0, 120).Kind == TouchGestureKind.DragEnd, "a second finger ends the drag");
+        Require(g.Move(1, 50, 0, 130).Kind == TouchGestureKind.PanZoom, "then pans");
+        g.Reset();
+
+        g.Down(1, 0, 0, 200, draggable: true);
+        g.Move(1, 40, 0, 210);
+        Require(g.Cancel(1).Kind == TouchGestureKind.DragEnd, "a taken finger ends the drag");
+        g.Down(1, 0, 0, 300, draggable: true);
+        g.Move(1, 40, 0, 310);
+        Require(g.Reset().Kind == TouchGestureKind.DragEnd && !g.Active, "losing the window ends the drag");
+
+        // A release that never arrives must not turn the next tap into a two-finger pan.
+        g.Down(7, 0, 0, 400);
+        g.Reset();
+        g.Down(8, 5, 5, 500);
+        Require(g.Up(8, 5, 5, 550).Kind == TouchGestureKind.Tap, "tap after a lost release");
+    }
+
+    private static void ClickRules()
+    {
+        Require(!TouchGestures.Breaks(longPress: false, breakMode: true, placingCorners: true), "break mode still sets corners");
+        Require(TouchGestures.Breaks(false, true, false) && TouchGestures.Breaks(true, false, true) &&
+                !TouchGestures.Breaks(false, false, false), "tap and hold");
+
+        Require(ShellRules.OneAtATime(1280, 1) && !ShellRules.OneAtATime(1920, 1) && ShellRules.OneAtATime(1920, 1.3),
+            "both panels only while the view keeps 45 %");
+        Require(ShellRules.VisiblePage("attributes", menuOpen: false) == "menu" &&
+                ShellRules.VisiblePage("attributes", true) == "attributes" &&
+                ShellRules.VisiblePage("worlds", false) == "worlds", "no armed page behind a closed menu");
+
+        Require(BuildViewModeRules.Reach(BuildViewMode.Spectate, false, 6, 160) == 160 &&
+                BuildViewModeRules.Reach(BuildViewMode.FirstPerson, false, 6, 160) == 6 &&
+                BuildViewModeRules.Reach(BuildViewMode.FirstPerson, true, 6, 160) == 160, "reach");
+        Require(BuildViewModeRules.ShouldEnterFirstPersonFromViewportClick(false, BuildViewMode.Spectate, false, true) &&
+                !BuildViewModeRules.ShouldEnterFirstPersonFromViewportClick(false, BuildViewMode.Spectate, false, true, placing: true),
+            "a placing click is not spent on walking");
     }
 
     private static void Require(bool condition, string what)

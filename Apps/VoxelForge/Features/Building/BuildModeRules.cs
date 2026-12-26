@@ -14,9 +14,14 @@ internal static class BuildViewModeRules
     public static bool UsesCrosshairTarget(BuildViewMode mode, bool menuMouseEdit) =>
         mode == BuildViewMode.FirstPerson && !menuMouseEdit;
 
+    /// <summary>A click that places a ghost or a selection corner must not be spent on walking.</summary>
     public static bool ShouldEnterFirstPersonFromViewportClick(
-        bool pinned, BuildViewMode mode, bool interactiveMenuOpen, bool menuVisible) =>
-        !pinned && (interactiveMenuOpen || (mode == BuildViewMode.Spectate && menuVisible));
+        bool pinned, BuildViewMode mode, bool interactiveMenuOpen, bool menuVisible, bool placing = false) =>
+        !placing && !pinned && (interactiveMenuOpen || (mode == BuildViewMode.Spectate && menuVisible));
+
+    /// <summary>The flying camera is far from the ground: only walking is limited to the block range.</summary>
+    public static double Reach(BuildViewMode mode, bool unlimited, double blockRange, double viewReach) =>
+        unlimited || mode == BuildViewMode.Spectate ? viewReach : blockRange;
 
     public static bool ShouldPreservePinnedSpectateMenu(
         bool pinned, BuildViewMode mode, bool menuVisible) =>

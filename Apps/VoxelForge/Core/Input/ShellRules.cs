@@ -27,12 +27,22 @@ internal static class ShellRules
     public static PanelState Resize(PanelState state, bool wasNarrow, bool narrow) =>
         wasNarrow == narrow ? state : narrow ? default : WideDefault;
 
-    public static PanelState Open(PanelState state, bool menu, bool narrow) => menu
-        ? new PanelState(true, state.Blocks && !narrow)
-        : new PanelState(state.Menu && !narrow, true);
+    public const double MenuWidth = 400, BlocksWidth = 440;
 
-    public static PanelState Toggle(PanelState state, bool menu, bool narrow) =>
+    /// <summary>Only one panel at a time when both would leave the 3D view under 45 % of the window.</summary>
+    public static bool OneAtATime(double windowWidth, double uiScale) => IsNarrow(windowWidth, uiScale) ||
+        windowWidth - (MenuWidth + BlocksWidth) * uiScale < windowWidth * 0.45;
+
+    public static PanelState Open(PanelState state, bool menu, bool single) => menu
+        ? new PanelState(true, state.Blocks && !single)
+        : new PanelState(state.Menu && !single, true);
+
+    /// <summary>A page that acts on world clicks must not stay active behind a closed menu.</summary>
+    public static string VisiblePage(string page, bool menuOpen) =>
+        page == "attributes" && !menuOpen ? "menu" : page;
+
+    public static PanelState Toggle(PanelState state, bool menu, bool single) =>
         (menu ? state.Menu : state.Blocks)
             ? menu ? state with { Menu = false } : state with { Blocks = false }
-            : Open(state, menu, narrow);
+            : Open(state, menu, single);
 }
