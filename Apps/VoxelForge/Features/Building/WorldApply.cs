@@ -19,7 +19,9 @@ public partial class MainWindow
         List<(Cell Cell, ReadOnlyMemory<ulong>? Shape)> Custom);
 
     private const int ImmediateRebuildChunks = 64;
-    private EditWorld EditBounds => new(WorldHeight, MaxHorizontalBlockCoordinate);
+    private EditWorld EditBounds => _isBuildingCustomBlock
+        ? new(16, 15, Lowest: 0)
+        : new(WorldHeight, MaxHorizontalBlockCoordinate);
     /// <summary>The chunks the last swapped edit changed, nearest first.</summary>
     private RenderChunkKey[] _swappedChunks = [];
 

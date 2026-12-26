@@ -17,6 +17,7 @@ internal static class BulkEditDiagnostics
         VerifyRegionJournal();
         VerifyNeighbourChunks();
         VerifyCollisionChunks();
+        VerifyFillAndMakerRoom();
     }
 
     private static void VerifyRunListWrites()
@@ -133,6 +134,15 @@ internal static class BulkEditDiagnostics
             foreach (Cell cell in model.Blocks.Keys.Where(Inside).ToList()) model.Blocks.Remove(cell);
             foreach (Cell cell in model.Lights.Keys.Where(Inside).ToList()) model.Lights.Remove(cell);
             foreach (Cell cell in model.Micro.Keys.Where(c => Inside(new Cell(c.X >> 4, c.Y >> 4, c.Z >> 4))).ToList())
+                model.Micro.Remove(cell);
+        }
+        if (random.Next(3) == 0)
+        {
+            Cell min = RandomCell(random);
+            var max = new Cell(min.X + random.Next(8), min.Y + random.Next(20), min.Z + random.Next(8));
+            ops.EraseMicro.Add((min, max));
+            foreach (Cell cell in model.Micro.Keys.Where(c => c.X >> 4 >= min.X && c.X >> 4 <= max.X && c.Y >> 4 >= min.Y &&
+                c.Y >> 4 <= max.Y && c.Z >> 4 >= min.Z && c.Z >> 4 <= max.Z).ToList())
                 model.Micro.Remove(cell);
         }
         for (int i = random.Next(20); i > 0; i--)
@@ -413,6 +423,48 @@ internal static class BulkEditDiagnostics
         Check(map.IsOccupied(new Cell(3, 0, 0)), "the map keeps its own copy");
         map.SetChunk(new Cell(0, 0, 0), null);
         Check(!map.IsOccupied(new Cell(3, 0, 0)), "an empty chunk is removed");
+    }
+
+    // Fill writes runs over a box without small blocks; the 3D Maker room starts at zero.
+    private static void VerifyFillAndMakerRoom()
+    {
+        var world = new World();
+        var lit = new Cell(2, 10, 2);
+        world.Blocks.SetVoxelType(lit.X, lit.Y, lit.Z, 1);
+        world.Lights[lit] = new LightValue(true, 9);
+        var page = new MicroPageData();
+        page.Set(5, 2);
+        world.Pages[new Cell(3, 10, 2)] = page;
+        var fill = new EditOps();
+        fill.EraseMicro.Add((new Cell(2, 10, 2), new Cell(3, 10, 2)));
+        fill.Runs.Add((2, 2, 10, 1, 1));
+        fill.Runs.Add((3, 2, 10, 1, 1));
+        EditStep target = EditCompiler.Compile(Capture(world, EditCompiler.Footprint(fill, Bounds)), fill, Bounds, Compact);
+        Check(target.Lights.Count == 0, "a block that stays as it is keeps its light");
+        Check(target.Pages.Count == 1 && target.Pages[new Cell(3, 10, 2)] is null, "small blocks of the box go");
+
+        var room = new EditWorld(16, 15, Lowest: 0);
+        var outside = new EditOps();
+        for (int x = -2; x <= 17; x++) outside.Runs.Add((x, x, 14, 4, 1));
+        EditStep inRoom = EditCompiler.Compile(Capture(new World(), EditCompiler.Footprint(outside, room)), outside, room, Compact);
+        var made = new World();
+        Apply(made, inRoom, new EditStep());
+        var cells = made.Blocks.EnumerateVoxels().ToList();
+        Check(cells.Count == 32 && cells.All(v => v.X is >= 0 and <= 15 && v.Z is >= 0 and <= 15 && v.Y is >= 14 and <= 15),
+            $"nothing leaves the maker room, got {cells.Count}");
+
+        // Clearing a huge box costs what is in it, and takes all of it.
+        var sparse = new World();
+        foreach (Cell cell in new[] { new Cell(-900, 0, -900), new Cell(0, 299, 0), new Cell(900, 255, 900), new Cell(900, 256, 901) })
+            sparse.Blocks.SetVoxelType(cell.X, cell.Y, cell.Z, 3);
+        var clear = new EditOps();
+        clear.Erase.Add((new Cell(-1000, 0, -1000), new Cell(1000, 299, 1000)));
+        EditSource source = Capture(sparse, EditCompiler.Footprint(clear, Bounds));
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        EditStep cleared = EditCompiler.Compile(source, clear, Bounds, Compact);
+        Check(time.Elapsed.TotalSeconds < 0.5, $"clearing a sparse box took {time.Elapsed.TotalSeconds:F2} s");
+        Apply(sparse, cleared, new EditStep());
+        Check(sparse.Blocks.StoredVoxelCount == 0, "a huge clear takes every block");
     }
 
     private static void Check(bool condition, string scenario)
