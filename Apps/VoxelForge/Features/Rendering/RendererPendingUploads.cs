@@ -181,9 +181,9 @@ internal sealed partial class VoxelOpenGlRenderer
         _uploadOrder = new();
 
     /// <summary>
-    /// Uploads a chunk. When GPU memory runs out, the farthest chunks are dropped first,
-    /// those behind the camera before those in view (the incoming one if nothing is worse),
-    /// and the view distance is lowered so that they are not streamed again.
+    /// Uploads a chunk. When GPU memory runs out, cached chunks are dropped first, then the
+    /// farthest, those behind the camera before those in view (the incoming one if nothing is
+    /// worse), and the view distance is lowered so that they are not streamed again.
     /// </summary>
     private void UploadChunkOrMakeRoom((int X, int Y, int Z) key, IndexedChunkMesh mesh, Vector3 streamCenter)
     {
@@ -192,13 +192,14 @@ internal sealed partial class VoxelOpenGlRenderer
         StreamingFocus? focus = StreamingFocus.Current;
         int Radius((int X, int Y, int Z) chunk) => RegionLod.ChunkRadius(
             chunk.X - center.Item1, chunk.Y - center.Item2, chunk.Z - center.Item3);
-        // A chunk behind counts as half as far again.
+        bool Cached((int X, int Y, int Z) chunk) => focus?.IsCached?.Invoke(chunk) == true;
+        // A chunk behind counts as half as far again; a cached one as farther than any other.
         double Distance((int X, int Y, int Z) chunk)
         {
             double dx = chunk.X - center.Item1, dy = chunk.Y - center.Item2, dz = chunk.Z - center.Item3;
             double distance = dx * dx + dy * dy + dz * dz;
             bool behind = focus is not null && StreamingPolicy.Tier(chunk.X, chunk.Y, chunk.Z, focus) == 2;
-            return behind ? distance * 2.25 : distance;
+            return (behind ? distance * 2.25 : distance) + (Cached(chunk) ? 1e12 : 0);
         }
 
         List<(int X, int Y, int Z)>? farthestFirst = null;
@@ -215,7 +216,8 @@ internal sealed partial class VoxelOpenGlRenderer
             var victim = dropIncoming ? key : farthestFirst[next++];
             EvictChunk(victim);
             _evictedChunks.Add(victim);
-            GpuViewCap.Lower(Math.Max(StreamingPolicy.MinimumRadius, Radius(victim) - 1));
+            // Dropping a cached chunk costs no view distance.
+            if (!Cached(victim)) GpuViewCap.Lower(Math.Max(StreamingPolicy.MinimumRadius, Radius(victim) - 1));
             if (dropIncoming) return;
         }
     }

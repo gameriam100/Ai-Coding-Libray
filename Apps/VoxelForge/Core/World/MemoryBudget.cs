@@ -47,6 +47,7 @@ internal static class MemoryBudget
         Interlocked.Exchange(ref _totalLimitBytes, total);
         Interlocked.Exchange(ref _highBytes, total * 84 / 100);
         Interlocked.Exchange(ref _managedHeapHighBytes, total * 38 / 100);
+        Changed?.Invoke(); // a smaller setting applies although nothing moves
     }
 
     private static readonly Process CurrentProcess = Process.GetCurrentProcess();
@@ -128,7 +129,7 @@ internal static class MemoryBudget
             Interlocked.Add(ref _gpuRefusedBytes, refusedBytes);
     }
 
-    /// <summary>The pressure level changed. Raised on a worker thread.</summary>
+    /// <summary>The pressure level (on a worker thread) or the RAM setting changed.</summary>
     public static event Action? Changed;
     private static System.Threading.Timer? _recoveryTimer;
 

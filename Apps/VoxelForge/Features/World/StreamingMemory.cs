@@ -11,6 +11,8 @@ public partial class MainWindow
     // CPU bytes and GPU bytes of every loaded or building chunk: what unloading gives back.
     private readonly Dictionary<RenderChunkKey, long> _chunkBytes = new();
     private long _chunkBytesTotal;
+    // Out of view, meshes kept; their bytes are part of _chunkBytes like any other chunk's.
+    private readonly ChunkMeshCache<(int X, int Y, int Z)> _meshCache = new();
     private readonly StreamingDistance _streamingDistance = new();
     private readonly MotionPredictor _motion = new();
     private readonly System.Diagnostics.Stopwatch _streamingClock = System.Diagnostics.Stopwatch.StartNew();
@@ -55,6 +57,53 @@ public partial class MainWindow
         return bytes;
     }
 
+    private static (int X, int Y, int Z) CacheKey(RenderChunkKey key) => (key.X, key.Y, key.Z);
+
+    /// <summary>A chunk left the view: keep it if it is finished, else drop it.</summary>
+    private bool TryCacheChunk(RenderChunkKey key)
+    {
+        if (!_chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key) ||
+            _chunkMeshesRefused.Contains(key) || _chunkDirtySince.ContainsKey(key)) return false;
+        _meshCache.Add(CacheKey(key), _chunkBytes.GetValueOrDefault(key));
+        return true;
+    }
+
+    /// <summary>Drops the oldest cached chunks until the cache fits what is left of the budgets.</summary>
+    private bool TrimMeshCache()
+    {
+        long cached = _meshCache.Bytes;
+        long wanted = _chunkBytesTotal - cached + _renderBackend.PendingChunkUploadBytes +
+            MemoryBudget.MaxLoadsInFlight * ChunkEstimateBytes;
+        long allowed = ChunkCacheBudget.Bytes(MemoryBudget.TotalLimitBytes, MemoryBudget.GpuLimitBytes,
+            MemoryBudget.GpuBytes, wanted, cached,
+            MemoryBudget.Pressure != MemoryPressure.Normal || MemoryBudget.ViewRadiusCap != int.MaxValue);
+        bool removed = false;
+        while (_meshCache.TryTakeOldest(allowed, out var key))
+        {
+            RemoveChunkVisual(new RenderChunkKey(key.X, key.Y, key.Z), invalidateViewport: false);
+            removed = true;
+        }
+        return removed;
+    }
+
+    /// <summary>A changed chunk that is only cached is forgotten instead of rebuilt.</summary>
+    private void DropCachedChunks(HashSet<RenderChunkKey> changed)
+    {
+        if (_meshCache.Count == 0) return;
+        changed.RemoveWhere(key =>
+        {
+            if (!_meshCache.Contains(CacheKey(key))) return false;
+            RemoveChunkVisual(key, invalidateViewport: false);
+            return true;
+        });
+    }
+
+    private void ClearMeshCache()
+    {
+        foreach (var key in _meshCache.Keys())
+            RemoveChunkVisual(new RenderChunkKey(key.X, key.Y, key.Z), invalidateViewport: false);
+    }
+
     private StreamingFocus UpdateStreamingFocus()
     {
         Point3D camera = GetBuildPriorityCameraPosition();
@@ -64,7 +113,7 @@ public partial class MainWindow
         // Only a level first-person view has a front; an orbit camera sees all sides.
         bool sided = _isInteractive && Math.Abs(_pitch) < 1.2;
         _streamingFocus = new StreamingFocus(camera.X, camera.Y, camera.Z, ahead.X, ahead.Y, ahead.Z,
-            sided ? -Math.Sin(_yaw) : 0, sided ? -Math.Cos(_yaw) : 0);
+            sided ? -Math.Sin(_yaw) : 0, sided ? -Math.Cos(_yaw) : 0, _meshCache.Contains);
         StreamingFocus.Current = _streamingFocus;
         return _streamingFocus;
     }

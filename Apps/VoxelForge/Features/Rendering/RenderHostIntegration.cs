@@ -324,7 +324,9 @@ public partial class MainWindow
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
-                if (!_renderShutdown.IsCancellationRequested) UpdateChunkVisibility();
+                if (_renderShutdown.IsCancellationRequested) return;
+                _chunkBuildQueueDirty = true;
+                UpdateChunkVisibility();
             }));
         }
         catch (InvalidOperationException) { }
@@ -357,7 +359,8 @@ public partial class MainWindow
                 if (_renderShutdown.IsCancellationRequested) return;
                 HorizontalRenderDistanceValue.Text = $"{HorizontalRenderDistanceChunks} chunks";
                 VerticalRenderDistanceValue.Text = $"{VerticalRenderDistanceChunks} chunks";
-                if (chunks != _shownGpuCap) ShowStatus("GPU full");
+                // Unlimited here means only cached chunks were dropped.
+                if (chunks != int.MaxValue && chunks != _shownGpuCap) ShowStatus("GPU full");
                 _shownGpuCap = chunks;
                 ForgetEvictedChunks(evicted);
                 _chunkBuildQueueDirty = true;

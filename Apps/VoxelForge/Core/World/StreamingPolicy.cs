@@ -3,12 +3,13 @@ namespace VoxelForge.Native;
 /// <summary>
 /// Where streaming looks: camera and predicted position in blocks, and the horizontal
 /// view direction (both zero when no side is preferred). Published by the window for the
-/// renderer's upload order.
+/// renderer's upload order, with a test for chunks that are only cached.
 /// </summary>
 internal sealed record StreamingFocus(
     double X, double Y, double Z,
     double AheadX, double AheadY, double AheadZ,
-    double ForwardX, double ForwardZ)
+    double ForwardX, double ForwardZ,
+    Func<(int X, int Y, int Z), bool>? IsCached = null)
 {
     private static StreamingFocus? _current;
     public static StreamingFocus? Current

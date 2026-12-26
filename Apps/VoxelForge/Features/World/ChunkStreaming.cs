@@ -247,11 +247,15 @@ public partial class MainWindow
                 streamHorizontalRadiusChunks, streamVerticalRadiusChunks) ||
             (lookAhead && IsChunkWithinRenderRange(key, aheadChunkX, aheadChunkY, aheadChunkZ,
                 horizontalRadiusChunks, verticalRadiusChunks));
+        // Finished chunks that leave the view are cached, not removed; coming back costs nothing.
         bool removedAny = false;
         _chunkMeshRemovalBuffer.Clear();
         foreach (var key in _chunkMeshesKnown)
-            if (!Wanted(key))
+        {
+            if (Wanted(key)) _meshCache.Remove(CacheKey(key));
+            else if (!_meshCache.Contains(CacheKey(key)) && !TryCacheChunk(key))
                 _chunkMeshRemovalBuffer.Add(key);
+        }
         foreach (var key in _chunkMeshesStale)
             if (!_chunkMeshesKnown.Contains(key) && !Wanted(key))
                 _chunkMeshRemovalBuffer.Add(key);
@@ -267,6 +271,7 @@ public partial class MainWindow
                 _urgentChunkRemovalBuffer.Add(key);
         foreach (var key in _urgentChunkRemovalBuffer)
             _urgentChunkBuilds.Remove(key);
+        removedAny |= TrimMeshCache();
         if (removedAny) OpenGlViewport?.InvalidateVisual();
         // Only after a change that can free room, so standing still never rebuilds.
         if (removedAny || cameraChunkChanged || rangeChanged) RetryRefusedChunks();

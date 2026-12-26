@@ -182,6 +182,7 @@ public partial class MainWindow
         _voxelRevision++;
         CancelConnectedPreviewRequest();
         _lastPreviewSignature = null;
+        DropCachedChunks(dirty);
         DateTime dirtyAt = DateTime.UtcNow;
         foreach (var key in dirty)
         {
@@ -360,6 +361,7 @@ public partial class MainWindow
         _voxelRevision++;
         CancelConnectedPreviewRequest();
         _lastPreviewSignature = null;
+        DropCachedChunks(dirty);
         DateTime dirtyAt = DateTime.UtcNow;
         foreach (var key in dirty)
         {

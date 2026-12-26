@@ -496,6 +496,7 @@ public partial class MainWindow
     /// <summary>Rebuilds every built chunk while the old meshes stay on screen.</summary>
     private void RemeshBuiltChunks()
     {
+        ClearMeshCache();
         foreach (RenderChunkKey key in _chunkMeshesKnown.ToArray())
         {
             _chunkBuildVersions.Advance(key);
