@@ -159,6 +159,7 @@ public partial class MainWindow : Window
         public bool BlockSunlightShadingEnabled { get; set; } = true;
         public bool BlockAtmosphericFadeEnabled { get; set; }
         public bool NearestBlockTexturesEnabled { get; set; } = true;
+        public bool SmoothFarTexturesEnabled { get; set; }
         public bool MicrovoxelLodEnabled { get; set; } = true;
         public bool RenderParticlesEnabled { get; set; } = true;
         public bool RenderEditorOverlaysEnabled { get; set; } = true;

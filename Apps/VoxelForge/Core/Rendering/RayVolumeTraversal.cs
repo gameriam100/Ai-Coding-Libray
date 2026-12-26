@@ -141,7 +141,7 @@ internal static class RayVolumeTraversal
                     {
                         int layerBase = shape.HasMaterials
                             ? shape.Materials[lx + 16 * (ly + 16 * lz)] - 1
-                            : (int)(cell >> 16);
+                            : (int)(cell >> 16 & 0x7FFF);
                         int sign = axis < 0 ? 0 : d[axis] > 0 ? -1 : 1;
                         hit = new RayVolumeHit(t, x, y, z, axis, sign, layerBase, step);
                         return true;

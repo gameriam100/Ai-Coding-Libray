@@ -333,6 +333,7 @@ public partial class MainWindow : Window
     private bool _gpuLimitEnabled = true;
     private string _theme = "Dark";
     private bool _nearestBlockTexturesEnabled = true;
+    private bool _smoothFarTexturesEnabled;
     private bool _microvoxelLodEnabled = true;
     private bool _renderParticlesEnabled = true;
     private bool _renderEditorOverlaysEnabled = true;

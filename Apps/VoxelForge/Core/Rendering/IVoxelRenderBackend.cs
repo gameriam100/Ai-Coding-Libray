@@ -7,7 +7,8 @@ internal readonly record struct RenderOptimizationSettings(
     bool SunlightShading = true,
     bool AtmosphericFade = false,
     bool NearestBlockTextures = true,
-    bool EdgeDots = true);
+    bool EdgeDots = true,
+    bool SmoothFarTextures = false);
 
 internal readonly record struct RenderQualitySettings(
     bool ShowGrid,

@@ -23,7 +23,7 @@ internal static class MicroVoxelRayPayloadDiagnostics
 
         Equal(1, volume.Shapes.Length, "shared full-page shape");
         Equal(4096, volume.Shapes[0].OccupiedCount, "full-page occupancy");
-        Equal(4096, volume.Cells.Count(cell => cell == (1u | 6u << 16)), "16³ cells with shape and layer");
+        Equal(4096, volume.Cells.Count(cell => cell == (1u | 6u << 16 | RayChunkVolume.MicroFlag)), "16³ cells with shape and layer");
     }
 
     private static void PartialDescriptorsMergeIntoOneRayPage()
@@ -60,7 +60,7 @@ internal static class MicroVoxelRayPayloadDiagnostics
         RayChunkVolume volume = Volume(0, [descriptor], LayerMap((4, 6)))!;
 
         Equal(1, volume.Shapes.Length, "identical repeated-page shape sharing");
-        Equal(1u | 6u << 16, volume.Cells[0], "first repeated-pattern page");
+        Equal(1u | 6u << 16 | RayChunkVolume.MicroFlag, volume.Cells[0], "first repeated-pattern page");
         Equal(volume.Cells[0], volume.Cells[1], "second page reuses the translated template shape");
         Equal(true, volume.Shapes[0].IsOccupied(0, 0, 0), "translated occupancy at page-local origin");
     }

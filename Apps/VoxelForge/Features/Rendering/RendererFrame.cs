@@ -79,7 +79,7 @@ internal sealed partial class VoxelOpenGlRenderer
             }
         }
         if (processChunkUploads) ProcessFarBuilds();
-        ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures);
+        ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures, optimizations.SmoothFarTextures);
 
         // The common editor frame has no particles. Avoid entering the shared command
         // lock and copying an empty particle array on those frames.
@@ -223,7 +223,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
             if (skybox is not null)
             {
-                skybox.Draw(camera, renderWidth, renderHeight);
+                skybox.Draw(camera, renderWidth, renderHeight, optimizations.AtmosphericFade && !camera.Orthographic);
                 _lastTotalDrawCalls++;
             }
             if (skyPassStart != 0)

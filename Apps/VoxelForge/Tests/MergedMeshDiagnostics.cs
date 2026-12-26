@@ -203,7 +203,8 @@ internal static class MergedMeshDiagnostics
                 static (_, _, _, _) => 7, true, 0, 0, 0, output, CancellationToken.None);
             for (int q = 0; q < output.Count; q += 4)
             {
-                int face = output[q].Normal;
+                int face = output[q].Normal & 7;
+                bool inner = output[q].Normal >= PackedVoxelVertexBuilder.InnerFace;
                 int minU = int.MaxValue, minV = int.MaxValue, maxU = 0, maxV = 0, slice = 0;
                 for (int i = 0; i < 4; i++)
                 {
@@ -216,6 +217,7 @@ internal static class MergedMeshDiagnostics
                     minU = Math.Min(minU, u); maxU = Math.Max(maxU, u);
                     minV = Math.Min(minV, v); maxV = Math.Max(maxV, v);
                 }
+                Check(inner == (slice % 16 != 0), "Exactly the faces inside a block are marked as inner.");
                 for (int v = minV; v < maxV; v++)
                 for (int u = minU; u < maxU; u++)
                     Check(expected.Remove((face, slice, u, v, output[q].Layer)),
@@ -259,11 +261,37 @@ internal static class MergedMeshDiagnostics
         output.Clear();
         FarRegionMesher.Build((x, y, z) => (x, y, z) == (1, 0, 0) ? chunk : null, output);
         Check(output.Count == (6 + 6 + 6 + 5) * 4, "Far region boxes were not culled against cubes.");
-        float top = output.Where(v => v.Layer == 6 && v.Normal == 0)
+        // The tops of the slab (7) and of the plate on the cube (13) lie inside their blocks.
+        var inner = output.Where(v => v.Normal >= PackedVoxelVertexBuilder.InnerFace).ToArray();
+        Check(inner.Length == 2 * 4 && inner.All(v => v.Normal == PackedVoxelVertexBuilder.InnerFace) &&
+              inner.Count(v => v.Layer == 6) == 4 && inner.Count(v => v.Layer == 12) == 4,
+            "Only faces inside a block are marked as inner.");
+        float top = output.Where(v => v.Layer == 6 && (v.Normal & 7) == 0)
             .Max(v => PackedVoxelVertexBuilder.DecodePosition(v.Y));
         float right = output.Where(v => v.Layer == 8).Max(v => PackedVoxelVertexBuilder.DecodePosition(v.X));
         Check(MathF.Abs(top - 3.5f) < 0.01f && MathF.Abs(right - 19f) < 0.01f,
             "Far box vertices are not at their region-local positions.");
+
+        var tiny = new FarChunkBuilder();
+        tiny.AddBox(1, 1, 1, 0, 0, 0, 16, 8, 16, 2048, 4, micro: true);
+        output.Clear();
+        FarRegionMesher.Build((x, y, z) => (x, y, z) == (0, 0, 0) ? tiny.Build() : null, output);
+        Check(output.Count == 6 * 4 && output.All(v => v.Normal < PackedVoxelVertexBuilder.InnerFace),
+            "Microvoxels are lit like cubes, also inside their block.");
+
+        // 1.6 mirrored microvoxel textures on the bottom (v), west and north (u) faces.
+        foreach (PackedVoxelVertex v in output)
+        {
+            float x = PackedVoxelVertexBuilder.DecodePosition(v.X) - 1f, y = PackedVoxelVertexBuilder.DecodePosition(v.Y) - 1f;
+            float z = PackedVoxelVertexBuilder.DecodePosition(v.Z) - 1f;
+            float u = v.U * 16f / ushort.MaxValue, w = v.V * 16f / ushort.MaxValue;
+            (float wantU, float wantV) = v.Normal switch
+            {
+                0 => (x, z), 1 => (x, 1f - z), 2 => (z, y), 3 => (1f - z, y), 4 => (x, y), _ => (1f - x, y)
+            };
+            Check(MathF.Abs(u - wantU) < 0.01f && MathF.Abs(w - wantV) < 0.01f,
+                $"Microvoxel face {v.Normal} has the wrong texture orientation.");
+        }
     }
 
     private static void VerifyLightVolume()

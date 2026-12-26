@@ -11,6 +11,10 @@ namespace VoxelForge.Native;
 internal sealed record RayShapeEntry(RayShapeData Shape, ushort LayerBase, ushort[] Layers)
 {
     private ushort _dominant;
+    private bool _pictured;
+
+    /// <summary>Loose or compressed microvoxels, not a 3D block: lit and textured like 1.6 drew them.</summary>
+    public bool Micro { get; init; }
 
     /// <summary>The atlas layers (base + 1) of the far box: the shape's baked picture,
     /// else its most common material.</summary>
@@ -30,12 +34,13 @@ internal sealed record RayShapeEntry(RayShapeData Shape, ushort LayerBase, ushor
         }
     }
 
-    public void UseFarLayers(ushort layerBasePlusOne) => _dominant = layerBasePlusOne;
+    public void UseFarLayers(ushort layerBasePlusOne) => (_dominant, _pictured) = (layerBasePlusOne, true);
 
     /// <summary>Puts this shape's bounding box into a block cell of a far chunk.</summary>
     public void AddTo(FarChunkBuilder far, int x, int y, int z) =>
         far.AddBox(x, y, z, Shape.MinX, Shape.MinY, Shape.MinZ, Shape.MaxX, Shape.MaxY, Shape.MaxZ,
-            Shape.OccupiedCount, Dominant, FarShapeMask.Of(Layers));
+            Shape.OccupiedCount, Dominant, FarShapeMask.Of(Layers), Micro,
+            _pictured ? null : FarShapeMask.Colors(Layers));
 
     public static RayShapeEntry? From(ushort[] layersPlusOne)
     {
@@ -103,7 +108,7 @@ internal sealed class RayChunkAssembler
             if (ReferenceEquals(present, entry)) return;
             var merged = (ushort[])present.Layers.Clone();
             Overlay(merged, entry.Layers);
-            entry = RayShapeEntry.From(merged)!;
+            entry = RayShapeEntry.From(merged)! with { Micro = present.Micro && entry.Micro };
         }
         _entries[cell] = entry;
     }
@@ -132,7 +137,8 @@ internal sealed class RayChunkAssembler
         {
             // Inside an opaque cube nothing can be seen.
             if (!_entries.ContainsKey(cell) && isOpaqueCube(cell & 15, (cell >> 4) & 15, cell >> 8)) continue;
-            if (RayShapeEntry.From(layers) is { } entry) Add(cell & 15, (cell >> 4) & 15, cell >> 8, entry);
+            if (RayShapeEntry.From(layers) is { } entry)
+                Add(cell & 15, (cell >> 4) & 15, cell >> 8, entry with { Micro = true });
         }
         _loose.Clear();
         if (_entries.Count == 0) return null;
@@ -143,7 +149,7 @@ internal sealed class RayChunkAssembler
         for (int x = 0; x < 16; x++)
             if (isOpaqueCube(x, y, z)) builder.SetStop(x, y, z);
         foreach (var (cell, entry) in _entries)
-            builder.SetShape(cell & 15, (cell >> 4) & 15, cell >> 8, entry.Shape, entry.LayerBase);
+            builder.SetShape(cell & 15, (cell >> 4) & 15, cell >> 8, entry.Shape, entry.LayerBase, entry.Micro);
         return builder.Build(isOpaque);
     }
 }

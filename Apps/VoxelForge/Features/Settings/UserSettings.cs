@@ -90,6 +90,7 @@ public partial class MainWindow
                 BlockSunlightShadingEnabled = _blockSunlightShadingEnabled,
                 BlockAtmosphericFadeEnabled = _blockAtmosphericFadeEnabled,
                 NearestBlockTexturesEnabled = _nearestBlockTexturesEnabled,
+                SmoothFarTexturesEnabled = _smoothFarTexturesEnabled,
                 MicrovoxelLodEnabled = _microvoxelLodEnabled,
                 RenderParticlesEnabled = _renderParticlesEnabled,
                 RenderEditorOverlaysEnabled = _renderEditorOverlaysEnabled,
@@ -196,6 +197,7 @@ public partial class MainWindow
             _blockSunlightShadingEnabled = applyVisualDefaults || data.SkylightLightingVersion < 1 || data.BlockSunlightShadingEnabled;
             _blockAtmosphericFadeEnabled = applyVisualDefaults ? false : data.BlockAtmosphericFadeEnabled;
             _nearestBlockTexturesEnabled = data.NearestBlockTexturesEnabled;
+            _smoothFarTexturesEnabled = data.SmoothFarTexturesEnabled;
             _microvoxelLodEnabled = data.MicrovoxelLodEnabled;
             _renderParticlesEnabled = data.RenderParticlesEnabled;
             _renderEditorOverlaysEnabled = restorePreviewOverlayDefaults || data.RenderEditorOverlaysEnabled;
@@ -268,6 +270,7 @@ public partial class MainWindow
         BlockSunlightShadingBox.IsChecked = _blockSunlightShadingEnabled;
         BlockAtmosphericFadeBox.IsChecked = _blockAtmosphericFadeEnabled;
         NearestBlockTexturesBox.IsChecked = _nearestBlockTexturesEnabled;
+        SmoothFarTexturesBox.IsChecked = _smoothFarTexturesEnabled;
         MicrovoxelLodBox.IsChecked = _microvoxelLodEnabled;
         RenderParticlesBox.IsChecked = _renderParticlesEnabled;
         RenderEditorOverlaysBox.IsChecked = _renderEditorOverlaysEnabled;

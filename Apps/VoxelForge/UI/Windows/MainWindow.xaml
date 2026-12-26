@@ -185,6 +185,7 @@
 <CheckBox x:Name="BlockAtmosphericFadeBox" Content="Far fade" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="EdgeDotsBox" Content="Edge dots" IsChecked="True" Checked="EdgeDots_Changed" Unchecked="EdgeDots_Changed" />
 <CheckBox x:Name="NearestBlockTexturesBox" Content="Sharp textures" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+<CheckBox x:Name="SmoothFarTexturesBox" Content="Smooth far textures" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="RenderParticlesBox" Content="Particles" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="RenderEditorOverlaysBox" Content="Outlines" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <TextBlock Text="Engine" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentText}" Margin="3,18,3,6" />

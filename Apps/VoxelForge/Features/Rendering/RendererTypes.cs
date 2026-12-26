@@ -37,7 +37,7 @@ internal sealed partial class VoxelOpenGlRenderer
         """;
 
     // Distance fade into the sky gradient of the view direction (see Sky/Shaders/skybox.frag),
-    // and the dot dissolve at the render distance. With the dots on the haze stays thin enough
+    // (only with Far fade on) and the dot dissolve at the render distance. With both on the haze stays thin enough
     // (uHazeCap) for them to show against the sky.
     private const string HazeFunctions = """
         uniform vec3 uHazeHorizon;
@@ -98,10 +98,17 @@ internal sealed partial class VoxelOpenGlRenderer
             float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * sun);
             float exposure = mix(0.04, 1.0, light.r);
             float orientation = mix(0.62, 1.0, clamp(normal.y * 0.5 + 0.5, 0.0, 1.0));
-            float brightness = clamp(max(faceLight * exposure * orientation, light.g * 0.96), 0.04, 1.0);
+            // The 1.6 steps (FaceShading); skylight with soft corners stays smooth on top.
+            float faceStep = 0.04 + floor(clamp((faceLight * orientation - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0 * 0.96;
+            float brightness = clamp(max(faceStep * exposure, light.g * 0.96), 0.04, 1.0);
             float warmSun = clamp(uDirectIntensity * sun * 0.40, 0.0, 0.40) * light.r;
             vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(light.g * 0.55, 0.0, 0.55));
             return albedo * brightness * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
+        }
+        // Faces inside a 3D block, as 1.6 lit them: no skylight, lamps or tint.
+        vec3 ShadeInner(vec3 albedo, vec3 normal)
+        {
+            return albedo * (0.72 + 0.28 * max(dot(normal, normalize(uSunDirection)), 0.0));
         }
 
         """;
@@ -115,13 +122,13 @@ internal sealed partial class VoxelOpenGlRenderer
         uniform mat4 uModelViewProjection;
         uniform vec3 uRegionTranslation;
         flat out vec3 vNormal;
+        flat out int vInner;
         out vec3 vWorldPosition;
         out vec3 vRegionPosition;
         out vec2 vUv;
         flat out float vLayer;
-        vec3 DecodeNormal(float packedNormal)
+        vec3 DecodeNormal(int normalIndex)
         {
-            int normalIndex = int(packedNormal + 0.5);
             if (normalIndex == 0) return vec3(0.0, 1.0, 0.0);
             if (normalIndex == 1) return vec3(0.0, -1.0, 0.0);
             if (normalIndex == 2) return vec3(1.0, 0.0, 0.0);
@@ -135,7 +142,9 @@ internal sealed partial class VoxelOpenGlRenderer
             vRegionPosition = regionPosition;
             vWorldPosition = regionPosition + uRegionTranslation;
             gl_Position = vec4(regionPosition, 1.0) * uModelViewProjection;
-            vNormal = DecodeNormal(aNormalIndex);
+            int packedNormal = int(aNormalIndex + 0.5); // bit 3: a face inside a 3D block
+            vInner = packedNormal >> 3;
+            vNormal = DecodeNormal(packedNormal & 7);
             vUv = aPackedUv * 16.0;
             vLayer = aLayer;
         }
@@ -144,6 +153,7 @@ internal sealed partial class VoxelOpenGlRenderer
     private const string BlockFragmentShader = """
         #version 330 core
         flat in vec3 vNormal;
+        flat in int vInner;
         in vec3 vWorldPosition;
         in vec3 vRegionPosition;
         in vec2 vUv;
@@ -163,7 +173,7 @@ internal sealed partial class VoxelOpenGlRenderer
             vec3 owner = clamp(floor((vRegionPosition - vNormal * 0.01) / 16.0), 0.0, 1.0);
             int slot = uLightSlots[int(owner.x + 2.0 * owner.y + 4.0 * owner.z)];
             vec2 light = ChunkLight(slot, vRegionPosition - owner * 16.0, vNormal);
-            vec3 color = Shade(texel.rgb, vNormal, light);
+            vec3 color = vInner != 0 ? ShadeInner(texel.rgb, vNormal) : Shade(texel.rgb, vNormal, light);
             FragColor = vec4(ApplyHaze(color, vWorldPosition - uCameraPosition), texel.a);
         }
         """;

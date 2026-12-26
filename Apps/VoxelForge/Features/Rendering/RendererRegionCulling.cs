@@ -166,13 +166,12 @@ internal sealed partial class VoxelOpenGlRenderer
 
         var skyLighting = _skyboxMesh?.GetLightingState() ??
             (new Vector3(-0.42f, 0.86f, -0.30f), 0.78f, 0.22f, Vector3.One);
-        // Geometry melts into the sky before the render distance cuts it off.
         float horizontalEnd = Math.Max(1f, (float)renderDistance);
         float verticalEnd = Math.Max(1f, (float)verticalRenderDistance);
-        var fog = new Vector4(horizontalEnd * (optimizations.AtmosphericFade ? 0.45f : 0.7f), horizontalEnd,
-            verticalEnd * 0.75f, verticalEnd);
         var never = new Vector4(1e9f, 2e9f, 1e9f, 2e9f);
-        if (camera.Orthographic) fog = never;
+        // Haze only with "Far fade" on: otherwise the dots alone end the view, as in 1.6.
+        var fog = optimizations.AtmosphericFade && !camera.Orthographic
+            ? new Vector4(horizontalEnd * 0.45f, horizontalEnd, verticalEnd * 0.75f, verticalEnd) : never;
         bool edgeDots = optimizations.EdgeDots && !camera.Orthographic;
         _dotRange = edgeDots ? new Vector4(Math.Max(0f, horizontalEnd - ChunkEdgeFadeWidth), horizontalEnd,
             Math.Max(0f, verticalEnd - ChunkEdgeFadeWidth), verticalEnd) : never;

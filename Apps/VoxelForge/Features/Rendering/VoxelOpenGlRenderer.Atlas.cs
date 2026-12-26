@@ -38,11 +38,9 @@ internal sealed partial class VoxelOpenGlRenderer
                 GL.BindTexture(TextureTarget.Texture2DArray, 0);
                 return;
             }
-            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMaxLevel, AtlasMipLevels - 1);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);
-            SetAtlasFilter(_atlasNearestFilter);
-            EnableAnisotropy();
+            SetAtlasFilter(_atlasNearestFilter, _atlasSmoothFar);
             for (int i = 0; i < count; i++) UploadAtlasLayer(i, layers[i]);
             if (_atlasTexture != 0) GL.DeleteTexture(_atlasTexture);
             _atlasTexture = texture;
@@ -89,20 +87,21 @@ internal sealed partial class VoxelOpenGlRenderer
         return result;
     }
 
-    // Crisp texels up close; mip levels stop distant tiles from shimmering.
-    private static void SetAtlasFilter(bool nearest)
+    // As 1.6: only the 16x16 level is sampled, so patterns stay at any distance.
+    // Smoothing far textures brings back the mip levels and anisotropic filtering.
+    private static void SetAtlasFilter(bool nearest, bool smoothFar)
     {
-        GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter,
-            (int)(nearest ? TextureMinFilter.NearestMipmapLinear : TextureMinFilter.LinearMipmapLinear));
-        GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMagFilter,
+        const TextureTarget target = TextureTarget.Texture2DArray;
+        TextureMinFilter minimum = smoothFar
+            ? nearest ? TextureMinFilter.NearestMipmapLinear : TextureMinFilter.LinearMipmapLinear
+            : nearest ? TextureMinFilter.Nearest : TextureMinFilter.Linear;
+        GL.TexParameter(target, TextureParameterName.TextureMaxLevel, smoothFar ? AtlasMipLevels - 1 : 0);
+        GL.TexParameter(target, TextureParameterName.TextureMinFilter, (int)minimum);
+        GL.TexParameter(target, TextureParameterName.TextureMagFilter,
             (int)(nearest ? TextureMagFilter.Nearest : TextureMagFilter.Linear));
-    }
-
-    private static void EnableAnisotropy()
-    {
         // Optional extension: an unsupported query leaves 0 and an error flag.
         GL.GetFloat((GetPName)0x84FF, out float maximum);
         if (GL.GetError() == ErrorCode.NoError && maximum > 1f)
-            GL.TexParameter(TextureTarget.Texture2DArray, MaxAnisotropy, Math.Min(8f, maximum));
+            GL.TexParameter(target, MaxAnisotropy, smoothFar ? Math.Min(8f, maximum) : 1f);
     }
 }

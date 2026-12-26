@@ -123,7 +123,7 @@ internal static class BakedChunkMesher
                     (quad.Face switch { 0 => 0, 1 => 1, _ => 2 });
                 AddQuad(output, quad.Face, quad.Plane, quad.U, quad.V, quad.Width, quad.Height,
                     layer, 1f, 0f,
-                    regionOffsetX + placement.X, regionOffsetY + placement.Y, regionOffsetZ + placement.Z);
+                    regionOffsetX + placement.X, regionOffsetY + placement.Y, regionOffsetZ + placement.Z, inner: true);
             }
         }
     }
@@ -271,7 +271,8 @@ internal static class BakedChunkMesher
     }
 
     private static void AddQuad(List<PackedVoxelVertex> output, int face, int slice, int u, int v,
-        int width, int height, int layer, float sunlight, float blockLight, int rox, int roy, int roz)
+        int width, int height, int layer, float sunlight, float blockLight, int rox, int roy, int roz,
+        bool inner = false)
     {
         const float unit = 1f / Cell;
         float normal = face % 2 == 0 ? 1f : -1f;
@@ -284,7 +285,7 @@ internal static class BakedChunkMesher
             };
             output.Add(PackedVoxelVertexBuilder.PackVertex(x * unit, y * unit, z * unit,
                 face is 2 or 3 ? normal : 0, face is 0 or 1 ? normal : 0, face is 4 or 5 ? normal : 0,
-                cu * unit, cv * unit, layer, 1f, sunlight, rox, roy, roz, blockLight));
+                cu * unit, cv * unit, layer, 1f, sunlight, rox, roy, roz, blockLight, inner));
         }
     }
 }

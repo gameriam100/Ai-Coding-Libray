@@ -77,8 +77,8 @@ internal static class MicroVoxelRayPayloadBuilder
                                     descriptor.CopyFullPageMaterialTemplate(pageMaterials);
                                     var layers = new ushort[MicroVoxelRegionDescriptor.PatternCellCount];
                                     CopyLayers(pageMaterials, layers, materialLayerBases);
-                                    template = RayShapeEntry.From(layers) ?? throw new InvalidOperationException(
-                                        "An empty compressed page must not produce a ray shape.");
+                                    template = (RayShapeEntry.From(layers) ?? throw new InvalidOperationException(
+                                        "An empty compressed page must not produce a ray shape.")) with { Micro = true };
                                     fullPageTemplates.Add(descriptor, template);
                                 }
                                 assembler.Add((int)localX, (int)localY, (int)localZ, template);

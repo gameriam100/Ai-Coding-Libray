@@ -30,13 +30,23 @@ Three levels (`RegionLod`, `LevelSwap`):
 | 2 | 6x | One cube per 2x2x2 blocks. |
 | 3 | 12x | One cube per 4x4x4 blocks. |
 
-Coarse cubes take the material of the top blocks. Rows one block wide keep their tight bounds, small loose parts are dropped, and faces on a region border are removed only behind a solid area.
+A 4x4x4 cube of a multi-material shape keeps its most common material. A full block of several materials stays a box, so its sides do not collapse to one. Coarse cubes take the material of the top blocks. Rows one block wide keep their tight bounds, small loose parts are dropped, and faces on a region border are removed only behind a solid area.
 
 A change of level cross-fades for 250 ms: the two forms use complementary dots (`RegionFade`), frames are requested while it runs.
 
+## The 1.6 look
+
+Defaults draw faces as 1.6 did; keep it that way.
+
+- **Textures**: nearest, level 0, no anisotropy at any distance. "Smooth far textures" (off) adds mip levels and anisotropy.
+- **Brightness** (`FaceShading`, `Shade`): face light times orientation is rounded in 1.6's seven steps, then multiplied by the smooth exposure from the light volume.
+- **Inside a block**: faces of a custom shape that are not on the block border (`PackedVoxelVertex.InnerFace`) take 0.72 + 0.28 * sun, without light or tint, meshed, ray traced and on level 1. Microvoxels are lit like cubes.
+- **Mirroring**: microvoxel textures are mirrored on the bottom, west and north faces (`RayChunkVolume.MicroFlag`); custom shapes are not.
+- **Haze**: only with "Far fade". While it is off the sky keeps 1.6's gradient across the horizon.
+
 ## Edge dots
 
-With `Optimizations.EdgeDots` the last 16 blocks of the render distance dissolve in a world-anchored 4x4 dot pattern (the 1.6 look) and the haze is limited to 0.45 so the dots stay visible. `discard` exists only in the second block program (`VF_DOTS`), used for regions that touch this band or are cross-fading, so the other regions keep early depth testing. Ray volumes use the same test (`Dissolved`).
+With `Optimizations.EdgeDots` the last 16 blocks of the render distance dissolve in a world-anchored 4x4 dot pattern (the 1.6 look); with "Far fade" on as well, the haze is limited to 0.45 so the dots stay visible. `discard` exists only in the second block program (`VF_DOTS`), used for regions that touch this band or are cross-fading, so the other regions keep early depth testing. Ray volumes use the same test (`Dissolved`).
 
 ## GPU memory
 

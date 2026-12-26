@@ -141,6 +141,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _atlasTexture;
     private int _atlasLayers;
     private bool _atlasNearestFilter = true;
+    private bool _atlasSmoothFar;
     private int _lineModelLoc, _lineViewLoc, _lineProjectionLoc, _lineColorLoc;
     private int _overlayProgram, _overlayViewLoc, _overlayProjectionLoc;
     private int _overlayDistanceFadeEnabledLoc, _overlayFadeOriginLoc, _overlayFadeStartSquaredLoc, _overlayFadeEndSquaredLoc;
