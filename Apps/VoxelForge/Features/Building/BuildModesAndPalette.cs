@@ -64,6 +64,8 @@ public partial class MainWindow
             UpdateSelectionPickBanner();
         }
 
+        CancelGhost();
+        _curvePoints.Clear();
         SyncEditorModeControls(updateEditorMode: updateControl);
         if ((selectionModeChanged || selectionToolChanged) && _editorStateInitialized)
             UpdateSelectionVisual();

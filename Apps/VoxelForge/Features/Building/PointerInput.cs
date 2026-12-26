@@ -262,6 +262,12 @@ public partial class MainWindow
         _lastMouse = point;
         _lastPreviewPoint = point;
 
+        if (_ghostClip is not null && changedButton == MouseButton.Right)
+        {
+            PlaceGhost(point);
+            return;
+        }
+
         if (changedButton == MouseButton.Middle)
         {
             if (IsSelectionToolActive()) return;

@@ -84,6 +84,24 @@ public partial class MainWindow
         if (((pressedKey == Key.Y && controlHeld) ||
              (pressedKey == Key.Z && controlHeld && shiftHeld)) && !typingText)
         { Redo(); e.Handled = true; return; }
+        if (pressedKey == Key.Escape && _ghostClip is not null)
+        {
+            CancelGhost();
+            e.Handled = true;
+            return;
+        }
+        if (controlHeld && !altHeld && !typingText && pressedKey is Key.C or Key.X or Key.V &&
+            (!_isInteractive || BuildModeRules.UsesRegionSelection(_editorMode)))
+        {
+            if (!e.IsRepeat)
+            {
+                if (pressedKey == Key.C) _ = CopySelectionAsync();
+                else if (pressedKey == Key.X) _ = CutSelectionAsync();
+                else PasteClipboard();
+            }
+            e.Handled = true;
+            return;
+        }
         if (pressedKey == Key.Escape && _selectionPickMode != 0)
         {
             CancelSelectionPick();

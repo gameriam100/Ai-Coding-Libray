@@ -606,7 +606,7 @@
                                 <TextBox x:Name="StructureNameBox" Text="My Structure" />
                                 <Button x:Name="SaveStructureButton" Content="💾 Save" Background="#2563EB" Foreground="White" Click="SaveStructure_Click" />
                                 <TextBox x:Name="StructureSearchBox" Margin="0,8,0,4" ToolTip="Search structures" TextChanged="StructureSearch_TextChanged" />
-                                <ListBox x:Name="StructuresListBox" Height="140" SelectedValuePath="Id"
+                                <ListBox x:Name="StructuresListBox" Height="180" SelectionChanged="StructuresList_SelectionChanged"
                                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                                          ScrollViewer.CanContentScroll="True">
                                     <ListBox.ItemTemplate>
@@ -618,8 +618,11 @@
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
-                                <UniformGrid Columns="2">
-                                    <Button Content="Replace" Click="LoadStructure_Click"/><Button Content="Delete" Click="DeleteStructure_Click"/>
+                                <UniformGrid Columns="3">
+                                    <Button Content="▣ Place" Click="PlaceStructure_Click"/><Button Content="■ Stop" Click="CancelGhost_Click"/><Button Content="🗑 Delete" Click="DeleteStructure_Click"/>
+                                </UniformGrid>
+                                <UniformGrid Columns="4">
+                                    <Button Content="↻ Rotate" Click="RotateGhost_Click"/><Button Content="⇅ Flip" Click="FlipGhost_Click"/><Button Content="⇋ X" Click="MirrorGhostX_Click"/><Button Content="⇋ Z" Click="MirrorGhostZ_Click"/>
                                 </UniformGrid>
                             </StackPanel>
                                     <StackPanel x:Name="ConnectedBlocksModePanel" Visibility="Collapsed">
@@ -627,6 +630,11 @@
                                             <StackPanel>
                                             </StackPanel>
                                         </controls:NineSlicePanel>
+                                    </StackPanel>
+                                    <StackPanel x:Name="SelectionOperationProgressPanel" Visibility="Collapsed" Margin="0,0,0,7">
+                                        <TextBlock x:Name="SelectionOperationProgressText" Text="" FontSize="10" Foreground="#334155" Margin="0,0,0,4" />
+                                        <ProgressBar x:Name="SelectionOperationProgressBar" Height="6" Minimum="0" Maximum="1" Value="0" />
+                                        <Button x:Name="CancelSelectionOperationButton" Content="✕ Cancel" Margin="0,6,0,0" Padding="7,3" Click="CancelSelectionOperation_Click" />
                                     </StackPanel>
                                     <StackPanel x:Name="SectionSelection" Visibility="Collapsed">
                                 <controls:NineSlicePanel Style="{StaticResource SectionCard}">
@@ -642,16 +650,22 @@
                                         <Border BorderBrush="#DBE3EC" BorderThickness="0,0,0,1" Padding="0,0,0,7" Margin="0,0,0,5">
                                             <TextBlock x:Name="SelectionInfoLabel" Text="Right-click Position 1 to start" FontSize="11" Foreground="#475569" TextWrapping="Wrap" />
                                         </Border>
+                                        <UniformGrid Columns="4">
+                                            <Button Content="⎘ Copy" Click="CopySelection_Click"/><Button Content="✂ Cut" Click="CutSelection_Click"/><Button Content="📋 Paste" Click="PasteSelection_Click"/><Button Content="✥ Move" Click="MoveSelection_Click"/>
+                                            <Button Content="↻ Rotate" Click="RotateSelection_Click"/><Button Content="⇅ Flip" Click="FlipSelection_Click"/><Button Content="⇋ X" Click="MirrorSelectionX_Click"/><Button Content="⇋ Z" Click="MirrorSelectionZ_Click"/>
+                                        </UniformGrid>
+                                        <Button Content="■ Stop paste" Click="CancelGhost_Click"/>
                                         <TextBlock Text="ACTION" Style="{StaticResource FieldLabel}" />
                                         <ComboBox x:Name="SelectionActionBox" SelectedIndex="0" SelectionChanged="SelectionActionBox_SelectionChanged">
-                                            <ComboBoxItem Content="Fill"/><ComboBoxItem Content="Hollow"/><ComboBoxItem Content="Replace"/><ComboBoxItem Content="Walls"/><ComboBoxItem Content="Ceiling"/><ComboBoxItem Content="Frame"/><ComboBoxItem Content="Pillars"/><ComboBoxItem Content="Checkerboard"/><ComboBoxItem Content="Clear"/>
+                                            <ComboBoxItem Content="Fill"/><ComboBoxItem Content="Clear"/><ComboBoxItem Content="Replace"/><ComboBoxItem Content="Hollow"/><ComboBoxItem Content="Shell"/><ComboBoxItem Content="Walls"/><ComboBoxItem Content="Ceiling"/><ComboBoxItem Content="Outline"/><ComboBoxItem Content="Pillars"/><ComboBoxItem Content="Checkerboard"/><ComboBoxItem Content="Line"/><ComboBoxItem Content="Curve"/><ComboBoxItem Content="Flood fill"/><ComboBoxItem Content="Overlay"/><ComboBoxItem Content="Smooth"/><ComboBoxItem Content="Naturalize"/><ComboBoxItem Content="Scatter"/><ComboBoxItem Content="Stack"/>
                                         </ComboBox>
+                                        <Button x:Name="ReplaceFromButton" Content="From: Any" Visibility="Collapsed" Click="ReplaceFrom_Click" />
+                                        <DockPanel Margin="0,4,0,0">
+                                            <TextBlock Text="AMOUNT" Style="{StaticResource FieldLabel}" Margin="0" />
+                                            <TextBlock x:Name="SelectionAmountValue" DockPanel.Dock="Right" Text="1" Foreground="#2563EB" FontWeight="Bold" FontFamily="Consolas" />
+                                        </DockPanel>
+                                        <Slider x:Name="SelectionAmountSlider" Minimum="1" Maximum="16" Value="1" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="SelectionAmount_Changed" />
                                         <Button x:Name="SelectionApplyButton" Content="✔ Apply ⏎" Background="#2563EB" Foreground="White" Click="ApplySelection_Click" />
-                                        <StackPanel x:Name="SelectionOperationProgressPanel" Visibility="Collapsed" Margin="0,7,0,0">
-                                            <TextBlock x:Name="SelectionOperationProgressText" Text="Preparing selection…" FontSize="10" Foreground="#334155" Margin="0,0,0,4" />
-                                            <ProgressBar x:Name="SelectionOperationProgressBar" Height="6" Minimum="0" Maximum="1" Value="0" />
-                                            <Button x:Name="CancelSelectionOperationButton" Content="Cancel operation" Margin="0,6,0,0" Padding="7,3" Click="CancelSelectionOperation_Click" />
-                                        </StackPanel>
                                     </StackPanel>
                                 </controls:NineSlicePanel>
                             </StackPanel>

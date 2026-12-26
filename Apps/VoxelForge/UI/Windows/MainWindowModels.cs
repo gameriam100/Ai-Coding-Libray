@@ -205,28 +205,6 @@ public partial class MainWindow : Window
         public double ScreenBasisDeterminant { get; set; }
     }
 
-    private sealed class StructureRecord
-    {
-        public string Id { get; set; } = Guid.NewGuid().ToString("N");
-        public string Name { get; set; } = "Structure";
-        public int[] Size { get; set; } = [1, 1, 1];
-        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        public List<string?>? Blocks { get; set; }
-        public List<string> Palette { get; set; } = [];
-        public List<StructureRun> Runs { get; set; } = [];
-        public int BlockCount { get; set; }
-        public DateTime SavedAt { get; set; } = DateTime.UtcNow;
-        public string? FilePath { get; set; }
-        [System.Text.Json.Serialization.JsonIgnore]
-        public bool NeedsMigration { get; set; }
-        public string Summary => $"{Size[0]} × {Size[1]} × {Size[2]}  ·  {BlockCount:N0} blocks";
-    }
-    private sealed class StructureRun
-    {
-        public int PaletteIndex { get; set; }
-        public int Length { get; set; }
-    }
-
     private sealed class WaypointRecord
     {
         public string Name { get; set; } = "Waypoint";

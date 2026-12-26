@@ -32,6 +32,12 @@ public partial class MainWindow
             UpdateActiveStrokePreview();
             return;
         }
+        if (_ghostClip is not null)
+        {
+            CancelConnectedPreviewRequest();
+            UpdateGhostPreview(point);
+            return;
+        }
         if (IsSelectionToolActive())
         {
             CancelConnectedPreviewRequest();

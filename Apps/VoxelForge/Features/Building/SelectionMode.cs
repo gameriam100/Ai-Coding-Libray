@@ -20,7 +20,16 @@ public partial class MainWindow
 {
     private void SetSelectionCorner(Cell cell)
     {
-        if (_selectionA is null || _selectionB is not null)
+        // Curve takes any number of points; the corners show the first and newest.
+        if (_editorMode == "Selection" && SelectedAction == "Curve")
+        {
+            _curvePoints.Add(cell);
+            _selectionA = _curvePoints[0];
+            _selectionB = _curvePoints.Count > 1 ? cell : null;
+            _selectionPickMode = 0;
+            ShowStatus($"\u2934 {_curvePoints.Count} points");
+        }
+        else if (_selectionA is null || _selectionB is not null)
         {
             _selectionA = cell;
             _selectionB = null;
@@ -34,7 +43,7 @@ public partial class MainWindow
             if (_editorMode == "Selection")
                 ShowStatus($"Position 2 set: {cell.X}, {cell.Y}, {cell.Z}. Press Enter to apply the selected area operation.");
             else
-                ShowStatus($"Selection created at Position 2: {cell.X}, {cell.Y}, {cell.Z}. Press E to save the structure.");
+                ShowStatus($"Position 2 set: {cell.X}, {cell.Y}, {cell.Z}.");
         }
         UpdateSelectionInfo();
         UpdateSelectionVisual();
@@ -69,6 +78,8 @@ public partial class MainWindow
     private void SelectionActionBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressUiEvents || !_editorStateInitialized) return;
+        _curvePoints.Clear();
+        ReplaceFromButton.Visibility = SelectedAction == "Replace" ? Visibility.Visible : Visibility.Collapsed;
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
     }
@@ -133,6 +144,7 @@ public partial class MainWindow
     private void ResetSelection_Click(object sender, RoutedEventArgs e)
     {
         _selectionA = null; _selectionB = null; _selectionPickMode = 0;
+        _curvePoints.Clear();
         UpdateSelectionInfo(); UpdateSelectionVisual(); UpdateSelectionPickBanner();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
