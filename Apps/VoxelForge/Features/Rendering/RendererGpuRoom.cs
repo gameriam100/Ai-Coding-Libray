@@ -169,7 +169,18 @@ internal sealed partial class VoxelOpenGlRenderer
         new SlotUse(_shapeSlots.UsedCount, _shapeSlots.FreeCount, _shapeBits.SlotsPerLayer,
             _shapeBits.LayerBytes + _shapeMeta.LayerBytes, Math.Min(_shapeBits.SpareLayers, _shapeMeta.SpareLayers)),
         new SlotUse(_materialSlots.UsedCount, _materialSlots.FreeCount, _shapeMaterials.SlotsPerLayer,
-            _shapeMaterials.LayerBytes, _shapeMaterials.SpareLayers));
+            _shapeMaterials.LayerBytes, _shapeMaterials.SpareLayers),
+        FullChunkCount());
+
+    // Read only while the view is capped, so counted only then.
+    private int FullChunkCount()
+    {
+        if (GpuViewCap.Radius == int.MaxValue) return 0;
+        int count = 0;
+        foreach (ChunkGpuMesh mesh in _chunks.Values)
+            if (!mesh.FarOnly) count++;
+        return count;
+    }
 
     private void ReportEvictions()
     {

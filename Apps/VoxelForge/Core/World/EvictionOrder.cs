@@ -25,8 +25,12 @@ internal enum GpuShortage { Vertices, Light, Ray, Shapes, Materials }
 /// </summary>
 internal readonly record struct SlotUse(int Used, int Free, int PerLayer, long LayerBytes, int SpareLayers);
 
-/// <summary>The slot pools a resident chunk can take from.</summary>
-internal readonly record struct GpuSlots(SlotUse Light, SlotUse Cells, SlotUse Shapes, SlotUse Materials);
+/// <summary>
+/// The slot pools a resident chunk can take from. Only chunks built in full take ray slots;
+/// FullChunks is how many resident ones are.
+/// </summary>
+internal readonly record struct GpuSlots(SlotUse Light, SlotUse Cells, SlotUse Shapes, SlotUse Materials,
+    int FullChunks);
 
 /// <summary>
 /// What can be given up for GPU memory: a cached chunk, or a whole 32^3 region (Key is then
@@ -118,16 +122,19 @@ internal static class GpuRoom
 
     /// <summary>
     /// True when every pool has room for the slots <paramref name="chunks"/> more chunks would
-    /// take, with a tenth to spare, at the share the resident chunks take now. After a ring
-    /// that did not hold, the pool that ran out (<paramref name="shortage"/>) must have room
-    /// for a slot in every one of them: the ring is not built yet, and may need more than the rest.
+    /// take, with a tenth to spare, at the share the resident chunks take now. Ray pools count
+    /// only the <paramref name="fullChunks"/> of them that are built in full, far-only ones carry
+    /// no ray data. After a ring that did not hold, the pool that ran out (<paramref name="shortage"/>)
+    /// must have room for a slot in every one that can take it: the ring is not built yet, and may
+    /// need more than the rest.
     /// </summary>
-    public static bool SlotsFit(long chunks, int residentChunks, in GpuSlots slots, long budgetLeft,
-        GpuShortage shortage, bool failed)
+    public static bool SlotsFit(long chunks, long fullChunks, int residentChunks, in GpuSlots slots,
+        long budgetLeft, GpuShortage shortage, bool failed)
     {
-        bool Fits(in SlotUse pool, GpuShortage kind)
+        int residentFull = slots.FullChunks;
+        bool Fits(in SlotUse pool, GpuShortage kind, long chunks, int residentChunks)
         {
-            if (pool.Used == 0) return true;
+            if (pool.Used == 0 || chunks == 0) return true;
             int resident = Math.Max(1, residentChunks);
             long need = (chunks * pool.Used + resident - 1) / resident;
             if (failed && shortage == kind) need = Math.Max(need, chunks);
@@ -137,8 +144,10 @@ internal static class GpuRoom
                 : 0;
             return need <= pool.Free + layers * pool.PerLayer;
         }
-        return Fits(slots.Light, GpuShortage.Light) && Fits(slots.Cells, GpuShortage.Ray) &&
-            Fits(slots.Shapes, GpuShortage.Shapes) && Fits(slots.Materials, GpuShortage.Materials);
+        return Fits(slots.Light, GpuShortage.Light, chunks, residentChunks) &&
+            Fits(slots.Cells, GpuShortage.Ray, fullChunks, residentFull) &&
+            Fits(slots.Shapes, GpuShortage.Shapes, fullChunks, residentFull) &&
+            Fits(slots.Materials, GpuShortage.Materials, fullChunks, residentFull);
     }
 
     /// <summary>

@@ -122,9 +122,9 @@ internal static class GpuRoomDiagnostics
     {
         const long limit = 448 * Mb, layer = 2 * Mb;
         static GpuSlots Light(int used, int free, int spare = 100) =>
-            new(new SlotUse(used, free, 196, layer, spare), default, default, default);
+            new(new SlotUse(used, free, 196, layer, spare), default, default, default, 1000);
         static bool Fit(in GpuSlots slots, long left, bool failed = false, GpuShortage shortage = GpuShortage.Light) =>
-            GpuRoom.SlotsFit(200, 1000, slots, left, shortage, failed);
+            GpuRoom.SlotsFit(200, 200, 1000, slots, left, shortage, failed);
 
         // Much free in the vertex buffer, no light slot left: no growth, however long it waits.
         long free = GpuRoom.FreeBytes(limit, limit - Mb, 305 * Mb, 4 * Mb);
@@ -145,14 +145,39 @@ internal static class GpuRoomDiagnostics
             "After a failed try, room for a slot in every chunk.");
         Require(Fit(Light(800, 176), 0, failed: true, GpuShortage.Vertices), "Only of what ran out.");
         var full = new SlotUse(800, 0, 128, layer, 0);
-        Require(!Fit(new GpuSlots(default, full, default, default), 0) &&
-            !Fit(new GpuSlots(default, default, full, default), 0) &&
-            !Fit(new GpuSlots(default, default, default, full), 0), "Ray pools count too.");
+        Require(!Fit(new GpuSlots(default, full, default, default, 1000), 0) &&
+            !Fit(new GpuSlots(default, default, full, default, 1000), 0) &&
+            !Fit(new GpuSlots(default, default, default, full, 1000), 0), "Ray pools count too.");
+
+        // A full cell pool: a far-only ring takes no ray slot, the full chunks of a ring do.
+        var cells = new SlotUse(118, 10, 128, layer, 0);
+        var ray = new GpuSlots(default, cells, cells, cells, 200);
+        Require(GpuRoom.SlotsFit(500, 0, 1000, ray, 0, GpuShortage.Ray, failed: true), "Far-only: nothing needed.");
+        Require(GpuRoom.SlotsFit(500, 15, 1000, ray, 0, GpuShortage.Ray, false) &&
+            !GpuRoom.SlotsFit(500, 16, 1000, ray, 0, GpuShortage.Ray, false), "Share of the full chunks.");
+        Require(!GpuRoom.SlotsFit(500, 10, 1000, ray, 0, GpuShortage.Ray, failed: true),
+            "After a failed try, a slot for every full chunk.");
+        Require(!GpuRoom.SlotsFit(500, 0, 1000, Light(800, 0) with { FullChunks = 200 }, 0, GpuShortage.Ray, false),
+            "Far-only chunks still take light.");
 
         Require(!distance.LastRaiseFailed, "Nothing raised, nothing failed.");
         Require(GpuRoom.StepGrowth(distance, 100, 16, limit, free, _ => Mb, _ => true), "Grows with slots.");
         distance.Lowered(101, 14);
         Require(distance.LastRaiseFailed, "Taken back at once.");
+
+        // At the requested distance the lift adds the ring kept beyond the view: no slot, no lift.
+        var reached = new StreamingDistance();
+        reached.Lowered(0, 16);
+        for (double seconds = 0; seconds < 40; seconds += 0.25)
+            Require(!GpuRoom.StepGrowth(reached, seconds, 16, limit, free, _ => Mb, _ => Fit(Light(800, 0), Mb)),
+                "No light slot, no lift.");
+        Require(GpuRoom.StepGrowth(reached, 40, 16, limit, free, _ => Mb, _ => true) &&
+            reached.Cap == int.MaxValue, "Lifted once it fits.");
+
+        // One below the requested distance: first up to it, then, after the wait, no cap.
+        reached.Lowered(100, 15);
+        Require(GpuRoom.StepGrowth(reached, 110, 16, limit, free, _ => Mb) && reached.Cap == 16, "Not past the check.");
+        Require(!GpuRoom.StepGrowth(reached, 110.5, 16, limit, free, _ => Mb), "The lift waits too.");
     }
 
     private static void Comparisons()

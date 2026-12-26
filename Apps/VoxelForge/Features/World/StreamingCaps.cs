@@ -33,12 +33,17 @@ public partial class MainWindow
         long limit = MemoryBudget.GpuLimitBytes, used = MemoryBudget.GpuVertexUsedBytes;
         long free = GpuRoom.FreeBytes(limit, MemoryBudget.GpuBytes, MemoryBudget.GpuVertexCapacityBytes, used);
         int resident = MemoryBudget.GpuResidentChunks;
-        long Ring(int radius) => NextRingChunks(radius, cameraChunkX, cameraChunkY, cameraChunkZ);
+        (long All, long Full) Ring(int radius) =>
+            NextRingChunks(radius, requested, cameraChunkX, cameraChunkY, cameraChunkZ);
         GpuSlots slots = MemoryBudget.GpuSlots;
         if (!GpuRoom.StepGrowth(_gpuDistance, _streamingClock.Elapsed.TotalSeconds, requested, limit, free,
-                radius => GpuRoom.RingBytes(Ring(radius), used, resident, ChunkEstimateBytes),
-                radius => GpuRoom.SlotsFit(Ring(radius), resident, slots, limit - MemoryBudget.GpuBytes,
-                    GpuViewCap.Shortage, _gpuDistance.LastRaiseFailed)) ||
+                radius => GpuRoom.RingBytes(Ring(radius).All, used, resident, ChunkEstimateBytes),
+                radius =>
+                {
+                    var (all, full) = Ring(radius);
+                    return GpuRoom.SlotsFit(all, full, resident, slots, limit - MemoryBudget.GpuBytes,
+                        GpuViewCap.Shortage, _gpuDistance.LastRaiseFailed);
+                }) ||
             !GpuViewCap.Raise(cap, _gpuDistance.Cap))
             return;
 
