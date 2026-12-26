@@ -29,9 +29,11 @@ internal readonly record struct RoomCandidate((int X, int Y, int Z) Key, bool Re
 
 /// <summary>
 /// Which to drop when GPU memory is full, and when the view may grow again. Victims: cached
-/// chunks, then far regions as a whole (farthest first, those behind the camera counting as
-/// farther), then regions with full chunks only. Each is measured once: the UI thread changes
-/// the mesh cache while the render thread sorts.
+/// chunks, then far regions as a whole, then regions with full chunks only. Regions go by the
+/// ring they are in, outermost first, and within a ring those behind the camera first: the
+/// view radius that remains is round, so dropping a nearer one behind would also give up
+/// everything farther in front. Each is measured once: the UI thread changes the mesh cache
+/// while the render thread sorts.
 /// </summary>
 internal static class GpuRoom
 {
@@ -64,6 +66,7 @@ internal static class GpuRoom
     {
         int order = b.Cached.CompareTo(a.Cached);
         if (order == 0) order = b.Far.CompareTo(a.Far);
+        if (order == 0 && !a.Cached) order = b.Radius.CompareTo(a.Radius);
         return order != 0 ? order : b.Distance.CompareTo(a.Distance);
     });
 

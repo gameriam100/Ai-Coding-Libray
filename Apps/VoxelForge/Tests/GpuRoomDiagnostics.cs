@@ -44,8 +44,12 @@ internal static class GpuRoomDiagnostics
         Require(far > 0 && list.Skip(cached).Take(far).All(c => c.Far) &&
             list.Skip(cached + far).All(c => !c.Far), "Far regions go before full ones.");
         for (int i = cached + 1; i < cached + far; i++)
-            Require(list[i - 1].Distance >= list[i].Distance, "Farthest first.");
-        Require(Region(0, 4).Distance > Region(0, -5).Distance, "Behind goes before in front.");
+            Require(list[i - 1].Radius > list[i].Radius ||
+                (list[i - 1].Radius == list[i].Radius && list[i - 1].Distance >= list[i].Distance), "Outermost first.");
+        var ring = new List<RoomCandidate> { Region(0, -4), Region(0, 4), Region(0, -6) };
+        GpuRoom.Sort(ring);
+        Require(ring[0].Key.Z == -6 && ring[1].Key.Z == 4 && ring[2].Key.Z == -4 &&
+            ring[1].Radius == ring[2].Radius, "Outermost first; in one ring the one behind.");
         Require(Region(3, 0).Radius == 6, "A region's radius is that of its nearest chunk.");
     }
 
