@@ -437,6 +437,16 @@ public partial class MainWindow
 
         string sourceZipPath = dialog.FileName;
         string temporaryWorld = Path.Combine(Path.GetTempPath(), "voxelforge-import-" + Guid.NewGuid().ToString("N") + ".vxf");
+        // A close waits, so the process cannot end while the temporary copy or a half-made world exists.
+        bool closeHeld = false;
+        void HoldClose(object? _, System.ComponentModel.CancelEventArgs e) => e.Cancel = closeHeld = true;
+        Closing += HoldClose;
+        // A virus scanner can hold a new file for a moment.
+        static void DeleteNew(Action delete)
+        {
+            for (int tries = 0; tries < 50; tries++)
+                try { delete(); return; } catch { Thread.Sleep(20); }
+        }
         try
         {
             string importedName = Path.GetFileNameWithoutExtension(sourceZipPath);
@@ -451,6 +461,7 @@ public partial class MainWindow
                 using var output = new FileStream(temporaryWorld, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                 input.CopyTo(output);
             });
+            if (_exitPersistenceDisabled) return;
 
             ProjectDto importedProject = await Task.Run(() => ReadProjectFile(temporaryWorld));
             if ((importedProject.Blocks?.Count ?? 0) > WorldLimits.MaxLoadBlocks || (importedProject.SmallBlocks?.Count ?? 0) > WorldLimits.MaxLoadSingleMicro)
@@ -477,11 +488,17 @@ public partial class MainWindow
             };
             string worldFolder = WorldFolder(world.Id);
             string destination = WorldFilePath(world.Id);
+            if (_exitPersistenceDisabled) return;
             Directory.CreateDirectory(worldFolder);
             await Task.Run(() => File.Copy(temporaryWorld, destination, overwrite: true));
-            File.Delete(temporaryWorld);
+            if (_exitPersistenceDisabled)
+            {
+                DeleteNew(() => Directory.Delete(worldFolder, recursive: true));
+                return;
+            }
 
             SaveWorldMetadata(world);
+            Closing -= HoldClose;
             _worlds.Add(world);
             FilterWorlds();
             WorldsListBox.SelectedItem = world;
@@ -494,7 +511,9 @@ public partial class MainWindow
         }
         finally
         {
-            try { if (File.Exists(temporaryWorld)) File.Delete(temporaryWorld); } catch { }
+            DeleteNew(() => File.Delete(temporaryWorld));
+            Closing -= HoldClose;
+            if (closeHeld) CloseLater();
         }
     }
 
