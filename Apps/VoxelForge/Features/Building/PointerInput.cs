@@ -271,6 +271,8 @@ public partial class MainWindow
             PlaceGhost(point);
             return;
         }
+        // Only the right button places; a left click or long press must not break blocks under the ghost.
+        if (_ghostClip is not null && changedButton == MouseButton.Left && !IsSelectionToolActive()) return;
 
         if (changedButton == MouseButton.Middle)
         {

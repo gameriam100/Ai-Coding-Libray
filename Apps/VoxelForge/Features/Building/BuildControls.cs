@@ -51,16 +51,8 @@ public partial class MainWindow
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
     }
 
-    private bool _startTabChosen;
-
     private void RenderQuickAccess()
     {
-        // An empty Stars tab shows a new player nothing to build with.
-        if (!_startTabChosen)
-        {
-            _startTabChosen = true;
-            if (_favoriteIds.Count == 0) ShowCategory("terrain");
-        }
         RenderQuickRow(FavoriteBlocksPanel, _favoriteIds.Select(id => _blocks.FirstOrDefault(b => b.Id == id)).Where(b => b is not null).Cast<BlockDefinition>().Take(9).ToList(), true);
         RenderQuickRow(RecentBlocksPanel, _recentIds.Select(id => _blocks.FirstOrDefault(b => b.Id == id)).Where(b => b is not null).Cast<BlockDefinition>().Take(9).ToList(), false);
     }

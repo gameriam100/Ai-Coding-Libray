@@ -17,6 +17,8 @@ internal static class HardwareTunerDiagnostics
         Tier(HardwareTier.Mid, "Intel(R) Arc(TM) 140V GPU (16GB)", 128L * 1024 * 1024, 8, 16 * Gb);
         Tier(HardwareTier.High, "Intel(R) Arc(TM) B580 Graphics", 12 * Gb, 12, 32 * Gb);
         Tier(HardwareTier.Low, "Intel(R) Arc(TM) A310 Graphics", Gb, 8, 16 * Gb);
+        Tier(HardwareTier.Mid, "Intel(R) Arc(TM) B390 GPU", 128L * 1024 * 1024, 16, 32 * Gb);
+        Tier(HardwareTier.Mid, "Intel(R) Arc(TM) B370 GPU", 128L * 1024 * 1024, 16, 32 * Gb);
         Require(HardwareTuner.MigratePreset("Low", 4) == "Auto" && HardwareTuner.MigratePreset("Low", 5) == "Low" &&
             HardwareTuner.MigratePreset("High", 4) == "High" && HardwareTuner.MigratePreset("Custom", 0) == "Custom",
             "Only the old default preset is replaced, once.");

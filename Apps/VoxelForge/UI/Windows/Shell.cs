@@ -156,7 +156,10 @@ public partial class MainWindow
     {
         if (_suppressUiEvents || UiSizeBox.SelectedItem is not ComboBoxItem item) return;
         _uiSize = ShellRules.NormalizeUiSize(item.Tag?.ToString());
+        bool menuOpen = _panels.Menu;
         ApplyUiScale();
+        // The size is picked in the menu: a bigger UI closes the other panel, not this page.
+        if (menuOpen) OpenPanel(menu: true);
         SaveUserSettings();
     }
 

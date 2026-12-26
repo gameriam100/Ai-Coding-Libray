@@ -36,9 +36,10 @@ internal static class HardwareTuner
     {
         string gpu = (info.GpuName ?? "").ToUpperInvariant();
         bool intel = gpu.Contains("INTEL");
-        // Only the A and B series cards (A380, B580) are discrete; "Arc Graphics" is built into the CPU.
+        // Only the A and B series cards (A380, B580) are discrete; "Arc Graphics" is built into the CPU,
+        // and so are Panther Lake's B370 and B390.
         bool arcNamed = intel && gpu.Contains("ARC");
-        bool arc = arcNamed && System.Text.RegularExpressions.Regex.IsMatch(gpu, @"\b[AB]\d{2,3}M?\b");
+        bool arc = arcNamed && System.Text.RegularExpressions.Regex.IsMatch(gpu, @"\b(?!B3[79]0\b)[AB]\d{2,3}M?\b");
         // Plain "Intel(R) HD/UHD Graphics" is far weaker than Iris Xe.
         bool weakIntel = intel && !arcNamed && !gpu.Contains("IRIS") && gpu.Contains("HD GRAPHICS");
         // Integrated GPUs report a token amount of dedicated memory; ignore it there.
