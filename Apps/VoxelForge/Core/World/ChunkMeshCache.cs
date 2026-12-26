@@ -73,3 +73,16 @@ internal static class ChunkCacheBudget
         return Math.Clamp(memoryLimit - wanted, 0, share);
     }
 }
+
+/// <summary>
+/// Loading leaves the managed heap far larger than what lives in it. Compacting it is worth
+/// one short pause while nothing happens; a big heap would make that pause long.
+/// </summary>
+internal static class HeapTrim
+{
+    private const long Mb = 1024L * 1024L;
+    private const long SlackBytes = 128 * Mb, LiveLimitBytes = 384 * Mb;
+
+    public static bool IsWorthIt(long committedBytes, long liveBytes) =>
+        liveBytes <= LiveLimitBytes && committedBytes - liveBytes >= SlackBytes;
+}

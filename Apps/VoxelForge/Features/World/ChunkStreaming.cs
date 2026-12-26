@@ -346,7 +346,11 @@ public partial class MainWindow
         else
         {
             _chunkStreamingTimer.Stop();
-            if (activeBuilds == 0 && queued == 0) _cpuWorkerScheduler.NoteIdle();
+            if (activeBuilds == 0 && queued == 0)
+            {
+                _cpuWorkerScheduler.NoteIdle();
+                ScheduleHeapTrim();
+            }
         }
         SetStreamingRecheck(blocked || MemoryBudget.MemoryRadiusCap != int.MaxValue);
         StepStreamingDistance(shortfall, used, budget, cameraChunkX, cameraChunkY, cameraChunkZ);

@@ -9,6 +9,7 @@ internal static class ChunkMeshCacheDiagnostics
     {
         VerifyOrder();
         VerifyBudget();
+        VerifyHeapTrim();
         Console.WriteLine("Chunk mesh cache diagnostics passed.");
     }
 
@@ -49,5 +50,12 @@ internal static class ChunkMeshCacheDiagnostics
             "Nothing while the view is limited.");
         Require(ChunkCacheBudget.Bytes(Gb, 448 * Mb, 440 * Mb, 100 * Mb, 50 * Mb, false) == 50 * Mb,
             "A nearly full GPU does not let the cache grow.");
+    }
+
+    private static void VerifyHeapTrim()
+    {
+        Require(HeapTrim.IsWorthIt(420 * Mb, 190 * Mb), "Much slack is handed back.");
+        Require(!HeapTrim.IsWorthIt(260 * Mb, 190 * Mb), "Little slack is not worth a pause.");
+        Require(!HeapTrim.IsWorthIt(2 * Gb, Gb), "A big heap would pause too long.");
     }
 }
