@@ -185,7 +185,7 @@ public partial class MainWindow
         long totalColumns = width * depth;
         long totalCustomCells = totalColumns * height;
 
-        BlockDefinition selectedBlock = SelectedBlock;
+        BlockDefinition selectedBlock = PlacementBlock;
         bool[]? customShape = selectedBlock.CustomShapeVoxels is { Length: 4096 } shape
             ? shape
             : null;
@@ -567,7 +567,7 @@ public partial class MainWindow
                 _ => false
             };
             if (!write || (action == "Replace" && !occupied)) continue;
-            if (SetVoxelChanged(cell, SelectedBlock)) changedCells.Add(cell);
+            if (SetVoxelChanged(cell, PlacementBlock)) changedCells.Add(cell);
         }
 
         RefreshChunksForCells(changedCells);

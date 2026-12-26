@@ -101,7 +101,6 @@ public partial class MainWindow
         if (FindName("BlockHomeScreen") is FrameworkElement homeScreen) homeScreen.Visibility = Visibility.Collapsed;
         if (FindName("BlockPaletteScreen") is FrameworkElement paletteScreen) paletteScreen.Visibility = Visibility.Collapsed;
         CustomBlockMakerEmptyText.Visibility = Visibility.Collapsed;
-        if (FindName("BlocksMenuBlockMakerButton") is Button blocksEntry) blocksEntry.Visibility = Visibility.Collapsed;
         OpenMenuSection("maker");
         _customBlockPreviewTimer.Tick -= CustomBlockPreviewTimer_Tick;
         _customBlockPreviewTimer.Tick += CustomBlockPreviewTimer_Tick;
@@ -268,7 +267,6 @@ public partial class MainWindow
             _customBlockPreviewTimer.Stop();
             if (FindName("CustomBlockMakerPanel") is FrameworkElement makerPanel) makerPanel.Visibility = Visibility.Collapsed;
             if (FindName("BlockHomeScreen") is FrameworkElement homeScreen) homeScreen.Visibility = Visibility.Visible;
-            if (FindName("BlocksMenuBlockMakerButton") is Button blocksEntry) blocksEntry.Visibility = Visibility.Visible;
             CustomBlockMakerEmptyText.Visibility = Visibility.Visible;
             SetMakerColorScreen(false);
             SetCustomBlockMakerButtonText("Teleport to 3D Maker");
@@ -356,7 +354,6 @@ public partial class MainWindow
     private void SetCustomBlockMakerButtonText(string text)
     {
         MakerTileTitle.Text = text;
-        if (FindName("BlocksMenuBlockMakerButton") is Button blocksButton) blocksButton.ToolTip = text; // icon tab keeps its icon
     }
 
     private BlockDefinition AddCustomTextureBlock(

@@ -71,7 +71,7 @@ public partial class MainWindow
         {
             BlockDefinition? block = null;
             if (placing)
-                block = SelectedBlock;
+                block = PlacementBlock;
             else if (brokenBlocks is not null && brokenBlocks.TryGetValue(cell, out var mappedBlock))
                 block = mappedBlock;
             else if (brokenBlock is not null)

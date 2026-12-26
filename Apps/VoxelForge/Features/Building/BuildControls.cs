@@ -27,6 +27,8 @@ public partial class MainWindow
     {
         var block = _blocks.FirstOrDefault(b => b.Id == id);
         if (block is null) return;
+        if (block.IsHidden && NormalizeHiddenBlock(block) is { } visible) block = visible;
+        else if (block.Id != SelectedBlock.Id) _placementOrientation = default;
         if (_isBuildingCustomBlock && block.ColorSourceId != SolidColorSource) return;
         SelectedBlock = block;
         AssignHotbarSlot(block.Id);
@@ -37,12 +39,12 @@ public partial class MainWindow
             if (paletteIndex >= 0) _activePaletteIndex = paletteIndex;
         }
         SelectedBlockLabel.Text = block.Name;
-        SelectedBlockPreview.Background = PixelPreviewBrush(block.Texture!);
+        SelectedBlockPreview.Background = PixelPreviewBrush(DisplayTexture(block));
         ColorCustomizerPanel.Visibility = block.Category == "color" ? Visibility.Visible : Visibility.Collapsed;
         if (block.Category == "color")
         {
             _pendingColorBlock = block;
-            _pendingBlockColor = block.Color;
+            _pendingBlockColor = TileColor(block);
             ColorWheelImage.Source ??= CreateColorWheelBitmap();
             UpdateColorSelectionPreview();
         }
@@ -78,7 +80,7 @@ public partial class MainWindow
                 Margin = new Thickness(2),
                 BorderThickness = new Thickness(1),
                 BorderBrush = new SolidColorBrush(Color.FromRgb(219, 227, 236)),
-                Background = PixelPreviewBrush(block.Texture!)
+                Background = PixelPreviewBrush(DisplayTexture(block))
             };
             button.Click += PaletteBlock_Click;
             if (favorites)

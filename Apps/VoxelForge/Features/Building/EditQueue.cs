@@ -42,7 +42,7 @@ public partial class MainWindow
             if (cells.Count > 0)
             {
                 CaptureStrokeUndo();
-                var applied = SetVoxelsBatch(cells.Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, SelectedBlock)));
+                var applied = SetVoxelsBatch(cells.Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, PlacementBlock)));
                 if (applied.Count > 0)
                 {
                     RefreshChunksForCells(applied, immediateBuild: true);

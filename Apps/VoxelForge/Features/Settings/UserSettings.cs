@@ -208,7 +208,7 @@ public partial class MainWindow
                 _savedSkyTimeSpeed = savedSkySpeed;
                 _renderBackend.SetSkyTimeSpeed(savedSkySpeed);
             }
-            if (_blocks.Any(b => b.Id == data.SelectedBlockId)) SelectedBlock = FindBlock(data.SelectedBlockId);
+            if (_blocks.Any(b => b.Id == data.SelectedBlockId)) SelectedBlock = VisibleBlock(FindBlock(data.SelectedBlockId));
             if (applyVisualDefaults || restoreWorldRenderDefaults || restorePreviewOverlayDefaults) SaveUserSettings();
         }
         catch (Exception exception)
@@ -275,7 +275,7 @@ public partial class MainWindow
             : "Unpinned: viewport clicks enter first-person mode";
         _suppressUiEvents = false;
         SelectedBlockLabel.Text = SelectedBlock.Name;
-        SelectedBlockPreview.Background = PixelPreviewBrush(SelectedBlock.Texture!);
+        SelectedBlockPreview.Background = PixelPreviewBrush(DisplayTexture(SelectedBlock));
         UpdateBrushSizeLabel();
         MoveSpeedValue.Text = $"{_moveSpeed:0.0}×"; SensitivityValue.Text = $"{Math.Round(_mouseSensitivity * 200):0}%";
         FrameRateValue.Text = _maxFrameRate <= 0 ? "Uncapped" : $"{GetEffectiveFrameRateLimit()} FPS";

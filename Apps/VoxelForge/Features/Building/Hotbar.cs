@@ -108,7 +108,7 @@ public partial class MainWindow
 
         var content = new Grid();
         if (block?.Texture is not null)
-            content.Children.Add(new Border { Margin = new Thickness(5), Background = PixelPreviewBrush(block.Texture) });
+            content.Children.Add(new Border { Margin = new Thickness(5), Background = PixelPreviewBrush(DisplayTexture(block)) });
         content.Children.Add(digit);
 
         return new Border

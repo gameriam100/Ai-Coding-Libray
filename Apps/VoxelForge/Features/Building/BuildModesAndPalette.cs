@@ -293,7 +293,7 @@ public partial class MainWindow
     private List<BlockDefinition> GetActivePaletteBlocks()
     {
         if (_paletteBlocksCache.TryGetValue(_activeCategory, out var cached)) return cached;
-        var blocks = _blocks.Where(block => block.Category == _activeCategory && !block.IsDeleted).ToList();
+        var blocks = _blocks.Where(block => block.Category == _activeCategory && !block.IsDeleted && !block.IsHidden).ToList();
         _paletteBlocksCache[_activeCategory] = blocks;
         return blocks;
     }
@@ -311,7 +311,7 @@ public partial class MainWindow
                 {
                     Tag = block.Id,
                     ToolTip = block.Name,
-                    Background = PixelPreviewBrush(block.Texture!),
+                    Background = PixelPreviewBrush(DisplayTexture(block)),
                     BorderBrush = new SolidColorBrush(Color.FromRgb(219, 227, 236)),
                     BorderThickness = new Thickness(1),
                     Padding = new Thickness(2),

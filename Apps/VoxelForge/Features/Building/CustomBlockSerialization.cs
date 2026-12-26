@@ -91,8 +91,12 @@ public partial class MainWindow
         BlockDefinition? block = _blocks.FirstOrDefault(item => item.Id == id && item.IsCustom && !item.IsDeleted);
         if (block is null) return;
 
+        // Orientation variants go with their base block.
+        BlockDefinition[] variants = _blocks.Where(item => string.Equals(item.BaseId, id, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var ids = variants.Select(item => item.Id).Append(id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         List<Cell> occupiedCells = _voxels
-            .Where(pair => string.Equals(pair.Value.Id, id, StringComparison.OrdinalIgnoreCase))
+            .Where(pair => ids.Contains(pair.Value.Id))
             .Select(pair => pair.Key)
             .ToList();
         if (occupiedCells.Count > 0)
@@ -102,7 +106,7 @@ public partial class MainWindow
         }
 
         List<MicroCell> smallCells = _smallVoxels
-            .Where(pair => string.Equals(_materials.GetBlock(pair.Value).Id, id, StringComparison.OrdinalIgnoreCase))
+            .Where(pair => ids.Contains(_materials.GetBlock(pair.Value).Id))
             .Select(pair => pair.Key)
             .ToList();
         foreach (MicroCell cell in smallCells)
@@ -111,6 +115,7 @@ public partial class MainWindow
             RefreshChunksForMicroCells(smallCells);
 
         block.IsDeleted = true;
+        foreach (BlockDefinition variant in variants) variant.IsDeleted = true;
         _favoriteIds.Remove(id);
         _recentIds.Remove(id);
         if (SelectedBlock.Id == id)
