@@ -121,6 +121,14 @@ internal sealed class VoxelClip
         return _palette[_cells[y + SizeY * (z + SizeZ * x)]];
     }
 
+    /// <summary>True when the clip has a block or small blocks at this position; false outside it.</summary>
+    public bool HasContent(int x, int y, int z)
+    {
+        if ((uint)x >= SizeX || (uint)y >= SizeY || (uint)z >= SizeZ) return false;
+        int index = y + SizeY * (z + SizeZ * x);
+        return _cells[index] != 0 || _micro.ContainsKey(index);
+    }
+
     /// <summary>Occupied blocks, offset by the given minimum corner.</summary>
     public IEnumerable<(Cell Cell, string Id)> Blocks(Cell origin = default)
     {

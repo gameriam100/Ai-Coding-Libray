@@ -27,6 +27,21 @@ public partial class MainWindow
 
     private void SetPreviewGeometry(float[] vertices)
     {
+        _previewSource = vertices;
+        if (vertices.Length == 0)
+        {
+            _previewCells.Clear();
+            _previewMicroCells.Clear();
+        }
+        PublishPreviewGeometry();
+    }
+
+    private void PublishPreviewGeometry()
+    {
+        // Nothing is drawn right at the eye; the player can walk up to a preview.
+        float[] vertices = _isInteractive && _previewSource.Length > 0
+            ? PreviewNearFilter.Apply(_previewSource, _cameraEye.X, _cameraEye.Y, _cameraEye.Z, PreviewEyeClearance)
+            : _previewSource;
         // Preview meshes are rebuilt only when the actual vertex geometry changes.
         // This avoids re-uploading identical overlay buffers after unrelated edits.
         if (vertices.AsSpan().SequenceEqual(_lastPreviewGeometryVertices))
@@ -44,6 +59,7 @@ public partial class MainWindow
 
     private void ClearPreviewGeometry()
     {
+        _lastPreviewSignature = null;
         SetPreviewGeometry(Array.Empty<float>());
     }
 
@@ -161,7 +177,7 @@ public partial class MainWindow
         HashSet<Cell> invalidCells, Color invalidColor,
         HashSet<Cell>? warningCells = null, Color? warningColor = null,
         HashSet<Cell>? breakTargetCells = null, Color? breakTargetColor = null,
-        bool includeInternalCellEdges = false)
+        bool includeInternalCellEdges = false, double widthScale = 1)
     {
         var allCells = new HashSet<Cell>(validCells);
         allCells.UnionWith(invalidCells);
@@ -233,7 +249,7 @@ public partial class MainWindow
         double minY = allCells.Min(cell => cell.Y), maxY = allCells.Max(cell => cell.Y) + 1.0;
         double minZ = allCells.Min(cell => cell.Z), maxZ = allCells.Max(cell => cell.Z) + 1.0;
         Point3D center = new((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
-        double width = Math.Clamp(GetWorldUnitsPerScreenPixel(center) * 3.0, 0.06, 8.0);
+        double width = Math.Clamp(GetWorldUnitsPerScreenPixel(center) * 3.0, 0.06, 8.0) * widthScale;
         foreach (var edge in edges.Values)
             AppendThickPreviewEdge(output, edge.A, edge.B, edge.Color, width);
         return output.ToArray();
@@ -413,46 +429,14 @@ public partial class MainWindow
           cell.Y >= 0 && cell.Y < WorldHeight &&
           Math.Abs((long)cell.Z) <= MaxHorizontalBlockCoordinate;
 
-    private bool IsPlayerIntersectingMicroCell(MicroCell cell)
-    {
-        if (!_isInteractive || _noClip) return false;
-        const double microSize = 1.0 / 16.0;
-        double radius = PlayerWidth / 2;
-        double feet = _cameraEye.Y - PlayerEyeHeight;
-        double head = feet + PlayerHeight;
-        double left = cell.X * microSize, bottom = cell.Y * microSize, back = cell.Z * microSize;
-        return left + microSize > _cameraEye.X - radius + 0.0001 &&
-               left < _cameraEye.X + radius - 0.0001 &&
-               bottom + microSize > feet + 0.0001 &&
-               bottom < head - 0.0001 &&
-               back + microSize > _cameraEye.Z - radius + 0.0001 &&
-               back < _cameraEye.Z + radius - 0.0001;
-    }
+    private bool IsPlayerIntersectingMicroCell(MicroCell cell) =>
+        PlayerBody() is PlayerVolume body && body.TouchesMicro(cell.X, cell.Y, cell.Z);
 
-    private bool IsPlayerIntersecting(Cell cell)
-    {
-        if (!_isInteractive || _noClip) return false;
-        double radius = PlayerWidth / 2;
-        double feet = _cameraEye.Y - PlayerEyeHeight;
-        double head = feet + PlayerHeight;
-        return cell.X + 1 > _cameraEye.X - radius + 0.0001 && cell.X < _cameraEye.X + radius - 0.0001 &&
-               cell.Y + 1 > feet + 0.0001 && cell.Y < head - 0.0001 &&
-               cell.Z + 1 > _cameraEye.Z - radius + 0.0001 && cell.Z < _cameraEye.Z + radius - 0.0001;
-    }
+    private bool IsPlayerIntersecting(Cell cell) => PlayerBody() is PlayerVolume body && body.Touches(cell);
 
     private bool IsFullBlockOccupied(Cell cell) =>
         InBounds(cell) && _collisionOccupancy.IsOccupied(cell);
 
     private bool CanPlaceCell(Cell cell) =>
         InBounds(cell) && !_collisionOccupancy.IsOccupied(cell) && !IsPlayerIntersecting(cell);
-
-    private string GetPlacementBlockerMessage(Cell cell)
-    {
-        if (!InBounds(cell)) return "Outside world";
-        if (_brushMode == "Paint") return "Paint only";
-        if (_collisionOccupancy.IsOccupied(cell)) return "Occupied";
-        if (IsPlayerIntersecting(cell)) return "Blocked by player";
-        return "Blocked";
-    }
-
 }

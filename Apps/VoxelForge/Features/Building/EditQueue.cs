@@ -35,28 +35,19 @@ public partial class MainWindow
             return;
         }
 
-        bool changed = false;
-        if (placing && drawing)
+        EditResult edit = ResolveStrokeEdit();
+        if (placing && edit.Cells.Count > 0)
         {
-            var cells = _strokePreviewCells.Where(InBounds).Where(CanPlaceCell).ToList();
-            if (cells.Count > 0)
+            CaptureStrokeUndo();
+            var applied = SetVoxelsBatch(edit.Cells.Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, PlacementBlock)));
+            if (applied.Count > 0)
             {
-                CaptureStrokeUndo();
-                var applied = SetVoxelsBatch(cells.Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, PlacementBlock)));
-                if (applied.Count > 0)
-                {
-                    RefreshChunksForCells(applied, immediateBuild: true);
-                    EmitEditFeedback(applied, placing: true);
-                    ScheduleAutosave();
-                    changed = true;
-                }
+                RefreshChunksForCells(applied, immediateBuild: true);
+                EmitEditFeedback(applied, placing: true);
+                ScheduleAutosave();
             }
         }
-        else if (placing)
-        {
-            PlaceNewStrokeCenters();
-        }
-        else
+        else if (!placing)
         {
             foreach (Cell center in _strokeCenterCells)
                 if (_breakQueueSet.Add(center)) _breakQueue.Enqueue(center);
@@ -66,17 +57,15 @@ public partial class MainWindow
                 _lastEditTick = DateTime.UtcNow;
                 _editTimer.Start();
                 FlushEditQueue(_breakQueue, false, immediateBuild: true);
-                changed = true;
             }
         }
 
         if (_strokePreviewTruncated && placing && !drawing)
             ShowStatus("Block limit reached");
-        else if (!changed && _strokePreviewCells.Count > 0 && _strokePublishedCenters.Count == 0)
+        else if (placing && edit.Cells.Count == 0)
         {
-            Cell? first = _strokeCenterCells.Count > 0 ? _strokeCenterCells[0] : null;
-            if (placing && first is Cell blocked && !CanPlaceCell(blocked)) ShowStatus(GetPlacementBlockerMessage(blocked));
-            else if (_strokePreviewTruncated) ShowStatus("Stroke too long");
+            string? word = !CanBeBuilt(PlacementBlock) ? "No 3D blocks here" : EditRules.Word(edit.Refusal);
+            if (word is not null) ShowStatus(word);
         }
 
         ClearVoxelStrokeState(clearGeometry: true);
@@ -100,11 +89,8 @@ public partial class MainWindow
         _strokeLineAnchorCell = null;
         _strokeCenterCells.Clear();
         _strokeCenterSet.Clear();
-        _strokePublishedCenters.Clear();
         _strokePreviewCells.Clear();
         _strokePreviewTruncated = false;
-        _strokePreviewRefreshPending = false;
-        _lastStrokePreviewBuildTimestamp = 0;
         if (clearGeometry) SetPreviewGeometry(Array.Empty<float>());
     }
 
@@ -159,11 +145,6 @@ public partial class MainWindow
             HandleBreakMovement(strokePoint);
         else if (_rightDragging)
             HandlePlaceMovement(strokePoint);
-
-        if (_strokePreviewRefreshPending)
-            UpdateActiveStrokePreview();
-        if (_smallPlacePreviewRefreshPending && _rightDragging && _smallBlocksMode)
-            UpdateSmallPlaceStrokePreview();
 
         bool queuesEmpty = _placeQueue.Count == 0 && _breakQueue.Count == 0;
         bool strokeHeld = _leftDragging || _rightDragging;

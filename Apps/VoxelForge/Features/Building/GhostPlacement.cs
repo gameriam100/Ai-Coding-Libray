@@ -72,11 +72,17 @@ public partial class MainWindow
             return;
         }
 
-        string signature = $"ghost:{origin.X},{origin.Y},{origin.Z}:{clip.GetHashCode()}";
+        List<Cell> skipped = ClipCellsAtPlayer(clip, origin);
+        string signature = $"ghost:{origin.X},{origin.Y},{origin.Z}:{clip.GetHashCode()}:{string.Join(';', skipped)}";
         if (signature == _lastPreviewSignature) return;
         _lastPreviewSignature = signature;
         _ghostOrigin = origin;
         CoordinatesLabel.Text = $"X {origin.X}  Y {origin.Y}  Z {origin.Z}";
+        if (skipped.Count > 0)
+        {
+            ShowGhostAroundPlayer(clip, origin, skipped);
+            return;
+        }
 
         var max = new Cell(origin.X + clip.SizeX - 1, origin.Y + clip.SizeY - 1, origin.Z + clip.SizeZ - 1);
         float[] box = BuildSelectionOutlinePreviewVertices(origin, max);
@@ -120,11 +126,20 @@ public partial class MainWindow
             return;
         }
 
+        List<Cell> skipped = ClipCellsAtPlayer(clip, origin);
+        // A move that left cells out would lose them: move nothing instead.
+        if (kind == GhostKind.Move && skipped.Count > 0)
+        {
+            ShowStatus("Blocked");
+            return;
+        }
+
         Task<bool> job = RunEditJobAsync(kind == GhostKind.Move ? "Move" : "Place", world =>
         {
             var plan = new EditPlan();
             if (kind == GhostKind.Move) AddErase(plan, world, sourceMin, sourceMax);
             AddClip(plan, clip, origin, world.Token);
+            LeaveOut(plan, skipped);
             return plan;
         });
         _selectionOperationTask = job;

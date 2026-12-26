@@ -19,14 +19,8 @@ namespace VoxelForge.Native;
 public partial class MainWindow
 {
     private const int MaxEditOperationsPerDispatcherPass = 512;
-    private const int StrokePreviewFramesPerSecond = 30;
     private const int EditChunkRefreshFramesPerSecond = 30;
-    private long _lastStrokePreviewBuildTimestamp;
     private long _lastEditChunkRefreshTimestamp;
-    private bool _strokePreviewRefreshPending;
-    private long _lastSmallPlacePreviewBuildTimestamp;
-    private bool _smallPlacePreviewRefreshPending;
-    private const int MaximumSmallPlacePreviewCells = 512;
     private HashSet<Cell> _connectedPreviewCells = new();
     private string? _connectedPreviewSourceId;
     private long _connectedPreviewRevision = -1;
@@ -37,7 +31,6 @@ public partial class MainWindow
     private long _connectedPreviewGeneration;
     private int _connectedPreviewMinX, _connectedPreviewMinY, _connectedPreviewMinZ;
     private int _connectedPreviewMaxX, _connectedPreviewMaxY, _connectedPreviewMaxZ;
-    private readonly HashSet<Cell> _strokePublishedCenters = new();
 
     private void BeginVoxelStroke(bool placing, HitInfo hit, Cell startCell, Point pointer)
     {
@@ -65,7 +58,8 @@ public partial class MainWindow
             : _strokeBreakAxisCell + _strokeFaceSign;
         double hitAxis = PointAxisValue(hit.Point, _strokeFaceAxis);
         int hitAxisCell = AxisCell(hit.Cell, _strokeFaceAxis);
-        _strokeFacePlane = hit.IsFloor
+        // Placing follows the face of the block; breaking and painting the surface that was hit.
+        _strokeFacePlane = hit.IsFloor || !placing || _brushMode == "Paint"
             ? hitAxis
             : (_strokeFaceSign > 0 ? hitAxisCell + 1.0 : hitAxisCell);
         _strokeLineAxis = null;
@@ -74,14 +68,15 @@ public partial class MainWindow
         _strokeCenterSet.Clear();
         _strokePreviewCells.Clear();
         AddStrokeCenter(startCell);
-        UpdateActiveStrokePreview();
+        InvalidatePreview();
     }
 
     private Cell ApplyVerticalPlayerMovementToStrokeTarget(Cell target)
     {
         if (!_isInteractive || !_strokeActive) return target;
-        // A flat drawing layer stays put while the player flies up or down.
-        if (_brushMode == "Drawing" && _drawingAxis == "y") return target;
+        // Only a stroke on a floor or ceiling follows the flight: on a wall the aim
+        // already does, and a flat drawing layer stays put.
+        if (_brushMode == "Drawing" || _strokeFaceAxis != 1) return target;
 
         double verticalDelta = _cameraEye.Y - _strokeLastCameraEye.Y;
         _strokeLastCameraEye = _cameraEye;
@@ -144,14 +139,15 @@ public partial class MainWindow
             AddStrokeCenter(center);
         }
         _strokeLastCenter = target;
-        UpdateActiveStrokePreview();
+        InvalidatePreview();
     }
 
     private void AddStrokeCenter(Cell center)
     {
         if (!_strokeCenterSet.Add(center)) return;
         _strokeCenterCells.Add(center);
-        foreach (Cell cell in GetBrushCells(center))
+        EditKind kind = _strokeIsPlacement ? PlaceKind : EditKind.Break;
+        foreach (Cell cell in EditRules.Candidates(center, kind, MaterialOf(PlacementBlock), CurrentBrush()))
         {
             if (_strokePreviewCells.Count >= MaximumStrokePreviewCells)
             {
@@ -160,15 +156,6 @@ public partial class MainWindow
             }
             _strokePreviewCells.Add(cell);
         }
-    }
-
-    private void PlaceNewStrokeCenters()
-    {
-        if (!_strokeActive || !_strokeIsPlacement || _brushMode == "Drawing") return;
-        var fresh = new List<Cell>();
-        foreach (Cell center in _strokeCenterCells)
-            if (_strokePublishedCenters.Add(center)) fresh.Add(center);
-        ApplyPlaceCentersBatch(fresh);
     }
 
     // GetAsyncKeyState also sees Shift when the native render window has focus.
@@ -233,26 +220,12 @@ public partial class MainWindow
     private Cell? ResolveFaceLockedStrokeTarget(Point point)
     {
         if (!_strokeActive || !_strokeFaceLockActive || _strokeStartCell is not Cell start) return null;
-        var ray = GetRay(point);
-        if (ray is null) return null;
-        double origin = PointAxisValue(ray.Value.Origin, _strokeFaceAxis);
-        double direction = VectorAxisValue(ray.Value.Direction, _strokeFaceAxis);
-        if (Math.Abs(direction) < 1e-8) return null;
-        bool paintTarget = _strokeIsPlacement && _brushMode == "Paint";
-        double plane = _strokeIsPlacement && !paintTarget
-            ? _strokeFacePlane
-            : AxisCell(start, _strokeFaceAxis) + 0.5;
-        double t = (plane - origin) / direction;
-        if (t <= 0 || !double.IsFinite(t)) return null;
-        Point3D projected = ray.Value.Origin + ray.Value.Direction * t;
-        int x = (int)Math.Floor(projected.X);
-        int y = (int)Math.Floor(projected.Y);
-        int z = (int)Math.Floor(projected.Z);
-        int normalCell = _strokeIsPlacement && !paintTarget ? _strokePlacementAxisCell : _strokeBreakAxisCell;
-        if (_strokeFaceAxis == 0) x = normalCell;
-        else if (_strokeFaceAxis == 1) y = normalCell;
-        else z = normalCell;
-        var cell = new Cell(x, y, z);
+        if (GetRay(point) is not { } ray ||
+            !EditRules.TryProjectOnPlane(ray.Origin.X, ray.Origin.Y, ray.Origin.Z,
+                ray.Direction.X, ray.Direction.Y, ray.Direction.Z, _strokeFaceAxis, _strokeFacePlane,
+                _strokeIsPlacement && _brushMode != "Paint" ? _strokePlacementAxisCell : _strokeBreakAxisCell,
+                CurrentReach(), out Cell cell))
+            return null;
         return InBounds(cell) ? cell : null;
     }
 

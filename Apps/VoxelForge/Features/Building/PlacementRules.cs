@@ -72,41 +72,18 @@ public partial class MainWindow
             return GetDrawingPlaneTarget(point);
         if (_strokeActive && _strokeIsPlacement && _strokeFaceLockActive)
         {
-            Cell? lockedTarget = ResolveFaceLockedStrokeTarget(point);
-            if (lockedTarget is Cell locked)
-            {
-                _lastPlacementResolution = new SmartPlacementResolver.Result(
-                    locked.X, locked.Y, locked.Z, _strokeFaceNormal,
-                    Snapped: true, Assisted: false);
-                return locked;
-            }
+            // Off the locked plane or beyond reach there is no target.
+            if (ResolveFaceLockedStrokeTarget(point) is not Cell locked) return null;
+            _lastPlacementResolution = new SmartPlacementResolver.Result(
+                locked.X, locked.Y, locked.Z, _strokeFaceNormal, Snapped: true, Assisted: false);
+            return locked;
         }
         if (hit is null) return null;
         if (_brushMode == "Paint") return hit.Cell;
 
         var resolution = ResolveSmartPlacement(hit, point, gridSize: 1.0);
-        Cell target = new(resolution.X, resolution.Y, resolution.Z);
-        if (hit.IsFloor && _isInteractive && IsPlayerIntersecting(target))
-        {
-            Vector3D forward = GetRay(point)?.Direction ??
-                new Vector3D(-Math.Sin(_yaw), 0, -Math.Cos(_yaw));
-            forward = new Vector3D(forward.X, 0, forward.Z);
-            if (forward.LengthSquared < 1e-8)
-                forward = new Vector3D(-Math.Sin(_yaw), 0, -Math.Cos(_yaw));
-            forward.Normalize();
-            for (int distance = 1; distance <= 4; distance++)
-            {
-                Cell candidate = new(
-                    target.X + (int)Math.Round(forward.X * distance, MidpointRounding.AwayFromZero),
-                    target.Y,
-                    target.Z + (int)Math.Round(forward.Z * distance, MidpointRounding.AwayFromZero));
-                if (!CanPlaceCell(candidate)) continue;
-                target = candidate;
-                break;
-            }
-        }
-        _lastPlacementResolution = resolution with { X = target.X, Y = target.Y, Z = target.Z };
-        return target;
+        _lastPlacementResolution = resolution;
+        return new Cell(resolution.X, resolution.Y, resolution.Z);
     }
 
     private double ComputeCameraVerticalBuildIntent(Vector3D rayDirection)
@@ -142,52 +119,9 @@ public partial class MainWindow
     private static Vector3D ResolveHitFaceNormal(HitInfo hit, Vector3D rayDirection)
     {
         if (hit.IsFloor) return new Vector3D(0, 1, 0);
-
-        MicroCell? microCell = hit.SmallCell;
-        double scale = microCell.HasValue ? 16.0 : 1.0;
-        double cellX = microCell?.X ?? hit.Cell.X;
-        double cellY = microCell?.Y ?? hit.Cell.Y;
-        double cellZ = microCell?.Z ?? hit.Cell.Z;
-        double pointX = hit.Point.X * scale;
-        double pointY = hit.Point.Y * scale;
-        double pointZ = hit.Point.Z * scale;
-
-        double minX = Math.Abs(pointX - cellX);
-        double maxX = Math.Abs(pointX - (cellX + 1.0));
-        double minY = Math.Abs(pointY - cellY);
-        double maxY = Math.Abs(pointY - (cellY + 1.0));
-        double minZ = Math.Abs(pointZ - cellZ);
-        double maxZ = Math.Abs(pointZ - (cellZ + 1.0));
-        double faceX = Math.Min(minX, maxX);
-        double faceY = Math.Min(minY, maxY);
-        double faceZ = Math.Min(minZ, maxZ);
-        double nearest = Math.Min(faceX, Math.Min(faceY, faceZ));
-
-        Vector3D fallback = hit.Normal;
-        if (fallback.LengthSquared < 1e-10)
-            fallback = rayDirection.LengthSquared > 1e-10 ? -rayDirection : new Vector3D(0, 1, 0);
-        fallback.Normalize();
-        if (nearest > 0.05) return fallback;
-        if (rayDirection.LengthSquared < 1e-10) rayDirection = -fallback;
-
-        const double edgeTolerance = 0.001;
-        bool xCandidate = faceX <= nearest + edgeTolerance;
-        bool yCandidate = faceY <= nearest + edgeTolerance;
-        bool zCandidate = faceZ <= nearest + edgeTolerance;
-        double dx = Math.Abs(rayDirection.X);
-        double dy = Math.Abs(rayDirection.Y);
-        double dz = Math.Abs(rayDirection.Z);
-
-        int axis = xCandidate && (!yCandidate || dx >= dy) && (!zCandidate || dx >= dz)
-            ? 0
-            : yCandidate && (!zCandidate || dy >= dz) ? 1 : 2;
-
-        return axis switch
-        {
-            0 => new Vector3D(minX <= maxX ? -1 : 1, 0, 0),
-            1 => new Vector3D(0, minY <= maxY ? -1 : 1, 0),
-            _ => new Vector3D(0, 0, minZ <= maxZ ? -1 : 1)
-        };
+        (double x, double y, double z) = EditRules.HitFace(hit.Normal.X, hit.Normal.Y, hit.Normal.Z,
+            rayDirection.X, rayDirection.Y, rayDirection.Z);
+        return new Vector3D(x, y, z);
     }
 
     private SmartPlacementResolver.Result ResolveSmartPlacement(HitInfo hit, Point point, double gridSize)
@@ -195,8 +129,6 @@ public partial class MainWindow
         // Match Minecraft placement: the target is exactly one cell beyond the
         // face under the cursor. A top-face hit therefore places directly above.
         Vector3D rayDirection = GetRay(point)?.Direction ?? hit.Normal;
-        // Resolve edge/corner ties from the actual hit point. The initial DDA
-        // normal can be biased toward Y and make side placements preview above.
         Vector3D normal = ResolveHitFaceNormal(hit, rayDirection);
 
         Cell target = hit.Cell;
@@ -264,7 +196,7 @@ public partial class MainWindow
             return null;
 
         var cell = new Cell(resolved.X, Math.Max(resolved.Y, _drawingMinY), resolved.Z);
-        return InBounds(cell) ? cell : null;
+        return InBounds(cell) && TargetWithinReach(cell, point) ? cell : null;
     }
 
 }
