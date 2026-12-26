@@ -1,0 +1,139 @@
+namespace VoxelForge.Native;
+
+/// <summary>What gives way when GPU memory is full, and when the view grows again.</summary>
+[RegressionSuite]
+internal static class GpuRoomDiagnostics
+{
+    private const long Mb = 1024 * 1024;
+    private static readonly StreamingFocus Still = new(8, 8, 8, 8, 8, 8, 0, -1);
+
+    public static void RunAll()
+    {
+        Order();
+        Victims();
+        Cap();
+        Growth();
+        Comparisons();
+        Console.WriteLine("PASS: GPU memory drops cached chunks, then far regions, only what helps, and grows back without pumping.");
+    }
+
+    private static RoomCandidate Region(int x, int z, bool far = true, StreamingFocus? focus = null) =>
+        GpuRoom.Region((x, 0, z), [(x * 2, 0, z * 2), (x * 2 + 1, 0, z * 2 + 1)], far, (0, 0, 0), focus ?? Still);
+
+    private static void Order()
+    {
+        // The answer flips on every question, as when the UI thread caches and trims.
+        var asked = new Dictionary<(int X, int Y, int Z), int>();
+        bool Flipping((int X, int Y, int Z) chunk)
+        {
+            int count = asked[chunk] = asked.GetValueOrDefault(chunk) + 1;
+            return (count + chunk.X + chunk.Z & 1) == 0;
+        }
+        var focus = Still with { IsCached = Flipping };
+        var list = new List<RoomCandidate>();
+        for (int x = -6; x <= 6; x++)
+        for (int z = -6; z <= 6; z++)
+        {
+            if (focus.IsCached!((x, 1, z))) list.Add(GpuRoom.CachedChunk((x, 1, z), (0, 0, 0), Still));
+            list.Add(Region(x, z, far: (x & 1) == 0, focus: focus));
+        }
+        Require(asked.Values.All(count => count == 1), "Regions ask nothing of the cache.");
+        GpuRoom.Sort(list);
+        int cached = list.Count(c => c.Cached), far = list.Count(c => !c.Cached && c.Far);
+        Require(cached > 0 && list.Take(cached).All(c => c.Cached), "Cached chunks go first.");
+        Require(far > 0 && list.Skip(cached).Take(far).All(c => c.Far) &&
+            list.Skip(cached + far).All(c => !c.Far), "Far regions go before full ones.");
+        for (int i = cached + 1; i < cached + far; i++)
+            Require(list[i - 1].Distance >= list[i].Distance, "Farthest first.");
+        Require(Region(0, 4).Distance > Region(0, -5).Distance, "Behind goes before in front.");
+        Require(Region(3, 0).Radius == 6, "A region's radius is that of its nearest chunk.");
+    }
+
+    private static void Victims()
+    {
+        var sorted = new List<RoomCandidate> { Region(0, -8), Region(0, -7), Region(0, -5), Region(0, -2, far: false) };
+        GpuRoom.Sort(sorted);
+        RoomCandidate incoming = Region(0, -4);
+
+        // A region whose chunks have nothing of their own on the card is not a victim.
+        int cursor = 0;
+        Require(GpuRoom.TryNext(sorted, ref cursor, incoming, c => c.Key.Z != -8, out RoomCandidate victim) &&
+            victim.Key.Z == -7, "What frees nothing is passed over.");
+        Require(GpuRoom.TryNext(sorted, ref cursor, incoming, _ => true, out victim) && victim.Key.Z == -5,
+            "One region at a time, whatever its size.");
+        Require(!GpuRoom.TryNext(sorted, ref cursor, incoming, _ => true, out _), "Nothing farther is left.");
+        cursor = 0;
+        Require(!GpuRoom.TryNext(sorted, ref cursor, incoming, _ => false, out _), "Nothing frees anything.");
+        cursor = 0;
+        Require(!GpuRoom.TryNext(sorted, ref cursor, Region(0, -8), _ => true, out _),
+            "The farthest gets no room, and is not its own victim.");
+
+        // Behind and weighted farther, but no farther out than the incoming one.
+        cursor = 0;
+        Require(!GpuRoom.TryNext(new List<RoomCandidate> { Region(0, 3) }, ref cursor, Region(0, -5),
+            _ => true, out _), "A victim nearer than the incoming one would take it out of view too.");
+
+        RoomCandidate old = GpuRoom.CachedChunk((0, 0, 1), (0, 0, 0), Still);
+        cursor = 0;
+        Require(GpuRoom.TryNext(new List<RoomCandidate> { old }, ref cursor, incoming, _ => true, out _),
+            "A cached chunk gives way however near it is.");
+        cursor = 0;
+        Require(!GpuRoom.TryNext(sorted, ref cursor, old, _ => true, out _), "A cached chunk drops nothing in view.");
+    }
+
+    private static void Cap()
+    {
+        Require(GpuRoom.CapAfter(Region(0, -8)) == Region(0, -8).Radius - 1, "Just inside what went.");
+        Require(GpuRoom.CapAfter(Region(0, 0)) == StreamingPolicy.MinimumRadius, "At least three chunks.");
+    }
+
+    private static void Growth()
+    {
+        const long limit = 448 * Mb;
+        // 40 MB of the budget left and 30 MB free inside the vertex buffer.
+        long free = GpuRoom.FreeBytes(limit, limit - 40 * Mb, 288 * Mb, 258 * Mb);
+        Require(free == 70 * Mb, "Free ranges count.");
+        // 2000 chunks hold 200 MB with their far meshes: 100 KB each, however little a chunk holds itself.
+        Require(GpuRoom.RingBytes(200, 200 * Mb, 2000, 7) == 200 * (200 * Mb / 2000), "Far meshes are in the estimate.");
+        Require(GpuRoom.RingBytes(3, 0, 0, 7) == 21, "Nothing loaded: the fallback.");
+
+        var distance = new StreamingDistance();
+        distance.Lowered(0, 8);
+        Require(!GpuRoom.StepGrowth(distance, 10, 16, limit, free, _ => 30 * Mb), "A ring needs a tenth to spare.");
+        Require(GpuRoom.StepGrowth(distance, 10, 16, limit, free, _ => 20 * Mb) && distance.Cap == 9, "Grows.");
+
+        // The ring did not hold: the next try waits longer, and a full card gets none.
+        distance.Lowered(11, 8);
+        Require(!GpuRoom.StepGrowth(distance, 12.5, 16, limit, free, _ => 20 * Mb), "Waits longer after a failed try.");
+        Require(GpuRoom.StepGrowth(distance, 13.5, 16, limit, free, _ => 20 * Mb), "Tries again.");
+        distance.Lowered(14, 8);
+        int raises = 0;
+        for (double seconds = 14; seconds < 34; seconds += 0.25)
+            if (GpuRoom.StepGrowth(distance, seconds, 16, limit, 10 * Mb, _ => 20 * Mb)) raises++;
+        Require(raises == 0 && distance.Cap == 8, "Standing still with a full card changes nothing.");
+    }
+
+    private static void Comparisons()
+    {
+        static FarChunk Chunk(ushort last) => new(null,
+            [new FarBox(0, 0, 0, 0, 0, 0, 16, 16, 16, 1, Colors: [1, 2, last])]);
+        Require(Chunk(3).Same(Chunk(3)), "Equal colours in new arrays are the same.");
+        Require(!Chunk(3).Same(Chunk(4)), "Another colour is not.");
+
+        var ranges = new GpuRangeAllocator(1024);
+        ranges.TryAllocate(256, out int a);
+        ranges.TryAllocate(128, out _);
+        ranges.TryResizeInPlace(a, 256, 64);
+        Require(ranges.Used == 192, "Used bytes after shrinking.");
+        ranges.TryResizeInPlace(a, 64, 256);
+        ranges.Free(a, 256);
+        Require(ranges.Used == 128, "Used bytes after freeing.");
+        ranges.Reset();
+        Require(ranges.Used == 0, "Used bytes after a reset.");
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

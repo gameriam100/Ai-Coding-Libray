@@ -141,7 +141,10 @@ public partial class MainWindow
     }
 
     /// <summary>Bytes the ring of chunks just beyond <paramref name="radius"/> would add.</summary>
-    private long NextRingBytes(int radius, int cameraChunkX, int cameraChunkY, int cameraChunkZ)
+    private long NextRingBytes(int radius, int cameraChunkX, int cameraChunkY, int cameraChunkZ) =>
+        NextRingChunks(radius, cameraChunkX, cameraChunkY, cameraChunkZ) * ChunkEstimateBytes;
+
+    private long NextRingChunks(int radius, int cameraChunkX, int cameraChunkY, int cameraChunkZ)
     {
         long count = 0;
         int vertical = Math.Max(MinRenderDistanceChunks, Math.Min(radius + 1, _verticalRenderDistanceChunks));
@@ -150,7 +153,7 @@ public partial class MainWindow
                 IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radius + 1, vertical) &&
                 !IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ, radius, vertical))
                 count++;
-        return count * ChunkEstimateBytes;
+        return count;
     }
 
     /// <summary>Another world: the old one's memory limit and growth wait do not count.</summary>

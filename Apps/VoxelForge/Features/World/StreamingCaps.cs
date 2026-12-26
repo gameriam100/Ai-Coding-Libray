@@ -5,19 +5,16 @@ namespace VoxelForge.Native;
 public partial class MainWindow
 {
     private readonly StreamingDistance _gpuDistance = new();
-    // What the loaded chunks held when the graphics memory was last full.
-    private long _gpuFullBytes;
     private long _lastHiddenLoad;
 
-    /// <summary>The renderer had to drop chunks: what is loaded now is what fits.</summary>
+    /// <summary>The renderer had to drop chunks.</summary>
     private void NoteGpuFull(int radius)
     {
         if (radius == int.MaxValue) return;
         _gpuDistance.Lowered(_streamingClock.Elapsed.TotalSeconds, radius);
-        _gpuFullBytes = _chunkBytesTotal - _renderBackend.PendingChunkUploadBytes;
     }
 
-    /// <summary>Gives a ring back once it would fit beside what is loaded now.</summary>
+    /// <summary>Gives a ring back once it would fit in the graphics memory that is free now.</summary>
     /// <param name="loading">Chunks of the present radius are still on their way.</param>
     private void StepGpuViewCap(bool loading, int cameraChunkX, int cameraChunkY, int cameraChunkZ)
     {
@@ -33,8 +30,11 @@ public partial class MainWindow
 
         int requested = Math.Clamp((int)Math.Round(_renderDistanceBlocks / RenderChunkSize),
             MinRenderDistanceChunks, MaxRenderDistanceChunks);
-        if (!_gpuDistance.Step(_streamingClock.Elapsed.TotalSeconds, requested, false, _chunkBytesTotal, _gpuFullBytes,
-                radius => NextRingBytes(radius, cameraChunkX, cameraChunkY, cameraChunkZ)) ||
+        long limit = MemoryBudget.GpuLimitBytes, used = MemoryBudget.GpuVertexUsedBytes;
+        long free = GpuRoom.FreeBytes(limit, MemoryBudget.GpuBytes, MemoryBudget.GpuVertexCapacityBytes, used);
+        if (!GpuRoom.StepGrowth(_gpuDistance, _streamingClock.Elapsed.TotalSeconds, requested, limit, free,
+                radius => GpuRoom.RingBytes(NextRingChunks(radius, cameraChunkX, cameraChunkY, cameraChunkZ),
+                    used, MemoryBudget.GpuResidentChunks, ChunkEstimateBytes)) ||
             !GpuViewCap.Raise(cap, _gpuDistance.Cap))
             return;
 

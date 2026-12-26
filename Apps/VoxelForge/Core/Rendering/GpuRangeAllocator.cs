@@ -13,6 +13,8 @@ internal sealed class GpuRangeAllocator
     }
 
     public int Capacity { get; private set; }
+    /// <summary>Bytes in live ranges.</summary>
+    public long Used { get; private set; }
 
     // Ordered live allocations let the renderer preserve only occupied GPU ranges during buffer growth.
     public IEnumerable<KeyValuePair<int, int>> AllocatedRanges => _allocatedRanges;
@@ -38,6 +40,7 @@ internal sealed class GpuRangeAllocator
             else
                 _freeRanges[i] = new FreeRange(range.Offset + length, range.Length - length);
             _allocatedRanges.Add(offset, length);
+            Used += length;
             return true;
         }
 
@@ -58,6 +61,7 @@ internal sealed class GpuRangeAllocator
         if (newLength < currentLength)
         {
             _allocatedRanges[offset] = newLength;
+            Used -= currentLength - newLength;
             InsertFreeRange(checked(offset + newLength), currentLength - newLength);
             return true;
         }
@@ -73,6 +77,7 @@ internal sealed class GpuRangeAllocator
             else
                 _freeRanges[i] = new FreeRange(range.Offset + additionalLength, range.Length - additionalLength);
             _allocatedRanges[offset] = newLength;
+            Used += additionalLength;
             return true;
         }
 
@@ -85,6 +90,7 @@ internal sealed class GpuRangeAllocator
         if (!_allocatedRanges.TryGetValue(offset, out int allocatedLength) || allocatedLength != length)
             throw new InvalidOperationException("GPU range release does not match an active allocation.");
         _allocatedRanges.Remove(offset);
+        Used -= length;
         InsertFreeRange(offset, length);
     }
 
@@ -109,6 +115,7 @@ internal sealed class GpuRangeAllocator
     {
         _freeRanges.Clear();
         _allocatedRanges.Clear();
+        Used = 0;
         if (Capacity > 0) _freeRanges.Add(new FreeRange(0, Capacity));
     }
 

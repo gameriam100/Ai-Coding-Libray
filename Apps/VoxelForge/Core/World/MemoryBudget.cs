@@ -48,6 +48,9 @@ internal static class MemoryBudget
     private static readonly Process CurrentProcess = Process.GetCurrentProcess();
     private static long _gpuBytes = GpuBaselineBytes;
     private static long _processBytes;
+    private static long _gpuVertexCapacity;
+    private static long _gpuVertexUsed;
+    private static int _gpuResidentChunks;
     private static long _managedHeapBytes;
     private static long _availablePhysicalBytes;
     private static long _lastSampleTimestamp;
@@ -65,6 +68,16 @@ internal static class MemoryBudget
     public static long ManagedHeapBytes => Interlocked.Read(ref _managedHeapBytes);
     public static long AvailablePhysicalBytes => Interlocked.Read(ref _availablePhysicalBytes);
     public static long TotalBytes => ProcessBytes + GpuBytes;
+    /// <summary>The vertex buffer as the render thread last saw it (chunk and far meshes).</summary>
+    public static long GpuVertexCapacityBytes => Interlocked.Read(ref _gpuVertexCapacity);
+    public static long GpuVertexUsedBytes => Interlocked.Read(ref _gpuVertexUsed);
+    public static int GpuResidentChunks => Volatile.Read(ref _gpuResidentChunks);
+    public static void NoteGpuVertexUse(long capacity, long used, int residentChunks)
+    {
+        Interlocked.Exchange(ref _gpuVertexCapacity, capacity);
+        Interlocked.Exchange(ref _gpuVertexUsed, used);
+        Volatile.Write(ref _gpuResidentChunks, residentChunks);
+    }
     public static long GpuRefusalEvents => Interlocked.Read(ref _gpuRefusalEvents);
     public static long GpuRefusedBytes => Interlocked.Read(ref _gpuRefusedBytes);
 

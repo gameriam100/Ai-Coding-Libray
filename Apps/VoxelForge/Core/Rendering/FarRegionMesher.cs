@@ -14,7 +14,18 @@ namespace VoxelForge.Native;
 /// </summary>
 internal readonly record struct FarBox(byte X, byte Y, byte Z,
     byte MinX, byte MinY, byte MinZ, byte MaxX, byte MaxY, byte MaxZ, ushort Material, ulong Mask = 0,
-    bool Micro = false, ushort[]? Colors = null, bool Solid = false);
+    bool Micro = false, ushort[]? Colors = null, bool Solid = false)
+{
+    // Colours count by content: each build makes new arrays for microvoxels.
+    public bool Equals(FarBox other) =>
+        (X, Y, Z, MinX, MinY, MinZ) == (other.X, other.Y, other.Z, other.MinX, other.MinY, other.MinZ) &&
+        (MaxX, MaxY, MaxZ, Material, Mask, Micro, Solid) ==
+            (other.MaxX, other.MaxY, other.MaxZ, other.Material, other.Mask, other.Micro, other.Solid) &&
+        (ReferenceEquals(Colors, other.Colors) ||
+            (Colors is not null && other.Colors is not null && Colors.AsSpan().SequenceEqual(other.Colors)));
+
+    public override int GetHashCode() => HashCode.Combine(X, Y, Z, Material, Mask);
+}
 
 /// <summary>
 /// A shape at 4x4x4: the sub-cells of 4^3 voxels that hold at least half their voxels,

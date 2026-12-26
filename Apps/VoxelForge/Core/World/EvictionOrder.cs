@@ -3,12 +3,6 @@ namespace VoxelForge.Native;
 /// <summary>A resident chunk with what eviction judges it by, taken once.</summary>
 internal readonly record struct EvictionCandidate((int X, int Y, int Z) Chunk, double Distance, bool Cached);
 
-/// <summary>
-/// The order in which chunks are dropped when GPU memory is full: cached ones first, then the
-/// farthest, those behind the camera counting as farther. Each chunk is measured once: the
-/// UI thread changes the mesh cache while the render thread sorts, and a comparer whose
-/// answers change makes the sort throw.
-/// </summary>
 internal static class EvictionOrder
 {
     public static EvictionCandidate Measure((int X, int Y, int Z) chunk, (int X, int Y, int Z) center, StreamingFocus? focus)
@@ -20,13 +14,101 @@ internal static class EvictionOrder
         bool cached = focus?.IsCached?.Invoke(chunk) == true;
         return new EvictionCandidate(chunk, cached ? distance + 1e12 : distance, cached);
     }
+}
 
-    public static List<EvictionCandidate> FarthestFirst(IReadOnlyCollection<(int X, int Y, int Z)> chunks,
-        (int X, int Y, int Z) center, StreamingFocus? focus)
+/// <summary>What ran out when an upload did not fit.</summary>
+internal enum GpuShortage { Vertices, Light, Ray }
+
+/// <summary>
+/// What can be given up for GPU memory: a cached chunk, or a whole 32^3 region (Key is then
+/// its region coordinates). Radius is the smallest view radius that still shows any of it,
+/// Far that it is drawn (or waits to be drawn) as a far mesh.
+/// </summary>
+internal readonly record struct RoomCandidate((int X, int Y, int Z) Key, bool Region, bool Cached, bool Far,
+    double Distance, int Radius);
+
+/// <summary>
+/// Which to drop when GPU memory is full, and when the view may grow again. Victims: cached
+/// chunks, then far regions as a whole (farthest first, those behind the camera counting as
+/// farther), then regions with full chunks only. Each is measured once: the UI thread changes
+/// the mesh cache while the render thread sorts.
+/// </summary>
+internal static class GpuRoom
+{
+    public static RoomCandidate CachedChunk((int X, int Y, int Z) chunk, (int X, int Y, int Z) center,
+        StreamingFocus? focus)
     {
-        var order = new List<EvictionCandidate>(chunks.Count);
-        foreach ((int X, int Y, int Z) chunk in chunks) order.Add(Measure(chunk, center, focus));
-        order.Sort(static (a, b) => b.Distance.CompareTo(a.Distance));
-        return order;
+        EvictionCandidate measured = EvictionOrder.Measure(chunk, center, focus);
+        return new RoomCandidate(chunk, false, true, false, measured.Distance, Radius(chunk, center));
     }
+
+    /// <param name="chunks">The region's chunks that are not cached; at least one.</param>
+    public static RoomCandidate Region((int X, int Y, int Z) region, IEnumerable<(int X, int Y, int Z)> chunks,
+        bool far, (int X, int Y, int Z) center, StreamingFocus? focus)
+    {
+        StreamingFocus? uncached = focus is null ? null : focus with { IsCached = null };
+        double distance = double.MaxValue;
+        int radius = int.MaxValue;
+        foreach ((int X, int Y, int Z) chunk in chunks)
+        {
+            distance = Math.Min(distance, EvictionOrder.Measure(chunk, center, uncached).Distance);
+            radius = Math.Min(radius, Radius(chunk, center));
+        }
+        return new RoomCandidate(region, true, false, far, distance, radius);
+    }
+
+    private static int Radius((int X, int Y, int Z) chunk, (int X, int Y, int Z) center) =>
+        RegionLod.ChunkRadius(chunk.X - center.X, chunk.Y - center.Y, chunk.Z - center.Z);
+
+    public static void Sort(List<RoomCandidate> candidates) => candidates.Sort(static (a, b) =>
+    {
+        int order = b.Cached.CompareTo(a.Cached);
+        if (order == 0) order = b.Far.CompareTo(a.Far);
+        return order != 0 ? order : b.Distance.CompareTo(a.Distance);
+    });
+
+    /// <summary>
+    /// The next one to drop for <paramref name="incoming"/>; false when nothing farther is
+    /// left, and the incoming one has to go. A region counts as farther only when a view
+    /// radius that drops it still keeps the incoming one.
+    /// </summary>
+    /// <param name="frees">True when dropping it gives back what ran out.</param>
+    public static bool TryNext(IReadOnlyList<RoomCandidate> sorted, ref int cursor, in RoomCandidate incoming,
+        Func<RoomCandidate, bool> frees, out RoomCandidate victim)
+    {
+        while (cursor < sorted.Count)
+        {
+            victim = sorted[cursor++];
+            if (victim.Region == incoming.Region && victim.Key == incoming.Key) continue;
+            bool farther = victim.Cached
+                ? !incoming.Cached || victim.Distance > incoming.Distance
+                : !incoming.Cached && victim.Radius > incoming.Radius;
+            if (farther && frees(victim)) return true;
+        }
+        victim = default;
+        return false;
+    }
+
+    /// <summary>The view radius left once a region that was in view is gone.</summary>
+    public static int CapAfter(in RoomCandidate dropped) =>
+        Math.Max(StreamingPolicy.MinimumRadius, dropped.Radius - 1);
+
+    /// <summary>Bytes a further upload can use: what the budget has left and what lies free in the vertex buffer.</summary>
+    public static long FreeBytes(long limit, long tracked, long vertexCapacity, long vertexUsed) =>
+        Math.Max(0, limit - tracked) + Math.Max(0, vertexCapacity - vertexUsed);
+
+    /// <summary>
+    /// What <paramref name="chunks"/> more chunks would take, from the vertex bytes of what is
+    /// loaded now (chunk meshes and far meshes) per resident chunk.
+    /// </summary>
+    public static long RingBytes(long chunks, long vertexUsed, int residentChunks, long fallback) =>
+        chunks * (residentChunks > 0 ? Math.Max(1, vertexUsed / residentChunks) : fallback);
+
+    /// <summary>
+    /// One ring back once it fits beside what is loaded with a tenth of the budget to spare;
+    /// <paramref name="distance"/> waits longer after a ring that did not hold.
+    /// </summary>
+    public static bool StepGrowth(StreamingDistance distance, double seconds, int requested, long limit, long free,
+        Func<int, long> nextRingBytes) =>
+        distance.Step(seconds, requested, false, limit - free, limit, nextRingBytes);
 }
