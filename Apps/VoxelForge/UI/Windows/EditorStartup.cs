@@ -28,6 +28,7 @@ public partial class MainWindow : Window
         LoadWaypoints();
         InitializeWorldView();
 
+        _editHistory.SetBudget(HistoryBudgetBytes(), HistoryCost);
         ProjectDto? autosave = await ReadLatestWorldStateAsync();
         if (_renderShutdown.IsCancellationRequested) return;
         bool restored = false;
@@ -36,11 +37,17 @@ public partial class MainWindow : Window
             try
             {
                 ApplyProjectDto(autosave);
-                AutoSaveStatus.Text = "Restored last autosave";
+                AutoSaveStatus.Text = "Restored";
                 restored = true;
             }
-            catch { }
+            catch (Exception exception)
+            {
+                System.Diagnostics.Trace.WriteLine($"World not loaded: {exception}");
+                _worldReadFailed = true;
+            }
         }
+        // Whatever was not restored completely is copied before the first save.
+        if (_worldReadFailed || (restored && _loadSkipped > 0)) BackUpActiveWorld();
         if (!restored)
         {
             _autosaveChunkFiles = null;
@@ -54,9 +61,15 @@ public partial class MainWindow : Window
         // World autosaves carry legacy UI preferences; the user-level settings file
         // must take precedence so preferences survive changing or restoring worlds.
         LoadUserSettings();
+        // The saved values may be from another graphics card than the one tuned for.
+        if (_graphicsPreset == "Auto" && _gpuTuned) ApplyGraphicsPreset(saveSettings: false);
         _favoriteIds.Clear();
         _recentIds.Clear();
         LoadQuickAccess();
+        // Old files may list the hidden colour blocks; they are not tiles of their own.
+        var hidden = _blocks.Where(block => block.IsHidden).Select(block => block.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _favoriteIds.ExceptWith(hidden);
+        foreach (string id in _recentIds.Where(hidden.Contains).ToList()) _recentIds.Remove(id);
         MemoryBudget.ConfigureMemoryLimit(_memoryBudgetGb);
         UpdateFramePacingSettings();
         SyncUiFromState();

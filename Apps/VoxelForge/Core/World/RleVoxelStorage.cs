@@ -29,6 +29,10 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
     private long _storedVoxelCount;
 
     public long StoredVoxelCount => _storedVoxelCount;
+
+    /// <summary>Rough heap size of a clone, for bounding undo memory.</summary>
+    public long EstimatedBytes =>
+        _columns.Values.Sum(column => column.EstimatedBytes) + 96L * _columnMetadata.Count;
     public int AllocatedChunkColumnCount => _columns.Count;
 
     public long StoredRunCount
@@ -1047,6 +1051,8 @@ internal sealed class RleChunkColumn
 
         return changedCount;
     }
+
+    public long EstimatedBytes => 256 + _runs.Values.Sum(runs => 80L + 8L * runs.Count);
 
     public RleChunkColumn Clone()
     {

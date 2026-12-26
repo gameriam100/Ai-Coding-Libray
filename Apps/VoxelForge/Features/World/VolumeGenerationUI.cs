@@ -54,6 +54,11 @@ public partial class MainWindow
     private void OpenVolumeGenerationPanel_Click(object sender, RoutedEventArgs e)
     {
         InitializeVolumeGenerationPanel();
+        // Worlds and custom blocks arrive after the panel was first filled.
+        string? chosen = (VolumeGenerationMaterialBox.SelectedItem as BlockDefinition)?.Id;
+        BlockDefinition[] materials = _blocks.Where(block => !block.IsDeleted && !block.IsHidden).ToArray();
+        VolumeGenerationMaterialBox.ItemsSource = materials;
+        VolumeGenerationMaterialBox.SelectedItem = materials.FirstOrDefault(block => block.Id == chosen) ?? SelectedBlock;
         const bool show = true;
         VolumeGenerationPanel.Visibility = Visibility.Visible;
         ToolsTile_Click(sender, e);
@@ -123,7 +128,7 @@ public partial class MainWindow
             !TryReadInt(VolumeGenerationOriginYBox, out int originY) ||
             !TryReadInt(VolumeGenerationOriginZBox, out int originZ))
         {
-            error = "Enter valid signed 32-bit microvoxel coordinates for the origin.";
+            error = "Bad origin";
             return false;
         }
 
@@ -132,20 +137,20 @@ public partial class MainWindow
             !TryReadLong(VolumeGenerationDepthBox, out long depth) ||
             width <= 0 || height <= 0 || depth <= 0)
         {
-            error = "Width, height and depth must be positive whole numbers.";
+            error = "Bad size";
             return false;
         }
 
         if (!TryReadInt(VolumeGenerationSeedBox, out int seed))
         {
-            error = "Seed must be a signed 32-bit integer.";
+            error = "Bad seed";
             return false;
         }
 
         if (VolumeGenerationMaterialBox.SelectedItem is not BlockDefinition chosen || chosen.IsDeleted ||
             GetPlacementBlock(chosen) is not { } material || !_materials.TryGetId(material.Id, out ushort materialId))
         {
-            error = "Select an available material or custom shape.";
+            error = "Pick block";
             return false;
         }
 
@@ -158,12 +163,12 @@ public partial class MainWindow
             if (originX < -horizontalLimit || maxX > horizontalLimit ||
                 originZ < -horizontalLimit || maxZ > horizontalLimit)
             {
-                error = "The X/Z range exceeds the current world coordinate limits.";
+                error = "Outside world";
                 return false;
             }
             if (originY < 0 || maxY >= (long)WorldHeight * 16L)
             {
-                error = $"The Y range must stay inside the world (0–{WorldHeight * 16 - 1:N0} microvoxels).";
+                error = "Outside world";
                 return false;
             }
 
@@ -197,7 +202,7 @@ public partial class MainWindow
                         MidpointRounding.AwayFromZero));
                     break;
                 default:
-                    error = "Choose a supported generation pattern.";
+                    error = "Pick pattern";
                     return false;
             }
 
@@ -214,7 +219,16 @@ public partial class MainWindow
             long renderChunks = checked(checked(chunksX * chunksY) * chunksZ);
             if (renderChunks > MaximumGenerationRenderChunks)
             {
-                error = $"This volume touches about {renderChunks:N0} render chunks. The interactive Generate tool is capped at {MaximumGenerationRenderChunks:N0} chunks per request so world commit and render invalidation stay bounded. Reduce the dimensions or split the volume.";
+                error = "Too big";
+                request = null;
+                repeatedPattern = null;
+                return false;
+            }
+
+            if (pattern != VolumeGenerationPattern.Solid && !WorldLimits.Fits(_smallVoxels.CompressedRegionCount,
+                    estimate.MaximumAllocatedPageCount, 0, WorldLimits.MaxPatternRegions))
+            {
+                error = "Too big";
                 request = null;
                 repeatedPattern = null;
                 return false;
@@ -226,7 +240,7 @@ public partial class MainWindow
         catch (Exception exception) when (
             exception is ArgumentException or OverflowException or InvalidOperationException)
         {
-            error = $"Preflight rejected this request: {exception.Message}";
+            error = "Not possible";
             request = null;
             repeatedPattern = null;
             estimate = default;
@@ -281,7 +295,7 @@ public partial class MainWindow
     {
         if (source.CustomShapeVoxels is not { Length: MicroVoxelRegionStore.PageCellCount } shape)
             throw new InvalidOperationException(
-                "Repeated custom shape requires a block created in the 3D Block Maker with a 16³ voxel shape.");
+                "Pick 3D block");
 
         var occupancy = new ulong[MicroVoxelRegionStore.OccupancyWordCount];
         var materials = new ushort[MicroVoxelRegionStore.PageCellCount];
@@ -335,7 +349,7 @@ public partial class MainWindow
             inFlightMegabytes < 0.1 ||
             inFlightMegabytes > 64.0)
         {
-            VolumeGenerationPreflightText.Text = "In-flight memory must be between 0.1 and 64 MB.";
+            VolumeGenerationPreflightText.Text = "0.1-64 MB";
             return;
         }
 
@@ -370,7 +384,7 @@ public partial class MainWindow
         _volumeGenerationStaleBatches = 0;
         _volumeGenerationDispatcherApplyMilliseconds = 0;
         _volumeGenerationWorstDispatcherApplyMilliseconds = 0;
-        _volumeGenerationPhase = "Starting bounded generation workers…";
+        _volumeGenerationPhase = "Starting…";
 
         VolumeGenerationConfigurationPanel.IsEnabled = false;
         StartVolumeGenerationButton.IsEnabled = false;
@@ -436,8 +450,8 @@ public partial class MainWindow
                     }
 
                     _volumeGenerationPhase = IsVolumeGenerationMemoryPaused()
-                        ? "Paused for application memory/GPU headroom; accepted batches remain committed."
-                        : "Generating and committing bounded batches…";
+                        ? "Paused: memory"
+                        : "Generating…";
                     UpdateVolumeGenerationProgress();
                 }).ConfigureAwait(false);
             }
@@ -448,7 +462,7 @@ public partial class MainWindow
                 _volumeGenerationProducerComplete = true;
                 CancelVolumeGenerationButton.IsEnabled = false;
                 _volumeGenerationGenerationCompleted = true;
-                _volumeGenerationPhase = "Generation complete; world-data commit complete. Waiting for render residency…";
+                _volumeGenerationPhase = "Drawing…";
                 UpdateVolumeGenerationProgress();
             }).ConfigureAwait(false);
 
@@ -463,8 +477,8 @@ public partial class MainWindow
                 _volumeGenerationProducerComplete = true;
                 _volumeGenerationCancelled = true;
                 _volumeGenerationPhase = commitScope?.HasCommittedChanges == true
-                    ? "Cancelled. Accepted batches were kept as one partial undo/autosave transaction."
-                    : "Cancelled before any world changes were committed.";
+                    ? "Partly done"
+                    : "Canceled";
                 UpdateVolumeGenerationProgress();
             }).ConfigureAwait(false);
         }
@@ -475,10 +489,10 @@ public partial class MainWindow
                 commitScope?.Cancel();
                 _volumeGenerationProducerComplete = true;
                 _volumeGenerationPhase = commitScope?.HasCommittedChanges == true
-                    ? $"Generation failed after a partial commit: {exception.Message}"
+                    ? "Partly failed"
                     : $"Generation failed: {exception.Message}";
                 UpdateVolumeGenerationProgress();
-                ShowStatus($"Volume generation failed: {exception.Message}");
+                ShowStatus("Generate failed");
             }).ConfigureAwait(false);
         }
         finally
@@ -534,7 +548,7 @@ public partial class MainWindow
         if (_volumeGenerationRenderTargets.Count == 0)
         {
             _volumeGenerationRenderComplete = true;
-            _volumeGenerationPhase = "Generation complete; no occupied render regions were produced, so no world-data edit was required.";
+            _volumeGenerationPhase = "Nothing added";
             UpdateVolumeGenerationProgress();
             return;
         }
@@ -542,7 +556,7 @@ public partial class MainWindow
         if (!_openGlAvailable || !_renderChunksEnabled)
         {
             _volumeGenerationAwaitingRenderResidency = false;
-            _volumeGenerationPhase = "World-data commit complete. Render residency cannot be verified while the renderer is unavailable or disabled.";
+            _volumeGenerationPhase = "Done";
             UpdateVolumeGenerationProgress();
             return;
         }
@@ -562,19 +576,19 @@ public partial class MainWindow
             if (lease.CancellationToken.IsCancellationRequested || _renderShutdown.IsCancellationRequested)
             {
                 _volumeGenerationAwaitingRenderResidency = false;
-                _volumeGenerationPhase = "World-data commit complete. Render-residency wait stopped during shutdown.";
+                _volumeGenerationPhase = "Done";
             }
             else if (IsVolumeGenerationRenderComplete())
             {
                 _volumeGenerationRenderComplete = true;
                 _volumeGenerationAwaitingRenderResidency = false;
-                _volumeGenerationPhase = "Generation, world-data commit, and render residency complete.";
+                _volumeGenerationPhase = "Done";
             }
             else
             {
                 _volumeGenerationAwaitingRenderResidency = true;
                 _volumeGenerationPhase =
-                    "World-data commit complete. Some generated chunks are still waiting on visibility, memory pressure, or GPU upload budget; residency will continue updating.";
+                    "Still drawing";
             }
             UpdateVolumeGenerationProgress();
         }).ConfigureAwait(false);
@@ -600,7 +614,7 @@ public partial class MainWindow
             return;
 
         lease.Cancel();
-        _volumeGenerationPhase = "Cancelling; the current bounded batch will finish or be discarded safely…";
+        _volumeGenerationPhase = "Canceling…";
         CancelVolumeGenerationButton.IsEnabled = false;
         UpdateVolumeGenerationProgress();
     }
@@ -623,7 +637,7 @@ public partial class MainWindow
         {
             _volumeGenerationRenderComplete = true;
             _volumeGenerationAwaitingRenderResidency = false;
-            _volumeGenerationPhase = "Generation, world-data commit, and render residency complete.";
+            _volumeGenerationPhase = "Done";
         }
 
         UpdateVolumeGenerationProgress();
@@ -637,8 +651,8 @@ public partial class MainWindow
 
         VolumeGenerationStatusText.Text = _volumeGenerationPhase;
         VolumeGenerationCancelStatusText.Text = _volumeGenerationCancelled
-            ? "Cancellation preserves batches already accepted by the world commit transaction."
-            : "Start opens one undo/autosave transaction for all accepted batches.";
+            ? "Partly kept"
+            : "";
 
         VolumeGenerationProgressBar.Value = GetVolumeGenerationGenerationProgress() * 100.0;
         VolumeGenerationCommitProgressBar.Value = GetVolumeGenerationCommitProgress() * 100.0;
@@ -661,16 +675,16 @@ public partial class MainWindow
         VolumeGenerationRenderProgressBar.Value = renderProgress * 100.0;
 
         VolumeGenerationRenderText.Text = !_openGlAvailable || !_renderChunksEnabled
-            ? "Renderer unavailable or chunk rendering disabled; world data is committed but residency is not verified."
-            : $"Generated chunks stable: {stableTargets:N0}/{targetCount:N0} · renderer resident total: {_renderBackend.ResidentChunkMeshCount:N0} · GPU uploads pending: {_renderBackend.PendingChunkUploadCount:N0} ({FormatVolumeBytes(_renderBackend.PendingChunkUploadBytes)}).";
+            ? ""
+            : $"Chunks {stableTargets:N0}/{targetCount:N0}";
 
         VolumeGenerationCommitText.Text =
-            $"World commit: {_volumeGenerationCommittedBatches:N0} data batches · {_volumeGenerationReceivedBatches:N0} batches received · {_volumeGenerationStaleBatches:N0} stale batches rejected · dispatcher apply: {_volumeGenerationDispatcherApplyMilliseconds:N1} ms total / {_volumeGenerationWorstDispatcherApplyMilliseconds:N2} ms worst batch slice.";
+            $"Batches {_volumeGenerationCommittedBatches:N0}/{_volumeGenerationReceivedBatches:N0}";
 
         VolumeGenerationDiagnosticsText.Text = BuildVolumeGenerationDiagnosticsText();
         VolumeGenerationElapsedText.Text = _volumeGenerationStopwatch is Stopwatch stopwatch
-            ? $"Elapsed: {stopwatch.Elapsed:hh\\:mm\\:ss}"
-            : "Elapsed: 00:00:00";
+            ? $"{stopwatch.Elapsed:hh\\:mm\\:ss}"
+            : "";
 
         bool renderDone = _volumeGenerationRenderComplete;
         if (renderDone)

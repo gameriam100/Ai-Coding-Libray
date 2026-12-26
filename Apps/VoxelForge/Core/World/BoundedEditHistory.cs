@@ -19,6 +19,19 @@ internal sealed class BoundedEditHistory<TSnapshot> where TSnapshot : notnull
 
     public bool CanUndo => _undo.Count != 0;
     public bool CanRedo => _redo.Count != 0;
+    public int UndoCount => _undo.Count;
+    /// <summary>Changes on Clear, so work begun on an older world can see it is stale.</summary>
+    public int Generation { get; private set; }
+
+    private long _budget = long.MaxValue;
+    private Func<TSnapshot, long>? _cost;
+
+    /// <summary>Drops the oldest steps once the kept snapshots cost more than the budget.</summary>
+    public void SetBudget(long budget, Func<TSnapshot, long> cost)
+    {
+        _budget = budget;
+        _cost = cost;
+    }
 
     /// <summary>
     /// Records the pre-edit snapshot and starts a new history branch.
@@ -26,8 +39,8 @@ internal sealed class BoundedEditHistory<TSnapshot> where TSnapshot : notnull
     public void PushUndo(TSnapshot snapshot)
     {
         _undo.Push(snapshot);
-        TrimOldest(_undo);
         _redo.Clear();
+        TrimOldest(_undo);
     }
 
     /// <summary>
@@ -67,11 +80,26 @@ internal sealed class BoundedEditHistory<TSnapshot> where TSnapshot : notnull
     {
         _undo.Clear();
         _redo.Clear();
+        Generation++;
     }
 
     private void TrimOldest(Stack<TSnapshot> stack)
     {
-        if (stack.Count <= _capacity)
+        int keep = _capacity;
+        if (_cost is not null)
+        {
+            // The newest step is always kept.
+            long total = _redo.Sum(_cost);
+            int affordable = 0;
+            foreach (TSnapshot item in _undo)
+            {
+                total += _cost(item);
+                if (total > _budget && affordable > 0) break;
+                affordable++;
+            }
+            keep = Math.Min(keep, Math.Max(1, affordable));
+        }
+        if (stack.Count <= keep)
             return;
 
         // Stack enumeration is newest-first. Preserve that order while retaining
@@ -79,7 +107,7 @@ internal sealed class BoundedEditHistory<TSnapshot> where TSnapshot : notnull
         // discard recent edits and invert the history after the limit is reached.
         TSnapshot[] newestFirst = stack.ToArray();
         stack.Clear();
-        for (int index = Math.Min(_capacity, newestFirst.Length) - 1; index >= 0; index--)
+        for (int index = Math.Min(keep, newestFirst.Length) - 1; index >= 0; index--)
             stack.Push(newestFirst[index]);
     }
 }

@@ -25,7 +25,7 @@ public partial class MainWindow
         var current = _isInteractive ? _cameraEye : GetOrbitCameraPosition();
         _waypoints.Add(new WaypointRecord { Name = name, X = current.X, Y = current.Y, Z = current.Z, Yaw = _yaw, Pitch = _pitch, Distance = _distance });
         PersistWaypoints();
-        ShowStatus($"Saved viewpoint: {name}.");
+        ShowStatus("Saved");
     }
 
     private Point3D GetOrbitCameraPosition()
@@ -52,7 +52,7 @@ public partial class MainWindow
                 waypoint.Z - _distance * Math.Cos(_yaw) * cp);
         }
         UpdateCamera();
-        ShowStatus($"Moved to {waypoint.Name}.");
+        ShowStatus(waypoint.Name);
     }
 
     private void GoHome_Click(object sender, RoutedEventArgs e) => ResetCamera();
@@ -100,7 +100,7 @@ public partial class MainWindow
             Directory.CreateDirectory(AppDataFolder);
             File.WriteAllText(WaypointsPath, JsonSerializer.Serialize(_waypoints, JsonOptions));
         }
-        catch (Exception ex) { ShowStatus($"Could not save viewpoints: {ex.Message}"); }
+        catch (Exception ex) { System.Diagnostics.Trace.WriteLine($"Viewpoints: {ex}"); ShowStatus("Save failed"); }
     }
 
 }

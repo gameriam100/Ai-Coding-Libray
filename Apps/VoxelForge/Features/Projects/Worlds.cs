@@ -140,11 +140,12 @@ public partial class MainWindow
             await SaveActiveWorldSnapshotAsync();
             FilterWorlds();
             WorldsListBox.SelectedItem = world;
-            ShowStatus($"Created world: {world.Name}.");
+            ShowStatus("Created");
         }
         catch (Exception ex)
         {
-            ShowStatus($"Could not create world: {ex.Message}");
+            System.Diagnostics.Trace.WriteLine($"Create failed: {ex}");
+            ShowStatus("Create failed");
         }
     }
 
@@ -165,11 +166,12 @@ public partial class MainWindow
             if (world.Id == _activeWorldId) ExportNameBox.Text = world.Name;
             FilterWorlds();
             WorldsListBox.SelectedItem = _visibleWorlds.FirstOrDefault(item => item.Id == world.Id);
-            ShowStatus($"Renamed world to {world.Name}.");
+            ShowStatus("Renamed");
         }
         catch (Exception ex)
         {
-            ShowStatus($"Could not rename world: {ex.Message}");
+            System.Diagnostics.Trace.WriteLine($"Rename failed: {ex}");
+            ShowStatus("Rename failed");
         }
     }
     private async void LoadWorld_Click(object sender, RoutedEventArgs e)
@@ -181,7 +183,8 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            ShowStatus($"Could not load world: {ex.Message}");
+            System.Diagnostics.Trace.WriteLine($"Load failed: {ex}");
+            ShowStatus("Load failed");
         }
     }
 
@@ -192,29 +195,48 @@ public partial class MainWindow
         await FlushAutosaveAsync();
         await SaveActiveWorldSnapshotAsync();
 
-        _activeWorldId = world.Id;
-        _legacyWorldMigrationPending = false;
-        _autosaveChunkFiles = null;
-        _autosaveDirty = false;
-        _autosaveRevision++;
-        SaveUserSettingsNow();
-
-        _loadingProject = true;
+        string previous = _activeWorldId;
         try
         {
-            ProjectDto project = await ReadLatestWorldStateAsync()
-                ?? new ProjectDto { Blocks = [], SmallBlocks = [] };
-            ApplyProjectDto(project);
+            await ReadAndApplyWorldAsync(world.Id);
         }
-        finally { _loadingProject = false; }
-        if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
+        catch
+        {
+            // The unreadable world stays as it is on disk; show the previous one again.
+            await ReadAndApplyWorldAsync(previous);
+            throw;
+        }
+        SaveUserSettingsNow();
         ExportNameBox.Text = world.Name;
         world.UpdatedUtc = DateTime.UtcNow;
         SaveWorldMetadata(world);
         SaveUserSettingsNow();
         FilterWorlds();
         WorldsListBox.SelectedItem = world;
-        ShowStatus($"Loaded {world.Name} ({_voxels.Count:N0} blocks).");
+        if (_loadSkipped == 0 && !_worldReadFailed) ShowStatus("Loaded");
+    }
+
+    /// <summary>Makes a world active. Throws, leaving its files alone, when it cannot be read.</summary>
+    private async Task ReadAndApplyWorldAsync(string id)
+    {
+        _activeWorldId = id;
+        _legacyWorldMigrationPending = false;
+        _autosaveChunkFiles = null;
+        _autosaveDirty = false;
+        _autosaveRevision++;
+
+        _loadingProject = true;
+        try
+        {
+            ProjectDto? project = await ReadLatestWorldStateAsync();
+            if (project is null && _worldReadFailed) throw new InvalidDataException("Unreadable world.");
+            if (_worldReadFailed) BackUpActiveWorld();
+            ApplyProjectDto(project ?? new ProjectDto { Blocks = [], SmallBlocks = [] });
+            // No await up to here, so the queued autosave cannot have written yet.
+            if (_loadSkipped > 0) BackUpActiveWorld();
+        }
+        finally { _loadingProject = false; }
+        if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();
     }
 
     private async void DeleteWorld_Click(object sender, RoutedEventArgs e)
@@ -239,11 +261,12 @@ public partial class MainWindow
             if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
             _worlds.Remove(world);
             FilterWorlds();
-            ShowStatus($"Deleted world: {world.Name}.");
+            ShowStatus("Deleted");
         }
         catch (Exception ex)
         {
-            ShowStatus($"Could not delete world: {ex.Message}");
+            System.Diagnostics.Trace.WriteLine($"Delete failed: {ex}");
+            ShowStatus("Delete failed");
         }
     }
 
@@ -251,7 +274,7 @@ public partial class MainWindow
         RleVoxelWorld.Snapshot? preparedSnapshot = null,
         ProjectDto? preparedMetadata = null)
     {
-        if (_exitPersistenceDisabled || _isBuildingCustomBlock || string.IsNullOrWhiteSpace(_activeWorldId))
+        if (_exitPersistenceDisabled || _isBuildingCustomBlock || string.IsNullOrWhiteSpace(_activeWorldId) || SavingBlocked)
             return;
         long snapshotStarted = Stopwatch.GetTimestamp();
         bool capturedHere = preparedSnapshot is null || preparedMetadata is null;
@@ -316,12 +339,13 @@ public partial class MainWindow
                 }
                 File.Move(temporary, destinationPath, true);
             });
-            ShowStatus($"Exported {world.Name} as a world ZIP.");
+            ShowStatus("Exported");
         }
         catch (Exception ex)
         {
             try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
-            ShowStatus($"World export failed: {ex.Message}");
+            System.Diagnostics.Trace.WriteLine($"Export failed: {ex}");
+            ShowStatus("Export failed");
         }
     }
 
@@ -348,7 +372,7 @@ public partial class MainWindow
             });
 
             ProjectDto importedProject = await Task.Run(() => ReadProjectFile(temporaryWorld));
-            if ((importedProject.Blocks?.Count ?? 0) > 2_000_000 || (importedProject.SmallBlocks?.Count ?? 0) > 500_000)
+            if ((importedProject.Blocks?.Count ?? 0) > WorldLimits.MaxLoadBlocks || (importedProject.SmallBlocks?.Count ?? 0) > WorldLimits.MaxLoadSingleMicro)
                 throw new InvalidDataException("The imported world contains too many blocks or microvoxels.");
             try
             {
@@ -381,11 +405,12 @@ public partial class MainWindow
             FilterWorlds();
             WorldsListBox.SelectedItem = world;
             await LoadWorldAsync(world);
-            ShowStatus($"Imported and loaded world: {world.Name}.");
+            ShowStatus("Imported");
         }
         catch (Exception ex)
         {
-            ShowStatus($"World import failed: {ex.Message}");
+            System.Diagnostics.Trace.WriteLine($"Import failed: {ex}");
+            ShowStatus("Import failed");
         }
         finally
         {

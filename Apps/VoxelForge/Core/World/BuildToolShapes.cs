@@ -20,15 +20,15 @@ internal static class BuildToolShapes
         [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)];
 
     /// <summary>3D line; thickness is the brush diameter in blocks.</summary>
-    public static HashSet<Cell> Line(Cell from, Cell to, int thickness = 1)
+    public static HashSet<Cell> Line(Cell from, Cell to, int thickness = 1, CancellationToken token = default)
     {
         var path = new List<Cell>();
         Trace(from, to, path);
-        return Brush(path, thickness);
+        return Brush(path, thickness, token);
     }
 
     /// <summary>Catmull-Rom curve passing through every control point.</summary>
-    public static HashSet<Cell> Curve(IReadOnlyList<Cell> points, int thickness = 1)
+    public static HashSet<Cell> Curve(IReadOnlyList<Cell> points, int thickness = 1, CancellationToken token = default)
     {
         if (points.Count == 0) return [];
         var path = new List<Cell> { points[0] };
@@ -45,7 +45,7 @@ internal static class BuildToolShapes
                 if (next != path[^1]) Trace(path[^1], next, path);
             }
         }
-        return Brush(path, thickness);
+        return Brush(path, thickness, token);
     }
 
     /// <summary>
@@ -320,7 +320,7 @@ internal static class BuildToolShapes
         (2.0 * p1 + ((double)p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t * t +
          (3.0 * p1 - p0 - 3.0 * p2 + p3) * t * t * t));
 
-    private static HashSet<Cell> Brush(List<Cell> path, int thickness)
+    private static HashSet<Cell> Brush(List<Cell> path, int thickness, CancellationToken token)
     {
         thickness = Math.Clamp(thickness, 1, MaxThickness);
         var offsets = new List<(int X, int Y, int Z)>();
@@ -335,6 +335,7 @@ internal static class BuildToolShapes
         var cells = new HashSet<Cell>();
         foreach (Cell point in path)
         {
+            token.ThrowIfCancellationRequested();
             foreach ((int x, int y, int z) in offsets) cells.Add(new Cell(point.X + x, point.Y + y, point.Z + z));
             if (cells.Count > MaxCells) throw new ArgumentException("The stroke is too large.");
         }

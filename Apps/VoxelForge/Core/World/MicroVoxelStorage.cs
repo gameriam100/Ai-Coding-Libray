@@ -28,6 +28,8 @@ public partial class MainWindow
         public event Action? DataReplaced;
 
         public long Count => checked(_count + _compressedRegions.OccupiedCount);
+        /// <summary>Microvoxels kept one by one, outside compressed regions.</summary>
+        public long MaterializedCount => _count;
         public bool HasAny => _count != 0 || _compressedRegions.OccupiedCount != 0;
         public int CompressedRegionCount => _compressedRegions.RegionCount;
         public bool IsReadOnly => false;

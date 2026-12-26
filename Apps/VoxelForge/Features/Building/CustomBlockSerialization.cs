@@ -132,7 +132,7 @@ public partial class MainWindow
         SelectBlock(SelectedBlock.Id);
         RequestViewportRender();
         ScheduleAutosave();
-        ShowStatus($"Deleted custom block '{block.Name}' and removed {occupiedCells.Count + smallCells.Count:N0} placed instances. Built-in blocks were left unchanged.");
+        ShowStatus("Deleted");
     }
 
 }

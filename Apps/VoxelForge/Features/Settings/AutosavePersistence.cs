@@ -19,8 +19,34 @@ namespace VoxelForge.Native;
 public partial class MainWindow
 {
 
+    /// <summary>A save of the world being read exists but could not be read.</summary>
+    private bool _worldReadFailed;
+    /// <summary>Entries the last load could not restore.</summary>
+    private int _loadSkipped;
+    /// <summary>A world whose saves could not be backed up is never written.</summary>
+    private string _saveBlockedWorldId = "";
+
+    private bool SavingBlocked => _saveBlockedWorldId.Length > 0 && _saveBlockedWorldId == _activeWorldId;
+
+    /// <summary>Copies the active world's saves before anything can replace them.</summary>
+    private void BackUpActiveWorld()
+    {
+        try
+        {
+            WorldBackup.Copy(ActiveWorldFolder);
+            ShowStatus("World backup");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.WriteLine($"Backup failed: {exception}");
+            _saveBlockedWorldId = _activeWorldId;
+            ShowStatus("Not saving");
+        }
+    }
+
     private async Task<ProjectDto?> ReadLatestWorldStateAsync()
     {
+        _worldReadFailed = false;
         string worldFilePath = WorldFilePath(_activeWorldId);
         bool hasWorldSnapshot = File.Exists(worldFilePath);
         DateTime worldSnapshotWriteUtc = hasWorldSnapshot
@@ -72,6 +98,7 @@ public partial class MainWindow
             catch
             {
                 // A corrupt or incomplete snapshot must not hide a valid autosave.
+                _worldReadFailed = true;
             }
         }
 
@@ -81,7 +108,7 @@ public partial class MainWindow
         if (hasWorldSnapshot)
         {
             try { return await Task.Run(() => ReadProjectFile(worldFilePath)); }
-            catch { }
+            catch { _worldReadFailed = true; }
         }
 
         return null;
@@ -134,7 +161,7 @@ public partial class MainWindow
                             {
                                 if (span.Length < 1 || span.Length > 256 || span.StartY < 0 || string.IsNullOrWhiteSpace(span.BlockId))
                                     throw new InvalidDataException("An autosave chunk span is invalid.");
-                                if ((long)dto.Blocks.Count + span.Length > 2_000_000)
+                                if ((long)dto.Blocks.Count + span.Length > WorldLimits.MaxLoadBlocks)
                                     throw new InvalidDataException("The autosave contains too many blocks.");
                                 for (int offset = 0; offset < span.Length; offset++)
                                     dto.Blocks.Add(new BlockDto { X = span.X, Y = checked(span.StartY + offset), Z = span.Z, Id = span.BlockId });
@@ -142,6 +169,7 @@ public partial class MainWindow
                         }
                         return (Dto: dto, Files: hasManifest ? manifest.ChunkFiles : null);
                     }
+                    _worldReadFailed = true;
                 }
 
                 if (!hasLegacyJson) return (Dto: (ProjectDto?)null, Files: (Dictionary<string, string>?)null);
@@ -155,6 +183,7 @@ public partial class MainWindow
             }
             catch
             {
+                _worldReadFailed = true;
                 try
                 {
                     if (!allowLegacyMigration || !File.Exists(AutosavePath))
@@ -206,6 +235,11 @@ public partial class MainWindow
     {
         if (_exitPersistenceDisabled || _loadingProject || _isBuildingCustomBlock || !_editorStateInitialized)
             return;
+        if (SavingBlocked)
+        {
+            if (AutoSaveStatus is not null) AutoSaveStatus.Text = "Not saving";
+            return;
+        }
 
         _autosaveDirty = true;
         _autosaveRevision++;
@@ -253,7 +287,7 @@ public partial class MainWindow
     private async Task RunAutosaveAsync()
     {
         if (_exitPersistenceDisabled || _autosaveShutdown.IsCancellationRequested ||
-            _autosaveBatchGate.IsBatchActive || _autosaveInProgress)
+            _autosaveBatchGate.IsBatchActive || _autosaveInProgress || SavingBlocked)
             return;
 
         _autosaveInProgress = true;
@@ -272,7 +306,7 @@ public partial class MainWindow
         catch
         {
             if (!_exitPersistenceDisabled && AutoSaveStatus is not null)
-                AutoSaveStatus.Text = "Auto-save unavailable";
+                AutoSaveStatus.Text = "Save failed";
         }
         finally { _autosaveInProgress = false; }
     }
