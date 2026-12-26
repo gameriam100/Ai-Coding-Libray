@@ -80,9 +80,29 @@ internal sealed partial class VoxelOpenGlRenderer
         }
     }
 
+    private readonly record struct HazeLocations(int Horizon, int Upper, int Zenith, int Fog)
+    {
+        public static HazeLocations Of(int program) => new(
+            GL.GetUniformLocation(program, "uHazeHorizon"), GL.GetUniformLocation(program, "uHazeUpper"),
+            GL.GetUniformLocation(program, "uHazeZenith"), GL.GetUniformLocation(program, "uFog"));
+    }
+
+    private (Vector3 Horizon, Vector3 Upper, Vector3 Zenith) HazeColors() =>
+        _skyboxMesh?.GetHazeColors() ??
+        (new Vector3(0.70f, 0.81f, 0.89f), new Vector3(0.47f, 0.73f, 0.96f), new Vector3(0.18f, 0.50f, 0.92f));
+
+    private void SetHazeUniforms(in HazeLocations locations, Vector4 fog)
+    {
+        var haze = HazeColors();
+        GL.Uniform3(locations.Horizon, haze.Horizon);
+        GL.Uniform3(locations.Upper, haze.Upper);
+        GL.Uniform3(locations.Zenith, haze.Zenith);
+        GL.Uniform4(locations.Fog, fog);
+    }
+
     private void DrawChunks(RenderCameraState camera, Matrix4 view, Matrix4 projection,
         double renderDistance, double verticalRenderDistance, float aspect,
-        int renderWidth, int renderHeight, bool microvoxelLodEnabled)
+        int renderWidth, int renderHeight, bool microvoxelLodEnabled, bool atmosphericHaze)
     {
         var residentChunks = _residentChunks;
         int residentChunkCount = residentChunks.Count;
@@ -94,26 +114,12 @@ internal sealed partial class VoxelOpenGlRenderer
             return;
         }
 
-        // Fade microvoxel detail smoothly in the shader instead of switching it off
-        // at a projected-pixel threshold. Base block geometry remains fully intact.
-        // Preserve the full chunk detail through nearby and mid-range views.
-        // Begin fading only beyond 30 blocks, with a gradual transition out to 90
-        // blocks (or the configured render-distance edge for larger worlds).
-        const float lodFadeStart = 30.0f;
-        float lodFadeEnd = (float)Math.Max(90.0, renderDistance * 0.98);
-        float lodFadeStartSquared = lodFadeStart * lodFadeStart;
-        float lodFadeEndSquared = lodFadeEnd * lodFadeEnd;
-        float detailFadeStart = lodFadeStart;
-        float detailFadeEnd = lodFadeEnd;
+        // Past this distance a microvoxel is under a pixel: custom shapes drop to
+        // their larger interior faces.
+        float detailEnd = (float)Math.Max(90.0, renderDistance * 0.98);
         if (!camera.Orthographic)
-        {
-            float onePixelDistance = renderWidth /
-                (32f * MathF.Tan(camera.FieldOfViewRadians * 0.5f));
-            detailFadeEnd = Math.Clamp(onePixelDistance, 24f, lodFadeEnd);
-            detailFadeStart = Math.Max(8f, detailFadeEnd * 0.5f);
-        }
-        float detailFadeStartSquared = detailFadeStart * detailFadeStart;
-        float detailFadeEndSquared = detailFadeEnd * detailFadeEnd;
+            detailEnd = Math.Clamp(renderWidth / (32f * MathF.Tan(camera.FieldOfViewRadians * 0.5f)), 24f, detailEnd);
+        float detailEndSquared = detailEnd * detailEnd;
         if (_multiDrawCounts.Length < residentChunkCount)
         {
             _multiDrawCounts = new int[residentChunkCount];
@@ -125,6 +131,7 @@ internal sealed partial class VoxelOpenGlRenderer
         _frontToBackRegions.Clear();
         _frontToBackRegions.AddRange(_residentRegions);
         _frontToBackRegions.Sort(_frontToBackRegionComparer);
+        UpdateCaveVisibility(camera, renderDistance, verticalRenderDistance);
 
         Vector3 forward = camera.Forward.LengthSquared > 1e-8f
             ? Vector3.Normalize(camera.Forward) : -Vector3.UnitZ;
@@ -134,105 +141,71 @@ internal sealed partial class VoxelOpenGlRenderer
         if (right.LengthSquared < 1e-8f) right = Vector3.UnitX;
         else right = Vector3.Normalize(right);
         Vector3 up = Vector3.Normalize(Vector3.Cross(right, forward));
-        // Depth testing handles proxy visibility in the ray renderer. Avoid
-        // per-region occlusion queries and stale query results during camera motion.
-        int regionCount = _frontToBackRegions.Count;
         // Frustum parameters are calculated once, then reused for every region and chunk.
         RenderFrustum frustum = new(camera, forward, right, up, aspect,
             renderDistance, verticalRenderDistance);
 
         var skyLighting = _skyboxMesh?.GetLightingState() ??
             (new Vector3(-0.42f, 0.86f, -0.30f), 0.78f, 0.22f, Vector3.One);
-        float horizontalFadeEnd = Math.Max(1f, (float)renderDistance);
-        float verticalFadeEnd = Math.Max(1f, (float)verticalRenderDistance);
-        float horizontalFadeStart = Math.Max(0f, horizontalFadeEnd - ChunkEdgeFadeWidth);
-        float verticalFadeStart = Math.Max(0f, verticalFadeEnd - ChunkEdgeFadeWidth);
+        // Geometry melts into the sky before the render distance cuts it off.
+        float horizontalEnd = Math.Max(1f, (float)renderDistance);
+        float verticalEnd = Math.Max(1f, (float)verticalRenderDistance);
+        var fog = new Vector4(horizontalEnd * (atmosphericHaze ? 0.45f : 0.7f), horizontalEnd,
+            verticalEnd * 0.75f, verticalEnd);
         Matrix4 viewProjection = view * projection;
 
+        GL.ActiveTexture(TextureUnit.Texture2);
+        GL.BindTexture(TextureTarget.Texture3D, _lightTexture);
         GL.ActiveTexture(TextureUnit.Texture0);
         GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
         GL.Disable(EnableCap.Blend);
         GL.DepthMask(true);
         GL.BindVertexArray(_chunkVao);
 
-        // Regions fully inside both fade starts use a shader with no discard,
-        // preserving early-Z for the majority of opaque terrain.
-        SetBlockLightingUniforms(_blockOpaqueProgram, _opaqueSunLoc, _opaqueAmbientLoc,
-            _opaqueDirectLoc, _opaqueSunColorLoc, _opaqueCameraLoc, _opaqueAtlasLoc,
-            _opaqueAtmosphereLoc, camera, skyLighting);
+        GL.UseProgram(_blockProgram);
+        GL.Uniform3(_blockSunLoc, skyLighting.Item1.X, skyLighting.Item1.Y, skyLighting.Item1.Z);
+        GL.Uniform1(_blockAmbientLoc, skyLighting.Item2);
+        GL.Uniform1(_blockDirectLoc, skyLighting.Item3);
+        GL.Uniform3(_blockSunColorLoc, skyLighting.Item4.X, skyLighting.Item4.Y, skyLighting.Item4.Z);
+        GL.Uniform3(_blockCameraLoc, camera.Position.X, camera.Position.Y, camera.Position.Z);
+        GL.Uniform1(_blockAtlasLoc, 0);
+        GL.Uniform1(_blockLightLoc, 2);
+        GL.Uniform3(_blockLightTexelLoc, 1f / LightWidth, 1f / LightWidth, 1f / (_lightLayers * 18));
+        SetHazeUniforms(_blockHaze, fog);
+
         int visibleChunkCount = 0;
         int drawSubmissionCount = 0;
-        for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
+        foreach (RenderRegionEntry regionEntry in _frontToBackRegions)
         {
-            RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
             if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
-            if (!IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
-                horizontalFadeStart, verticalFadeStart)) continue;
             int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, detailFadeEndSquared, false, microvoxelLodEnabled,
-                _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc, _opaqueSimpleDetailLightingLoc);
+                camera.Position, detailEndSquared, microvoxelLodEnabled);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
-            drawSubmissionCount++;
-            _lastChunkDrawCalls++;
-            _lastTotalDrawCalls++;
-        }
-
-        // Edge regions use a horizon-color fade; interior regions stay on the opaque shader.
-        SetBlockLightingUniforms(_blockProgram, _blockSunLoc, _blockAmbientLoc,
-            _blockDirectLoc, _blockSunColorLoc, _blockCameraLoc, _blockAtlasLoc,
-            _blockAtmosphereLoc, camera, skyLighting);
-        GL.Uniform1(_blockEdgeFadeHorizontalStartLoc, horizontalFadeStart);
-        GL.Uniform1(_blockEdgeFadeHorizontalEndLoc, horizontalFadeEnd);
-        GL.Uniform1(_blockEdgeFadeVerticalStartLoc, verticalFadeStart);
-        GL.Uniform1(_blockEdgeFadeVerticalEndLoc, verticalFadeEnd);
-        GL.Uniform1(_blockLodFadeEnabledLoc, 0);
-        GL.Uniform1(_blockLodFadeStartSquaredLoc, detailFadeStartSquared);
-        GL.Uniform1(_blockLodFadeEndSquaredLoc, detailFadeEndSquared);
-        for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
-        {
-            RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
-            if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
-            if (IsRegionInsideFadeStart(regionEntry.Region, camera.Position,
-                horizontalFadeStart, verticalFadeStart)) continue;
-            int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, detailFadeEndSquared, false, microvoxelLodEnabled,
-                _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSimpleDetailLightingLoc);
-            if (drawn == 0) continue;
-            visibleChunkCount += drawn;
-            drawSubmissionCount++;
-            _lastChunkDrawCalls++;
-            _lastTotalDrawCalls++;
-        }
-
-        // Microvoxel detail uses the original ordered-dither dissolve in the
-        // fragment shader; opaque base blocks remain on their separate solid pass.
-        GL.Uniform1(_blockLodFadeEnabledLoc, microvoxelLodEnabled ? 1 : 0);
-        for (int regionIndex = 0; regionIndex < regionCount; regionIndex++)
-        {
-            RenderRegionEntry regionEntry = _frontToBackRegions[regionIndex];
-            if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
-            int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, detailFadeEndSquared, true, microvoxelLodEnabled,
-                _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSimpleDetailLightingLoc);
-            if (drawn == 0) continue;
             drawSubmissionCount++;
             _lastChunkDrawCalls++;
             _lastTotalDrawCalls++;
         }
 
         DrawDetailInstances(frustum, viewProjection, camera.Position,
-            detailFadeEndSquared, microvoxelLodEnabled);
+            detailEndSquared, microvoxelLodEnabled);
 
         // The retained hybrid renderer submits indexed base geometry and
-        // grouped 16³ microvoxel DDA proxies. Full-block/custom-shape DDA remains
-        // behind the Step 3 developer toggle until GPU runtime parity is accepted.
+        // grouped 16^3 microvoxel DDA proxies.
+        float pixelWorldSize = camera.Orthographic ? camera.OrthographicWidth / renderWidth
+            : 2f * MathF.Tan(camera.FieldOfViewRadians * 0.5f) / renderWidth;
         (int rayDrawCalls, int rayChunkCount) =
-            DrawRayVoxelInstances(viewProjection, camera, frustum, residentChunks, microvoxelLodEnabled, lodFadeStartSquared, lodFadeEndSquared, horizontalFadeStart, horizontalFadeEnd, verticalFadeStart, verticalFadeEnd, skyLighting.Item1, skyLighting.Item2, skyLighting.Item3, skyLighting.Item4);
+            DrawRayVoxelInstances(viewProjection, camera, frustum, residentChunks, fog, pixelWorldSize,
+                skyLighting.Item1, skyLighting.Item2, skyLighting.Item3, skyLighting.Item4);
         PublishChunkSubmissionMetrics(residentChunkCount,
             visibleChunkCount + rayChunkCount, drawSubmissionCount + rayDrawCalls);
         GL.BindVertexArray(0);
     }
+
+    private bool IsChunkDrawable(in RenderChunkEntry chunk, in RenderFrustum frustum) =>
+        _visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ) &&
+        frustum.IntersectsSphere(new Vector3(chunk.ChunkX * 16f + 8f, chunk.ChunkY * 16f + 8f,
+            chunk.ChunkZ * 16f + 8f), 13.8565f);
 
     private static bool IsRegionInFrustum(GraphicsRegionKey region, RenderFrustum frustum)
     {
@@ -241,33 +214,10 @@ internal sealed partial class VoxelOpenGlRenderer
         return frustum.IntersectsSphere(center, regionBoundingRadius);
     }
 
-    private static void SetBlockLightingUniforms(int program, int sunLoc, int ambientLoc,
-        int directLoc, int sunColorLoc, int cameraLoc, int atlasLoc, int atmosphereLoc,
-        RenderCameraState camera, (Vector3, float, float, Vector3) skyLighting)
-    {
-        GL.UseProgram(program);
-        GL.Uniform3(sunLoc, skyLighting.Item1.X, skyLighting.Item1.Y, skyLighting.Item1.Z);
-        GL.Uniform1(ambientLoc, skyLighting.Item2);
-        GL.Uniform1(directLoc, skyLighting.Item3);
-        GL.Uniform3(sunColorLoc, skyLighting.Item4.X, skyLighting.Item4.Y, skyLighting.Item4.Z);
-        GL.Uniform3(cameraLoc, camera.Position.X, camera.Position.Y, camera.Position.Z);
-        GL.Uniform1(atlasLoc, 0);
-        GL.Uniform1(atmosphereLoc, 0);
-    }
-
     private int DrawChunkRegion(RenderRegionEntry regionEntry, List<RenderChunkEntry> residentChunks,
-        RenderFrustum frustum, Matrix4 viewProjection, Vector3 cameraPosition, float lodFadeEndSquared,
-        bool drawMicroGeometry, bool microvoxelLodEnabled,
-        int modelViewProjectionLoc, int regionTranslationLoc, int simpleDetailLightingLoc)
+        RenderFrustum frustum, Matrix4 viewProjection, Vector3 cameraPosition, float detailEndSquared,
+        bool microvoxelLodEnabled)
     {
-        const float regionBoundingRadius = 27.713f;
-        Vector3 regionCenter = new(
-            regionEntry.Region.X * 32f + 16f,
-            regionEntry.Region.Y * 32f + 16f,
-            regionEntry.Region.Z * 32f + 16f);
-        if (!frustum.IntersectsSphere(regionCenter, regionBoundingRadius))
-            return 0;
-
         // Treat stale or malformed region metadata as an empty region rather than
         // allowing an index exception to abort the entire GL frame (including grid
         // and editor overlays). Validate both bounds and the identity of every
@@ -282,60 +232,41 @@ internal sealed partial class VoxelOpenGlRenderer
             return 0;
 
         int drawCount = 0;
+        Array.Clear(_regionLightSlots);
+        GraphicsRegionKey region = regionEntry.Region;
         for (int i = 0; i < regionEntry.ChunkCount; i++)
         {
             RenderChunkEntry chunkEntry = residentChunks[regionEntry.FirstChunkIndex + i];
-            Vector3 chunkCenter = new(
-                chunkEntry.ChunkX * 16f + 8f,
-                chunkEntry.ChunkY * 16f + 8f,
-                chunkEntry.ChunkZ * 16f + 8f);
-            if (!frustum.IntersectsSphere(chunkCenter, 13.8565f)) continue;
-            int baseIndexCount = chunkEntry.Mesh.BaseIndexCount;
-            int microIndexCount = chunkEntry.Mesh.IndexCount - baseIndexCount;
-            if (drawMicroGeometry)
+            _regionLightSlots[(chunkEntry.ChunkX - region.X * 2) + 2 * (chunkEntry.ChunkY - region.Y * 2) +
+                4 * (chunkEntry.ChunkZ - region.Z * 2)] = chunkEntry.Mesh.LightSlot;
+            if (!IsChunkDrawable(chunkEntry, frustum)) continue;
+            int indexCount = chunkEntry.Mesh.IndexCount;
+            if (microvoxelLodEnabled)
             {
-                // Keep detail submitted until the shader's smooth fade has completed.
-                // Base block geometry and its silhouette remain intact.
-                Vector3 cameraDelta = chunkCenter - cameraPosition;
-                float conservativeEnd = MathF.Sqrt(lodFadeEndSquared) + 13.8565f;
-                if ((microvoxelLodEnabled && cameraDelta.LengthSquared > conservativeEnd * conservativeEnd) ||
-                    microIndexCount <= 0) continue;
-                _multiDrawCounts[drawCount] = microIndexCount;
-                _multiDrawOffsets[drawCount] = new IntPtr(checked((long)baseIndexCount * sizeof(uint)));
+                Vector3 delta = new Vector3(chunkEntry.ChunkX * 16f + 8f, chunkEntry.ChunkY * 16f + 8f,
+                    chunkEntry.ChunkZ * 16f + 8f) - cameraPosition;
+                float far = MathF.Sqrt(detailEndSquared) + 13.8565f;
+                if (delta.LengthSquared > far * far) indexCount = chunkEntry.Mesh.BaseIndexCount;
             }
-            else
-            {
-                if (baseIndexCount <= 0) continue;
-                _multiDrawCounts[drawCount] = baseIndexCount;
-                _multiDrawOffsets[drawCount] = IntPtr.Zero;
-            }
+            if (indexCount <= 0) continue;
+            _multiDrawCounts[drawCount] = indexCount;
+            _multiDrawOffsets[drawCount] = IntPtr.Zero;
             _multiDrawBaseVertices[drawCount] = chunkEntry.Mesh.BaseVertex;
             drawCount++;
         }
         if (drawCount == 0) return 0;
 
         Matrix4 modelViewProjection = regionEntry.RegionModel * viewProjection;
-        GL.UniformMatrix4(modelViewProjectionLoc, true, ref modelViewProjection);
-        GL.Uniform3(regionTranslationLoc,
-            regionEntry.Region.X * (float)ChunkRegionSize,
-            regionEntry.Region.Y * (float)ChunkRegionSize,
-            regionEntry.Region.Z * (float)ChunkRegionSize);
-        GL.Uniform1(simpleDetailLightingLoc, drawMicroGeometry ? 1 : 0);
+        GL.UniformMatrix4(_blockModelViewProjectionLoc, true, ref modelViewProjection);
+        GL.Uniform3(_blockRegionTranslationLoc,
+            region.X * (float)ChunkRegionSize,
+            region.Y * (float)ChunkRegionSize,
+            region.Z * (float)ChunkRegionSize);
+        GL.Uniform1(_blockLightSlotsLoc, 8, _regionLightSlots);
         GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles,
             _multiDrawCounts, DrawElementsType.UnsignedInt,
             _multiDrawOffsets, drawCount, _multiDrawBaseVertices);
         return drawCount;
-    }
-
-    private static bool IsRegionInsideFadeStart(GraphicsRegionKey region, Vector3 cameraPosition,
-        float horizontalFadeStart, float verticalFadeStart)
-    {
-        const float boundingRadius = 27.713f;
-        Vector3 center = new(region.X * 32f + 16f, region.Y * 32f + 16f, region.Z * 32f + 16f);
-        Vector3 delta = center - cameraPosition;
-        float horizontalDistance = MathF.Sqrt(delta.X * delta.X + delta.Z * delta.Z);
-        return horizontalDistance + boundingRadius <= horizontalFadeStart &&
-               MathF.Abs(delta.Y) + boundingRadius <= verticalFadeStart;
     }
 
     private void PublishChunkSubmissionMetrics(int candidates, int residentMeshes, int drawSubmissions)

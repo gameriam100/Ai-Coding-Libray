@@ -171,7 +171,8 @@ internal sealed partial class VoxelOpenGlRenderer
         try
         {
             long skyPassStart = collectDiagnostics && quality.DrawSkyPass ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-            GL.ClearColor(0.42f, 0.68f, 0.91f, 1.0f);
+            Vector3 haze = HazeColors().Horizon;
+            GL.ClearColor(haze.X, haze.Y, haze.Z, 1.0f);
             SkyboxMesh? skybox = quality.DrawSkyPass ? _skyboxMesh : null;
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
@@ -196,7 +197,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 GL.Enable(EnableCap.CullFace);
                 GL.CullFace(TriangleFace.Back);
                 DrawChunks(camera, view, projection, renderDistance, verticalRenderDistance, aspect,
-                    renderWidth, renderHeight, optimizations.MicrovoxelLod);
+                    renderWidth, renderHeight, optimizations.MicrovoxelLod, optimizations.AtmosphericFade);
                 GL.Disable(EnableCap.CullFace);
                 if (collectDiagnostics)
                     chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -208,7 +209,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
             if (skybox is not null)
             {
-                skybox.Draw(camera, renderWidth, renderHeight, quality.DrawVoidPass);
+                skybox.Draw(camera, renderWidth, renderHeight);
                 _lastTotalDrawCalls++;
             }
             if (skyPassStart != 0)
@@ -216,7 +217,8 @@ internal sealed partial class VoxelOpenGlRenderer
 
             // Transparent world backdrops and editor guides are layered after
             // the sky; depth testing still keeps them behind nearer solid blocks.
-            if (quality.DrawVoidPass && _voidVertexCount > 0)
+            // The lower sky already is the void colour.
+            if (skybox is null && quality.DrawVoidPass && _voidVertexCount > 0)
             {
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 DrawVoid(view, projection);

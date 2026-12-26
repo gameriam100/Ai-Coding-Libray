@@ -73,19 +73,18 @@ internal sealed partial class VoxelOpenGlRenderer
     {
         if (_chunkDetails.Count == 0) return;
         float farStart = MathF.Max(8f, MathF.Sqrt(lodFadeEndSquared) * 0.5f) + 13.8565f;
-        // Instanced blocks switch mesh instead of dissolving.
-        GL.Uniform1(_blockLodFadeEnabledLoc, 0);
         foreach (var pair in _chunkDetails)
         {
             var key = pair.Key;
             Vector3 center = new(key.X * 16f + 8f, key.Y * 16f + 8f, key.Z * 16f + 8f);
-            if (!frustum.IntersectsSphere(center, 13.8565f)) continue;
+            if (!_visibility.IsVisible(key.X, key.Y, key.Z) || !frustum.IntersectsSphere(center, 13.8565f)) continue;
             bool far = lodEnabled && (center - cameraPosition).LengthSquared > farStart * farStart;
             Vector3 origin = new((key.X >> 1) * 32f, (key.Y >> 1) * 32f, (key.Z >> 1) * 32f);
             Matrix4 mvp = Matrix4.CreateTranslation(origin) * viewProjection;
             GL.UniformMatrix4(_blockModelViewProjectionLoc, true, ref mvp);
             GL.Uniform3(_blockRegionTranslationLoc, origin.X, origin.Y, origin.Z);
-            GL.Uniform1(_blockSimpleDetailLightingLoc, 1);
+            Array.Fill(_regionLightSlots, ChunkLightSlot(key));
+            GL.Uniform1(_blockLightSlotsLoc, 8, _regionLightSlots);
             foreach (DetailDraw draw in pair.Value)
             {
                 int indices = far ? draw.FarIndices : draw.Indices;

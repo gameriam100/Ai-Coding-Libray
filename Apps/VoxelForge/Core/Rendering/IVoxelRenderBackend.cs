@@ -111,6 +111,8 @@ internal interface IVoxelRenderBackend : IDisposable
     void RemoveChunk(int chunkX, int chunkY, int chunkZ);
     void ClearChunks();
     void SetTextureAtlas(IReadOnlyList<byte[]> layers);
+    /// <summary>GL_MAX_ARRAY_TEXTURE_LAYERS; 0 until the context has been queried.</summary>
+    int MaximumArrayTextureLayers { get; }
     void SetParticles(IReadOnlyList<ParticleInstance> particles, int? particleCount = null);
     void Render(in RenderFrameSnapshot frame);
     void NotifyViewportResized();

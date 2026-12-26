@@ -9,12 +9,7 @@ internal sealed partial class VoxelOpenGlRenderer
     {
         if (_atlasTexture == 0 || _atlasNearestFilter == nearest) return;
         GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
-        // Do not sample generated mip levels: they average the original 16x16
-        // pixel art into smaller images. Filtering applies only to the base tile.
-        int minFilter = (int)(nearest ? TextureMinFilter.Nearest : TextureMinFilter.Linear);
-        int magFilter = (int)(nearest ? TextureMagFilter.Nearest : TextureMagFilter.Linear);
-        GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, minFilter);
-        GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMagFilter, magFilter);
+        SetAtlasFilter(nearest);
         GL.BindTexture(TextureTarget.Texture2DArray, 0);
         _atlasNearestFilter = nearest;
     }

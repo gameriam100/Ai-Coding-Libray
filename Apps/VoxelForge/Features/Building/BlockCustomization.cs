@@ -125,7 +125,6 @@ public partial class MainWindow
         ApplyColorBlockTint(custom, tint);
         _blocks.Add(custom);
         _voxels.RegisterBlock(custom);
-        _blockLayerBases[custom.Id] = (_blocks.Count - 1) * 3;
         return custom;
     }
 
@@ -151,7 +150,6 @@ public partial class MainWindow
             };
             _blocks.Add(block);
             _voxels.RegisterBlock(block);
-            _blockLayerBases[block.Id] = (_blocks.Count - 1) * 3;
         }
         block.IsDeleted = false;
         ApplyColorBlockTint(block, tint);

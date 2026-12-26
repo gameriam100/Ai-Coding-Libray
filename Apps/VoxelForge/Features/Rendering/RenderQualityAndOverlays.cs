@@ -50,18 +50,42 @@ public partial class MainWindow
         RequestViewportRender();
     }
 
-    private void UploadOpenGlTextureAtlas()
+    private readonly AtlasLayoutRegistry _atlasLayout = new();
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<BitmapSource, byte[]> _atlasTiles = new();
+    private byte[]? _missingAtlasTile;
+    private int _atlasBlockCount = -1;
+    private int _atlasMaxLayers;
+
+    /// <summary>
+    /// Assigns every block its layers in _blockLayerBases and sends the atlas to the
+    /// renderer, when blocks, textures or the driver's layer limit changed.
+    /// </summary>
+    private void SyncBlockAtlas()
     {
-        _particleTextureColorCache.Clear();
-        var layers = new List<byte[]>(_blocks.Count * 3);
-        foreach (var block in _blocks)
-        {
-            layers.Add(BitmapToBgra16(block.TopTexture ?? block.Texture));
-            layers.Add(BitmapToBgra16(block.BottomTexture ?? block.Texture));
-            layers.Add(BitmapToBgra16(block.SideTexture ?? block.Texture));
-        }
-        _renderBackend.SetTextureAtlas(layers);
+        int maxLayers = _renderBackend.MaximumArrayTextureLayers;
+        if (maxLayers <= 0) maxLayers = 2048;
+        if (_glUploadedAtlasRevision == _glAtlasRevision && _atlasBlockCount == _blocks.Count &&
+            _atlasMaxLayers == maxLayers) return;
         _glUploadedAtlasRevision = _glAtlasRevision;
+        _atlasBlockCount = _blocks.Count;
+        _atlasMaxLayers = maxLayers;
+        _particleTextureColorCache.Clear();
+
+        byte[] Tile(BitmapSource? source)
+        {
+            if (source is null) return _missingAtlasTile ??= BitmapToBgra16(null);
+            if (!source.IsFrozen) return BitmapToBgra16(source);
+            return _atlasTiles.GetValue(source, BitmapToBgra16);
+        }
+        var textures = new List<AtlasBlockTextures>(_blocks.Count);
+        foreach (var block in _blocks)
+            textures.Add(new AtlasBlockTextures(block.Id, block.BaseId,
+                Tile(block.TopTexture ?? block.Texture),
+                Tile(block.BottomTexture ?? block.Texture),
+                Tile(block.SideTexture ?? block.Texture)));
+        bool moved = _atlasLayout.Update(textures, maxLayers, _blockLayerBases);
+        _renderBackend.SetTextureAtlas(_atlasLayout.Layers());
+        if (moved) RemeshBuiltChunks();
     }
 
     private static byte[] BitmapToBgra16(BitmapSource? source)

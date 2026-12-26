@@ -155,10 +155,10 @@ internal sealed partial class VoxelOpenGlRenderer
     private void DrawVoid(Matrix4 view, Matrix4 projection)
     {
         if (_voidVertexCount <= 0) return;
-        // A translucent blue-slate void lets the brighter horizon sky blend through
-        // its distant edge instead of ending at a hard black line.
+        // Haze, like the lower half of the sky: empty space is never a dark slab.
+        Vector3 haze = HazeColors().Horizon;
         DrawLinesOrTriangles(_voidVao, PrimitiveType.Triangles, _voidVertexCount, view, projection,
-            0.10f, 0.17f, 0.23f, 0.78f, blend: true);
+            haze.X, haze.Y, haze.Z, 1f, blend: true);
     }
 
     private void DrawFloor(Matrix4 view, Matrix4 projection)

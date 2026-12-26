@@ -14,17 +14,12 @@ internal sealed partial class VoxelOpenGlRenderer
     private int _rayVoxelBlockOriginLoc;
     private int _rayVoxelShapeTextureLoc;
     private int _rayVoxelAtlasTextureLoc;
-    private int _rayVoxelEdgeHorizontalStartLoc;
-    private int _rayVoxelEdgeHorizontalEndLoc;
-    private int _rayVoxelEdgeVerticalStartLoc;
-    private int _rayVoxelEdgeVerticalEndLoc;
-    private int _rayVoxelLodStartSquaredLoc;
-    private int _rayVoxelLodEndSquaredLoc;
-    private int _rayVoxelLodEnabledLoc;
     private int _rayVoxelSunDirectionLoc;
     private int _rayVoxelAmbientLoc;
     private int _rayVoxelDirectLoc;
     private int _rayVoxelSunColorLoc;
+    private int _rayVoxelPixelSizeLoc;
+    private HazeLocations _rayVoxelHaze;
 
     private const string RayVoxelVertexShader = """
         #version 330 core
@@ -78,13 +73,7 @@ internal sealed partial class VoxelOpenGlRenderer
         uniform vec3 uCameraPosition;
         uniform vec3 uCameraForward;
         uniform int uOrthographic;
-        uniform float uEdgeFadeHorizontalStart;
-        uniform float uEdgeFadeHorizontalEnd;
-        uniform float uEdgeFadeVerticalStart;
-        uniform float uEdgeFadeVerticalEnd;
-        uniform float uLodFadeStartSquared;
-        uniform float uLodFadeEndSquared;
-        uniform int uLodFadeEnabled;
+        uniform float uPixelWorldSize;
         uniform vec3 uSunDirection;
         uniform float uAmbientIntensity;
         uniform float uDirectIntensity;
@@ -96,18 +85,7 @@ internal sealed partial class VoxelOpenGlRenderer
         layout(depth_greater) out float gl_FragDepth;
         #endif
 
-        float Bayer4Threshold(ivec2 cell)
-        {
-            int x = (cell.x % 4 + 4) % 4;
-            int y = (cell.y % 4 + 4) % 4;
-            const float matrix[16] = float[16](
-                0.0, 8.0, 2.0, 10.0,
-                12.0, 4.0, 14.0, 6.0,
-                3.0, 11.0, 1.0, 9.0,
-                15.0, 7.0, 13.0, 5.0);
-            return (matrix[y * 4 + x] + 0.5) / 16.0;
-        }
-
+        """ + HazeFunctions + """
         bool intersectUnitBox(vec3 origin, vec3 direction, out float nearT, out float farT,
             out vec3 entryNormal)
         {
@@ -274,7 +252,12 @@ internal sealed partial class VoxelOpenGlRenderer
             }
             // Clamp rather than fract: UV=1 belongs to the last texel edge,
             // not the opposite edge of the tile.
-            vec4 texel = texture(uAtlas, vec3(clamp(atlasUv, vec2(0.0), vec2(1.0)), vPalette + float(material - 1u) * 3.0 + faceLayer));
+            vec3 worldHit = vBlockOrigin + hitLocal * scale;
+            vec3 cameraDelta = worldHit - uCameraPosition;
+            // Screen derivatives jump between voxels, so pick the mip level by distance.
+            float footprint = uPixelWorldSize * (uOrthographic != 0 ? 1.0 : length(cameraDelta));
+            float mipLevel = log2(max(footprint * 16.0, 1.0));
+            vec4 texel = textureLod(uAtlas, vec3(clamp(atlasUv, vec2(0.0), vec2(1.0)), vPalette + float(material - 1u) * 3.0 + faceLayer), mipLevel);
             if (texel.a < 0.01)
                 discard;
             // Keep ray-rendered cubes on the same lighting model as the legacy opaque mesh shader.
@@ -295,32 +278,7 @@ internal sealed partial class VoxelOpenGlRenderer
             vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(vLight.y * 0.55, 0.0, 0.55));
             vec3 color = texel.rgb * blockLight * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
 
-            vec3 worldHit = vBlockOrigin + hitLocal * scale;
-            vec3 cameraDelta = worldHit - uCameraPosition;
-            float horizontalDistance = length(cameraDelta.xz);
-            float verticalDistance = abs(cameraDelta.y);
-            float horizontalFade = 1.0 - smoothstep(
-                uEdgeFadeHorizontalStart, uEdgeFadeHorizontalEnd, horizontalDistance);
-            float verticalFade = 1.0 - smoothstep(
-                uEdgeFadeVerticalStart, uEdgeFadeVerticalEnd, verticalDistance);
-            float lodFade = 1.0;
-            // The grouped microvoxel volume spans one full parent block, so its
-            // proxy scale is 1.0. LOD must therefore follow the renderer setting,
-            // not the legacy per-microblock scale flag.
-            if (uLodFadeEnabled != 0)
-            {
-                float distanceSquared = dot(cameraDelta, cameraDelta);
-                lodFade = 1.0 - smoothstep(
-                    uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared);
-            }
-            float combinedFade = min(min(horizontalFade, verticalFade), lodFade);
-            vec3 absNormal = abs(hitNormal);
-            vec2 fadeCell = absNormal.y >= absNormal.x && absNormal.y >= absNormal.z
-                ? worldHit.xz
-                : (absNormal.x >= absNormal.z ? worldHit.zy : worldHit.xy);
-            float dither = Bayer4Threshold(ivec2(floor(fadeCell * 4.0)));
-            if (dither >= combinedFade)
-                discard;
+            color = ApplyHaze(color, cameraDelta);
 
             vec4 clip = vec4(worldHit, 1.0) * uModelViewProjection;
             gl_FragDepth = clamp((clip.z / clip.w) * 0.5 + 0.5, 0.0, 1.0);
@@ -339,24 +297,17 @@ internal sealed partial class VoxelOpenGlRenderer
         _rayVoxelBlockOriginLoc = GL.GetUniformLocation(_rayVoxelProgram, "uBlockOrigin");
         _rayVoxelShapeTextureLoc = GL.GetUniformLocation(_rayVoxelProgram, "uShape");
         _rayVoxelAtlasTextureLoc = GL.GetUniformLocation(_rayVoxelProgram, "uAtlas");
-        _rayVoxelEdgeHorizontalStartLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeHorizontalStart");
-        _rayVoxelEdgeHorizontalEndLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeHorizontalEnd");
-        _rayVoxelEdgeVerticalStartLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeVerticalStart");
-        _rayVoxelEdgeVerticalEndLoc = GL.GetUniformLocation(_rayVoxelProgram, "uEdgeFadeVerticalEnd");
-        _rayVoxelLodStartSquaredLoc = GL.GetUniformLocation(_rayVoxelProgram, "uLodFadeStartSquared");
-        _rayVoxelLodEndSquaredLoc = GL.GetUniformLocation(_rayVoxelProgram, "uLodFadeEndSquared");
-        _rayVoxelLodEnabledLoc = GL.GetUniformLocation(_rayVoxelProgram, "uLodFadeEnabled");
         _rayVoxelSunDirectionLoc = GL.GetUniformLocation(_rayVoxelProgram, "uSunDirection");
         _rayVoxelAmbientLoc = GL.GetUniformLocation(_rayVoxelProgram, "uAmbientIntensity");
         _rayVoxelDirectLoc = GL.GetUniformLocation(_rayVoxelProgram, "uDirectIntensity");
         _rayVoxelSunColorLoc = GL.GetUniformLocation(_rayVoxelProgram, "uSunColor");
+        _rayVoxelPixelSizeLoc = GL.GetUniformLocation(_rayVoxelProgram, "uPixelWorldSize");
+        _rayVoxelHaze = HazeLocations.Of(_rayVoxelProgram);
     }
 
     private (int DrawCalls, int Chunks) DrawRayVoxelInstances(Matrix4 viewProjection, RenderCameraState camera,
         RenderFrustum frustum, IReadOnlyList<RenderChunkEntry> residentChunks,
-        bool microvoxelLodEnabled, float lodFadeStartSquared, float lodFadeEndSquared,
-        float horizontalFadeStart, float horizontalFadeEnd,
-        float verticalFadeStart, float verticalFadeEnd,
+        Vector4 fog, float pixelWorldSize,
         Vector3 sunDirection, float ambientIntensity, float directIntensity, Vector3 sunColor)
     {
         if (_rayVoxelProgram == 0 || _rayVoxelInstanceChunks.Count == 0)
@@ -376,17 +327,12 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.ActiveTexture(TextureUnit.Texture0);
         GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
         GL.ActiveTexture(TextureUnit.Texture1);
-        GL.Uniform1(_rayVoxelEdgeHorizontalStartLoc, horizontalFadeStart);
-        GL.Uniform1(_rayVoxelEdgeHorizontalEndLoc, horizontalFadeEnd);
-        GL.Uniform1(_rayVoxelEdgeVerticalStartLoc, verticalFadeStart);
-        GL.Uniform1(_rayVoxelEdgeVerticalEndLoc, verticalFadeEnd);
-        GL.Uniform1(_rayVoxelLodStartSquaredLoc, lodFadeStartSquared);
-        GL.Uniform1(_rayVoxelLodEndSquaredLoc, lodFadeEndSquared);
-        GL.Uniform1(_rayVoxelLodEnabledLoc, microvoxelLodEnabled ? 1 : 0);
         GL.Uniform3(_rayVoxelSunDirectionLoc, sunDirection);
         GL.Uniform1(_rayVoxelAmbientLoc, ambientIntensity);
         GL.Uniform1(_rayVoxelDirectLoc, directIntensity);
         GL.Uniform3(_rayVoxelSunColorLoc, sunColor);
+        GL.Uniform1(_rayVoxelPixelSizeLoc, pixelWorldSize);
+        SetHazeUniforms(_rayVoxelHaze, fog);
 
         bool bound = false;
         int drawCalls = 0;
@@ -411,11 +357,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 if (!_rayVoxelInstanceChunks.TryGetValue(key, out RayVoxelGpuInstanceChunk? instances))
                     continue;
 
-                Vector3 chunkCenter = new(
-                    chunk.ChunkX * 16f + 8f,
-                    chunk.ChunkY * 16f + 8f,
-                    chunk.ChunkZ * 16f + 8f);
-                if (!frustum.IntersectsSphere(chunkCenter, 13.8565f))
+                if (!IsChunkDrawable(chunk, frustum))
                     continue;
 
                 Vector3 chunkOrigin = new(

@@ -62,13 +62,13 @@ internal sealed partial class VoxelOpenGlRenderer
         DeleteBufferSafe(ref _selectionFillVbo);
 
         DeleteTextureSafe(ref _atlasTexture);
+        DeleteTextureSafe(ref _lightTexture);
         try { DeleteScaledFramebufferResources(); } catch { }
 
         _skyboxMesh?.Dispose();
         _skyboxMesh = null;
         DeleteProgramSafe(ref _rayVoxelProgram);
         DeleteProgramSafe(ref _blockProgram);
-        DeleteProgramSafe(ref _blockOpaqueProgram);
         DeleteProgramSafe(ref _lineProgram);
         DeleteProgramSafe(ref _particleProgram);
         DeleteProgramSafe(ref _overlayProgram);

@@ -10,7 +10,7 @@ internal sealed partial class VoxelOpenGlRenderer
         GraphicsRegionKey Region, Matrix4 RegionModel, int ChunkX, int ChunkY, int ChunkZ, ChunkGpuMesh Mesh);
     private readonly record struct RenderRegionEntry(GraphicsRegionKey Region, Matrix4 RegionModel, int FirstChunkIndex, int ChunkCount);
     private sealed record ChunkGpuMesh(int VertexOffsetBytes, int VertexCount,
-        int IndexCount, int BaseIndexCount, int VertexCapacityBytes)
+        int IndexCount, int BaseIndexCount, int VertexCapacityBytes, int LightSlot)
     {
         public int BaseVertex => VertexOffsetBytes / PackedVoxelVertexBuilder.Stride;
     }
@@ -36,29 +36,41 @@ internal sealed partial class VoxelOpenGlRenderer
         void main() { FragColor = texture(uSource, min(vUv * uUvScale, uUvMax)); }
         """;
 
+    // Distance fade into the sky gradient of the view direction (see Sky/Shaders/skybox.frag),
+    // so geometry at the render distance is indistinguishable from the sky behind it.
+    private const string HazeFunctions = """
+        uniform vec3 uHazeHorizon;
+        uniform vec3 uHazeUpper;
+        uniform vec3 uHazeZenith;
+        uniform vec4 uFog; // horizontal start, end, vertical start, end
+        vec3 ApplyHaze(vec3 color, vec3 delta)
+        {
+            float fade = max(smoothstep(uFog.x, uFog.y, length(delta.xz)),
+                             smoothstep(uFog.z, uFog.w, abs(delta.y)));
+            if (fade <= 0.0) return color;
+            float elevation = delta.y / max(length(delta), 0.0001);
+            vec3 sky = mix(mix(uHazeHorizon, uHazeUpper, smoothstep(0.0, 0.24, elevation)),
+                           uHazeZenith, smoothstep(0.20, 0.86, elevation));
+            return mix(color, sky, fade);
+        }
+
+        """;
+
     private const string BlockVertexShader = """
         #version 330 core
         layout(location=0) in vec3 aPackedPosition;
         layout(location=1) in float aNormalIndex;
         layout(location=2) in vec2 aPackedUv;
         layout(location=3) in float aLayer;
-        layout(location=4) in float aAo;
-        layout(location=5) in float aSunlight;
-        layout(location=6) in float aBlockLight;
         layout(location=7) in vec3 iOffset;
         layout(location=8) in float iLayer;
-        layout(location=9) in vec2 iLight;
         uniform mat4 uModelViewProjection;
         uniform vec3 uRegionTranslation;
-        uniform vec3 uSunDirection;
-        out vec3 vNormal;
+        flat out vec3 vNormal;
         out vec3 vWorldPosition;
+        out vec3 vRegionPosition;
         out vec2 vUv;
-        out float vLayer;
-        out float vAo;
-        out float vSun;
-        out float vSunlight;
-        out float vBlockLight;
+        flat out float vLayer;
         vec3 DecodeNormal(float packedNormal)
         {
             int normalIndex = int(packedNormal + 0.5);
@@ -72,165 +84,56 @@ internal sealed partial class VoxelOpenGlRenderer
         void main()
         {
             vec3 regionPosition = aPackedPosition * 32.0 + iOffset;
+            vRegionPosition = regionPosition;
             vWorldPosition = regionPosition + uRegionTranslation;
             gl_Position = vec4(regionPosition, 1.0) * uModelViewProjection;
             vNormal = DecodeNormal(aNormalIndex);
             vUv = aPackedUv * 16.0;
             vLayer = aLayer + iLayer;
-            vAo = aAo;
-            vSun = max(dot(vNormal, normalize(uSunDirection)), 0.0);
-            vSunlight = aSunlight - iLight.x;
-            vBlockLight = max(aBlockLight, iLight.y);
         }
         """;
 
     private const string BlockFragmentShader = """
         #version 330 core
-        in vec3 vNormal;
+        flat in vec3 vNormal;
         in vec3 vWorldPosition;
+        in vec3 vRegionPosition;
         in vec2 vUv;
-        in float vLayer;
-        in float vAo;
-        in float vSun;
-        in float vSunlight;
-        in float vBlockLight;
+        flat in float vLayer;
         uniform sampler2DArray uAtlas;
+        uniform sampler3D uLight;
+        uniform int uLightSlots[8];
+        uniform vec3 uLightTexel;
         uniform vec3 uCameraPosition;
-        uniform int uAtmosphereEnabled;
-        uniform int uSimpleDetailLighting;
-        uniform float uEdgeFadeHorizontalStart;
-        uniform float uEdgeFadeHorizontalEnd;
-        uniform float uEdgeFadeVerticalStart;
-        uniform float uEdgeFadeVerticalEnd;
-        uniform float uLodFadeStartSquared;
-        uniform float uLodFadeEndSquared;
-        uniform int uLodFadeEnabled;
+        uniform vec3 uSunDirection;
         uniform float uAmbientIntensity;
         uniform float uDirectIntensity;
         uniform vec3 uSunColor;
-        uniform float uAtmosphereStartSquared;
-        uniform float uAtmosphereEndSquared;
         out vec4 FragColor;
-        float Bayer4Threshold(ivec2 cell)
-        {
-            int x = (cell.x % 4 + 4) % 4;
-            int y = (cell.y % 4 + 4) % 4;
-            const float matrix[16] = float[16](
-                0.0, 8.0, 2.0, 10.0,
-                12.0, 4.0, 14.0, 6.0,
-                3.0, 11.0, 1.0, 9.0,
-                15.0, 7.0, 13.0, 5.0);
-            return (matrix[y * 4 + x] + 0.5) / 16.0;
-        }
-        void main()
-        {
-            vec4 texel = texture(uAtlas, vec3(vUv, vLayer));
-            vec3 litColor;
-            if (uSimpleDetailLighting != 0)
-            {
-                // Microvoxel detail keeps only a fixed ambient floor and one
-                // directional face term; it skips AO, skylight, and block-light work.
-                litColor = texel.rgb * (0.72 + 0.28 * vSun);
-            }
-            else
-            {
-                float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * vSun);
-                float ambientOcclusion = mix(0.82, 1.0, clamp(vAo, 0.0, 1.0));
-                float ambientExposure = mix(0.04, 1.0, clamp(vSunlight, 0.0, 1.0));
-                float faceOrientationLight = mix(0.62, 1.0, clamp(vNormal.y * 0.5 + 0.5, 0.0, 1.0));
-                float rawBlockLight = faceLight * ambientOcclusion * ambientExposure * faceOrientationLight;
-                rawBlockLight = max(rawBlockLight, vBlockLight * 0.96);
-                float lightStep = floor(clamp((rawBlockLight - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0;
-                float blockLight = 0.04 + lightStep * 0.96;
-                float warmSun = clamp(uDirectIntensity * vSun * 0.40, 0.0, 0.40);
-                vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(vBlockLight * 0.55, 0.0, 0.55));
-                litColor = texel.rgb * blockLight * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
-            }
-            vec3 cameraDelta = vWorldPosition - uCameraPosition;
-            float distanceSquared = dot(cameraDelta, cameraDelta);
-            vec3 horizonHaze = vec3(0.70, 0.81, 0.89);
-            if (uAtmosphereEnabled != 0)
-            {
-                float atmosphericFade = smoothstep(uAtmosphereStartSquared, uAtmosphereEndSquared, distanceSquared);
-                litColor = mix(litColor, horizonHaze, atmosphericFade);
-            }
-            float horizontalDistance = length(cameraDelta.xz);
-            float verticalDistance = abs(cameraDelta.y);
-            float horizontalFade = 1.0 - smoothstep(
-                uEdgeFadeHorizontalStart, uEdgeFadeHorizontalEnd, horizontalDistance);
-            float verticalFade = 1.0 - smoothstep(
-                uEdgeFadeVerticalStart, uEdgeFadeVerticalEnd, verticalDistance);
-            float edgeFade = min(horizontalFade, verticalFade);
-            float lodFade = uLodFadeEnabled != 0
-                ? 1.0 - smoothstep(uLodFadeStartSquared, uLodFadeEndSquared, distanceSquared)
-                : 1.0;
-            // Restore the original chunk fade-in/fade-out: ordered screen-space
-            // dithering removes fragments at the render-distance boundary. Do not
-            // tint disappearing terrain toward the pale horizon color.
-            float combinedFade = min(edgeFade, lodFade);
-            // Anchor the dissolve pattern in world space. Screen-space dithering changes
-            // as the camera moves, making distant block faces shimmer and flicker.
-            vec3 absNormal = abs(normalize(vNormal));
-            vec2 fadeCell = absNormal.y >= absNormal.x && absNormal.y >= absNormal.z
-                ? vWorldPosition.xz
-                : (absNormal.x >= absNormal.z ? vWorldPosition.zy : vWorldPosition.xy);
-            float dither = Bayer4Threshold(ivec2(floor(fadeCell * 4.0)));
-            if (dither >= combinedFade) discard;
-            FragColor = vec4(litColor, texel.a);
-        }
-        """;
 
-    private const string BlockOpaqueFragmentShader = """
-        #version 330 core
-        in vec3 vNormal;
-        in vec3 vWorldPosition;
-        in vec2 vUv;
-        in float vLayer;
-        in float vAo;
-        in float vSun;
-        in float vSunlight;
-        in float vBlockLight;
-        uniform sampler2DArray uAtlas;
-        uniform vec3 uCameraPosition;
-        uniform int uAtmosphereEnabled;
-        uniform int uSimpleDetailLighting;
-        uniform float uAmbientIntensity;
-        uniform float uDirectIntensity;
-        uniform vec3 uSunColor;
-        uniform float uAtmosphereStartSquared;
-        uniform float uAtmosphereEndSquared;
-        out vec4 FragColor;
+        """ + HazeFunctions + """
+        // Red is skylight, green block light, sampled half a cell in front of the face.
+        vec2 ChunkLight()
+        {
+            vec3 owner = clamp(floor((vRegionPosition - vNormal * 0.01) / 16.0), 0.0, 1.0);
+            int slot = uLightSlots[int(owner.x + 2.0 * owner.y + 4.0 * owner.z)];
+            vec3 local = clamp(vRegionPosition + vNormal * 0.5 - owner * 16.0 + 1.0, vec3(0.5), vec3(17.5));
+            vec3 origin = vec3(float(slot % 14), float((slot / 14) % 14), float(slot / 196)) * 18.0;
+            return textureLod(uLight, (origin + local) * uLightTexel, 0.0).rg;
+        }
         void main()
         {
             vec4 texel = texture(uAtlas, vec3(vUv, vLayer));
-            vec3 litColor;
-            if (uSimpleDetailLighting != 0)
-            {
-                litColor = texel.rgb * (0.72 + 0.28 * vSun);
-            }
-            else
-            {
-                float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * vSun);
-                float ambientOcclusion = mix(0.82, 1.0, clamp(vAo, 0.0, 1.0));
-                float ambientExposure = mix(0.04, 1.0, clamp(vSunlight, 0.0, 1.0));
-                float faceOrientationLight = mix(0.62, 1.0, clamp(vNormal.y * 0.5 + 0.5, 0.0, 1.0));
-                float rawBlockLight = faceLight * ambientOcclusion * ambientExposure * faceOrientationLight;
-                rawBlockLight = max(rawBlockLight, vBlockLight * 0.96);
-                float lightStep = floor(clamp((rawBlockLight - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0;
-                float blockLight = 0.04 + lightStep * 0.96;
-                float warmSun = clamp(uDirectIntensity * vSun * 0.40, 0.0, 0.40);
-                vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(vBlockLight * 0.55, 0.0, 0.55));
-                litColor = texel.rgb * blockLight * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
-            }
-            vec3 cameraDelta = vWorldPosition - uCameraPosition;
-            float distanceSquared = dot(cameraDelta, cameraDelta);
-            if (uAtmosphereEnabled != 0)
-            {
-                float atmosphericFade = smoothstep(uAtmosphereStartSquared, uAtmosphereEndSquared, distanceSquared);
-                vec3 horizonHaze = vec3(0.70, 0.81, 0.89);
-                litColor = mix(litColor, horizonHaze, atmosphericFade);
-            }
-            FragColor = vec4(litColor, texel.a);
+            vec2 light = ChunkLight();
+            float sun = max(dot(vNormal, normalize(uSunDirection)), 0.0);
+            float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * sun);
+            float exposure = mix(0.04, 1.0, light.r);
+            float orientation = mix(0.62, 1.0, clamp(vNormal.y * 0.5 + 0.5, 0.0, 1.0));
+            float brightness = clamp(max(faceLight * exposure * orientation, light.g * 0.96), 0.04, 1.0);
+            float warmSun = clamp(uDirectIntensity * sun * 0.40, 0.0, 0.40) * light.r;
+            vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(light.g * 0.55, 0.0, 0.55));
+            vec3 color = texel.rgb * brightness * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
+            FragColor = vec4(ApplyHaze(color, vWorldPosition - uCameraPosition), texel.a);
         }
         """;
 

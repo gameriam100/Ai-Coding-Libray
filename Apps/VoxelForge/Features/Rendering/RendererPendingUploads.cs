@@ -7,8 +7,7 @@ internal sealed partial class VoxelOpenGlRenderer
 {
     private void ProcessPendingUploads(int chunkUploadBudget, long chunkUploadByteBudget, bool processChunkUploads)
     {
-        byte[]? atlasPixels;
-        int atlasLayerCount;
+        byte[][]? atlasLayers;
         bool clearChunks;
         int removalCount;
         int uploadCount = 0;
@@ -18,9 +17,8 @@ internal sealed partial class VoxelOpenGlRenderer
 
         lock (_commandSync)
         {
-            atlasPixels = _atlasUploadPending ? _pendingAtlasPixels : null;
-            atlasLayerCount = _pendingAtlasLayerCount;
-            _pendingAtlasPixels = null;
+            atlasLayers = _atlasUploadPending ? _pendingAtlasLayers : null;
+            _pendingAtlasLayers = null;
             _atlasUploadPending = false;
 
             clearChunks = _clearChunksPending;
@@ -164,32 +162,14 @@ internal sealed partial class VoxelOpenGlRenderer
             }
         }
 
-        if (atlasPixels is not null)
-        {
-            GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
-            GL.TexImage3D(TextureTarget.Texture2DArray, 0, PixelInternalFormat.Rgba8,
-                TextureSize, TextureSize, atlasLayerCount, 0,
-                PixelFormat.Bgra, PixelType.UnsignedByte, IntPtr.Zero);
-            UploadPinned(TextureTarget.Texture2DArray, atlasPixels, (ptr) =>
-                GL.TexSubImage3D(TextureTarget.Texture2DArray, 0, 0, 0, 0,
-                    TextureSize, TextureSize, atlasLayerCount, PixelFormat.Bgra, PixelType.UnsignedByte, ptr));
-            // These are pixel-art tiles, not photographic textures. Keep only the
-            // original 16x16 level: mipmaps average pixels into smaller images and
-            // visibly change the source artwork at ordinary viewing distances.
-            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
-            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
-            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMaxLevel, 0);
-            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
-            _atlasNearestFilter = true;
-            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);
-            _atlasLayers = atlasLayerCount;
-            _lastUploadedBytes += atlasPixels.Length;
-        }
+        if (atlasLayers is not null) UploadAtlas(atlasLayers);
 
         if (clearChunks)
         {
             ClearChunkRayVoxelData();
             ClearChunkDetails();
+            ClearChunkLight();
+            _visibility.Clear();
             foreach (var old in _chunks.Values)
                 DeleteChunkGpuMesh(old);
             _chunks.Clear();
@@ -203,6 +183,8 @@ internal sealed partial class VoxelOpenGlRenderer
                 var key = _pendingRemovalScratch[removalIndex];
                 RemoveChunkRayVoxelData(key);
                 RemoveChunkDetails(key);
+                RemoveChunkLight(key);
+                _visibility.Remove(key);
                 if (_chunks.Remove(key, out var old))
                     DeleteChunkGpuMesh(old);
             }
@@ -226,6 +208,9 @@ internal sealed partial class VoxelOpenGlRenderer
             {
                 RemoveChunkRayVoxelData(pair.Key);
                 RemoveChunkDetails(pair.Key);
+                RemoveChunkLight(pair.Key);
+                // A chunk without faces can still block the view (solid rock).
+                _visibility.Set(pair.Key, pair.Value.Connectivity);
                 if (_chunks.Remove(pair.Key, out var emptyOld))
                 {
                     RemoveResidentChunkEntry(pair.Key);
@@ -253,7 +238,8 @@ internal sealed partial class VoxelOpenGlRenderer
                 }
 
                 SetChunkDetails(pair.Key, indexedMesh.Details);
-                var rayMesh = new ChunkGpuMesh(-1, 0, 0, 0, 0);
+                _visibility.Set(pair.Key, indexedMesh.Connectivity);
+                var rayMesh = new ChunkGpuMesh(-1, 0, 0, 0, 0, SetChunkLight(pair.Key, indexedMesh.Light));
                 UpsertResidentChunkEntry(pair.Key, rayMesh);
                 _chunks[pair.Key] = rayMesh;
 
@@ -323,7 +309,8 @@ internal sealed partial class VoxelOpenGlRenderer
 
                 var uploadedMesh = new ChunkGpuMesh(vertexOffsetBytes,
                     indexedMesh.VertexCount, indexedMesh.IndexCount, indexedMesh.BaseIndexCount,
-                    committedVertexCapacityBytes);
+                    committedVertexCapacityBytes, SetChunkLight(pair.Key, indexedMesh.Light));
+                _visibility.Set(pair.Key, indexedMesh.Connectivity);
                 UpsertResidentChunkEntry(pair.Key, uploadedMesh);
                 _chunks[pair.Key] = uploadedMesh;
                 meshCommitted = true;

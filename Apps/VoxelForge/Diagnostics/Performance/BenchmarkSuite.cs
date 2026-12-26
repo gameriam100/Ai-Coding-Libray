@@ -723,9 +723,6 @@ public partial class MainWindow
         CancellationToken cancellationToken)
     {
         BlockCellSnapshot[] cells = sourceCells.ToArray();
-        byte[] ambientLightLevels = BuildAmbientLightMap(
-            occupancy, skylightSnapshot, key.Y * RenderChunkSize, cancellationToken);
-        BlockLightSource[] lightSources = Array.Empty<BlockLightSource>();
         const int iterations = 5;
         long totalTicks = 0;
         long totalAllocated = 0;
@@ -736,11 +733,11 @@ public partial class MainWindow
             long allocStart = GC.GetAllocatedBytesForCurrentThread();
             long start = Stopwatch.GetTimestamp();
             var output = new List<PackedVoxelVertex>(Math.Max(64, cells.Length));
-            BuildGreedyChunkVertices(key, cells, occupancy, ambientLightLevels, lightSources,
-                layerBases, greedy, faceCull, ao, sunlight,
-                PackedVoxelVertexBuilder.GetRegionLocalOffset(key.X),
-                PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Y),
-                PackedVoxelVertexBuilder.GetRegionLocalOffset(key.Z), output, cancellationToken);
+            BuildPlainBlockVertices(key, cells, occupancy, layerBases, greedy, faceCull, output, cancellationToken);
+            byte[]? sunLevels = sunlight
+                ? BuildAmbientLightMap(occupancy, skylightSnapshot, key.Y * RenderChunkSize, cancellationToken)
+                : null;
+            ChunkLightVolume.Build(occupancy, sunLevels, default, ao ? CornerShadeFactor : 1f);
             long ticks = Stopwatch.GetTimestamp() - start;
             long allocated = GC.GetAllocatedBytesForCurrentThread() - allocStart;
             if (i > 0)

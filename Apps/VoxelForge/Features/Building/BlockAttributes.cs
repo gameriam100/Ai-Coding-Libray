@@ -127,12 +127,13 @@ public partial class MainWindow
     }
 
     private static byte[] BuildAmbientLightMap(
-        byte[] occupancy, SkylightHeightSnapshot skylight, int originY, CancellationToken token)
+        byte[] occupancy, SkylightHeightSnapshot skylight, int originY, CancellationToken token,
+        int padding = 0)
     {
-        const int width = 18;
-        const int height = 18;
-        const int depth = 18;
-        const int volume = width * height * depth;
+        int width = 18 + 2 * padding;
+        int height = width;
+        int depth = width;
+        int volume = width * height * depth;
         var levels = new byte[volume];
         var queue = new int[volume];
         int head = 0, tail = 0;
@@ -145,13 +146,14 @@ public partial class MainWindow
         {
             int index = x + width * (y + height * z);
             if (occupancy[index] != 0) continue;
-            int worldY = originY + y - 1;
+            int worldY = originY + y - 1 - padding;
             if (worldY < 0) continue;
             int surfaceHeight = skylight.GetSurfaceHeight(skylight.MinX + x, skylight.MinZ + z);
             // Every air cell above its own column's highest block is directly
             // skylit. This keeps exposed side walls and top faces bright even
             // when their chunk boundary is many blocks away.
-            if (surfaceHeight >= 0 && worldY <= surfaceHeight) continue;
+            // An empty cell at the surface height is a partial block on top: sky lit.
+            if (surfaceHeight >= 0 && worldY < surfaceHeight) continue;
             levels[index] = 7;
             queue[tail++] = index;
         }

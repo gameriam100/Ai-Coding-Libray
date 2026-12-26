@@ -32,36 +32,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private readonly struct GreedyQuad
-    {
-        private readonly Point3D _p0, _p1, _p2, _p3;
-        private readonly Point _uv0, _uv1, _uv2, _uv3;
-        public Vector3D Normal { get; }
-
-        public GreedyQuad(Point3D p0, Point3D p1, Point3D p2, Point3D p3, Vector3D normal,
-            Point uv0, Point uv1, Point uv2, Point uv3)
-        {
-            _p0 = p0; _p1 = p1; _p2 = p2; _p3 = p3; Normal = normal;
-            _uv0 = uv0; _uv1 = uv1; _uv2 = uv2; _uv3 = uv3;
-        }
-
-        public Point3D GetPoint(int index) => index switch
-        {
-            0 => _p0, 1 => _p1, 2 => _p2, _ => _p3
-        };
-
-        public Point GetUv(int index) => index switch
-        {
-            0 => _uv0, 1 => _uv1, 2 => _uv2, _ => _uv3
-        };
-    }
-
     private readonly record struct BlockCellSnapshot(Cell Cell, string BlockId);
     private readonly record struct BlockAttributeState(bool LightEnabled, int LightRange);
     private readonly record struct BlockLightSource(Cell Cell, int Range);
     private readonly record struct SmallBlockSnapshot(MicroCell Cell, string BlockId);
     private readonly record struct MicroCell(int X, int Y, int Z);
-    private readonly record struct SurfaceKey(int TextureLayer, int Face, int Plane, int SunlightBucket, byte BlockLightBucket);
     private readonly record struct FaceCell(int U, int V);
     private readonly record struct Ray3D(Point3D Origin, Vector3D Direction);
     private sealed record HitInfo(Cell Cell, Vector3D Normal, Point3D Point, bool IsFloor, double Distance, MicroCell? SmallCell = null);

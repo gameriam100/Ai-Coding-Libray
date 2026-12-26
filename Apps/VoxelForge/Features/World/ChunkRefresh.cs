@@ -49,6 +49,14 @@ public partial class MainWindow
             for (int oz = minDz; oz <= maxDz; oz++)
                 if (ox != 0 || oy != 0 || oz != 0)
                     dirty.Add(key with { X = key.X + ox, Y = key.Y + oy, Z = key.Z + oz });
+            // Skylight under roofs travels further than the border cells.
+            for (int ox = lx <= LightPadding ? -1 : 0; ox <= (lx >= RenderChunkSize - 1 - LightPadding ? 1 : 0); ox++)
+            for (int oy = ly <= LightPadding ? -1 : 0; oy <= (ly >= RenderChunkSize - 1 - LightPadding ? 1 : 0); oy++)
+            for (int oz = lz <= LightPadding ? -1 : 0; oz <= (lz >= RenderChunkSize - 1 - LightPadding ? 1 : 0); oz++)
+            {
+                var near = key with { X = key.X + ox, Y = key.Y + oy, Z = key.Z + oz };
+                if (_chunksWithCoveredAir.Contains(near)) dirty.Add(near);
+            }
         }
         dirty.RemoveWhere(key => key.Y < 0 || key.Y * RenderChunkSize >= WorldHeight);
         RefreshDirtyChunkSet(

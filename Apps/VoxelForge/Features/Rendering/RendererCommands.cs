@@ -116,33 +116,25 @@ internal sealed partial class VoxelOpenGlRenderer
 
     public void SetTextureAtlas(IReadOnlyList<byte[]> layers)
     {
-        int count = Math.Max(1, layers.Count);
-        var combined = new byte[TextureSize * TextureSize * 4 * count];
+        int bytesPerLayer = TextureSize * TextureSize * 4;
+        var copy = new byte[Math.Max(1, layers.Count)][];
         if (layers.Count == 0)
         {
-            for (int i = 0; i < TextureSize * TextureSize; i++)
-            {
-                int p = i * 4;
-                combined[p] = 255; combined[p + 1] = 255; combined[p + 2] = 255; combined[p + 3] = 255;
-            }
+            copy[0] = new byte[bytesPerLayer];
+            Array.Fill(copy[0], (byte)255);
         }
-        else
+        for (int i = 0; i < layers.Count; i++)
         {
-            int bytesPerLayer = TextureSize * TextureSize * 4;
-            for (int i = 0; i < layers.Count; i++)
-            {
-                byte[] layer = layers[i] ?? throw new ArgumentException($"Texture layer {i} is null.", nameof(layers));
-                if (layer.Length != bytesPerLayer)
-                    throw new ArgumentException(
-                        $"Texture layer {i} must contain exactly {TextureSize}x{TextureSize} BGRA pixels ({bytesPerLayer} bytes); received {layer.Length}.",
-                        nameof(layers));
-                System.Buffer.BlockCopy(layer, 0, combined, i * bytesPerLayer, bytesPerLayer);
-            }
+            byte[] layer = layers[i] ?? throw new ArgumentException($"Texture layer {i} is null.", nameof(layers));
+            if (layer.Length != bytesPerLayer)
+                throw new ArgumentException(
+                    $"Texture layer {i} must contain exactly {TextureSize}x{TextureSize} BGRA pixels ({bytesPerLayer} bytes); received {layer.Length}.",
+                    nameof(layers));
+            copy[i] = layer;
         }
         lock (_commandSync)
         {
-            _pendingAtlasPixels = combined;
-            _pendingAtlasLayerCount = count;
+            _pendingAtlasLayers = copy;
             _atlasUploadPending = true;
             Volatile.Write(ref _pendingGpuWork, 1);
         }

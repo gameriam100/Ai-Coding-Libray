@@ -24,7 +24,6 @@ uniform float uMoonDiscOuterDot;
 uniform float uMoonDiscInnerDot;
 uniform float uSunVisibility;
 uniform float uMoonVisibility;
-uniform int uVoidEnabled;
 
 out vec4 FragColor;
 
@@ -37,16 +36,12 @@ void main()
     vec3 direction = ray * inversesqrt(max(dot(ray, ray), 0.000001));
 
     float elevation = direction.y;
-    float horizonBlend = smoothstep(-0.16, 0.24, elevation);
+    // Everything below the horizon is the haze colour that distant blocks fade into.
+    // Keep this gradient in step with ApplyHaze in RendererTypes.cs.
+    float horizonBlend = smoothstep(0.0, 0.24, elevation);
     float zenithBlend = smoothstep(0.20, 0.86, elevation);
     vec3 sky = mix(mix(uHorizonColor, uUpperHorizonColor, horizonBlend),
                    uZenithColor, zenithBlend);
-    if (uVoidEnabled != 0)
-    {
-        vec3 voidColor = vec3(0.008, 0.014, 0.026);
-        float belowHorizon = 1.0 - smoothstep(-0.075, 0.035, elevation);
-        sky = mix(sky, voidColor, belowHorizon);
-    }
 
     if (uSunEnabled != 0)
     {

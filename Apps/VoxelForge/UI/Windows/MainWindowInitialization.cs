@@ -31,7 +31,6 @@ public partial class MainWindow : Window
         SelectedBlock = _blocks.FirstOrDefault(b => b.Id == "grass_block")
             ?? _blocks.FirstOrDefault()
             ?? throw new InvalidOperationException("VoxelForge has no registered blocks.");
-        for (int i = 0; i < _blocks.Count; i++) _blockLayerBases[_blocks[i].Id] = i * 3;
         _suppressUiEvents = true;
         try
         {

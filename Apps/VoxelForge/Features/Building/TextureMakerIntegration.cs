@@ -388,7 +388,6 @@ public partial class MainWindow
         };
         _blocks.Add(custom);
         _voxels.RegisterBlock(custom);
-        _blockLayerBases[custom.Id] = (_blocks.Count - 1) * 3;
         return custom;
     }
 

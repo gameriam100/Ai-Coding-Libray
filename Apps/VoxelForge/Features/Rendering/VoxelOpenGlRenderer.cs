@@ -97,9 +97,9 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private bool _clearChunksPending;
 
     private int _blockProgram;
-    private int _blockOpaqueProgram;
-    private int _opaqueModelViewProjectionLoc, _opaqueRegionTranslationLoc, _opaqueSunLoc;
-    private int _opaqueAmbientLoc, _opaqueDirectLoc, _opaqueSunColorLoc, _opaqueCameraLoc, _opaqueAtlasLoc, _opaqueAtmosphereLoc;
+    private int _blockLightLoc, _blockLightSlotsLoc, _blockLightTexelLoc;
+    private HazeLocations _blockHaze;
+    private readonly int[] _regionLightSlots = new int[8];
     private SkyboxMesh? _skyboxMesh;
     private readonly object _skyTimeSync = new();
     private double? _pendingSkyTime;
@@ -138,17 +138,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _voidVertexCount;
     private int _atlasTexture;
     private int _atlasLayers;
-    private int _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc, _blockAtmosphereLoc;
-    private int _blockAmbientLoc, _blockDirectLoc, _blockSunColorLoc, _blockSimpleDetailLightingLoc;
-    private int _opaqueSimpleDetailLightingLoc;
-    private int _blockEdgeFadeHorizontalStartLoc;
-    private int _blockEdgeFadeHorizontalEndLoc;
-    private int _blockEdgeFadeVerticalStartLoc;
-    private int _blockEdgeFadeVerticalEndLoc;
-    private int _blockLodFadeStartSquaredLoc;
-    private int _blockLodFadeEndSquaredLoc;
-    private int _blockLodFadeEnabledLoc;
-    private int _blockAtmosphereStartSquaredLoc, _blockAtmosphereEndSquaredLoc;
+    private int _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc;
+    private int _blockAmbientLoc, _blockDirectLoc, _blockSunColorLoc;
     private bool _atlasNearestFilter = true;
     private int _lineModelLoc, _lineViewLoc, _lineProjectionLoc, _lineColorLoc;
     private int _overlayProgram, _overlayViewLoc, _overlayProjectionLoc;
@@ -267,8 +258,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         }
     }
 
-    private byte[]? _pendingAtlasPixels;
-    private int _pendingAtlasLayerCount;
+    private byte[][]? _pendingAtlasLayers;
     private bool _atlasUploadPending;
 
 

@@ -20,6 +20,8 @@ public partial class MainWindow
     private void QueueChunkBuild(RenderChunkKey key, bool bypassDebounce = false)
     {
         if (!_renderChunksEnabled) return;
+        // Layer bases captured below must match the atlas the renderer will hold.
+        SyncBlockAtlas();
         // Always take the key out: a short-circuit here left built chunks "urgent" for
         // ever, which kept the streaming loop running after every edit.
         bool urgent = _urgentChunkBuilds.Remove(key) | bypassDebounce;
@@ -128,14 +130,7 @@ public partial class MainWindow
         int originY = key.Y * RenderChunkSize;
         int originZ = key.Z * RenderChunkSize;
 
-        bool hasPlainBlockCells = false;
-        foreach (BlockCellSnapshot entry in cells)
-        {
-            if (customShapes.ContainsKey(entry.BlockId)) continue;
-            hasPlainBlockCells = true;
-            break;
-        }
-        bool useSunlightShading = _blockSunlightShadingEnabled && hasPlainBlockCells;
+        bool useSunlightShading = _blockSunlightShadingEnabled && cellCount > 0;
         SkylightHeightSnapshot skylight = default;
         if (useSunlightShading)
         {
@@ -176,6 +171,42 @@ public partial class MainWindow
                     x - originX + 1, z - originZ + 1, fallbackOccupied, transitions);
             }
         }
+
+        // Air under a roof gets its skylight through other air, possibly from beyond the
+        // one-cell halo. Capture a wider ring then, so neighbouring chunks agree.
+        bool coveredAir = false;
+        if (useSunlightShading)
+            foreach (ChunkOccupancyColumnSnapshot column in occupancyColumns)
+            {
+                if (!ChunkOccupancySnapshotBuilder.HasAirBelow(column.Transitions, column.FallbackOccupied,
+                    minY, maxY, skylight.GetSurfaceHeight(originX + column.LocalX - 1, originZ + column.LocalZ - 1)))
+                    continue;
+                coveredAir = true;
+                break;
+            }
+        var paddedColumns = Array.Empty<ChunkOccupancyColumnSnapshot>();
+        int paddedMinY = Math.Max(0, originY - 1 - LightPadding);
+        int paddedMaxY = Math.Min(WorldHeight - 1, originY + RenderChunkSize + LightPadding);
+        if (coveredAir)
+        {
+            _chunksWithCoveredAir.Add(key);
+            const int size = RenderChunkSize + 2 + 2 * LightPadding;
+            paddedColumns = new ChunkOccupancyColumnSnapshot[size * size];
+            var heights = new int[size * size];
+            int baseX = originX - 1 - LightPadding, baseZ = originZ - 1 - LightPadding;
+            for (int z = 0, i = 0; z < size; z++)
+            for (int x = 0; x < size; x++, i++)
+            {
+                heights[i] = _voxels.GetSurfaceHeight(baseX + x, baseZ + z, WorldHeight);
+                RleSurfaceTransition[] transitions =
+                    _voxels.GetColumnTransitions(baseX + x, baseZ + z, paddedMinY, paddedMaxY + 1).ToArray();
+                bool fallbackOccupied = transitions.Length == 0 &&
+                    _voxels.ContainsKey(new Cell(baseX + x, paddedMinY, baseZ + z));
+                paddedColumns[i] = new ChunkOccupancyColumnSnapshot(x, z, fallbackOccupied, transitions);
+            }
+            skylight = new SkylightHeightSnapshot(heights, baseX, baseZ, size, size);
+        }
+        else _chunksWithCoveredAir.Remove(key);
 
         // Partial custom blocks are not full-cell solids for the sunlight flood.
         // Keep only the boundary indices needed to correct the one-cell halo.
@@ -221,7 +252,7 @@ public partial class MainWindow
         _chunkBuildCancellations[key] = buildCancellation;
         var token = buildCancellation.Token;
         string[] partialCustomShapeIdsSnapshot = partialCustomShapeIds.ToArray();
-        BlockLightSource[] lightSources = hasPlainBlockCells || smallCells.Length > 0 || compressedRegions.Length > 0
+        BlockLightSource[] lightSources = cellCount > 0 || smallCells.Length > 0 || compressedRegions.Length > 0
             ? CaptureBlockLightSourcesForChunk(key)
             : Array.Empty<BlockLightSource>();
         // Worker jobs must never read the live UI-owned material lookup while the
@@ -276,13 +307,27 @@ public partial class MainWindow
                         occupancy = new byte[18 * 18 * 18];
                     }
 
-                    byte[] ambientLightLevels;
-                    if (useSunlightShading)
-                        ambientLightLevels = BuildAmbientLightMap(occupancy, skylight, originY, token);
-                    else
+                    byte[]? light = null;
+                    ushort connectivity = ChunkVisibilityGraph.AllConnected;
+                    var ambientLightLevels = new byte[18 * 18 * 18];
+                    Array.Fill(ambientLightLevels, (byte)7);
+                    if (cells.Length > 0)
                     {
-                        ambientLightLevels = new byte[18 * 18 * 18];
-                        Array.Fill(ambientLightLevels, (byte)7);
+                        connectivity = ComputeChunkConnectivity(occupancy);
+                        byte[] lightOccupancy = occupancy;
+                        int padding = 0;
+                        if (coveredAir)
+                        {
+                            padding = LightPadding;
+                            lightOccupancy = BuildPaddedOccupancy(occupancy, originY, paddedMinY, paddedMaxY,
+                                paddedColumns, token);
+                        }
+                        byte[]? sunLevels = useSunlightShading
+                            ? BuildAmbientLightMap(lightOccupancy, skylight, originY, token, padding)
+                            : null;
+                        light = ChunkLightVolume.Build(lightOccupancy, sunLevels,
+                            ToChunkLightSources(lightSources, originX, originY, originZ),
+                            ambientOcclusion ? CornerShadeFactor : 1f, padding);
                     }
 
                     RayVoxelChunkData rayVoxelData = BuildRayVoxelChunkData(
@@ -300,11 +345,8 @@ public partial class MainWindow
                         BlockCellSnapshot[] plainCells = Array.FindAll(cells,
                             entry => !customShapes.ContainsKey(entry.BlockId));
                         if (plainCells.Length > 0)
-                            BuildGreedyChunkVertices(key, plainCells, occupancy, ambientLightLevels,
-                                lightSources, layerBasesSnapshot, greedyMeshing, faceCulling,
-                                ambientOcclusion, useSunlightShading,
-                                (key.X & 1) * RenderChunkSize, (key.Y & 1) * RenderChunkSize,
-                                (key.Z & 1) * RenderChunkSize, vertices, token);
+                            BuildPlainBlockVertices(key, plainCells, occupancy, layerBasesSnapshot,
+                                greedyMeshing, faceCulling, vertices, token);
 
                         baseQuadCount = vertices.Count / 4;
                         if (customShapes.Count > 0)
@@ -348,7 +390,11 @@ public partial class MainWindow
                     }
 
                     IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.BuildPacked(vertices, baseQuadCount, token)
-                        with { RayVoxelData = rayVoxelData, Details = detailBatches.ToArray() };
+                        with
+                        {
+                            RayVoxelData = rayVoxelData, Details = detailBatches.ToArray(),
+                            Light = light, Connectivity = connectivity
+                        };
                     buildCompleted = true;
                     return indexedMesh;
                 }
@@ -408,4 +454,49 @@ public partial class MainWindow
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
+    private const int LightPadding = 7;
+    /// <summary>Brightness of a solid cell next to lit air: sets how dark corners get.</summary>
+    private const float CornerShadeFactor = 0.7f;
+    private readonly HashSet<RenderChunkKey> _chunksWithCoveredAir = new();
+
+    private static ushort ComputeChunkConnectivity(byte[] occupancy)
+    {
+        var opaque = new bool[4096];
+        for (int z = 0, i = 0; z < 16; z++)
+        for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++, i++)
+            opaque[i] = occupancy[x + 1 + 18 * (y + 1 + 18 * (z + 1))] != 0;
+        return ChunkVisibilityGraph.ComputeConnectivity(opaque);
+    }
+
+    private static byte[] BuildPaddedOccupancy(byte[] halo, int originY, int minY, int maxY,
+        ChunkOccupancyColumnSnapshot[] columns, CancellationToken token)
+    {
+        const int size = RenderChunkSize + 2 + 2 * LightPadding;
+        byte[] padded = ChunkOccupancySnapshotBuilder.Build(originY - LightPadding, minY, maxY, columns, token, size);
+        // The inner halo already has partial shapes marked open.
+        for (int z = 0; z < 18; z++)
+        for (int y = 0; y < 18; y++)
+            Array.Copy(halo, 18 * (y + 18 * z), padded,
+                LightPadding + size * (y + LightPadding + size * (z + LightPadding)), 18);
+        return padded;
+    }
+
+    private static ChunkLightSource[] ToChunkLightSources(BlockLightSource[] sources,
+        int originX, int originY, int originZ) => Array.ConvertAll(sources, source => new ChunkLightSource(
+            source.Cell.X - originX, source.Cell.Y - originY, source.Cell.Z - originZ, source.Range));
+
+    /// <summary>Rebuilds every built chunk while the old meshes stay on screen.</summary>
+    private void RemeshBuiltChunks()
+    {
+        foreach (RenderChunkKey key in _chunkMeshesKnown.ToArray())
+        {
+            _chunkBuildVersions.Advance(key);
+            _renderBackend.CancelPendingChunkUpload(key.X, key.Y, key.Z);
+            CancelObsoleteChunkBuild(key);
+        }
+        _chunkMeshesKnown.Clear();
+        _chunkBuildQueueDirty = true;
+        UpdateChunkVisibility(true);
+    }
 }

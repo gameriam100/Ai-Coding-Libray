@@ -203,7 +203,6 @@ public partial class MainWindow
         if (!ApplyOrientation(source, variant)) return source;
         _blocks.Add(variant);
         _voxels.RegisterBlock(variant);
-        _blockLayerBases[variant.Id] = (_blocks.Count - 1) * 3;
         _glAtlasRevision++;
         return variant;
     }
