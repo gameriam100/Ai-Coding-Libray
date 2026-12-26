@@ -104,7 +104,7 @@ public partial class MainWindow
         BlockDefinition template = _blocks.FirstOrDefault(block =>
             block.Id == source.ColorSourceId && block.Category == "color") ?? source;
         string hex = $"{tint.R:X2}{tint.G:X2}{tint.B:X2}";
-        string id = $"custom_color_{template.Id}_{hex}";
+        string id = BlockIds.Color(template.Id, tint.R, tint.G, tint.B);
         BlockDefinition? existing = _blocks.FirstOrDefault(block =>
             string.Equals(block.Id, id, StringComparison.OrdinalIgnoreCase));
         if (existing is not null)
@@ -129,12 +129,12 @@ public partial class MainWindow
         return custom;
     }
 
-    private const string SolidColorSource = "solid";
+    private const string SolidColorSource = BlockIds.SolidColorSource;
 
     private BlockDefinition CreateSolidColorBlock(Color tint)
     {
         string hex = $"{tint.R:X2}{tint.G:X2}{tint.B:X2}";
-        string id = $"custom_color_{SolidColorSource}_{hex}";
+        string id = BlockIds.Color(SolidColorSource, tint.R, tint.G, tint.B);
         BlockDefinition? block = _blocks.FirstOrDefault(item => item.Id == id);
         if (block is null)
         {
@@ -171,16 +171,19 @@ public partial class MainWindow
     private void SubmitBlockColor_Click(object sender, RoutedEventArgs e)
     {
         if (_pendingColorBlock is null) return;
-        BlockDefinition customBlock = _isBuildingCustomBlock || _pendingColorBlock.ColorSourceId == SolidColorSource
-            ? CreateSolidColorBlock(_pendingBlockColor)
-            : CreateCustomColorBlock(_pendingColorBlock, _pendingBlockColor);
-        _glAtlasRevision++;
-        _paletteBlocksCache.Remove("color");
-        _paletteElementCache.Remove("color");
-        PopulateBlockPalette(forceRebuild: true);
-        SelectBlock(customBlock.Id);
+        if (_isBuildingCustomBlock || _pendingColorBlock.ColorSourceId == SolidColorSource)
+        {
+            BlockDefinition solid = CreateSolidColorBlock(_pendingBlockColor);
+            _glAtlasRevision++;
+            SelectBlock(solid.Id);
+        }
+        else
+        {
+            // Only this palette tile changes colour; placed cells keep theirs.
+            SetTileColor(_pendingColorBlock, _pendingBlockColor);
+        }
         RequestViewportRender();
-        ShowStatus($"Created {customBlock.Name}. New placements will use this color.");
+        ShowStatus($"\u25A0 #{_pendingBlockColor.R:X2}{_pendingBlockColor.G:X2}{_pendingBlockColor.B:X2}");
     }
 
     private void BlockPaletteSearch_TextChanged(object sender, TextChangedEventArgs e)
@@ -190,6 +193,7 @@ public partial class MainWindow
 
     private void RefreshCustomBlock(BlockDefinition block, string status)
     {
+        RefreshOrientedVariants();
         _paletteBlocksCache.Remove("custom");
         _paletteElementCache.Remove("custom");
         _glAtlasRevision++;

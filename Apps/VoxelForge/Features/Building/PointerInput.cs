@@ -274,7 +274,7 @@ public partial class MainWindow
                 picked = largePicked;
             if (picked is not null)
             {
-                SelectBlock(picked.Id);
+                PickBlock(picked);
                 ShowStatus($"Picked {picked.Name}.");
             }
             if (!_isInteractive)
@@ -460,7 +460,7 @@ public partial class MainWindow
             Cell parent = ToBlockCell(target);
             bool expandingLargeBlock = _voxels.ContainsKey(parent);
             bool alreadySelected = _smallVoxels.TryGetValue(target, out ushort existing) &&
-                existing == _materials.GetId(SelectedBlock);
+                existing == _materials.GetId(PlacementBlock);
             if (!expandingLargeBlock && alreadySelected) continue;
             if (IsPlayerIntersectingMicroCell(target))
             {
@@ -474,7 +474,7 @@ public partial class MainWindow
                 touched.AddRange(ExpandBlockToMicroCells(parent));
                 changedParents.Add(parent);
             }
-            if (SetSmallVoxel(target, SelectedBlock))
+            if (SetSmallVoxel(target, PlacementBlock))
             {
                 touched.Add(target);
                 changedParents.Add(parent);

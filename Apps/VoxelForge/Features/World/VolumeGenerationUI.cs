@@ -40,7 +40,7 @@ public partial class MainWindow
     {
         if (_volumeGenerationPanelInitialized) return;
 
-        VolumeGenerationMaterialBox.ItemsSource = _blocks.Where(block => !block.IsDeleted).ToArray();
+        VolumeGenerationMaterialBox.ItemsSource = _blocks.Where(block => !block.IsDeleted && !block.IsHidden).ToArray();
         VolumeGenerationMaterialBox.DisplayMemberPath = nameof(BlockDefinition.Name);
         VolumeGenerationMaterialBox.SelectedItem = SelectedBlock;
         VolumeGenerationPatternBox.SelectedIndex = 0;
@@ -146,8 +146,8 @@ public partial class MainWindow
             return false;
         }
 
-        if (VolumeGenerationMaterialBox.SelectedItem is not BlockDefinition material ||
-            material.IsDeleted || !_materials.TryGetId(material.Id, out ushort materialId))
+        if (VolumeGenerationMaterialBox.SelectedItem is not BlockDefinition chosen || chosen.IsDeleted ||
+            GetPlacementBlock(chosen) is not { } material || !_materials.TryGetId(material.Id, out ushort materialId))
         {
             error = "Select an available material or custom shape.";
             return false;

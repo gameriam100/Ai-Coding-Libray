@@ -71,7 +71,7 @@ public partial class MainWindow : Window
         AddTexturedBlock(list, "marble", "Marble", "terrain", "marble", Color.FromRgb(229, 226, 218));
         AddTexturedBlock(list, "limestone", "Limestone", "terrain", "limestone", Color.FromRgb(210, 198, 161));
         AddTexturedBlock(list, "moonstone", "Moonstone", "terrain", "moonstone", Color.FromRgb(83, 84, 143));
-        AddColorBlock(list, "plain_color", "Plain", "plain");
+        AddColorBlock(list, "plain_color", "Color Block", "plain");
         AddColorBlock(list, "speckle_color", "Speckle", "speckle");
         AddColorBlock(list, "bricks_color", "Bricks", "bricks");
         AddColorBlock(list, "tiles_color", "Tiles", "tiles");
@@ -139,6 +139,11 @@ public partial class MainWindow : Window
         public byte[]? CustomShapeMaterials { get; set; }
         public string[]? CustomShapeColorIds { get; set; }
         public bool IsDeleted { get; set; }
+        /// <summary>Set only on hidden orientation variants.</summary>
+        public string? BaseId { get; set; }
+        public BlockOrientation Orientation { get; set; }
+        /// <summary>Variants and colour values never appear in palettes or lists.</summary>
+        public bool IsHidden => BaseId is not null || Id.StartsWith(BlockIds.ColorPrefix, StringComparison.OrdinalIgnoreCase);
         public override string ToString() => Name;
     }
 

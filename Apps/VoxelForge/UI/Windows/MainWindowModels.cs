@@ -89,6 +89,8 @@ public partial class MainWindow : Window
         public List<MicroVoxelRegionArchiveRecord> MicroVoxelRegions { get; set; } = [];
         public List<BlockAttributeDto> BlockAttributes { get; set; } = [];
         public List<ColorBlockTintDto> ColorBlockTints { get; set; } = [];
+        /// <summary>Current colour of each palette colour tile; placed cells use their own ids.</summary>
+        public List<ColorBlockTintDto> TileColors { get; set; } = [];
         public List<CustomColorBlockDto> CustomColorBlocks { get; set; } = [];
         public List<CustomTextureBlockDto> CustomTextureBlocks { get; set; } = [];
         public string SelectedBlockId { get; set; } = "grass_block";

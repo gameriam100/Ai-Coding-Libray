@@ -41,7 +41,7 @@ public partial class MainWindow
             if (_strokeIsPlacement)
             {
                 valid = InBounds(cell) && (_brushMode == "Paint"
-                    ? _voxels.TryGetValue(cell, out var existing) && existing.Id != SelectedBlock.Id
+                    ? _voxels.TryGetValue(cell, out var existing) && existing.Id != PlacementBlock.Id
                     : CanPlaceCell(cell));
                 if (valid) validCells.Add(cell); else invalidCells.Add(cell);
             }
@@ -78,7 +78,7 @@ public partial class MainWindow
 
         _lastSmallPlacePreviewBuildTimestamp = now;
         _smallPlacePreviewRefreshPending = false;
-        ushort selectedMaterialId = _materials.GetId(SelectedBlock);
+        ushort selectedMaterialId = _materials.GetId(PlacementBlock);
         int firstIndex = Math.Max(0, _smallPlaceStrokeCells.Count - MaximumSmallPlacePreviewCells);
         var validCells = new HashSet<MicroCell>();
         var invalidCells = new HashSet<MicroCell>();

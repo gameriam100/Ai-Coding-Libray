@@ -79,6 +79,10 @@ public partial class MainWindow
 
                 switch (key)
                 {
+                    case OpenTK.Windowing.GraphicsLibraryFramework.Keys.R:
+                    case OpenTK.Windowing.GraphicsLibraryFramework.Keys.F:
+                        TransformPlacement(flip: key == OpenTK.Windowing.GraphicsLibraryFramework.Keys.F);
+                        break;
                     case OpenTK.Windowing.GraphicsLibraryFramework.Keys.L:
                         ToggleAxisLock();
                         break;

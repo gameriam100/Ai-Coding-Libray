@@ -12,7 +12,7 @@ internal static class BakedChunkMesher
 {
     private const int Cell = 16;
     private const int Plane = 256;
-    private static readonly (int U, int V)[][] Corners =
+    internal static readonly (int U, int V)[][] Corners =
     [
         [(0, 0), (0, 1), (1, 1), (1, 0)], [(0, 1), (0, 0), (1, 0), (1, 1)],
         [(0, 0), (0, 1), (1, 1), (1, 0)], [(1, 0), (1, 1), (0, 1), (0, 0)],

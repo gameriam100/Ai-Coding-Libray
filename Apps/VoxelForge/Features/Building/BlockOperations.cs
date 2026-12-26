@@ -120,7 +120,7 @@ public partial class MainWindow
         Action<IReadOnlyList<Cell>>? onApplied = null)
     {
         if (centers.Count == 0) return false;
-        BlockDefinition selected = selectedOverride ?? SelectedBlock;
+        BlockDefinition selected = selectedOverride ?? PlacementBlock;
         bool customShape = selected.CustomShapeVoxels is { Length: 4096 };
         if (selected.CustomShapeVoxels is { Length: 4096 } shapeData &&
             !shapeData.Any(static occupied => occupied))
@@ -190,23 +190,23 @@ public partial class MainWindow
 
     private bool ApplyPlaceAt(Cell center, bool rebuild = true, bool immediateBuild = true)
     {
-        if (_isBuildingCustomBlock && SelectedBlock.CustomShapeVoxels is { Length: 4096 })
+        if (_isBuildingCustomBlock && PlacementBlock.CustomShapeVoxels is { Length: 4096 })
         {
             ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
             return false;
         }
-        if (SelectedBlock.CustomShapeVoxels is { Length: 4096 } shape)
+        if (PlacementBlock.CustomShapeVoxels is { Length: 4096 } shape)
             return ApplyCustomShapeAt(center, shape);
 
         bool paint = _brushMode == "Paint";
         var cells = GetBrushCells(center).Where(InBounds).Distinct().ToList();
         var changes = cells.Where(cell => paint
-                ? _voxels.TryGetValue(cell, out var existing) && existing.Id != SelectedBlock.Id
+                ? _voxels.TryGetValue(cell, out var existing) && existing.Id != PlacementBlock.Id
                 : CanPlaceCell(cell))
             .ToList();
         if (changes.Count == 0) return false;
         CaptureStrokeUndo();
-        var applied = SetVoxelsBatch(changes.Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, SelectedBlock)));
+        var applied = SetVoxelsBatch(changes.Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, PlacementBlock)));
         if (applied.Count == 0) return false;
         if (rebuild) RefreshChunksForCells(applied, immediateBuild);
         else foreach (var cell in applied) _pendingRenderCells.Add(cell);
@@ -252,7 +252,7 @@ public partial class MainWindow
             return false;
         }
         CaptureStrokeUndo();
-        var applied = SetVoxelsBatch([new KeyValuePair<Cell, BlockDefinition>(parent, SelectedBlock)]);
+        var applied = SetVoxelsBatch([new KeyValuePair<Cell, BlockDefinition>(parent, PlacementBlock)]);
         if (applied.Count == 0) return false;
         RefreshChunksForCells(applied, true);
         EmitEditFeedback(applied, true);
@@ -282,7 +282,7 @@ public partial class MainWindow
         var parent = ToBlockCell(target);
         bool expandingLargeBlock = _voxels.ContainsKey(parent);
         bool alreadySelected = _smallVoxels.TryGetValue(target, out ushort existing) &&
-            existing == _materials.GetId(SelectedBlock);
+            existing == _materials.GetId(PlacementBlock);
         if (!expandingLargeBlock && alreadySelected) return false;
         if (IsPlayerIntersectingMicroCell(target))
         {
@@ -295,7 +295,7 @@ public partial class MainWindow
         CaptureStrokeUndo();
         var touched = new List<MicroCell>();
         if (expandingLargeBlock) touched.AddRange(ExpandBlockToMicroCells(parent));
-        bool placed = SetSmallVoxel(target, SelectedBlock);
+        bool placed = SetSmallVoxel(target, PlacementBlock);
         if (placed) touched.Add(target);
         if (touched.Count == 0) return false;
         RefreshChunksForMicroCells(touched);
@@ -449,7 +449,7 @@ public partial class MainWindow
                 ? RemoveVoxelsBatch(result)
                 : SetVoxelsBatch(result
                     .Where(cell => !IsPlayerIntersecting(cell))
-                    .Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, SelectedBlock)));
+                    .Select(cell => new KeyValuePair<Cell, BlockDefinition>(cell, PlacementBlock)));
             if (changedCells.Count > 0)
             {
                 RefreshChunksForCells(changedCells);
@@ -486,10 +486,10 @@ public partial class MainWindow
         var hit = GetHit(point);
         if (hit?.SmallCell is { } micro && _smallVoxels.TryGetValue(micro, out ushort smallMaterialId))
         {
-            SelectBlock(_materials.GetBlock(smallMaterialId).Id);
+            PickBlock(_materials.GetBlock(smallMaterialId));
             return;
         }
-        if (hit is not null && _voxels.TryGetValue(hit.Cell, out var block)) SelectBlock(block.Id);
+        if (hit is not null && _voxels.TryGetValue(hit.Cell, out var block)) PickBlock(block);
     }
 
 }

@@ -5,7 +5,7 @@ public partial class MainWindow
     private void CycleSelectedBlock(int step)
     {
         var blocks = _blocks
-            .Where(block => block.Category == SelectedBlock.Category && !block.IsDeleted)
+            .Where(block => block.Category == SelectedBlock.Category && !block.IsDeleted && !block.IsHidden)
             .ToList();
         if (blocks.Count == 0) return;
 

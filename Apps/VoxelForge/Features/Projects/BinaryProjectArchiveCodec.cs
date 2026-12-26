@@ -57,8 +57,15 @@ internal static class BinaryProjectArchiveCodec
     internal static BinaryProjectArchive Read(Stream source, int maxHorizontalCoordinate, int worldHeight,
         ISet<string> knownBlockIds)
     {
-        ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(knownBlockIds);
+        return Read(source, maxHorizontalCoordinate, worldHeight, knownBlockIds.Contains);
+    }
+
+    internal static BinaryProjectArchive Read(Stream source, int maxHorizontalCoordinate, int worldHeight,
+        Func<string, bool> isKnownBlockId)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(isKnownBlockId);
         using var header = new BinaryReader(source, Encoding.UTF8, leaveOpen: true);
         byte[] magic = header.ReadBytes(4);
         if (!magic.SequenceEqual(Magic)) throw new InvalidDataException("Invalid VoxelForge project signature.");
@@ -78,7 +85,7 @@ internal static class BinaryProjectArchiveCodec
         for (int i = 0; i < palette.Length; i++)
         {
             string id = ReadString(reader);
-            if (!knownBlockIds.Contains(id)) throw new InvalidDataException($"This project uses an unknown block type: {id}.");
+            if (!isKnownBlockId(id)) throw new InvalidDataException($"This project uses an unknown block type: {id}.");
             palette[i] = id;
         }
 

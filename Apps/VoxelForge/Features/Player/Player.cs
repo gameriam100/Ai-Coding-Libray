@@ -118,6 +118,12 @@ public partial class MainWindow
             return;
         }
         if (textInputFocused && !gameplayInput) return;
+        if (pressedKey is Key.R or Key.F && !controlHeld && !altHeld)
+        {
+            if (!e.IsRepeat) TransformPlacement(flip: pressedKey == Key.F);
+            e.Handled = true;
+            return;
+        }
         if (IsAltKeyEvent(e))
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>

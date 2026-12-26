@@ -104,13 +104,13 @@ public partial class MainWindow
 
             Cell parent = ToBlockCell(microTarget);
             bool expandingLargeBlock = _voxels.ContainsKey(parent);
-            ushort selectedMaterialId = _materials.GetId(SelectedBlock);
+            ushort selectedMaterialId = _materials.GetId(PlacementBlock);
             bool alreadySelected = !expandingLargeBlock &&
                 _smallVoxels.TryGetValue(microTarget, out ushort existingMaterial) &&
                 existingMaterial == selectedMaterialId;
             bool playerBlocked = IsPlayerIntersectingMicroCell(microTarget);
             bool valid = !alreadySelected && !playerBlocked;
-            string microSignature = $"micro:{microTarget.X},{microTarget.Y},{microTarget.Z}|{hitMicro.X},{hitMicro.Y},{hitMicro.Z}|{_voxelRevision}|{SelectedBlock.Id}|{_brushMode}|{_cameraEye.X:0.###},{_cameraEye.Y:0.###},{_cameraEye.Z:0.###}|{expandingLargeBlock}|{playerBlocked}|{assisted}";
+            string microSignature = $"micro:{microTarget.X},{microTarget.Y},{microTarget.Z}|{hitMicro.X},{hitMicro.Y},{hitMicro.Z}|{_voxelRevision}|{PlacementBlock.Id}|{_brushMode}|{_cameraEye.X:0.###},{_cameraEye.Y:0.###},{_cameraEye.Z:0.###}|{expandingLargeBlock}|{playerBlocked}|{assisted}";
             if (microSignature != _lastPreviewSignature)
             {
                 _lastPreviewSignature = microSignature;
@@ -135,11 +135,14 @@ public partial class MainWindow
         if (_brushMode == "Vanilla" && !_strokeActive && !hit.IsFloor && _voxels.ContainsKey(hit.Cell))
         {
             _lastPreviewSignature = null;
-            SetPreviewGeometry(BuildPreviewSurfaceVertices(
+            float[] hovered = BuildPreviewSurfaceVertices(
                 new HashSet<Cell> { hit.Cell }, PreviewValidColor,
                 new HashSet<Cell>(), PreviewInvalidColor,
                 new HashSet<Cell>(), PreviewWarningColor,
-                includeInternalCellEdges: true));
+                includeInternalCellEdges: true);
+            SetPreviewGeometry(NeedsBlockGhost && ResolvePlaceTarget(point, hit) is { } next && InBounds(next) && CanPlaceCell(next)
+                ? WithBlockGhost(hovered, [next])
+                : hovered);
             CoordinatesLabel.Text = $"X {hit.Cell.X}  Y {hit.Cell.Y}  Z {hit.Cell.Z}";
             return;
         }
@@ -161,7 +164,7 @@ public partial class MainWindow
 
         bool assistedPlacement = _brushMode == "Vanilla" && _lastPlacementResolution?.Assisted == true;
         string faceSignature = $"{hit.Cell.X},{hit.Cell.Y},{hit.Cell.Z}|{hit.Normal.X:0.###},{hit.Normal.Y:0.###},{hit.Normal.Z:0.###}";
-        string previewSignature = $"{target.Value.X},{target.Value.Y},{target.Value.Z}|{faceSignature}|{_brushMode}|{_brushShape}|{_brushSize}|{_drawingAxis}|{_voxelRevision}|{_isInteractive}|{true}|{assistedPlacement}";
+        string previewSignature = $"{target.Value.X},{target.Value.Y},{target.Value.Z}|{faceSignature}|{PlacementBlock.Id}|{_brushMode}|{_brushShape}|{_brushSize}|{_drawingAxis}|{_voxelRevision}|{_isInteractive}|{true}|{assistedPlacement}";
         if (previewSignature == _lastPreviewSignature)
         {
             CoordinatesLabel.Text = $"X {hit.Cell.X}  Y {hit.Cell.Y}  Z {hit.Cell.Z}";
@@ -176,7 +179,7 @@ public partial class MainWindow
         {
             bool inBounds = InBounds(cell);
             bool valid = inBounds && (_brushMode == "Paint"
-                ? _voxels.TryGetValue(cell, out var paintExisting) && paintExisting.Id != SelectedBlock.Id
+                ? _voxels.TryGetValue(cell, out var paintExisting) && paintExisting.Id != PlacementBlock.Id
                 : CanPlaceCell(cell));
             // Empty in-bounds cells are simply not paint targets. Out-of-bounds
             // brush cells remain visible in red so edge brushes do not look valid
@@ -193,7 +196,7 @@ public partial class MainWindow
             invalidCells, PreviewInvalidColor,
             warningCells, PreviewWarningColor,
             includeInternalCellEdges: true);
-        SetPreviewGeometry(surfaceVertices);
+        SetPreviewGeometry(_brushMode == "Paint" ? surfaceVertices : WithBlockGhost(surfaceVertices, validCells.Concat(warningCells)));
 
         bool previewValid = invalidCells.Count == 0 && validCells.Count + warningCells.Count > 0;
         string hintText;
@@ -233,7 +236,7 @@ public partial class MainWindow
         }
 
         string signature =
-            $"drawing:{drawingTarget.X},{drawingTarget.Y},{drawingTarget.Z}|{_drawingAxis}|{_drawingPlaneCoordinate:0.###}|{_brushShape}|{_brushSize}|{SelectedBlock.Id}|{_voxelRevision}|{_buildViewMode}";
+            $"drawing:{drawingTarget.X},{drawingTarget.Y},{drawingTarget.Z}|{_drawingAxis}|{_drawingPlaneCoordinate:0.###}|{_brushShape}|{_brushSize}|{PlacementBlock.Id}|{_voxelRevision}|{_buildViewMode}";
         if (signature == _lastPreviewSignature)
         {
             CoordinatesLabel.Text = $"DRAW · X {drawingTarget.X}  Y {drawingTarget.Y}  Z {drawingTarget.Z}";
@@ -251,11 +254,11 @@ public partial class MainWindow
                 invalidCells.Add(cell);
         }
 
-        SetPreviewGeometry(BuildPreviewSurfaceVertices(
+        SetPreviewGeometry(WithBlockGhost(BuildPreviewSurfaceVertices(
             validCells, PreviewValidColor,
             invalidCells, PreviewInvalidColor,
             null, PreviewWarningColor,
-            includeInternalCellEdges: true));
+            includeInternalCellEdges: true), validCells));
 
         bool previewValid = invalidCells.Count == 0 && validCells.Count > 0;
         CoordinatesLabel.Text = $"DRAW · X {drawingTarget.X}  Y {drawingTarget.Y}  Z {drawingTarget.Z}";

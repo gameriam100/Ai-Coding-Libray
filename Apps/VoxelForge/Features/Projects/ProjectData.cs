@@ -32,9 +32,9 @@ public partial class MainWindow
             MicroVoxelRegions = MicroVoxelRegionPersistenceCodec.Capture(
                 _smallVoxels.CaptureCompressedRegions(), id => _materials.GetBlock(id).Id).ToList(),
             BlockAttributes = _blockAttributes.Select(p => new BlockAttributeDto { X = p.Key.X, Y = p.Key.Y, Z = p.Key.Z, LightEnabled = p.Value.LightEnabled, LightRange = p.Value.LightRange }).ToList(),
-            ColorBlockTints = _blocks.Where(b => b.Category == "color" && !b.Id.StartsWith("custom_color_", StringComparison.OrdinalIgnoreCase)).Select(b => new ColorBlockTintDto { Id = b.Id, R = b.Color.R, G = b.Color.G, B = b.Color.B }).ToList(),
-            CustomColorBlocks = _blocks.Where(b => b.Id.StartsWith("custom_color_", StringComparison.OrdinalIgnoreCase) && !b.IsDeleted).Select(b => new CustomColorBlockDto { Id = b.Id, SourceId = b.ColorSourceId, R = b.Color.R, G = b.Color.G, B = b.Color.B }).ToList(),
-            CustomTextureBlocks = _blocks.Where(b => b.Category == "custom" && !b.IsDeleted).Select(b => new CustomTextureBlockDto
+            ColorBlockTints = _blocks.Where(b => b.Category == "color" && !b.IsHidden).Select(b => new ColorBlockTintDto { Id = b.Id, R = b.Color.R, G = b.Color.G, B = b.Color.B }).ToList(),
+            CustomColorBlocks = _blocks.Where(b => b.Id.StartsWith("custom_color_", StringComparison.OrdinalIgnoreCase) && b.BaseId is null && !b.IsDeleted).Select(b => new CustomColorBlockDto { Id = b.Id, SourceId = b.ColorSourceId, R = b.Color.R, G = b.Color.G, B = b.Color.B }).ToList(),
+            CustomTextureBlocks = _blocks.Where(b => b.Category == "custom" && b.BaseId is null && !b.IsDeleted).Select(b => new CustomTextureBlockDto
             {
                 Id = b.Id, Name = b.Name,
                 TopPixels = EncodeTexturePixels(b.TopTexture!),
@@ -44,6 +44,7 @@ public partial class MainWindow
                 ShapeMaterials = b.CustomShapeMaterials is null ? "" : Convert.ToBase64String(b.CustomShapeMaterials),
                 ShapeColors = b.CustomShapeColorIds?.Select(id => id[^6..]).ToList() ?? []
             }).ToList(),
+            TileColors = _blocks.Where(IsColorTile).Select(b => { Color c = TileColor(b); return new ColorBlockTintDto { Id = b.Id, R = c.R, G = c.G, B = c.B }; }).ToList(),
             SelectedBlockId = SelectedBlock.Id,
             BrushMode = _brushMode, DrawingPlane = _drawingPlane, BrushShape = _brushShape, BrushSize = _brushSize,
             MirrorX = _mirrorX, MirrorY = _mirrorY,
@@ -65,6 +66,7 @@ public partial class MainWindow
         dto.BlockAttributes ??= [];
         dto.ColorBlockTints ??= [];
         dto.CustomColorBlocks ??= [];
+        dto.TileColors ??= [];
         dto.CustomTextureBlocks ??= [];
         dto.CameraEye ??= [8, 5, 28];
         dto.Favorites ??= [];
@@ -108,7 +110,7 @@ public partial class MainWindow
             MicroVoxelRegionDescriptor[] restoredMicroRegions =
                 MicroVoxelRegionPersistenceCodec.Restore(dto.MicroVoxelRegions, id =>
                 {
-                    if (!blocksById.TryGetValue(id, out BlockDefinition? materialBlock))
+                    if (!TryResolveBlock(id, blocksById, out BlockDefinition? materialBlock))
                         throw new InvalidDataException($"This project uses an unknown microvoxel material: {id}.");
                     return _materials.GetId(materialBlock);
                 });
@@ -128,7 +130,7 @@ public partial class MainWindow
             var loadedBlocks = new List<KeyValuePair<Cell, BlockDefinition>>(dto.Blocks.Count);
             foreach (var item in dto.Blocks)
             {
-                if (item is null || !blocksById.TryGetValue(item.Id, out BlockDefinition? block)) continue;
+                if (item is null || !TryResolveBlock(item.Id, blocksById, out BlockDefinition? block)) continue;
                 var cell = new Cell(item.X, item.Y, item.Z);
                 if (InBounds(cell))
                     loadedBlocks.Add(new KeyValuePair<Cell, BlockDefinition>(cell, block));
@@ -149,7 +151,7 @@ public partial class MainWindow
             var smallMaterialIds = new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase);
             foreach (SmallBlockDto item in dto.SmallBlocks)
             {
-                if (item is null || !blocksById.TryGetValue(item.Id, out BlockDefinition? smallBlock)) continue;
+                if (item is null || !TryResolveBlock(item.Id, blocksById, out BlockDefinition? smallBlock)) continue;
                 if (item.Y < 0 || item.Y >= WorldHeight * 16) continue;
                 var baseCell = new Cell((int)Math.Floor(item.X / 16.0), (int)Math.Floor(item.Y / 16.0), (int)Math.Floor(item.Z / 16.0));
                 if (!InBounds(baseCell)) continue;
@@ -168,7 +170,7 @@ public partial class MainWindow
             // Project replacement bypasses the per-cell mutation bridge. Drop both cached
             // hierarchy layers so the next editor query hydrates from the restored stores.
             _hierarchicalVoxelWorld.Clear();
-            foreach (BlockDefinition colorBlock in _blocks.Where(b => b.Category == "color" && !b.IsDeleted))
+            foreach (BlockDefinition colorBlock in _blocks.Where(b => b.Category == "color" && !b.IsDeleted && !b.IsHidden))
                 ApplyColorBlockTint(colorBlock, Colors.White);
             foreach (ColorBlockTintDto tint in dto.ColorBlockTints.Take(32))
             {
@@ -184,10 +186,13 @@ public partial class MainWindow
                 if (colorBlock is not null)
                     ApplyColorBlockTint(colorBlock, Color.FromRgb((byte)Math.Clamp(custom.R, 0, 255), (byte)Math.Clamp(custom.G, 0, 255), (byte)Math.Clamp(custom.B, 0, 255)));
             }
-            _glAtlasRevision++;
-            SelectedBlock = blocksById.TryGetValue(dto.SelectedBlockId, out BlockDefinition? selectedBlock)
-                ? selectedBlock
+            RestoreTileColors(dto.TileColors);
+            _placementOrientation = default;
+            SelectedBlock = TryResolveBlock(dto.SelectedBlockId, blocksById, out BlockDefinition? selectedBlock)
+                ? VisibleBlock(selectedBlock)
                 : FindBlock("grass_block");
+            RefreshOrientedVariants();
+            _glAtlasRevision++;
             _brushMode = new[] { "Vanilla", "Drawing", "Paint" }.Contains(dto.BrushMode) ? dto.BrushMode : "Vanilla";
             _editorMode = BuildModeRules.RestoreEditorMode(null, _brushMode, false, dto.ConnectedBlocks);
             _selectionModeEnabled = false;
@@ -211,13 +216,13 @@ public partial class MainWindow
             foreach (string id in dto.Favorites)
             {
                 if (_favoriteIds.Count >= 9) break;
-                if (blocksById.ContainsKey(id)) _favoriteIds.Add(id);
+                if (blocksById.TryGetValue(id, out BlockDefinition? favorite) && favorite.BaseId is null) _favoriteIds.Add(id);
             }
             _recentIds.Clear();
             foreach (string id in dto.Recent)
             {
                 if (_recentIds.Count >= 9) break;
-                if (blocksById.ContainsKey(id)) _recentIds.AddLast(id);
+                if (blocksById.TryGetValue(id, out BlockDefinition? recent) && recent.BaseId is null) _recentIds.AddLast(id);
             }
             _activeTab = dto.ActiveTab == "export" ? "worlds" : new[] { "modes", "blocks", "brush", "selection", "structures", "waypoints", "attributes", "settings", "worlds", "keybinds" }.Contains(dto.ActiveTab) ? dto.ActiveTab : "blocks";
             ExportNameBox.Text = string.IsNullOrWhiteSpace(dto.ExportName) ? "my_chunk_build" : dto.ExportName;

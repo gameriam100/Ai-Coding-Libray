@@ -270,7 +270,7 @@ public partial class MainWindow
         foreach (StructureRun run in record.Runs)
         {
             if (run.PaletteIndex != 0 && run.PaletteIndex < record.Palette.Count &&
-                blocksById.TryGetValue(record.Palette[run.PaletteIndex], out BlockDefinition? block))
+                TryResolveBlock(record.Palette[run.PaletteIndex], blocksById, out BlockDefinition? block))
             {
                 for (int offset = 0; offset < run.Length; offset++)
                 {
