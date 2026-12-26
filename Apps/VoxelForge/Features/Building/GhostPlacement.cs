@@ -58,7 +58,7 @@ public partial class MainWindow
         {
             _lastPreviewSignature = null;
             ClearPreviewGeometry();
-            CoordinatesLabel.Text = "\u2014";
+            CoordinatesLabel.Text = "";
             return;
         }
 

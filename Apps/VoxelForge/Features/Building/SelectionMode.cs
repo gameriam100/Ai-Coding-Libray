@@ -34,20 +34,16 @@ public partial class MainWindow
             _selectionA = cell;
             _selectionB = null;
             _selectionPickMode = 0;
-            ShowStatus($"Position 1 set: {cell.X}, {cell.Y}, {cell.Z}. Right-click Position 2.");
+            ShowStatus($"Corner 1: {cell.X}, {cell.Y}, {cell.Z}");
         }
         else
         {
             _selectionB = cell;
             _selectionPickMode = 0;
-            if (_editorMode == "Selection")
-                ShowStatus($"Position 2 set: {cell.X}, {cell.Y}, {cell.Z}. Press Enter to apply the selected area operation.");
-            else
-                ShowStatus($"Position 2 set: {cell.X}, {cell.Y}, {cell.Z}.");
+            ShowStatus($"Corner 2: {cell.X}, {cell.Y}, {cell.Z}");
         }
         UpdateSelectionInfo();
         UpdateSelectionVisual();
-        UpdateSelectionPickBanner();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
     }
@@ -58,15 +54,9 @@ public partial class MainWindow
     {
         _selectionPickMode = 0;
         UpdateSelectionInfo();
-        UpdateSelectionPickBanner();
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
-        ShowStatus("Selection corner picking cancelled.");
-    }
-
-    private void UpdateSelectionPickBanner()
-    {
-        if (SelectionPickBanner is not null) SelectionPickBanner.Visibility = Visibility.Collapsed;
+        ShowStatus("Pick stopped");
     }
 
     private void ApplySelectionModeLayout()
@@ -145,8 +135,7 @@ public partial class MainWindow
     {
         _selectionA = null; _selectionB = null; _selectionPickMode = 0;
         _curvePoints.Clear();
-        UpdateSelectionInfo(); UpdateSelectionVisual(); UpdateSelectionPickBanner();
-        _lastPreviewSignature = null;
+        UpdateSelectionInfo(); UpdateSelectionVisual();        _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
     }
 
@@ -155,23 +144,23 @@ public partial class MainWindow
         if (SelectionInfoLabel is null) return;
         if (_selectionPickMode == 1)
         {
-            SelectionInfoLabel.Text = "Pick Position 1 · Right-click a block";
+            SelectionInfoLabel.Text = "Pick corner 1";
             return;
         }
         if (_selectionPickMode == 2)
         {
-            SelectionInfoLabel.Text = "Pick Position 2 · Right-click a block";
+            SelectionInfoLabel.Text = "Pick corner 2";
             return;
         }
         if (_selectionA is not Cell a || _selectionB is not Cell b)
         {
             SelectionInfoLabel.Text = _selectionA is null
-                ? "Right-click Position 1 to start"
-                : "Right-click Position 2 to finish";
+                ? "Pick corner 1"
+                : "Pick corner 2";
             return;
         }
         int sx = Math.Abs(a.X - b.X) + 1, sy = Math.Abs(a.Y - b.Y) + 1, sz = Math.Abs(a.Z - b.Z) + 1;
-        SelectionInfoLabel.Text = $"Pos 2 · {sx} × {sy} × {sz}";
+        SelectionInfoLabel.Text = $"{sx} × {sy} × {sz}";
     }
 
 }

@@ -88,8 +88,7 @@ public partial class MainWindow
     private void DeleteStructure_Click(object sender, RoutedEventArgs e)
     {
         if (StructuresListBox.SelectedItem is not StructureInfo info) return;
-        if (MessageBox.Show(this, $"Delete {info.Name}?", "VoxelForge", MessageBoxButton.YesNo, MessageBoxImage.Question) !=
-            MessageBoxResult.Yes) return;
+        if (!TouchDialog.Confirm(this, UiScale, $"Delete {info.Name}?")) return;
         try
         {
             StructureStore.Remove(info.FilePath);

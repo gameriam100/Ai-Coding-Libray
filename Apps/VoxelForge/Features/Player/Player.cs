@@ -124,7 +124,7 @@ public partial class MainWindow
             if (_selectionA is Cell && _selectionB is Cell)
                 ApplySelection_Click(this, new RoutedEventArgs());
             else
-                ShowStatus("Right-click Position 1 and Position 2 before pressing Enter.");
+                ShowStatus("Pick 2 corners");
             e.Handled = true;
             return;
         }

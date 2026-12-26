@@ -1,0 +1,237 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+
+namespace VoxelForge.Native;
+
+/// <summary>Panels, bars, UI size and the small overlays over the GL window.</summary>
+public partial class MainWindow
+{
+    private PanelState _panels = ShellRules.WideDefault;
+    private bool _narrowShell;
+    private bool _sideShowsTools;
+    private bool _tapBreaks;
+    private string _uiSize = "";
+    private bool _showFps;
+    private bool _showDiagnosticsBox;
+    private Popup? _fpsPopup;
+    private Popup? _statusPopup;
+    private readonly TextBlock _fpsText = new() { Text = "\u2014" };
+    private readonly TextBlock _statusPopupText = new();
+
+    private static readonly bool TouchDigitizer = (GetSystemMetrics(94) & 0x01) != 0;
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+
+    private double UiScale => ShellRules.UiScale(_uiSize, TouchDigitizer);
+    private bool EditorUiShown => GuiPanel.Visibility == Visibility.Visible;
+
+    private bool IsChromeFocusWithin => GuiPanel.IsKeyboardFocusWithin || MenuPanel.IsKeyboardFocusWithin ||
+        SidePanel.IsKeyboardFocusWithin || BottomBar.IsKeyboardFocusWithin;
+
+    private void ApplyUiScale()
+    {
+        double scale = UiScale;
+        foreach (FrameworkElement element in new FrameworkElement[] { GuiPanel, MenuPanel, SidePanel, BottomBar })
+            element.LayoutTransform = new ScaleTransform(scale, scale);
+        UpdateShellForSize();
+    }
+
+    /// <summary>Called when the window or the UI size changes.</summary>
+    private void UpdateShellForSize()
+    {
+        double width = ActualWidth > 0 ? ActualWidth : Width;
+        bool narrow = ShellRules.IsNarrow(width, UiScale);
+        _panels = ShellRules.Resize(_panels, _narrowShell, narrow);
+        _narrowShell = narrow;
+
+        // Very narrow: the top bar keeps its icons and drops the words.
+        bool compact = width / UiScale < 940;
+        UndoButton.Content = compact ? null : "Undo";
+        RedoButton.Content = compact ? null : "Redo";
+        MenuPanelButton.Content = compact ? null : "Menu";
+        BlocksPanelButton.Content = compact ? null : "Blocks";
+        SelectedBlockLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        UpdatePinButton();
+        ApplyShell();
+    }
+
+    private void ApplyShell()
+    {
+        bool shown = EditorUiShown;
+        BottomBar.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        MenuPanel.Visibility = shown && _panels.Menu ? Visibility.Visible : Visibility.Collapsed;
+        SidePanel.Visibility = shown && _panels.Blocks ? Visibility.Visible : Visibility.Collapsed;
+        Ui.SetSelected(MenuPanelButton, _panels.Menu);
+        Ui.SetSelected(BlocksPanelButton, _panels.Blocks);
+        if (!IsLoaded) return;
+        UpdateLayout();
+        UpdateNativeRendererBounds();
+        RefreshOverlays();
+    }
+
+    private void OpenPanel(bool menu)
+    {
+        _panels = ShellRules.Open(_panels, menu, _narrowShell);
+        ApplyShell();
+    }
+
+    private void TogglePanel(bool menu)
+    {
+        _panels = ShellRules.Toggle(_panels, menu, _narrowShell);
+        ApplyShell();
+        // Attribute picking must not stay armed behind a closed panel.
+        if (!_panels.Menu && _activeTab == "attributes") OpenMenuSection("menu");
+    }
+
+    private void MenuPanelButton_Click(object sender, RoutedEventArgs e) => TogglePanel(menu: true);
+    private void BlocksPanelButton_Click(object sender, RoutedEventArgs e) => TogglePanel(menu: false);
+
+    private void ToolsTile_Click(object sender, RoutedEventArgs e)
+    {
+        OpenPanel(menu: false);
+        ShowSideTab(tools: true);
+    }
+
+    private void ShowSideTab(bool tools)
+    {
+        _sideShowsTools = tools;
+        BlocksScroll.Visibility = tools ? Visibility.Collapsed : Visibility.Visible;
+        ToolsScroll.Visibility = tools ? Visibility.Visible : Visibility.Collapsed;
+        foreach (Button tab in BlockTabs.Children.OfType<Button>())
+            Ui.SetSelected(tab, tools ? tab == ToolsTabButton : tab.Tag as string == _categoryTab);
+    }
+
+    private void BuildMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string choice }) return;
+        _tapBreaks = choice == "Break";
+        string mode = choice switch
+        {
+            "Paint" => "Painting",
+            "Select" => "Selection",
+            "Structure" => "Structures",
+            // Drawing and Connected Blocks are ways of placing and breaking: keep them.
+            _ => _editorMode is "Drawing" or "Connected Blocks" ? _editorMode : "Vanilla"
+        };
+        VolumeGenerationPanel.Visibility = Visibility.Collapsed;
+        if (mode != _editorMode) SetEditorMode(mode, updateControl: true, save: true);
+        else UpdateModeButtons();
+        if (choice is "Select" or "Structure")
+        {
+            OpenPanel(menu: false);
+            ShowSideTab(tools: true);
+        }
+        else ShowSideTab(tools: false);
+    }
+
+    private void UpdateModeButtons()
+    {
+        bool placing = _editorMode is "Vanilla" or "Drawing" or "Connected Blocks";
+        Ui.SetSelected(PlaceModeButton, placing && !_tapBreaks);
+        Ui.SetSelected(BreakModeButton, placing && _tapBreaks);
+        Ui.SetSelected(PaintModeButton, _editorMode == "Painting");
+        Ui.SetSelected(SelectModeButton, _editorMode == "Selection");
+        Ui.SetSelected(StructureModeButton, _editorMode == "Structures");
+        UpdateTouchHudModeButton();
+    }
+
+    private void RotateButton_Click(object sender, RoutedEventArgs e) => RotatePlacement();
+    private void FlipButton_Click(object sender, RoutedEventArgs e) => FlipPlacement();
+
+    private void UpdatePinButton()
+    {
+        Ui.SetIcon(PinButton, _isPinned ? "\uE840" : "\uE718");
+        PinButton.Content = ActualWidth > 0 && ActualWidth / UiScale < 940 ? null : "Pin";
+        Ui.SetSelected(PinButton, _isPinned);
+    }
+
+    private void UiSize_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressUiEvents || UiSizeBox.SelectedItem is not ComboBoxItem item) return;
+        _uiSize = ShellRules.NormalizeUiSize(item.Tag?.ToString());
+        ApplyUiScale();
+        SaveUserSettings();
+    }
+
+    private void HudOption_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents) return;
+        _showFps = ShowFpsBox.IsChecked == true;
+        _showDiagnosticsBox = ShowDiagnosticsBox.IsChecked == true;
+        ApplyHudOptions();
+        SaveUserSettings();
+    }
+
+    private void ApplyHudOptions()
+    {
+        _diagnosticsHudOverlay.Shown = _showDiagnosticsBox;
+        if (_showDiagnosticsBox) UpdateDiagnosticsHudOverlayBounds();
+        RefreshOverlays();
+    }
+
+    private static Popup CreateOverlayPopup(UIElement target) => new()
+    {
+        PlacementTarget = target,
+        Placement = PlacementMode.Relative,
+        AllowsTransparency = true,
+        Focusable = false
+    };
+
+    private Popup CreateLabelPopup(TextBlock text)
+    {
+        text.Foreground = Brushes.White;
+        text.FontSize = 17;
+        text.FontWeight = FontWeights.SemiBold;
+        Popup popup = CreateOverlayPopup(OpenGlViewport);
+        popup.IsHitTestVisible = false;
+        popup.Child = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(200, 16, 20, 27)),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 5, 10, 5),
+            Child = text
+        };
+        return popup;
+    }
+
+    /// <summary>A popup only follows its target when something about it changes.</summary>
+    private static void PlacePopup(Popup popup, double x, double y)
+    {
+        popup.HorizontalOffset = x + 0.01;
+        popup.HorizontalOffset = x;
+        popup.VerticalOffset = y;
+        popup.IsOpen = true;
+    }
+
+    /// <summary>Re-places everything that floats over the GL window.</summary>
+    private void RefreshOverlays()
+    {
+        bool usable = IsLoaded && IsActive && WindowState != System.Windows.WindowState.Minimized &&
+            OpenGlViewport.ActualWidth > 0;
+
+        if (usable && _showFps)
+        {
+            _fpsPopup ??= CreateLabelPopup(_fpsText);
+            PlacePopup(_fpsPopup, 8, 8);
+        }
+        else if (_fpsPopup is not null) _fpsPopup.IsOpen = false;
+
+        // The top bar shows messages; without it they float over the view.
+        if (usable && !EditorUiShown && StatusToast.Visibility == Visibility.Visible)
+        {
+            _statusPopup ??= CreateLabelPopup(_statusPopupText);
+            _statusPopupText.Text = StatusToastText.Text;
+            var child = (FrameworkElement)_statusPopup.Child;
+            child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            PlacePopup(_statusPopup, (OpenGlViewport.ActualWidth - child.DesiredSize.Width) / 2, 56);
+        }
+        else if (_statusPopup is not null) _statusPopup.IsOpen = false;
+
+        RefreshTouchHud(usable);
+        RefreshHotbar();
+    }
+}

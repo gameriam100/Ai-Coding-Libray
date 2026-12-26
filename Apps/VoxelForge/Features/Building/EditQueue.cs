@@ -30,7 +30,7 @@ public partial class MainWindow
         bool drawing = _brushMode == "Drawing";
         if (_strokePreviewTruncated && (!placing || drawing))
         {
-            ShowStatus("Stroke exceeded the preview safety limit. No blocks were changed; shorten the stroke and try again.");
+            ShowStatus("Stroke too long");
             ClearVoxelStrokeState(clearGeometry: true);
             return;
         }
@@ -71,12 +71,12 @@ public partial class MainWindow
         }
 
         if (_strokePreviewTruncated && placing && !drawing)
-            ShowStatus("Placement limit reached. The blocks within the limit were kept.");
+            ShowStatus("Block limit reached");
         else if (!changed && _strokePreviewCells.Count > 0 && _strokePublishedCenters.Count == 0)
         {
             Cell? first = _strokeCenterCells.Count > 0 ? _strokeCenterCells[0] : null;
             if (placing && first is Cell blocked && !CanPlaceCell(blocked)) ShowStatus(GetPlacementBlockerMessage(blocked));
-            else if (_strokePreviewTruncated) ShowStatus("Stroke preview reached its safety limit. Shorten the stroke and try again.");
+            else if (_strokePreviewTruncated) ShowStatus("Stroke too long");
         }
 
         ClearVoxelStrokeState(clearGeometry: true);

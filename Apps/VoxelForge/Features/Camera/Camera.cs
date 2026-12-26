@@ -210,10 +210,7 @@ public partial class MainWindow
 
     private void UpdateViewportHudVisibility()
     {
-        RefreshHotbar();
-        if (ViewportInfo is not null)
-            ViewportInfo.Visibility = GuiPanel.Visibility == Visibility.Visible
-                ? Visibility.Collapsed : Visibility.Visible;
+        RefreshOverlays();
     }
 
     private void EnterInteractiveMode()
@@ -369,7 +366,7 @@ public partial class MainWindow
             bool locked = _pointerLockController.IsClipApplied;
             if (!locked && ++attempts < 10) return;
             timer.Stop();
-            if (locked) StartMovementFrames();
+            if (locked || _touchActive) StartMovementFrames();
             else Title = $"VoxelForge - mouse lock failed (active={IsActive}, view={_renderHost.IsVisibleRequested}, error={_pointerLockController.LastWin32ErrorCode})";
         };
         timer.Start();
@@ -536,7 +533,7 @@ public partial class MainWindow
     {
         bool viewportAvailable = OpenGlViewport.IsVisible && IsVisible &&
             WindowState != System.Windows.WindowState.Minimized && _renderHost.IsVisibleRequested;
-        bool locked = !forceUnlocked && PointerLockRules.ShouldKeepPointerClipped(
+        bool locked = !forceUnlocked && !_touchActive && PointerLockRules.ShouldKeepPointerClipped(
             _isInteractive, _interactiveMenuOpen, IsActive, viewportAvailable,
             RendererViewportWidthDip, RendererViewportHeightDip);
 

@@ -48,7 +48,7 @@ public partial class MainWindow
             {
                 _lastPreviewSignature = null;
                 ClearPreviewGeometry();
-                CoordinatesLabel.Text = selectionHit is null ? "—" : $"X {selectionHit.Cell.X}  Y {selectionHit.Cell.Y}  Z {selectionHit.Cell.Z}";
+                CoordinatesLabel.Text = selectionHit is null ? "" : $"X {selectionHit.Cell.X}  Y {selectionHit.Cell.Y}  Z {selectionHit.Cell.Z}";
             }
             return;
         }
@@ -58,7 +58,7 @@ public partial class MainWindow
             _lastPreviewSignature = null;
             ClearPreviewGeometry();
             var attributeHit = GetHit(point);
-            CoordinatesLabel.Text = attributeHit is null ? "—" : $"X {attributeHit.Cell.X}  Y {attributeHit.Cell.Y}  Z {attributeHit.Cell.Z}";
+            CoordinatesLabel.Text = attributeHit is null ? "" : $"X {attributeHit.Cell.X}  Y {attributeHit.Cell.Y}  Z {attributeHit.Cell.Z}";
             return;
         }
 
@@ -82,7 +82,7 @@ public partial class MainWindow
             CancelConnectedPreviewRequest();
             _lastPreviewSignature = null;
             ClearPreviewGeometry();
-            CoordinatesLabel.Text = "—";
+            CoordinatesLabel.Text = "";
             return;
         }
 
@@ -237,7 +237,7 @@ public partial class MainWindow
         {
             _lastPreviewSignature = null;
             ClearPreviewGeometry();
-            CoordinatesLabel.Text = "—";
+            CoordinatesLabel.Text = "";
             return;
         }
 

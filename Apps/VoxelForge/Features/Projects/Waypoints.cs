@@ -60,6 +60,7 @@ public partial class MainWindow
     private void DeleteWaypoint_Click(object sender, RoutedEventArgs e)
     {
         if (WaypointsListBox.SelectedItem is not WaypointRecord waypoint) return;
+        if (!TouchDialog.Confirm(this, UiScale, $"Delete {waypoint.Name}?")) return;
         _waypoints.Remove(waypoint); PersistWaypoints();
     }
 

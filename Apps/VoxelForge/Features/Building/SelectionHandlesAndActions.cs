@@ -172,7 +172,7 @@ public partial class MainWindow
         if (_selectionOperationInProgress) return;
         if (_selectionA is null || _selectionB is null)
         {
-            ShowStatus("Pick both selection corners first.");
+            ShowStatus("Pick 2 corners");
             return;
         }
 
@@ -194,12 +194,12 @@ public partial class MainWindow
         bool customShapeFill = action == "Fill" && customShape is not null;
         if (customShapeFill && _isBuildingCustomBlock)
         {
-            ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
+            ShowStatus("No 3D blocks here");
             return;
         }
         if (customShapeFill && !customShape!.Any(static occupied => occupied))
         {
-            ShowStatus("The selected 3D block has no occupied voxels to fill.");
+            ShowStatus("Empty 3D block");
             return;
         }
 

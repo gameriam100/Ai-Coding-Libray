@@ -127,7 +127,7 @@ public partial class MainWindow
             return false;
         if (_isBuildingCustomBlock && customShape)
         {
-            ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
+            ShowStatus("No 3D blocks here");
             return false;
         }
 
@@ -192,7 +192,7 @@ public partial class MainWindow
     {
         if (_isBuildingCustomBlock && PlacementBlock.CustomShapeVoxels is { Length: 4096 })
         {
-            ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
+            ShowStatus("No 3D blocks here");
             return false;
         }
         if (PlacementBlock.CustomShapeVoxels is { Length: 4096 } shape)
@@ -248,7 +248,7 @@ public partial class MainWindow
         if (!shape.Any(occupied => occupied) || !CanPlaceCell(parent)) return false;
         if (_smallVoxels.ContainsBlockPage(parent.X, parent.Y, parent.Z))
         {
-            ShowStatus("That block space already contains small blocks.");
+            ShowStatus("Space has small blocks");
             return false;
         }
         CaptureStrokeUndo();
@@ -286,7 +286,7 @@ public partial class MainWindow
         if (!expandingLargeBlock && alreadySelected) return false;
         if (IsPlayerIntersectingMicroCell(target))
         {
-            ShowStatus("Cannot place a small block inside the player.");
+            ShowStatus("Blocked by player");
             return false;
         }
 
@@ -425,7 +425,7 @@ public partial class MainWindow
             {
                 CancelConnectedPreviewRequest();
                 RleVoxelWorld.Snapshot snapshot = _voxels.CaptureSnapshot();
-                ShowStatus("Resolving connected block group…");
+                ShowStatus("Scanning…");
                 ConnectedComponentResult component = await Task.Run(
                     () => ResolveConnectedComponent(snapshot, seed, source.Id, CancellationToken.None));
                 result = component.Cells;
@@ -437,7 +437,7 @@ public partial class MainWindow
                 !_voxels.TryGetValue(seed, out BlockDefinition? currentSource) ||
                 currentSource is null || currentSource.Id != source.Id)
             {
-                ShowStatus("World changed while resolving the connected group. Click again to retry.");
+                ShowStatus("World changed · try again");
                 _lastPreviewSignature = null;
                 UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
                 return;

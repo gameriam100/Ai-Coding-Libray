@@ -126,6 +126,10 @@ public partial class MainWindow : Window
     }
     private sealed class UserSettingsDto
     {
+        public string UiSize { get; set; } = "";
+        public string TouchHud { get; set; } = "Auto";
+        public bool ShowFps { get; set; }
+        public bool ShowDiagnostics { get; set; }
         public int ChunkCount { get; set; } = 1;
         public string SelectedBlockId { get; set; } = "grass_block";
         public string BrushMode { get; set; } = "Vanilla";
