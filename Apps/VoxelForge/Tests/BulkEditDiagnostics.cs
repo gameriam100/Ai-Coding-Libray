@@ -1,0 +1,407 @@
+namespace VoxelForge.Native;
+
+/// <summary>
+/// Compares compiled bulk edits, their analysis and journal based undo against a plain
+/// cell by cell model, on random worlds that cross column sections and negative space.
+/// </summary>
+[RegressionSuite]
+internal static class BulkEditDiagnostics
+{
+    private const int Height = 300, Compact = 64;
+    private static readonly EditWorld Bounds = new(Height, 1000);
+
+    public static void RunAll()
+    {
+        VerifyRunListWrites();
+        for (int seed = 1; seed <= 60; seed++) VerifyRandomEdit(seed);
+        VerifyRegionJournal();
+        VerifyNeighbourChunks();
+        VerifyCollisionChunks();
+    }
+
+    private static void VerifyRunListWrites()
+    {
+        var random = new Random(7);
+        RleVoxelRun[]? runs = null;
+        var model = new ushort[256];
+        for (int step = 0; step < 4000; step++)
+        {
+            int start = random.Next(256), length = random.Next(1, Math.Min(40, 256 - start) + 1);
+            ushort type = (ushort)random.Next(3);
+            RleVoxelRun[]? next = RleRuns.Write(runs, start, length, type);
+            bool differs = model.AsSpan(start, length).IndexOfAnyExcept(type) >= 0;
+            Check(differs != ReferenceEquals(next, runs), "an unchanged write returns the same list");
+            model.AsSpan(start, length).Fill(type);
+            runs = next;
+            for (int y = 0; y < 256; y++) Check(RleRuns.TypeAt(runs, y) == model[y], $"run list cell {y} after step {step}");
+            Check((runs is null) == (model.AsSpan().IndexOfAnyExcept((ushort)0) < 0), "all air is null");
+            if (runs is null) continue;
+            Check(runs.Sum(run => run.RunLength) == 256 && runs.Zip(runs.Skip(1)).All(p => p.First.VoxelType != p.Second.VoxelType),
+                "run list stays canonical");
+        }
+    }
+
+    private sealed class World
+    {
+        public readonly RleVoxelStorage Blocks = new();
+        public readonly Dictionary<Cell, MicroPageData> Pages = new();
+        public readonly Dictionary<Cell, LightValue> Lights = new();
+        public readonly MicroVoxelRegionStore Regions = new();
+    }
+
+    private sealed class Model
+    {
+        public readonly Dictionary<Cell, ushort> Blocks = new(), Micro = new();
+        public readonly Dictionary<Cell, int> Lights = new();
+
+        public void ClearMicro(Cell block)
+        {
+            foreach (Cell cell in Micro.Keys.Where(c => new Cell(c.X >> 4, c.Y >> 4, c.Z >> 4) == block).ToList())
+                Micro.Remove(cell);
+        }
+
+        public void Write(int x, int y, int z, ushort material)
+        {
+            if (y < 0 || y >= Height) return;
+            var cell = new Cell(x, y, z);
+            if (Blocks.GetValueOrDefault(cell) == material) return;
+            if (material == 0) Blocks.Remove(cell);
+            else
+            {
+                Blocks[cell] = material;
+                ClearMicro(cell);
+            }
+            Lights.Remove(cell);
+        }
+    }
+
+    private static Cell RandomCell(Random random) =>
+        new(random.Next(-9, 10), random.Next(250, 263), random.Next(-9, 10));
+
+    private static (World, Model) RandomWorld(Random random)
+    {
+        var world = new World();
+        var model = new Model();
+        for (int i = random.Next(600); i > 0; i--)
+        {
+            Cell cell = RandomCell(random);
+            ushort type = (ushort)random.Next(1, 4);
+            world.Blocks.SetVoxelType(cell.X, cell.Y, cell.Z, type);
+            model.Blocks[cell] = type;
+            if (random.Next(6) != 0) continue;
+            int range = random.Next(1, 16);
+            world.Lights[cell] = new LightValue(true, range);
+            model.Lights[cell] = range;
+        }
+        for (int i = random.Next(8); i > 0; i--)
+        {
+            Cell block = RandomCell(random);
+            if (model.Blocks.ContainsKey(block)) continue;
+            if (!world.Pages.TryGetValue(block, out MicroPageData? page)) world.Pages[block] = page = new MicroPageData();
+            for (int j = random.Next(1, 40); j > 0; j--)
+            {
+                int index = random.Next(4096);
+                page.Set(index, 2);
+                model.Micro[MicroCellAt(block, index)] = 2;
+            }
+        }
+        // A pattern region over a few empty blocks above the rest.
+        if (random.Next(2) == 0)
+        {
+            var bounds = new MicroVoxelRegionBounds(-32, 264 * 16, -32, 15, 264 * 16 + 7, 15);
+            world.Regions.AddUniform(bounds, 3);
+            for (int x = bounds.MinX; x <= bounds.MaxX; x++)
+            for (int y = bounds.MinY; y <= bounds.MaxY; y++)
+            for (int z = bounds.MinZ; z <= bounds.MaxZ; z++)
+                model.Micro[new Cell(x, y, z)] = 3;
+        }
+        return (world, model);
+    }
+
+    private static Cell MicroCellAt(Cell block, int index) =>
+        new(block.X * 16 + (index & 15), block.Y * 16 + (index >> 8), block.Z * 16 + ((index >> 4) & 15));
+
+    private static EditOps RandomOps(Random random, Model model)
+    {
+        var ops = new EditOps();
+        if (random.Next(2) == 0)
+        {
+            Cell min = RandomCell(random) with { };
+            var max = new Cell(min.X + random.Next(6), min.Y + random.Next(16), min.Z + random.Next(6));
+            ops.Erase.Add((min, max));
+            bool Inside(Cell c) => c.X >= min.X && c.X <= max.X && c.Y >= min.Y && c.Y <= max.Y && c.Z >= min.Z && c.Z <= max.Z;
+            foreach (Cell cell in model.Blocks.Keys.Where(Inside).ToList()) model.Blocks.Remove(cell);
+            foreach (Cell cell in model.Lights.Keys.Where(Inside).ToList()) model.Lights.Remove(cell);
+            foreach (Cell cell in model.Micro.Keys.Where(c => Inside(new Cell(c.X >> 4, c.Y >> 4, c.Z >> 4))).ToList())
+                model.Micro.Remove(cell);
+        }
+        for (int i = random.Next(20); i > 0; i--)
+        {
+            Cell start = RandomCell(random);
+            if (random.Next(10) == 0) start = start with { Y = 264 };
+            int length = random.Next(1, 9);
+            ushort material = (ushort)random.Next(4);
+            ops.Runs.Add((start.X, start.Z, start.Y, length, material));
+            for (int y = start.Y; y < start.Y + length; y++) model.Write(start.X, y, start.Z, material);
+        }
+        if (random.Next(3) != 0) AddClip(random, ops, model);
+        return ops;
+    }
+
+    private static void AddClip(Random random, EditOps ops, Model model)
+    {
+        var size = new Cell(random.Next(1, 8), random.Next(1, 10), random.Next(1, 8));
+        var blocks = new Dictionary<Cell, string>();
+        var micro = new Dictionary<Cell, string>();
+        var lights = new Dictionary<Cell, int>();
+        string[] ids = ["", "a", "b", "c"];
+        for (int i = random.Next(60); i > 0; i--)
+        {
+            var cell = new Cell(random.Next(size.X), random.Next(size.Y), random.Next(size.Z));
+            blocks[cell] = ids[random.Next(1, 4)];
+            if (random.Next(5) == 0) lights[cell] = random.Next(1, 16);
+        }
+        for (int i = random.Next(3); i > 0; i--)
+        {
+            var block = new Cell(random.Next(size.X), random.Next(size.Y), random.Next(size.Z));
+            if (blocks.ContainsKey(block)) continue;
+            // Some pages are full enough to become pattern regions.
+            for (int j = random.Next(2) == 0 ? random.Next(1, 30) : random.Next(100, 200); j > 0; j--)
+                micro[MicroCellAt(block, random.Next(4096))] = ids[random.Next(1, 4)];
+        }
+        VoxelClip clip = VoxelClip.Capture(new Cell(0, 0, 0), new Cell(size.X - 1, size.Y - 1, size.Z - 1),
+            blocks.Select(p => (p.Key, p.Value)), micro.Select(p => (p.Key, p.Value)),
+            lights.Select(p => (p.Key, p.Value)));
+        Cell origin = RandomCell(random);
+        var materials = clip.Palette.Select(id => (ushort)Math.Max(0, Array.IndexOf(ids, id))).ToArray();
+        ops.Clips.Add(new ClipStamp(clip, origin, materials));
+
+        Cell At(Cell local) => new(origin.X + local.X, origin.Y + local.Y, origin.Z + local.Z);
+        foreach ((Cell local, string id) in blocks)
+            model.Write(At(local).X, At(local).Y, At(local).Z, (ushort)Array.IndexOf(ids, id));
+        foreach (var page in micro.GroupBy(p => new Cell(p.Key.X >> 4, p.Key.Y >> 4, p.Key.Z >> 4)))
+        {
+            Cell block = At(page.Key);
+            if (block.Y >= Height) continue;
+            model.Write(block.X, block.Y, block.Z, 0);
+            model.ClearMicro(block);
+            foreach ((Cell cell, string id) in page)
+                model.Micro[new Cell(cell.X + origin.X * 16, cell.Y + origin.Y * 16, cell.Z + origin.Z * 16)] =
+                    (ushort)Array.IndexOf(ids, id);
+        }
+        // Lights of written blocks end as the clip has them.
+        foreach ((Cell local, _) in blocks)
+        {
+            Cell cell = At(local);
+            if (lights.TryGetValue(local, out int range)) { if (model.Blocks.ContainsKey(cell)) model.Lights[cell] = range; }
+            else model.Lights.Remove(cell);
+        }
+    }
+
+    private static EditSource Capture(World world, IEnumerable<ColumnKey> columns)
+    {
+        var source = new EditSource();
+        foreach (ColumnKey key in columns) source.Columns.Add(key, world.Blocks.CaptureColumn(key));
+        foreach ((Cell cell, MicroPageData page) in world.Pages) source.Pages.Add(cell, page);
+        foreach ((Cell cell, LightValue light) in world.Lights) source.Lights.Add(cell, light);
+        source.Regions = world.Regions.CaptureDescriptors().ToArray();
+        source.RegionCells = world.Regions.OccupiedCount;
+        return source;
+    }
+
+    // What the app's swap does, recording the replaced values into reverse.
+    private static void Apply(World world, EditStep target, EditStep reverse)
+    {
+        world.Blocks.Journal = reverse;
+        world.Regions.Journal = reverse;
+        foreach ((ColumnKey key, Dictionary<int, RleVoxelRun[]?> column) in target.Columns)
+            foreach ((int index, RleVoxelRun[]? runs) in column)
+                world.Blocks.SetRuns(key, index, runs);
+        foreach ((Cell cell, MicroPageData? page) in target.Pages)
+        {
+            reverse.RecordPage(cell, world.Pages.GetValueOrDefault(cell));
+            if (page is null) world.Pages.Remove(cell);
+            else world.Pages[cell] = page;
+        }
+        if (target.Regions is not null) world.Regions.Swap(target.Regions, target.RegionCells);
+        foreach ((Cell cell, LightValue? light) in target.Lights)
+        {
+            reverse.RecordLight(cell, world.Lights.TryGetValue(cell, out LightValue old) ? old : null);
+            if (light is { } value) world.Lights[cell] = value;
+            else world.Lights.Remove(cell);
+        }
+        world.Blocks.Journal = null;
+        world.Regions.Journal = null;
+    }
+
+    private static void Match(World world, Model model, string scenario)
+    {
+        var blocks = world.Blocks.EnumerateVoxels().ToDictionary(v => new Cell(v.X, v.Y, v.Z), v => v.VoxelType);
+        Check(blocks.Count == model.Blocks.Count && world.Blocks.StoredVoxelCount == blocks.Count &&
+            model.Blocks.All(p => blocks.GetValueOrDefault(p.Key) == p.Value), $"{scenario}: blocks");
+        Check(world.Blocks.Validate(out string error), $"{scenario}: {error}");
+        Check(world.Lights.Count == model.Lights.Count &&
+            model.Lights.All(p => world.Lights.TryGetValue(p.Key, out LightValue l) && l.Range == p.Value), $"{scenario}: lights");
+
+        long cells = world.Pages.Values.Sum(page => (long)page.Count) + world.Regions.OccupiedCount;
+        Check(cells == model.Micro.Count, $"{scenario}: microvoxel count {cells}, expected {model.Micro.Count}");
+        foreach ((Cell cell, ushort material) in model.Micro)
+        {
+            var block = new Cell(cell.X >> 4, cell.Y >> 4, cell.Z >> 4);
+            int index = (((cell.Y & 15) << 4 | (cell.Z & 15)) << 4) | (cell.X & 15);
+            ushort found = world.Pages.TryGetValue(block, out MicroPageData? page) && page.IsOccupied(index)
+                ? page.Materials[index]
+                : world.Regions.TryGetMaterial(cell.X, cell.Y, cell.Z, out ushort pattern) ? pattern : (ushort)0;
+            Check(found == material, $"{scenario}: microvoxel {cell}");
+        }
+    }
+
+    private static void VerifyRandomEdit(int seed)
+    {
+        var random = new Random(seed);
+        (World world, Model model) = RandomWorld(random);
+        var before = new Model();
+        foreach (var p in model.Blocks) before.Blocks.Add(p.Key, p.Value);
+        foreach (var p in model.Micro) before.Micro.Add(p.Key, p.Value);
+        foreach (var p in model.Lights) before.Lights.Add(p.Key, p.Value);
+        Match(world, before, $"seed {seed} start");
+
+        long singleBefore = world.Pages.Values.Sum(page => (long)page.Count);
+        EditOps ops = RandomOps(random, model);
+        EditSource source = Capture(world, EditCompiler.Footprint(ops, Bounds));
+        EditStep target = EditCompiler.Compile(source, ops, Bounds, Compact);
+        EditAnalysis analysis = EditAnalysis.Analyze(source, target, Height, 7, new HashSet<ushort> { 2 });
+        Match(world, before, $"seed {seed}: preparing leaves the world alone");
+
+        var undo = new EditStep();
+        Apply(world, target, undo);
+        Match(world, model, $"seed {seed} edit");
+
+        long added = model.Blocks.Keys.LongCount(c => !before.Blocks.ContainsKey(c));
+        long removed = before.Blocks.Keys.LongCount(c => !model.Blocks.ContainsKey(c));
+        Check(analysis.BlocksAdded == added && analysis.BlocksRemoved == removed, $"seed {seed}: block counts");
+        Check(analysis.SingleMicroDelta == world.Pages.Values.Sum(page => (long)page.Count) - singleBefore,
+            $"seed {seed}: single microvoxel count");
+
+        var changed = model.Blocks.Keys.Union(before.Blocks.Keys)
+            .Where(c => model.Blocks.GetValueOrDefault(c) != before.Blocks.GetValueOrDefault(c)).ToList();
+        foreach (Cell cell in changed)
+        {
+            var chunk = new Cell(cell.X >> 4, cell.Y >> 4, cell.Z >> 4);
+            Check(analysis.Primary.Contains(chunk) && analysis.Spans.ContainsKey(chunk), $"seed {seed}: chunk of {cell}");
+            if ((cell.X & 15) == 0) Check(analysis.Dirty.Contains(chunk with { X = chunk.X - 1 }), $"seed {seed}: neighbour -x");
+            if ((cell.Y & 15) == 15) Check(analysis.Dirty.Contains(chunk with { Y = chunk.Y + 1 }), $"seed {seed}: neighbour +y");
+        }
+        foreach ((Cell chunk, List<RleVoxelSpan> spans) in analysis.Spans)
+        {
+            var listed = new Dictionary<Cell, ushort>();
+            foreach (RleVoxelSpan span in spans)
+                for (int y = span.StartY; y < span.StartY + span.Length; y++)
+                    listed.Add(new Cell(span.X, y, span.Z), span.VoxelType);
+            var expected = model.Blocks.Where(p => new Cell(p.Key.X >> 4, p.Key.Y >> 4, p.Key.Z >> 4) == chunk).ToList();
+            Check(listed.Count == expected.Count && expected.All(p => listed.GetValueOrDefault(p.Key) == p.Value),
+                $"seed {seed}: index of chunk {chunk}");
+            ulong[] words = analysis.Collision[chunk];
+            Check(words.Sum(w => System.Numerics.BitOperations.PopCount(w)) == expected.Count && expected.All(p =>
+            {
+                int i = (p.Key.Y & 15) << 8 | (p.Key.Z & 15) << 4 | (p.Key.X & 15);
+                return (words[i >> 6] & (1UL << (i & 63))) != 0;
+            }), $"seed {seed}: collision of chunk {chunk}");
+        }
+
+        // Undo, redo and undo again through the recorded steps.
+        var redo = new EditStep();
+        Apply(world, undo, redo);
+        Match(world, before, $"seed {seed} undo");
+        var again = new EditStep();
+        Apply(world, redo, again);
+        Match(world, model, $"seed {seed} redo");
+
+        // Single writes made while a step is open belong to it.
+        var open = new EditStep();
+        world.Blocks.Journal = open;
+        for (int i = 0; i < 40; i++)
+        {
+            Cell cell = RandomCell(random);
+            if (i % 2 == 0) world.Blocks.SetVoxelType(cell.X, cell.Y, cell.Z, (ushort)random.Next(4));
+            else world.Blocks.SetVoxelSpan(cell.X, cell.Z, cell.Y, random.Next(1, 12), (ushort)random.Next(4));
+        }
+        Apply(world, open.Copy(), new EditStep());
+        Match(world, model, $"seed {seed} open step");
+    }
+
+    private static void VerifyRegionJournal()
+    {
+        var store = new MicroVoxelRegionStore();
+        store.AddUniform(new MicroVoxelRegionBounds(0, 0, 0, 63, 63, 63), 1);
+        MicroVoxelRegionDescriptor[] first = store.CaptureDescriptors().ToArray();
+        long count = store.OccupiedCount;
+        var step = new EditStep();
+        store.Journal = step;
+        store.RemoveOccupied(new MicroVoxelRegionBounds(0, 0, 0, 15, 15, 15));
+        store.AddUniform(new MicroVoxelRegionBounds(1000, 0, 0, 1003, 3, 3), 2);
+        Check(step.Regions is not null && step.Regions.SequenceEqual(first) && step.RegionCells == count,
+            "the first region list of a step is kept");
+        store.Journal = null;
+        store.Swap(step.Regions!, step.RegionCells);
+        Check(store.OccupiedCount == count && store.TryGetMaterial(5, 5, 5, out _) &&
+            !store.TryGetMaterial(1001, 1, 1, out _), "regions restored");
+
+        // Lookups through the bucket index agree with the list, also for large regions.
+        var many = new MicroVoxelRegionStore();
+        var random = new Random(3);
+        var added = new List<MicroVoxelRegionBounds>();
+        for (int i = 0; i < 200; i++)
+        {
+            int x = i * 40 - 4000, size = i % 50 == 0 ? 900 : 7;
+            var bounds = new MicroVoxelRegionBounds(x, i % 50 == 0 ? 5000 + i * 20 : 0, -20, x + size, (i % 50 == 0 ? 5000 + i * 20 : 0) + 7, -13);
+            many.AddUniform(bounds, 4);
+            added.Add(bounds);
+        }
+        for (int i = 0; i < 2000; i++)
+        {
+            MicroVoxelRegionBounds b = added[random.Next(added.Count)];
+            int x = random.Next(b.MinX - 4, b.MaxX + 5), y = random.Next(b.MinY - 2, b.MaxY + 3), z = random.Next(-24, -8);
+            bool expected = added.Any(r => x >= r.MinX && x <= r.MaxX && y >= r.MinY && y <= r.MaxY && z >= r.MinZ && z <= r.MaxZ);
+            Check(many.TryGetMaterial(x, y, z, out _) == expected, $"indexed lookup at {x} {y} {z}");
+        }
+    }
+
+    // A block on a chunk face shows in the meshes (and their shading) next to it.
+    private static void VerifyNeighbourChunks()
+    {
+        foreach ((int local, int step) in new[] { (0, -1), (15, 1) })
+        {
+            var ops = new EditOps();
+            ops.Runs.Add((32 + local, 48 + local, 64 + local, 1, 1));
+            EditSource source = Capture(new World(), EditCompiler.Footprint(ops, Bounds));
+            EditAnalysis analysis = EditAnalysis.Analyze(source, EditCompiler.Compile(source, ops, Bounds, Compact),
+                Height, 7, new HashSet<ushort>());
+            var chunk = new Cell(2, 4, 3);
+            Check(analysis.Primary.SetEquals([chunk]), "one chunk changed");
+            foreach (Cell neighbour in new[] { chunk with { X = 2 + step }, chunk with { Y = 4 + step },
+                chunk with { Z = 3 + step }, new Cell(2 + step, 4 + step, 3 + step) })
+                Check(analysis.Dirty.Contains(neighbour), $"neighbour {neighbour} of a face cell");
+            Check(!analysis.Dirty.Contains(chunk with { X = 2 - step }), "nothing on the far side");
+        }
+    }
+
+    private static void VerifyCollisionChunks()
+    {
+        var map = new CollisionOccupancyMap();
+        map.SetOccupied(new Cell(1, 1, 1));
+        var words = new ulong[64];
+        words[0] = 1UL << 3;
+        map.SetChunk(new Cell(0, 0, 0), words);
+        Check(map.IsOccupied(new Cell(3, 0, 0)) && !map.IsOccupied(new Cell(1, 1, 1)), "a chunk is replaced whole");
+        words[0] = 0;
+        Check(map.IsOccupied(new Cell(3, 0, 0)), "the map keeps its own copy");
+        map.SetChunk(new Cell(0, 0, 0), null);
+        Check(!map.IsOccupied(new Cell(3, 0, 0)), "an empty chunk is removed");
+    }
+
+    private static void Check(bool condition, string scenario)
+    {
+        if (!condition) throw new InvalidOperationException(scenario);
+    }
+}
