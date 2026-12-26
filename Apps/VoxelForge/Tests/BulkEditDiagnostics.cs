@@ -96,6 +96,15 @@ internal static class BulkEditDiagnostics
 
         copy.SetRuns(key, 0, RleRuns.Write(null, 0, 256, 3));
         Same("after writing the clone");
+
+        // A copy of an undo step and the step it came from record on their own.
+        int recorded = wholeJournal.ColumnCount;
+        EditStep second = wholeJournal.Copy();
+        int free = Enumerable.Range(0, 1024).First(i => !wholeJournal.Columns[key].ContainsKey(i));
+        wholeJournal.RecordColumn(key, free, null);
+        Check(wholeJournal.ColumnCount == recorded + 1 && second.ColumnCount == recorded, $"seed {seed}: the copy stays");
+        second.RecordColumns(key, new() { [free] = RleRuns.Write(null, 0, 2, 1) });
+        Check(wholeJournal.Columns[key][free] is null && second.Columns[key][free] is not null, $"seed {seed}: the step stays");
     }
 
     private static void VerifyRunListWrites()
