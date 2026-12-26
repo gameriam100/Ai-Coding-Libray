@@ -11,6 +11,7 @@ internal static class StreamingPolicyDiagnostics
         VerifyDistance();
         VerifyWorkers();
         VerifyFarOnly();
+        VerifyHiddenByCut();
         VerifyGpuGrowsBack();
         Console.WriteLine("Streaming policy diagnostics passed.");
     }
@@ -38,6 +39,20 @@ internal static class StreamingPolicyDiagnostics
             StreamingPolicy.Tier(0, 0, 9, east) == 2, "Front is a cone around the view.");
         Require(StreamingPolicy.Tier(-6, 0, 0, east with { ForwardX = 0 }) == 1, "No direction prefers no side.");
         Require(StreamingPolicy.Priority(12, 0, 0, East(8 + 96)) < Rank(8, 0), "The predicted position counts.");
+    }
+
+    // A slow machine draws 64 blocks: what lies beyond loads after everything else.
+    private static void VerifyHiddenByCut()
+    {
+        StreamingFocus all = East(), cut = all with { DrawnBlocks = 64 };
+        Require(!StreamingPolicy.IsHidden(30, 0, all), "Without a cut nothing is hidden.");
+        Require(StreamingPolicy.IsHidden(6, 0, cut) && StreamingPolicy.IsHidden(0, -6, cut) &&
+            !StreamingPolicy.IsHidden(4, 0, cut) && !StreamingPolicy.IsHidden(3, 3, cut), "One chunk past the drawn distance.");
+        double Rank(int x, StreamingFocus focus) => StreamingPolicy.Priority(x, 0, 0, focus);
+        Require(Rank(6, all) < Rank(-4, all), "Uncut: in front first.");
+        Require(Rank(-4, cut) < Rank(6, cut), "Cut: the drawn chunk behind comes before the hidden one in front.");
+        Require(Rank(6, cut) < Rank(-6, cut), "Hidden ones keep their order.");
+        Require(Rank(3, cut) == Rank(3, all), "Near chunks are never put back.");
     }
 
     // The graphics memory was full: the distance comes back ring by ring when it fits.

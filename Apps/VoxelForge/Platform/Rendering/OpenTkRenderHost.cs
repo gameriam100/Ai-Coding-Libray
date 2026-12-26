@@ -548,6 +548,11 @@ internal sealed class OpenTkRenderHost : IDisposable
                     AfterIdle = idled,
                     DistanceCap = (float)distanceCap
                 };
+                // Streaming waits with what this cut hides; the radius is from the streaming position.
+                DrawnDistance.Blocks = distanceCap > 0
+                    ? distanceCap + new Vector2(snapshot.StreamCenter.X - camera.Position.X,
+                        snapshot.StreamCenter.Z - camera.Position.Z).Length
+                    : 0;
                 idled = false;
 
                 GL.Viewport(0, 0, FramebufferWidth, FramebufferHeight);

@@ -314,6 +314,8 @@ public partial class MainWindow
             // A chunk that shows nothing is a hole; one that waits for full detail is on screen
             // as far mesh already. Holes go first, except right beside the camera.
             _deferredUpgrades.Clear();
+            // Best chunk of those a slow machine does not draw just now.
+            int hidden = -1;
             bool drafting = HasManyHoles(Wanted);
             for (int i = 0; i < _cachedRenderChunkKeys.Length; i++)
             {
@@ -328,6 +330,11 @@ public partial class MainWindow
                 if (_chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key)) continue;
                 bool beside = StreamingPolicy.IsBeside(
                     key.X - cameraChunkX, key.Y - cameraChunkY, key.Z - cameraChunkZ);
+                if (!beside && StreamingPolicy.IsHidden(key.X, key.Z, focus))
+                {
+                    if (hidden < 0) hidden = i;
+                    continue;
+                }
                 if (AwaitsFullDetail(key) && !beside)
                 {
                     _deferredUpgrades.Add(i);
@@ -360,6 +367,13 @@ public partial class MainWindow
                 QueueChunkBuild(_cachedRenderChunkKeys[i], bypassDebounce: true);
                 queued++;
             }
+            // Never counts as a shortfall: nothing that is on screen is missing.
+            if (hidden >= 0 && HasSpareTimeForHidden(queued) && admission.TryAdmit(hidden))
+            {
+                QueueChunkBuild(_cachedRenderChunkKeys[hidden], bypassDebounce: true);
+                _lastHiddenLoad = _streamingClock.ElapsedMilliseconds;
+                queued++;
+            }
             used = admission.Used;
             if (admission.Evicted > 0) RequestViewportRender();
         }
@@ -379,8 +393,8 @@ public partial class MainWindow
             }
         }
         SetStreamingRecheck(blocked || MemoryBudget.ViewRadiusCap != int.MaxValue);
-        // The caps grow only once all inside them is loaded: before that,
-        // "used" says nothing about what fits.
+        // The caps grow only once all inside them is loaded (that includes what a slow
+        // machine leaves out for now): before that, "used" says nothing about what fits.
         bool loading = hasMoreInRange || queued > 0 || activeBuilds > 0 || pendingUploads > 0;
         StepStreamingDistance(shortfall, loading ? budget : used, budget,
             cameraChunkX, cameraChunkY, cameraChunkZ);

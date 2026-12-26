@@ -46,7 +46,8 @@ public partial class MainWindow
         foreach (RenderChunkKey key in _cachedRenderChunkKeys)
         {
             if (!wanted(key) || _chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key) ||
-                _farOnlyChunks.Contains(key) || _chunkMeshesStale.Contains(key)) continue;
+                _farOnlyChunks.Contains(key) || _chunkMeshesStale.Contains(key) ||
+                StreamingPolicy.IsHidden(key.X, key.Z, _streamingFocus)) continue;
             if (++holes > StreamingPolicy.DraftBurst) return true;
         }
         return false;

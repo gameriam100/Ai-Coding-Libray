@@ -1,12 +1,13 @@
 namespace VoxelForge.Native;
 
-// The view distance limit that does not come from the RAM setting: a full graphics card, which
-// gives the distance back as memory does.
+// The view distance limits that do not come from the RAM setting: a full graphics card, which
+// gives the distance back as memory does, and a slow machine, which only delays what it hides.
 public partial class MainWindow
 {
     private readonly StreamingDistance _gpuDistance = new();
     // What the loaded chunks held when the graphics memory was last full.
     private long _gpuFullBytes;
+    private long _lastHiddenLoad;
 
     /// <summary>The renderer had to drop chunks: what is loaded now is what fits.</summary>
     private void NoteGpuFull(int radius)
@@ -44,4 +45,12 @@ public partial class MainWindow
         UpdateChunkVisibility();
         RequestViewportRender();
     }
+
+    /// <summary>
+    /// A chunk the view does not reach just now is built only when nothing else is on its way,
+    /// and at a slow pace: the machine is busy enough.
+    /// </summary>
+    private bool HasSpareTimeForHidden(int queued) =>
+        queued == 0 && Volatile.Read(ref _activeChunkBuildJobs) == 0 && _renderBackend.PendingChunkUploadCount == 0 &&
+        _streamingClock.ElapsedMilliseconds - _lastHiddenLoad >= StreamingPolicy.HiddenLoadMilliseconds;
 }

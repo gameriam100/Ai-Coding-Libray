@@ -9,13 +9,28 @@ internal sealed record StreamingFocus(
     double X, double Y, double Z,
     double AheadX, double AheadY, double AheadZ,
     double ForwardX, double ForwardZ,
-    Func<(int X, int Y, int Z), bool>? IsCached = null)
+    Func<(int X, int Y, int Z), bool>? IsCached = null,
+    double DrawnBlocks = 0)
 {
     private static StreamingFocus? _current;
     public static StreamingFocus? Current
     {
         get => Volatile.Read(ref _current);
         set => Volatile.Write(ref _current, value);
+    }
+}
+
+/// <summary>
+/// How far from the streaming position the last frame drew, in blocks, while a slow machine
+/// cuts the view distance; 0 while the whole view is drawn. Written by the render thread.
+/// </summary>
+internal static class DrawnDistance
+{
+    private static double _blocks;
+    public static double Blocks
+    {
+        get => Volatile.Read(ref _blocks);
+        set => Volatile.Write(ref _blocks, value);
     }
 }
 
@@ -47,13 +62,30 @@ internal static class StreamingPolicy
         return noSide || dx * focus.ForwardX + dz * focus.ForwardZ >= FrontCosine * length ? 1 : 2;
     }
 
-    /// <summary>Lower loads first: nearest ring, then in front, then the rest; by distance inside each.</summary>
+    /// <summary>A chunk this far beyond the drawn distance is loaded ahead of being drawn again.</summary>
+    private const double DrawnMargin = ChunkSize;
+    /// <summary>Time between two hidden chunks: they load only when nothing else does.</summary>
+    public const int HiddenLoadMilliseconds = 50;
+
+    /// <summary>True while the cut view distance keeps the chunk from being drawn.</summary>
+    public static bool IsHidden(int chunkX, int chunkZ, StreamingFocus focus)
+    {
+        if (focus.DrawnBlocks <= 0) return false;
+        double limit = focus.DrawnBlocks + DrawnMargin;
+        return Square(chunkX * (double)ChunkSize + 8 - focus.X) +
+            Square(chunkZ * (double)ChunkSize + 8 - focus.Z) > limit * limit;
+    }
+
+    /// <summary>Lower loads first: nearest ring, then in front, then the rest; by distance inside each.
+    /// Chunks the view does not reach just now come after all others.</summary>
     public static double Priority(int chunkX, int chunkY, int chunkZ, StreamingFocus focus)
     {
         double x = chunkX * (double)ChunkSize + 8, y = chunkY * (double)ChunkSize + 8, z = chunkZ * (double)ChunkSize + 8;
         double here = Square(x - focus.X) + Square(y - focus.Y) + Square(z - focus.Z);
         double ahead = Square(x - focus.AheadX) + Square(y - focus.AheadY) + Square(z - focus.AheadZ);
-        return Tier(chunkX, chunkY, chunkZ, focus) * TierWeight + Math.Min(here, ahead);
+        int tier = Tier(chunkX, chunkY, chunkZ, focus);
+        if (tier > 0 && IsHidden(chunkX, chunkZ, focus)) tier += 2;
+        return tier * TierWeight + Math.Min(here, ahead);
     }
 
     public static int Chunk(double block) => (int)Math.Floor(block / ChunkSize);
