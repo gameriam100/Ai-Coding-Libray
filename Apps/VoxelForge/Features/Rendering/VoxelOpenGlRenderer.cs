@@ -42,7 +42,9 @@ internal readonly record struct RenderFrameSnapshot(
     // Regions farther than this are drawn as one mesh each; 0 turns that off.
     float FarDistance = 0f,
     // What chunk streaming is centred on: the camera, or the focus it orbits.
-    Vector3 StreamCenter = default);
+    Vector3 StreamCenter = default,
+    // Chunks are drawn no farther than this, loaded or not; 0 draws the whole distance.
+    float DistanceCap = 0f);
 
 /// <summary>
 /// Hardware accelerated OpenGL 3.3 renderer hosted by OpenTK native render window.
