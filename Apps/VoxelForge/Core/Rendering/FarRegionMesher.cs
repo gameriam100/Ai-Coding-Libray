@@ -291,7 +291,8 @@ internal static class FarRegionMesher
                 if (plane == (positive ? 16 : 0))
                 {
                     var (dx, dy, dz) = Point(face, positive ? 1 : -1, 0, 0);
-                    if (region.Cube(x + dx, y + dy, z + dz) != 0) continue;
+                    if (region.Cube(x + dx, y + dy, z + dz) != 0 ||
+                        HiddenByBox(region, face, x + dx, y + dy, z + dz, u, v, uMax, vMax, coarse)) continue;
                 }
                 AddFace(output, face, x, y, z, plane, u, v, uMax, vMax, box.Material);
             }
@@ -317,6 +318,19 @@ internal static class FarRegionMesher
     {
         0 => (box.MinX, box.MaxX), 1 => (box.MinY, box.MaxY), _ => (box.MinZ, box.MaxZ)
     };
+
+    /// <summary>A neighbouring cell drawn as plain bounds in this mesh covers the whole rectangle.</summary>
+    private static bool HiddenByBox(Region region, int face, int x, int y, int z,
+        int u, int v, int uMax, int vMax, bool coarse)
+    {
+        if ((uint)x >= Size || (uint)y >= Size || (uint)z >= Size ||
+            !region.Boxes.TryGetValue(x + Size * (y + Size * z), out FarBox box) || coarse && box.Mask != 0)
+            return false;
+        (int min, int max) = Extent(box, face switch { 0 or 1 => 1, 2 or 3 => 0, _ => 2 });
+        (int left, int right) = Extent(box, face is 2 or 3 ? 2 : 0);
+        (int low, int high) = Extent(box, face is 0 or 1 ? 2 : 1);
+        return (face % 2 == 0 ? min == 0 : max == 16) && left <= u && right >= uMax && low <= v && high >= vMax;
+    }
 
     /// <summary>The sub-faces (bit u + 4 * v) a neighbouring cell hides completely.</summary>
     private static int Covered(Region region, int face, int x, int y, int z)

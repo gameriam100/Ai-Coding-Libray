@@ -134,6 +134,12 @@ internal static class RegionLodDiagnostics
             "The underside of the top is missing.");
         Require(Mesh(one, 1, budget: 4).Count == 6 * 4, "Over the budget a shape is its bounds.");
 
+        // Plain bounds hide each other too, but only where one covers the whole face.
+        var row = new FarChunkBuilder();
+        row.AddBox(1, 1, 1, 0, 0, 0, 16, 16, 16, 4000, 5);
+        row.AddBox(2, 1, 1, 0, 0, 0, 16, 8, 16, 2000, 5);
+        Require(Mesh(new() { [(0, 0, 0)] = row.Build() }, 1).Count == 11 * 4, "Only the covered face may go.");
+
         // Two full-mask neighbours hide the faces between them.
         var two = new FarChunkBuilder();
         two.AddBox(1, 1, 1, 0, 0, 0, 16, 16, 16, 4000, 5, ulong.MaxValue);
