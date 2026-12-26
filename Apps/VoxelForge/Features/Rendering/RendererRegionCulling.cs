@@ -223,7 +223,8 @@ internal sealed partial class VoxelOpenGlRenderer
             if (!IsRegionInFrustum(regionEntry.Region, frustum) ||
                 !HasDrawableChunk(regionEntry, residentChunks, frustum)) continue;
             GraphicsRegionKey region = regionEntry.Region;
-            FarRegion? far = UpdateFarRegion(region, camera.Position, farDistance, now);
+            FarRegion? far = UpdateFarRegion(region, camera.Position, farDistance,
+                HasFarOnlyChunk(regionEntry, residentChunks), now);
             swapping |= far?.Swap.Swapping == true;
             // Regions that reach into the dots, or are changing level, wait for the second program.
             if (far?.Swap.Swapping == true || (edgeDots && RegionLod.TouchesEdge(camera.Position.X,
@@ -283,6 +284,13 @@ internal sealed partial class VoxelOpenGlRenderer
             return false;
         for (int i = 0; i < regionEntry.ChunkCount; i++)
             if (IsChunkDrawable(residentChunks[regionEntry.FirstChunkIndex + i], frustum)) return true;
+        return false;
+    }
+
+    private static bool HasFarOnlyChunk(RenderRegionEntry regionEntry, List<RenderChunkEntry> residentChunks)
+    {
+        for (int i = 0; i < regionEntry.ChunkCount; i++)
+            if (residentChunks[regionEntry.FirstChunkIndex + i].Mesh.FarOnly) return true;
         return false;
     }
 

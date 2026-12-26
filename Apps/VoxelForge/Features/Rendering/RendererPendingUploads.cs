@@ -41,6 +41,12 @@ internal sealed partial class VoxelOpenGlRenderer
             // results stay queued until the user re-enables chunk rendering.
             if (processChunkUploads)
             {
+                // Plain far-only chunks hand over no GPU data, so no upload budget applies.
+                _farOnlyUploads.Clear();
+                foreach (var upload in _pendingChunkUploads)
+                    if (upload.Value.FreeToUpload) _farOnlyUploads.Add(upload);
+                foreach (var upload in _farOnlyUploads)
+                    _pendingChunkUploads.Remove(upload.Key);
                 long selectedUploadBytes = 0;
                 KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh> oversizedUpload = default;
                 bool hasOversizedUpload = false;
@@ -144,6 +150,10 @@ internal sealed partial class VoxelOpenGlRenderer
             _frameUploads++;
         }
         _frameUploadMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(uploadStarted).TotalMilliseconds;
+        foreach (var (key, mesh) in _farOnlyUploads)
+            UploadChunkOrMakeRoom(key, mesh, streamCenter);
+        int farOnlyCount = _farOnlyUploads.Count;
+        _farOnlyUploads.Clear();
         if (_evictedChunks.Count > 0)
         {
             ViewDistanceLowered?.Invoke(MemoryBudget.GpuRadiusCap, _evictedChunks.ToArray());
@@ -166,7 +176,7 @@ internal sealed partial class VoxelOpenGlRenderer
             _lastUploadedBytes += (long)selectionFill.Length * sizeof(float);
         }
 
-        if (clearChunks || removalCount > 0 || uploadCount > 0)
+        if (clearChunks || removalCount > 0 || uploadCount > 0 || farOnlyCount > 0)
         {
             // Incremental insert/remove bookkeeping can temporarily shift the first
             // chunk of a region when its former first entry is replaced. Rebuild the
@@ -176,6 +186,8 @@ internal sealed partial class VoxelOpenGlRenderer
             ReleaseEmptyFarRegions();
         }
     }
+
+    private readonly List<KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh>> _farOnlyUploads = new();
 
     private readonly List<(double Priority, KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh> Upload)>
         _uploadOrder = new();
@@ -294,7 +306,7 @@ internal sealed partial class VoxelOpenGlRenderer
         }
 
         var uploaded = new ChunkGpuMesh(offset, mesh.VertexCount, mesh.IndexCount, capacity,
-            SetChunkLight(key, mesh.Light));
+            SetChunkLight(key, mesh.Light), mesh.FarOnly);
         _visibility.Set(key, mesh.Connectivity);
         UpsertResidentChunkEntry(key, uploaded);
         _chunks[key] = uploaded;

@@ -52,6 +52,10 @@ internal sealed class FarChunk
 
     public bool IsEmpty => Cells is null && Boxes.Length == 0;
 
+    /// <summary>True when both give the same far mesh.</summary>
+    public bool Same(FarChunk other) => Boxes.AsSpan().SequenceEqual(other.Boxes) &&
+        (Cells is null ? other.Cells is null : other.Cells is not null && Cells.AsSpan().SequenceEqual(other.Cells));
+
     public bool IsCube(int x, int y, int z) =>
         Cells is not null && Cells[x + Size * (y + Size * z)] != 0;
 

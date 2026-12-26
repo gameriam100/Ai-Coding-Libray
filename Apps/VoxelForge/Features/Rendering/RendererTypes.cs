@@ -10,7 +10,7 @@ internal sealed partial class VoxelOpenGlRenderer
         GraphicsRegionKey Region, Matrix4 RegionModel, int ChunkX, int ChunkY, int ChunkZ, ChunkGpuMesh Mesh);
     private readonly record struct RenderRegionEntry(GraphicsRegionKey Region, Matrix4 RegionModel, int FirstChunkIndex, int ChunkCount);
     private sealed record ChunkGpuMesh(int VertexOffsetBytes, int VertexCount,
-        int IndexCount, int VertexCapacityBytes, int LightSlot)
+        int IndexCount, int VertexCapacityBytes, int LightSlot, bool FarOnly)
     {
         public int BaseVertex => VertexOffsetBytes / PackedVoxelVertexBuilder.Stride;
     }

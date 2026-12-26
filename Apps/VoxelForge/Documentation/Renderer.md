@@ -28,6 +28,10 @@ Coarse cubes take the material of the top blocks. Rows one block wide keep their
 
 A change of level cross-fades for 250 ms: the two forms use complementary dots (`RegionFade`), frames are requested while it runs.
 
+### Chunks seen only through their region
+
+A chunk whose region is farther than the switch distance plus a margin, from the camera and from where it will be in a second (`StreamingPolicy.IsFarOnly`), is built as far data alone: no occupancy capture, mesh or ray volume (`FarOnly`). It gets a light volume only if a block shades it or a lamp reaches it; under the open sky the default full light is the same, apart from the corner shading, which is lost at that distance. Before its region can be drawn from chunks it goes back to streaming for its full data (`UpdateChunkDetail`); the renderer keeps the far mesh up while any chunk of the region is far-only, so there is no hole. A chunk that had its full data keeps it when it is rebuilt. Far-only results without light cost the GPU nothing and skip the per-frame upload and in-flight limits.
+
 ## Edge dots
 
 With `Optimizations.EdgeDots` the last 16 blocks of the render distance dissolve in a world-anchored 4x4 dot pattern (the 1.6 look) and the haze is limited to 0.45 so the dots stay visible. `discard` exists only in the second block program (`VF_DOTS`), used for regions that touch this band or are cross-fading, so the other regions keep early depth testing. Ray volumes use the same test (`Dissolved`).

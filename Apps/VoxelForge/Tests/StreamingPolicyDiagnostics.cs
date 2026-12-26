@@ -10,6 +10,7 @@ internal static class StreamingPolicyDiagnostics
         VerifyAdmission();
         VerifyDistance();
         VerifyWorkers();
+        VerifyFarOnly();
         Console.WriteLine("Streaming policy diagnostics passed.");
     }
 
@@ -123,6 +124,41 @@ internal static class StreamingPolicyDiagnostics
         Require(distance.Step(4, 12, true, 100, 100, Ring), "Taken back.");
         Require(!distance.Step(5.5, 12, false, 0, 100, Ring) && distance.Step(6.5, 12, false, 0, 100, Ring),
             "Backed off.");
+    }
+
+    private static void VerifyFarOnly()
+    {
+        // Camera at the origin, switch distance 100: far data is enough beyond 132 blocks.
+        static bool Far(int chunkX, double leadX = 0, float switchDistance = 100) =>
+            StreamingPolicy.IsFarOnly(chunkX, 0, 0, 1, 1, 1, leadX, 0, 0, switchDistance);
+        Require(!Far(0) && !Far(6) && !Far(8), "Near regions get full data.");
+        Require(Far(10) && Far(-12), "Distant regions need far data only.");
+        Require(Far(8) == Far(9) && Far(10) == Far(11), "Both chunks of a region agree.");
+        Require(!Far(10, leadX: 40), "Full data ahead of the movement, before the camera is there.");
+        Require(Far(-12, leadX: 40), "Behind stays far.");
+        Require(!Far(30, switchDistance: 0), "Without far meshes everything is built in full.");
+        float near = 100 + RegionLod.Hysteresis;
+        for (int chunk = 0; chunk < 40; chunk++)
+            if (Far(chunk))
+                Require(RegionLod.DistanceToRegion(1, 1, 1, chunk >> 1, 0, 0) > near,
+                    $"Chunk {chunk}: a far-only region is never one the renderer draws from chunks.");
+
+        var builder = new FarChunkBuilder();
+        builder.SetCube(1, 2, 3, 5);
+        FarChunk data = builder.Build();
+        IndexedChunkMesh farOnly = IndexedChunkMesh.Empty with { FarOnly = true, Far = data };
+        Require(!farOnly.IsEmpty && (IndexedChunkMesh.Empty with { Far = data }).IsEmpty &&
+            (IndexedChunkMesh.Empty with { FarOnly = true }).IsEmpty, "Only far-only data keeps a faceless chunk.");
+
+        var again = new FarChunkBuilder();
+        again.SetCube(1, 2, 3, 5);
+        Require(data.Same(again.Build()), "Same blocks, same far mesh.");
+        again = new FarChunkBuilder();
+        again.SetCube(1, 2, 3, 6);
+        Require(!data.Same(again.Build()), "Another material changes the far mesh.");
+        again = new FarChunkBuilder();
+        again.AddVoxels(1, 2, 3, 0, 0, 0, 16, 8, 16, 5);
+        Require(!data.Same(again.Build()), "A slab is not a cube.");
     }
 
     private static void VerifyWorkers()

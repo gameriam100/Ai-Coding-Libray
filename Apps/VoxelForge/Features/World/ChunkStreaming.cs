@@ -209,6 +209,7 @@ public partial class MainWindow
             manifestChanged || rangeChanged || force ||
             ChunkDistanceMath.GetSquaredDistance3D(sortDx, sortDy, sortDz) >= (UInt128)16;
         bool orderStale = _sortedFocus is null || SortIsStale(_sortedFocus, focus);
+        UpdateChunkDetail(focus);
 
         // Streaming retention still updates at every 16-block boundary, but the
         // chunks are only gathered again after four chunks of travel or a world/range change.
@@ -296,7 +297,7 @@ public partial class MainWindow
         if (buildSlots > 0)
         {
             var admission = new StreamingAdmission<RenderChunkKey>(_cachedRenderChunkKeys, used, budget,
-                ChunkEstimateBytes, key => _chunkBytes.GetValueOrDefault(key),
+                ChunkEstimateBytes, key => AwaitsFullDetail(key) ? 0 : _chunkBytes.GetValueOrDefault(key),
                 key => StreamingPolicy.IsNear(key.X - cameraChunkX, key.Y - cameraChunkY, key.Z - cameraChunkZ),
                 key =>
                 {

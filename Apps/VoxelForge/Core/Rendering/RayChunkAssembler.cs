@@ -88,7 +88,7 @@ internal sealed class RayChunkAssembler
 
     public bool IsEmpty => _entries.Count == 0 && _loose.Count == 0;
 
-    /// <summary>Everything ray traced, for the far chunk. Complete after <see cref="Build"/>.</summary>
+    /// <summary>Everything ray traced, for the far chunk. Complete after <see cref="Collapse"/>.</summary>
     public void AddTo(FarChunkBuilder far)
     {
         foreach (var (cell, entry) in _entries)
@@ -123,8 +123,9 @@ internal sealed class RayChunkAssembler
             if (source[i] != 0) target[i] = source[i];
     }
 
-    /// <param name="isOpaqueCube">Cells the mesh covers completely; rays end there.</param>
-    public RayChunkVolume? Build(Func<int, int, int, bool> isOpaqueCube)
+    /// <summary>Turns the loose microvoxels into shapes.</summary>
+    /// <param name="isOpaqueCube">Cells the mesh covers completely.</param>
+    public void Collapse(Func<int, int, int, bool> isOpaqueCube)
     {
         foreach (var (cell, layers) in _loose)
         {
@@ -133,6 +134,12 @@ internal sealed class RayChunkAssembler
             if (RayShapeEntry.From(layers) is { } entry) Add(cell & 15, (cell >> 4) & 15, cell >> 8, entry);
         }
         _loose.Clear();
+    }
+
+    /// <param name="isOpaqueCube">Cells the mesh covers completely; rays end there.</param>
+    public RayChunkVolume? Build(Func<int, int, int, bool> isOpaqueCube)
+    {
+        Collapse(isOpaqueCube);
         if (_entries.Count == 0) return null;
 
         var builder = new RayChunkVolume.Builder();

@@ -51,7 +51,13 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             if (!_farChunks.Remove(key)) return;
         }
-        else _farChunks[key] = chunk;
+        else
+        {
+            // A chunk that gets its full data has the same far form: nothing to rebuild.
+            bool same = _farChunks.TryGetValue(key, out FarChunk? previous) && previous.Same(chunk);
+            _farChunks[key] = chunk;
+            if (same) return;
+        }
 
         var region = new GraphicsRegionKey(ChunkRegionMath.FloorDivTwo(key.X),
             ChunkRegionMath.FloorDivTwo(key.Y), ChunkRegionMath.FloorDivTwo(key.Z));
@@ -68,11 +74,15 @@ internal sealed partial class VoxelOpenGlRenderer
     }
 
     /// <summary>What a region shows this frame; null draws just its chunks.</summary>
-    private FarRegion? UpdateFarRegion(GraphicsRegionKey region, Vector3 eye, float switchDistance, double now)
+    /// <param name="farOnly">A chunk of the region has far data only and cannot be drawn itself.</param>
+    private FarRegion? UpdateFarRegion(GraphicsRegionKey region, Vector3 eye, float switchDistance, bool farOnly,
+        double now)
     {
         _farRegions.TryGetValue(region, out FarRegion? state);
         int wanted = RegionLod.Level(state?.Swap.Level ?? 0,
             RegionLod.DistanceToRegion(eye.X, eye.Y, eye.Z, region.X, region.Y, region.Z), switchDistance);
+        // The far mesh stays up until the full data of all its chunks has arrived.
+        if (farOnly) wanted = Math.Max(wanted, 1);
         if (state is null)
         {
             if (wanted == 0) return null;
@@ -88,7 +98,10 @@ internal sealed partial class VoxelOpenGlRenderer
         if ((swap.Level > 0 && !state.At(swap.Level).HasMesh) || (swap.From > 0 && !state.At(swap.From).HasMesh))
             swap.Drop();
         bool wasSwapping = swap.Swapping;
-        swap.Update(wanted, wanted == 0 || (state.At(wanted).HasMesh && !Stale(wanted)), now);
+        // While chunks stream in, a mesh is rarely current. For chunks that show nothing
+        // otherwise, a slightly old one is better.
+        swap.Update(wanted, wanted == 0 || (state.At(wanted).HasMesh &&
+            (!Stale(wanted) || (farOnly && swap.Level == 0))), now);
         // Keep one mesh per region once the old form has gone.
         if (wasSwapping && !swap.Swapping && swap.Level > 0)
             for (int level = 1; level <= RegionLod.Levels; level++)

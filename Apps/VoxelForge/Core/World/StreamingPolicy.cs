@@ -54,6 +54,25 @@ internal static class StreamingPolicy
 
     public static int Chunk(double block) => (int)Math.Floor(block / ChunkSize);
 
+    /// <summary>Extra blocks, so a chunk has its full data before its region can be drawn from its chunks.</summary>
+    public const float FullDetailMargin = 24f;
+
+    /// <summary>
+    /// True while the chunk's region is drawn as a far mesh both from the camera and from
+    /// where it will be (the camera plus the lead), so far data is all the chunk needs.
+    /// </summary>
+    /// <param name="switchDistance">Where regions become far meshes; 0 when they never do.</param>
+    public static bool IsFarOnly(int chunkX, int chunkY, int chunkZ, double x, double y, double z,
+        double leadX, double leadY, double leadZ, float switchDistance)
+    {
+        if (switchDistance <= 0) return false;
+        float limit = switchDistance + RegionLod.Hysteresis + FullDetailMargin;
+        int rx = ChunkRegionMath.FloorDivTwo(chunkX), ry = ChunkRegionMath.FloorDivTwo(chunkY),
+            rz = ChunkRegionMath.FloorDivTwo(chunkZ);
+        return RegionLod.DistanceToRegion((float)x, (float)y, (float)z, rx, ry, rz) > limit &&
+            RegionLod.DistanceToRegion((float)(x + leadX), (float)(y + leadY), (float)(z + leadZ), rx, ry, rz) > limit;
+    }
+
     private static double Square(double value) => value * value;
 }
 

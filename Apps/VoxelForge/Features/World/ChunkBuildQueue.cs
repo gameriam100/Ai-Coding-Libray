@@ -60,6 +60,10 @@ public partial class MainWindow
         if (!urgent && _chunkDirtySince.TryGetValue(key, out var dirtyAt) &&
             (DateTime.UtcNow - dirtyAt).TotalMilliseconds < 120.0) return;
 
+        // A rebuild of a chunk that had its full data keeps it, so its look does not change.
+        bool farOnly = IsFarOnlyNow(key) && (!_chunkMeshesStale.Contains(key) || _farOnlyChunks.Contains(key));
+        if (farOnly) _farOnlyChunks.Add(key);
+        else _farOnlyChunks.Remove(key);
         _chunkMeshesKnown.Add(key);
         _chunkMeshesRefused.Remove(key);
         ReserveChunkBytes(key);
@@ -133,10 +137,17 @@ public partial class MainWindow
         int originZ = key.Z * RenderChunkSize;
 
         bool hasLooseVoxels = smallCells.Length > 0 || hasCompressedRegions;
-        bool useSunlightShading = _blockSunlightShadingEnabled && (cellCount > 0 || hasLooseVoxels);
+        BlockLightSource[] lightSources = cellCount > 0 || smallCells.Length > 0 || compressedRegions.Length > 0
+            ? CaptureBlockLightSourcesForChunk(key)
+            : Array.Empty<BlockLightSource>();
+        // A far mesh shows shade and lamp light too: a far-only chunk that has either gets
+        // its light volume. Under the open sky the default full light is the same.
+        bool lit = !farOnly || lightSources.Length > 0 ||
+            (_blockSunlightShadingEnabled && hasBlocks && HasShadedCells(key, indexedCells!));
+        bool useSunlightShading = lit && _blockSunlightShadingEnabled && (cellCount > 0 || hasLooseVoxels);
         SkylightHeightSnapshot skylight = default;
         // Microvoxels only need the surroundings when a block can shade them.
-        bool captureOccupancy = cellCount > 0;
+        bool captureOccupancy = lit && cellCount > 0;
         if (useSunlightShading)
         {
             // Cache an 18x18 surface-height halo. The worker uses it to seed open-air
@@ -217,7 +228,7 @@ public partial class MainWindow
         // Partial custom blocks are not full-cell solids for the sunlight flood.
         // Keep only the boundary indices needed to correct the one-cell halo.
         var boundaryPartialCustomIndices = new List<int>();
-        if (cellCount > 0)
+        if (lit && cellCount > 0)
         {
             for (int z = 0; z < 18; z++)
             for (int y = 0; y < 18; y++)
@@ -251,9 +262,6 @@ public partial class MainWindow
         _chunkBuildCancellations[key] = buildCancellation;
         var token = buildCancellation.Token;
         string[] partialCustomShapeIdsSnapshot = partialCustomShapeIds.ToArray();
-        BlockLightSource[] lightSources = cellCount > 0 || smallCells.Length > 0 || compressedRegions.Length > 0
-            ? CaptureBlockLightSourcesForChunk(key)
-            : Array.Empty<BlockLightSource>();
         // Worker jobs must never read the live UI-owned material lookup while the
         // editor can rebuild it after a texture/resource change.
         var layerBasesSnapshot = new Dictionary<string, int>(_blockLayerBases, StringComparer.OrdinalIgnoreCase);
@@ -327,6 +335,14 @@ public partial class MainWindow
                         light = ChunkLightVolume.Build(lightOccupancy, sunLevels,
                             ToChunkLightSources(lightSources, originX, originY, originZ),
                             ambientOcclusion ? CornerShadeFactor : 1f, padding);
+                    }
+
+                    if (farOnly)
+                    {
+                        IndexedChunkMesh farMesh = BuildFarOnlyMesh(key, cells, customShapes, smallCells,
+                            compressedRegions, layerBasesSnapshot, materialLayerBasesSnapshot, token);
+                        buildCompleted = true;
+                        return farMesh with { Light = lit ? light : null };
                     }
 
                     var vertices = new List<PackedVoxelVertex>();
