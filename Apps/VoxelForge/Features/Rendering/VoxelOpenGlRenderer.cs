@@ -97,9 +97,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private (int X, int Y, int Z)[] _pendingRemovalScratch = Array.Empty<(int X, int Y, int Z)>();
     private bool _clearChunksPending;
 
-    private int _blockProgram;
-    private int _blockLightLoc, _blockLightSlotsLoc, _blockLightTexelLoc;
-    private HazeLocations _blockHaze;
+    private int _blockProgram, _blockDotsProgram;
+    private BlockUniforms _blockSolid, _blockDots;
     private readonly int[] _regionLightSlots = new int[8];
     private SkyboxMesh? _skyboxMesh;
     private readonly object _skyTimeSync = new();
@@ -139,8 +138,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _voidVertexCount;
     private int _atlasTexture;
     private int _atlasLayers;
-    private int _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc;
-    private int _blockAmbientLoc, _blockDirectLoc, _blockSunColorLoc;
     private bool _atlasNearestFilter = true;
     private int _lineModelLoc, _lineViewLoc, _lineProjectionLoc, _lineColorLoc;
     private int _overlayProgram, _overlayViewLoc, _overlayProjectionLoc;

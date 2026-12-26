@@ -5,27 +5,38 @@ using OpenTK.Graphics.OpenGL4;
 namespace VoxelForge.Native;
 
 /// <summary>
-/// One merged mesh per distant 32^3 region, built off-thread from the chunks' far data.
-/// A region draws either this mesh or its chunks, never both; until a mesh is ready it
-/// keeps drawing the chunks, so swapping leaves no holes.
+/// Merged meshes of distant 32^3 regions, built off-thread from the chunks' far data, one
+/// per level. A region keeps what it shows until the wanted form is ready, then dissolves
+/// from one to the other with the dot pattern.
 /// </summary>
 internal sealed partial class VoxelOpenGlRenderer
 {
     private const int MaxFarBuildsInFlight = 4;
 
-    private sealed class FarRegion
+    private sealed class FarMesh
     {
-        public long Revision, BuiltRevision = -1;
-        public bool Building, Showing, HasMesh;
+        public long BuiltRevision = -1;
+        public bool HasMesh;
         public int Offset, Capacity, VertexCount;
     }
 
+    private sealed class FarRegion
+    {
+        public long Revision;
+        public bool Building;
+        public readonly LevelSwap Swap = new();
+        private readonly FarMesh[] _meshes = [new(), new(), new()];
+        public FarMesh At(int level) => _meshes[level - 1];
+    }
+
     private readonly record struct FarBuild(
-        GraphicsRegionKey Region, FarRegion State, long Revision, PackedVoxelVertex[]? Vertices);
+        GraphicsRegionKey Region, FarRegion State, int Level, long Revision, PackedVoxelVertex[]? Vertices);
 
     private readonly Dictionary<(int X, int Y, int Z), FarChunk> _farChunks = new();
     private readonly Dictionary<GraphicsRegionKey, FarRegion> _farRegions = new();
     private readonly HashSet<GraphicsRegionKey> _farDrawn = new();
+    // Level swap of the chunks in a region, for their ray content (RegionFade.Code).
+    private readonly Dictionary<GraphicsRegionKey, int> _rayFade = new();
     private readonly ConcurrentQueue<FarBuild> _farBuilt = new();
     private readonly List<GraphicsRegionKey> _farRemovals = new();
     private int _farBuildsInFlight;
@@ -56,26 +67,36 @@ internal sealed partial class VoxelOpenGlRenderer
         }
     }
 
-    /// <summary>The mesh to draw instead of the region's chunks, or null to draw the chunks.</summary>
-    private FarRegion? SelectFarRegion(GraphicsRegionKey region, Vector3 eye, float switchDistance)
+    /// <summary>What a region shows this frame; null draws just its chunks.</summary>
+    private FarRegion? UpdateFarRegion(GraphicsRegionKey region, Vector3 eye, float switchDistance, double now)
     {
         _farRegions.TryGetValue(region, out FarRegion? state);
-        bool wanted = RegionLod.WantsFar(state?.Showing ?? false,
+        int wanted = RegionLod.Level(state?.Swap.Level ?? 0,
             RegionLod.DistanceToRegion(eye.X, eye.Y, eye.Z, region.X, region.Y, region.Z), switchDistance);
-        if (!wanted)
+        if (state is null)
         {
-            if (state is not null) state.Showing = false;
-            return null;
+            if (wanted == 0) return null;
+            _farRegions.Add(region, state = new FarRegion());
         }
-        if (state is null) _farRegions.Add(region, state = new FarRegion());
-        if (state.BuiltRevision != state.Revision && !state.Building && _farBuildsInFlight < MaxFarBuildsInFlight)
-            StartFarBuild(region, state);
-        // A mesh already on screen may lag an edit by a frame; a new swap needs a current one.
-        state.Showing = state.HasMesh && (state.Showing || state.BuiltRevision == state.Revision);
-        return state.Showing ? state : null;
+        LevelSwap swap = state.Swap;
+        // A shown mesh may lag an edit by a frame; a swap needs a current one.
+        bool Stale(int level) => level > 0 && state.At(level).BuiltRevision != state.Revision;
+        int build = Stale(wanted) ? wanted : Stale(swap.Level) ? swap.Level : 0;
+        if (build > 0 && !state.Building && _farBuildsInFlight < MaxFarBuildsInFlight)
+            StartFarBuild(region, state, build);
+
+        if ((swap.Level > 0 && !state.At(swap.Level).HasMesh) || (swap.From > 0 && !state.At(swap.From).HasMesh))
+            swap.Drop();
+        bool wasSwapping = swap.Swapping;
+        swap.Update(wanted, wanted == 0 || (state.At(wanted).HasMesh && !Stale(wanted)), now);
+        // Keep one mesh per region once the old form has gone.
+        if (wasSwapping && !swap.Swapping && swap.Level > 0)
+            for (int level = 1; level <= RegionLod.Levels; level++)
+                if (level != swap.Level) FreeFarMesh(state.At(level), forget: true);
+        return swap.Level > 0 || swap.Swapping ? state : null;
     }
 
-    private void StartFarBuild(GraphicsRegionKey region, FarRegion state)
+    private void StartFarBuild(GraphicsRegionKey region, FarRegion state, int level)
     {
         var chunks = new FarChunk?[64];
         for (int z = -1; z <= 2; z++)
@@ -92,7 +113,8 @@ internal sealed partial class VoxelOpenGlRenderer
             try
             {
                 var output = new List<PackedVoxelVertex>();
-                FarRegionMesher.Build((x, y, z) => chunks[x + 1 + 4 * (y + 1 + 4 * (z + 1))], output);
+                FarRegionMesher.Build((x, y, z) => chunks[x + 1 + 4 * (y + 1 + 4 * (z + 1))], output,
+                    level: level);
                 if (output.Count / 4 <= IndexedChunkMeshBuilder.MaxQuadsPerChunk) vertices = output.ToArray();
             }
             catch (Exception exception)
@@ -101,7 +123,7 @@ internal sealed partial class VoxelOpenGlRenderer
             }
             finally
             {
-                _farBuilt.Enqueue(new FarBuild(region, state, revision, vertices));
+                _farBuilt.Enqueue(new FarBuild(region, state, level, revision, vertices));
                 Invalidated?.Invoke();
             }
         });
@@ -129,8 +151,9 @@ internal sealed partial class VoxelOpenGlRenderer
             // The region may have been freed while its mesh was being built.
             if (!_farRegions.TryGetValue(build.Region, out FarRegion? state) || !ReferenceEquals(state, build.State))
                 continue;
-            FreeFarMesh(state);
-            state.BuiltRevision = build.Revision;
+            FarMesh mesh = state.At(build.Level);
+            FreeFarMesh(mesh);
+            mesh.BuiltRevision = build.Revision;
             if (build.Vertices is null) continue;
             if (build.Vertices.Length > 0)
             {
@@ -142,18 +165,24 @@ internal sealed partial class VoxelOpenGlRenderer
                 UploadPackedChunkVertices(offset, build.Vertices);
                 GL.BindVertexArray(0);
                 _lastUploadedBytes += (long)build.Vertices.Length * BytesPerVertex;
-                (state.Offset, state.Capacity) = (offset, capacity);
+                (mesh.Offset, mesh.Capacity) = (offset, capacity);
             }
-            state.VertexCount = build.Vertices.Length;
-            state.HasMesh = true;
+            mesh.VertexCount = build.Vertices.Length;
+            mesh.HasMesh = true;
         }
     }
 
-    private void FreeFarMesh(FarRegion state)
+    private void FreeFarMesh(FarMesh mesh, bool forget = false)
     {
-        if (state.Capacity > 0) _chunkVertexRanges.Free(state.Offset, state.Capacity);
-        state.Capacity = state.VertexCount = 0;
-        state.HasMesh = false;
+        if (mesh.Capacity > 0) _chunkVertexRanges.Free(mesh.Offset, mesh.Capacity);
+        mesh.Capacity = mesh.VertexCount = 0;
+        mesh.HasMesh = false;
+        if (forget) mesh.BuiltRevision = -1;
+    }
+
+    private void FreeFarMeshes(FarRegion state)
+    {
+        for (int level = 1; level <= RegionLod.Levels; level++) FreeFarMesh(state.At(level));
     }
 
     /// <summary>Drops the meshes of regions that no longer have any chunk on the GPU.</summary>
@@ -170,16 +199,17 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         foreach (GraphicsRegionKey region in _farRemovals)
         {
-            FreeFarMesh(_farRegions[region]);
+            FreeFarMeshes(_farRegions[region]);
             _farRegions.Remove(region);
         }
     }
 
     private void ClearFarRegions()
     {
-        foreach (FarRegion state in _farRegions.Values) FreeFarMesh(state);
+        foreach (FarRegion state in _farRegions.Values) FreeFarMeshes(state);
         _farRegions.Clear();
         _farChunks.Clear();
         _farDrawn.Clear();
+        _rayFade.Clear();
     }
 }

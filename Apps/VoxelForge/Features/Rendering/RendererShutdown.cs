@@ -66,6 +66,7 @@ internal sealed partial class VoxelOpenGlRenderer
         _skyboxMesh?.Dispose();
         _skyboxMesh = null;
         DeleteProgramSafe(ref _blockProgram);
+        DeleteProgramSafe(ref _blockDotsProgram);
         DeleteProgramSafe(ref _lineProgram);
         DeleteProgramSafe(ref _particleProgram);
         DeleteProgramSafe(ref _overlayProgram);

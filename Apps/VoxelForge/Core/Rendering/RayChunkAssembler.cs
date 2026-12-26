@@ -35,7 +35,7 @@ internal sealed record RayShapeEntry(RayShapeData Shape, ushort LayerBase, ushor
     /// <summary>Puts this shape's bounding box into a block cell of a far chunk.</summary>
     public void AddTo(FarChunkBuilder far, int x, int y, int z) =>
         far.AddBox(x, y, z, Shape.MinX, Shape.MinY, Shape.MinZ, Shape.MaxX, Shape.MaxY, Shape.MaxZ,
-            Shape.OccupiedCount, Dominant);
+            Shape.OccupiedCount, Dominant, FarShapeMask.Of(Layers));
 
     public static RayShapeEntry? From(ushort[] layersPlusOne)
     {

@@ -135,7 +135,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
             // A ray starting inside opaque cubes (camera in rock) leaves them first.
             bool open = axis >= 0;
-            int cellSlot = int(vData.x);
+            int cellSlot = int(vData.x & 0xFFFFu);
             ivec3 cellBase = ivec3(cellSlot % 16, (cellSlot / 16) % 8, cellSlot / 128) * 16;
             int lastCell = -1;
             int lastTexel = -1;
@@ -233,6 +233,7 @@ internal sealed partial class VoxelOpenGlRenderer
             vec3 local = clamp(o + d * t, voxel, voxel + 1.0) / 16.0;
             vec3 world = vOrigin + local;
             vec3 fromCamera = world - uCameraPosition;
+            if (Dissolved(world, normal, fromCamera, int(vData.x >> 16u))) discard;
             float range = length(fromCamera);
             ivec3 l = p & 15;
             int layer = int(cell >> 16);
@@ -375,7 +376,7 @@ internal sealed partial class VoxelOpenGlRenderer
                     Origin = origin,
                     MinX = (ushort)box.MinX, MinY = (ushort)box.MinY, MinZ = (ushort)box.MinZ,
                     MaxX = (ushort)box.MaxX, MaxY = (ushort)box.MaxY, MaxZ = (ushort)box.MaxZ,
-                    CellSlot = (uint)ray.CellSlot, LightSlot = (uint)chunk.Mesh.LightSlot,
+                    CellSlot = (uint)ray.CellSlot | ((uint)_rayFade.GetValueOrDefault(chunk.Region) << 16), LightSlot = (uint)chunk.Mesh.LightSlot,
                     MaskLow = (uint)volume.CoarseMask, MaskHigh = (uint)(volume.CoarseMask >> 32)
                 }, inside));
             }
