@@ -293,130 +293,130 @@
 <StackPanel x:Name="SectionKeybinds" Visibility="Collapsed">
 <TextBlock Text="Build" FontSize="18" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="3,18,3,6" />
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Left click" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Break" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Right click" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Place" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Middle click" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Pick" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="R" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Rotate" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="F" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Flip" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="1 - 9" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Hotbar" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="L" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Axis lock" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Alt" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Exact face" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <TextBlock Text="Edit" FontSize="18" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="3,18,3,6" />
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Ctrl+Z" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Undo" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Ctrl+Y" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Redo" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Ctrl+C / X / V" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Copy, cut, paste" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Delete" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Clear area" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Enter" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Apply" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Esc" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Stop, back" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <TextBlock Text="Move" FontSize="18" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="3,18,3,6" />
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="W A S D" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Move" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Space / Shift" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Up, down" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Ctrl" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Sprint" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="E" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Menu" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Wheel" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Zoom, speed" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Home" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Reset view" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <TextBlock Text="Touch" FontSize="18" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="3,18,3,6" />
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Drag" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Look" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Tap" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Act" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Hold" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Break" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Two fingers" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Pan" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
 <Grid Margin="3,3">
-<Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
 <TextBlock Text="Pinch" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}"/></Border>
 <TextBlock Grid.Column="1" Text="Zoom" FontSize="16" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid></StackPanel>
@@ -609,11 +609,11 @@
     <StackPanel x:Name="ConnectedBlocksModePanel" Visibility="Collapsed" />
     <StackPanel x:Name="SectionSelection" Visibility="Collapsed">
     <TextBlock x:Name="SelectionInfoLabel" Text="Pick corner 1" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
-    <DockPanel>
-        <CheckBox x:Name="SelectionVisibleBox" DockPanel.Dock="Right" Content="Box" IsChecked="True" Checked="SelectionVisible_Changed" Unchecked="SelectionVisible_Changed" />
-        <Button local:Ui.Icon="&#xE711;" Content="Clear" DockPanel.Dock="Left" Click="ResetSelection_Click"/>
-        <Button local:Ui.Icon="&#xE7B3;" Content="View" HorizontalAlignment="Left" Click="SelectionView_Click"/>
-    </DockPanel>
+    <WrapPanel>
+        <Button local:Ui.Icon="&#xE711;" Content="Clear" Click="ResetSelection_Click"/>
+        <Button local:Ui.Icon="&#xE7B3;" Content="View" Click="SelectionView_Click"/>
+        <CheckBox x:Name="SelectionVisibleBox" Content="Box" Margin="8,1" IsChecked="True" Checked="SelectionVisible_Changed" Unchecked="SelectionVisible_Changed" />
+    </WrapPanel>
     <UniformGrid Columns="2">
         <Button local:Ui.Icon="&#xE8C8;" Content="Copy" Click="CopySelection_Click"/>
 <Button local:Ui.Icon="&#xE8C6;" Content="Cut" Click="CutSelection_Click"/>

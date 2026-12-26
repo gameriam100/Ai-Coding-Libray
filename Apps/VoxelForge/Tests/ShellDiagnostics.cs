@@ -82,6 +82,31 @@ internal static class ShellDiagnostics
         Require(ShellRules.Resize(default, wasNarrow: true, narrow: false) == ShellRules.WideDefault, "wide again");
     }
 
+    private static void BothPanels()
+    {
+        var both = new PanelState(true, true);
+        foreach (double width in new[] { 1280.0, 1366, 1536, 1920 })
+        foreach (string size in new[] { "S", "M", "L", "XL" })
+        {
+            double scale = ShellRules.UiScale(size, false);
+            string at = $"{width} {size}";
+            Require(!ShellRules.OneAtATime(width, scale), $"both panels fit at {at}");
+            Require(ShellRules.Toggle(new PanelState(false, true), menu: true,
+                ShellRules.OneAtATime(width, scale)) == both, $"the menu opens beside the blocks at {at}");
+            (double menu, double blocks) = ShellRules.PanelWidths(width, scale, both);
+            Require(menu is >= 300 and <= 400 && blocks is >= 300 and <= 440, $"panel widths at {at}");
+            Require(width - (menu + blocks) * scale >= 240 - 0.001, $"view left at {at}");
+            bool full = width - 840 * scale >= 240;
+            Require(full == (menu == 400 && blocks == 440), $"narrower only when needed at {at}");
+        }
+
+        Require(ShellRules.PanelWidths(1280, 1.3, both) == (383, 416), "1280 XL gives up some width of both");
+        Require(ShellRules.OneAtATime(800, 1.3) && !ShellRules.OneAtATime(800, 0.85), "a small window keeps one");
+        Require(ShellRules.PanelWidths(800, 1.3, new PanelState(false, true)).Blocks == (800 - 240) / 1.3,
+            "a single panel narrows for the view");
+        Require(ShellRules.PanelWidths(400, 1.3, new PanelState(true, false)).Menu == 300, "never under 300");
+    }
+
     private static void ToolDrag()
     {
         var g = new TouchGestures();
@@ -118,8 +143,7 @@ internal static class ShellDiagnostics
         Require(TouchGestures.Breaks(false, true, false) && TouchGestures.Breaks(true, false, true) &&
                 !TouchGestures.Breaks(false, false, false), "tap and hold");
 
-        Require(ShellRules.OneAtATime(1280, 1) && !ShellRules.OneAtATime(1920, 1) && ShellRules.OneAtATime(1920, 1.3),
-            "both panels only while the view keeps 45 %");
+        BothPanels();
         Require(ShellRules.VisiblePage("attributes", menuOpen: false) == "menu" &&
                 ShellRules.VisiblePage("attributes", true) == "attributes" &&
                 ShellRules.VisiblePage("worlds", false) == "worlds", "no armed page behind a closed menu");

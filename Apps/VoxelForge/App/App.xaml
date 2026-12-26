@@ -38,7 +38,7 @@
                             <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                                     BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" />
                             <Border x:Name="Shade" Background="White" Opacity="0" CornerRadius="8" />
-                            <StackPanel Orientation="Horizontal" Margin="{TemplateBinding Padding}"
+                            <StackPanel x:Name="Row" Orientation="Horizontal" Margin="{TemplateBinding Padding}"
                                         HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                         VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
                                 <TextBlock x:Name="Glyph" Text="{TemplateBinding local:Ui.Icon}" FontFamily="{StaticResource Icons}"
@@ -50,6 +50,15 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="local:Ui.Icon" Value=""><Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" /><Setter TargetName="Label" Property="Margin" Value="0" /></Trigger>
                             <Trigger Property="Content" Value="{x:Null}"><Setter TargetName="Label" Property="Visibility" Value="Collapsed" /></Trigger>
+                            <Trigger Property="local:Ui.Stacked" Value="True">
+                                <Setter TargetName="Row" Property="Orientation" Value="Vertical" />
+                                <Setter TargetName="Row" Property="Margin" Value="0,2" />
+                                <Setter TargetName="Row" Property="HorizontalAlignment" Value="Center" />
+                                <Setter TargetName="Glyph" Property="FontSize" Value="24" />
+                                <Setter TargetName="Glyph" Property="HorizontalAlignment" Value="Center" />
+                                <Setter TargetName="Label" Property="Margin" Value="0,2,0,0" />
+                                <Setter TargetName="Label" Property="HorizontalAlignment" Value="Center" />
+                            </Trigger>
                             <Trigger Property="local:Ui.Selected" Value="True">
                                 <Setter TargetName="Face" Property="Background" Value="{StaticResource Accent}" />
                                 <Setter TargetName="Ring" Property="BorderBrush" Value="#FFFFFF" />

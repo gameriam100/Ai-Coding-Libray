@@ -40,12 +40,13 @@ public partial class MainWindow
         UpdateShellForSize();
     }
 
-    private bool OnePanelOnly => ShellRules.OneAtATime(ActualWidth > 0 ? ActualWidth : Width, UiScale);
+    private double ShellWidth => ActualWidth > 0 ? ActualWidth : Width;
+    private bool OnePanelOnly => ShellRules.OneAtATime(ShellWidth, UiScale);
 
     /// <summary>Called when the window or the UI size changes.</summary>
     private void UpdateShellForSize()
     {
-        double width = ActualWidth > 0 ? ActualWidth : Width;
+        double width = ShellWidth;
         bool narrow = ShellRules.IsNarrow(width, UiScale);
         _panels = ShellRules.Resize(_panels, _narrowShell, narrow);
         _narrowShell = narrow;
@@ -78,6 +79,7 @@ public partial class MainWindow
         if (!shown) SetPickArmed(false);
         MenuPanel.Visibility = shown && _panels.Menu ? Visibility.Visible : Visibility.Collapsed;
         SidePanel.Visibility = shown && _panels.Blocks ? Visibility.Visible : Visibility.Collapsed;
+        SizePanels();
         Ui.SetSelected(MenuPanelButton, _panels.Menu);
         Ui.SetSelected(BlocksPanelButton, _panels.Blocks);
         if (_editorStateInitialized && ShellRules.VisiblePage(_activeTab, _panels.Menu) != _activeTab)
@@ -86,6 +88,17 @@ public partial class MainWindow
         UpdateLayout();
         UpdateNativeRendererBounds();
         RefreshOverlays();
+    }
+
+    /// <summary>Narrow panels stack icon over word, so two words still fit side by side.</summary>
+    private void SizePanels()
+    {
+        (double menu, double blocks) = ShellRules.PanelWidths(ShellWidth, UiScale, _panels);
+        MenuPanel.Width = menu;
+        SidePanel.Width = blocks;
+        foreach (Button tab in BlockTabs.Children.OfType<Button>()) Ui.SetStacked(tab, blocks < 430);
+        foreach (var grid in new[] { SectionMenu, SettingsCategoryMenu }.SelectMany(panel => panel.Children.OfType<UniformGrid>()))
+        foreach (Button tile in grid.Children.OfType<Button>()) Ui.SetStacked(tile, menu < 360);
     }
 
     private void OpenPanel(bool menu)
