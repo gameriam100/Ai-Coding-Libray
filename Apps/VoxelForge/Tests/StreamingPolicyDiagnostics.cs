@@ -89,6 +89,13 @@ internal static class StreamingPolicyDiagnostics
         Require(!admission.TryAdmit(2) && loaded.Count == 2 && dropped.Count == 0, "Near is always loaded.");
         loaded[5] = 10;
         Require(Pass(0).TryAdmit(5), "A rebuild of a loaded chunk needs no room.");
+
+        // The order can be older than the camera: a chunk that is near now stays, wherever it sorted.
+        loaded.Clear();
+        loaded[8] = loaded[9] = 10;
+        var stale = new StreamingAdmission<int>(order, 20, 20, 10, key => loaded.GetValueOrDefault(key),
+            key => key == 9, key => loaded.Remove(key));
+        Require(stale.TryAdmit(3) && loaded.ContainsKey(9) && !loaded.ContainsKey(8), "A near chunk is never dropped.");
     }
 
     private static void VerifyDistance()
