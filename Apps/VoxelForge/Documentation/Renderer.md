@@ -6,11 +6,17 @@ OpenGL 3.3. A frame is drawn only when the picture can have changed: every conte
 
 Built off-thread (`ChunkBuildQueue`) into one `IndexedChunkMesh`:
 
-- **Mesh**: plain blocks (`BinaryGreedyMesher`) and simple custom shapes (`BakedChunkMesher`, at most 24 quads).
-- **Ray volume**: complex shapes and microvoxels (`RayChunkAssembler`). All visible volumes are one instanced draw. `RayVolumeTraversal` is the CPU reference of the shader.
+- **Mesh**: plain blocks (`BinaryGreedyMesher`) and custom shapes (`BakedChunkMesher`): shapes of at most 24 quads always, the chunk's complex ones too while all of them stay within a budget by hardware tier (512 / 1024 / 1536 quads).
+- **Ray volume**: the other complex shapes and microvoxels (`RayChunkAssembler`). `RayVolumeTraversal` is the CPU reference of the shader.
 - **Light**: an 18^3 RG8 volume (sun, block light) with soft corners.
 - **Connectivity**: which faces see each other, for cave culling.
 - **Far data**: full cubes plus one box per partial cell.
+
+### Ray drawing
+
+- Each 4x4x4 group of cells has a tight proxy box (joined when that adds little empty space). Content in a cavity without a way out (flood fill over the chunk plus one cell) is only drawn while the camera is inside that cavity.
+- A ray skips 64, 16, 4 or 2 microvoxels of empty space; the 2^3 test reads the 128-bit word group it already has. Shapes with small or solid bounds (slabs, pillars) are clipped to them on entry, a filled box is a hit at once. That test lives in a second compile of the shader, used only for chunks that have such a shape.
+- Measured and left out: a per-voxel distance field (8x the memory, not faster) and a mask of completely full 4^3 blocks (no gain).
 
 ## Far regions
 
