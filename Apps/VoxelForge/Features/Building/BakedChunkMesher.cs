@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace VoxelForge.Native;
@@ -41,10 +43,11 @@ internal static class BakedChunkMesher
                 AddOuterFaces(placement, useCubeFallback ? BakedBlockShape.Cube : placement.Shape,
                     isSolid, shapeAt, faceLight, cullHiddenFaces, surfaces);
             }
+            var dense = new PlaneRow[Plane];
             foreach (var pair in surfaces)
             {
                 token.ThrowIfCancellationRequested();
-                Merge(pair.Key, pair.Value, regionOffsetX, regionOffsetY, regionOffsetZ, output);
+                Merge(pair.Key, pair.Value, dense, regionOffsetX, regionOffsetY, regionOffsetZ, output);
             }
         }
 
@@ -195,93 +198,78 @@ internal static class BakedChunkMesher
                 int bits = neighbor is null ? mask : mask & ~neighbor.EdgeRow(face ^ 1, row);
                 if (bits == 0) continue;
                 int rowIndex = cellV * Cell + row;
-                rows.TryGetValue(rowIndex, out PlaneRow rowMask);
-                rowMask.Add(offset, bits);
-                rows[rowIndex] = rowMask;
+                CollectionsMarshal.GetValueRefOrAddDefault(rows, rowIndex, out _).Add(offset, bits);
             }
         }
     }
 
+    /// <summary>256 microvoxel columns of one plane row.</summary>
+    [InlineArray(Words)]
     private struct PlaneRow
     {
-        private ulong _a, _b, _c, _d;
+        public const int Words = 4;
+        private ulong _word;
 
-        public void Add(int start, int bits)
-        {
-            int word = start >> 6;
-            int shift = start & 63;
-            ulong value = (ulong)(uint)bits << shift;
-            switch (word)
-            {
-                case 0: _a |= value; if (shift > 48) _b |= (ulong)(uint)bits >> (64 - shift); break;
-                case 1: _b |= value; if (shift > 48) _c |= (ulong)(uint)bits >> (64 - shift); break;
-                case 2: _c |= value; if (shift > 48) _d |= (ulong)(uint)bits >> (64 - shift); break;
-                case 3: _d |= value; break;
-                default: throw new ArgumentOutOfRangeException(nameof(start));
-            }
-        }
-
-        public readonly bool Contains(int column)
-        {
-            ulong word = (column >> 6) switch
-            {
-                0 => _a, 1 => _b, 2 => _c, 3 => _d, _ => 0
-            };
-            return (word & (1UL << (column & 63))) != 0;
-        }
-
-        public readonly bool TryGetFirst(out int column)
-        {
-            if (_a != 0) { column = BitOperations.TrailingZeroCount(_a); return true; }
-            if (_b != 0) { column = 64 + BitOperations.TrailingZeroCount(_b); return true; }
-            if (_c != 0) { column = 128 + BitOperations.TrailingZeroCount(_c); return true; }
-            if (_d != 0) { column = 192 + BitOperations.TrailingZeroCount(_d); return true; }
-            column = 0;
-            return false;
-        }
-
-        public void Remove(int column)
-        {
-            ulong mask = ~(1UL << (column & 63));
-            switch (column >> 6)
-            {
-                case 0: _a &= mask; break;
-                case 1: _b &= mask; break;
-                case 2: _c &= mask; break;
-                case 3: _d &= mask; break;
-            }
-        }
+        /// <summary>Sets up to 16 bits; runs from one block never cross a word.</summary>
+        public void Add(int start, int bits) => this[start >> 6] |= (ulong)(uint)bits << (start & 63);
     }
 
-    private static void Merge(in Surface surface, Dictionary<int, PlaneRow> rows,
+    // Binary greedy merge: runs come from trailing-zero counts and whole rows
+    // are tested and cleared a word at a time.
+    private static void Merge(in Surface surface, Dictionary<int, PlaneRow> rows, PlaneRow[] dense,
         int regionOffsetX, int regionOffsetY, int regionOffsetZ, List<PackedVoxelVertex> output)
     {
-        bool Has(int u, int v) => rows.TryGetValue(v, out PlaneRow row) && row.Contains(u);
-        for (int v = 0; v < Plane; v++)
+        PlaneRow used = default;
+        foreach (var pair in rows)
         {
-            if (!rows.TryGetValue(v, out PlaneRow current)) continue;
-            while (current.TryGetFirst(out int u))
+            dense[pair.Key] = pair.Value;
+            used[pair.Key >> 6] |= 1UL << (pair.Key & 63);
+        }
+
+        // Every set bit is consumed, so the scratch rows end up cleared again.
+        for (int usedWord = 0; usedWord < PlaneRow.Words; usedWord++)
+        for (ulong pending = used[usedWord]; pending != 0; pending &= pending - 1)
+        {
+            int v = usedWord * 64 + BitOperations.TrailingZeroCount(pending);
+            for (int word = 0; word < PlaneRow.Words; word++)
             {
-                int width = 1;
-                while (u + width < Plane && Has(u + width, v)) width++;
-                int height = 1;
-                for (; v + height < Plane; height++)
+                while (dense[v][word] != 0)
                 {
-                    int x = u;
-                    while (x < u + width && Has(x, v + height)) x++;
-                    if (x < u + width) break;
-                }
+                    int bit = BitOperations.TrailingZeroCount(dense[v][word]);
+                    int u = word * 64 + bit;
+                    // Shifted-in zeros stop the count at the end of the word.
+                    int width = BitOperations.TrailingZeroCount(~(dense[v][word] >> bit));
+                    int lastWord = word;
+                    if (bit + width == 64)
+                        while (++lastWord < PlaneRow.Words)
+                        {
+                            int more = BitOperations.TrailingZeroCount(~dense[v][lastWord]);
+                            width += more;
+                            if (more < 64) break;
+                        }
+                    lastWord = (u + width - 1) >> 6;
 
-                for (int y = v; y < v + height; y++)
-                {
-                    if (!rows.TryGetValue(y, out PlaneRow row)) continue;
-                    for (int x = u; x < u + width; x++) row.Remove(x);
-                    rows[y] = row;
-                }
+                    PlaneRow mask = default;
+                    for (int w = word; w <= lastWord; w++)
+                    {
+                        int low = Math.Max(u - w * 64, 0);
+                        int count = Math.Min(u + width - w * 64, 64) - low;
+                        mask[w] = (ulong.MaxValue >> (64 - count)) << low;
+                        dense[v][w] &= ~mask[w];
+                    }
 
-                AddQuad(output, surface.Face, surface.Slice, u, v, width, height, surface.Layer,
-                    surface.Sunlight / 7f, 0f, regionOffsetX, regionOffsetY, regionOffsetZ);
-                rows.TryGetValue(v, out current);
+                    int height = 1;
+                    for (; v + height < Plane; height++)
+                    {
+                        int w = word;
+                        while (w <= lastWord && (dense[v + height][w] & mask[w]) == mask[w]) w++;
+                        if (w <= lastWord) break;
+                        for (w = word; w <= lastWord; w++) dense[v + height][w] &= ~mask[w];
+                    }
+
+                    AddQuad(output, surface.Face, surface.Slice, u, v, width, height, surface.Layer,
+                        surface.Sunlight / 7f, 0f, regionOffsetX, regionOffsetY, regionOffsetZ);
+                }
             }
         }
     }
