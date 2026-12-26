@@ -9,6 +9,7 @@ internal static class WorldSwitchDiagnostics
         EditsDuringSaveAreSavedBeforeReplace();
         AbortReplacesNothing();
         MissingStarsAreKept();
+        SaveCommittedDuringSnapshotWriteWins();
     }
 
     private static void Check(bool ok, string what)
@@ -65,5 +66,29 @@ internal static class WorldSwitchDiagnostics
         Check(shown.Count == 8 && !shown.Contains("gone"), "missing star shown");
         Check(!StarRules.IsFull(stars, id => id != "gone"), "missing star counts");
         Check(StarRules.IsFull([.. stars, "i"], id => id != "gone"), "nine stars not full");
+    }
+
+    private static void SaveCommittedDuringSnapshotWriteWins()
+    {
+        string folder = Directory.CreateTempSubdirectory("vf-stamp-").FullName;
+        try
+        {
+            string world = Path.Combine(folder, "world.vxf"), manifest = Path.Combine(folder, "manifest.json");
+            StampedFile.ReplaceAsync(world, stream =>
+            {
+                Thread.Sleep(50);
+                File.WriteAllText(manifest, "newer");   // an autosave commits mid-write
+                Thread.Sleep(50);
+                stream.WriteByte(1);
+            }).GetAwaiter().GetResult();
+            Check(WorldPersistenceSourceSelector.Select(true, File.GetLastWriteTimeUtc(world),
+                true, File.GetLastWriteTimeUtc(manifest)) == WorldPersistenceSource.Autosave, "older snapshot wins");
+            Check(File.ReadAllBytes(world).Length == 1 && Directory.GetFiles(folder).Length == 2, "snapshot not replaced cleanly");
+
+            Thread.Sleep(50);
+            StampedFile.ReplaceAsync(world, stream => stream.WriteByte(2)).GetAwaiter().GetResult();
+            Check(File.GetLastWriteTimeUtc(world) > File.GetLastWriteTimeUtc(manifest), "later snapshot not newer");
+        }
+        finally { Directory.Delete(folder, recursive: true); }
     }
 }

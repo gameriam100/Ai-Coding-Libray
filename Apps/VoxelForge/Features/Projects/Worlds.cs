@@ -285,12 +285,17 @@ public partial class MainWindow
     {
         if (_connectedActionTask is Task connected) await connected;
         while (_selectionOperationInProgress) await Task.Delay(10);
+        DrainEdits();
+        await FlushAutosaveAsync();
+        await SaveActiveWorldSnapshotAsync();
+    }
+
+    private void DrainEdits()
+    {
         FinalizePointerInteractions();
         while (_placeQueue.Count > 0) FlushEditQueue(_placeQueue, place: true, immediateBuild: false);
         while (_breakQueue.Count > 0) FlushEditQueue(_breakQueue, place: false, immediateBuild: false);
         FlushPendingEditChunkChanges(force: true);
-        await FlushAutosaveAsync();
-        await SaveActiveWorldSnapshotAsync();
     }
 
     private void ApplyWorld(string id, WorldRead read, bool unblock)
@@ -348,40 +353,23 @@ public partial class MainWindow
         }
     }
 
-    private async Task SaveActiveWorldSnapshotAsync(
-        RleVoxelWorld.Snapshot? preparedSnapshot = null,
-        ProjectDto? preparedMetadata = null)
+    private async Task SaveActiveWorldSnapshotAsync()
     {
+        // An autosave already being written holds older state and must not end up newer than this.
+        while (_autosaveInProgress && !_exitPersistenceDisabled) await Task.Delay(10);
         // Before startup has applied the world, or while one is replaced, _voxels is not this world.
         if (_exitPersistenceDisabled || !_editorStateInitialized || _loadingProject || _isBuildingCustomBlock ||
             string.IsNullOrWhiteSpace(_activeWorldId) || SavingBlocked)
             return;
         long snapshotStarted = Stopwatch.GetTimestamp();
-        bool capturedHere = preparedSnapshot is null || preparedMetadata is null;
-        RleVoxelWorld.Snapshot snapshot = preparedSnapshot ?? _voxels.CaptureSnapshot();
-        ProjectDto metadata = preparedMetadata ?? CreateProjectDto(includeBlocks: false);
-        // World switching and export supply an immutable snapshot/metadata pair.
-        // Ordinary autosaves use the incremental chunk manifest instead.
-        if (capturedHere)
-            _performancePhases.RecordAutosaveSnapshotPreparation(Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
-        string destination = WorldFilePath(_activeWorldId);
-        string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            await Task.Run(() =>
-            {
-                long writeStarted = Stopwatch.GetTimestamp();
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    WriteBinaryProject(stream, metadata, snapshot);
-                File.Move(temporary, destination, true);
-                _performancePhases.RecordAutosaveBackgroundWrite(Stopwatch.GetElapsedTime(writeStarted).TotalMilliseconds);
-            });
-        }
-        finally
-        {
-            try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
-        }
+        RleVoxelWorld.Snapshot snapshot = _voxels.CaptureSnapshot();
+        ProjectDto metadata = CreateProjectDto(includeBlocks: false);
+        _performancePhases.RecordAutosaveSnapshotPreparation(Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds);
+        long writeStarted = Stopwatch.GetTimestamp();
+        // No await since the capture: the file is dated by it, so a later autosave stays newer.
+        await StampedFile.ReplaceAsync(WorldFilePath(_activeWorldId),
+            stream => WriteBinaryProject(stream, metadata, snapshot));
+        _performancePhases.RecordAutosaveBackgroundWrite(Stopwatch.GetElapsedTime(writeStarted).TotalMilliseconds);
     }
 
     private async void ExportWorldZip_Click(object sender, RoutedEventArgs e)
@@ -397,13 +385,21 @@ public partial class MainWindow
         if (dialog.ShowDialog(this) != true) return;
         using IDisposable? gate = TryBeginWorldSwitch();
         if (gate is null || !_worlds.Contains(world)) return;
+        await ExportWorldAsync(world, dialog.FileName);
+    }
 
-        string destinationPath = dialog.FileName;
+    /// <summary>The caller holds the gate.</summary>
+    private async Task ExportWorldAsync(WorldRecord world, string destinationPath)
+    {
         string temporary = destinationPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             if (world.Id == _activeWorldId)
-                await SaveOpenWorldAsync();
+            {
+                // No autosave flush: it waits for a running Generate, and the snapshot is all the ZIP needs.
+                DrainEdits();
+                await SaveActiveWorldSnapshotAsync();
+            }
             string worldFile = WorldFilePath(world.Id);
             if (!File.Exists(worldFile)) throw new FileNotFoundException("The world data file is missing.");
 
