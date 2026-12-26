@@ -151,6 +151,9 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _presentUvScaleLoc, _presentUvMaxLoc;
     private bool _multisampleUnavailable;
     private double _uploadTimeCapMilliseconds = 2.5;
+    // What this frame's chunk uploads used of that cap; far meshes share the rest.
+    private int _frameUploads;
+    private double _frameUploadMilliseconds;
     private long _scaledGpuBytes;
     private bool _scaledFramebufferUnavailable;
     // native OpenTK renderer's presentation target remains stable until the viewport/context is
