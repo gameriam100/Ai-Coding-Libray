@@ -66,7 +66,7 @@ public partial class MainWindow
         return last with { Point = new Point3D(inside[0], inside[1], inside[2]), Distance = t };
     }
 
-    private HitInfo? GetBlockHit(Point point)
+    private HitInfo? GetBlockHit(Point point, double? within = null)
     {
         var ray = GetRay(point);
         if (ray is null) return null;
@@ -78,7 +78,7 @@ public partial class MainWindow
 
         // An empty ray must not walk thousands of blocks through the voxel store.
         // The editor can still reach the full visible world plus its camera offset.
-        double reach = BuildViewModeRules.Reach(_buildViewMode, _infiniteRange || _twoDMode,
+        double reach = within ?? BuildViewModeRules.Reach(_buildViewMode, _infiniteRange || _twoDMode,
             _blockRange, GetEditorRayTraceReachBlocks());
         HitInfo? blockHit = null;
         double enter = double.NegativeInfinity;

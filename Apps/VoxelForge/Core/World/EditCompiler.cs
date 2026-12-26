@@ -24,6 +24,8 @@ internal sealed record ClipStamp(VoxelClip Clip, Cell Origin, ushort[] Materials
 internal sealed class EditOps
 {
     public readonly List<(Cell Min, Cell Max)> Erase = [];
+    /// <summary>Boxes that lose their microvoxels only; a filled box keeps the lights of unchanged blocks.</summary>
+    public readonly List<(Cell Min, Cell Max)> EraseMicro = [];
     /// <summary>Vertical runs of one material (0 removes blocks).</summary>
     public readonly List<(int X, int Z, int StartY, int Length, ushort Material)> Runs = [];
     public readonly List<ClipStamp> Clips = [];
@@ -84,6 +86,7 @@ internal static class EditCompiler
     {
         var work = new Work(source, world, token);
         foreach ((Cell min, Cell max) in ops.Erase) work.Erase(min, max);
+        foreach ((Cell min, Cell max) in ops.EraseMicro) work.EraseMicro(min, max);
         foreach ((int x, int z, int y, int length, ushort material) in ops.Runs)
             work.Write(x, z, y, length, material);
         foreach (ClipStamp stamp in ops.Clips) work.Stamp(stamp, compactMinimum);
@@ -180,15 +183,36 @@ internal static class EditCompiler
 
         public void Erase(Cell min, Cell max)
         {
-            for (int x = Math.Max(min.X, -world.MaxHorizontal); x <= Math.Min(max.X, world.MaxHorizontal); x++)
-            for (int z = Math.Max(min.Z, -world.MaxHorizontal); z <= Math.Min(max.Z, world.MaxHorizontal); z++)
-                Write(x, z, min.Y, (int)Math.Min(int.MaxValue, (long)max.Y - min.Y + 1), 0);
+            // Only what is there: a huge box around a few blocks costs no more than the blocks.
+            foreach ((ColumnKey key, Dictionary<int, RleVoxelRun[]> column) in source.Columns)
+            {
+                int originX = key.ChunkX * ColumnKey.Width, originZ = key.ChunkZ * ColumnKey.Width;
+                int originY = key.Section * ColumnKey.Height;
+                if (originY > max.Y || originY + ColumnKey.Height <= min.Y) continue;
+                foreach (int index in column.Keys)
+                {
+                    int x = originX + index % ColumnKey.Width, z = originZ + index / ColumnKey.Width;
+                    if (x < min.X || x > max.X || z < min.Z || z > max.Z) continue;
+                    int from = Math.Max(min.Y, originY), to = Math.Min(max.Y, originY + ColumnKey.Height - 1);
+                    Write(x, z, from, to - from + 1, 0);
+                }
+            }
 
-            bool Inside(Cell c) => c.X >= min.X && c.X <= max.X && c.Y >= min.Y && c.Y <= max.Y && c.Z >= min.Z && c.Z <= max.Z;
-            foreach (Cell cell in source.Pages.Keys)
-                if (Inside(cell)) _pages[cell] = null;
             foreach (Cell cell in source.Lights.Keys)
-                if (Inside(cell)) _lights[cell] = null;
+                if (Inside(cell, min, max)) _lights[cell] = null;
+            EraseMicro(min, max);
+        }
+
+        private static bool Inside(Cell c, Cell min, Cell max) =>
+            c.X >= min.X && c.X <= max.X && c.Y >= min.Y && c.Y <= max.Y && c.Z >= min.Z && c.Z <= max.Z;
+
+        public void EraseMicro(Cell min, Cell max)
+        {
+            foreach (Cell cell in source.Pages.Keys)
+            {
+                Tick();
+                if (Inside(cell, min, max)) _pages[cell] = null;
+            }
             if (source.Regions.Length > 0)
             {
                 var box = new MicroVoxelRegionBounds(checked(min.X * 16), checked(min.Y * 16), checked(min.Z * 16),

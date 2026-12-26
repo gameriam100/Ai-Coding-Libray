@@ -27,18 +27,10 @@ public partial class MainWindow
         _strokeUndoCaptured = true;
     }
 
-    private bool ApplyPlaceCentersBatch(
-        IReadOnlyList<Cell> centers,
-        bool immediateBuild = true,
-        bool captureUndo = true,
-        Cell? refreshBoundsMin = null,
-        Cell? refreshBoundsMax = null,
-        BlockDefinition? selectedOverride = null,
-        bool deferSideEffects = false,
-        Action<IReadOnlyList<Cell>>? onApplied = null)
+    private bool ApplyPlaceCentersBatch(IReadOnlyList<Cell> centers, bool immediateBuild)
     {
         if (centers.Count == 0) return false;
-        BlockDefinition selected = selectedOverride ?? PlacementBlock;
+        BlockDefinition selected = PlacementBlock;
         bool customShape = selected.CustomShapeVoxels is { Length: 4096 };
         if (selected.CustomShapeVoxels is { Length: 4096 } shapeData &&
             !shapeData.Any(static occupied => occupied))
@@ -56,28 +48,14 @@ public partial class MainWindow
             MaterialOf(selected), LiveWorld, PlayerBody()).Cells;
 
         if (candidates.Count == 0) return false;
-        if (captureUndo) CaptureStrokeUndo();
+        CaptureStrokeUndo();
         List<Cell> applied = SetVoxelsBatch(candidates.Select(cell =>
             new KeyValuePair<Cell, BlockDefinition>(cell, selected)));
         if (applied.Count == 0) return false;
-        if (immediateBuild)
-        {
-            if (refreshBoundsMin is Cell min && refreshBoundsMax is Cell max)
-                RefreshChunksForBounds(min, max, immediateBuild: true);
-            else
-                RefreshChunksForCells(applied, immediateBuild: true);
-        }
-        else if (!deferSideEffects)
-        {
-            foreach (Cell cell in applied) _pendingRenderCells.Add(cell);
-        }
-
-        if (!deferSideEffects)
-        {
-            EmitEditFeedback(applied, placing: true);
-            ScheduleAutosave();
-        }
-        onApplied?.Invoke(applied);
+        if (immediateBuild) RefreshChunksForCells(applied, immediateBuild: true);
+        else foreach (Cell cell in applied) _pendingRenderCells.Add(cell);
+        EmitEditFeedback(applied, placing: true);
+        ScheduleAutosave();
         return true;
     }
 

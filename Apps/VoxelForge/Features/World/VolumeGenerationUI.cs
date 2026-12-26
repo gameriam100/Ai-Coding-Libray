@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 
 namespace VoxelForge.Native;
@@ -22,16 +23,12 @@ public partial class MainWindow
     private bool _volumeGenerationPanelInitialized;
     private bool _volumeGenerationShutdownWaitInProgress;
     private bool _volumeGenerationRunning;
-    private bool _volumeGenerationProducerComplete;
     private bool _volumeGenerationGenerationCompleted;
+    private bool _volumeGenerationAdded;
     private bool _volumeGenerationRenderComplete;
-    private bool _volumeGenerationCancelled;
     private bool _volumeGenerationAwaitingRenderResidency;
-    private int _volumeGenerationReceivedBatches;
-    private int _volumeGenerationCommittedBatches;
-    private int _volumeGenerationStaleBatches;
-    private double _volumeGenerationDispatcherApplyMilliseconds;
-    private double _volumeGenerationWorstDispatcherApplyMilliseconds;
+    private int _volumeGenerationBatches;
+    private Stopwatch? _volumeGenerationDrawStopwatch;
     private long _volumeGenerationInitialGpuRefusedBytes;
     private long _volumeGenerationInitialGpuRefusalEvents;
     private string _volumeGenerationPhase = "Idle";
@@ -211,6 +208,13 @@ public partial class MainWindow
                 width, height, depth,
                 pattern, materialId, seed, occupancyBasisPoints);
             estimate = VolumeGenerationPreflight.Estimate(request);
+            if (!VolumeGenerationPreflight.FitsMemory(estimate, pattern, MemoryBudget.FreePhysicalBytes()))
+            {
+                error = "Low memory";
+                request = null;
+                repeatedPattern = null;
+                return false;
+            }
 
             const int microChunkEdge = RenderChunkSize * 16;
             long chunksX = CountGenerationChunks(originX, width, microChunkEdge);
@@ -375,16 +379,11 @@ public partial class MainWindow
         _volumeGenerationInitialGpuRefusalEvents = MemoryBudget.GpuRefusalEvents;
         _volumeGenerationRenderTargets.Clear();
         _volumeGenerationRunning = true;
-        _volumeGenerationProducerComplete = false;
         _volumeGenerationGenerationCompleted = false;
+        _volumeGenerationAdded = false;
         _volumeGenerationRenderComplete = false;
-        _volumeGenerationCancelled = false;
         _volumeGenerationAwaitingRenderResidency = false;
-        _volumeGenerationReceivedBatches = 0;
-        _volumeGenerationCommittedBatches = 0;
-        _volumeGenerationStaleBatches = 0;
-        _volumeGenerationDispatcherApplyMilliseconds = 0;
-        _volumeGenerationWorstDispatcherApplyMilliseconds = 0;
+        _volumeGenerationBatches = 0;
         _volumeGenerationPhase = "Starting…";
 
         VolumeGenerationConfigurationPanel.IsEnabled = false;
@@ -403,211 +402,139 @@ public partial class MainWindow
         VolumeGenerationOptions options,
         VolumeGenerationLease lease)
     {
-        VolumeGenerationCommitScope? commitScope = null;
         try
         {
-            await foreach (VolumeGenerationBatch batch in _volumeGenerationCoordinator.GenerateAsync(
-                    request,
-                    lease,
-                    _cpuWorkerScheduler,
-                    options,
-                    repeatedPattern,
-                    _volumeGenerationMetrics,
-                    canAdmitBatch: () =>
-                        !_renderShutdown.IsCancellationRequested && MemoryBudget.CanAdmitChunk(),
-                    cancellationToken: _renderShutdown.Token).ConfigureAwait(false))
+            // Generated off the UI thread; the world changes once, at the end.
+            List<MicroVoxelRegionDescriptor> regions = await Task.Run(() =>
+                CollectGeneratedRegionsAsync(request, repeatedPattern, options, lease));
+            _volumeGenerationGenerationCompleted = true;
+            _volumeGenerationPhase = "Adding…";
+            UpdateVolumeGenerationProgress();
+
+            string refusal = await AddGeneratedRegionsAsync(regions, lease);
+            if (refusal.Length > 0)
             {
-                await InvokeVolumeGenerationUiAsync(() =>
-                {
-                    if (!batch.IsCurrent(lease))
-                    {
-                        _volumeGenerationStaleBatches++;
-                        return;
-                    }
-
-                    _volumeGenerationReceivedBatches++;
-                    bool hasData = batch.Regions.Count > 0 ||
-                        batch.Pages.Any(page => page.OccupiedCount > 0);
-                    if (hasData)
-                    {
-                        commitScope ??= BeginVolumeGenerationCommit(lease);
-                        var applyTimer = Stopwatch.StartNew();
-                        VolumeGenerationBatchCommitResult result = commitScope.Commit(batch);
-                        applyTimer.Stop();
-                        _volumeGenerationDispatcherApplyMilliseconds += applyTimer.Elapsed.TotalMilliseconds;
-                        _volumeGenerationWorstDispatcherApplyMilliseconds = Math.Max(
-                            _volumeGenerationWorstDispatcherApplyMilliseconds,
-                            applyTimer.Elapsed.TotalMilliseconds);
-
-                        if (result == VolumeGenerationBatchCommitResult.StaleGenerationRejected)
-                        {
-                            _volumeGenerationStaleBatches++;
-                        }
-                        else
-                        {
-                            _volumeGenerationCommittedBatches++;
-                            TrackVolumeGenerationRenderTargets(batch);
-                        }
-                    }
-
-                    _volumeGenerationPhase = IsVolumeGenerationMemoryPaused()
-                        ? "Paused: memory"
-                        : "Generating…";
-                    UpdateVolumeGenerationProgress();
-                }).ConfigureAwait(false);
+                _volumeGenerationPhase = refusal;
+                ShowStatus(refusal);
             }
-
-            await InvokeVolumeGenerationUiAsync(() =>
+            else
             {
-                commitScope?.Complete();
-                _volumeGenerationProducerComplete = true;
-                CancelVolumeGenerationButton.IsEnabled = false;
-                _volumeGenerationGenerationCompleted = true;
+                _volumeGenerationAdded = true;
+                ShowStatus("\u2714 Generate");
+                _volumeGenerationRenderTargets.UnionWith(_swappedChunks);
+                _volumeGenerationDrawStopwatch = Stopwatch.StartNew();
+                _volumeGenerationAwaitingRenderResidency = true;
                 _volumeGenerationPhase = "Drawing…";
-                UpdateVolumeGenerationProgress();
-            }).ConfigureAwait(false);
-
-            await WaitForVolumeGenerationRenderResidencyAsync(lease);
+            }
         }
         catch (OperationCanceledException) when (
             lease.CancellationToken.IsCancellationRequested || _renderShutdown.IsCancellationRequested)
         {
-            await InvokeVolumeGenerationUiAsync(() =>
-            {
-                commitScope?.Cancel();
-                _volumeGenerationProducerComplete = true;
-                _volumeGenerationCancelled = true;
-                _volumeGenerationPhase = commitScope?.HasCommittedChanges == true
-                    ? "Partly done"
-                    : "Canceled";
-                UpdateVolumeGenerationProgress();
-            }).ConfigureAwait(false);
+            _volumeGenerationPhase = "Canceled";
         }
         catch (Exception exception)
         {
-            await InvokeVolumeGenerationUiAsync(() =>
-            {
-                commitScope?.Cancel();
-                _volumeGenerationProducerComplete = true;
-                _volumeGenerationPhase = commitScope?.HasCommittedChanges == true
-                    ? "Partly failed"
-                    : "Failed";
-                System.Diagnostics.Trace.WriteLine($"Generate failed: {exception}");
-                UpdateVolumeGenerationProgress();
-                ShowStatus("Generate failed");
-            }).ConfigureAwait(false);
+            _volumeGenerationPhase = exception is OutOfMemoryException ? "Too big" : "Failed";
+            System.Diagnostics.Trace.WriteLine($"Generate failed: {exception}");
+            ShowStatus(exception is OutOfMemoryException ? "Too big" : "Generate failed");
         }
         finally
         {
-            await InvokeVolumeGenerationUiAsync(() => commitScope?.Dispose()).ConfigureAwait(false);
-            await InvokeVolumeGenerationUiAsync(() =>
-            {
-                _volumeGenerationRunning = false;
-                _activeVolumeGenerationLease = null;
-                VolumeGenerationConfigurationPanel.IsEnabled = true;
-                StartVolumeGenerationButton.IsEnabled = !_renderShutdown.IsCancellationRequested;
-                CancelVolumeGenerationButton.IsEnabled = false;
-                UpdateVolumeGenerationProgress();
-                _volumeGenerationStopwatch?.Stop();
-                if (!_volumeGenerationAwaitingRenderResidency)
-                    _volumeGenerationUiTimer.Stop();
-                _volumeGenerationTask = null;
-            }).ConfigureAwait(false);
-        }
-    }
-
-    private Task InvokeVolumeGenerationUiAsync(Action action)
-    {
-        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
-            return Task.CompletedTask;
-        return Dispatcher.InvokeAsync(action, DispatcherPriority.Background).Task;
-    }
-
-    private void TrackVolumeGenerationRenderTargets(VolumeGenerationBatch batch)
-    {
-        Dispatcher.VerifyAccess();
-        foreach (MicroVoxelRegionDescriptor region in batch.Regions)
-            AddVolumeGenerationRenderTargets(region.Bounds);
-
-        foreach (VolumeGenerationPage page in batch.Pages)
-        {
-            if (page.OccupiedCount == 0) continue;
-            AddVolumeGenerationRenderTargets(GetGeneratedPageBounds(page.PageX, page.PageY, page.PageZ));
-        }
-    }
-
-    private void AddVolumeGenerationRenderTargets(MicroVoxelRegionBounds bounds)
-    {
-        foreach (RenderChunkKey key in GetMicroRenderChunkKeys(bounds))
-        {
-            if (key.Y >= 0 && key.Y * RenderChunkSize < WorldHeight)
-                _volumeGenerationRenderTargets.Add(key);
-        }
-    }
-
-    private async Task WaitForVolumeGenerationRenderResidencyAsync(VolumeGenerationLease lease)
-    {
-        if (_volumeGenerationRenderTargets.Count == 0)
-        {
-            _volumeGenerationRenderComplete = true;
-            _volumeGenerationPhase = "Nothing added";
+            _volumeGenerationRunning = false;
+            _activeVolumeGenerationLease = null;
+            VolumeGenerationConfigurationPanel.IsEnabled = true;
+            StartVolumeGenerationButton.IsEnabled = !_renderShutdown.IsCancellationRequested;
+            CancelVolumeGenerationButton.IsEnabled = false;
             UpdateVolumeGenerationProgress();
-            return;
+            _volumeGenerationStopwatch?.Stop();
+            if (!_volumeGenerationAwaitingRenderResidency)
+                _volumeGenerationUiTimer.Stop();
+            _volumeGenerationTask = null;
         }
-
-        if (!_openGlAvailable || !_renderChunksEnabled)
-        {
-            _volumeGenerationAwaitingRenderResidency = false;
-            _volumeGenerationPhase = "Done";
-            UpdateVolumeGenerationProgress();
-            return;
-        }
-
-        var timeout = Stopwatch.StartNew();
-        while (timeout.Elapsed < TimeSpan.FromSeconds(12) &&
-               !lease.CancellationToken.IsCancellationRequested &&
-               !_renderShutdown.IsCancellationRequested &&
-               !IsVolumeGenerationRenderComplete())
-        {
-            await Task.Delay(150, _renderShutdown.Token).ConfigureAwait(false);
-            await InvokeVolumeGenerationUiAsync(UpdateVolumeGenerationProgress).ConfigureAwait(false);
-        }
-
-        await InvokeVolumeGenerationUiAsync(() =>
-        {
-            if (lease.CancellationToken.IsCancellationRequested || _renderShutdown.IsCancellationRequested)
-            {
-                _volumeGenerationAwaitingRenderResidency = false;
-                _volumeGenerationPhase = "Done";
-            }
-            else if (IsVolumeGenerationRenderComplete())
-            {
-                _volumeGenerationRenderComplete = true;
-                _volumeGenerationAwaitingRenderResidency = false;
-                _volumeGenerationPhase = "Done";
-            }
-            else
-            {
-                _volumeGenerationAwaitingRenderResidency = true;
-                _volumeGenerationPhase =
-                    "Still drawing";
-            }
-            UpdateVolumeGenerationProgress();
-        }).ConfigureAwait(false);
     }
 
-    private bool IsVolumeGenerationRenderComplete()
+    /// <summary>Runs on a worker.</summary>
+    private async Task<List<MicroVoxelRegionDescriptor>> CollectGeneratedRegionsAsync(
+        VolumeGenerationRequest request,
+        VolumeGenerationPatternTemplate? repeatedPattern,
+        VolumeGenerationOptions options,
+        VolumeGenerationLease lease)
     {
-        Dispatcher.VerifyAccess();
-        if (!_openGlAvailable || !_renderChunksEnabled) return false;
-        foreach (RenderChunkKey key in _volumeGenerationRenderTargets)
+        var regions = new List<MicroVoxelRegionDescriptor>();
+        await foreach (VolumeGenerationBatch batch in _volumeGenerationCoordinator.GenerateAsync(
+                request,
+                lease,
+                _cpuWorkerScheduler,
+                options,
+                repeatedPattern,
+                _volumeGenerationMetrics,
+                canAdmitBatch: HasGenerationMemory,
+                cancellationToken: _renderShutdown.Token).ConfigureAwait(false))
         {
-            if (!_chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key))
-                return false;
+            if (!batch.IsCurrent(lease)) continue;
+            regions.AddRange(batch.Regions);
+            foreach (VolumeGenerationPage page in batch.Pages)
+                if (page.OccupiedCount > 0) regions.Add(VolumeGenerationMerge.ToRegion(page));
+            Interlocked.Increment(ref _volumeGenerationBatches);
         }
+        return regions;
+    }
 
-        return _renderBackend.PendingChunkUploadCount == 0 &&
-               _activeChunkBuildJobs == 0;
+    private static bool HasGenerationMemory() =>
+        MemoryBudget.FreePhysicalBytes() >= VolumeGenerationPreflight.MemoryReserveBytes;
+
+    /// <summary>Swaps the regions in as one undoable edit. Returns why not, or "".</summary>
+    private async Task<string> AddGeneratedRegionsAsync(
+        List<MicroVoxelRegionDescriptor> regions, VolumeGenerationLease lease)
+    {
+        if (regions.Count == 0) return "Nothing added";
+        CancellationToken token = lease.CancellationToken;
+        // One world edit at a time.
+        while (_selectionOperationInProgress) await Task.Delay(30, token);
+        _selectionOperationInProgress = true;
+        SelectionApplyButton.IsEnabled = false;
+        BeginAutosaveBatch();
+        try
+        {
+            // The player may keep building meanwhile: then it is worked out again.
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                long revision = _voxelRevision;
+                EditSource source = CaptureEditSource([]);
+                CustomShapeCollisionMap collision = _customShapeCollision;
+                PreparedEdit? prepared = await Task.Run(() =>
+                    VolumeGenerationMerge.Compile(source, regions, token) is { } target
+                        ? PrepareEdit(source, target, [], collision, token)
+                        : null);
+                token.ThrowIfCancellationRequested();
+                if (_voxelRevision != revision) continue;
+                if (prepared is null) return "Space used";
+                if (!FitsWorldLimits(prepared)) return "World full";
+                PushUndo();
+                _strokeUndoCaptured = false;
+                SwapInEdit(prepared);
+                ScheduleAutosave();
+                OutlineUntilDrawn(_swappedChunks);
+                return "";
+            }
+            return "Stopped";
+        }
+        finally
+        {
+            _selectionOperationInProgress = false;
+            SelectionApplyButton.IsEnabled = true;
+            EndAutosaveBatch();
+            UpdateStats();
+        }
+    }
+
+    private bool IsVolumeGenerationChunkDrawn(RenderChunkKey key)
+    {
+        if (!AwaitsRebuild(key)) return true;
+        Point3D camera = GetBuildPriorityCameraPosition();
+        return !IsChunkWithinRenderRange(key, (int)Math.Floor(camera.X / RenderChunkSize),
+            (int)Math.Floor(camera.Y / RenderChunkSize), (int)Math.Floor(camera.Z / RenderChunkSize),
+            HorizontalRenderDistanceChunks, VerticalRenderDistanceChunks);
     }
 
     private void CancelVolumeGeneration_Click(object sender, RoutedEventArgs e)
@@ -627,15 +554,17 @@ public partial class MainWindow
         _volumeGenerationGate.CancelCurrent();
     }
 
-    private bool IsVolumeGenerationMemoryPaused() =>
-        MemoryBudget.Pressure != MemoryPressure.Normal || !MemoryBudget.CanAdmitChunk();
-
     private void VolumeGenerationUiTimer_Tick(object? sender, EventArgs e)
     {
-        if (_volumeGenerationGenerationCompleted &&
-            !_volumeGenerationRenderComplete &&
-            _volumeGenerationRenderTargets.Count > 0 &&
-            IsVolumeGenerationRenderComplete())
+        if (_volumeGenerationRunning && !_volumeGenerationGenerationCompleted &&
+            _activeVolumeGenerationLease?.CancellationToken.IsCancellationRequested == false)
+            _volumeGenerationPhase = HasGenerationMemory() ? "Generating…" : "Paused: memory";
+
+        // A chunk that is culled may never be built, so the wait ends by itself.
+        if (_volumeGenerationAwaitingRenderResidency &&
+            (!_openGlAvailable || !_renderChunksEnabled ||
+             _volumeGenerationDrawStopwatch?.Elapsed > TimeSpan.FromSeconds(12) ||
+             _volumeGenerationRenderTargets.All(IsVolumeGenerationChunkDrawn)))
         {
             _volumeGenerationRenderComplete = true;
             _volumeGenerationAwaitingRenderResidency = false;
@@ -652,45 +581,27 @@ public partial class MainWindow
         if (!_volumeGenerationPanelInitialized) return;
 
         VolumeGenerationStatusText.Text = _volumeGenerationPhase;
-        VolumeGenerationCancelStatusText.Text = _volumeGenerationCancelled
-            ? "Partly kept"
-            : "";
-
         VolumeGenerationProgressBar.Value = GetVolumeGenerationGenerationProgress() * 100.0;
-        VolumeGenerationCommitProgressBar.Value = GetVolumeGenerationCommitProgress() * 100.0;
+        VolumeGenerationCommitProgressBar.Value = _volumeGenerationAdded ? 100.0 : 0.0;
 
         int targetCount = _volumeGenerationRenderTargets.Count;
-        int stableTargets = 0;
+        int drawn = 0;
         if (_openGlAvailable && _renderChunksEnabled)
-        {
-            foreach (RenderChunkKey key in _volumeGenerationRenderTargets)
-            {
-                if (_chunkMeshesKnown.Contains(key) && !_chunkBuildCancellations.ContainsKey(key))
-                    stableTargets++;
-            }
-        }
-
-        double renderProgress = targetCount == 0
-            ? (_volumeGenerationGenerationCompleted ? 1.0 : 0.0)
-            : stableTargets / (double)targetCount;
-        if (_volumeGenerationRenderComplete) renderProgress = 1.0;
-        VolumeGenerationRenderProgressBar.Value = renderProgress * 100.0;
+            drawn = _volumeGenerationRenderComplete ? targetCount
+                : _volumeGenerationRenderTargets.Count(IsVolumeGenerationChunkDrawn);
+        VolumeGenerationRenderProgressBar.Value = _volumeGenerationRenderComplete ? 100.0
+            : targetCount == 0 ? 0.0 : drawn * 100.0 / targetCount;
 
         VolumeGenerationRenderText.Text = !_openGlAvailable || !_renderChunksEnabled
             ? ""
-            : $"Chunks {stableTargets:N0}/{targetCount:N0}";
+            : $"Chunks {drawn:N0}/{targetCount:N0}";
 
-        VolumeGenerationCommitText.Text =
-            $"Batches {_volumeGenerationCommittedBatches:N0}/{_volumeGenerationReceivedBatches:N0}";
+        VolumeGenerationCommitText.Text = $"Batches {Volatile.Read(ref _volumeGenerationBatches):N0}";
 
         VolumeGenerationDiagnosticsText.Text = BuildVolumeGenerationDiagnosticsText();
         VolumeGenerationElapsedText.Text = _volumeGenerationStopwatch is Stopwatch stopwatch
             ? $"{stopwatch.Elapsed:hh\\:mm\\:ss}"
             : "";
-
-        bool renderDone = _volumeGenerationRenderComplete;
-        if (renderDone)
-            VolumeGenerationStatusText.Text = _volumeGenerationPhase;
     }
 
     private double GetVolumeGenerationGenerationProgress()
@@ -706,16 +617,6 @@ public partial class MainWindow
 
         double progress = snapshot.ProcessedPages / (double)estimate.BoundingPageCount;
         return Math.Clamp(progress, 0.0, 0.99);
-    }
-
-    private double GetVolumeGenerationCommitProgress()
-    {
-        if (_volumeGenerationProducerComplete) return 1.0;
-        VolumeGenerationMetricsSnapshot snapshot = _volumeGenerationMetrics?.Snapshot ?? default;
-        long totalBatches = Math.Max(snapshot.EmittedBatches, _volumeGenerationReceivedBatches);
-        return totalBatches <= 0
-            ? 0.0
-            : Math.Clamp(_volumeGenerationReceivedBatches / (double)totalBatches, 0.0, 0.99);
     }
 
     private string BuildVolumeGenerationDiagnosticsText()

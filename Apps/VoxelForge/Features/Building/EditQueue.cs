@@ -66,6 +66,9 @@ public partial class MainWindow
         {
             string? word = !CanBeBuilt(PlacementBlock) ? "No 3D blocks here" : EditRules.Word(edit.Refusal);
             if (word is not null) ShowStatus(word);
+            // A 3D block cannot paint; painting a block its own colour is no refusal.
+            if (word is not null || PlaceKind == EditKind.Paint && MaterialOf(PlacementBlock).CustomShape)
+                ShowRefused(_strokePreviewCells);
         }
 
         ClearVoxelStrokeState(clearGeometry: true);

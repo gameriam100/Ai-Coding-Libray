@@ -29,8 +29,9 @@ internal static class PreviewLookDiagnostics
     {
         Check(Near(PreviewMesh.Width(2, 0, 0, View), 0.006) && Near(PreviewMesh.Width(5, 0, 0, View), 0.015),
             "Three pixels at any depth.");
-        Check(Near(PreviewMesh.Width(40, 0, 0, View), 0.03), "Never wider than 0.03 block.");
-        Check(Near(PreviewMesh.Width(40, 0, 0, View, capped: false), 0.12), "The selection box stays three pixels.");
+        Check(Near(PreviewMesh.Width(40, 0, 0, View), 0.12), "Still three pixels at 40 blocks.");
+        Check(Near(PreviewMesh.Width(100, 0, 0, View), 0.12), "Never wider than 0.12 block.");
+        Check(Near(PreviewMesh.Width(100, 0, 0, View, capped: false), 0.3), "The selection box stays three pixels.");
         Check(Near(PreviewMesh.Width(2, 0, 0, View, scale: 0.5f), 0.003), "The aimed block is thinner.");
 
         // A line that runs away from the eye is as wide at each end as that depth asks.
@@ -84,6 +85,8 @@ internal static class PreviewLookDiagnostics
         Check(PreviewMesh.Outline(row, Black).Count == 24, "Cells apart keep their own outlines.");
         List<PreviewEdge> micro = PreviewMesh.Outline(one, Black, size: 1f / 16f);
         Check(micro.All(e => Math.Max(e.Bx, Math.Max(e.By, e.Bz)) <= 1f / 16f), "Tiny cells use their size.");
+        Check(micro.All(e => Near(e.Cap, 1.0 / 32)) && PreviewMesh.Outline(one, Black).All(e => Near(e.Cap, 0.12)),
+            "Bars of tiny cells stay half a cell wide at most.");
     }
 
     private static PreviewColor Texel(int face, int material, int u, int v) => new(u / 16f, v / 16f, face / 8f);

@@ -7,9 +7,10 @@ namespace VoxelForge.Native;
 internal readonly record struct PreviewColor(float R, float G, float B, float A = 1f);
 
 /// <summary>One line of a preview, in world units. Capped bars never get wider than
-/// <see cref="PreviewMesh.MaximumWidth"/>.</summary>
+/// <see cref="Cap"/>.</summary>
 internal readonly record struct PreviewEdge(
-    float Ax, float Ay, float Az, float Bx, float By, float Bz, PreviewColor Color, float Scale = 1f, bool Capped = true)
+    float Ax, float Ay, float Az, float Bx, float By, float Bz, PreviewColor Color, float Scale = 1f, bool Capped = true,
+    float Cap = (float)PreviewMesh.MaximumWidth)
 {
     public PreviewEdge Moved(float x, float y, float z) =>
         this with { Ax = Ax + x, Ay = Ay + y, Az = Az + z, Bx = Bx + x, By = By + y, Bz = Bz + z };
@@ -37,7 +38,8 @@ internal readonly record struct PreviewView(
 internal static class PreviewMesh
 {
     public const double Pixels = 3.0;
-    public const double MaximumWidth = 0.03;
+    /// <summary>Three pixels up to roughly 30 blocks away, thinner beyond.</summary>
+    public const double MaximumWidth = 0.12;
     private const double MaximumWidthUncapped = 8.0;
     /// <summary>
     /// Longer lines are cut: the cap holds along them, and the eye only removes what is near it.
@@ -46,11 +48,12 @@ internal static class PreviewMesh
     private const double ShortestPiece = 1.0, PiecePerDistance = 0.25;
 
     /// <summary>The width in world units of a bar that passes through this point.</summary>
-    public static double Width(double x, double y, double z, in PreviewView view, bool capped = true, float scale = 1f)
+    public static double Width(double x, double y, double z, in PreviewView view, bool capped = true, float scale = 1f,
+        double cap = MaximumWidth)
     {
         double depth = view.Parallel ? 1.0 : Math.Max(0.01,
             (x - view.EyeX) * view.ForwardX + (y - view.EyeY) * view.ForwardY + (z - view.EyeZ) * view.ForwardZ);
-        return Math.Min(Pixels * view.UnitsPerPixel * depth, capped ? MaximumWidth : MaximumWidthUncapped) * scale;
+        return Math.Min(Pixels * view.UnitsPerPixel * depth, capped ? cap : MaximumWidthUncapped) * scale;
     }
 
     /// <summary>Faces first, far to near, without those seen from behind; then the bars.</summary>
@@ -110,8 +113,8 @@ internal static class PreviewMesh
             t1 = t0 + Math.Max(ShortestPiece, away * PiecePerDistance) / length;
             if ((1 - t1) * length < 1e-3) t1 = 1;
             double bx = edge.Ax + dx * t1, by = edge.Ay + dy * t1, bz = edge.Az + dz * t1;
-            double ha = Math.Max(0.0002, Width(ax, ay, az, view, edge.Capped, edge.Scale) * 0.5);
-            double hb = Math.Max(0.0002, Width(bx, by, bz, view, edge.Capped, edge.Scale) * 0.5);
+            double ha = Math.Max(0.0002, Width(ax, ay, az, view, edge.Capped, edge.Scale, edge.Cap) * 0.5);
+            double hb = Math.Max(0.0002, Width(bx, by, bz, view, edge.Capped, edge.Scale, edge.Cap) * 0.5);
             // The line's ends reach half a bar further, so that corners close.
             if (t0 == 0) { ax -= dx / length * ha; ay -= dy / length * ha; az -= dz / length * ha; }
             if (t1 == 1) { bx += dx / length * hb; by += dy / length * hb; bz += dz / length * hb; }
@@ -176,6 +179,8 @@ internal static class PreviewMesh
             }
         }
 
+        // A bar is never wider than half its cell, so that tiny cells stay visible.
+        float cap = (float)Math.Min(MaximumWidth, size * 0.5);
         var edges = new List<PreviewEdge>();
         var seen = new HashSet<(int Line, Cell Start)>();
         foreach (var ((_, _, line, start), count) in counts)
@@ -183,7 +188,7 @@ internal static class PreviewMesh
             if (count != 1 || !seen.Add((line, start))) continue;
             Cell end = Step(start, line, 1);
             edges.Add(new PreviewEdge(start.X * size, start.Y * size, start.Z * size,
-                end.X * size, end.Y * size, end.Z * size, color, scale));
+                end.X * size, end.Y * size, end.Z * size, color, scale, Cap: cap));
         }
         return edges;
 

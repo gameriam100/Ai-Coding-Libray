@@ -307,20 +307,30 @@ public partial class MainWindow
 
     /// <summary>
     /// A job that writes into the newest step. Steps hold only what changed, so undo, redo
-    /// and a step of another edit have to wait until it is done.
+    /// and a step of another edit have to wait until it is done. A volume being generated
+    /// is no such job: it writes nothing until it is swapped in as one edit.
     /// </summary>
     private bool WorldJobRunning => _selectionOperationInProgress || _connectedActionInProgress ||
-        _worldGate.IsBusy || (_volumeGenerationRunning && !_volumeGenerationProducerComplete);
+        _worldGate.IsBusy;
 
     private async void StepHistory(bool undo)
     {
         if (_historyStepBusy) return;
+        // While a tool is still working, undo takes that back and nothing else.
+        if (_selectionOperationCancellation is { } running)
+        {
+            if (undo) running.Cancel();
+            return;
+        }
         if (WorldJobRunning) { ShowStatus("Busy"); return; }
         if (!(undo ? _editHistory.TryPeekUndo(out EditStep step) : _editHistory.TryPeekRedo(out step))) return;
         string name = undo ? "Undo" : "Redo";
         try
         {
-            if (step.Size <= ImmediateHistorySize)
+            // Comparing many pattern regions takes a while; that goes to the worker too.
+            int size = step.Size + (step.Regions is null ? 0
+                : 16 * (step.Regions.Length + _smallVoxels.CompressedRegionCount));
+            if (size <= ImmediateHistorySize)
                 ApplyHistoryStep(undo, PrepareEdit(CaptureEditSource(step.Columns.Keys), step,
                     CaptureCustomShapes(), _customShapeCollision));
             else
