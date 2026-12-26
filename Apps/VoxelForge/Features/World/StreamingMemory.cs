@@ -75,7 +75,7 @@ public partial class MainWindow
         long wanted = _chunkBytesTotal - cached + _renderBackend.PendingChunkUploadBytes +
             MemoryBudget.MaxLoadsInFlight * ChunkEstimateBytes;
         long allowed = ChunkCacheBudget.Bytes(MemoryBudget.TotalLimitBytes, MemoryBudget.GpuLimitBytes,
-            MemoryBudget.GpuBytes, wanted, cached,
+            MemoryBudget.GpuBytes, wanted,
             MemoryBudget.Pressure != MemoryPressure.Normal || MemoryBudget.ViewRadiusCap != int.MaxValue);
         bool removed = false;
         while (_meshCache.TryTakeOldest(allowed, out var key))

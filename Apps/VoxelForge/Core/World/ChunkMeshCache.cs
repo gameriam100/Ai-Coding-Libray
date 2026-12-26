@@ -61,16 +61,14 @@ internal static class ChunkCacheBudget
 {
     /// <summary>
     /// What cached chunks may hold: a quarter of the RAM setting and of the GPU limit, and
-    /// only what the wanted chunks leave free. Nothing while memory or the GPU limits the view.
+    /// only what the wanted chunks leave free. Nothing while memory or the GPU limits the view, or
+    /// when the GPU budget is nearly used up: cached chunks also keep far meshes alive.
     /// </summary>
     /// <param name="wanted">Bytes of loaded and about to be loaded chunks that are not cached.</param>
-    /// <param name="cached">Bytes cached now: a nearly full GPU lets the cache turn over, not grow.</param>
-    public static long Bytes(long memoryLimit, long gpuLimit, long gpuBytes, long wanted, long cached, bool restricted)
+    public static long Bytes(long memoryLimit, long gpuLimit, long gpuBytes, long wanted, bool restricted)
     {
-        if (restricted) return 0;
-        long share = Math.Min(memoryLimit, gpuLimit) / 4;
-        if (gpuBytes > gpuLimit / 10 * 9) share = Math.Min(share, cached);
-        return Math.Clamp(memoryLimit - wanted, 0, share);
+        if (restricted || gpuBytes > gpuLimit / 5 * 4) return 0;
+        return Math.Clamp(memoryLimit - wanted, 0, Math.Min(memoryLimit, gpuLimit) / 4);
     }
 }
 

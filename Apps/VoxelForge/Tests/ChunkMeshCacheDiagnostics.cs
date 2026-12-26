@@ -41,15 +41,15 @@ internal static class ChunkMeshCacheDiagnostics
 
     private static void VerifyBudget()
     {
-        Require(ChunkCacheBudget.Bytes(Gb, 448 * Mb, 200 * Mb, 100 * Mb, 0, false) == 112 * Mb,
+        Require(ChunkCacheBudget.Bytes(Gb, 448 * Mb, 200 * Mb, 100 * Mb, false) == 112 * Mb,
             "A quarter of the smaller limit.");
-        Require(ChunkCacheBudget.Bytes(Gb, 4 * Gb, 200 * Mb, Gb - 30 * Mb, 0, false) == 30 * Mb,
+        Require(ChunkCacheBudget.Bytes(Gb, 4 * Gb, 200 * Mb, Gb - 30 * Mb, false) == 30 * Mb,
             "Only what the wanted chunks leave.");
-        Require(ChunkCacheBudget.Bytes(Gb, 448 * Mb, 200 * Mb, 2 * Gb, 0, false) == 0, "Never below zero.");
-        Require(ChunkCacheBudget.Bytes(Gb, 448 * Mb, 200 * Mb, 100 * Mb, 50 * Mb, true) == 0,
+        Require(ChunkCacheBudget.Bytes(Gb, 448 * Mb, 200 * Mb, 2 * Gb, false) == 0, "Never below zero.");
+        Require(ChunkCacheBudget.Bytes(Gb, 448 * Mb, 200 * Mb, 100 * Mb, true) == 0,
             "Nothing while the view is limited.");
-        Require(ChunkCacheBudget.Bytes(Gb, 448 * Mb, 440 * Mb, 100 * Mb, 50 * Mb, false) == 50 * Mb,
-            "A nearly full GPU does not let the cache grow.");
+        Require(ChunkCacheBudget.Bytes(Gb, 450 * Mb, 420 * Mb, 100 * Mb, false) == 0,
+            "A nearly full GPU keeps no cache.");
     }
 
     private static void VerifyHeapTrim()
