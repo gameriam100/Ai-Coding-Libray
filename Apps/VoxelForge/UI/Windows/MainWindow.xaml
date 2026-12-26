@@ -245,7 +245,7 @@
 <TextBlock Text="Claude — Anthropic" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
 <TextBlock Text="AI coding" FontSize="16" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="3,0" />
     <TextBlock Text="Microsoft" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
-<TextBlock Text="NET, WPF" FontSize="16" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="3,0" />
+<TextBlock Text=".NET, WPF" FontSize="16" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="3,0" />
 <TextBlock Text="OpenTK contributors" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
 <TextBlock Text="OpenTK" FontSize="16" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="3,0" />
 <TextBlock Text="NAudio contributors" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Text}" TextWrapping="Wrap" Margin="3,8,3,0" />
@@ -572,6 +572,7 @@
             <CheckBox x:Name="MirrorXBox" Content="X" IsChecked="False" Checked="MirrorBox_Changed" Unchecked="MirrorBox_Changed" Margin="0,0,20,0"/>
             <CheckBox x:Name="MirrorYBox" Content="Y" IsChecked="False" Checked="MirrorBox_Changed" Unchecked="MirrorBox_Changed" />
         </StackPanel>
+        <Button x:Name="AxisLockButton" local:Ui.Icon="&#xE72E;" Content="Axis lock" Focusable="False" Click="AxisLockButton_Click"/>
     </StackPanel>
     <StackPanel x:Name="SectionStructures" Visibility="Collapsed">
 <Grid>
@@ -661,6 +662,7 @@
                 <Border Width="2" Height="44" Background="{StaticResource Edge}" Margin="4,0" />
                 <Button local:Ui.Icon="&#xE7AD;" Content="Rotate" Focusable="False" Width="112" Click="RotateButton_Click"/>
                 <Button local:Ui.Icon="&#xE8CB;" Content="Flip" Focusable="False" Width="92" Click="FlipButton_Click"/>
+                <Button x:Name="PickButton" local:Ui.Icon="&#xEF3C;" Content="Pick" Focusable="False" Width="100" Click="PickButton_Click"/>
                 <Border Width="2" Height="44" Background="{StaticResource Edge}" Margin="4,0" />
                 <Button x:Name="FirstPersonBuildModeButton" local:Ui.Icon="&#xE805;" Content="Walk" Focusable="False" Width="100" Click="EnterViewport_Click"/>
                 <Button x:Name="SpectateBuildModeButton" local:Ui.Icon="&#xE709;" Content="Fly" Focusable="False" Width="92" Visibility="Collapsed" Click="SpectateBuildMode_Click"/>

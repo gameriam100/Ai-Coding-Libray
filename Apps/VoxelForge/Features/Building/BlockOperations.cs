@@ -481,15 +481,31 @@ public partial class MainWindow
         ScheduleAutosave();
     }
 
+    private bool _pickArmed;
+
+    private void SetPickArmed(bool armed)
+    {
+        _pickArmed = armed;
+        Ui.SetSelected(PickButton, armed);
+    }
+
+    private void PickButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetPickArmed(!_pickArmed);
+        if (_pickArmed) ShowStatus("Pick");
+    }
+
     private void PickBlockAt(Point point)
     {
         var hit = GetHit(point);
+        BlockDefinition? picked = null;
         if (hit?.SmallCell is { } micro && _smallVoxels.TryGetValue(micro, out ushort smallMaterialId))
-        {
-            PickBlock(_materials.GetBlock(smallMaterialId));
-            return;
-        }
-        if (hit is not null && _voxels.TryGetValue(hit.Cell, out var block)) PickBlock(block);
+            picked = _materials.GetBlock(smallMaterialId);
+        else if (hit is not null && _voxels.TryGetValue(hit.Cell, out var block))
+            picked = block;
+        if (picked is null) return;
+        PickBlock(picked);
+        ShowStatus(picked.Name);
     }
 
 }

@@ -153,7 +153,7 @@ public partial class MainWindow
     /// <summary>In the orbit view a finger draws, or moves a selection handle, instead of turning the camera.</summary>
     private bool FingerDragsTool(Point viewportPoint)
     {
-        if (_isInteractive || _ghostClip is not null || _activeTab == "attributes") return false;
+        if (_isInteractive || _pickArmed || _ghostClip is not null || _activeTab == "attributes") return false;
         if (_editorMode == "Drawing") return true;
         return _editorMode == "Selection" && _selectionA is not null && _selectionB is not null &&
             HitSelectionHandle(ToRendererViewportPoint(viewportPoint)) is not null;

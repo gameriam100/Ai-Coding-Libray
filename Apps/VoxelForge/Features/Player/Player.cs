@@ -84,6 +84,12 @@ public partial class MainWindow
         if (((pressedKey == Key.Y && controlHeld) ||
              (pressedKey == Key.Z && controlHeld && shiftHeld)) && !typingText)
         { Redo(); e.Handled = true; return; }
+        if (pressedKey == Key.Escape && _pickArmed)
+        {
+            SetPickArmed(false);
+            e.Handled = true;
+            return;
+        }
         if (pressedKey == Key.Escape && _ghostClip is not null)
         {
             CancelGhost();
@@ -209,6 +215,7 @@ public partial class MainWindow
     private void ToggleAxisLock()
     {
         _axisLockEnabled = !_axisLockEnabled;
+        Ui.SetSelected(AxisLockButton, _axisLockEnabled);
         _strokeShiftLockActive = false;
         _strokeLineAxis = null;
         _strokeLineAnchorCell = _strokeLastCenter ?? _strokeStartCell;
@@ -217,6 +224,8 @@ public partial class MainWindow
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
     }
+
+    private void AxisLockButton_Click(object sender, RoutedEventArgs e) => ToggleAxisLock();
 
     private void UpdateFirstPersonInputStatusOverlay()
     {

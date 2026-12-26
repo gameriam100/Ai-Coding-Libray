@@ -215,7 +215,7 @@ public partial class MainWindow
         // so a missed earlier release cannot swallow the click.
         if (!_touchActing && BuildViewModeRules.ShouldEnterFirstPersonFromViewportClick(
             _isPinned, _buildViewMode, menuMouseEdit, GuiPanel.Visibility == Visibility.Visible,
-            placing: _ghostClip is not null || IsSelectionToolActive()))
+            placing: _pickArmed || _ghostClip is not null || IsSelectionToolActive()))
         {
             if (menuMouseEdit) CloseInteractiveMenu();
             else EnterInteractiveMode();
@@ -227,6 +227,14 @@ public partial class MainWindow
         if (changedButton is MouseButton.Left or MouseButton.Right)
             RecordFirstPersonBuildActionPose();
         CaptureWorldPointer(nativeInput);
+
+        // One-shot: this click only picks, then building is back to normal.
+        if (_pickArmed && changedButton is MouseButton.Left or MouseButton.Right)
+        {
+            SetPickArmed(false);
+            PickBlockAt(point);
+            return;
+        }
 
         if (_activeTab == "attributes")
         {
@@ -277,18 +285,7 @@ public partial class MainWindow
         if (changedButton == MouseButton.Middle)
         {
             if (IsSelectionToolActive()) return;
-            var pickHit = GetHit(point);
-            BlockDefinition? picked = null;
-            if (pickHit?.SmallCell is { } pickedMicro &&
-                _smallVoxels.TryGetValue(pickedMicro, out ushort smallPicked))
-                picked = _materials.GetBlock(smallPicked);
-            else if (pickHit is not null && _voxels.TryGetValue(pickHit.Cell, out var largePicked))
-                picked = largePicked;
-            if (picked is not null)
-            {
-                PickBlock(picked);
-                ShowStatus(picked.Name);
-            }
+            PickBlockAt(point);
             if (!_isInteractive)
             {
                 _isOrbiting = true;

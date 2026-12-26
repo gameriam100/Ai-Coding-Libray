@@ -112,6 +112,7 @@ public partial class MainWindow
     {
         if (sender is not Button { Tag: string choice }) return;
         _tapBreaks = choice == "Break";
+        SetPickArmed(false);
         string mode = choice switch
         {
             "Paint" => "Painting",
