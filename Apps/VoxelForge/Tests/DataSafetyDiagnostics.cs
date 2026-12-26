@@ -15,6 +15,91 @@ internal static class DataSafetyDiagnostics
         HistoryBudget();
         BackupCopiesEverySave();
         DeletedMaterialLeavesRegions();
+        SplitPatternsSaveAndLoad();
+        NewPagesCutEmptyBounds();
+        SharedHistoryMemory();
+        ClearedContentMakesRoom();
+    }
+
+    // A post-like pattern is empty at local x 0-3, so a 36 wide region ends in an empty strip.
+    private static MicroVoxelRegionStore PostRegion()
+    {
+        var occupancy = new ulong[MicroVoxelRegionDescriptor.PatternWordCount];
+        var materials = new ushort[MicroVoxelRegionDescriptor.PatternCellCount];
+        for (int y = 0; y < 16; y++)
+        for (int x = 4; x < 8; x++)
+        {
+            int index = y * 256 + x;
+            occupancy[index >> 6] |= 1UL << (index & 63);
+            materials[index] = 1;
+        }
+        var store = new MicroVoxelRegionStore();
+        store.AddRepeated(new MicroVoxelRegionBounds(0, 0, 0, 35, 15, 15), 0, 0, 0, occupancy, materials);
+        return store;
+    }
+
+    private static long Reload(IReadOnlyList<MicroVoxelRegionDescriptor> regions)
+    {
+        var records = MicroVoxelRegionPersistenceCodec.Capture(regions, _ => "stone");
+        var store = new MicroVoxelRegionStore();
+        store.ReplaceAll(MicroVoxelRegionPersistenceCodec.Restore(records, _ => 1));
+        return store.OccupiedCount;
+    }
+
+    private static void SplitPatternsSaveAndLoad()
+    {
+        MicroVoxelRegionStore materialized = PostRegion();
+        materialized.MaterializePage(1, 0, 0);
+        Check(Reload(materialized.CaptureDescriptors()) == materialized.OccupiedCount, "page split reloads");
+
+        MicroVoxelRegionStore removed = PostRegion();
+        removed.RemoveOccupied(new MicroVoxelRegionBounds(16, 0, 0, 31, 15, 15));
+        Check(Reload(removed.CaptureDescriptors()) == removed.OccupiedCount, "removal reloads");
+        var undo = new MicroVoxelRegionStore();
+        undo.ReplaceAll(removed.CaptureDescriptors());
+
+        // Saves written before the fix hold the empty strip; they must open.
+        MicroVoxelRegionDescriptor whole = PostRegion().CaptureDescriptors()[0];
+        var old = new[] { whole.WithBounds(new MicroVoxelRegionBounds(0, 0, 0, 15, 15, 15)),
+            whole.WithBounds(new MicroVoxelRegionBounds(32, 0, 0, 35, 15, 15)) };
+        Check(Reload(old) == 64, "an empty region of an old save is dropped");
+    }
+
+    private static void NewPagesCutEmptyBounds()
+    {
+        MicroVoxelRegionStore store = PostRegion();
+        // The block at x=2 holds only the empty strip.
+        var page = new MicroVoxelRegionBounds(32, 0, 0, 47, 15, 15);
+        long before = store.OccupiedCount;
+        store.CutPages([page, new MicroVoxelRegionBounds(0, 0, 0, 15, 15, 15)]);
+        Check(store.OccupiedCount == before - 64 && !store.Intersects(page), "cut pages are free");
+        store.AddUniform(page, 2);
+        Check(Reload(store.CaptureDescriptors()) == store.OccupiedCount, "cut store reloads");
+    }
+
+    private static void SharedHistoryMemory()
+    {
+        IReadOnlyList<MicroVoxelRegionDescriptor> regions = PostRegion().CaptureDescriptors();
+        var counted = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        long first = MicroVoxelRegionDescriptor.EstimatedBytes(regions, counted);
+        Check(first > 16_000, $"a pattern is charged: {first}");
+        Check(MicroVoxelRegionDescriptor.EstimatedBytes(regions, counted) == 0, "a shared step is free");
+        long copy = MicroVoxelRegionDescriptor.EstimatedBytes(regions.ToArray(), counted);
+        Check(copy < 100, $"shared regions are free: {copy}");
+    }
+
+    private static void ClearedContentMakesRoom()
+    {
+        var store = new MicroVoxelRegionStore();
+        store.AddUniform(new MicroVoxelRegionBounds(0, 0, 0, 15, 15, 15), 1);
+        store.AddUniform(new MicroVoxelRegionBounds(160, 0, 0, 191, 15, 15), 1);
+        Cell[] cells = [new(16, 0, 0), new(17, 0, 0), new(100, 0, 0)];
+        var (inside, regions) = MicroPageCompactor.CountInside(cells, store.CaptureDescriptors(),
+            [(new Cell(1, 0, 0), new Cell(1, 0, 0)), (new Cell(0, 0, 0), new Cell(0, 0, 0))]);
+        Check(inside == 2 && regions == 1, $"single blocks: {inside} {regions}");
+        (inside, regions) = MicroPageCompactor.CountInside(cells, store.CaptureDescriptors(),
+            [(new Cell(0, 0, 0), new Cell(11, 0, 0))]);
+        Check(inside == 3 && regions == 2, $"a box: {inside} {regions}");
     }
 
     private static void DeletedMaterialLeavesRegions()
@@ -114,7 +199,7 @@ internal static class DataSafetyDiagnostics
     private static void HistoryBudget()
     {
         var history = new BoundedEditHistory<int>(40);
-        history.SetBudget(100, cost => cost);
+        history.SetBudget(100, (cost, _) => cost);
         for (int i = 0; i < 6; i++) history.PushUndo(30);
         Check(history.UndoCount == 3, $"oldest steps dropped: {history.UndoCount}");
         history.PushUndo(500);
@@ -141,6 +226,9 @@ internal static class DataSafetyDiagnostics
             Check(first != second && File.ReadAllText(Path.Combine(first, "autosave.manifest.json")) == "broken" &&
                 File.ReadAllText(Path.Combine(first, "AutosaveChunks", "a.json")) == "chunk" &&
                 File.ReadAllText(Path.Combine(first, "world.vxf")) == "old", "backup keeps the old files");
+            File.WriteAllText(Path.Combine(folder, "world.json"), "renamed");
+            Check(WorldBackup.Copy(folder) == second && Directory.GetDirectories(folder, "Backup-*").Length == 2,
+                "an unchanged world is not copied again");
         }
         finally { Directory.Delete(folder, true); }
     }

@@ -34,6 +34,7 @@ public partial class MainWindow
         try
         {
             WorldBackup.Copy(ActiveWorldFolder);
+            UnblockSaving();
             ShowStatus("World backup");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -42,6 +43,12 @@ public partial class MainWindow
             _saveBlockedWorldId = _activeWorldId;
             ShowStatus("Not saving");
         }
+    }
+
+    /// <summary>The active world's saves are safe again: backed up or read completely.</summary>
+    private void UnblockSaving()
+    {
+        if (_saveBlockedWorldId == _activeWorldId) _saveBlockedWorldId = "";
     }
 
     private async Task<ProjectDto?> ReadLatestWorldStateAsync()

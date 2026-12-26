@@ -41,6 +41,38 @@ internal static class MicroPageCompactor
     }
 
     /// <summary>
+    /// What clearing these block boxes takes away: single microvoxels inside them and
+    /// regions lying entirely in one of them.
+    /// </summary>
+    public static (long Cells, long Regions) CountInside(IEnumerable<Cell> microCells,
+        IReadOnlyList<MicroVoxelRegionDescriptor> regions, IReadOnlyList<(Cell Min, Cell Max)> boxes)
+    {
+        var blocks = new HashSet<Cell>();
+        var large = new List<(Cell Min, Cell Max)>();
+        foreach ((Cell min, Cell max) in boxes)
+            if (min == max) blocks.Add(min);
+            else large.Add((min, max));
+
+        bool Inside(Cell min, Cell max) => (min == max && blocks.Contains(min)) || large.Any(box =>
+            min.X >= box.Min.X && min.Y >= box.Min.Y && min.Z >= box.Min.Z &&
+            max.X <= box.Max.X && max.Y <= box.Max.Y && max.Z <= box.Max.Z);
+
+        long cells = 0, inside = 0;
+        foreach (Cell cell in microCells)
+        {
+            var block = new Cell(cell.X >> 4, cell.Y >> 4, cell.Z >> 4);
+            if (Inside(block, block)) cells++;
+        }
+        foreach (MicroVoxelRegionDescriptor region in regions)
+        {
+            MicroVoxelRegionBounds b = region.Bounds;
+            if (Inside(new Cell(b.MinX >> 4, b.MinY >> 4, b.MinZ >> 4), new Cell(b.MaxX >> 4, b.MaxY >> 4, b.MaxZ >> 4)))
+                inside++;
+        }
+        return (cells, inside);
+    }
+
+    /// <summary>
     /// The regions with the given materials taken out. Changed lists the bounds of
     /// every region that differs, for redrawing.
     /// </summary>

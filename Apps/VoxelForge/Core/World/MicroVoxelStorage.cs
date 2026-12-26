@@ -143,6 +143,13 @@ public partial class MainWindow
             DataReplaced?.Invoke();
         }
 
+        /// <summary>Frees whole 16³ pages of every region for new regions.</summary>
+        public void CutCompressedPages(IReadOnlyList<MicroVoxelRegionBounds> pages)
+        {
+            _compressedRegions.CutPages(pages);
+            DataReplaced?.Invoke();
+        }
+
         public void RestoreCompressedRegions(
             IReadOnlyList<MicroVoxelRegionDescriptor> descriptors,
             bool notifyRenderChunks = false)

@@ -38,7 +38,28 @@ public partial class MainWindow
         finally { SaveStructureButton.IsEnabled = true; }
     }
 
-    private void LoadStructures() => _ = LoadStructuresAsync();
+    private void LoadStructures()
+    {
+        // A tap on the entry that is still selected raises no SelectionChanged.
+        StructuresListBox.PreviewMouseLeftButtonDown -= StructuresList_PointerDown;
+        StructuresListBox.PreviewMouseLeftButtonDown += StructuresList_PointerDown;
+        StructuresListBox.PreviewMouseLeftButtonUp -= StructuresList_PointerUp;
+        StructuresListBox.PreviewMouseLeftButtonUp += StructuresList_PointerUp;
+        _ = LoadStructuresAsync();
+    }
+
+    private bool _pressedSelectedStructure;
+
+    private void StructuresList_PointerDown(object sender, System.Windows.Input.MouseButtonEventArgs e) =>
+        _pressedSelectedStructure = e.OriginalSource is DependencyObject source &&
+            ItemsControl.ContainerFromElement(StructuresListBox, source) is ListBoxItem { IsSelected: true };
+
+    private async void StructuresList_PointerUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        bool again = _pressedSelectedStructure;
+        _pressedSelectedStructure = false;
+        if (again && (_ghostClip is null || _ghostKind != GhostKind.Structure)) await PickStructureAsync();
+    }
 
     private async Task LoadStructuresAsync()
     {

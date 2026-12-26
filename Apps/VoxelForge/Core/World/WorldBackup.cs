@@ -15,6 +15,9 @@ internal static class WorldBackup
         if (Directory.Exists(chunks))
             files.AddRange(Directory.EnumerateFiles(chunks).Select(file => Path.Combine("AutosaveChunks", Path.GetFileName(file))));
         if (files.Count == 0) return null;
+        // An unchanged world already has its copy; do not fill the disk on every start.
+        foreach (string existing in Directory.EnumerateDirectories(worldFolder, "Backup-*"))
+            if (Holds(existing, worldFolder, files)) return existing;
 
         string stamp = Path.Combine(worldFolder, "Backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
         string backup = stamp;
@@ -26,5 +29,23 @@ internal static class WorldBackup
             File.Copy(Path.Combine(worldFolder, file), target);
         }
         return backup;
+    }
+
+    // world.json only names the world and is rewritten on every switch.
+    private static bool Holds(string backup, string worldFolder, List<string> files)
+    {
+        int saves = 0;
+        foreach (string file in files)
+        {
+            if (file == "world.json") continue;
+            saves++;
+            var source = new FileInfo(Path.Combine(worldFolder, file));
+            var copy = new FileInfo(Path.Combine(backup, file));
+            if (!copy.Exists || copy.Length != source.Length || copy.LastWriteTimeUtc != source.LastWriteTimeUtc)
+                return false;
+        }
+        int copies = Directory.EnumerateFiles(backup, "*", SearchOption.AllDirectories)
+            .Count(file => Path.GetFileName(file) != "world.json");
+        return copies == saves;
     }
 }

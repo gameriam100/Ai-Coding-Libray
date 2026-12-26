@@ -25,9 +25,8 @@ public partial class MainWindow
         bool oriented = !_isBuildingCustomBlock && selected.Id == SelectedBlock.Id;
         BlockOrientation orientation = oriented ? _placementOrientation : default;
         Color color = TileColor(selected);
-        ReviveBlock(selected);
         var last = _lastPlacement;
-        if (last.Result is { IsDeleted: false } && last.Selected == selected && last.Orientation == orientation &&
+        if (last.Result is not null && last.Result.IsDeleted == selected.IsDeleted && last.Selected == selected && last.Orientation == orientation &&
             last.Color == color && last.Maker == _isBuildingCustomBlock)
             return last.Result;
 

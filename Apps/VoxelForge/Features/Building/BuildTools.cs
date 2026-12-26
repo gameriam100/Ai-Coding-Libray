@@ -24,6 +24,8 @@ public partial class MainWindow
         public List<(Cell Cell, string Id)> Micro { get; } = [];
         /// <summary>Light range of written blocks that glow.</summary>
         public Dictionary<Cell, int> Lights { get; } = [];
+        /// <summary>Cells written from a clip, the only source that knows their light.</summary>
+        public HashSet<Cell> LightsKnown { get; } = [];
     }
 
     private sealed record WorldCopy(RleVoxelStorage Storage, string[] Ids)
@@ -147,7 +149,9 @@ public partial class MainWindow
         foreach ((Cell cell, string id) in clip.Blocks(origin))
         {
             if ((++seen & 4095) == 0) token.ThrowIfCancellationRequested();
-            if (InBounds(cell)) plan.Blocks.Add(new CellEdit(cell, id));
+            if (!InBounds(cell)) continue;
+            plan.Blocks.Add(new CellEdit(cell, id));
+            plan.LightsKnown.Add(cell);
         }
         foreach ((Cell cell, int range) in clip.Lights(origin))
             if (InBounds(cell)) plan.Lights[cell] = range;
@@ -261,7 +265,8 @@ public partial class MainWindow
                     // Writing a block drops its light, so a kept one counts as a change then.
                     int had = oldLights.TryGetValue(cell, out BlockAttributeState state) && state.LightEnabled
                         ? state.LightRange : 0;
-                    if (differs ? range > 0 || had > 0 : range != had) changes.Add((cell, range));
+                    if (differs ? range > 0 || had > 0 : range != had && plan.LightsKnown.Contains(cell))
+                        changes.Add((cell, range));
                 }
                 // The 3D Maker reads single cells only.
                 var (pages, single) = MicroPageCompactor.Split(plan.Micro
@@ -274,16 +279,36 @@ public partial class MainWindow
             if (_voxelRevision != revision) throw new SelectionOperationInterruptedException();
             if (unknown > 0) message = $"{name}: {unknown} unknown";
 
-            if (!WorldLimits.Fits(_voxels.Count, added, removed, WorldLimits.MaxBlocks) ||
-                !WorldLimits.Fits(_smallVoxels.MaterializedCount, micro.Single.Count, 0, WorldLimits.MaxSingleMicro) ||
-                (micro.Pages.Count > 0 && !WorldLimits.Fits(_smallVoxels.CompressedRegionCount, micro.Pages.Count, 0,
-                    WorldLimits.MaxPatternRegions)))
+            var clear = plan.ClearMicro.Where(box => HasMicroIn(box.Min, box.Max)).ToList();
+            bool singleFits = WorldLimits.Fits(_smallVoxels.MaterializedCount, micro.Single.Count, 0,
+                WorldLimits.MaxSingleMicro);
+            bool pagesFit = micro.Pages.Count == 0 || WorldLimits.Fits(_smallVoxels.CompressedRegionCount,
+                micro.Pages.Count, 0, WorldLimits.MaxPatternRegions);
+            if (!singleFits || !pagesFit)
+            {
+                // What the edit clears makes room; only counted when it matters.
+                (long cells, long regions) = MicroPageCompactor.CountInside(
+                    _smallVoxels.CaptureMaterializedCells().Select(p => new Cell(p.Key.X, p.Key.Y, p.Key.Z)),
+                    _smallVoxels.CaptureCompressedRegions(), clear);
+                singleFits = WorldLimits.Fits(_smallVoxels.MaterializedCount, micro.Single.Count, cells,
+                    WorldLimits.MaxSingleMicro);
+                pagesFit = micro.Pages.Count == 0 || WorldLimits.Fits(_smallVoxels.CompressedRegionCount,
+                    micro.Pages.Count, regions, WorldLimits.MaxPatternRegions);
+            }
+            int lightsAdded = 0, lightsRemoved = 0;
+            foreach ((Cell cell, int range) in lightChanges)
+            {
+                bool had = oldLights.TryGetValue(cell, out BlockAttributeState state) && state.LightEnabled;
+                if (range > 0 && !had) lightsAdded++;
+                else if (range <= 0 && had) lightsRemoved++;
+            }
+            if (!WorldLimits.Fits(_voxels.Count, added, removed, WorldLimits.MaxBlocks) || !singleFits || !pagesFit ||
+                !WorldLimits.Fits(oldLights.Count, lightsAdded, lightsRemoved, WorldLimits.MaxLights))
             {
                 message = "World full";
                 return false;
             }
 
-            var clear = plan.ClearMicro.Where(box => HasMicroIn(box.Min, box.Max)).ToList();
             if (runs.Count == 0 && clear.Count == 0 && plan.Micro.Count == 0 && lightChanges.Count == 0)
             {
                 message ??= $"{name}: nothing to change";
@@ -327,6 +352,8 @@ public partial class MainWindow
             // Full pages go in as patterns, like generated volumes: fast, small and saveable.
             if (micro.Pages.Count > 0)
             {
+                // A repeated region may cover a cleared block with empty cells only.
+                _smallVoxels.CutCompressedPages(micro.Pages.Select(page => page.Bounds).ToArray());
                 _smallVoxels.AddCompressedRegions(micro.Pages);
                 _voxelRevision++;
                 _lastPreviewSignature = null;

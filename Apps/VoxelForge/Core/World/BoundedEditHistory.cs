@@ -24,10 +24,13 @@ internal sealed class BoundedEditHistory<TSnapshot> where TSnapshot : notnull
     public int Generation { get; private set; }
 
     private long _budget = long.MaxValue;
-    private Func<TSnapshot, long>? _cost;
+    private Func<TSnapshot, ISet<object>, long>? _cost;
 
-    /// <summary>Drops the oldest steps once the kept snapshots cost more than the budget.</summary>
-    public void SetBudget(long budget, Func<TSnapshot, long> cost)
+    /// <summary>
+    /// Drops the oldest steps once the kept snapshots cost more than the budget. The set
+    /// lets the cost count data that several steps share only once.
+    /// </summary>
+    public void SetBudget(long budget, Func<TSnapshot, ISet<object>, long> cost)
     {
         _budget = budget;
         _cost = cost;
@@ -89,11 +92,13 @@ internal sealed class BoundedEditHistory<TSnapshot> where TSnapshot : notnull
         if (_cost is not null)
         {
             // The newest step is always kept.
-            long total = _redo.Sum(_cost);
+            var counted = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            long total = 0;
+            foreach (TSnapshot item in _redo) total += _cost(item, counted);
             int affordable = 0;
             foreach (TSnapshot item in _undo)
             {
-                total += _cost(item);
+                total += _cost(item, counted);
                 if (total > _budget && affordable > 0) break;
                 affordable++;
             }

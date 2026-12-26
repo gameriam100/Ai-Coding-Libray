@@ -234,6 +234,7 @@ public partial class MainWindow
             ApplyProjectDto(project ?? new ProjectDto { Blocks = [], SmallBlocks = [] });
             // No await up to here, so the queued autosave cannot have written yet.
             if (_loadSkipped > 0) BackUpActiveWorld();
+            else if (!_worldReadFailed) UnblockSaving();
         }
         finally { _loadingProject = false; }
         if (_autosaveChunkFiles is not null) _voxels.AcknowledgeAllChanges();

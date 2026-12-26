@@ -263,7 +263,9 @@ public partial class MainWindow
         var snapshot = new WorldEditHistorySnapshot(
             _voxels.CaptureSnapshot(),
             CaptureMaterializedSmallSnapshot(),
-            _smallVoxels.CaptureCompressedRegions().ToArray());
+            // The published array is never changed, so unchanged steps share it.
+            _smallVoxels.CaptureCompressedRegions() as MicroVoxelRegionDescriptor[] ??
+                _smallVoxels.CaptureCompressedRegions().ToArray());
         _historyLights.Add(snapshot, new Dictionary<Cell, BlockAttributeState>(_blockAttributes));
         return snapshot;
     }
@@ -272,11 +274,11 @@ public partial class MainWindow
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<WorldEditHistorySnapshot,
         System.Runtime.CompilerServices.StrongBox<long>> _historyCosts = new();
 
-    private long HistoryCost(WorldEditHistorySnapshot snapshot) =>
+    private long HistoryCost(WorldEditHistorySnapshot snapshot, ISet<object> counted) =>
         _historyCosts.GetValue(snapshot, s => new(
             s.Blocks.Storage.EstimatedBytes + 64L * s.MaterializedSmallBlocks.Count +
-            64L * s.CompressedSmallBlocks.Length +
-            (_historyLights.TryGetValue(s, out var lights) ? 32L * lights.Count : 0))).Value;
+            (_historyLights.TryGetValue(s, out var lights) ? 32L * lights.Count : 0))).Value +
+        MicroVoxelRegionDescriptor.EstimatedBytes(snapshot.CompressedSmallBlocks, counted);
 
     /// <summary>An eighth of the memory, within 128 MB and 1.5 GB.</summary>
     private static long HistoryBudgetBytes() =>

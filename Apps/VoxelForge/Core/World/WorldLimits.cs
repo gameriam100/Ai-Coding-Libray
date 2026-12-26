@@ -15,6 +15,8 @@ internal static class WorldLimits
     public const int MaxPatternRegions = 100_000;
     /// <summary>A 16x16x16 page with this many microvoxels is smaller as one pattern.</summary>
     public const int CompactPageCells = 64;
+    /// <summary>Glowing blocks; each is about 120 bytes of the 64 MB project metadata.</summary>
+    public const int MaxLights = 200_000;
 
     public static bool Fits(long current, long added, long removed, long limit) =>
         added <= removed || current + added - removed <= limit;
