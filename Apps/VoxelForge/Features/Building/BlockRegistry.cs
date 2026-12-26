@@ -27,6 +27,14 @@ public partial class MainWindow : Window
         return brush;
     }
 
+    /// <summary>Shows a block picture with hard pixels. The mode on the brush alone is ignored here, the element needs it.</summary>
+    private T ShowPixels<T>(T target, BitmapSource bitmap) where T : Border
+    {
+        RenderOptions.SetBitmapScalingMode(target, BitmapScalingMode.NearestNeighbor);
+        target.Background = PixelPreviewBrush(bitmap);
+        return target;
+    }
+
     private static List<BlockDefinition> CreateBlockRegistry()
     {
         var list = new List<BlockDefinition>();

@@ -302,7 +302,7 @@ public partial class MainWindow
         ApplyUiScale();
         ApplyHudOptions();
         SelectedBlockLabel.Text = SelectedBlock.Name;
-        SelectedBlockPreview.Background = PixelPreviewBrush(DisplayTexture(SelectedBlock));
+        ShowPixels(SelectedBlockPreview, DisplayTexture(SelectedBlock));
         UpdateBrushSizeLabel();
         MoveSpeedValue.Text = $"{_moveSpeed:0.0}×"; SensitivityValue.Text = $"{Math.Round(_mouseSensitivity * 200):0}%";
         FrameRateValue.Text = _maxFrameRate <= 0 ? "Uncapped" : $"{GetEffectiveFrameRateLimit()} FPS";
