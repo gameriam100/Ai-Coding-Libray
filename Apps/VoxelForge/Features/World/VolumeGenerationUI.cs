@@ -490,7 +490,8 @@ public partial class MainWindow
                 _volumeGenerationProducerComplete = true;
                 _volumeGenerationPhase = commitScope?.HasCommittedChanges == true
                     ? "Partly failed"
-                    : $"Generation failed: {exception.Message}";
+                    : "Failed";
+                System.Diagnostics.Trace.WriteLine($"Generate failed: {exception}");
                 UpdateVolumeGenerationProgress();
                 ShowStatus("Generate failed");
             }).ConfigureAwait(false);

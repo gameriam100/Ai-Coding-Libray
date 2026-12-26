@@ -378,7 +378,11 @@ public partial class MainWindow
             if (!locked && ++attempts < 10) return;
             timer.Stop();
             if (locked || _touchActive) StartMovementFrames();
-            else Title = $"VoxelForge - mouse lock failed (active={IsActive}, view={_renderHost.IsVisibleRequested}, error={_pointerLockController.LastWin32ErrorCode})";
+            else
+            {
+                System.Diagnostics.Trace.WriteLine($"Mouse lock failed (active={IsActive}, view={_renderHost.IsVisibleRequested}, error={_pointerLockController.LastWin32ErrorCode})");
+                ShowStatus("Mouse lock failed");
+            }
         };
         timer.Start();
     }

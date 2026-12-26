@@ -381,13 +381,9 @@ public partial class MainWindow
             Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
             {
                 _openGlAvailable = false;
-                if (DiagnosticsHudText is not null)
-                {
-                    DiagnosticsHudText.Text = $"RENDER ERROR · {exception.GetType().Name}: {exception.Message}";
-                    _diagnosticsHudOverlay.Shown = true;
-                    UpdateDiagnosticsHudOverlayBounds();
-                }
-                ShowStatus("Graphics failed");
+                System.Diagnostics.Trace.WriteLine($"Renderer failed: {exception}");
+                ShowStatus("3D view failed");
+                _statusToastTimer.Stop(); // the view stays dead, so the message stays
             }));
         }
         catch (InvalidOperationException) { }
