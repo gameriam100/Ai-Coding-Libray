@@ -23,7 +23,8 @@ internal sealed partial class VoxelOpenGlRenderer
         RenderQualitySettings quality = frame.Quality;
         RenderOptimizationSettings optimizations = frame.Optimizations;
         bool collectDiagnostics = frame.CollectDiagnostics;
-        bool collectGpuDiagnostics = collectDiagnostics && frame.CollectGpuDiagnostics;
+        // Automatic motion resolution asks for GPU timing without the other diagnostics.
+        bool collectGpuDiagnostics = frame.CollectGpuDiagnostics;
         long frameStart = System.Diagnostics.Stopwatch.GetTimestamp();
         long previousFrameTimestamp = Interlocked.Exchange(ref _lastRenderCallbackTimestamp, frameStart);
         // A frame after an idle wait has no meaningful callback interval.

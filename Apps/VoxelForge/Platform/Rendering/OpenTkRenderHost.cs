@@ -490,7 +490,8 @@ internal sealed class OpenTkRenderHost : IDisposable
                     Initializing: _coordinator.IsInitializationPending,
                     GpuWork: gpuWork,
                     Particles: _coordinator.HasLiveParticles && snapshot.Quality.DrawParticlePass,
-                    SkySpeed: snapshot.Quality.DrawSkyPass ? _coordinator.SkySpeed : 0),
+                    SkySpeed: FramePlanner.VisibleSkySpeed(snapshot.Quality.DrawSkyPass,
+                        snapshot.Quality.DrawChunkPass, _coordinator.SkySpeed)),
                     clock.ElapsedMilliseconds);
                 if (!plan.Draw)
                 {

@@ -31,6 +31,10 @@ internal sealed class FramePlanner
     public static int SkyFramesPerSecond(double speed) =>
         speed == 0 ? 0 : Math.Abs(speed) <= 1 ? 15 : 30;
 
+    /// <summary>Passing time shows in the sky and in the sunlight and haze of the blocks.</summary>
+    public static double VisibleSkySpeed(bool skyPass, bool chunkPass, double speed) =>
+        skyPass || chunkPass ? speed : 0;
+
     public FramePlan Plan(in FrameDemand demand, long nowMilliseconds)
     {
         if (demand.CameraChanged) _lastCameraChange = nowMilliseconds;
@@ -131,6 +135,21 @@ internal sealed class MotionResolutionController
         _step--;
         _fast = 0;
         _ignore = SettleSamples;
+    }
+}
+
+internal static class FpsReading
+{
+    /// <summary>
+    /// The rolling rate while frames keep coming, however short the waits between them;
+    /// 0 once none was drawn for a second.
+    /// </summary>
+    public static double Shown(double rollingFps, double secondsSinceLastFrame,
+        double lastIntervalMilliseconds)
+    {
+        if (secondsSinceLastFrame > 1.0) return 0;
+        if (rollingFps > 0) return rollingFps;
+        return lastIntervalMilliseconds > 0 ? 1000.0 / lastIntervalMilliseconds : 0;
     }
 }
 

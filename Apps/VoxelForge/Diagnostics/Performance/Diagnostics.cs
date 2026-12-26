@@ -25,7 +25,7 @@ public partial class MainWindow
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
         long previousFrame = Interlocked.Read(ref _lastNativeRenderTimestamp);
         bool resumedAfterIdle = previousFrame > 0 &&
-            now - previousFrame > (long)(1.5 * System.Diagnostics.Stopwatch.Frequency);
+            now - previousFrame > System.Diagnostics.Stopwatch.Frequency;
         Interlocked.Exchange(ref _lastNativeRenderTimestamp, now);
         if (_fpsWindowStartTimestamp == 0 || resumedAfterIdle)
         {
@@ -99,11 +99,13 @@ public partial class MainWindow
     {
         RenderFrameMetrics render = _renderBackend.LastFrameMetrics;
         double frameMs = render.FrameCallbackIntervalMilliseconds;
-        bool idle = frameMs <= 0 || !double.IsFinite(frameMs) || frameMs > 1500.0;
-        if (idle) frameMs = 0;
-        double fps = frameMs > 0 ? 1000.0 / frameMs : 0;
-        string fpsText = idle || fps <= 0 ? "FPS —" : $"FPS {fps:0}";
-        _fpsText.Text = idle || fps <= 0 ? "FPS 0" : $"FPS {fps:0}";
+        if (!double.IsFinite(frameMs) || frameMs > 1000.0) frameMs = 0;
+        long lastFrame = Interlocked.Read(ref _lastNativeRenderTimestamp);
+        double fps = lastFrame <= 0 ? 0 : FpsReading.Shown(Volatile.Read(ref _measuredFps),
+            System.Diagnostics.Stopwatch.GetElapsedTime(lastFrame).TotalSeconds, frameMs);
+        if (fps <= 0) frameMs = 0;
+        string fpsText = fps <= 0 ? "FPS —" : $"FPS {fps:0}";
+        _fpsText.Text = fps <= 0 ? "FPS 0" : $"FPS {fps:0}";
         string cpu = sample is null ? "CPU …" : $"CPU {sample.ProcessCpuPercentOfMachine:0}%";
         string gpu = sample is null ? "GPU …" : sample.ProcessGpuPeakEnginePercent > 0
             ? $"GPU {sample.ProcessGpuPeakEnginePercent:0}%" : "GPU N/A";
@@ -575,11 +577,12 @@ public partial class MainWindow
         {
             string report = BuildCompactDiagnosticsReport();
             Clipboard.SetText(report);
-            ShowStatus($"Compact report copied ({report.Length:N0} characters).");
+            ShowStatus("Report copied");
         }
         catch (Exception ex)
         {
-            ShowStatus($"Could not copy diagnostics: {ex.Message}");
+            System.Diagnostics.Trace.WriteLine($"Diagnostics copy failed: {ex}");
+            ShowStatus("Copy failed");
         }
     }
 

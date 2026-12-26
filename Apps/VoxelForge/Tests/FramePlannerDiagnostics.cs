@@ -9,6 +9,7 @@ internal static class FramePlannerDiagnostics
         MotionRestoresFullResolution();
         SkyAndStallsAreThrottled();
         AutoScaleDropsOnlyWhenNeeded();
+        PassingTimeAndFpsReading();
         Require(UploadTimeBudget.MayStartAnother(0, 50, 2), "The first upload must always run.");
         Require(UploadTimeBudget.MayStartAnother(1, 1.9, 2), "Uploads under the cap must continue.");
         Require(!UploadTimeBudget.MayStartAnother(1, 2.0, 2), "Uploads at the cap must stop.");
@@ -98,6 +99,19 @@ internal static class FramePlannerDiagnostics
         {
             for (int i = 0; i < samples; i++) controller.Observe(milliseconds, target, 1f, 0.5f);
         }
+    }
+
+    private static void PassingTimeAndFpsReading()
+    {
+        Require(FramePlanner.VisibleSkySpeed(false, true, 5) == 5, "Block light follows the clock with the sky off.");
+        Require(FramePlanner.VisibleSkySpeed(true, false, 5) == 5, "The sky follows the clock.");
+        Require(FramePlanner.VisibleSkySpeed(false, false, 5) == 0, "Nothing drawn shows passing time.");
+
+        // Every frame followed a short wait (no interval), yet frames keep coming.
+        Require(FpsReading.Shown(120, 0.008, 0) == 120, "Short waits are not idle.");
+        Require(FpsReading.Shown(0, 0.02, 10) == 100, "Before the first window the interval counts.");
+        Require(FpsReading.Shown(15, 0.066, 0) == 15, "A drifting sky reads its rate.");
+        Require(FpsReading.Shown(120, 1.2, 8) == 0, "No frame for a second is idle.");
     }
 
     private static void Require(bool condition, string message)
