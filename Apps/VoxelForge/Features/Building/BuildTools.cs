@@ -142,10 +142,17 @@ public partial class MainWindow
         _selectionOperationCancellation = cancellation;
         _selectionOperationInProgress = true;
         SelectionApplyButton.IsEnabled = false;
-        SelectionOperationProgressPanel.Visibility = Visibility.Visible;
         CancelSelectionOperationButton.IsEnabled = true;
         SelectionOperationProgressText.Text = $"{name}\u2026";
         SelectionOperationProgressBar.IsIndeterminate = true;
+        // Shown only for a long job: showing and hiding it lays out the window twice.
+        var progress = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        progress.Tick += (_, _) =>
+        {
+            progress.Stop();
+            SelectionOperationProgressPanel.Visibility = Visibility.Visible;
+        };
+        progress.Start();
 
         bool completed = false;
         string? message = null;
@@ -252,6 +259,7 @@ public partial class MainWindow
         }
         finally
         {
+            progress.Stop();
             UpdateSelectionInfo();
             UpdateSelectionVisual();
             UpdateStats();
