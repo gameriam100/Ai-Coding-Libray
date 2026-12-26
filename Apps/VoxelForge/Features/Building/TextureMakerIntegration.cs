@@ -36,12 +36,12 @@ public partial class MainWindow
         _activeCategory = "custom";
         BlockHomeScreen.Visibility = Visibility.Collapsed;
         BlockPaletteScreen.Visibility = Visibility.Visible;
-        BlockPaletteTitle.Text = "Custom Blocks";
+        BlockPaletteTitle.Text = "Mine";
         PopulateBlockPalette(forceRebuild: true);
         SelectBlock(block.Id);
         RequestViewportRender();
         ScheduleAutosave();
-        ShowStatus($"Created custom block '{block.Name}'. Built-in blocks and textures were not changed.");
+        ShowStatus($"Created {block.Name}");
     }
 
     private void OpenCustomBlockMaker_Click(object sender, RoutedEventArgs e)
@@ -137,9 +137,8 @@ public partial class MainWindow
         RebuildWorldVisuals();
         UpdateSelectionInfo();
         UpdateStats();
-        SetCustomBlockMakerButtonText("Teleport to 3D Maker");
         RenderCustomBlockPreview();
-        ShowStatus("3D Block Maker: pick colors under Blocks and build inside the 16 × 16 × 16 chunk. Its floor becomes the block's bottom face.");
+        ShowStatus("3D Maker · 16×16×16");
         if (_isInteractive && !_interactiveMenuOpen) StartMovementFrames();
     }
 
@@ -257,11 +256,11 @@ public partial class MainWindow
                 BlockPaletteScreen.Visibility = Visibility.Collapsed;
                 PopulateBlockPalette(forceRebuild: true);
                 SelectBlock(block.Id);
-                ShowStatus($"Created '{block.Name}' from the 16 × 16 × 16 build chunk.");
+                ShowStatus($"Created {block.Name}");
             }
             else
             {
-                ShowStatus("The custom block was empty, so no block was created.");
+                ShowStatus("Empty · not created");
             }
 
             _customBlockPreviewTimer.Stop();
@@ -269,8 +268,7 @@ public partial class MainWindow
             if (FindName("BlockHomeScreen") is FrameworkElement homeScreen) homeScreen.Visibility = Visibility.Visible;
             CustomBlockMakerEmptyText.Visibility = Visibility.Visible;
             SetMakerColorScreen(false);
-            SetCustomBlockMakerButtonText("Teleport to 3D Maker");
-            OpenMenuSection("blocks");
+                OpenMenuSection("blocks");
             RebuildWorldVisuals();
             UpdateSelectionInfo();
             UpdateStats();
@@ -349,11 +347,6 @@ public partial class MainWindow
         }
         preview.Source = new DrawingImage(drawing);
         _customBlockPreviewLastVoxelRevision = _voxelRevision;
-    }
-
-    private void SetCustomBlockMakerButtonText(string text)
-    {
-        MakerTileTitle.Text = text;
     }
 
     private BlockDefinition AddCustomTextureBlock(

@@ -51,6 +51,15 @@ public partial class MainWindow
         public bool TryGetId(string blockId, out ushort id) =>
             _idByBlockId.TryGetValue(blockId, out id);
 
+        /// <summary>Block ids indexed by material id; entry 0 (air) is empty.</summary>
+        public string[] CaptureIds()
+        {
+            var ids = new string[_blockById.Count + 1];
+            ids[0] = "";
+            foreach ((ushort id, BlockDefinition block) in _blockById) ids[id] = block.Id;
+            return ids;
+        }
+
         public BlockDefinition GetBlock(ushort id) =>
             _blockById.TryGetValue(id, out BlockDefinition? block)
                 ? block

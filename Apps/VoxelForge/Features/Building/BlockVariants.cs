@@ -139,13 +139,10 @@ public partial class MainWindow
 
     private void TransformPlacement(bool flip)
     {
-        if (_editorMode == "Structures")
-        {
-            bool handled = false;
-            OnStructureTransformKey(flip, ref handled);
-            return;
-        }
-        if (_isBuildingCustomBlock) return;
+        // A structure or paste ghost takes R and F over.
+        bool handled = false;
+        OnStructureTransformKey(flip, ref handled);
+        if (handled || _editorMode == "Structures" || _isBuildingCustomBlock) return;
         _placementOrientation = flip ? _placementOrientation.Flip() : _placementOrientation.Rotate();
         ShowStatus($"\u21BB {_placementOrientation.Rotation * 90}\u00B0{(_placementOrientation.Flipped ? "  \u21C5" : "")}");
         _lastPreviewSignature = null;

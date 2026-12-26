@@ -11,7 +11,7 @@ namespace VoxelForge.Native;
 public partial class MainWindow
 {
     private const int HotbarSize = 9;
-    private const double HotbarSlot = 48;
+    private const double HotbarSlot = 60;
     private static readonly string[] HotbarDigits =
     {
         "010110010010111", "111001111100111", "111001111001111", "101101111001001", "111100111001111",
@@ -77,8 +77,7 @@ public partial class MainWindow
         {
             PlacementTarget = OpenGlViewport,
             Placement = PlacementMode.Relative,
-            AllowsTransparency = true,
-            IsHitTestVisible = false
+            AllowsTransparency = true
         };
 
         var row = new StackPanel { Orientation = Orientation.Horizontal };
@@ -111,7 +110,7 @@ public partial class MainWindow
             content.Children.Add(new Border { Margin = new Thickness(5), Background = PixelPreviewBrush(DisplayTexture(block)) });
         content.Children.Add(digit);
 
-        return new Border
+        var slot = new Border
         {
             Width = HotbarSlot, Height = HotbarSlot,
             Background = new SolidColorBrush(Color.FromArgb(190, 15, 23, 42)),
@@ -119,5 +118,7 @@ public partial class MainWindow
             BorderThickness = new Thickness(index == _hotbarIndex ? 4 : 2),
             Child = content
         };
+        slot.MouseLeftButtonDown += (_, _) => SelectHotbarSlot(index);
+        return slot;
     }
 }

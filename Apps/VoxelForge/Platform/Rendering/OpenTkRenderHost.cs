@@ -22,6 +22,8 @@ internal enum RenderPointerButton
 /// Creates and pumps the GLFW window on the WPF process main thread.
 /// The OpenGL context is detached there and owned by the dedicated render thread.
 /// </summary>
+internal enum TouchPhase { Down, Move, Up, Cancel }
+
 internal sealed class OpenTkRenderHost : IDisposable
 {
     private const int GwlStyle = -16;
@@ -80,6 +82,8 @@ internal sealed class OpenTkRenderHost : IDisposable
     public event Action<RenderPointerButton, bool, double, double>? PointerButtonChanged;
     public event Action<double, double, bool, bool, bool>? PointerMoved;
     public event Action<double>? PointerWheel;
+    /// <summary>Finger contacts in screen pixels; these are not also reported as a mouse.</summary>
+    public event Action<int, TouchPhase, double, double>? TouchPointer;
     public event Action? MenuToggleRequested;
     public event Action<Keys, bool>? KeyPressed;
     public event Action<int, int>? FramebufferResized;
@@ -683,6 +687,16 @@ internal sealed class OpenTkRenderHost : IDisposable
             return new IntPtr(1);
         }
 
+        // Fingers are handled here; swallowing the message keeps Windows from faking a mouse.
+        if (message is WmPointerDown or WmPointerUpdate or WmPointerUp or WmPointerCaptureChanged &&
+            TryNotifyTouch(message, wParam, lParam))
+            return IntPtr.Zero;
+        // A finger on the view must not take activation from the app: that would
+        // hide the overlays and stop first-person movement. (MA_/PA_NOACTIVATE)
+        if (message is WmMouseActivate or WmPointerActivate) return new IntPtr(3);
+        // No press-and-hold ring: holding a finger is our own gesture.
+        if (message == WmTabletQuerySystemGestureStatus) return new IntPtr(1);
+
         // An uncovered or restored window needs its contents again.
         if (message == WmPaint) _coordinator.Invalidate();
 
@@ -691,6 +705,30 @@ internal sealed class OpenTkRenderHost : IDisposable
             ? DefWindowProc(hwnd, message, wParam, lParam)
             : CallWindowProc(previousProcedure, hwnd, message, wParam, lParam);
     }
+
+    private bool TryNotifyTouch(uint message, IntPtr wParam, IntPtr lParam)
+    {
+        uint id = (uint)(wParam.ToInt64() & 0xFFFF);
+        if (!GetPointerType(id, out uint type) || type != PointerTypeTouch) return false;
+        long packed = lParam.ToInt64();
+        TouchPhase phase = message switch
+        {
+            WmPointerDown => TouchPhase.Down,
+            WmPointerUpdate => TouchPhase.Move,
+            WmPointerUp => TouchPhase.Up,
+            _ => TouchPhase.Cancel
+        };
+        // A cancel carries a window handle in lParam, not a position.
+        TouchPointer?.Invoke((int)id, phase, unchecked((short)packed), unchecked((short)(packed >> 16)));
+        return true;
+    }
+
+    private const uint WmPointerUpdate = 0x0245, WmPointerDown = 0x0246, WmPointerUp = 0x0247,
+        WmPointerCaptureChanged = 0x024C, WmTabletQuerySystemGestureStatus = 0x02CC, PointerTypeTouch = 2,
+        WmMouseActivate = 0x0021, WmPointerActivate = 0x024B;
+
+    [DllImport("user32.dll")]
+    private static extern bool GetPointerType(uint pointerId, out uint pointerType);
 
     private void ApplyNativeCursorVisibility()
     {

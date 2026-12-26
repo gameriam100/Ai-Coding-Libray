@@ -98,7 +98,7 @@ public partial class MainWindow
                             if (_selectionA is Cell && _selectionB is Cell)
                                 ApplySelection_Click(this, new RoutedEventArgs());
                             else
-                                ShowStatus("Right-click Position 1 and Position 2 before pressing Enter.");
+                                ShowStatus("Pick 2 corners");
                         }
                         break;
                 }
@@ -157,6 +157,7 @@ public partial class MainWindow
                 if (_renderShutdown.IsCancellationRequested) return;
 
                 if (!IsFirstPersonPointerSourceActive(PointerButtonInputSource.NativeRenderer)) return;
+                if (pressed) NoteMouse();
                 bool firstPersonGameplay = _isInteractive && !_interactiveMenuOpen;
                 Point point;
                 if (firstPersonGameplay)
@@ -343,7 +344,8 @@ public partial class MainWindow
                 if (DiagnosticsHudText is not null)
                 {
                     DiagnosticsHudText.Text = $"RENDER ERROR · {exception.GetType().Name}: {exception.Message}";
-                    DiagnosticsHudBorder.Visibility = Visibility.Visible;
+                    _diagnosticsHudOverlay.Shown = true;
+                    UpdateDiagnosticsHudOverlayBounds();
                 }
                 ShowStatus($"OpenGL renderer startup failed: {exception.Message}");
             }));
@@ -383,44 +385,26 @@ public partial class MainWindow
 
     private void UpdateNativeRendererBounds()
     {
-        if (!IsLoaded || OpenGlViewport is null || GuiPanel is null) return;
+        if (!IsLoaded || OpenGlViewport is null) return;
         try
         {
-            const double viewportInsetDip = 8;
-            double leftDip = viewportInsetDip;
-            double rightDip = Math.Max(leftDip + 1, OpenGlViewport.ActualWidth - viewportInsetDip);
+            // The panels sit beside the viewport cell, so the GL window simply fills it.
+            double widthDip = Math.Max(1, OpenGlViewport.ActualWidth);
             double heightDip = Math.Max(1, OpenGlViewport.ActualHeight);
-            _rendererViewportLeftDip = leftDip;
-            _rendererViewportWidthDip = Math.Max(1, rightDip - leftDip);
+            _rendererViewportLeftDip = 0;
+            _rendererViewportWidthDip = widthDip;
             _rendererViewportHeightDip = heightDip;
-            Point topLeft = OpenGlViewport.PointToScreen(new Point(leftDip, 0));
-            Point bottomRight = OpenGlViewport.PointToScreen(new Point(rightDip, heightDip));
-            int left = (int)Math.Round(topLeft.X);
-            int top = (int)Math.Round(topLeft.Y);
+            Point topLeft = OpenGlViewport.PointToScreen(new Point(0, 0));
+            Point bottomRight = OpenGlViewport.PointToScreen(new Point(widthDip, heightDip));
             int width = Math.Max(1, (int)Math.Round(bottomRight.X - topLeft.X));
             int height = Math.Max(1, (int)Math.Round(bottomRight.Y - topLeft.Y));
-            int clipLeftPixels = 0;
-            if (GuiPanel.Visibility == Visibility.Visible && GuiPanel.ActualWidth > 0)
-            {
-                double panelEdgeDip = GuiPanel.Margin.Left + GuiPanel.ActualWidth + 18;
-                Point panelEdge = OpenGlViewport.PointToScreen(new Point(panelEdgeDip, 0));
-                clipLeftPixels = Math.Clamp((int)Math.Round(panelEdge.X - topLeft.X), 0, width - 1);
-            }
-            int clipRightPixels = 0;
-            if (SidePanel.Visibility == Visibility.Visible)
-            {
-                double sideEdgeDip = OpenGlViewport.ActualWidth - SidePanel.Width - SidePanel.Margin.Right - 6;
-                Point sideEdge = OpenGlViewport.PointToScreen(new Point(sideEdgeDip, 0));
-                clipRightPixels = Math.Clamp((int)Math.Round(bottomRight.X - sideEdge.X), 0, width - 1);
-            }
-            if (width - clipLeftPixels - clipRightPixels < 160 || height < 120)
+            if (width < 160 || height < 120)
             {
                 _renderHost.SetVisible(false);
                 return;
             }
 
-            _renderHost.SetBounds(left, top, width, height);
-            _renderHost.SetClip(clipLeftPixels, clipRightPixels);
+            _renderHost.SetBounds((int)Math.Round(topLeft.X), (int)Math.Round(topLeft.Y), width, height);
             _renderHost.SetVisible(OpenGlViewport.IsVisible &&
                 WindowState != System.Windows.WindowState.Minimized && IsVisible);
             UpdateDiagnosticsHudOverlayBounds();

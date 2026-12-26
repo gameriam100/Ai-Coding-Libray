@@ -103,6 +103,7 @@ public partial class MainWindow
         if (idle) frameMs = 0;
         double fps = frameMs > 0 ? 1000.0 / frameMs : 0;
         string fpsText = idle || fps <= 0 ? "FPS —" : $"FPS {fps:0}";
+        _fpsText.Text = idle || fps <= 0 ? "FPS 0" : $"FPS {fps:0}";
         string cpu = sample is null ? "CPU …" : $"CPU {sample.ProcessCpuPercentOfMachine:0}%";
         string gpu = sample is null ? "GPU …" : sample.ProcessGpuPeakEnginePercent > 0
             ? $"GPU {sample.ProcessGpuPeakEnginePercent:0}%" : "GPU N/A";

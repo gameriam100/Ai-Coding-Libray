@@ -101,6 +101,10 @@ public partial class MainWindow : Window
     }
     private sealed class UserSettingsDto
     {
+        public string UiSize { get; set; } = "";
+        public string TouchHud { get; set; } = "Auto";
+        public bool ShowFps { get; set; }
+        public bool ShowDiagnostics { get; set; }
         public int ChunkCount { get; set; } = 1;
         public string SelectedBlockId { get; set; } = "grass_block";
         public string BrushMode { get; set; } = "Vanilla";
@@ -178,28 +182,6 @@ public partial class MainWindow : Window
         public Vector ScreenXAxis { get; set; }
         public Vector ScreenZAxis { get; set; }
         public double ScreenBasisDeterminant { get; set; }
-    }
-
-    private sealed class StructureRecord
-    {
-        public string Id { get; set; } = Guid.NewGuid().ToString("N");
-        public string Name { get; set; } = "Structure";
-        public int[] Size { get; set; } = [1, 1, 1];
-        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        public List<string?>? Blocks { get; set; }
-        public List<string> Palette { get; set; } = [];
-        public List<StructureRun> Runs { get; set; } = [];
-        public int BlockCount { get; set; }
-        public DateTime SavedAt { get; set; } = DateTime.UtcNow;
-        public string? FilePath { get; set; }
-        [System.Text.Json.Serialization.JsonIgnore]
-        public bool NeedsMigration { get; set; }
-        public string Summary => $"{Size[0]} × {Size[1]} × {Size[2]}  ·  {BlockCount:N0} blocks";
-    }
-    private sealed class StructureRun
-    {
-        public int PaletteIndex { get; set; }
-        public int Length { get; set; }
     }
 
     private sealed class WaypointRecord

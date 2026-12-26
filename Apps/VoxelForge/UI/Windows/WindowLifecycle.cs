@@ -351,6 +351,7 @@ public partial class MainWindow
         StatusToast.Visibility = Visibility.Visible;
         _statusToastTimer.Stop();
         _statusToastTimer.Start();
+        if (!EditorUiShown) RefreshOverlays();
     }
 
     private static string SafeFileName(string value)

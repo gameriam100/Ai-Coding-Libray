@@ -107,35 +107,8 @@ public partial class MainWindow
 
     private void WorldSearchBox_TextChanged(object sender, TextChangedEventArgs e) => FilterWorlds();
 
-    private string? PromptForWorldName(string title, string initialName)
-    {
-        var dialog = new Window
-        {
-            Title = title,
-            Owner = this,
-            Width = 340,
-            Height = 155,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            ResizeMode = ResizeMode.NoResize,
-            WindowStyle = WindowStyle.ToolWindow,
-            Background = System.Windows.Media.Brushes.White
-        };
-        var panel = new StackPanel { Margin = new Thickness(14) };
-        panel.Children.Add(new TextBlock { Text = "World name", Margin = new Thickness(0, 0, 0, 5) });
-        var nameBox = new TextBox { Text = initialName, MinHeight = 30 };
-        panel.Children.Add(nameBox);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
-        var cancel = new Button { Content = "Cancel", MinWidth = 76, Margin = new Thickness(0, 0, 6, 0) };
-        cancel.Click += (_, _) => dialog.DialogResult = false;
-        var create = new Button { Content = "OK", MinWidth = 76, IsDefault = true };
-        create.Click += (_, _) => { if (!string.IsNullOrWhiteSpace(nameBox.Text)) dialog.DialogResult = true; };
-        buttons.Children.Add(cancel);
-        buttons.Children.Add(create);
-        panel.Children.Add(buttons);
-        dialog.Content = panel;
-        dialog.Loaded += (_, _) => { nameBox.Focus(); nameBox.SelectAll(); };
-        return dialog.ShowDialog() == true ? nameBox.Text.Trim() : null;
-    }
+    private string? PromptForWorldName(string title, string initialName) =>
+        TouchDialog.Prompt(this, UiScale, title, initialName);
 
     private async void CreateWorld_Click(object sender, RoutedEventArgs e)
     {
@@ -249,11 +222,10 @@ public partial class MainWindow
         if (WorldsListBox.SelectedItem is not WorldRecord world) return;
         if (_worlds.Count <= 1)
         {
-            ShowStatus("At least one world must remain.");
+            ShowStatus("Keep one world");
             return;
         }
-        if (MessageBox.Show(this, $"Permanently delete '{world.Name}'?", "Delete world",
-            MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        if (!TouchDialog.Confirm(this, UiScale, $"Delete {world.Name}?")) return;
 
         try
         {

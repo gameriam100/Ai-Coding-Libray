@@ -56,14 +56,14 @@ public partial class MainWindow
             _selectionB = null;
             _selectionPickMode = 0;
             UpdateSelectionInfo();
-            UpdateSelectionPickBanner();
         }
         if (leavingSelectionMode && _selectionDrag is null)
         {
             _selectionPickMode = 0;
-            UpdateSelectionPickBanner();
         }
 
+        CancelGhost();
+        _curvePoints.Clear();
         SyncEditorModeControls(updateEditorMode: updateControl);
         if ((selectionModeChanged || selectionToolChanged) && _editorStateInitialized)
             UpdateSelectionVisual();
@@ -91,6 +91,7 @@ public partial class MainWindow
 
         ApplyEditorModeLayout();
         ApplySelectionModeLayout();
+        UpdateModeButtons();
     }
 
     private void ApplyEditorModeLayout()
@@ -108,8 +109,7 @@ public partial class MainWindow
         OpenMenuSection("blocks");
         if (_isBuildingCustomBlock)
         {
-            BlockHomeScreen.Visibility = Visibility.Collapsed;
-            BlockPaletteScreen.Visibility = Visibility.Collapsed;
+            SetMakerColorScreen(true);
             if (FindName("CustomBlockMakerPanel") is FrameworkElement makerPanel)
                 makerPanel.Visibility = Visibility.Visible;
             if (FindName("CustomBlocksCategoryButton") is Button customCategory)
@@ -130,6 +130,19 @@ public partial class MainWindow
     {
         bool selectionToolWasActive = IsSelectionToolActive();
         bool attributesWereActive = _activeTab == "attributes";
+        // Panels first: which one the request belongs to, before it is folded into a left page.
+        if (section is "blocks")
+        {
+            OpenPanel(menu: false);
+            ShowSideTab(tools: false);
+        }
+        else if (section is "modes" or "brush" or "selection" or "structures")
+        {
+            OpenPanel(menu: false);
+            ShowSideTab(tools: true);
+        }
+        else if (section != "menu" && _editorStateInitialized) OpenPanel(menu: true);
+
         if (section == "brush") section = "modes";
         if (section == "selection")
         {
@@ -159,16 +172,16 @@ public partial class MainWindow
         SectionWorlds.Visibility = section == "worlds" || section == "export" ? Visibility.Visible : Visibility.Collapsed;
         SectionKeybinds.Visibility = section == "keybinds" ? Visibility.Visible : Visibility.Collapsed;
         BackMenuButton.Visibility = section == "menu" ? Visibility.Collapsed : Visibility.Visible;
-        BackMenuButton.Content = "‹";
+        BackMenuButton.Content = "Back";
         PaneTitle.Text = section switch
         {
             "menu" => "Menu",
             "maker" => "3D Maker",
-            "waypoints" => "Waypoints",
-            "attributes" => "Attributes",
+            "waypoints" => "Points",
+            "attributes" => "Light",
             "settings" => "Settings",
             "worlds" or "export" => "Worlds",
-            "keybinds" => "Keybinds",
+            "keybinds" => "Keys",
             _ => "Menu"
         };
         if (section == "settings")
@@ -204,25 +217,11 @@ public partial class MainWindow
 
     private void UpdateBuildViewModeControls()
     {
+        // One toggle: "Walk" while flying, "Fly" while walking; both while the menu pauses walking.
         bool firstPerson = _buildViewMode == BuildViewMode.FirstPerson;
-        if (SpectateBuildModeButton is not null)
-        {
-            SpectateBuildModeButton.Content = firstPerson ? "◉ Spectate" : "✓ Spectate";
-            SpectateBuildModeButton.Background = firstPerson
-                ? Brushes.White
-                : new SolidColorBrush(Color.FromRgb(219, 234, 254));
-        }
-
-        if (FirstPersonBuildModeButton is not null)
-        {
-            FirstPersonBuildModeButton.Content = firstPerson
-                ? "▶ Resume First-Person"
-                : "▶ First-Person";
-            FirstPersonBuildModeButton.Background = firstPerson
-                ? new SolidColorBrush(Color.FromRgb(37, 99, 235))
-                : Brushes.White;
-            FirstPersonBuildModeButton.Foreground = firstPerson ? Brushes.White : new SolidColorBrush(Color.FromRgb(37, 99, 235));
-        }
+        SpectateBuildModeButton.Visibility = firstPerson ? Visibility.Visible : Visibility.Collapsed;
+        FirstPersonBuildModeButton.Visibility = !firstPerson || _interactiveMenuOpen
+            ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SpectateBuildMode_Click(object sender, RoutedEventArgs e)
@@ -242,11 +241,7 @@ public partial class MainWindow
     private void TogglePin_Click(object sender, RoutedEventArgs e)
     {
         _isPinned = !_isPinned;
-        PinButton.Content = _isPinned ? "📌" : "📍";
-        PinButton.ToolTip = _isPinned
-            ? "Pinned: viewport clicks keep this menu open"
-            : "Unpinned: viewport clicks enter first-person mode";
-        PinButton.Background = _isPinned ? new SolidColorBrush(Color.FromRgb(234, 242, 255)) : Brushes.White;
+        UpdatePinButton();
         SaveUserSettings();
     }
 
@@ -264,15 +259,25 @@ public partial class MainWindow
         if (sender is not Button button || button.Tag is not string category) return;
         if (_isBuildingCustomBlock && category == "custom")
         {
-            ShowStatus("Custom 3D blocks cannot be placed inside the 3D Block Maker.");
+            ShowStatus("No 3D blocks here");
             return;
         }
         _activeCategory = category;
         BlockPaletteSearchBox.Clear();
-        BlockPaletteTitle.Text = category switch { "terrain" => "Nature", "wool" => "Wool", "color" => "Color Blocks", "custom" => "Custom Blocks", _ => "Concrete" };
+        BlockPaletteTitle.Text = category switch { "terrain" => "Nature", "wool" => "Wool", "color" => "Colors", "custom" => "Mine", _ => "Concrete" };
         BlockHomeScreen.Visibility = Visibility.Collapsed;
         BlockPaletteScreen.Visibility = Visibility.Visible;
         PopulateBlockPalette();
+        UpdateColorPicker();
+        SetCategoryTab(category);
+    }
+
+    private string _categoryTab = "fav";
+
+    private void SetCategoryTab(string tag)
+    {
+        _categoryTab = tag;
+        ShowSideTab(tools: false);
     }
 
     private void QuickTab_Click(object sender, RoutedEventArgs e)
@@ -282,12 +287,14 @@ public partial class MainWindow
         FavoriteBlocksPanel.Visibility = recent ? Visibility.Collapsed : Visibility.Visible;
         RecentBlocksPanel.Visibility = recent ? Visibility.Visible : Visibility.Collapsed;
         BackToCategories_Click(sender, e);
+        SetCategoryTab(recent ? "recent" : "fav");
     }
 
     private void BackToCategories_Click(object sender, RoutedEventArgs e)
     {
         BlockPaletteScreen.Visibility = Visibility.Collapsed;
         BlockHomeScreen.Visibility = Visibility.Visible;
+        UpdateColorPicker();
     }
 
     private List<BlockDefinition> GetActivePaletteBlocks()
@@ -306,20 +313,9 @@ public partial class MainWindow
             elements = new List<UIElement>();
             foreach (var block in GetActivePaletteBlocks())
             {
-                var wrapper = new Grid { Width = 58, Height = 60, Margin = new Thickness(2), Tag = block.Name };
-                var select = new Button
-                {
-                    Tag = block.Id,
-                    ToolTip = block.Name,
-                    Background = PixelPreviewBrush(DisplayTexture(block)),
-                    BorderBrush = new SolidColorBrush(Color.FromRgb(219, 227, 236)),
-                    BorderThickness = new Thickness(1),
-                    Padding = new Thickness(2),
-                    Margin = new Thickness(0, 0, 0, 13)
-                };
-                select.Click += PaletteBlock_Click;
+                Button select = CreateBlockTile(block);
                 var context = new ContextMenu();
-                var favoriteItem = new MenuItem { Header = _favoriteIds.Contains(block.Id) ? "Remove favorite" : "Add to favorites" };
+                var favoriteItem = new MenuItem();
                 favoriteItem.Click += (_, _) => ToggleFavorite(block.Id);
                 context.Items.Add(favoriteItem);
                 if (block.IsCustom)
@@ -333,17 +329,13 @@ public partial class MainWindow
                     var duplicateItem = new MenuItem { Header = "Duplicate" };
                     duplicateItem.Click += (_, _) => DuplicateCustomTextureBlock(block.Id);
                     context.Items.Add(duplicateItem);
-                    context.Items.Add(new Separator());
-                    var deleteItem = new MenuItem { Header = "Delete custom block" };
+                    var deleteItem = new MenuItem { Header = "Delete" };
                     deleteItem.Click += (_, _) => DeleteCustomBlock(block.Id);
                     context.Items.Add(deleteItem);
                 }
-                context.Opened += (_, _) => favoriteItem.Header = _favoriteIds.Contains(block.Id) ? "Remove favorite" : "Add to favorites";
+                context.Opened += (_, _) => favoriteItem.Header = _favoriteIds.Contains(block.Id) ? "Unstar" : "Star";
                 select.ContextMenu = context;
-                var label = new TextBlock { Text = ShortBlockName(block.Name), FontSize = 8, Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105)), TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Stretch, TextTrimming = TextTrimming.CharacterEllipsis };
-                wrapper.Children.Add(select);
-                wrapper.Children.Add(label);
-                elements.Add(wrapper);
+                elements.Add(select);
             }
             _paletteElementCache[_activeCategory] = elements;
         }
@@ -352,7 +344,7 @@ public partial class MainWindow
         string search = BlockPaletteSearchBox.Text?.Trim() ?? string.Empty;
         foreach (var element in elements)
         {
-            if (element is Grid wrapper && wrapper.Tag is string blockName &&
+            if (element is Button { ToolTip: string blockName } &&
                 (search.Length == 0 || blockName.Contains(search, StringComparison.OrdinalIgnoreCase)))
                 BlockPaletteGrid.Children.Add(element);
         }
@@ -361,6 +353,33 @@ public partial class MainWindow
         int selectedIndex = paletteBlocks.FindIndex(b => b.Id == SelectedBlock.Id);
         if (selectedIndex >= 0) _activePaletteIndex = selectedIndex;
         else _activePaletteIndex = Math.Clamp(_activePaletteIndex, 0, Math.Max(0, paletteBlocks.Count - 1));
+        HighlightBlockTiles();
+    }
+
+    /// <summary>A 96 px tile: texture above a short name.</summary>
+    private Button CreateBlockTile(BlockDefinition block)
+    {
+        var content = new StackPanel();
+        content.Children.Add(new Border { Width = 56, Height = 56, Background = PixelPreviewBrush(DisplayTexture(block)) });
+        content.Children.Add(new TextBlock
+        {
+            Text = ShortBlockName(block.Name), FontSize = 15, Width = 90, Height = 44, TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 3, 0, 0)
+        });
+        var tile = new Button
+        {
+            Tag = block.Id, ToolTip = block.Name, Content = content,
+            Width = 96, Height = 116, Padding = new Thickness(2), Margin = new Thickness(2)
+        };
+        tile.Click += PaletteBlock_Click;
+        return tile;
+    }
+
+    private void HighlightBlockTiles()
+    {
+        foreach (Panel panel in new Panel[] { BlockPaletteGrid, FavoriteBlocksPanel, RecentBlocksPanel })
+            foreach (Button tile in panel.Children.OfType<Button>())
+                Ui.SetSelected(tile, tile.Tag as string == SelectedBlock.Id);
     }
 
 }

@@ -70,6 +70,7 @@ public partial class MainWindow
                 VerticalRenderDistanceChunks = _verticalRenderDistanceChunks,
                 RenderResolutionScale = _renderResolutionScale,
                 MotionResolutionPercent = _motionScalePercent,
+                UiSize = _uiSize, TouchHud = _touchHudMode, ShowFps = _showFps, ShowDiagnostics = _showDiagnosticsBox,
                 RenderScaleMigrationVersion = 1,
                 VisualQualityMigrationVersion = 4,
                 SkylightLightingVersion = 1,
@@ -169,6 +170,10 @@ public partial class MainWindow
             _motionScalePercent = data.MotionResolutionPercent is 100 or 75 or 50 or 35
                 ? data.MotionResolutionPercent : 0;
             _showEditorGrid = data.ShowEditorGrid;
+            _uiSize = ShellRules.NormalizeUiSize(data.UiSize);
+            _touchHudMode = data.TouchHud is "On" or "Off" ? data.TouchHud : "Auto";
+            _showFps = data.ShowFps;
+            _showDiagnosticsBox = data.ShowDiagnostics;
             _renderSkyEnabled = applyVisualDefaults || data.RenderSkyEnabled;
             _renderVoidEnabled = restoreWorldRenderDefaults || data.RenderVoidEnabled;
             _renderFloorEnabled = true;
@@ -261,7 +266,10 @@ public partial class MainWindow
             .FirstOrDefault(x => x.Tag?.ToString() == _savedSkyTimeSpeed.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
         GraphicsPresetBox.SelectedItem = GraphicsPresetBox.Items.Cast<ComboBoxItem>()
             .FirstOrDefault(x => x.Tag?.ToString() == _graphicsPreset);
-        DiagnosticsHudBorder.Visibility = Visibility.Visible;
+        UiSizeBox.SelectedItem = UiSizeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _uiSize);
+        TouchHudBox.SelectedItem = TouchHudBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _touchHudMode);
+        ShowFpsBox.IsChecked = _showFps;
+        ShowDiagnosticsBox.IsChecked = _showDiagnosticsBox;
         GridSizeBox.SelectedItem = GridSizeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _gridDetail.ToString());
         RenderResolutionScaleBox.SelectedItem = RenderResolutionScaleBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _renderResolutionScale.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
         MotionResolutionBox.SelectedItem = MotionResolutionBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _motionScalePercent.ToString());
@@ -274,11 +282,9 @@ public partial class MainWindow
         EffectsVolumeSlider.Value = _effectsVolume * 100;
         _positionalAudio?.SetMasterVolume((float)_effectsVolume);
         SelectionVisibleBox.IsChecked = _selectionVisible;
-        PinButton.Content = _isPinned ? "📌" : "📍";
-        PinButton.ToolTip = _isPinned
-            ? "Pinned: viewport clicks keep this menu open"
-            : "Unpinned: viewport clicks enter first-person mode";
         _suppressUiEvents = false;
+        ApplyUiScale();
+        ApplyHudOptions();
         SelectedBlockLabel.Text = SelectedBlock.Name;
         SelectedBlockPreview.Background = PixelPreviewBrush(DisplayTexture(SelectedBlock));
         UpdateBrushSizeLabel();

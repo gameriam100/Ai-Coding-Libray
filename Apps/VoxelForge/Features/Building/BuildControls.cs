@@ -40,14 +40,8 @@ public partial class MainWindow
         }
         SelectedBlockLabel.Text = block.Name;
         SelectedBlockPreview.Background = PixelPreviewBrush(DisplayTexture(block));
-        ColorCustomizerPanel.Visibility = block.Category == "color" ? Visibility.Visible : Visibility.Collapsed;
-        if (block.Category == "color")
-        {
-            _pendingColorBlock = block;
-            _pendingBlockColor = TileColor(block);
-            ColorWheelImage.Source ??= CreateColorWheelBitmap();
-            UpdateColorSelectionPreview();
-        }
+        UpdateColorPicker();
+        HighlightBlockTiles();
         _recentIds.Remove(block.Id);
         _recentIds.AddFirst(block.Id);
         while (_recentIds.Count > 9) _recentIds.RemoveLast();
@@ -68,25 +62,11 @@ public partial class MainWindow
         panel.Children.Clear();
         foreach (BlockDefinition block in blocks)
         {
-            var button = new Button
-            {
-                Tag = block.Id,
-                ToolTip = block.Name,
-                Width = 34,
-                Height = 34,
-                MinWidth = 34,
-                MaxWidth = 34,
-                Padding = new Thickness(1),
-                Margin = new Thickness(2),
-                BorderThickness = new Thickness(1),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(219, 227, 236)),
-                Background = PixelPreviewBrush(DisplayTexture(block))
-            };
-            button.Click += PaletteBlock_Click;
+            Button button = CreateBlockTile(block);
             if (favorites)
             {
                 var menu = new ContextMenu();
-                var remove = new MenuItem { Header = "Remove favorite" };
+                var remove = new MenuItem { Header = "Unstar" };
                 remove.Click += (_, _) =>
                 {
                     _favoriteIds.Remove(block.Id);
@@ -98,6 +78,7 @@ public partial class MainWindow
             }
             panel.Children.Add(button);
         }
+        HighlightBlockTiles();
     }
 
     private void ToggleFavorite(string blockId)
@@ -107,7 +88,7 @@ public partial class MainWindow
         {
             if (_favoriteIds.Count >= 9)
             {
-                ShowStatus("Favorites full (9/9). Remove one before adding another.");
+                ShowStatus("Stars full");
                 return;
             }
             _favoriteIds.Add(blockId);

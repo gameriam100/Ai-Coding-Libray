@@ -190,16 +190,23 @@ internal sealed class PlayerSimulationService
     }
 
 
-    private static PlayerMovementKeys ReadMovementKeys() => new(
-        Forward: IsVirtualKeyDown(0x57),
-        Left: IsVirtualKeyDown(0x41),
-        Back: IsVirtualKeyDown(0x53),
-        Right: IsVirtualKeyDown(0x44),
-        Up: IsVirtualKeyDown(0x20),
-        Down: PlayerMovementRules.IsDownMovementKeyPressed(
+    /// <summary>Movement held on the touch pad: forward, left, back, right, up, down as bits 1..32.</summary>
+    public static volatile int VirtualKeys;
+
+    private static PlayerMovementKeys ReadMovementKeys()
+    {
+        int pad = VirtualKeys;
+        return new(
+            Forward: (pad & 1) != 0 || IsVirtualKeyDown(0x57),
+            Left: (pad & 2) != 0 || IsVirtualKeyDown(0x41),
+            Back: (pad & 4) != 0 || IsVirtualKeyDown(0x53),
+            Right: (pad & 8) != 0 || IsVirtualKeyDown(0x44),
+            Up: (pad & 16) != 0 || IsVirtualKeyDown(0x20),
+            Down: (pad & 32) != 0 || PlayerMovementRules.IsDownMovementKeyPressed(
                 IsVirtualKeyDown(PlayerMovementRules.VirtualKeyLeftShift),
                 IsVirtualKeyDown(PlayerMovementRules.VirtualKeyRightShift)),
-        Sprint: IsVirtualKeyDown(0xA2) || IsVirtualKeyDown(0xA3));
+            Sprint: IsVirtualKeyDown(0xA2) || IsVirtualKeyDown(0xA3));
+    }
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int virtualKey);

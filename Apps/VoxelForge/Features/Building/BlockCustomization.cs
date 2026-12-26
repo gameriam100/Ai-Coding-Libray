@@ -18,51 +18,73 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
-    private BitmapSource CreateColorWheelBitmap()
+    private static readonly string[] ColorSwatches =
+    [
+        "#FFFFFF", "#C8CCD2", "#80868F", "#3A3F47", "#111418", "#7A4A24", "#C62828", "#F4651F",
+        "#FBC02D", "#7CB342", "#2E7D32", "#00A3A3", "#29B6F6", "#1E4FBF", "#7B2FB5", "#F06292"
+    ];
+    private bool _syncingColorSliders;
+
+    private void BuildColorSwatches()
     {
-        const int size = 184;
-        const double center = (size - 1) / 2.0;
-        double radius = center - 1;
-        byte[] pixels = new byte[size * size * 4];
-        for (int y = 0; y < size; y++)
-        for (int x = 0; x < size; x++)
+        foreach (string hex in ColorSwatches)
         {
-            double dx = x - center, dy = y - center;
-            double distance = Math.Sqrt(dx * dx + dy * dy);
-            int p = (y * size + x) * 4;
-            if (distance > radius) { pixels[p + 3] = 0; continue; }
-            double hue = (Math.Atan2(dy, dx) * 180.0 / Math.PI + 360.0) % 360.0;
-            Color c = HsvToColor(hue, Math.Clamp(distance / radius, 0, 1));
-            pixels[p] = c.B; pixels[p + 1] = c.G; pixels[p + 2] = c.R; pixels[p + 3] = 255;
+            var color = (Color)ColorConverter.ConvertFromString(hex);
+            var swatch = new Button
+            {
+                Width = 46, MinWidth = 46, Height = 46, MinHeight = 46, Margin = new Thickness(2),
+                Background = new SolidColorBrush(color), ToolTip = hex
+            };
+            swatch.Click += (_, _) => SetPendingColor(color);
+            ColorSwatchPanel.Children.Add(swatch);
         }
-        var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, pixels, size * 4);
-        bitmap.Freeze();
-        return bitmap;
     }
 
-    private static Color HsvToColor(double hue, double saturation)
+    /// <summary>The picker belongs to the Colors tab (and the maker's colour screen).</summary>
+    private void UpdateColorPicker()
     {
-        double chroma = saturation, h = hue / 60.0, x = chroma * (1 - Math.Abs(h % 2 - 1));
+        bool show = _isBuildingCustomBlock || (_activeCategory == "color" && BlockPaletteScreen.Visibility == Visibility.Visible);
+        ColorCustomizerPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show) return;
+        BlockDefinition? block = SelectedBlock.Category == "color"
+            ? SelectedBlock : _blocks.FirstOrDefault(item => item.Id == "plain_color");
+        if (block is null) return;
+        _pendingColorBlock = block;
+        SetPendingColor(TileColor(block));
+    }
+
+    private void SetPendingColor(Color color)
+    {
+        _pendingBlockColor = color;
+        double max = Math.Max(color.R, Math.Max(color.G, color.B)) / 255.0;
+        double min = Math.Min(color.R, Math.Min(color.G, color.B)) / 255.0;
+        double chroma = max - min, r = color.R / 255.0, g = color.G / 255.0, b = color.B / 255.0;
+        double hue = chroma == 0 ? 0 : max == r ? ((g - b) / chroma + 6) % 6 : max == g ? (b - r) / chroma + 2 : (r - g) / chroma + 4;
+        _syncingColorSliders = true;
+        ColorHueSlider.Value = hue * 60;
+        ColorSaturationSlider.Value = max == 0 ? 0 : chroma / max * 100;
+        ColorValueSlider.Value = max * 100;
+        _syncingColorSliders = false;
+        UpdateColorSelectionPreview();
+    }
+
+    private void ColorSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_syncingColorSliders || _suppressUiEvents || ColorValueSlider is null) return;
+        _pendingBlockColor = HsvToColor(ColorHueSlider.Value, ColorSaturationSlider.Value / 100, ColorValueSlider.Value / 100);
+        UpdateColorSelectionPreview();
+    }
+
+    private static Color HsvToColor(double hue, double saturation, double value = 1)
+    {
+        double chroma = saturation * value, h = hue % 360 / 60.0, x = chroma * (1 - Math.Abs(h % 2 - 1));
         (double r, double g, double b) = h switch
         {
             < 1 => (chroma, x, 0d), < 2 => (x, chroma, 0d), < 3 => (0d, chroma, x),
             < 4 => (0d, x, chroma), < 5 => (x, 0d, chroma), _ => (chroma, 0d, x)
         };
-        double m = 1 - chroma;
+        double m = value - chroma;
         return Color.FromRgb((byte)Math.Round((r + m) * 255), (byte)Math.Round((g + m) * 255), (byte)Math.Round((b + m) * 255));
-    }
-
-    private void ColorWheelImage_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (_pendingColorBlock is null) return;
-        Point point = e.GetPosition(ColorWheelImage);
-        double dx = point.X * 184 / Math.Max(1, ColorWheelImage.ActualWidth) - 91.5;
-        double dy = point.Y * 184 / Math.Max(1, ColorWheelImage.ActualHeight) - 91.5;
-        double distance = Math.Min(90, Math.Sqrt(dx * dx + dy * dy));
-        double hue = (Math.Atan2(dy, dx) * 180.0 / Math.PI + 360.0) % 360.0;
-        _pendingBlockColor = HsvToColor(hue, distance / 90.0);
-        UpdateColorSelectionPreview();
-        e.Handled = true;
     }
 
     private void UpdateColorSelectionPreview()
@@ -163,7 +185,13 @@ public partial class MainWindow
         BlockPaletteGrid.Visibility = others;
         BlockHomeScreen.Visibility = others;
         BlockPaletteScreen.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        if (active) BlockPaletteTitle.Text = "Solid Color Block";
+        if (active)
+        {
+            BlockPaletteTitle.Text = "Color";
+            SetCategoryTab("color");
+            _activeCategory = "color";
+        }
+        UpdateColorPicker();
     }
 
     private void SubmitBlockColor_Click(object sender, RoutedEventArgs e)
@@ -246,33 +274,8 @@ public partial class MainWindow
         RefreshCustomBlock(duplicate, $"Duplicated '{source.Name}' as '{duplicate.Name}'.");
     }
 
-    private string? PromptForBlockName(string title, string initialValue)
-    {
-        var dialog = new Window
-        {
-            Title = title,
-            Owner = this,
-            Width = 360,
-            Height = 155,
-            ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = Brushes.White
-        };
-        var layout = new StackPanel { Margin = new Thickness(14) };
-        var input = new TextBox { Text = initialValue, Padding = new Thickness(7), MaxLength = 32 };
-        layout.Children.Add(input);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
-        var cancel = new Button { Content = "Cancel", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 7, 0), IsCancel = true };
-        var accept = new Button { Content = "Rename", Padding = new Thickness(12, 5, 12, 5), IsDefault = true };
-        accept.Click += (_, _) => dialog.DialogResult = true;
-        buttons.Children.Add(cancel);
-        buttons.Children.Add(accept);
-        layout.Children.Add(buttons);
-        dialog.Content = layout;
-        input.Focus();
-        input.SelectAll();
-        return dialog.ShowDialog() == true ? input.Text : null;
-    }
+    private string? PromptForBlockName(string title, string initialValue) =>
+        TouchDialog.Prompt(this, UiScale, title, initialValue);
 
     private void BlockPalette_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {

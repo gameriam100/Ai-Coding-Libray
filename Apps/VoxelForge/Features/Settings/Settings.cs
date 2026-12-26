@@ -34,7 +34,7 @@ public partial class MainWindow
         SettingsWorldSection.Visibility = Visibility.Collapsed;
         SettingsEffectsSection.Visibility = Visibility.Collapsed;
         SettingsAttributionSection.Visibility = Visibility.Collapsed;
-        BackMenuButton.Content = "‹ Menu";
+        BackMenuButton.Content = "Back";
         PaneTitle.Text = "Settings";
         SaveUserSettings();
     }
@@ -49,15 +49,15 @@ public partial class MainWindow
         SettingsWorldSection.Visibility = page == "world" ? Visibility.Visible : Visibility.Collapsed;
         SettingsEffectsSection.Visibility = page == "effects" ? Visibility.Visible : Visibility.Collapsed;
         SettingsAttributionSection.Visibility = page == "attribution" ? Visibility.Visible : Visibility.Collapsed;
-        BackMenuButton.Content = "‹ Settings";
+        BackMenuButton.Content = "Back";
         PaneTitle.Text = page switch
         {
-            "graphics" => "Graphics and Performance",
-            "time" => "World Time",
+            "graphics" => "Graphics",
+            "time" => "Time",
             "controls" => "Controls",
             "world" => "World",
-            "effects" => "Effects",
-            "attribution" => "Attribution",
+            "effects" => "Sound",
+            "attribution" => "Credits",
             _ => "Settings"
         };
         SaveUserSettings();

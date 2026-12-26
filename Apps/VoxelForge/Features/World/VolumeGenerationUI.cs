@@ -54,9 +54,10 @@ public partial class MainWindow
     private void OpenVolumeGenerationPanel_Click(object sender, RoutedEventArgs e)
     {
         InitializeVolumeGenerationPanel();
-        bool show = VolumeGenerationPanel.Visibility != Visibility.Visible;
-        VolumeGenerationPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        OpenVolumeGenerationPanelButton.Content = show ? "Hide Generate" : "Generate volume…";
+        const bool show = true;
+        VolumeGenerationPanel.Visibility = Visibility.Visible;
+        ToolsTile_Click(sender, e);
+        ToolsScroll.ScrollToTop();
         if (show) UpdateVolumeGenerationSettings();
     }
 
@@ -99,14 +100,9 @@ public partial class MainWindow
         }
 
         _volumeGenerationEstimate = estimate;
-        string occupancy = (request!.OccupancyEstimateBasisPoints / 10_000.0).ToString("P2", CultureInfo.InvariantCulture);
+        _ = request;
         VolumeGenerationPreflightText.Text =
-            $"Logical positions: {estimate.LogicalPositionCount:N0}\n" +
-            $"Estimated occupied positions: {estimate.EstimatedOccupiedPositionCount:N0} ({occupancy})\n" +
-            $"Bounding 16³ pages: {estimate.BoundingPageCount:N0} · maximum materialized pages: {estimate.MaximumAllocatedPageCount:N0}\n" +
-            $"Packed lower-bound payload: {FormatVolumeBytes(estimate.MinimumPackedPayloadBytes)}\n" +
-            $"Current page-payload upper bound: {FormatVolumeBytes(estimate.CurrentPagePayloadUpperBoundBytes)}\n" +
-            "The page upper bound excludes page objects, indexes, undo, autosave, temporary worker memory, meshes and GPU resources. Solid and repeated-shape requests remain compressed descriptors in world storage.";
+            $"{estimate.EstimatedOccupiedPositionCount:N0} voxels · {FormatVolumeBytes(estimate.CurrentPagePayloadUpperBoundBytes)}";
         StartVolumeGenerationButton.IsEnabled = true;
     }
 

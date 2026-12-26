@@ -26,7 +26,7 @@ public partial class MainWindow
     private bool IsPointerOverInteractiveMenu(Point viewportPoint)
     {
         if (!_isInteractive || !_interactiveMenuOpen) return false;
-        return IsOver(GuiPanel) || IsOver(SidePanel);
+        return IsOver(GuiPanel) || IsOver(MenuPanel) || IsOver(SidePanel) || IsOver(BottomBar);
 
         bool IsOver(FrameworkElement panel)
         {
@@ -49,7 +49,7 @@ public partial class MainWindow
         }
         if (!restoreGameplayFocus && GuiPanel is not null &&
             GuiPanel.Visibility == Visibility.Visible &&
-            (GuiPanel.IsKeyboardFocusWithin || SidePanel.IsKeyboardFocusWithin))
+            IsChromeFocusWithin)
             return;
         if (restoreGameplayFocus) Keyboard.ClearFocus();
         OpenGlViewport.Focus();
@@ -67,6 +67,7 @@ public partial class MainWindow
         if (!_isInteractive || _interactiveMenuOpen || !IsActive ||
             !IsFirstPersonPointerSourceActive(PointerButtonInputSource.RawInput)) return;
         Point center = RendererViewportCenter;
+        if (pressed) NoteMouse();
         if (pressed)
             RunBuildAction("Click", () => WorldView_MouseDownCore(button, center, nativeInput: true,
                 inputSource: PointerButtonInputSource.RawInput));
@@ -121,6 +122,7 @@ public partial class MainWindow
             _isPinned, _buildViewMode, GuiPanel.Visibility == Visibility.Visible);
         try
         {
+            if (e.StylusDevice is null) NoteMouse();
             if (!IsFirstPersonPointerSourceActive(PointerButtonInputSource.Wpf))
             {
                 e.Handled = true;
@@ -210,7 +212,7 @@ public partial class MainWindow
         if (menuMouseEdit && IsPointerOverInteractiveMenu(viewportPoint)) return;
         // Unpinned editor click: go straight to first person before any button bookkeeping,
         // so a missed earlier release cannot swallow the click.
-        if (BuildViewModeRules.ShouldEnterFirstPersonFromViewportClick(
+        if (!_touchActing && BuildViewModeRules.ShouldEnterFirstPersonFromViewportClick(
             _isPinned, _buildViewMode, menuMouseEdit, GuiPanel.Visibility == Visibility.Visible))
         {
             if (menuMouseEdit) CloseInteractiveMenu();
@@ -261,6 +263,12 @@ public partial class MainWindow
 
         _lastMouse = point;
         _lastPreviewPoint = point;
+
+        if (_ghostClip is not null && changedButton == MouseButton.Right)
+        {
+            PlaceGhost(point);
+            return;
+        }
 
         if (changedButton == MouseButton.Middle)
         {
@@ -418,7 +426,7 @@ public partial class MainWindow
             }
             else
             {
-                ShowStatus("No block face is in reach. Move closer or check the camera and build area.");
+                ShowStatus("Out of reach");
             }
             CaptureWorldPointer(nativeInput);
         }
@@ -464,7 +472,7 @@ public partial class MainWindow
             if (!expandingLargeBlock && alreadySelected) continue;
             if (IsPlayerIntersectingMicroCell(target))
             {
-                ShowStatus("Cannot place a small block inside the player.");
+                ShowStatus("Blocked by player");
                 continue;
             }
 

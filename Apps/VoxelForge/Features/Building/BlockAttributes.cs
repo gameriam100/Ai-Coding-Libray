@@ -33,7 +33,7 @@ public partial class MainWindow
         Cell[] selected = _attributeSelectedBlocks.ToArray();
         if (selected.Length == 0)
         {
-            ShowStatus("Select one or more blocks first.");
+            ShowStatus("Pick blocks");
             UpdateAttributesPanel();
             return;
         }
@@ -64,7 +64,7 @@ public partial class MainWindow
 
         _attributeSelectedBlocks.RemoveWhere(cell => !_voxels.ContainsKey(cell));
         Cell[] selected = _attributeSelectedBlocks.ToArray();
-        AttributePickBlocksButton.Content = _attributePickMode ? "✔ Done" : "⬚ Pick";
+        AttributePickBlocksButton.Content = _attributePickMode ? "Done" : "Pick";
         AttributeSelectionSummary.Text = selected.Length switch
         {
             0 => "No blocks selected",

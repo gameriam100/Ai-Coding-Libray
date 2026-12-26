@@ -23,6 +23,20 @@ internal sealed class DiagnosticsHudOverlayHost : IDisposable
     private int _lastWidth;
     private int _lastHeight;
 
+    /// <summary>The test box is off unless asked for in Settings.</summary>
+    public bool Shown
+    {
+        get => _shown;
+        set
+        {
+            if (_shown == value) return;
+            _shown = value;
+            _lastWidth = _lastHeight = 0;
+            if (_source is not null) ShowWindow(_source.Handle, value ? 4 /* no activate */ : 0);
+        }
+    }
+    private bool _shown;
+
     public Border Border { get; }
     public TextBlock DiagnosticsText { get; }
     public TextBlock FirstPersonInputText { get; }
@@ -123,7 +137,7 @@ internal sealed class DiagnosticsHudOverlayHost : IDisposable
         var parameters = new HwndSourceParameters("VoxelForge Diagnostics HUD", 430, 120)
         {
             ParentWindow = parentHandle,
-            WindowStyle = WsChild | WsVisible | WsClipSiblings | WsClipChildren,
+            WindowStyle = WsChild | (_shown ? WsVisible : 0) | WsClipSiblings | WsClipChildren,
             ExtendedWindowStyle = WsExNoActivate | WsExToolWindow
         };
         _source = new HwndSource(parameters);
@@ -132,7 +146,7 @@ internal sealed class DiagnosticsHudOverlayHost : IDisposable
 
     public void UpdateBounds(int parentWidth, int parentHeight)
     {
-        if (_source is null || parentWidth < 180 || parentHeight < 90) return;
+        if (_source is null || !_shown || parentWidth < 180 || parentHeight < 90) return;
         int width = Math.Min(430, parentWidth - 16);
         int maximumHeight = Math.Max(76, Math.Min(460, parentHeight - 16));
         Border.Width = width;
@@ -168,6 +182,9 @@ internal sealed class DiagnosticsHudOverlayHost : IDisposable
             IsTabStop = false
         };
     }
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr handle, int command);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetWindowPos(IntPtr handle, IntPtr insertAfter,
