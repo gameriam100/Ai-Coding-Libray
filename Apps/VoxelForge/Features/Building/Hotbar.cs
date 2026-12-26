@@ -92,11 +92,14 @@ public partial class MainWindow
     private Border BuildHotbarSlot(int index)
     {
         var block = _blocks.FirstOrDefault(b => b.Id == HotbarSlots[index]);
-        var digit = new Canvas
+        var digit = new Canvas { Width = 9, Height = 15 };
+        // A chip of the slot's colour: the digit stays readable over any block picture.
+        var chip = new Border
         {
-            Width = 9, Height = 15, Margin = new Thickness(3),
+            Child = digit, Padding = new Thickness(2), Margin = new Thickness(1), CornerRadius = new CornerRadius(3),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
         };
+        chip.SetResourceReference(Border.BackgroundProperty, "HudBack");
         for (int p = 0; p < 15; p++)
         {
             if (HotbarDigits[index][p] != '1') continue;
@@ -110,7 +113,7 @@ public partial class MainWindow
         var content = new Grid();
         if (block?.Texture is not null)
             content.Children.Add(new Border { Margin = new Thickness(5), Background = PixelPreviewBrush(DisplayTexture(block)) });
-        content.Children.Add(digit);
+        content.Children.Add(chip);
 
         var slot = new Border
         {

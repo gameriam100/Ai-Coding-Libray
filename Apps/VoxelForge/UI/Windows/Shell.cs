@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Media;
 
 namespace VoxelForge.Native;
@@ -58,7 +59,25 @@ public partial class MainWindow
     }
 
     private double ShellWidth => ActualWidth > 0 ? ActualWidth : Width;
-    private bool OnePanelOnly => ShellRules.OneAtATime(ShellWidth, UiScale);
+    private bool OnePanelOnly => ShellRules.OneAtATime(ClientWidth, UiScale);
+
+    /// <summary>The window without its borders: what the panels and the view share.</summary>
+    private double ClientWidth
+    {
+        get
+        {
+            IntPtr handle = new WindowInteropHelper(this).Handle;
+            return handle != IntPtr.Zero && GetClientRect(handle, out ClientRect area) && area.Right > 0
+                ? area.Right / VisualTreeHelper.GetDpi(this).DpiScaleX
+                : ShellWidth;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientRect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(IntPtr window, out ClientRect area);
 
     /// <summary>Called when the window or the UI size changes.</summary>
     private void UpdateShellForSize()
@@ -110,7 +129,7 @@ public partial class MainWindow
     /// <summary>Narrow panels stack icon over word, so two words still fit side by side.</summary>
     private void SizePanels()
     {
-        (double menu, double blocks) = ShellRules.PanelWidths(ShellWidth, UiScale, _panels);
+        (double menu, double blocks) = ShellRules.PanelWidths(ClientWidth, UiScale, _panels);
         MenuPanel.Width = menu;
         SidePanel.Width = blocks;
         foreach (Button tab in BlockTabs.Children.OfType<Button>()) Ui.SetStacked(tab, blocks < 430);
