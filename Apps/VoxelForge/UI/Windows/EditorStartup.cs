@@ -29,6 +29,7 @@ public partial class MainWindow : Window
         InitializeWorldView();
 
         _editHistory.SetBudget(HistoryBudgetBytes(), HistoryCost);
+        _editHistory.Cleared += AttachHistoryJournal;
         WorldRead read = await ReadLatestWorldStateAsync(_activeWorldId, _legacyWorldMigrationPending);
         // Closing already: apply and write nothing.
         if (_renderShutdown.IsCancellationRequested || _exitPersistenceDisabled) return;

@@ -120,11 +120,11 @@ public partial class MainWindow
             return;
         }
 
-        Task<bool> job = RunEditJobAsync(kind == GhostKind.Move ? "Move" : "Place", world =>
+        Task<bool> job = RunEditJobAsync(kind == GhostKind.Move ? "Move" : "Place", _ =>
         {
             var plan = new EditPlan();
-            if (kind == GhostKind.Move) AddErase(plan, world, sourceMin, sourceMax);
-            AddClip(plan, clip, origin, world.Token);
+            if (kind == GhostKind.Move) plan.Erase.Add((sourceMin, sourceMax));
+            plan.Clips.Add((clip, origin));
             return plan;
         });
         _selectionOperationTask = job;

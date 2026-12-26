@@ -29,7 +29,7 @@ public partial class MainWindow : Window
     // Tiny voxels store compact shared material IDs, never per-cell BlockDefinition references.
     private readonly MicroVoxelStorage _smallVoxels = new();
     private readonly HierarchicalVoxelWorldStore _hierarchicalVoxelWorld;
-    private readonly Dictionary<Cell, BlockAttributeState> _blockAttributes = new();
+    private readonly JournaledDictionary<Cell, BlockAttributeState> _blockAttributes = new();
     private readonly HashSet<Cell> _attributeSelectedBlocks = new();
     private readonly HashSet<Cell> _lightSourceCellsPendingRefresh = new();
     private bool _attributePickMode;
@@ -76,11 +76,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<WaypointRecord> _waypoints = new();
     private readonly HashSet<string> _favoriteIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly LinkedList<string> _recentIds = new();
-    private sealed record WorldEditHistorySnapshot(
-        RleVoxelWorld.Snapshot Blocks,
-        Dictionary<MicroCell, string> MaterializedSmallBlocks,
-        MicroVoxelRegionDescriptor[] CompressedSmallBlocks);
-    private readonly BoundedEditHistory<WorldEditHistorySnapshot> _editHistory = new(40);
+    private readonly BoundedEditHistory<EditStep> _editHistory = new(40);
     private readonly Queue<Cell> _placeQueue = new();
     private readonly HashSet<Cell> _placeQueueSet = new();
     private readonly Queue<Cell> _breakQueue = new();

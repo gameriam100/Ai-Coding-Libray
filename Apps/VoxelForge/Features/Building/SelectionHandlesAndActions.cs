@@ -239,7 +239,7 @@ public partial class MainWindow
         long removedMicroCells = 0;
         bool canceled = false;
         bool interruptedByWorldEdit = false;
-        WorldEditHistorySnapshot? undoSnapshot = null;
+        EditStep? undoSnapshot = null;
         int historyGeneration = _editHistory.Generation;
         Exception? failure = null;
         long sliceStartedAt = Environment.TickCount64;
@@ -422,6 +422,7 @@ public partial class MainWindow
                 dirtySelectionChunks.Count, removedMicroCells, customShapePlacedCount);
             if (changed && undoSnapshot is not null && historyGeneration == _editHistory.Generation)
                 _editHistory.PushUndo(undoSnapshot);
+            AttachHistoryJournal();
 
             try
             {
