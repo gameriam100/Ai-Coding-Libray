@@ -22,21 +22,40 @@ internal static class BakedChunkMesher
     ];
     private readonly record struct Surface(int Layer, int Face, int Slice, int Sunlight);
 
-    /// <summary>Shapes with more baked quads than this are ray traced instead of meshed.</summary>
+    /// <summary>Shapes with at most this many baked quads are always meshed.</summary>
     public const int SimpleQuadLimit = 24;
     public const int MaxInteriorQuads = 16 * 1024;
 
     /// <summary>
-    /// Separates placements into meshed and ray-traced ones. Meshed interior faces are
-    /// limited per chunk; past the limit the most complex shapes are ray traced too.
+    /// Quads the complex shapes of one chunk may add as a mesh. A few of them are cheaper
+    /// meshed than ray traced; many cost about 88 bytes a quad and gain nothing, so the
+    /// budget follows the tier's graphics memory.
+    /// </summary>
+    public static int ComplexQuadBudget(HardwareTier tier) => tier switch
+    {
+        HardwareTier.Low => 512,
+        HardwareTier.Mid => 1024,
+        _ => 1536
+    };
+
+    /// <summary>
+    /// Separates placements into meshed and ray-traced ones. Complex shapes are meshed
+    /// only when all of the chunk's together stay within <paramref name="complexQuadBudget"/>.
+    /// Meshed interior faces are limited per chunk; past the limit the most complex shapes
+    /// are ray traced.
     /// </summary>
     public static void Split(IReadOnlyList<BakedPlacement> placements,
-        List<BakedPlacement> mesh, List<BakedPlacement> ray)
+        List<BakedPlacement> mesh, List<BakedPlacement> ray, int complexQuadBudget = 0)
     {
+        long complex = 0;
+        foreach (BakedPlacement placement in placements)
+            if (placement.Shape.Quads.Length > SimpleQuadLimit) complex += placement.Shape.Quads.Length;
+        bool meshComplex = complex <= complexQuadBudget;
+
         long interior = 0;
         foreach (BakedPlacement placement in placements)
         {
-            if (placement.Shape.Quads.Length > SimpleQuadLimit) ray.Add(placement);
+            if (placement.Shape.Quads.Length > SimpleQuadLimit && !meshComplex) ray.Add(placement);
             else
             {
                 mesh.Add(placement);

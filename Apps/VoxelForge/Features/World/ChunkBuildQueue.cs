@@ -376,7 +376,8 @@ public partial class MainWindow
                         layerBasesSnapshot, materialLayerBasesSnapshot, occupancy, token);
                     // Rays end at cubes the mesh draws; ray shapes themselves are not stops.
                     RayChunkVolume? ray = assembler.IsEmpty ? null : assembler.Build((x, y, z) =>
-                        IsChunkOccupied(occupancy, x, y, z) && !rayCells.Contains(x + 16 * (y + 16 * z)));
+                        IsChunkOccupied(occupancy, x, y, z) && !rayCells.Contains(x + 16 * (y + 16 * z)),
+                        faceCulling ? (x, y, z) => IsChunkOccupied(occupancy, x, y, z) : null);
                     assembler.AddTo(far);
                     FarChunk farChunk = far.Build();
 

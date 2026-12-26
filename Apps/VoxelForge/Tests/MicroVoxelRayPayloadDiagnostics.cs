@@ -11,7 +11,7 @@ internal static class MicroVoxelRayPayloadDiagnostics
         AllSixPageFacesRemainRepresented();
         CancellationStopsPagePreparation();
         SourcesInOneCellMergeAndOpaqueCubesStopRays();
-        SparseContentGetsOneProxyBoxPerOctant();
+        SparseContentGetsTightProxyBoxes();
         Console.WriteLine("PASS: compressed microvoxel regions become ray chunk volumes with shared shapes.");
     }
 
@@ -126,7 +126,7 @@ internal static class MicroVoxelRayPayloadDiagnostics
             new System.Numerics.Vector3(-1, 0, 0), out _), "cube hides what is behind it");
     }
 
-    private static void SparseContentGetsOneProxyBoxPerOctant()
+    private static void SparseContentGetsTightProxyBoxes()
     {
         var full = new ushort[4096];
         Array.Fill(full, (ushort)1);
@@ -135,7 +135,7 @@ internal static class MicroVoxelRayPayloadDiagnostics
         assembler.Add(15, 15, 15, RayShapeEntry.From(full)!);
         RayChunkVolume sparse = assembler.Build(static (_, _, _) => false)!;
         Equal(2, sparse.Boxes.Length, "two far corners");
-        Equal(new RayChunkVolume.Bounds(240, 240, 240, 256, 256, 256), sparse.Boxes[1], "tight corner box");
+        Equal(new RayChunkVolume.Bounds(240, 240, 240, 256, 256, 256), sparse.Boxes[1].Box, "tight corner box");
 
         assembler = new RayChunkAssembler();
         assembler.Add(7, 0, 0, RayShapeEntry.From(full)!);
