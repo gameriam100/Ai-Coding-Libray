@@ -308,6 +308,12 @@ public partial class MainWindow
     private async void StepHistory(bool undo)
     {
         if (_historyStepBusy) return;
+        // While a tool is still working, undo takes that back and nothing else.
+        if (_selectionOperationCancellation is { } running)
+        {
+            if (undo) running.Cancel();
+            return;
+        }
         if (!(undo ? _editHistory.TryPeekUndo(out EditStep step) : _editHistory.TryPeekRedo(out step))) return;
         string name = undo ? "Undo" : "Redo";
         try
