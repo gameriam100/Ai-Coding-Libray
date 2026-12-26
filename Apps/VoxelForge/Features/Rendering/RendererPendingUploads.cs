@@ -101,6 +101,7 @@ internal sealed partial class VoxelOpenGlRenderer
             _chunks.Clear();
             _residentChunks.Clear();
             _residentRegions.Clear();
+            ShrinkGpuPools();
         }
         else if (removalCount > 0)
         {
@@ -132,6 +133,11 @@ internal sealed partial class VoxelOpenGlRenderer
                 continue;
             }
             UploadChunkOrMakeRoom(pair.Key, pair.Value, streamCenter);
+        }
+        if (_evictedChunks.Count > 0)
+        {
+            ViewDistanceLowered?.Invoke(MemoryBudget.GpuRadiusCap, _evictedChunks.ToArray());
+            _evictedChunks.Clear();
         }
 
         if (overlayPending)
@@ -190,7 +196,8 @@ internal sealed partial class VoxelOpenGlRenderer
             bool dropIncoming = next >= farthestFirst.Count || Distance(farthestFirst[next]).CompareTo(incoming) <= 0;
             var victim = dropIncoming ? key : farthestFirst[next++];
             EvictChunk(victim);
-            LowerViewDistance(Distance(victim).Radius - 1);
+            _evictedChunks.Add(victim);
+            GpuViewCap.Lower(Math.Max(1, Distance(victim).Radius - 1));
             if (dropIncoming) return;
         }
     }
@@ -205,12 +212,6 @@ internal sealed partial class VoxelOpenGlRenderer
             RemoveResidentChunkEntry(key);
             DeleteChunkGpuMesh(old);
         }
-    }
-
-    private void LowerViewDistance(int radiusChunks)
-    {
-        if (GpuViewCap.Lower(Math.Max(1, radiusChunks)))
-            ViewDistanceLowered?.Invoke(MemoryBudget.GpuRadiusCap);
     }
 
     /// <summary>Changes nothing and returns false when the chunk does not fit.</summary>

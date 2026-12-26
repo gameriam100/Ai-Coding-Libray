@@ -125,6 +125,10 @@ internal static class MemoryBudget
             Interlocked.Add(ref _gpuRefusedBytes, refusedBytes);
     }
 
+    /// <summary>The pressure level or the view radius changed. Raised on a worker thread.</summary>
+    public static event Action? Changed;
+    private static System.Threading.Timer? _recoveryTimer;
+
     public static void Sample()
     {
         // This method is called from chunk visibility updates, including the render
@@ -156,8 +160,16 @@ internal static class MemoryBudget
                 Interlocked.Exchange(ref _availablePhysicalBytes, (long)Math.Min(memory.AvailablePhysical, (ulong)long.MaxValue));
 
             MemoryPressure next = Classify();
-            Volatile.Write(ref _pressure, (int)next);
+            MemoryPressure previous = (MemoryPressure)Interlocked.Exchange(ref _pressure, (int)next);
+            int reduction = Volatile.Read(ref _radiusReduction);
             AdjustRadius(next);
+            // Recovery must be noticed even when nothing moves or loads any more.
+            if (next != MemoryPressure.Normal || Volatile.Read(ref _radiusReduction) > 0)
+            {
+                _recoveryTimer ??= new System.Threading.Timer(static _ => Sample());
+                _recoveryTimer.Change(SampleIntervalMilliseconds + 20, Timeout.Infinite);
+            }
+            if (next != previous || Volatile.Read(ref _radiusReduction) != reduction) Changed?.Invoke();
         }
         catch (Exception)
         {

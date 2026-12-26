@@ -21,6 +21,7 @@ public partial class MainWindow
     {
         if (!_openGlAvailable || _renderShutdown.IsCancellationRequested || !_chunkBuildVersions.IsCurrent(key, version)) return;
         _chunkDirtySince.Remove(key);
+        _chunkMeshesStale.Remove(key);
         _renderBackend.SetChunkMesh(key.X, key.Y, key.Z, mesh);
         RequestViewportRender();
     }
@@ -241,6 +242,10 @@ public partial class MainWindow
         foreach (var key in _chunkMeshesKnown)
             if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
                 streamHorizontalRadiusChunks, streamVerticalRadiusChunks))
+                _chunkMeshRemovalBuffer.Add(key);
+        foreach (var key in _chunkMeshesStale)
+            if (!_chunkMeshesKnown.Contains(key) && !IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY,
+                cameraChunkZ, streamHorizontalRadiusChunks, streamVerticalRadiusChunks))
                 _chunkMeshRemovalBuffer.Add(key);
         foreach (var key in _chunkMeshRemovalBuffer)
         {

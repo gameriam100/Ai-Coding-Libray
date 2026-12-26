@@ -8,7 +8,7 @@ internal sealed partial class VoxelOpenGlRenderer
     // 14 x 14 slots of 18^3 RG8 texels per box layer; slot 0 is full sun, no block light.
     private readonly SlotTexture _light = new(new GpuSlotGrid(14, 14, 18, 18, 18),
         PixelInternalFormat.Rg8, PixelFormat.Rg, PixelType.UnsignedByte, 2, linear: true);
-    private readonly GpuSlotAllocator _lightSlots = new(1, reserved: 1);
+    private GpuSlotAllocator _lightSlots = new(1, reserved: 1);
     private readonly Dictionary<(int X, int Y, int Z), int> _chunkLightSlots = new();
 
     /// <summary>Draw chunks hidden behind terrain only when false (used for comparisons).</summary>
@@ -91,7 +91,9 @@ internal sealed partial class VoxelOpenGlRenderer
             Math.Max(_occluderMin.Z, eye.Item3 - reach));
         var max = (Math.Min(_occluderMax.X, eye.Item1 + reach), Math.Min(_occluderMax.Y, eye.Item2 + height),
             Math.Min(_occluderMax.Z, eye.Item3 + reach));
+        // An eye inside rock (orbit or noclip) has no open path out; draw everything.
         bool enabled = CaveCulling && !camera.Orthographic && _visibilityBoundsValid &&
+            !FarChunk.IsInsideCube(_farChunks, camera.Position.X, camera.Position.Y, camera.Position.Z) &&
             min.Item1 <= max.Item1 && min.Item2 <= max.Item2 && min.Item3 <= max.Item3;
         _visibility.Update(eye, min, max, enabled);
     }

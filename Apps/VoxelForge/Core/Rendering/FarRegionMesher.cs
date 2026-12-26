@@ -29,6 +29,15 @@ internal sealed class FarChunk
 
     public bool IsCube(int x, int y, int z) =>
         Cells is not null && Cells[x + Size * (y + Size * z)] != 0;
+
+    /// <summary>True when the point lies inside a full cube of a loaded chunk.</summary>
+    public static bool IsInsideCube(IReadOnlyDictionary<(int X, int Y, int Z), FarChunk> chunks,
+        float x, float y, float z)
+    {
+        int bx = (int)MathF.Floor(x), by = (int)MathF.Floor(y), bz = (int)MathF.Floor(z);
+        return chunks.TryGetValue((bx >> 4, by >> 4, bz >> 4), out FarChunk? chunk) &&
+            chunk.IsCube(bx & 15, by & 15, bz & 15);
+    }
 }
 
 /// <summary>

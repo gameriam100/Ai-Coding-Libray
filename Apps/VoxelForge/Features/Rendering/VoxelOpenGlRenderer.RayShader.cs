@@ -292,10 +292,7 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.UseProgram(0);
 
         // Every sampler needs a complete texture, also before the first upload.
-        ReserveShapes(1);
-        ReserveMaterials(1);
-        _cells.Reserve(1);
-        _cellSlots.Grow(_cells.Capacity);
+        ReserveStartingRayPools();
 
         // Corner i has bit 0 = x, 1 = y, 2 = z; faces wind counter-clockwise from outside.
         var corners = new float[24];

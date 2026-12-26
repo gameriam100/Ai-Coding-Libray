@@ -94,7 +94,8 @@ internal sealed partial class VoxelOpenGlRenderer
 
     public event Action? RenderWorkReady;
     public event Action? Invalidated;
-    public event Action<int>? ViewDistanceLowered;
+    public event Action<int, IReadOnlyList<(int X, int Y, int Z)>>? ViewDistanceLowered;
+    private readonly List<(int X, int Y, int Z)> _evictedChunks = new();
 
     private readonly Action _renderPreparationReadyHandler;
 
@@ -104,7 +105,11 @@ internal sealed partial class VoxelOpenGlRenderer
         _renderPreparation = new RenderPreparationWorker(phaseTimings);
         _renderPreparationReadyHandler = () => RenderWorkReady?.Invoke();
         _renderPreparation.WorkCompleted += _renderPreparationReadyHandler;
+        // The pressure level clamps the render scale, so a change needs a new frame.
+        MemoryBudget.Changed += OnMemoryBudgetChanged;
     }
+
+    private void OnMemoryBudgetChanged() => Invalidated?.Invoke();
 
     public double? GetSkyTime()
     {

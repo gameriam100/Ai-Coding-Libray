@@ -62,16 +62,30 @@ internal sealed partial class VoxelOpenGlRenderer
             {
                 // GL 3.3 has no texture-to-texture copy.
                 int buffer = GL.GenBuffer();
+                DrainGlErrors();
                 GL.BindBuffer(BufferTarget.PixelPackBuffer, buffer);
                 GL.BufferData(BufferTarget.PixelPackBuffer, (IntPtr)Bytes, IntPtr.Zero, BufferUsageHint.StreamCopy);
-                GL.BindTexture(TextureTarget.Texture3D, Texture);
-                GL.GetTexImage(TextureTarget.Texture3D, 0, format, type, IntPtr.Zero);
+                bool refused = RefusedByDriver();
+                if (!refused)
+                {
+                    GL.BindTexture(TextureTarget.Texture3D, Texture);
+                    GL.GetTexImage(TextureTarget.Texture3D, 0, format, type, IntPtr.Zero);
+                    GL.BindBuffer(BufferTarget.PixelPackBuffer, 0);
+                    GL.BindBuffer(BufferTarget.PixelUnpackBuffer, buffer);
+                    GL.BindTexture(TextureTarget.Texture3D, texture);
+                    GL.TexSubImage3D(TextureTarget.Texture3D, 0, 0, 0, 0, Width, Height, Depth, format, type, IntPtr.Zero);
+                    refused = RefusedByDriver();
+                }
                 GL.BindBuffer(BufferTarget.PixelPackBuffer, 0);
-                GL.BindBuffer(BufferTarget.PixelUnpackBuffer, buffer);
-                GL.BindTexture(TextureTarget.Texture3D, texture);
-                GL.TexSubImage3D(TextureTarget.Texture3D, 0, 0, 0, 0, Width, Height, Depth, format, type, IntPtr.Zero);
                 GL.BindBuffer(BufferTarget.PixelUnpackBuffer, 0);
                 GL.DeleteBuffer(buffer);
+                if (refused)
+                {
+                    // The old texture still holds everything; keep drawing from it.
+                    GL.DeleteTexture(texture);
+                    GL.ActiveTexture(TextureUnit.Texture0);
+                    return false;
+                }
                 GL.DeleteTexture(Texture);
             }
             GL.ActiveTexture(TextureUnit.Texture0);

@@ -10,6 +10,7 @@ internal static class RegionLodDiagnostics
         VerifyDropRadius();
         VerifyGpuCap();
         VerifyFarContent();
+        VerifyInsideCube();
         Console.WriteLine("Region LOD diagnostics passed.");
     }
 
@@ -64,6 +65,16 @@ internal static class RegionLodDiagnostics
         }
         finally { GpuViewCap.Reset(); }
         Require(GpuViewCap.Clamp(12) == 12, "Reset.");
+    }
+
+    private static void VerifyInsideCube()
+    {
+        var builder = new FarChunkBuilder();
+        builder.SetCube(15, 2, 3, 1);
+        var chunks = new Dictionary<(int X, int Y, int Z), FarChunk> { [(-1, 0, 0)] = builder.Build() };
+        Require(FarChunk.IsInsideCube(chunks, -0.5f, 2.5f, 3.5f), "An eye in a cube is inside rock.");
+        Require(!FarChunk.IsInsideCube(chunks, -0.5f, 3.5f, 3.5f), "Air is not rock.");
+        Require(!FarChunk.IsInsideCube(chunks, 15.5f, 2.5f, 3.5f), "Unknown chunks are open.");
     }
 
     private static void VerifyFarContent()

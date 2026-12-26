@@ -19,9 +19,9 @@ internal sealed partial class VoxelOpenGlRenderer
         PixelInternalFormat.R16ui, PixelFormat.RedInteger, PixelType.UnsignedShort, 2);
     private readonly SlotTexture _cells = new(new GpuSlotGrid(16, 8, 16, 16, 16),
         PixelInternalFormat.R32ui, PixelFormat.RedInteger, PixelType.UnsignedInt, 4);
-    private readonly GpuSlotPool<string> _shapeSlots = new(0);
-    private readonly GpuSlotAllocator _materialSlots = new(0);
-    private readonly GpuSlotAllocator _cellSlots = new(0);
+    private GpuSlotPool<string> _shapeSlots = new(0);
+    private GpuSlotAllocator _materialSlots = new(0);
+    private GpuSlotAllocator _cellSlots = new(0);
     private readonly Dictionary<int, int> _shapeMaterialSlots = new();
     private readonly Dictionary<(int X, int Y, int Z), RayChunkGpu> _rayChunks = new();
 
@@ -30,6 +30,36 @@ internal sealed partial class VoxelOpenGlRenderer
     public int RayVoxelGpuShapeCount => _shapeSlots.UsedCount;
     public int RayVoxelGpuChunkCount => _rayChunks.Count;
     public long RayVoxelGpuTextureBytes => _shapeBits.Bytes + _shapeMeta.Bytes + _shapeMaterials.Bytes + _cells.Bytes;
+
+    /// <summary>One layer of each pool, so a ray draw always has textures.</summary>
+    private void ReserveStartingRayPools()
+    {
+        ReserveShapes(1);
+        ReserveMaterials(1);
+        _cells.Reserve(1);
+        _cellSlots.Grow(_cells.Capacity);
+    }
+
+    /// <summary>
+    /// Gives a cleared world's pool memory back: pools only grow, and a heavy world's
+    /// empty pools would keep the next one from fitting the GPU budget.
+    /// </summary>
+    private void ShrinkGpuPools()
+    {
+        _shapeBits.Delete();
+        _shapeMeta.Delete();
+        _shapeMaterials.Delete();
+        _cells.Delete();
+        _shapeSlots = new(0);
+        _materialSlots = new(0);
+        _cellSlots = new(0);
+        _shapeMaterialSlots.Clear();
+        ReserveStartingRayPools();
+        _light.Delete();
+        _lightSlots = new(1, reserved: 1);
+        InitializeLightTexture();
+        ShrinkChunkBuffer();
+    }
 
     private bool ReserveShapes(int slots)
     {

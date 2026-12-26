@@ -117,6 +117,7 @@ internal sealed partial class VoxelOpenGlRenderer
     {
         _disposed = true;
         _renderPreparation.WorkCompleted -= _renderPreparationReadyHandler;
+        MemoryBudget.Changed -= OnMemoryBudgetChanged;
         _renderPreparation.Dispose();
         // Context-dependent GL objects are released by ReleaseGraphicsResourcesOnContextThread
         // before normal window shutdown. If WPF misses that callback, context destruction reclaims them.

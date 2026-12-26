@@ -431,7 +431,8 @@ public partial class MainWindow
                     else if (task.IsFaulted && _chunkBuildVersions.IsCurrent(key, version))
                     {
                         _chunkMeshesKnown.Remove(key);
-                        ShowStatus($"Chunk render failed: {error ?? "Unknown mesh error."}");
+                        System.Diagnostics.Trace.WriteLine($"Chunk render failed: {error}");
+                        ShowStatus("Chunk failed");
                     }
 
                     DrainUrgentChunkBuilds();
@@ -475,6 +476,9 @@ public partial class MainWindow
         int originX, int originY, int originZ) => Array.ConvertAll(sources, source => new ChunkLightSource(
             source.Cell.X - originX, source.Cell.Y - originY, source.Cell.Z - originZ, source.Range));
 
+    // Chunks whose old mesh is still on the GPU while they wait for a rebuild.
+    private readonly HashSet<RenderChunkKey> _chunkMeshesStale = new();
+
     /// <summary>Rebuilds every built chunk while the old meshes stay on screen.</summary>
     private void RemeshBuiltChunks()
     {
@@ -484,6 +488,7 @@ public partial class MainWindow
             _renderBackend.CancelPendingChunkUpload(key.X, key.Y, key.Z);
             CancelObsoleteChunkBuild(key);
         }
+        _chunkMeshesStale.UnionWith(_chunkMeshesKnown);
         _chunkMeshesKnown.Clear();
         _chunkBuildQueueDirty = true;
         UpdateChunkVisibility(true);

@@ -9,6 +9,16 @@ internal static class GpuRangeAllocatorDiagnostics
         VerifyInPlaceResizePreservesOffset();
         VerifyInPlaceGrowthRequiresAdjacentSpace();
         VerifyInvalidReleaseIsRejected();
+        VerifyResetCanShrink();
+    }
+
+    private static void VerifyResetCanShrink()
+    {
+        var allocator = new GpuRangeAllocator(128);
+        allocator.TryAllocate(96, out _);
+        allocator.Reset(64);
+        if (allocator.Capacity != 64 || allocator.CanAllocate(65) || !allocator.TryAllocate(64, out int offset) || offset != 0)
+            throw new InvalidOperationException("A reset must free every range and take the smaller capacity.");
     }
 
     private static void VerifyAllocationAndCoalescing()

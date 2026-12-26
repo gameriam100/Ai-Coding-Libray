@@ -130,6 +130,22 @@ internal sealed partial class VoxelOpenGlRenderer
         return true;
     }
 
+    /// <summary>With no live range left, returns the vertex buffer to its starting size.</summary>
+    private void ShrinkChunkBuffer()
+    {
+        const int starting = 8 * 1024 * 1024;
+        if (_chunkVertexBufferCapacityBytes <= starting || _chunkVertexRanges.AllocatedRanges.Any()) return;
+        GL.BindBuffer(BufferTarget.CopyWriteBuffer, _chunkVbo);
+        DrainGlErrors();
+        GL.BufferData(BufferTarget.CopyWriteBuffer, (IntPtr)starting, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+        bool refused = RefusedByDriver();
+        GL.BindBuffer(BufferTarget.CopyWriteBuffer, 0);
+        if (refused) return;
+        MemoryBudget.AddGpu(starting - (long)_chunkVertexBufferCapacityBytes);
+        _chunkVertexBufferCapacityBytes = starting;
+        _chunkVertexRanges.Reset(starting);
+    }
+
     private bool EnsureSharedQuadIndexBuffer()
     {
         if (_chunkEbo != 0) return true;

@@ -98,8 +98,12 @@ internal interface IVoxelRenderBackend : IDisposable
     event Action? RenderWorkReady;
     /// <summary>Raised by any call that changes what the next frame shows.</summary>
     event Action? Invalidated;
-    /// <summary>GPU memory ran short and <see cref="MemoryBudget.GpuRadiusCap"/> was lowered.</summary>
-    event Action<int>? ViewDistanceLowered;
+    /// <summary>
+    /// GPU memory ran short: these chunks were dropped (or never taken) and
+    /// <see cref="MemoryBudget.GpuRadiusCap"/> is the given radius. They must be
+    /// forgotten so that they are built again once they are in range.
+    /// </summary>
+    event Action<int, IReadOnlyList<(int X, int Y, int Z)>>? ViewDistanceLowered;
     int LastFarRegionDrawCount { get; }
     bool HasLiveParticles { get; }
     long VideoMemoryBytes { get; }

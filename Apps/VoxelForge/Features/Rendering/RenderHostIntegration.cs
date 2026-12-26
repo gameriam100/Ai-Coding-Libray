@@ -260,6 +260,7 @@ public partial class MainWindow
                 if (!_gpuTuned && !_renderBackend.IsInitializationPending)
                 {
                     _gpuTuned = true;
+                    MemoryBudget.Changed += MemoryBudget_Changed;
                     ApplyHardwareTuning($"{_renderBackend.GpuVendor} {_renderBackend.GpuRenderer}",
                         _renderBackend.VideoMemoryBytes, _renderBackend.IsSoftwareRenderer);
                     if (_graphicsPreset == "Auto" && !_benchmarkRunning)
@@ -269,7 +270,7 @@ public partial class MainWindow
                 if (!_softwareGpuWarningShown && _renderBackend.IsSoftwareRenderer)
                 {
                     _softwareGpuWarningShown = true;
-                    ShowStatus("Software OpenGL renderer detected · select a high-performance GPU for VoxelForge in Windows Graphics Settings");
+                    ShowStatus("Software GPU");
                 }
                 if (!_benchmarkRunning)
                     ApplyEmergencyQualityFallbackIfNeeded(metrics);
@@ -291,6 +292,38 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// The renderer no longer has these chunks. At the smallest radius a chunk that is
+    /// still in range stays known, or it would be built and dropped again for ever.
+    /// </summary>
+    private void ForgetEvictedChunks(IReadOnlyList<(int X, int Y, int Z)> evicted)
+    {
+        bool atFloor = HorizontalRenderDistanceChunks <= MinRenderDistanceChunks;
+        Point3D camera = GetBuildPriorityCameraPosition();
+        int x = (int)Math.Floor(camera.X / RenderChunkSize), y = (int)Math.Floor(camera.Y / RenderChunkSize),
+            z = (int)Math.Floor(camera.Z / RenderChunkSize);
+        foreach (var (cx, cy, cz) in evicted)
+        {
+            var key = new RenderChunkKey(cx, cy, cz);
+            if (!atFloor || !IsChunkWithinRenderRange(key, x, y, z,
+                HorizontalRenderDistanceChunks, VerticalRenderDistanceChunks))
+                RemoveChunkVisual(key, invalidateViewport: false);
+        }
+    }
+
+    // A lowered or recovered view radius needs chunks streamed although nothing moved.
+    private void MemoryBudget_Changed()
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                if (!_renderShutdown.IsCancellationRequested) UpdateChunkVisibility();
+            }));
+        }
+        catch (InvalidOperationException) { }
+    }
+
     /// <summary>Written once per start, to explain what a weak machine was given.</summary>
     private void LogRendererLimits()
     {
@@ -307,7 +340,9 @@ public partial class MainWindow
         catch { }
     }
 
-    private void RenderBackend_ViewDistanceLowered(int chunks)
+    private int _shownGpuCap = int.MaxValue;
+
+    private void RenderBackend_ViewDistanceLowered(int chunks, IReadOnlyList<(int X, int Y, int Z)> evicted)
     {
         try
         {
@@ -316,7 +351,9 @@ public partial class MainWindow
                 if (_renderShutdown.IsCancellationRequested) return;
                 HorizontalRenderDistanceValue.Text = $"{HorizontalRenderDistanceChunks} chunks";
                 VerticalRenderDistanceValue.Text = $"{VerticalRenderDistanceChunks} chunks";
-                ShowStatus($"\u26A0 GPU full · view {HorizontalRenderDistanceChunks}");
+                if (chunks != _shownGpuCap) ShowStatus("GPU full");
+                _shownGpuCap = chunks;
+                ForgetEvictedChunks(evicted);
                 _chunkBuildQueueDirty = true;
                 UpdateChunkVisibility(true);
             }));
@@ -347,7 +384,7 @@ public partial class MainWindow
                     _diagnosticsHudOverlay.Shown = true;
                     UpdateDiagnosticsHudOverlayBounds();
                 }
-                ShowStatus($"OpenGL renderer startup failed: {exception.Message}");
+                ShowStatus("Graphics failed");
             }));
         }
         catch (InvalidOperationException) { }
@@ -368,7 +405,7 @@ public partial class MainWindow
                 else if (_openGlAvailable && !_renderShutdown.IsCancellationRequested)
                 {
                     _openGlAvailable = false;
-                    ShowStatus("The native render window closed.");
+                    ShowStatus("Graphics closed");
                 }
             }));
         }
