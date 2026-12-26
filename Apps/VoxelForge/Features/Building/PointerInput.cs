@@ -367,6 +367,9 @@ public partial class MainWindow
         {
             if (!IsSelectionToolActive() && changedButton == MouseButton.Right)
             {
+                // Something there, only out of reach?
+                if (_brushMode != "Drawing" && GetBlockHit(point, GetEditorRayTraceReachBlocks()) is { } far)
+                    ShowRefusedAt(far, point);
                 _rightDragging = true;
                 BeginPointerAutosaveBatch();
                 _leftDragging = false;
@@ -429,7 +432,7 @@ public partial class MainWindow
             }
             else
             {
-                ShowStatus("Too far");
+                ShowRefusedAt(hit, point);
             }
             CaptureWorldPointer(nativeInput);
         }

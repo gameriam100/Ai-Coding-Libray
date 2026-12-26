@@ -202,7 +202,8 @@ public partial class MainWindow
     /// </summary>
     private void ShowEditPreview(HashSet<Cell> cells, Cell? aimed, bool placingBlock)
     {
-        bool ghost = placingBlock && _brushMode != "Paint";
+        // Paint too: the cells show in the colour they will get.
+        bool ghost = placingBlock;
         string signature = $"edit|{PlacementBlock.Id}|{ghost}|{aimed}|{_previewWorldRevision}|{_glAtlasRevision}";
         if (signature == _lastPreviewSignature && _previewCells.SetEquals(cells)) return;
         _lastPreviewSignature = signature;

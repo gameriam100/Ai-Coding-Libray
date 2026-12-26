@@ -192,8 +192,13 @@ public partial class MainWindow
         RequestViewportRender();
     }
 
-    private float[] WithPlacementOutline(float[] preview) =>
-        _placementOutline.Length == 0 ? preview : [.. preview, .. PreviewMesh.Build(_placementOutline, [], CurrentPreviewView())];
+    private float[] WithPlacementOutline(float[] preview)
+    {
+        if (_placementOutline.Length == 0 && _refusedOutline.Length == 0) return preview;
+        float[] over = PreviewMesh.Build([.. _placementOutline, .. _refusedOutline], [], CurrentPreviewView());
+        if (_isInteractive) over = PreviewNearFilter.Apply(over, _cameraEye.X, _cameraEye.Y, _cameraEye.Z, PreviewEyeClearance);
+        return [.. preview, .. over];
+    }
 
     partial void OnStructureTransformKey(bool flip, ref bool handled)
     {
