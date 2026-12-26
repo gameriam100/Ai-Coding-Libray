@@ -479,8 +479,10 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
             clone._columns.Add(entry.Key, entry.Value.Clone());
             clone.AddChunkColumnIndex(entry.Key);
         }
+        // Heights are a cache the copy fills again when asked: copying one entry per
+        // block column made this the slowest step of starting a bulk edit.
         foreach (KeyValuePair<RleWorldColumnKey, RleColumnMetadata> entry in _columnMetadata)
-            clone._columnMetadata.Add(entry.Key, entry.Value.Clone());
+            if (entry.Value.HasBiome) clone._columnMetadata.Add(entry.Key, entry.Value.Clone());
         clone._regionChanges.CopyFrom(_regionChanges);
 
         return clone;
