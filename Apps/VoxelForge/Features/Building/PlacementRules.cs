@@ -184,6 +184,27 @@ public partial class MainWindow
         return hit.Cell;
     }
 
+    private (string Axis, double Plane, Cell Cell)? _lastPlaneCell;
+
+    /// <summary>On the seam between two cells of the drawing plane the previous one stays.</summary>
+    private Cell HeldPlaneCell(Point3D origin, Vector3D direction, Cell cell)
+    {
+        direction.Normalize();
+        int axis = _drawingAxis == "x" ? 0 : _drawingAxis == "y" ? 1 : 2;
+        if (_lastPlaneCell is (string lastAxis, double plane, Cell last) && lastAxis == _drawingAxis &&
+            plane == _drawingPlaneCoordinate && last != cell && last.Y >= _drawingMinY)
+        {
+            Span<int> low = [last.X, last.Y, last.Z];
+            double along = axis == 0 ? direction.X : axis == 1 ? direction.Y : direction.Z;
+            if (AimRules.KeepsFace(origin.X, origin.Y, origin.Z, direction.X, direction.Y, direction.Z,
+                    axis, along > 0 ? -1 : 1, plane, low[(axis + 1) % 3], low[(axis + 2) % 3], 1.0,
+                    double.PositiveInfinity, double.PositiveInfinity, out _))
+                return last;
+        }
+        _lastPlaneCell = (_drawingAxis!, _drawingPlaneCoordinate, cell);
+        return cell;
+    }
+
     private Cell? GetDrawingPlaneTarget(Point point)
     {
         var ray = GetRay(point);
@@ -196,6 +217,7 @@ public partial class MainWindow
             return null;
 
         var cell = new Cell(resolved.X, Math.Max(resolved.Y, _drawingMinY), resolved.Z);
+        cell = HeldPlaneCell(ray.Value.Origin, ray.Value.Direction, cell);
         return InBounds(cell) && TargetWithinReach(cell, point) ? cell : null;
     }
 
