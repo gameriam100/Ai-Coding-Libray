@@ -95,16 +95,28 @@ internal static class ShellDiagnostics
                 ShellRules.OneAtATime(width, scale)) == both, $"the menu opens beside the blocks at {at}");
             (double menu, double blocks) = ShellRules.PanelWidths(width, scale, both);
             Require(menu is >= 300 and <= 400 && blocks is >= 300 and <= 440, $"panel widths at {at}");
-            Require(width - (menu + blocks) * scale >= 240 - 0.001, $"view left at {at}");
-            bool full = width - 840 * scale >= 240;
+            Require(width - (menu + blocks) * scale >= ShellRules.SmallestView(scale) - 0.001, $"view left at {at}");
+            bool full = width - 840 * scale >= ShellRules.SmallestView(scale);
             Require(full == (menu == 400 && blocks == 440), $"narrower only when needed at {at}");
         }
 
-        Require(ShellRules.PanelWidths(1280, 1.3, both) == (383, 416), "1280 XL gives up some width of both");
+        Require(ShellRules.PanelWidths(1280, 1.3, both) == (358, 382), "1280 XL gives up some width of both");
         Require(ShellRules.OneAtATime(800, 1.3) && !ShellRules.OneAtATime(800, 0.85), "a small window keeps one");
-        Require(ShellRules.PanelWidths(800, 1.3, new PanelState(false, true)).Blocks == (800 - 240) / 1.3,
+        Require(ShellRules.PanelWidths(800, 1.3, new PanelState(false, true)).Blocks == (800 - ShellRules.SmallestView(1.3)) / 1.3,
             "a single panel narrows for the view");
         Require(ShellRules.PanelWidths(400, 1.3, new PanelState(true, false)).Menu == 300, "never under 300");
+
+        // The pad (with 10 px on each side) fits beside whatever panels are open.
+        foreach (double width in new[] { 800.0, 1024, 1080, 1280 })
+        foreach (string size in new[] { "S", "M", "L", "XL" })
+        {
+            double scale = ShellRules.UiScale(size, false);
+            PanelState open = ShellRules.OneAtATime(width, scale) ? new PanelState(false, true) : both;
+            (double menu, double blocks) = ShellRules.PanelWidths(width, scale, open);
+            double view = width - ((open.Menu ? menu : 0) + blocks) * scale;
+            Require(view >= ShellRules.PadWidth * scale + 24, $"pad fits at {width} {size}, view {view}");
+        }
+        Require(!ShellRules.OneAtATime(1024, 1.0), "both panels at 1024 M");
     }
 
     private static void ToolDrag()

@@ -34,6 +34,12 @@ internal readonly record struct PlayerVolume(
     /// <summary>The same test for a cell of the 1/16 grid, given in microvoxel coordinates.</summary>
     public bool TouchesMicro(int x, int y, int z) => Overlaps(x / 16.0, y / 16.0, z / 16.0, 1.0 / 16.0);
 
+    /// <summary>The microvoxels the player is in, as the same test as <see cref="TouchesMicro"/>.</summary>
+    public MicroVoxelRegionBounds MicroBounds() => new(
+        (int)Math.Floor((MinX + Slack) * 16), (int)Math.Floor((MinY + Slack) * 16), (int)Math.Floor((MinZ + Slack) * 16),
+        (int)Math.Ceiling((MaxX - Slack) * 16) - 1, (int)Math.Ceiling((MaxY - Slack) * 16) - 1,
+        (int)Math.Ceiling((MaxZ - Slack) * 16) - 1);
+
     /// <summary>The block cells the player is in.</summary>
     public IEnumerable<Cell> Cells()
     {

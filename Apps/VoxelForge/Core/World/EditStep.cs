@@ -80,6 +80,9 @@ internal sealed class EditStep
     public MicroVoxelRegionDescriptor[]? Regions;
     public long RegionCells;
 
+    // Column tables a copy reads too: copied before something is added to one.
+    private readonly HashSet<ColumnKey> _shared = [];
+
     public bool IsEmpty => Columns.Count == 0 && Pages.Count == 0 && Lights.Count == 0 && Regions is null;
 
     public int ColumnCount
@@ -97,7 +100,21 @@ internal sealed class EditStep
     {
         if (!Columns.TryGetValue(key, out Dictionary<int, RleVoxelRun[]?>? column))
             Columns[key] = column = new Dictionary<int, RleVoxelRun[]?>();
-        column.TryAdd(index, runs);
+        else if (column.ContainsKey(index)) return;
+        else column = Own(key, column);
+        column.Add(index, runs);
+    }
+
+    private Dictionary<int, RleVoxelRun[]?> Own(ColumnKey key, Dictionary<int, RleVoxelRun[]?> column) =>
+        _shared.Remove(key) ? Columns[key] = new Dictionary<int, RleVoxelRun[]?>(column) : column;
+
+    /// <summary><see cref="RecordColumn"/> for a whole section; the dictionary becomes the step's.</summary>
+    public void RecordColumns(ColumnKey key, Dictionary<int, RleVoxelRun[]?> old)
+    {
+        if (!Columns.TryGetValue(key, out Dictionary<int, RleVoxelRun[]?>? column))
+            Columns[key] = old;
+        else
+            foreach ((int index, RleVoxelRun[]? runs) in old) RecordColumn(key, index, runs);
     }
 
     public bool HasPage(Cell key) => Pages.ContainsKey(key);
@@ -129,12 +146,19 @@ internal sealed class EditStep
         return bytes;
     }
 
-    /// <summary>The same values in new dictionaries (the values themselves never change).</summary>
+    /// <summary>
+    /// The same values, unaffected by what either records later. The column tables are
+    /// shared until then: a wide step is copied at once.
+    /// </summary>
     public EditStep Copy()
     {
         var copy = new EditStep { Regions = Regions, RegionCells = RegionCells };
         foreach ((ColumnKey key, Dictionary<int, RleVoxelRun[]?> column) in Columns)
-            copy.Columns.Add(key, new Dictionary<int, RleVoxelRun[]?>(column));
+        {
+            copy.Columns.Add(key, column);
+            copy._shared.Add(key);
+            _shared.Add(key);
+        }
         foreach ((Cell cell, MicroPageData? page) in Pages) copy.Pages.Add(cell, page);
         foreach ((Cell cell, LightValue? light) in Lights) copy.Lights.Add(cell, light);
         return copy;

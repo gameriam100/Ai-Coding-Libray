@@ -26,6 +26,8 @@ internal sealed class EditOps
     public readonly List<(Cell Min, Cell Max)> Erase = [];
     /// <summary>Boxes that lose their microvoxels only; a filled box keeps the lights of unchanged blocks.</summary>
     public readonly List<(Cell Min, Cell Max)> EraseMicro = [];
+    /// <summary>Cells EraseMicro leaves as they are (the player stands there).</summary>
+    public readonly HashSet<Cell> Keep = [];
     /// <summary>Vertical runs of one material (0 removes blocks).</summary>
     public readonly List<(int X, int Z, int StartY, int Length, ushort Material)> Runs = [];
     public readonly List<ClipStamp> Clips = [];
@@ -36,6 +38,11 @@ internal readonly record struct EditWorld(int Height, int MaxHorizontal, int? Lo
 {
     public int MinHorizontal => Lowest ?? -MaxHorizontal;
     public bool Contains(int x, int z) => x >= MinHorizontal && x <= MaxHorizontal && z >= MinHorizontal && z <= MaxHorizontal;
+
+    /// <summary>True when a box of microvoxels lies inside.</summary>
+    public bool ContainsMicro(long minX, long minY, long minZ, long maxX, long maxY, long maxZ) =>
+        minX >= MinHorizontal * 16L && maxX <= MaxHorizontal * 16L + 15 && minY >= 0 && maxY < Height * 16L &&
+        minZ >= MinHorizontal * 16L && maxZ <= MaxHorizontal * 16L + 15;
 }
 
 /// <summary>Turns building operations into the new values of what they change.</summary>
@@ -86,7 +93,9 @@ internal static class EditCompiler
     {
         var work = new Work(source, world, token);
         foreach ((Cell min, Cell max) in ops.Erase) work.Erase(min, max);
-        foreach ((Cell min, Cell max) in ops.EraseMicro) work.EraseMicro(min, max);
+        foreach ((Cell min, Cell max) in ops.EraseMicro)
+            foreach ((Cell from, Cell to) in EditPlanning.Without(min, max, ops.Keep))
+                work.EraseMicro(from, to);
         foreach ((int x, int z, int y, int length, ushort material) in ops.Runs)
             work.Write(x, z, y, length, material);
         foreach (ClipStamp stamp in ops.Clips) work.Stamp(stamp, compactMinimum);
@@ -103,6 +112,8 @@ internal static class EditCompiler
         private MicroVoxelRegionStore? _regions;
         private bool _regionsChanged;
         private int _ticks;
+        // A flat fill writes the same column again and again: they all share one result.
+        private (RleVoxelRun[]? Before, RleVoxelRun[]? After, int Start, int Length, ushort Material, bool Any) _last;
 
         private bool HasMicro => source.Pages.Count > 0 || _pages.Count > 0 || source.Regions.Length > 0 || _newRegions.Count > 0;
 
@@ -145,7 +156,7 @@ internal static class EditCompiler
                 int origin = key.Section * ColumnKey.Height;
                 int stop = Math.Min(end, origin + ColumnKey.Height);
                 RleVoxelRun[]? before = Current(key, index);
-                RleVoxelRun[]? after = RleRuns.Write(before, y - origin, stop - y, material);
+                RleVoxelRun[]? after = WriteShared(before, y - origin, stop - y, material);
                 if (!ReferenceEquals(before, after))
                 {
                     if (!_columns.TryGetValue(key, out Dictionary<int, RleVoxelRun[]?>? column))
@@ -155,6 +166,16 @@ internal static class EditCompiler
                 }
                 y = stop;
             }
+        }
+
+        private RleVoxelRun[]? WriteShared(RleVoxelRun[]? before, int start, int length, ushort material)
+        {
+            if (_last.Any && _last.Start == start && _last.Length == length && _last.Material == material &&
+                RleRuns.Same(_last.Before, before))
+                return ReferenceEquals(_last.Before, _last.After) ? before : _last.After;
+            RleVoxelRun[]? after = RleRuns.Write(before, start, length, material);
+            _last = (before, after, start, length, material, true);
+            return after;
         }
 
         // A changed cell loses its light; a placed block also replaces its microvoxels.

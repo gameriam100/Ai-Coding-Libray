@@ -281,7 +281,7 @@ public partial class MainWindow
         foreach ((string icon, int bit) in new[]
                  { ("\uE70E", 16), ("\uE74A", 1), ("\uE70D", 32), ("\uE76B", 2), ("\uE74B", 4), ("\uE76C", 8) })
         {
-            Button key = HudButton(icon, null, 68);
+            Button key = HudButton(icon, null, ShellRules.PadKeyWidth);
             void Press() { NoteTouch(); SetPadMask(_padMask | bit); }
             void Release() => SetPadMask(_padMask & ~bit);
             key.PreviewMouseLeftButtonDown += (_, _) => Press();

@@ -10,7 +10,7 @@ Built off-thread (`ChunkBuildQueue`) into one `IndexedChunkMesh`:
 - **Ray volume**: the other complex shapes and microvoxels (`RayChunkAssembler`). `RayVolumeTraversal` is the CPU reference of the shader.
 - **Light**: an 18^3 RG8 volume (sun, block light) with soft corners.
 - **Connectivity**: which faces see each other, for cave culling.
-- **Far data**: full cubes plus one box per partial cell.
+- **Far data**: full cubes, plus per partial cell its bounds, a 4x4x4 mask and, with several materials, a material per sub-cell.
 
 ### Ray drawing
 
