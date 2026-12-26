@@ -20,7 +20,8 @@ internal readonly record struct CpuHardwareProfile(
         {
             int cpuLimit = Math.Clamp(LogicalProcessorCount - 2, 1, 8);
             long memory = TotalPhysicalMemoryBytes > 0 ? TotalPhysicalMemoryBytes : RuntimeMemoryBudgetBytes;
-            if (memory > 0 && memory < 8L * 1024 * 1024 * 1024) cpuLimit = 1;
+            if (memory > 0 && memory < 8L * 1024 * 1024 * 1024)
+                cpuLimit = Math.Min(cpuLimit, CpuWorkerScheduler.MinimumWorkers(LogicalProcessorCount));
             else if (memory > 0 && memory < 12L * 1024 * 1024 * 1024) cpuLimit = Math.Min(cpuLimit, 2);
             return cpuLimit;
         }
