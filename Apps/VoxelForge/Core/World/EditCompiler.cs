@@ -26,6 +26,8 @@ internal sealed class EditOps
     public readonly List<(Cell Min, Cell Max)> Erase = [];
     /// <summary>Boxes that lose their microvoxels only; a filled box keeps the lights of unchanged blocks.</summary>
     public readonly List<(Cell Min, Cell Max)> EraseMicro = [];
+    /// <summary>Cells EraseMicro leaves as they are (the player stands there).</summary>
+    public readonly HashSet<Cell> Keep = [];
     /// <summary>Vertical runs of one material (0 removes blocks).</summary>
     public readonly List<(int X, int Z, int StartY, int Length, ushort Material)> Runs = [];
     public readonly List<ClipStamp> Clips = [];
@@ -86,7 +88,9 @@ internal static class EditCompiler
     {
         var work = new Work(source, world, token);
         foreach ((Cell min, Cell max) in ops.Erase) work.Erase(min, max);
-        foreach ((Cell min, Cell max) in ops.EraseMicro) work.EraseMicro(min, max);
+        foreach ((Cell min, Cell max) in ops.EraseMicro)
+            foreach ((Cell from, Cell to) in EditPlanning.Without(min, max, ops.Keep))
+                work.EraseMicro(from, to);
         foreach ((int x, int z, int y, int length, ushort material) in ops.Runs)
             work.Write(x, z, y, length, material);
         foreach (ClipStamp stamp in ops.Clips) work.Stamp(stamp, compactMinimum);

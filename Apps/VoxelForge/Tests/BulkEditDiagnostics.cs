@@ -443,6 +443,35 @@ internal static class BulkEditDiagnostics
         Check(target.Lights.Count == 0, "a block that stays as it is keeps its light");
         Check(target.Pages.Count == 1 && target.Pages[new Cell(3, 10, 2)] is null, "small blocks of the box go");
 
+        // The player's cells keep their small blocks, in pages and in regions.
+        var stood = new World();
+        var feet = new Cell(1, 4, 1);
+        var other = new Cell(-1, 4, 1);
+        var half = new MicroPageData();
+        half.Set(5, 2);
+        stood.Pages[feet] = half;
+        stood.Pages[other] = half;
+        stood.Regions.AddUniform(new MicroVoxelRegionBounds(-48, 80, -48, 63, 95, 63), 3);
+        var head = new Cell(1, 5, 1);
+        var around = new EditOps();
+        around.EraseMicro.Add((new Cell(-3, 4, -3), new Cell(3, 5, 3)));
+        around.Keep.UnionWith([feet, head]);
+        EditStep kept = EditCompiler.Compile(Capture(stood, EditCompiler.Footprint(around, Bounds)), around, Bounds, Compact);
+        Check(kept.Pages.Count == 1 && kept.Pages[other] is null, "the page under the feet stays");
+        Apply(stood, kept, new EditStep());
+        Check(stood.Regions.OccupiedCount == 4096, $"the region keeps the player's cell only, got {stood.Regions.OccupiedCount}");
+        Check(stood.Regions.TryGetMaterial(16, 80, 16, out _) && stood.Regions.TryGetMaterial(31, 95, 31, out _), "in that cell");
+
+        List<(Cell Min, Cell Max)> pieces = EditPlanning.Without(new Cell(0, 0, 0), new Cell(4, 4, 4), [new Cell(2, 2, 2), new Cell(2, 3, 2), new Cell(9, 9, 9)]);
+        var covered = new List<Cell>();
+        foreach ((Cell min, Cell max) in pieces)
+            for (int x = min.X; x <= max.X; x++)
+            for (int y = min.Y; y <= max.Y; y++)
+            for (int z = min.Z; z <= max.Z; z++)
+                covered.Add(new Cell(x, y, z));
+        Check(covered.Count == 123 && covered.Distinct().Count() == 123 && !covered.Contains(new Cell(2, 3, 2)),
+            $"box without cells covers each other cell once, got {covered.Count}");
+
         var room = new EditWorld(16, 15, Lowest: 0);
         var outside = new EditOps();
         for (int x = -2; x <= 17; x++) outside.Runs.Add((x, x, 14, 4, 1));

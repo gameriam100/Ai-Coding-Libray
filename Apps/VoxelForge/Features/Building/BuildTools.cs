@@ -227,6 +227,7 @@ public partial class MainWindow
             {
                 var made = new EditOps();
                 made.Erase.AddRange(plan.Erase);
+                made.Keep.UnionWith(body);
                 foreach ((Cell min, Cell max, string id) in plan.Boxes)
                     if (materials.TryGetValue(id, out ushort filled))
                     {
