@@ -20,7 +20,9 @@ public partial class MainWindow
     private void QueueChunkBuild(RenderChunkKey key, bool bypassDebounce = false)
     {
         if (!_renderChunksEnabled) return;
-        bool urgent = bypassDebounce || _urgentChunkBuilds.Remove(key);
+        // Always take the key out: a short-circuit here left built chunks "urgent" for
+        // ever, which kept the streaming loop running after every edit.
+        bool urgent = _urgentChunkBuilds.Remove(key) | bypassDebounce;
         bool hasBlocks = _cellsByChunk.TryGetValue(key, out var indexedCells) && indexedCells.Count > 0;
         bool hasMicroBlocks = _smallCellsByChunk.TryGetValue(key, out var indexedMicroCells) && indexedMicroCells.Count > 0;
         MicroVoxelRegionBounds microChunkBounds = GetMicroRenderChunkBounds(key);
