@@ -39,8 +39,8 @@ internal static class PreviewMesh
     public const double Pixels = 3.0;
     public const double MaximumWidth = 0.03;
     private const double MaximumWidthUncapped = 8.0;
-    /// <summary>Longer lines are cut, so that the cap holds along them too.</summary>
-    private const double LongestPiece = 4.0;
+    /// <summary>Longer lines are cut: the cap holds along them, and the eye only removes what is near it.</summary>
+    private const double LongestPiece = 1.0;
 
     /// <summary>The width in world units of a bar that passes through this point.</summary>
     public static double Width(double x, double y, double z, in PreviewView view, bool capped = true, float scale = 1f)
@@ -144,14 +144,14 @@ internal static class PreviewMesh
     }
 
     /// <summary>
-    /// One outline around a group of cells: an edge shared by two faces of the same plane
-    /// is dropped, and edges that follow each other become one line. <paramref name="size"/>
-    /// is the edge of a cell in world units.
+    /// One outline around a group of cells, as lines one cell long: an edge shared by two
+    /// faces of the same plane is dropped. <paramref name="size"/> is the edge of a cell
+    /// in world units.
     /// </summary>
     public static List<PreviewEdge> Outline(IReadOnlySet<Cell> cells, PreviewColor color, float scale = 1f,
         float size = 1f, CancellationToken cancellationToken = default)
     {
-        var counts = new Dictionary<(int Axis, int Plane, int Line, int X, int Y, int Z), int>();
+        var counts = new Dictionary<(int Axis, int Plane, int Line, Cell Start), int>();
         int processed = 0;
         foreach (Cell cell in cells)
         {
@@ -170,37 +170,20 @@ internal static class PreviewMesh
             }
         }
 
-        // Unit edges by the line they lie on, so that runs can be joined.
-        var lines = new Dictionary<(int Line, int U, int V), List<int>>();
-        var seen = new HashSet<(int Line, int X, int Y, int Z)>();
-        foreach (var ((_, _, line, x, y, z), count) in counts)
+        var edges = new List<PreviewEdge>();
+        var seen = new HashSet<(int Line, Cell Start)>();
+        foreach (var ((_, _, line, start), count) in counts)
         {
-            if (count != 1 || !seen.Add((line, x, y, z))) continue;
-            var key = line == 0 ? (line, y, z) : line == 1 ? (line, x, z) : (line, x, y);
-            if (!lines.TryGetValue(key, out List<int>? starts)) lines[key] = starts = new List<int>();
-            starts.Add(line == 0 ? x : line == 1 ? y : z);
-        }
-
-        var edges = new List<PreviewEdge>(lines.Count);
-        foreach (var ((line, u, v), starts) in lines)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            starts.Sort();
-            for (int i = 0; i < starts.Count;)
-            {
-                int from = starts[i], to = from + 1;
-                for (i++; i < starts.Count && starts[i] == to; i++) to++;
-                float a = from * size, b = to * size, p = u * size, q = v * size;
-                edges.Add(line == 0 ? new PreviewEdge(a, p, q, b, p, q, color, scale)
-                    : line == 1 ? new PreviewEdge(p, a, q, p, b, q, color, scale)
-                    : new PreviewEdge(p, q, a, p, q, b, color, scale));
-            }
+            if (count != 1 || !seen.Add((line, start))) continue;
+            Cell end = Step(start, line, 1);
+            edges.Add(new PreviewEdge(start.X * size, start.Y * size, start.Z * size,
+                end.X * size, end.Y * size, end.Z * size, color, scale));
         }
         return edges;
 
         void Count(int axis, int plane, int line, Cell start)
         {
-            var key = (axis, plane, line, start.X, start.Y, start.Z);
+            var key = (axis, plane, line, start);
             counts[key] = counts.GetValueOrDefault(key) + 1;
         }
     }

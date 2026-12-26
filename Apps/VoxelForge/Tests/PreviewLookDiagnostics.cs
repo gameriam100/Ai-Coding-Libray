@@ -34,10 +34,10 @@ internal static class PreviewLookDiagnostics
 
         // A line that runs away from the eye is as wide at each end as that depth asks.
         float[] bar = PreviewMesh.Build([new PreviewEdge(2, 0, 0, 5, 0, 0, Black)], [], View);
-        Check(bar.Length == 24 * 7, $"One bar, got {bar.Length / 7} vertices.");
+        Check(bar.Length == 3 * 24 * 7, $"Three pieces of one block, got {bar.Length / 7} vertices.");
         float near = 0, far = 0;
         for (int i = 0; i < bar.Length; i += 7)
-            if (bar[i] < 3.5f) near = Math.Max(near, Math.Abs(bar[i + 1])); else far = Math.Max(far, Math.Abs(bar[i + 1]));
+            if (bar[i] < 2.1f) near = Math.Max(near, Math.Abs(bar[i + 1])); else if (bar[i] > 4.9f) far = Math.Max(far, Math.Abs(bar[i + 1]));
         Check(Near(near, 0.003) && Near(far, 0.0075), $"Half widths {near} and {far}.");
     }
 
@@ -51,8 +51,10 @@ internal static class PreviewLookDiagnostics
         for (int z = 0; z < 16; z++)
             cube.Add(new Cell(x, y, z));
         List<PreviewEdge> edges = PreviewMesh.Outline(cube, Black);
-        Check(edges.Count == 12 && edges.All(e => Near(Math.Abs(e.Bx - e.Ax) + Math.Abs(e.By - e.Ay) + Math.Abs(e.Bz - e.Az), 16)),
-            $"A 16 cube is one outline of twelve long edges, got {edges.Count}.");
+        // Twelve sides of sixteen cells; nothing across the faces.
+        Check(edges.Count == 12 * 16 && edges.All(e => (e.Ax is 0 or 16 ? 1 : 0) + (e.Ay is 0 or 16 ? 1 : 0) +
+                (e.Az is 0 or 16 ? 1 : 0) >= 2),
+            $"A 16 cube has one outline, got {edges.Count} lines.");
         var row = new HashSet<Cell> { new(0, 0, 0), new(2, 0, 0) };
         Check(PreviewMesh.Outline(row, Black).Count == 24, "Cells apart keep their own outlines.");
         List<PreviewEdge> micro = PreviewMesh.Outline(one, Black, size: 1f / 16f);
