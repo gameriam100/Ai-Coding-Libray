@@ -115,8 +115,6 @@ public partial class MainWindow
             SetMakerColorScreen(true);
             if (FindName("CustomBlockMakerPanel") is FrameworkElement makerPanel)
                 makerPanel.Visibility = Visibility.Visible;
-            if (FindName("CustomBlocksCategoryButton") is Button customCategory)
-                customCategory.Visibility = Visibility.Collapsed;
         }
     }
 
