@@ -507,8 +507,8 @@ public partial class MainWindow
         catch (OutOfMemoryException) { ShowStatus("Too big"); return; }
         if (_selectionOperationInProgress || _voxelRevision != revision) return;
         // The source is erased, so nothing of the result may fall outside the world.
-        if (!WorldLimits.TryClampOrigin(min, result.SizeX, result.SizeY, result.SizeZ, WorldHeight,
-                MaxHorizontalBlockCoordinate, out Cell inside) || inside != min)
+        if (!WorldLimits.TryClampOrigin(min, result.SizeX, result.SizeY, result.SizeZ, EditBounds,
+                out Cell inside) || inside != min)
         {
             ShowStatus("Outside world");
             return;

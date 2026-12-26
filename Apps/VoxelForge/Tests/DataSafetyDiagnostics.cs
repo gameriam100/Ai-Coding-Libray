@@ -119,10 +119,10 @@ internal static class DataSafetyDiagnostics
     {
         Check(WorldLimits.Fits(10, 5, 0, 15) && !WorldLimits.Fits(10, 6, 0, 15), "additions stop at the limit");
         Check(WorldLimits.Fits(20, 3, 3, 15), "a move stays possible in an over-full world");
-        Check(WorldLimits.TryClampOrigin(new Cell(5, -5, 7), 3, 10, 3, 300, 100, out Cell low) && low == new Cell(5, 0, 7), "floor");
-        Check(WorldLimits.TryClampOrigin(new Cell(99, 298, -200), 3, 10, 3, 300, 100, out Cell high) &&
+        Check(WorldLimits.TryClampOrigin(new Cell(5, -5, 7), 3, 10, 3, new EditWorld(300, 100), out Cell low) && low == new Cell(5, 0, 7), "floor");
+        Check(WorldLimits.TryClampOrigin(new Cell(99, 298, -200), 3, 10, 3, new EditWorld(300, 100), out Cell high) &&
             high == new Cell(98, 290, -100), "ceiling and edges");
-        Check(!WorldLimits.TryClampOrigin(default, 1, 301, 1, 300, 100, out _), "taller than the world");
+        Check(!WorldLimits.TryClampOrigin(default, 1, 301, 1, new EditWorld(300, 100), out _), "taller than the world");
     }
 
     private static void PagesBecomeRegionsWithoutLoss()

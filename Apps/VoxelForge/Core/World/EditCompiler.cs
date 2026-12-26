@@ -29,10 +29,11 @@ internal sealed class EditOps
     public readonly List<ClipStamp> Clips = [];
 }
 
-/// <summary>The part of the world an edit may write.</summary>
-internal readonly record struct EditWorld(int Height, int MaxHorizontal)
+/// <summary>The part of the world an edit may write. The 3D Maker room starts at 0.</summary>
+internal readonly record struct EditWorld(int Height, int MaxHorizontal, int? Lowest = null)
 {
-    public bool Contains(int x, int z) => x >= -MaxHorizontal && x <= MaxHorizontal && z >= -MaxHorizontal && z <= MaxHorizontal;
+    public int MinHorizontal => Lowest ?? -MaxHorizontal;
+    public bool Contains(int x, int z) => x >= MinHorizontal && x <= MaxHorizontal && z >= MinHorizontal && z <= MaxHorizontal;
 }
 
 /// <summary>Turns building operations into the new values of what they change.</summary>
@@ -46,8 +47,8 @@ internal static class EditCompiler
         var keys = new HashSet<ColumnKey>();
         void Box(long minX, long minY, long minZ, long maxX, long maxY, long maxZ)
         {
-            minX = Math.Max(minX, -world.MaxHorizontal); maxX = Math.Min(maxX, world.MaxHorizontal);
-            minZ = Math.Max(minZ, -world.MaxHorizontal); maxZ = Math.Min(maxZ, world.MaxHorizontal);
+            minX = Math.Max(minX, world.MinHorizontal); maxX = Math.Min(maxX, world.MaxHorizontal);
+            minZ = Math.Max(minZ, world.MinHorizontal); maxZ = Math.Min(maxZ, world.MaxHorizontal);
             minY = Math.Max(minY, 0); maxY = Math.Min(maxY, world.Height - 1);
             if (minX > maxX || minY > maxY || minZ > maxZ) return;
             long count = ((maxX >> 5) - (minX >> 5) + 1) * ((maxY >> 8) - (minY >> 8) + 1) * ((maxZ >> 5) - (minZ >> 5) + 1);

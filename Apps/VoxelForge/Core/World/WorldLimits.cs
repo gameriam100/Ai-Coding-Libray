@@ -22,16 +22,16 @@ internal static class WorldLimits
         added <= removed || current + added - removed <= limit;
 
     /// <summary>Keeps a clip of this size inside the world. False when it cannot fit.</summary>
-    public static bool TryClampOrigin(Cell origin, int sizeX, int sizeY, int sizeZ, int worldHeight,
-        int maxHorizontal, out Cell clamped)
+    public static bool TryClampOrigin(Cell origin, int sizeX, int sizeY, int sizeZ, EditWorld world,
+        out Cell clamped)
     {
-        long lowest = -(long)maxHorizontal, span = 2L * maxHorizontal + 1;
+        long lowest = world.MinHorizontal, span = world.MaxHorizontal - lowest + 1;
         clamped = origin;
-        if (sizeY > worldHeight || sizeX > span || sizeZ > span) return false;
+        if (sizeY > world.Height || sizeX > span || sizeZ > span) return false;
         clamped = new Cell(
-            (int)Math.Clamp(origin.X, lowest, (long)maxHorizontal - sizeX + 1),
-            Math.Clamp(origin.Y, 0, worldHeight - sizeY),
-            (int)Math.Clamp(origin.Z, lowest, (long)maxHorizontal - sizeZ + 1));
+            (int)Math.Clamp(origin.X, lowest, (long)world.MaxHorizontal - sizeX + 1),
+            Math.Clamp(origin.Y, 0, world.Height - sizeY),
+            (int)Math.Clamp(origin.Z, lowest, (long)world.MaxHorizontal - sizeZ + 1));
         return true;
     }
 }

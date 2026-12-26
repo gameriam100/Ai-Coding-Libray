@@ -22,6 +22,13 @@ public partial class MainWindow
 
     private void SetGhost(VoxelClip clip, GhostKind kind)
     {
+        // Only where it fits whole: the 3D Maker room is 16 wide.
+        if (!WorldLimits.TryClampOrigin(default, clip.SizeX, clip.SizeY, clip.SizeZ, EditBounds, out _))
+        {
+            CancelGhost();
+            ShowStatus("Too big");
+            return;
+        }
         SetPickArmed(false);
         _ghostClip = clip;
         _ghostKind = kind;
@@ -57,9 +64,9 @@ public partial class MainWindow
             : new Cell((int)Math.Round(hit.Normal.X), (int)Math.Round(hit.Normal.Y), (int)Math.Round(hit.Normal.Z));
         Cell target = hit.IsFloor ? hit.Cell : new Cell(hit.Cell.X + normal.X, hit.Cell.Y + normal.Y, hit.Cell.Z + normal.Z);
         origin = EditPlanning.PlacementOrigin(target, normal, _ghostClip.SizeX, _ghostClip.SizeY, _ghostClip.SizeZ);
-        // The ghost shows where it really goes: never partly outside the world.
+        // The ghost shows where it really goes: never partly outside the world or the Maker room.
         return WorldLimits.TryClampOrigin(origin, _ghostClip.SizeX, _ghostClip.SizeY, _ghostClip.SizeZ,
-            WorldHeight, MaxHorizontalBlockCoordinate, out origin);
+            EditBounds, out origin);
     }
 
     private void UpdateGhostPreview(Point point)
