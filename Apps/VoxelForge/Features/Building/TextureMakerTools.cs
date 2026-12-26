@@ -74,6 +74,8 @@ internal sealed partial class TextureMakerWindow
         {
             _faceButtons[i].Visibility = IsFaceVisible(i) ? Visibility.Visible : Visibility.Collapsed;
             _faceButtons[i].Content = _modeBox.SelectedIndex == 0 ? "All faces" : _faceNames[i];
+            // Cube for all faces, else up, sideways, down.
+            Ui.SetIcon(_faceButtons[i], _modeBox.SelectedIndex == 0 ? "\uF158" : i == 0 ? "\uE74A" : i == 1 ? "\uE8AB" : "\uE74B");
             Ui.SetSelected(_faceButtons[i], i == _faceIndex);
         }
     }

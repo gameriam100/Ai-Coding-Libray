@@ -107,7 +107,6 @@ internal sealed partial class VoxelOpenGlRenderer
         double renderDistance, double verticalRenderDistance, float aspect,
         int renderWidth, int renderHeight, bool atmosphericHaze, float farDistance)
     {
-        ProcessFarBuilds();
         var residentChunks = _residentChunks;
         int residentChunkCount = residentChunks.Count;
         // Ray-only chunks intentionally do not allocate the legacy triangle VAO.

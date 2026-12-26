@@ -61,6 +61,8 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         bool processChunkUploads = quality.DrawChunkPass;
         Volatile.Write(ref _chunkUploadsPaused, processChunkUploads ? 0 : 1);
+        _frameUploads = 0;
+        _frameUploadMilliseconds = 0;
         if (Volatile.Read(ref _pendingGpuWork) != 0)
         {
             bool hasProcessableCommands;
@@ -76,6 +78,7 @@ internal sealed partial class VoxelOpenGlRenderer
                     uploadCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
         }
+        if (processChunkUploads) ProcessFarBuilds();
         ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures);
 
         // The common editor frame has no particles. Avoid entering the shared command

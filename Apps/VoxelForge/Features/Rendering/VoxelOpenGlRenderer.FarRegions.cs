@@ -107,11 +107,23 @@ internal sealed partial class VoxelOpenGlRenderer
         });
     }
 
-    /// <summary>Uploads finished far meshes. Runs with the context current.</summary>
+    /// <summary>
+    /// Uploads finished far meshes within what the chunk uploads left of this frame's time
+    /// cap; the rest stays queued. Runs with the context current.
+    /// </summary>
     private void ProcessFarBuilds()
     {
-        while (_farBuilt.TryDequeue(out FarBuild build))
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (_farBuilt.TryPeek(out FarBuild next))
         {
+            bool uploads = next.Vertices is { Length: > 0 } &&
+                _farRegions.TryGetValue(next.Region, out FarRegion? current) && ReferenceEquals(current, next.State);
+            if (uploads && !UploadTimeBudget.MayStartAnother(_frameUploads,
+                _frameUploadMilliseconds + System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                _uploadTimeCapMilliseconds))
+                break;
+            if (uploads) _frameUploads++;
+            _farBuilt.TryDequeue(out FarBuild build);
             _farBuildsInFlight--;
             build.State.Building = false;
             // The region may have been freed while its mesh was being built.

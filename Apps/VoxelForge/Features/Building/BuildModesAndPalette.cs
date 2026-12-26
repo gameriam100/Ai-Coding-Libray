@@ -34,6 +34,7 @@ public partial class MainWindow
 
     private void SetEditorMode(string mode, bool updateControl, bool save)
     {
+        SetPickArmed(false);
         string nextMode = BuildModeRules.NormalizeEditorMode(mode);
         string nextBrushMode = BuildModeRules.GetBrushMode(nextMode);
         bool selectionModeChanged = _selectionModeEnabled != BuildModeRules.IsSelectionMode(nextMode);
@@ -115,8 +116,6 @@ public partial class MainWindow
             SetMakerColorScreen(true);
             if (FindName("CustomBlockMakerPanel") is FrameworkElement makerPanel)
                 makerPanel.Visibility = Visibility.Visible;
-            if (FindName("CustomBlocksCategoryButton") is Button customCategory)
-                customCategory.Visibility = Visibility.Collapsed;
         }
     }
 

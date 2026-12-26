@@ -249,7 +249,7 @@ public partial class MainWindow
     {
         BlockDefinition? block = _blocks.FirstOrDefault(item => item.Id == id && item.IsCustom && !item.IsDeleted);
         if (block is null || block.TopTexture is null || block.SideTexture is null || block.BottomTexture is null) return;
-        var editor = new TextureMakerWindow(block.Name, block.TopTexture, block.SideTexture, block.BottomTexture) { Owner = this };
+        var editor = new TextureMakerWindow(block.Name, block.TopTexture, block.SideTexture, block.BottomTexture, UiScale) { Owner = this };
         if (editor.ShowDialog() != true || editor.Result is not TextureMakerResult result) return;
         block.Name = result.Name.Length > 32 ? result.Name[..32] : result.Name;
         block.TopTexture = block.OriginalTopTexture = result.Top;

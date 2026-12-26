@@ -20,7 +20,7 @@ public partial class MainWindow
     private bool _hasBlockMakerCameraSnapshot;
     private void OpenTextureMaker_Click(object sender, RoutedEventArgs e)
     {
-        var editor = new TextureMakerWindow { Owner = this };
+        var editor = new TextureMakerWindow(uiScale: UiScale) { Owner = this };
         if (editor.ShowDialog() != true || editor.Result is not TextureMakerResult result)
             return;
 
@@ -33,12 +33,8 @@ public partial class MainWindow
         _glAtlasRevision++;
         _paletteBlocksCache.Remove("custom");
         _paletteElementCache.Remove("custom");
-        _activeCategory = "custom";
-        BlockHomeScreen.Visibility = Visibility.Collapsed;
-        BlockPaletteScreen.Visibility = Visibility.Visible;
-        BlockPaletteTitle.Text = "Mine";
-        PopulateBlockPalette(forceRebuild: true);
         SelectBlock(block.Id);
+        ShowCategory("custom");
         RequestViewportRender();
         ScheduleAutosave();
         ShowStatus($"Created {block.Name}");
@@ -253,10 +249,6 @@ public partial class MainWindow
                 _glAtlasRevision++;
                 _paletteBlocksCache.Clear();
                 _paletteElementCache.Clear();
-                _activeCategory = "custom";
-                BlockHomeScreen.Visibility = Visibility.Visible;
-                BlockPaletteScreen.Visibility = Visibility.Collapsed;
-                PopulateBlockPalette(forceRebuild: true);
                 SelectBlock(block.Id);
                 ShowStatus($"Created {block.Name}");
             }
@@ -270,7 +262,8 @@ public partial class MainWindow
             if (FindName("BlockHomeScreen") is FrameworkElement homeScreen) homeScreen.Visibility = Visibility.Visible;
             CustomBlockMakerEmptyText.Visibility = Visibility.Visible;
             SetMakerColorScreen(false);
-                OpenMenuSection("blocks");
+            OpenMenuSection("blocks");
+            ShowCategory("custom");
             RebuildWorldVisuals();
             UpdateSelectionInfo();
             UpdateStats();

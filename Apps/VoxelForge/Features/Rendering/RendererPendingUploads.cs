@@ -133,7 +133,9 @@ internal sealed partial class VoxelOpenGlRenderer
                 continue;
             }
             UploadChunkOrMakeRoom(pair.Key, pair.Value, streamCenter);
+            _frameUploads++;
         }
+        _frameUploadMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(uploadStarted).TotalMilliseconds;
         if (_evictedChunks.Count > 0)
         {
             ViewDistanceLowered?.Invoke(MemoryBudget.GpuRadiusCap, _evictedChunks.ToArray());

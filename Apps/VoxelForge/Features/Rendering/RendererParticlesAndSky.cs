@@ -149,6 +149,9 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             if (_renderPreparation.HasCompleted)
                 return true;
+            // Far meshes left over by the time cap: keep drawing until they are uploaded.
+            if (!_farBuilt.IsEmpty && Volatile.Read(ref _chunkUploadsPaused) == 0)
+                return true;
             if (Volatile.Read(ref _pendingGpuWork) == 0)
                 return false;
 
