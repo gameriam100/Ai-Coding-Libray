@@ -275,9 +275,9 @@ internal sealed partial class VoxelOpenGlRenderer
             if (offscreen)
             {
                 long presentStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                // Static reduced scales may stay blocky-crisp; moving frames are smoothed.
+                // A smaller picture is smoothed, or with "Sharp upscale" enlarged and sharpened.
                 PresentScaledFrame(presentationFramebuffer, renderWidth, renderHeight, pixelWidth, pixelHeight,
-                    linear: renderScaled && (frame.InMotion || !optimizations.PixelCrispUpscaling));
+                    linear: renderScaled, sharpen: renderScaled && optimizations.PixelCrispUpscaling);
                 if (collectDiagnostics)
                     presentCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - presentStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }

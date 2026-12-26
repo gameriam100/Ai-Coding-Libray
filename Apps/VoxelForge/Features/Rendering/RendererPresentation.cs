@@ -127,8 +127,101 @@ internal sealed partial class VoxelOpenGlRenderer
         _scaledGpuBytes = 0;
     }
 
+    // Sharpening upscale, adapted from AMD FidelityFX CAS (ffx_cas.h, scaling path, MIT).
+    // Copyright (c) 2020 Advanced Micro Devices, Inc. All rights reserved.
+    // Permission is hereby granted, free of charge, to any person obtaining a copy of this
+    // software and associated documentation files (the "Software"), to deal in the Software
+    // without restriction, including without limitation the rights to use, copy, modify,
+    // merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+    // permit persons to whom the Software is furnished to do so, subject to the following
+    // conditions: The above copyright notice and this permission notice shall be included
+    // in all copies or substantial portions of the Software.
+    // THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+    // INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+    // PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+    // HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+    // CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
+    // OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+    private const string SharpenFragmentShader = """
+        #version 330 core
+        in vec2 vUv;
+        uniform sampler2D uSource;
+        uniform vec2 uSize;   // drawn corner of the source, in texels
+        out vec4 FragColor;
+        vec3 Tap(vec2 base, float x, float y)
+        {
+            return texelFetch(uSource, ivec2(clamp(base + vec2(x, y), vec2(0.0), uSize - 1.0)), 0).rgb;
+        }
+        // Sharpening weight of one of the four nearest texels, from its cross of neighbours.
+        void Weigh(float up, float left, float centre, float right, float down, out float lobe, out float flatness)
+        {
+            float low = min(min(min(up, left), min(centre, right)), down);
+            float high = max(max(max(up, left), max(centre, right)), down);
+            lobe = -0.125 * sqrt(clamp(min(low, 1.0 - high) / max(high, 0.0001), 0.0, 1.0));
+            flatness = 1.0 / (0.03125 + high - low);
+        }
+        void main()
+        {
+            vec2 position = vUv * uSize - 0.5;
+            vec2 base = floor(position);
+            vec2 f0 = position - base;
+            //    b c
+            //  e f g h
+            //  i j k l
+            //    n o
+            vec3 b = Tap(base, 0.0, -1.0), c = Tap(base, 1.0, -1.0);
+            vec3 e = Tap(base, -1.0, 0.0), f = Tap(base, 0.0, 0.0), g = Tap(base, 1.0, 0.0), h = Tap(base, 2.0, 0.0);
+            vec3 i = Tap(base, -1.0, 1.0), j = Tap(base, 0.0, 1.0), k = Tap(base, 1.0, 1.0), l = Tap(base, 2.0, 1.0);
+            vec3 n = Tap(base, 0.0, 2.0), o = Tap(base, 1.0, 2.0);
+            float wf, wg, wj, wk, tf, tg, tj, tk;
+            Weigh(b.g, e.g, f.g, g.g, j.g, wf, tf);
+            Weigh(c.g, f.g, g.g, h.g, k.g, wg, tg);
+            Weigh(f.g, i.g, j.g, k.g, n.g, wj, tj);
+            Weigh(g.g, j.g, k.g, l.g, o.g, wk, tk);
+            float s = (1.0 - f0.x) * (1.0 - f0.y) * tf;
+            float t = f0.x * (1.0 - f0.y) * tg;
+            float u = (1.0 - f0.x) * f0.y * tj;
+            float v = f0.x * f0.y * tk;
+            float qbe = wf * s, qch = wg * t, qin = wj * u, qlo = wk * v;
+            float qf = wg * t + wj * u + s;
+            float qg = wf * s + wk * v + t;
+            float qj = wf * s + wk * v + u;
+            float qk = wg * t + wj * u + v;
+            vec3 sum = (b + e) * qbe + (c + h) * qch + (i + n) * qin + (l + o) * qlo +
+                       f * qf + g * qg + j * qj + k * qk;
+            FragColor = vec4(clamp(sum / (2.0 * (qbe + qch + qin + qlo) + qf + qg + qj + qk), 0.0, 1.0), 1.0);
+        }
+        """;
+    private int _sharpenProgram, _sharpenSourceLoc, _sharpenSizeLoc;
+    private bool _sharpenUnavailable;
+
+    /// <summary>False when the driver refuses the shader; the plain smooth upscale is used then.</summary>
+    private bool TryUseSharpenProgram(int renderWidth, int renderHeight)
+    {
+        if (_sharpenUnavailable) return false;
+        if (_sharpenProgram == 0)
+        {
+            try
+            {
+                _sharpenProgram = CreateProgram(PresentVertexShader, SharpenFragmentShader);
+            }
+            catch (Exception exception)
+            {
+                System.Diagnostics.Trace.WriteLine($"Sharp upscale unavailable: {exception.Message}");
+                _sharpenUnavailable = true;
+                return false;
+            }
+            _sharpenSourceLoc = GL.GetUniformLocation(_sharpenProgram, "uSource");
+            _sharpenSizeLoc = GL.GetUniformLocation(_sharpenProgram, "uSize");
+        }
+        GL.UseProgram(_sharpenProgram);
+        GL.Uniform1(_sharpenSourceLoc, 0);
+        GL.Uniform2(_sharpenSizeLoc, (float)renderWidth, renderHeight);
+        return true;
+    }
+
     private void PresentScaledFrame(int destinationFramebuffer, int renderWidth, int renderHeight,
-        int outputWidth, int outputHeight, bool linear)
+        int outputWidth, int outputHeight, bool linear, bool sharpen)
     {
         if (_multisampleFramebuffer != 0)
         {
@@ -144,7 +237,6 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.Disable(EnableCap.CullFace);
         GL.Disable(EnableCap.Blend);
         GL.DepthMask(false);
-        GL.UseProgram(_presentProgram);
         GL.ActiveTexture(TextureUnit.Texture0);
         GL.BindTexture(TextureTarget.Texture2D, _scaledColorTexture);
         if (_scaledFilterCrisp == linear)
@@ -159,10 +251,14 @@ internal sealed partial class VoxelOpenGlRenderer
             _presentUvScaleLoc = GL.GetUniformLocation(_presentProgram, "uUvScale");
             _presentUvMaxLoc = GL.GetUniformLocation(_presentProgram, "uUvMax");
         }
-        GL.Uniform1(_presentTextureLoc, 0);
-        GL.Uniform2(_presentUvScaleLoc, renderWidth / (float)_scaledWidth, renderHeight / (float)_scaledHeight);
-        // Stay half a texel inside so filtering never reads beyond the drawn corner.
-        GL.Uniform2(_presentUvMaxLoc, (renderWidth - 0.5f) / _scaledWidth, (renderHeight - 0.5f) / _scaledHeight);
+        if (!(sharpen && TryUseSharpenProgram(renderWidth, renderHeight)))
+        {
+            GL.UseProgram(_presentProgram);
+            GL.Uniform1(_presentTextureLoc, 0);
+            GL.Uniform2(_presentUvScaleLoc, renderWidth / (float)_scaledWidth, renderHeight / (float)_scaledHeight);
+            // Stay half a texel inside so filtering never reads beyond the drawn corner.
+            GL.Uniform2(_presentUvMaxLoc, (renderWidth - 0.5f) / _scaledWidth, (renderHeight - 0.5f) / _scaledHeight);
+        }
         GL.BindVertexArray(_presentVao);
         GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
         _lastTotalDrawCalls++;

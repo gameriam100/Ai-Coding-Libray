@@ -70,6 +70,7 @@ internal sealed partial class VoxelOpenGlRenderer
         DeleteProgramSafe(ref _particleProgram);
         DeleteProgramSafe(ref _overlayProgram);
         DeleteProgramSafe(ref _presentProgram);
+        DeleteProgramSafe(ref _sharpenProgram);
 
         _floorVertexCount = 0;
         _voidVertexCount = 0;
