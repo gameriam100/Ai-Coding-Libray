@@ -13,9 +13,6 @@ internal static class MemoryBudget
     private static long _gpuLimitBytes = 544L * Mb;
     public static long GpuLimitBytes => Interlocked.Read(ref _gpuLimitBytes);
     private const long GpuBaselineBytes = 96L * Mb;
-    private const long ChunkReserveBytes = 4L * Mb;
-    private static long _highBytes = 1720L * Mb;
-    private static long _managedHeapHighBytes = 768L * Mb;
     private const long HighAvailableBytes = 192L * Mb;
     private const long CriticalAvailableBytes = 96L * Mb;
     private const long ResumeAvailableBytes = 256L * Mb;
@@ -45,8 +42,6 @@ internal static class MemoryBudget
         int selected = Math.Clamp(gigabytes, 1, MaximumGigabytes);
         long total = selected * 1024L * Mb;
         Interlocked.Exchange(ref _totalLimitBytes, total);
-        Interlocked.Exchange(ref _highBytes, total * 84 / 100);
-        Interlocked.Exchange(ref _managedHeapHighBytes, total * 38 / 100);
         Changed?.Invoke(); // a smaller setting applies although nothing moves
     }
 
@@ -110,12 +105,14 @@ internal static class MemoryBudget
     public static int ClampRadius(int radiusChunks, int minimumChunks) =>
         Math.Max(minimumChunks, Math.Min(radiusChunks, ViewRadiusCap));
 
-    /// <summary>For volume generation. Streaming budgets only what it can free, see ChunkStreaming.</summary>
-    public static bool CanAdmitChunk() =>
-        Pressure == MemoryPressure.Normal &&
-        TotalBytes + ChunkReserveBytes <= Interlocked.Read(ref _highBytes) &&
-        ManagedHeapBytes < Interlocked.Read(ref _managedHeapHighBytes) &&
-        (AvailablePhysicalBytes == 0 || AvailablePhysicalBytes >= HighAvailableBytes);
+    /// <summary>The PC's free memory right now (for volume generation); no limit if unknown.</summary>
+    public static long FreePhysicalBytes()
+    {
+        MemoryStatusEx memory = new() { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
+        return GlobalMemoryStatusEx(ref memory)
+            ? (long)Math.Min(memory.AvailablePhysical, (ulong)long.MaxValue)
+            : long.MaxValue;
+    }
 
     public static void AddGpu(long deltaBytes) => Interlocked.Add(ref _gpuBytes, deltaBytes);
 
@@ -159,9 +156,8 @@ internal static class MemoryBudget
             CurrentProcess.Refresh();
             Interlocked.Exchange(ref _processBytes, CurrentProcess.PrivateMemorySize64);
             Interlocked.Exchange(ref _managedHeapBytes, GC.GetTotalMemory(false));
-            MemoryStatusEx memory = new() { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
-            if (GlobalMemoryStatusEx(ref memory))
-                Interlocked.Exchange(ref _availablePhysicalBytes, (long)Math.Min(memory.AvailablePhysical, (ulong)long.MaxValue));
+            long free = FreePhysicalBytes();
+            if (free != long.MaxValue) Interlocked.Exchange(ref _availablePhysicalBytes, free);
 
             MemoryPressure next = Classify();
             MemoryPressure previous = (MemoryPressure)Interlocked.Exchange(ref _pressure, (int)next);

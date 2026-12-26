@@ -110,6 +110,19 @@ internal static class VolumeGenerationPreflight
     public const long MaterialBytesPerPage = PageCellCount * sizeof(ushort);
     public const long PayloadBytesPerPage = OccupancyBytesPerPage + MaterialBytesPerPage;
 
+    /// <summary>A stored pattern page (about 17 KB) and what saving it takes for a moment.</summary>
+    public const long BytesPerRegion = 24 * 1024;
+    /// <summary>Left free for the rest of the PC.</summary>
+    public const long MemoryReserveBytes = 512L * 1024 * 1024;
+
+    /// <summary>Solid and repeated volumes are one region; the others one per page.</summary>
+    public static bool FitsMemory(VolumeGenerationEstimate estimate, VolumeGenerationPattern pattern, long freeBytes)
+    {
+        long regions = pattern is VolumeGenerationPattern.Solid or VolumeGenerationPattern.RepeatedCustomShape
+            ? 1 : Math.Max(1, estimate.MaximumAllocatedPageCount);
+        return regions <= (freeBytes - MemoryReserveBytes) / BytesPerRegion;
+    }
+
     public static VolumeGenerationEstimate Estimate(VolumeGenerationRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);

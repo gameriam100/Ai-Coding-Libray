@@ -312,7 +312,10 @@ public partial class MainWindow
         string name = undo ? "Undo" : "Redo";
         try
         {
-            if (step.Size <= ImmediateHistorySize)
+            // Comparing many pattern regions takes a while; that goes to the worker too.
+            int size = step.Size + (step.Regions is null ? 0
+                : 16 * (step.Regions.Length + _smallVoxels.CompressedRegionCount));
+            if (size <= ImmediateHistorySize)
                 ApplyHistoryStep(undo, PrepareEdit(CaptureEditSource(step.Columns.Keys), step,
                     CaptureCustomShapes(), _customShapeCollision));
             else if (!_selectionOperationInProgress)
