@@ -10,6 +10,7 @@ internal static class PreviewLookDiagnostics
     public static void RunAll()
     {
         BarsKeepTheirWidthOnScreen();
+        AHugeBoxStaysCheap();
         OneOutlineAroundAGroup();
         TheGhostShowsTheTexture();
         FacesSeenFromBehindAreLeftOut();
@@ -39,6 +40,30 @@ internal static class PreviewLookDiagnostics
         for (int i = 0; i < bar.Length; i += 7)
             if (bar[i] < 2.1f) near = Math.Max(near, Math.Abs(bar[i + 1])); else if (bar[i] > 4.9f) far = Math.Max(far, Math.Abs(bar[i + 1]));
         Check(Near(near, 0.003) && Near(far, 0.0075), $"Half widths {near} and {far}.");
+    }
+
+    private static void AHugeBoxStaysCheap()
+    {
+        PreviewEdge[] box = PreviewMesh.Box(0, 0, 0, 300, 100, 300, Black, capped: false);
+        float[] far = PreviewMesh.Build(box, [], View with { EyeX = -200, EyeY = 150, EyeZ = 150 });
+        float[] near = PreviewMesh.Build(box, [], View with { EyeX = -2, EyeY = 0, EyeZ = 0 });
+        // One piece per block would be 67,200 vertices.
+        Check(far.Length / 7 < 3000 && near.Length / 7 < 9000, $"Vertices: far {far.Length / 7}, near {near.Length / 7}.");
+
+        // Close to the eye the pieces stay a block long: only what is at the eye gets removed there.
+        for (int i = 0; i + 20 < near.Length; i += 21)
+        {
+            double nearest = 1e9, longest = 0;
+            for (int a = i; a < i + 21; a += 7)
+            {
+                nearest = Math.Min(nearest, Math.Sqrt(Math.Pow(near[a] + 2, 2) + near[a + 1] * near[a + 1] + near[a + 2] * near[a + 2]));
+                for (int b = i; b < i + 21; b += 7)
+                    longest = Math.Max(longest, Math.Abs(near[a] - near[b]) + Math.Abs(near[a + 1] - near[b + 1]) + Math.Abs(near[a + 2] - near[b + 2]));
+            }
+            if (nearest < 4) Check(longest <= 1.6, $"A piece near the eye is {longest} long.");
+        }
+        // And the bar still runs from end to end.
+        Check(near.Where((_, i) => i % 7 == 0).Max() > 300 - 1 && near.Where((_, i) => i % 7 == 0).Min() < 1, "Whole box.");
     }
 
     private static void OneOutlineAroundAGroup()

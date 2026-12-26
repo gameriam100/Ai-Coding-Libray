@@ -39,8 +39,11 @@ internal static class PreviewMesh
     public const double Pixels = 3.0;
     public const double MaximumWidth = 0.03;
     private const double MaximumWidthUncapped = 8.0;
-    /// <summary>Longer lines are cut: the cap holds along them, and the eye only removes what is near it.</summary>
-    private const double LongestPiece = 1.0;
+    /// <summary>
+    /// Longer lines are cut: the cap holds along them, and the eye only removes what is near it.
+    /// A piece is a block long there and grows with its distance, so a huge box stays cheap.
+    /// </summary>
+    private const double ShortestPiece = 1.0, PiecePerDistance = 0.25;
 
     /// <summary>The width in world units of a bar that passes through this point.</summary>
     public static double Width(double x, double y, double z, in PreviewView view, bool capped = true, float scale = 1f)
@@ -53,7 +56,7 @@ internal static class PreviewMesh
     /// <summary>Faces first, far to near, without those seen from behind; then the bars.</summary>
     public static float[] Build(IReadOnlyList<PreviewEdge> edges, IReadOnlyList<PreviewQuad> faces, in PreviewView view)
     {
-        var output = new List<float>(edges.Count * 24 * 7 + faces.Count * 3 * 7);
+        var output = new List<float>(edges.Count * 24 * 7 + faces.Count * 6 * 7);
         AppendFaces(output, faces, view);
         foreach (PreviewEdge edge in edges) AppendBar(output, edge, view);
         return output.ToArray();
@@ -97,18 +100,21 @@ internal static class PreviewMesh
         double dx = edge.Bx - edge.Ax, dy = edge.By - edge.Ay, dz = edge.Bz - edge.Az;
         double length = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         if (length < 1e-9) return;
-        int pieces = (int)Math.Ceiling(length / LongestPiece - 1e-6);
         int axis = Math.Abs(dx) >= Math.Abs(dy) && Math.Abs(dx) >= Math.Abs(dz) ? 0 : Math.Abs(dy) >= Math.Abs(dz) ? 1 : 2;
-        for (int piece = 0; piece < pieces; piece++)
+        for (double t0 = 0, t1; t0 < 1; t0 = t1)
         {
-            double t0 = (double)piece / pieces, t1 = (double)(piece + 1) / pieces;
             double ax = edge.Ax + dx * t0, ay = edge.Ay + dy * t0, az = edge.Az + dz * t0;
+            // No point of the piece comes nearer than three quarters of its start's distance.
+            double away = Math.Sqrt((ax - view.EyeX) * (ax - view.EyeX) + (ay - view.EyeY) * (ay - view.EyeY) +
+                (az - view.EyeZ) * (az - view.EyeZ));
+            t1 = t0 + Math.Max(ShortestPiece, away * PiecePerDistance) / length;
+            if ((1 - t1) * length < 1e-3) t1 = 1;
             double bx = edge.Ax + dx * t1, by = edge.Ay + dy * t1, bz = edge.Az + dz * t1;
             double ha = Math.Max(0.0002, Width(ax, ay, az, view, edge.Capped, edge.Scale) * 0.5);
             double hb = Math.Max(0.0002, Width(bx, by, bz, view, edge.Capped, edge.Scale) * 0.5);
             // The line's ends reach half a bar further, so that corners close.
-            if (piece == 0) { ax -= dx / length * ha; ay -= dy / length * ha; az -= dz / length * ha; }
-            if (piece == pieces - 1) { bx += dx / length * hb; by += dy / length * hb; bz += dz / length * hb; }
+            if (t0 == 0) { ax -= dx / length * ha; ay -= dy / length * ha; az -= dz / length * ha; }
+            if (t1 == 1) { bx += dx / length * hb; by += dy / length * hb; bz += dz / length * hb; }
             ReadOnlySpan<(int U, int V)> corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)];
             for (int side = 0; side < 4; side++)
             {
