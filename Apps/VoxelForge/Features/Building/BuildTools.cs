@@ -263,9 +263,11 @@ public partial class MainWindow
                         ? state.LightRange : 0;
                     if (differs ? range > 0 || had > 0 : range != had) changes.Add((cell, range));
                 }
+                // The 3D Maker reads single cells only.
                 var (pages, single) = MicroPageCompactor.Split(plan.Micro
                     .Where(m => resolved[m.Id] is not null)
-                    .Select(m => (m.Cell, _materials.GetId(resolved[m.Id]!))));
+                    .Select(m => (m.Cell, _materials.GetId(resolved[m.Id]!))),
+                    _isBuildingCustomBlock ? int.MaxValue : WorldLimits.CompactPageCells);
                 return (EditPlanning.Runs(written), more, less, changes, (Pages: pages, Single: single));
             });
             cancellation.Token.ThrowIfCancellationRequested();

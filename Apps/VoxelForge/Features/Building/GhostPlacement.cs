@@ -17,12 +17,14 @@ public partial class MainWindow
     private float[]? _ghostOutline;
     private Cell _ghostOrigin;
 
+    private string _ghostStatus = "";
+
     private void SetGhost(VoxelClip clip, GhostKind kind)
     {
         _ghostClip = clip;
         _ghostKind = kind;
         _ghostOutline = null;
-        ShowStatus($"{clip.SizeX}\u00D7{clip.SizeY}\u00D7{clip.SizeZ}");
+        ShowStatus(_ghostStatus = $"{clip.SizeX}\u00D7{clip.SizeY}\u00D7{clip.SizeZ}");
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
     }
@@ -32,8 +34,12 @@ public partial class MainWindow
         if (_ghostClip is null) return;
         _ghostClip = null;
         _ghostOutline = null;
-        _statusToastTimer.Stop();
-        StatusToast.Visibility = Visibility.Collapsed;
+        // Only the ghost's own status goes with it, not the result of placing.
+        if (StatusToastText.Text == _ghostStatus)
+        {
+            _statusToastTimer.Stop();
+            StatusToast.Visibility = Visibility.Collapsed;
+        }
         _lastPreviewSignature = null;
         ClearPreviewGeometry();
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);

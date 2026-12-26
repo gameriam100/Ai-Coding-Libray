@@ -105,7 +105,18 @@ public partial class MainWindow
             RefreshChunksForCells(removedCells);
         }
 
-        List<MicroCell> smallCells = _smallVoxels
+        var changedRegions = new List<MicroVoxelRegionBounds>();
+        var removedMaterials = variants.Append(block).Select(item => _materials.GetId(item)).ToHashSet();
+        List<MicroVoxelRegionDescriptor> remaining = MicroPageCompactor.Without(
+            _smallVoxels.CaptureCompressedRegions(), removedMaterials, changedRegions);
+        if (changedRegions.Count > 0)
+        {
+            _smallVoxels.RestoreCompressedRegions(remaining);
+            _voxelRevision++;
+            RefreshChunksForCompressedMicroRegions(changedRegions, immediateBuild: true);
+        }
+
+        List<MicroCell> smallCells = _smallVoxels.CaptureMaterializedCells()
             .Where(pair => ids.Contains(_materials.GetBlock(pair.Value).Id))
             .Select(pair => pair.Key)
             .ToList();

@@ -39,4 +39,43 @@ internal static class MicroPageCompactor
         }
         return (pages, single);
     }
+
+    /// <summary>
+    /// The regions with the given materials taken out. Changed lists the bounds of
+    /// every region that differs, for redrawing.
+    /// </summary>
+    public static List<MicroVoxelRegionDescriptor> Without(
+        IReadOnlyList<MicroVoxelRegionDescriptor> regions, IReadOnlySet<ushort> removed,
+        List<MicroVoxelRegionBounds> changed)
+    {
+        var kept = new List<MicroVoxelRegionDescriptor>(regions.Count);
+        var occupancy = new ulong[MicroVoxelRegionDescriptor.PatternWordCount];
+        var materials = new ushort[MicroVoxelRegionDescriptor.PatternCellCount];
+        foreach (MicroVoxelRegionDescriptor region in regions)
+        {
+            if (region.Kind == MicroVoxelRegionKind.UniformMaterial)
+            {
+                if (removed.Contains(region.UniformMaterialId)) changed.Add(region.Bounds);
+                else kept.Add(region);
+                continue;
+            }
+
+            region.CopyPatternTemplate(occupancy, materials);
+            bool differs = false, any = false;
+            for (int index = 0; index < materials.Length; index++)
+            {
+                ulong bit = 1UL << (index & 63);
+                if ((occupancy[index >> 6] & bit) == 0) continue;
+                if (removed.Contains(materials[index])) { occupancy[index >> 6] &= ~bit; differs = true; }
+                else any = true;
+            }
+            if (!differs) { kept.Add(region); continue; }
+            changed.Add(region.Bounds);
+            if (!any) continue;
+            var rest = MicroVoxelRegionDescriptor.Repeated(region.Bounds, region.PatternOriginX,
+                region.PatternOriginY, region.PatternOriginZ, occupancy, materials);
+            if (rest.CountOccupied(rest.Bounds) > 0) kept.Add(rest);
+        }
+        return kept;
+    }
 }

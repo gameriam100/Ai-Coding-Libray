@@ -113,13 +113,18 @@ public partial class MainWindow
                     AllocatedBytes: Math.Max(0, GC.GetAllocatedBytesForCurrentThread() - allocatedBytesBefore));
             });
             ProjectDto dto = readMetrics.Dto;
-            // The open world is replaced: finish its save first, so nothing is lost on failure.
+            // The open world is replaced: finish its save first, to go back to on failure.
             await FlushAutosaveAsync();
-            await SaveActiveWorldSnapshotAsync();
             long projectFileBytes = new FileInfo(dialog.FileName).Length;
             long applyAllocatedBytesBefore = GC.GetAllocatedBytesForCurrentThread();
             long applyStartedAt = Stopwatch.GetTimestamp();
-            ApplyProjectDto(dto);
+            // A project that loses entries must not replace the world's only copy.
+            try { ApplyProjectDto(dto); }
+            catch
+            {
+                await ReadAndApplyWorldAsync(_activeWorldId);
+                throw;
+            }
             if (_loadSkipped > 0) BackUpActiveWorld();
             TimeSpan applyElapsed = Stopwatch.GetElapsedTime(applyStartedAt);
             long applyAllocatedBytes = Math.Max(0, GC.GetAllocatedBytesForCurrentThread() - applyAllocatedBytesBefore);

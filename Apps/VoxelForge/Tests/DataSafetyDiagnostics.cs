@@ -14,6 +14,20 @@ internal static class DataSafetyDiagnostics
         ClipKeepsLightsAndDefinitions();
         HistoryBudget();
         BackupCopiesEverySave();
+        DeletedMaterialLeavesRegions();
+    }
+
+    private static void DeletedMaterialLeavesRegions()
+    {
+        var cells = new List<(Cell, ushort)>();
+        for (int i = 0; i < 200; i++) cells.Add((new Cell(i % 16, i / 16, 0), (ushort)(i < 120 ? 1 : 2)));
+        var regions = MicroPageCompactor.Split(cells).Pages;
+        regions.Add(MicroVoxelRegionDescriptor.Uniform(new MicroVoxelRegionBounds(32, 0, 0, 47, 15, 15), 2));
+        regions.Add(MicroVoxelRegionDescriptor.Uniform(new MicroVoxelRegionBounds(64, 0, 0, 79, 15, 15), 3));
+        var changed = new List<MicroVoxelRegionBounds>();
+        var store = new MicroVoxelRegionStore();
+        store.ReplaceAll(MicroPageCompactor.Without(regions, new HashSet<ushort> { 2 }, changed));
+        Check(store.OccupiedCount == 120 + 4096 && changed.Count == 2, $"material removed: {store.OccupiedCount}");
     }
 
     private static void LimitsAndClamp()

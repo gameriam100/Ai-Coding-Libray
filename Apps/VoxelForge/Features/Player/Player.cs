@@ -268,10 +268,15 @@ public partial class MainWindow
         return snapshot;
     }
 
+    // Asked again for every kept step on each edit, so each answer is kept.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<WorldEditHistorySnapshot,
+        System.Runtime.CompilerServices.StrongBox<long>> _historyCosts = new();
+
     private long HistoryCost(WorldEditHistorySnapshot snapshot) =>
-        snapshot.Blocks.Storage.EstimatedBytes + 64L * snapshot.MaterializedSmallBlocks.Count +
-        64L * snapshot.CompressedSmallBlocks.Length +
-        (_historyLights.TryGetValue(snapshot, out var lights) ? 32L * lights.Count : 0);
+        _historyCosts.GetValue(snapshot, s => new(
+            s.Blocks.Storage.EstimatedBytes + 64L * s.MaterializedSmallBlocks.Count +
+            64L * s.CompressedSmallBlocks.Length +
+            (_historyLights.TryGetValue(s, out var lights) ? 32L * lights.Count : 0))).Value;
 
     /// <summary>An eighth of the memory, within 128 MB and 1.5 GB.</summary>
     private static long HistoryBudgetBytes() =>
