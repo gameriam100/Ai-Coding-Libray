@@ -18,6 +18,84 @@ internal static class BulkEditDiagnostics
         VerifyNeighbourChunks();
         VerifyCollisionChunks();
         VerifyFillAndMakerRoom();
+        for (int seed = 1; seed <= 20; seed++) VerifyWholeSections(seed);
+    }
+
+    /// <summary>Swapping a prepared section does what writing its columns one by one does.</summary>
+    private static void VerifyWholeSections(int seed)
+    {
+        var random = new Random(seed);
+        var one = new RleVoxelStorage();
+        var whole = new RleVoxelStorage();
+        var key = new ColumnKey(-1, 0, 2);
+        (int X, int Z) At(int index) => (-32 + index % 32, 64 + index / 32);
+        RleVoxelRun[]? RandomRuns() => random.Next(4) == 0 ? null
+            : RleRuns.Write(null, random.Next(200), random.Next(1, 50), (ushort)random.Next(1, 4));
+        for (int index = 0; index < 1024; index += random.Next(1, seed + 1))
+        {
+            RleVoxelRun[]? runs = RandomRuns();
+            one.SetRuns(key, index, runs);
+            whole.SetRuns(key, index, runs);
+        }
+        var changes = new Dictionary<int, RleVoxelRun[]?>();
+        for (int i = 0; i < 700; i++)
+        {
+            int index = random.Next(1024);
+            // Some keep what is there, so there is nothing to record for them.
+            changes[index] = seed % 5 == 0 ? null : random.Next(5) == 0 ? one.GetRuns(key, index)?.ToArray() : RandomRuns();
+        }
+
+        var (probeX, probeZ) = At(changes.Keys.First());
+        whole.GetSurfaceHeight(probeX, probeZ, 256);
+        RleVoxelStorage copy = whole.Clone();
+        Dictionary<int, RleVoxelRun[]> before = whole.CaptureColumn(key);
+        var kept = new Dictionary<int, RleVoxelRun[]>(before);
+        PreparedSection section = RleVoxelStorage.PrepareSection(before, changes);
+
+        var oneJournal = new EditStep();
+        var wholeJournal = new EditStep();
+        one.Journal = oneJournal;
+        whole.Journal = wholeJournal;
+        foreach ((int index, RleVoxelRun[]? runs) in changes) one.SetRuns(key, index, runs);
+        Check(whole.TrySwapSection(key, section), $"seed {seed}: the section swaps");
+
+        void Same(string when)
+        {
+            Check(one.StoredVoxelCount == whole.StoredVoxelCount, $"seed {seed} {when}: count {whole.StoredVoxelCount}, expected {one.StoredVoxelCount}");
+            Check(one.EnumerateVoxels().ToHashSet().SetEquals(whole.EnumerateVoxels().ToHashSet()), $"seed {seed} {when}: voxels");
+            Check(one.AllocatedChunkColumnCount == whole.AllocatedChunkColumnCount, $"seed {seed} {when}: sections");
+            for (int index = 0; index < 1024; index++)
+            {
+                var (x, z) = At(index);
+                Check(one.GetSurfaceHeight(x, z, 256) == whole.GetSurfaceHeight(x, z, 256), $"seed {seed} {when}: height {index}");
+            }
+        }
+        Same("swapped");
+        Check(oneJournal.Columns.Count == wholeJournal.Columns.Count && (oneJournal.Columns.Count == 0 ||
+            oneJournal.Columns[key].Count == wholeJournal.Columns[key].Count &&
+            oneJournal.Columns[key].All(pair => RleRuns.Same(pair.Value, wholeJournal.Columns[key][pair.Key]))),
+            $"seed {seed}: same undo step");
+        bool Untouched(Dictionary<int, RleVoxelRun[]> table) =>
+            table.Count == kept.Count && table.All(pair => ReferenceEquals(kept[pair.Key], pair.Value));
+        Check(Untouched(before), $"seed {seed}: the capture stays as it was");
+
+        // Later writes go to the storage only, and a section that was written is not swapped.
+        Dictionary<int, RleVoxelRun[]> later = whole.CaptureColumn(key);
+        var laterKept = new Dictionary<int, RleVoxelRun[]>(later);
+        PreparedSection stale = RleVoxelStorage.PrepareSection(later, new() { [1] = null, [2] = RleRuns.Write(null, 0, 9, 3) });
+        var (lx, lz) = At(3);
+        one.SetVoxelType(lx, 250, lz, 2);
+        whole.SetVoxelType(lx, 250, lz, 2);
+        one.SetVoxelSpan(lx + 1, lz, 240, 5, 2);
+        whole.SetVoxelSpan(lx + 1, lz, 240, 5, 2);
+        Same("written again");
+        Check(later.Count == laterKept.Count && later.All(pair => ReferenceEquals(laterKept[pair.Key], pair.Value)),
+            $"seed {seed}: writes leave a capture alone");
+        Check(!whole.TrySwapSection(key, stale), $"seed {seed}: a stale section is refused");
+        Same("after the refusal");
+
+        copy.SetRuns(key, 0, RleRuns.Write(null, 0, 256, 3));
+        Same("after writing the clone");
     }
 
     private static void VerifyRunListWrites()

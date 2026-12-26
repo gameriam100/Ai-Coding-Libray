@@ -16,7 +16,11 @@ public partial class MainWindow
         EditStep Target,
         EditAnalysis Analysis,
         Dictionary<RenderChunkKey, HashSet<MicroCell>> MicroIndex,
-        List<(Cell Cell, ReadOnlyMemory<ulong>? Shape)> Custom);
+        List<(Cell Cell, ReadOnlyMemory<ulong>? Shape)> Custom,
+        Dictionary<ColumnKey, PreparedSection> Sections);
+
+    /// <summary>A section with this many changed columns is swapped whole.</summary>
+    private const int WholeSectionColumns = 64;
 
     private const int ImmediateRebuildChunks = 64;
     private EditWorld EditBounds => _isBuildingCustomBlock
@@ -84,7 +88,14 @@ public partial class MainWindow
                 packed[type] = shape = collision.CreateSnapshot(voxels);
             custom.Add((cell, shape));
         }
-        return new PreparedEdit(source, target, analysis, micro, custom);
+        var sections = new Dictionary<ColumnKey, PreparedSection>();
+        foreach ((ColumnKey key, Dictionary<int, RleVoxelRun[]?> column) in target.Columns)
+        {
+            if (column.Count < WholeSectionColumns) continue;
+            token.ThrowIfCancellationRequested();
+            sections.Add(key, RleVoxelStorage.PrepareSection(source.Columns[key], column));
+        }
+        return new PreparedEdit(source, target, analysis, micro, custom, sections);
     }
 
     /// <summary>
@@ -98,8 +109,12 @@ public partial class MainWindow
         EditAnalysis analysis = edit.Analysis;
 
         foreach ((ColumnKey key, Dictionary<int, RleVoxelRun[]?> column) in target.Columns)
+        {
+            if (edit.Sections.TryGetValue(key, out PreparedSection? whole) && _voxels.Storage.TrySwapSection(key, whole))
+                continue;
             foreach ((int index, RleVoxelRun[]? runs) in column)
                 _voxels.Storage.SetRuns(key, index, runs);
+        }
         foreach ((Cell block, MicroPageData? page) in target.Pages)
         {
             _smallVoxels.SwapPage(block, page);

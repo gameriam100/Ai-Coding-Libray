@@ -112,6 +112,8 @@ internal static class EditCompiler
         private MicroVoxelRegionStore? _regions;
         private bool _regionsChanged;
         private int _ticks;
+        // A flat fill writes the same column again and again: they all share one result.
+        private (RleVoxelRun[]? Before, RleVoxelRun[]? After, int Start, int Length, ushort Material, bool Any) _last;
 
         private bool HasMicro => source.Pages.Count > 0 || _pages.Count > 0 || source.Regions.Length > 0 || _newRegions.Count > 0;
 
@@ -154,7 +156,7 @@ internal static class EditCompiler
                 int origin = key.Section * ColumnKey.Height;
                 int stop = Math.Min(end, origin + ColumnKey.Height);
                 RleVoxelRun[]? before = Current(key, index);
-                RleVoxelRun[]? after = RleRuns.Write(before, y - origin, stop - y, material);
+                RleVoxelRun[]? after = WriteShared(before, y - origin, stop - y, material);
                 if (!ReferenceEquals(before, after))
                 {
                     if (!_columns.TryGetValue(key, out Dictionary<int, RleVoxelRun[]?>? column))
@@ -164,6 +166,16 @@ internal static class EditCompiler
                 }
                 y = stop;
             }
+        }
+
+        private RleVoxelRun[]? WriteShared(RleVoxelRun[]? before, int start, int length, ushort material)
+        {
+            if (_last.Any && _last.Start == start && _last.Length == length && _last.Material == material &&
+                RleRuns.Same(_last.Before, before))
+                return ReferenceEquals(_last.Before, _last.After) ? before : _last.After;
+            RleVoxelRun[]? after = RleRuns.Write(before, start, length, material);
+            _last = (before, after, start, length, material, true);
+            return after;
         }
 
         // A changed cell loses its light; a placed block also replaces its microvoxels.

@@ -100,6 +100,15 @@ internal sealed class EditStep
         column.TryAdd(index, runs);
     }
 
+    /// <summary><see cref="RecordColumn"/> for a whole section; the dictionary becomes the step's.</summary>
+    public void RecordColumns(ColumnKey key, Dictionary<int, RleVoxelRun[]?> old)
+    {
+        if (!Columns.TryGetValue(key, out Dictionary<int, RleVoxelRun[]?>? column))
+            Columns[key] = old;
+        else
+            foreach ((int index, RleVoxelRun[]? runs) in old) column.TryAdd(index, runs);
+    }
+
     public bool HasPage(Cell key) => Pages.ContainsKey(key);
     public void RecordPage(Cell key, MicroPageData? page) => Pages.TryAdd(key, page);
     public void RecordLight(Cell cell, LightValue? value) => Lights.TryAdd(cell, value);
