@@ -298,22 +298,25 @@ internal static class FarRegionMesher
                     if (region.Cube(x + dx, y + dy, z + dz) != 0 ||
                         HiddenByBox(region, face, x + dx, y + dy, z + dz, u, v, uMax, vMax, coarse)) continue;
                 }
-                AddFace(output, face, x, y, z, plane, u, v, uMax, vMax, box.Material, Inside(box, plane));
+                AddFace(output, face, x, y, z, plane, u, v, uMax, vMax, box.Material, Inside(box, plane), box.Micro);
             }
         }
     }
 
     // A face of a sub-block rectangle of one cell; plane, u and v are in voxels.
     private static void AddFace(List<PackedVoxelVertex> output, int face, int x, int y, int z,
-        int plane, int u, int v, int uMax, int vMax, ushort material, bool inner = false)
+        int plane, int u, int v, int uMax, int vMax, ushort material, bool inner = false, bool micro = false)
     {
         (int cellPlane, int cellU, int cellV) = face switch
         {
             0 or 1 => (y, x, z), 2 or 3 => (x, z, y), _ => (z, x, y)
         };
+        // Microvoxel textures are mirrored on the bottom, west and north faces, as up close.
+        bool flipU = micro && face is 3 or 5, flipV = micro && face == 1;
         CubeFaceVertices.Add(output, face, cellPlane + plane * Unit, cellU + u * Unit, cellV + v * Unit,
             (uMax - u) * Unit, (vMax - v) * Unit, CubeFaceVertices.FaceLayer(material - 1, face),
-            u * Unit, v * Unit, 0f, 0f, 0f, inner);
+            flipU ? 1f - u * Unit : u * Unit, flipV ? 1f - v * Unit : v * Unit, 0f, 0f, 0f, inner,
+            flipU ? -1f : 1f, flipV ? -1f : 1f);
     }
 
     // A face of a 3D block that is not on its cell's border.
@@ -400,7 +403,7 @@ internal static class FarRegionMesher
                     for (int r = 0; r < height; r++) bits &= ~(row << (4 * (v + r)));
                     int u0 = Math.Max(u * 4, uMin), u1 = Math.Min((u + width) * 4, uMax);
                     int v0 = Math.Max(v * 4, vMin), v1 = Math.Min((v + height) * 4, vMax);
-                    if (u1 > u0 && v1 > v0) AddFace(output, face, x, y, z, plane, u0, v0, u1, v1, box.Material, Inside(box, plane));
+                    if (u1 > u0 && v1 > v0) AddFace(output, face, x, y, z, plane, u0, v0, u1, v1, box.Material, Inside(box, plane), box.Micro);
                 }
             }
         }

@@ -278,6 +278,20 @@ internal static class MergedMeshDiagnostics
         FarRegionMesher.Build((x, y, z) => (x, y, z) == (0, 0, 0) ? tiny.Build() : null, output);
         Check(output.Count == 6 * 4 && output.All(v => v.Normal < PackedVoxelVertexBuilder.InnerFace),
             "Microvoxels are lit like cubes, also inside their block.");
+
+        // 1.6 mirrored microvoxel textures on the bottom (v), west and north (u) faces.
+        foreach (PackedVoxelVertex v in output)
+        {
+            float x = PackedVoxelVertexBuilder.DecodePosition(v.X) - 1f, y = PackedVoxelVertexBuilder.DecodePosition(v.Y) - 1f;
+            float z = PackedVoxelVertexBuilder.DecodePosition(v.Z) - 1f;
+            float u = v.U * 16f / ushort.MaxValue, w = v.V * 16f / ushort.MaxValue;
+            (float wantU, float wantV) = v.Normal switch
+            {
+                0 => (x, z), 1 => (x, 1f - z), 2 => (z, y), 3 => (1f - z, y), 4 => (x, y), _ => (1f - x, y)
+            };
+            Check(MathF.Abs(u - wantU) < 0.01f && MathF.Abs(w - wantV) < 0.01f,
+                $"Microvoxel face {v.Normal} has the wrong texture orientation.");
+        }
     }
 
     private static void VerifyLightVolume()

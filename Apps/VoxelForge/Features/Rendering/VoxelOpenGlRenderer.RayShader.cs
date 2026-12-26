@@ -246,10 +246,13 @@ internal sealed partial class VoxelOpenGlRenderer
             }
             layer += normal.y > 0.5 ? 0 : (normal.y < -0.5 ? 1 : 2);
             // Same texture orientation as the chunk meshers: tiles follow the cell.
-            vec2 uv = clamp(FaceUv(local - vec3(p >> 4), normal), 0.0005, 0.9995);
+            // 1.6 mirrored microvoxel textures on the bottom, west and north faces.
+            vec2 flip = vec2(micro && (normal.x < -0.5 || normal.z < -0.5) ? -1.0 : 1.0,
+                             micro && normal.y < -0.5 ? -1.0 : 1.0);
+            vec2 uv = clamp((FaceUv(local - vec3(p >> 4), normal) - 0.5) * flip + 0.5, 0.0005, 0.9995);
             vec4 texel = textureGrad(uAtlas, vec3(uv, float(layer)),
-                FaceUv(PlaneStep(uPixelRight, direction, normal, range), normal),
-                FaceUv(PlaneStep(uPixelUp, direction, normal, range), normal));
+                FaceUv(PlaneStep(uPixelRight, direction, normal, range), normal) * flip,
+                FaceUv(PlaneStep(uPixelUp, direction, normal, range), normal) * flip);
             // Faces inside a 3D block (not on the cell border); microvoxels are lit like cubes.
             int plane = l[axis] + (normal[axis] > 0.0 ? 1 : 0);
             vec3 color = !micro && plane != 0 && plane != 16 ? ShadeInner(texel.rgb, normal)
