@@ -37,7 +37,7 @@ internal sealed partial class VoxelOpenGlRenderer
         """;
 
     // Distance fade into the sky gradient of the view direction (see Sky/Shaders/skybox.frag),
-    // and the dot dissolve at the render distance. With the dots on the haze stays thin enough
+    // (only with Far fade on) and the dot dissolve at the render distance. With both on the haze stays thin enough
     // (uHazeCap) for them to show against the sky.
     private const string HazeFunctions = """
         uniform vec3 uHazeHorizon;
