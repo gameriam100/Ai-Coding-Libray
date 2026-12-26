@@ -20,6 +20,15 @@ Beyond about 16 pixels per block (up to 160 blocks, scaled by hardware tier, nev
 
 `MemoryBudget.GpuLimitBytes` bounds buffer and texture growth. When a chunk does not fit (or the driver reports out of memory) the farthest chunks are dropped, the incoming one if nothing is farther, and `GpuViewCap` lowers the view distance. The cap resets when the view distance is changed or the world is reloaded. Driver limits are written to `%LOCALAPPDATA%\VoxelForge\renderer.log` at start.
 
+## Frame pacing
+
+`OpenTkRenderHost` draws only on demand. Each frame is timed with two GL timestamps (uploads included); the rules live in `Core/Performance`.
+
+- **GPU limit** (`GpuBudget`): the host waits for the frame's fence, then starts the next one no sooner than `gpu / 0.6` after it. Without timestamps the wall time to the fence counts. A CPU stall inside a frame can count in part, which errs on the safe side.
+- **Resolution** (`ResolutionController`, Auto): while frames keep coming the scale steps down until the GPU time fits its share of the frame; a drifting sky has its own controller and rate. A single change, and the picture after things settle, are drawn in full.
+- **Distance** (`DrawDistanceController`): only when the lowest resolution (or the CPU) cannot hold 25 fps, less distance is drawn, never under 48 blocks past the focus. Loaded chunks stay; haze follows.
+- **Sharp upscale**: a picture smaller than the window is enlarged by a contrast-adaptive filter.
+
 ## Limits
 
 - Far boxes of multi-material custom shapes use a 16x16 top, bottom and side picture baked into the atlas (`FarShapePicture`); cells merged from several sources, loose microvoxels and shapes that no longer fit the atlas use their most common material.
@@ -29,3 +38,4 @@ Beyond about 16 pixels per block (up to 160 blocks, scaled by hardware tier, nev
 
 - The two-level ray traversal and the 4x4x2 RGBA32UI bit layout follow Demo 7 and [DeadlockCode/voxel_ray_traversal](https://github.com/DeadlockCode/voxel_ray_traversal) (MIT or Apache-2.0).
 - The greedy mesher is adapted from [cgerikj/binary-greedy-meshing](https://github.com/cgerikj/binary-greedy-meshing) (MIT; notice kept in `Core/Rendering/BinaryGreedyMesher.cs`).
+- The sharp upscale is adapted from [AMD FidelityFX CAS](https://github.com/GPUOpen-Effects/FidelityFX-CAS) (MIT; notice kept in `Features/Rendering/RendererPresentation.cs`).
