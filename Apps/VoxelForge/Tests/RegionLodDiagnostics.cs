@@ -313,6 +313,8 @@ internal static class RegionLodDiagnostics
             Require(GpuViewCap.Clamp(12) == 12, "No cap.");
             Require(GpuViewCap.Lower(7) && GpuViewCap.Clamp(12) == 7 && GpuViewCap.Clamp(5) == 5, "Capped.");
             Require(!GpuViewCap.Lower(9) && GpuViewCap.Radius == 7, "Only lowers.");
+            Require(!GpuViewCap.Raise(8, 9) && GpuViewCap.Radius == 7, "A raise decided before a lowering is dropped.");
+            Require(!GpuViewCap.Raise(7, 6) && GpuViewCap.Raise(7, 8) && GpuViewCap.Radius == 8, "One ring back.");
         }
         finally { GpuViewCap.Reset(); }
         Require(GpuViewCap.Clamp(12) == 12, "Reset.");

@@ -378,8 +378,13 @@ public partial class MainWindow
                 ScheduleHeapTrim();
             }
         }
-        SetStreamingRecheck(blocked || MemoryBudget.MemoryRadiusCap != int.MaxValue);
-        StepStreamingDistance(shortfall, used, budget, cameraChunkX, cameraChunkY, cameraChunkZ);
+        SetStreamingRecheck(blocked || MemoryBudget.ViewRadiusCap != int.MaxValue);
+        // The caps grow only once all inside them is loaded: before that,
+        // "used" says nothing about what fits.
+        bool loading = hasMoreInRange || queued > 0 || activeBuilds > 0 || pendingUploads > 0;
+        StepStreamingDistance(shortfall, loading ? budget : used, budget,
+            cameraChunkX, cameraChunkY, cameraChunkZ);
+        StepGpuViewCap(loading, cameraChunkX, cameraChunkY, cameraChunkZ);
     }
 
     /// <summary>

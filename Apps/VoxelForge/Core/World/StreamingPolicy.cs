@@ -207,4 +207,16 @@ internal sealed class StreamingDistance
         _lastChange = _lastRaise = seconds;
         return true;
     }
+
+    /// <summary>
+    /// Something else lowered the distance (the graphics memory is full): grow back from there
+    /// as from a shortfall, waiting longer when the last try did not hold.
+    /// </summary>
+    public void Lowered(double seconds, int radius)
+    {
+        if (seconds - _lastRaise < 5) _raiseWait = Math.Min(30, _raiseWait * 2);
+        _lastRaise = double.NegativeInfinity; // one failed try counts once
+        Cap = radius;
+        _lastChange = seconds;
+    }
 }

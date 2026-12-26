@@ -153,6 +153,11 @@ internal static class GpuViewCap
         return true;
     }
 
+    /// <summary>There is room again. Does nothing when the radius was lowered meanwhile.</summary>
+    /// <param name="from">The radius the caller decided from.</param>
+    public static bool Raise(int from, int to) =>
+        to > from && Interlocked.CompareExchange(ref _radius, to, from) == from;
+
     /// <summary>The world or the chosen view distance changed: try the full radius again.</summary>
     public static void Reset() => Volatile.Write(ref _radius, int.MaxValue);
 }

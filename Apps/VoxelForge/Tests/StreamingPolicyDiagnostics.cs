@@ -11,6 +11,7 @@ internal static class StreamingPolicyDiagnostics
         VerifyDistance();
         VerifyWorkers();
         VerifyFarOnly();
+        VerifyGpuGrowsBack();
         Console.WriteLine("Streaming policy diagnostics passed.");
     }
 
@@ -37,6 +38,23 @@ internal static class StreamingPolicyDiagnostics
             StreamingPolicy.Tier(0, 0, 9, east) == 2, "Front is a cone around the view.");
         Require(StreamingPolicy.Tier(-6, 0, 0, east with { ForwardX = 0 }) == 1, "No direction prefers no side.");
         Require(StreamingPolicy.Priority(12, 0, 0, East(8 + 96)) < Rank(8, 0), "The predicted position counts.");
+    }
+
+    // The graphics memory was full: the distance comes back ring by ring when it fits.
+    private static void VerifyGpuGrowsBack()
+    {
+        var distance = new StreamingDistance();
+        static long Ring(int radius) => 10;
+        distance.Lowered(0, 6);
+        Require(distance.Cap == 6, "Taken over from the renderer.");
+        Require(!distance.Step(0.5, 12, false, 50, 100, Ring), "Not at once.");
+        Require(!distance.Step(2, 12, false, 85, 100, Ring), "Not without room.");
+        Require(distance.Step(2, 12, false, 50, 100, Ring) && distance.Cap == 7, "Room: one ring back.");
+        // It did not fit after all: the next try waits twice as long, however many notices come.
+        distance.Lowered(2.5, 6);
+        distance.Lowered(2.6, 6);
+        Require(!distance.Step(4, 12, false, 50, 100, Ring), "A failed try waits longer.");
+        Require(distance.Step(4.7, 12, false, 50, 100, Ring) && distance.Cap == 7, "Two seconds, not four.");
     }
 
     private static void VerifyPrediction()
