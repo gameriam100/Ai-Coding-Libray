@@ -26,6 +26,10 @@ The RAM setting bounds what streaming can free again: meshes, light and ray data
 
 Order (`StreamingPolicy.Priority`): chunks within 3 of the camera, then those in view, then the rest, each nearest first, counting the position about one second ahead. Uploads use the same order. Near chunks always load. A chunk that does not fit replaces worse loaded ones; when one in view still does not fit, `StreamingDistance` shortens the view in steps (never below 3), shows "Memory: N chunks", and grows it back when the next ring fits.
 
+A finished chunk that leaves the view keeps its meshes (`ChunkMeshCache`, oldest dropped first), so walking back builds nothing. The cache gets at most an eighth of the RAM setting and of the GPU limit, only what the wanted chunks leave free, and nothing while memory limits the view or the GPU budget is over 80 % used. Edits, remeshing and a full GPU drop cached chunks first.
+
+Loading leaves slack in the managed heap. Once streaming is done and the view has rested, one compacting collection gives it back (`HeapTrim`, only for heaps up to 384 MB of live data).
+
 ## Limits
 
 - Far boxes of multi-material custom shapes use a 16x16 top, bottom and side picture baked into the atlas (`FarShapePicture`); cells merged from several sources, loose microvoxels and shapes that no longer fit the atlas use their most common material.
