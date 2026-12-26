@@ -103,6 +103,10 @@
 <ComboBoxItem Content="M" Tag="M"/>
 <ComboBoxItem Content="L" Tag="L"/>
 <ComboBoxItem Content="XL" Tag="XL"/></ComboBox>
+    <TextBlock Text="Theme" Style="{StaticResource FieldLabel}" />
+<ComboBox x:Name="ThemeBox" SelectionChanged="Theme_Changed" >
+<ComboBoxItem Content="Dark" Tag="Dark"/>
+<ComboBoxItem Content="Light" Tag="Light"/></ComboBox>
     <TextBlock Text="Touch pad" Style="{StaticResource FieldLabel}" />
 <ComboBox x:Name="TouchHudBox" SelectionChanged="TouchHud_Changed" >
 <ComboBoxItem Content="Auto" Tag="Auto"/>
@@ -125,6 +129,7 @@
 <ComboBoxItem Content="High" Tag="High"/>
 <ComboBoxItem Content="Very high" Tag="Very High"/>
 <ComboBoxItem Content="Custom" Tag="Custom"/></ComboBox>
+<CheckBox x:Name="GpuLimitBox" Content="GPU limit 60%" IsChecked="True" Checked="GpuLimit_Changed" Unchecked="GpuLimit_Changed" />
 <CheckBox x:Name="ShowFpsBox" Content="FPS counter" IsChecked="False" Checked="HudOption_Changed" Unchecked="HudOption_Changed" />
 <CheckBox x:Name="ShowDiagnosticsBox" Content="Test box" IsChecked="False" Checked="HudOption_Changed" Unchecked="HudOption_Changed" />
 <DockPanel>
@@ -178,6 +183,7 @@
 <CheckBox x:Name="BlockAmbientOcclusionBox" Content="Soft shadows" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="BlockSunlightShadingBox" Content="Sunlight" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="BlockAtmosphericFadeBox" Content="Far fade" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+<CheckBox x:Name="EdgeDotsBox" Content="Edge dots" IsChecked="True" Checked="EdgeDots_Changed" Unchecked="EdgeDots_Changed" />
 <CheckBox x:Name="NearestBlockTexturesBox" Content="Sharp textures" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="RenderParticlesBox" Content="Particles" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="RenderEditorOverlaysBox" Content="Outlines" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />

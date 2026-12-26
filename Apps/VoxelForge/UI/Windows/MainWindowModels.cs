@@ -102,6 +102,9 @@ public partial class MainWindow : Window
     private sealed class UserSettingsDto
     {
         public string UiSize { get; set; } = "";
+        public string Theme { get; set; } = "Dark";
+        public bool GpuLimitEnabled { get; set; } = true;
+        public bool EdgeDotsEnabled { get; set; } = true;
         public string TouchHud { get; set; } = "Auto";
         public bool ShowFps { get; set; }
         public bool ShowDiagnostics { get; set; }

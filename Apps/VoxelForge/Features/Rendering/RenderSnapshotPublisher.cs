@@ -103,7 +103,8 @@ public partial class MainWindow
                 _blockAmbientOcclusionEnabled,
                 _blockSunlightShadingEnabled,
                 _blockAtmosphericFadeEnabled,
-                _nearestBlockTexturesEnabled);
+                _nearestBlockTexturesEnabled,
+                _edgeDotsEnabled);
             // Grid/floor are centered on the active world focus, not the orbit camera eye.
             // Orbiting and looking around therefore do not regenerate the ground patch.
             Point3D gridCenter = _isInteractive ? _cameraEye : _focus;
@@ -119,6 +120,7 @@ public partial class MainWindow
                 _isInteractive && !_interactiveMenuOpen && IsActive,
                 _motionScalePercent, _hardwareTuning.MotionScaleFloor, _activeAntiAliasingSamples,
                 _hardwareTuning.UploadMilliseconds,
+                GpuLimitPercent: _gpuLimitEnabled ? DefaultGpuLimitPercent : 0,
                 FarDistance: _microvoxelLodEnabled && !camera.Orthographic
                     ? RegionLod.SwitchDistance(pixelWidth * _renderResolutionScale, camera.FieldOfViewRadians,
                         _hardwareTuning.Tier switch { HardwareTier.Low => 0.75, HardwareTier.High => 1.25, _ => 1.0 })

@@ -37,6 +37,8 @@ internal readonly record struct RenderFrameSnapshot(
     double UploadMilliseconds = 2.5,
     bool InMotion = false,
     bool AfterIdle = false,
+    // Largest share of the GPU the app may keep busy; 0 turns the limit off.
+    int GpuLimitPercent = 0,
     // Regions farther than this are drawn as one mesh each; 0 turns that off.
     float FarDistance = 0f,
     // What chunk streaming is centred on: the camera, or the focus it orbits.

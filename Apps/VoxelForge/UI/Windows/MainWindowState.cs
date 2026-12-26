@@ -333,6 +333,9 @@ public partial class MainWindow : Window
     private bool _blockAmbientOcclusionEnabled = true;
     private bool _blockSunlightShadingEnabled;
     private bool _blockAtmosphericFadeEnabled;
+    private bool _edgeDotsEnabled = true;
+    private bool _gpuLimitEnabled = true;
+    private string _theme = "Dark";
     private bool _nearestBlockTexturesEnabled = true;
     private bool _microvoxelLodEnabled = true;
     private bool _renderParticlesEnabled = true;

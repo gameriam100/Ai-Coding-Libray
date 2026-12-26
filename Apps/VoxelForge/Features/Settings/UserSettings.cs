@@ -70,6 +70,7 @@ public partial class MainWindow
                 VerticalRenderDistanceChunks = _verticalRenderDistanceChunks,
                 RenderResolutionScale = _renderResolutionScale,
                 MotionResolutionPercent = _motionScalePercent,
+                Theme = _theme, GpuLimitEnabled = _gpuLimitEnabled, EdgeDotsEnabled = _edgeDotsEnabled,
                 UiSize = _uiSize, TouchHud = _touchHudMode, ShowFps = _showFps, ShowDiagnostics = _showDiagnosticsBox,
                 RenderScaleMigrationVersion = 1,
                 VisualQualityMigrationVersion = HardwareTuner.SettingsVersion,
@@ -176,6 +177,9 @@ public partial class MainWindow
                 ? data.MotionResolutionPercent : 0;
             _showEditorGrid = data.ShowEditorGrid;
             _uiSize = ShellRules.NormalizeUiSize(data.UiSize);
+            _theme = data.Theme == "Light" ? "Light" : "Dark";
+            _gpuLimitEnabled = data.GpuLimitEnabled;
+            _edgeDotsEnabled = data.EdgeDotsEnabled;
             _touchHudMode = data.TouchHud is "On" or "Off" ? data.TouchHud : "Auto";
             _showFps = data.ShowFps;
             _showDiagnosticsBox = data.ShowDiagnostics;
@@ -276,6 +280,9 @@ public partial class MainWindow
             .FirstOrDefault(x => x.Tag?.ToString() == _graphicsPreset);
         UiSizeBox.SelectedItem = UiSizeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _uiSize);
         TouchHudBox.SelectedItem = TouchHudBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _touchHudMode);
+        ThemeBox.SelectedItem = ThemeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _theme);
+        GpuLimitBox.IsChecked = _gpuLimitEnabled;
+        EdgeDotsBox.IsChecked = _edgeDotsEnabled;
         ShowFpsBox.IsChecked = _showFps;
         ShowDiagnosticsBox.IsChecked = _showDiagnosticsBox;
         GridSizeBox.SelectedItem = GridSizeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _gridDetail.ToString());

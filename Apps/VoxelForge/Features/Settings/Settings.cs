@@ -330,6 +330,32 @@ public partial class MainWindow
         SaveUserSettings();
     }
 
+    private const int DefaultGpuLimitPercent = 60;
+
+    // Not part of a graphics preset: changing these keeps the preset.
+    private void GpuLimit_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        _gpuLimitEnabled = GpuLimitBox.IsChecked == true;
+        RequestViewportRender();
+        SaveUserSettings();
+    }
+
+    private void EdgeDots_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        _edgeDotsEnabled = EdgeDotsBox.IsChecked == true;
+        RequestViewportRender();
+        SaveUserSettings();
+    }
+
+    private void Theme_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded || ThemeBox.SelectedItem is not ComboBoxItem item) return;
+        _theme = item.Tag as string == "Light" ? "Light" : "Dark";
+        SaveUserSettings();
+    }
+
     private void MotionResolution_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressUiEvents || MotionResolutionBox.SelectedItem is not ComboBoxItem item ||
