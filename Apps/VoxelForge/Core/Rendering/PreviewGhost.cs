@@ -12,8 +12,8 @@ internal static class PreviewGhost
     private const float Outset = 0.002f;
 
     /// <summary>
-    /// The visible faces of the block in every cell. <paramref name="pixel"/> gives the colour
-    /// of one texture pixel (face, material, column, row from below), <paramref name="average"/>
+    /// The visible faces of the block in every cell, shaded as the placed block is by day.
+    /// <paramref name="pixel"/> gives the unshaded colour of one texture pixel (face, material, column, row from below), <paramref name="average"/>
     /// the colour of a whole face for ghosts too big to be textured. Faces between two full
     /// cubes of the group are left out.
     /// </summary>
@@ -47,6 +47,16 @@ internal static class PreviewGhost
         return faces;
     }
 
+    // Day light with the sun high and a little to the east, so the two sides differ.
+    private static float Shade(BakedQuad quad)
+    {
+        float up = quad.Face == 0 ? 1f : quad.Face == 1 ? -1f : 0f;
+        float sun = quad.Face == 0 ? 0.94f : quad.Face == 2 ? 0.35f : 0f;
+        return quad.OnEdge
+            ? FaceShading.Outer(0.72f + 0.28f * sun, FaceShading.Orientation(up), 1f, 0f)
+            : FaceShading.Inner(sun);
+    }
+
     private static Cell Neighbour(Cell cell, int face) => face switch
     {
         0 => cell with { Y = cell.Y + 1 },
@@ -60,6 +70,8 @@ internal static class PreviewGhost
     /// <summary>Faces 0 to 5 are +y, -y, +x, -x, +z, -z; (u, v) as in the chunk meshes, in 1/16.</summary>
     private static PreviewQuad Face(Cell cell, BakedQuad quad, int u, int v, int width, int height, PreviewColor color, float size)
     {
+        float shade = Shade(quad);
+        color = color with { R = color.R * shade, G = color.G * shade, B = color.B * shade };
         int face = quad.Face;
         sbyte sign = (sbyte)(face % 2 == 0 ? 1 : -1);
         byte axis = (byte)(face <= 1 ? 1 : face <= 3 ? 0 : 2);

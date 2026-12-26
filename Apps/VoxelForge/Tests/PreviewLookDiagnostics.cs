@@ -88,6 +88,15 @@ internal static class PreviewLookDiagnostics
             voxels[x + 16 * (z + 16 * y)] = true;
         List<PreviewQuad> slab = PreviewGhost.Faces(one, BakedBlockShape.For(voxels, null, null), Texel, Flat);
         Check(slab.Count > 0 && slab.All(f => Math.Max(f.Ay, f.Cy) <= 4.51f), "A slab's ghost is half a block high.");
+
+        // Shaded as the placed block: 1.6 steps outside, inner lighting inside.
+        float Red(List<PreviewQuad> list, int axis, int sign) => list.First(f => f.Axis == axis && f.Sign == sign).Color.R;
+        List<PreviewQuad> cube = PreviewGhost.Faces(one, BakedBlockShape.Cube, (_, _, _, _) => Flat(0, 0), Flat);
+        Check(Red(cube, 1, 1) == 1f && Math.Abs(Red(cube, 0, 1) - 0.726f) < 0.01f &&
+              Math.Abs(Red(cube, 2, 1) - 0.589f) < 0.01f && Math.Abs(Red(cube, 1, -1) - 0.451f) < 0.01f,
+            "Ghost faces are shaded like placed ones.");
+        Check(Math.Abs(Red(PreviewGhost.Faces(one, BakedBlockShape.For(voxels, null, null), (_, _, _, _) => Flat(0, 0), Flat), 1, 1) - 0.983f) < 0.01f,
+            "The top of a slab is an inner face.");
     }
 
     private static void FacesSeenFromBehindAreLeftOut()

@@ -218,8 +218,6 @@ public partial class MainWindow
 
     private const float GhostAlpha = 0.62f;
 
-    private static float GhostShade(int face) => face switch { 0 => 1f, 1 => 0.55f, 2 or 3 => 0.7f, _ => 0.85f };
-
     /// <summary>The placed block as it will look (shape, texture, orientation), see-through.</summary>
     private PreviewQuad[] BlockGhost(IReadOnlySet<Cell> cells)
     {
@@ -235,16 +233,15 @@ public partial class MainWindow
 
         PreviewColor Pixel(int face, int material, int u, int v)
         {
-            float shade = GhostShade(face);
             byte[]? tile = tiles[face switch { 0 => 0, 1 => 1, _ => 2 }];
             if (materialColors is not null && material < materialColors.Length || tile is null)
             {
                 Color flat = materialColors is not null && material < materialColors.Length
                     ? materialColors[material] : block.Color;
-                return new PreviewColor(flat.R / 255f * shade, flat.G / 255f * shade, flat.B / 255f * shade, GhostAlpha);
+                return new PreviewColor(flat.R / 255f, flat.G / 255f, flat.B / 255f, GhostAlpha);
             }
             int p = ((15 - v) * 16 + u) * 4;
-            return new PreviewColor(tile[p + 2] / 255f * shade, tile[p + 1] / 255f * shade, tile[p] / 255f * shade,
+            return new PreviewColor(tile[p + 2] / 255f, tile[p + 1] / 255f, tile[p] / 255f,
                 GhostAlpha * tile[p + 3] / 255f);
         }
 
@@ -276,11 +273,8 @@ public partial class MainWindow
         if (_brushMode != "Paint" && units.Count <= MaximumFilled)
         {
             Color fill = PlacementBlock.Color;
-            PreviewColor Fill(int face, int material)
-            {
-                float shade = GhostShade(face);
-                return new PreviewColor(fill.R / 255f * shade, fill.G / 255f * shade, fill.B / 255f * shade, GhostAlpha);
-            }
+            PreviewColor Fill(int face, int material) =>
+                new(fill.R / 255f, fill.G / 255f, fill.B / 255f, GhostAlpha);
             faces = PreviewGhost.Faces(units, BakedBlockShape.Cube, (face, material, _, _) => Fill(face, material),
                 Fill, size: 1f / 16f, flat: true).ToArray();
         }
