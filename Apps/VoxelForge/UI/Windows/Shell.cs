@@ -32,6 +32,23 @@ public partial class MainWindow
     private bool IsChromeFocusWithin => GuiPanel.IsKeyboardFocusWithin || MenuPanel.IsKeyboardFocusWithin ||
         SidePanel.IsKeyboardFocusWithin || BottomBar.IsKeyboardFocusWithin;
 
+    private void BuildCredits()
+    {
+        foreach (Credit credit in Credits.Contributors.Concat(Credits.Thanks))
+        {
+            var name = new TextBlock
+            {
+                Text = credit.Name, FontSize = 17, FontWeight = FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(3, 8, 3, 0)
+            };
+            name.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+            var line = new TextBlock { Text = credit.Line, FontSize = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(3, 0, 3, 0) };
+            line.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            SettingsAttributionSection.Children.Add(name);
+            SettingsAttributionSection.Children.Add(line);
+        }
+    }
+
     private void ApplyUiScale()
     {
         double scale = UiScale;

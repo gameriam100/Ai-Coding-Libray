@@ -44,6 +44,7 @@ Read this file before making any change under `Apps/VoxelForge`. These instructi
 
 - Work from the current `main` branch and create a focused branch for each independent task.
 - Keep commits small and use descriptive messages. Do not bundle unrelated requests.
+- Whoever adds a version adds their GitHub name and that version to `Core/Credits.cs`; a test fails when the project's version is not listed there.
 - Open a pull request with a concise summary and test/verification status.
 - Check the PR diff and mergeability before merging. Never force-push, overwrite another person's work, or resolve conflicts by discarding changes without understanding them.
 - After merge, report the PR, commit/merge result, changed files, and tests actually run.
