@@ -105,7 +105,6 @@ internal sealed partial class TextureMakerWindow : Window
         {
             int index = i;
             var button = new Button { Content = _faceNames[i], Margin = new Thickness(2) };
-            Ui.SetIcon(button, i == 0 ? "\uE74A" : i == 1 ? "\uE8AB" : "\uE74B");
             button.Click += (_, _) => SelectFace(index);
             _faceButtons[i] = button;
             faces.Children.Add(button);

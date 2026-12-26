@@ -221,6 +221,7 @@ public partial class MainWindow
 
         if (_padPopup is null) BuildTouchHud();
         var scale = new ScaleTransform(UiScale, UiScale);
+        ShapeHudActions();
         foreach (Popup popup in new[] { _padPopup!, _actionPopup! })
         {
             var child = (FrameworkElement)popup.Child;
@@ -242,6 +243,18 @@ public partial class MainWindow
         if (!actionsFit) _actionPopup.IsOpen = false;
         UpdateTouchHudModeButton();
         SetPadMask(_padMask); // walking and flying drive a held pad differently
+    }
+
+    /// <summary>Three rows of actions; two narrower ones when the view is too low for three.</summary>
+    private void ShapeHudActions()
+    {
+        double lift = _isInteractive && !_interactiveMenuOpen ? 90 : 10;
+        const double threeRows = 3 * (64 + 6); // button height and margin
+        bool low = threeRows * UiScale + lift > OpenGlViewport.ActualHeight;
+        var actions = (WrapPanel)_actionPopup!.Child;
+        foreach (Button button in actions.Children)
+            button.Width = low ? 112 : button == _hudModeButton ? 264 : 129;
+        actions.Width = low ? 354 : 270;
     }
 
     private void UpdateTouchHudModeButton()
