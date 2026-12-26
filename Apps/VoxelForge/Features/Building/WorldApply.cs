@@ -18,6 +18,7 @@ public partial class MainWindow
         Dictionary<RenderChunkKey, HashSet<MicroCell>> MicroIndex,
         List<(Cell Cell, ReadOnlyMemory<ulong>? Shape)> Custom);
 
+    private const int ImmediateRebuildChunks = 64;
     private EditWorld EditBounds => new(WorldHeight, MaxHorizontalBlockCoordinate);
     /// <summary>The chunks the last swapped edit changed, nearest first.</summary>
     private RenderChunkKey[] _swappedChunks = [];
@@ -152,7 +153,9 @@ public partial class MainWindow
         RenderChunkKey[] nearestFirst = primary.OrderBy(key => ChunkDistanceMath.GetChunkCenterDistanceSquared(
             key.X, key.Y, key.Z, camera.X, camera.Y, camera.Z, RenderChunkSize)).ToArray();
         _swappedChunks = nearestFirst;
-        RefreshDirtyChunkSet(dirty, nearestFirst, immediateBuild: true,
+        // Queuing hundreds of chunks at once snapshots them in one go and floods the
+        // upload; a large edit leaves them to the streaming, which also goes nearest first.
+        RefreshDirtyChunkSet(dirty, nearestFirst, immediateBuild: dirty.Count <= ImmediateRebuildChunks,
             updatePreview: !_isInteractive, startDebounceOnImmediate: false);
     }
 
