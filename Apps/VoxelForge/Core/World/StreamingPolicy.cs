@@ -151,6 +151,9 @@ internal sealed class StreamingDistance
         _raiseWait = RaiseInterval;
     }
 
+    /// <summary>Memory changed: try the next ring soon, however often it failed before.</summary>
+    public void ResetWait() => _raiseWait = RaiseInterval;
+
     /// <param name="requested">The distance the settings ask for, in chunks.</param>
     /// <param name="shortfall">A chunk in view inside the current distance did not fit.</param>
     /// <param name="nextRingBytes">What one more ring would take; asked only when it matters.</param>
@@ -173,6 +176,8 @@ internal sealed class StreamingDistance
             Cap = int.MaxValue;
             return true;
         }
+        // The last ring has held: growing is working, so stop holding back.
+        if (_lastChange == _lastRaise && seconds - _lastRaise >= 5) _raiseWait = RaiseInterval;
         if (seconds - _lastChange < _raiseWait || used + nextRingBytes(Cap) > budget - budget / 10) return false;
         Cap = Cap + 1 >= requested ? int.MaxValue : Cap + 1;
         _lastChange = _lastRaise = seconds;

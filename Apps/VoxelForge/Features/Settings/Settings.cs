@@ -278,6 +278,7 @@ public partial class MainWindow
         int selected = Math.Clamp((int)Math.Round(MemoryBudgetSlider.Value), 1, MemoryBudget.MaximumGigabytes);
         if (_memoryBudgetGb == selected) return;
         _memoryBudgetGb = selected;
+        _streamingDistance.ResetWait();
         MemoryBudget.ConfigureMemoryLimit(selected);
         MemoryBudgetValue.Text = $"{selected} GB";
         SaveUserSettings();

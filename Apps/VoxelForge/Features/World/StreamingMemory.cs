@@ -150,6 +150,15 @@ public partial class MainWindow
         return count * ChunkEstimateBytes;
     }
 
+    /// <summary>Another world: the old one's memory limit and growth wait do not count.</summary>
+    private void ResetStreamingDistance()
+    {
+        _streamingDistance.Reset();
+        MemoryBudget.MemoryRadiusCap = _shownMemoryRadius = int.MaxValue;
+        HorizontalRenderDistanceValue.Text = $"{HorizontalRenderDistanceChunks} chunks";
+        VerticalRenderDistanceValue.Text = $"{VerticalRenderDistanceChunks} chunks";
+    }
+
     private void StepStreamingDistance(bool shortfall, long used, long budget,
         int cameraChunkX, int cameraChunkY, int cameraChunkZ)
     {

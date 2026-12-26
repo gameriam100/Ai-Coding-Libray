@@ -599,6 +599,7 @@ public partial class MainWindow
         _lastPreviewSignature = null;
         foreach (var key in _chunkBuildVersions.GetKeys()) RemoveChunkVisual(key);
         GpuViewCap.Reset();
+        ResetStreamingDistance();
         _renderBackend.ClearChunks();
         _chunkMeshesKnown.Clear();
         _chunkMeshesRefused.Clear();

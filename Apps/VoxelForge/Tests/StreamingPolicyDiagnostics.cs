@@ -123,6 +123,34 @@ internal static class StreamingPolicyDiagnostics
         Require(distance.Step(4, 12, true, 100, 100, Ring), "Taken back.");
         Require(!distance.Step(5.5, 12, false, 0, 100, Ring) && distance.Step(6.5, 12, false, 0, 100, Ring),
             "Backed off.");
+
+        // Five failed tries leave the longest wait. Rings that hold take it back.
+        static StreamingDistance Failed(out double now)
+        {
+            var failed = new StreamingDistance();
+            failed.Step(0, 12, true, 100, 100, _ => 30);
+            now = 0.5;
+            failed.Step(now, 12, true, 100, 100, _ => 30);
+            for (int i = 0; i < 5; i++)
+            {
+                double asked = now;
+                while (!failed.Step(now += 0.5, 12, false, 0, 100, _ => 30)) Require(now - asked < 31, "Grows again.");
+                failed.Step(now += 0.5, 12, true, 100, 100, _ => 30);
+            }
+            Require(failed.Cap == 10, "Still limited.");
+            return failed;
+        }
+        var held = Failed(out double start);
+        double grown = start;
+        while (!held.Step(grown += 0.5, 12, false, 0, 100, Ring)) { }
+        Require(grown - start >= 29.5, "The first try after failures waits long.");
+        double next = grown;
+        while (!held.Step(next += 0.5, 12, false, 0, 100, Ring)) { }
+        Require(next - grown <= 5.5, $"A ring that held shortens the wait, not {next - grown} s.");
+
+        var raised = Failed(out start);
+        raised.ResetWait();
+        Require(raised.Step(start + 1, 12, false, 0, 100, Ring) && raised.Cap == 11, "More memory: at once.");
     }
 
     private static void VerifyWorkers()
