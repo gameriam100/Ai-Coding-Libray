@@ -69,14 +69,9 @@ public partial class MainWindow
             int pixelWidth = Math.Max(1, Volatile.Read(ref _rendererPixelWidth));
             int pixelHeight = Math.Max(1, Volatile.Read(ref _rendererPixelHeight));
             bool fallbackActive = !_benchmarkRunning && _emergencyFallbackEnabled && _emergencyQualityFallbackActive;
-            double effectiveRenderDistance = EffectiveRenderDistanceBlocks;
-            double effectiveVerticalRenderDistance = VerticalRenderDistanceChunks * (double)RenderChunkSize;
-            double renderDistance = fallbackActive
-                ? Math.Min(effectiveRenderDistance, 96.0)
-                : effectiveRenderDistance;
-            double verticalRenderDistance = fallbackActive
-                ? Math.Min(effectiveVerticalRenderDistance, 96.0)
-                : effectiveVerticalRenderDistance;
+            // A slow machine gets a shorter distance from the render thread, which also gives it back.
+            double renderDistance = EffectiveRenderDistanceBlocks;
+            double verticalRenderDistance = VerticalRenderDistanceChunks * (double)RenderChunkSize;
             // The render thread lowers this further while the camera moves.
             float configuredRenderScale = (float)_renderResolutionScale;
             float renderScale = fallbackActive
