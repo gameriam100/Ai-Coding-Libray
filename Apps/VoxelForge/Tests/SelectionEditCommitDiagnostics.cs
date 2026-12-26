@@ -1,5 +1,6 @@
 namespace VoxelForge.Native;
 
+[RegressionSuite]
 internal static class SelectionEditCommitDiagnostics
 {
     public static void RunAll()
