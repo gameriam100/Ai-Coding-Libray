@@ -57,7 +57,10 @@ internal static class BulkEditDiagnostics
         one.Journal = oneJournal;
         whole.Journal = wholeJournal;
         foreach ((int index, RleVoxelRun[]? runs) in changes) one.SetRuns(key, index, runs);
+        whole.AcknowledgeAllChanges();
         Check(whole.TrySwapSection(key, section), $"seed {seed}: the section swaps");
+        Check(section.Reverse.Count == 0 || whole.CaptureDirtyChunkSnapshots(includeAll: false).Any(chunk =>
+            new ColumnKey(chunk.X, chunk.Section, chunk.Z) == key), $"seed {seed}: a swapped section is saved");
 
         void Same(string when)
         {
