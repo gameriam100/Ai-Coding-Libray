@@ -36,8 +36,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Update="Sky\sky.config.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <None Update="Sky\Shaders\skybox.vert" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <None Update="Sky\Shaders\skybox.frag" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Assets/UI/divider-001.png" />
@@ -54,7 +52,7 @@
     <Content Include="Assets/Textures/block_nature_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets/Textures/block_color_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
-  <!-- Built in too, so VoxelForge.exe starts alone; the copies above still win (Core/AssetSource.cs). -->
+  <!-- Built in too, so VoxelForge.exe starts alone; the copies above still win; shaders only come from the exe (Core/AssetSource.cs). -->
   <ItemGroup>
     <EmbeddedResource Include="Assets/Textures/block_texture_atlas_16x16.png" LogicalName="Assets/Textures/block_texture_atlas_16x16.png" />
     <EmbeddedResource Include="Assets/Textures/block_nature_atlas_16x16.png" LogicalName="Assets/Textures/block_nature_atlas_16x16.png" />

@@ -25,6 +25,14 @@ internal static class AssetDiagnostics
             using (var reader = new StreamReader(AssetSource.Open(folder, builtIn, AssetSource.SkyConfig)))
                 Require(reader.ReadToEnd() == "edited", "a file next to the program wins");
 
+            // A shader left beside the exe by an older version is ignored.
+            Directory.CreateDirectory(Path.Combine(folder, "Sky", "Shaders"));
+            File.WriteAllText(Path.Combine(folder, "Sky", "Shaders", "skybox.frag"), "old shader");
+            using (var reader = new StreamReader(AssetSource.Open(folder, builtIn, AssetSource.SkyFragmentShader)))
+                Require(reader.ReadToEnd().Contains("void main"), "shaders come from the exe");
+            Require(AssetSource.Files.Except(AssetSource.Editable).All(name => name.StartsWith("Sky/Shaders/")) &&
+                AssetSource.Editable.All(AssetSource.Files.Contains), "everything but code can be edited");
+
             bool missing = false;
             try { AssetSource.Open(folder, builtIn, "Sky/none.txt").Dispose(); }
             catch (FileNotFoundException) { missing = true; }

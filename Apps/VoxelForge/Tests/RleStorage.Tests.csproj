@@ -24,7 +24,8 @@
     <Compile Include="../Diagnostics/Performance/RleVoxelStorageDiagnostics.cs" Link="Source/RleVoxelStorageDiagnostics.cs" />
   </ItemGroup>
   <ItemGroup>
-    <!-- AssetDiagnostics reads one built-in file the way the app does. -->
+    <!-- AssetDiagnostics reads built-in files the way the app does. -->
+    <EmbeddedResource Include="../Sky/Shaders/skybox.frag" LogicalName="Sky/Shaders/skybox.frag" />
     <EmbeddedResource Include="../Sky/sky.config.json" LogicalName="Sky/sky.config.json" />
   </ItemGroup>
 </Project>
