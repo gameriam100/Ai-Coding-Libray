@@ -10,7 +10,7 @@ internal sealed partial class VoxelOpenGlRenderer
         GraphicsRegionKey Region, Matrix4 RegionModel, int ChunkX, int ChunkY, int ChunkZ, ChunkGpuMesh Mesh);
     private readonly record struct RenderRegionEntry(GraphicsRegionKey Region, Matrix4 RegionModel, int FirstChunkIndex, int ChunkCount);
     private sealed record ChunkGpuMesh(int VertexOffsetBytes, int VertexCount,
-        int IndexCount, int BaseIndexCount, int VertexCapacityBytes, int LightSlot)
+        int IndexCount, int VertexCapacityBytes, int LightSlot)
     {
         public int BaseVertex => VertexOffsetBytes / PackedVoxelVertexBuilder.Stride;
     }
@@ -56,14 +56,44 @@ internal sealed partial class VoxelOpenGlRenderer
 
         """;
 
+    // Light volume lookup and shading shared by the block and ray shaders, so both
+    // representations of a block look the same.
+    private const string ShadeFunctions = """
+        uniform sampler2DArray uAtlas;
+        uniform sampler3D uLight;
+        uniform vec3 uLightTexel;
+        uniform vec3 uCameraPosition;
+        uniform vec3 uSunDirection;
+        uniform float uAmbientIntensity;
+        uniform float uDirectIntensity;
+        uniform vec3 uSunColor;
+        // Red is skylight, green block light, sampled half a cell in front of the face.
+        vec2 ChunkLight(int slot, vec3 chunkPosition, vec3 normal)
+        {
+            vec3 local = clamp(chunkPosition + normal * 0.5 + 1.0, vec3(0.5), vec3(17.5));
+            vec3 origin = vec3(float(slot % 14), float((slot / 14) % 14), float(slot / 196)) * 18.0;
+            return textureLod(uLight, (origin + local) * uLightTexel, 0.0).rg;
+        }
+        vec3 Shade(vec3 albedo, vec3 normal, vec2 light)
+        {
+            float sun = max(dot(normal, normalize(uSunDirection)), 0.0);
+            float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * sun);
+            float exposure = mix(0.04, 1.0, light.r);
+            float orientation = mix(0.62, 1.0, clamp(normal.y * 0.5 + 0.5, 0.0, 1.0));
+            float brightness = clamp(max(faceLight * exposure * orientation, light.g * 0.96), 0.04, 1.0);
+            float warmSun = clamp(uDirectIntensity * sun * 0.40, 0.0, 0.40) * light.r;
+            vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(light.g * 0.55, 0.0, 0.55));
+            return albedo * brightness * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
+        }
+
+        """;
+
     private const string BlockVertexShader = """
         #version 330 core
         layout(location=0) in vec3 aPackedPosition;
         layout(location=1) in float aNormalIndex;
         layout(location=2) in vec2 aPackedUv;
         layout(location=3) in float aLayer;
-        layout(location=7) in vec3 iOffset;
-        layout(location=8) in float iLayer;
         uniform mat4 uModelViewProjection;
         uniform vec3 uRegionTranslation;
         flat out vec3 vNormal;
@@ -83,13 +113,13 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         void main()
         {
-            vec3 regionPosition = aPackedPosition * 32.0 + iOffset;
+            vec3 regionPosition = aPackedPosition * 32.0;
             vRegionPosition = regionPosition;
             vWorldPosition = regionPosition + uRegionTranslation;
             gl_Position = vec4(regionPosition, 1.0) * uModelViewProjection;
             vNormal = DecodeNormal(aNormalIndex);
             vUv = aPackedUv * 16.0;
-            vLayer = aLayer + iLayer;
+            vLayer = aLayer;
         }
         """;
 
@@ -100,39 +130,17 @@ internal sealed partial class VoxelOpenGlRenderer
         in vec3 vRegionPosition;
         in vec2 vUv;
         flat in float vLayer;
-        uniform sampler2DArray uAtlas;
-        uniform sampler3D uLight;
         uniform int uLightSlots[8];
-        uniform vec3 uLightTexel;
-        uniform vec3 uCameraPosition;
-        uniform vec3 uSunDirection;
-        uniform float uAmbientIntensity;
-        uniform float uDirectIntensity;
-        uniform vec3 uSunColor;
         out vec4 FragColor;
 
-        """ + HazeFunctions + """
-        // Red is skylight, green block light, sampled half a cell in front of the face.
-        vec2 ChunkLight()
-        {
-            vec3 owner = clamp(floor((vRegionPosition - vNormal * 0.01) / 16.0), 0.0, 1.0);
-            int slot = uLightSlots[int(owner.x + 2.0 * owner.y + 4.0 * owner.z)];
-            vec3 local = clamp(vRegionPosition + vNormal * 0.5 - owner * 16.0 + 1.0, vec3(0.5), vec3(17.5));
-            vec3 origin = vec3(float(slot % 14), float((slot / 14) % 14), float(slot / 196)) * 18.0;
-            return textureLod(uLight, (origin + local) * uLightTexel, 0.0).rg;
-        }
+        """ + HazeFunctions + ShadeFunctions + """
         void main()
         {
             vec4 texel = texture(uAtlas, vec3(vUv, vLayer));
-            vec2 light = ChunkLight();
-            float sun = max(dot(vNormal, normalize(uSunDirection)), 0.0);
-            float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * sun);
-            float exposure = mix(0.04, 1.0, light.r);
-            float orientation = mix(0.62, 1.0, clamp(vNormal.y * 0.5 + 0.5, 0.0, 1.0));
-            float brightness = clamp(max(faceLight * exposure * orientation, light.g * 0.96), 0.04, 1.0);
-            float warmSun = clamp(uDirectIntensity * sun * 0.40, 0.0, 0.40) * light.r;
-            vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(light.g * 0.55, 0.0, 0.55));
-            vec3 color = texel.rgb * brightness * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
+            vec3 owner = clamp(floor((vRegionPosition - vNormal * 0.01) / 16.0), 0.0, 1.0);
+            int slot = uLightSlots[int(owner.x + 2.0 * owner.y + 4.0 * owner.z)];
+            vec2 light = ChunkLight(slot, vRegionPosition - owner * 16.0, vNormal);
+            vec3 color = Shade(texel.rgb, vNormal, light);
             FragColor = vec4(ApplyHaze(color, vWorldPosition - uCameraPosition), texel.a);
         }
         """;

@@ -473,7 +473,7 @@ public partial class MainWindow
         }
 
         _collisionOccupancy.SetOccupiedVerticalSpan(x, z, startY, length);
-        if (block.CustomShapeVoxels is not { Length: RayVoxelShape.VoxelCount } shape)
+        if (block.CustomShapeVoxels is not { Length: RayShapeData.VoxelCount } shape)
         {
             for (int y = startY; y < startY + length; y++)
                 _customShapeCollision.Remove(new Cell(x, y, z));

@@ -22,16 +22,45 @@ internal static class BakedChunkMesher
     ];
     private readonly record struct Surface(int Layer, int Face, int Slice, int Sunlight);
 
-    public static int Build(IReadOnlyList<BakedPlacement> placements,
+    /// <summary>Shapes with more baked quads than this are ray traced instead of meshed.</summary>
+    public const int SimpleQuadLimit = 24;
+    public const int MaxInteriorQuads = 16 * 1024;
+
+    /// <summary>
+    /// Separates placements into meshed and ray-traced ones. Meshed interior faces are
+    /// limited per chunk; past the limit the most complex shapes are ray traced too.
+    /// </summary>
+    public static void Split(IReadOnlyList<BakedPlacement> placements,
+        List<BakedPlacement> mesh, List<BakedPlacement> ray)
+    {
+        long interior = 0;
+        foreach (BakedPlacement placement in placements)
+        {
+            if (placement.Shape.Quads.Length > SimpleQuadLimit) ray.Add(placement);
+            else
+            {
+                mesh.Add(placement);
+                interior += placement.Shape.DetailQuadCount;
+            }
+        }
+        if (interior <= MaxInteriorQuads) return;
+
+        interior = 0;
+        var simple = mesh.OrderBy(p => p.Shape.Quads.Length).ToArray();
+        mesh.Clear();
+        foreach (BakedPlacement placement in simple)
+        {
+            interior += placement.Shape.DetailQuadCount;
+            (interior <= MaxInteriorQuads ? mesh : ray).Add(placement);
+        }
+    }
+
+    public static void Build(IReadOnlyList<BakedPlacement> placements,
         Func<int, int, int, bool> isSolid, Func<int, int, int, BakedBlockShape?> shapeAt,
         Func<int, int, int, int, int> faceLight, bool cullHiddenFaces,
         int regionOffsetX, int regionOffsetY, int regionOffsetZ,
-        List<PackedVoxelVertex> output, List<PackedVoxelVertex> detailOutput, CancellationToken token,
-        List<DetailBatch>? batches = null)
+        List<PackedVoxelVertex> output, CancellationToken token)
     {
-        long detail = 0;
-        foreach (BakedPlacement placement in placements)
-            detail += placement.Shape.DetailQuadCount;
         int start = output.Count;
 
         void BuildOuterFaces(bool useCubeFallback)
@@ -51,88 +80,36 @@ internal static class BakedChunkMesher
             }
         }
 
-        bool usedCubeFallback = false;
         BuildOuterFaces(useCubeFallback: false);
         if (output.Count / 4 > IndexedChunkMeshBuilder.MaxQuadsPerChunk)
         {
             output.RemoveRange(start, output.Count - start);
             BuildOuterFaces(useCubeFallback: true);
-            usedCubeFallback = true;
         }
         if (output.Count / 4 > IndexedChunkMeshBuilder.MaxQuadsPerChunk)
             throw new InvalidOperationException("Custom block outer geometry exceeds the chunk mesh limit.");
 
-        // Outer faces stay in the always-visible base range. Interior microvoxel
-        // faces are staged separately so the caller can append them after other
-        // chunk detail and enforce the shared index-buffer limit once.
-        int baseQuadCount = output.Count / 4;
-        if (usedCubeFallback || detail == 0)
-            return baseQuadCount;
-
-        if (batches is not null)
-        {
-            var grouped = new Dictionary<PackedVoxelVertex[], List<float>>();
-            foreach (BakedPlacement placement in placements)
-            {
-                token.ThrowIfCancellationRequested();
-                if (placement.Shape.DetailQuadCount == 0 ||
-                    (cullHiddenFaces && IsBuried(placement, isSolid, shapeAt))) continue;
-                PackedVoxelVertex[] mesh = DetailVertices(placement.Shape, placement.Layers);
-                if (!grouped.TryGetValue(mesh, out List<float>? data))
-                    grouped.Add(mesh, data = new List<float>());
-                data.Add(regionOffsetX + placement.X);
-                data.Add(regionOffsetY + placement.Y);
-                data.Add(regionOffsetZ + placement.Z);
-                // Coloured shapes already carry their layers in the mesh.
-                data.Add(placement.Layers is null ? placement.LayerBase : 0);
-            }
-            foreach (var pair in grouped)
-                batches.Add(new DetailBatch(pair.Key, pair.Value.ToArray()));
-            return baseQuadCount;
-        }
-
-        // Each block gets its detail while room remains. Blocks touching open air
-        // go first, so a large fill never strips detail from every block at once.
-        long budget = IndexedChunkMeshBuilder.MaxQuadsPerChunk - baseQuadCount - detailOutput.Count / 4;
-        foreach (BakedPlacement placement in (IEnumerable<BakedPlacement>)(detail <= budget
-            ? placements
-            : placements.OrderByDescending(p => TouchesAir(p, isSolid, shapeAt))))
+        // Interior microvoxel faces follow the outer faces.
+        if (output.Count / 4 + MaxInteriorQuads > IndexedChunkMeshBuilder.MaxQuadsPerChunk) return;
+        foreach (BakedPlacement placement in placements)
         {
             token.ThrowIfCancellationRequested();
-            if (placement.Shape.DetailQuadCount == 0 || placement.Shape.DetailQuadCount > budget ||
+            if (placement.Shape.DetailQuadCount == 0 ||
                 (cullHiddenFaces && IsBuried(placement, isSolid, shapeAt))) continue;
-            budget -= placement.Shape.DetailQuadCount;
-
             foreach (BakedQuad quad in placement.Shape.Quads)
             {
                 if (quad.OnEdge) continue;
                 int layer = (placement.Layers is not null && quad.Material < placement.Layers.Length
                     ? placement.Layers[quad.Material] : placement.LayerBase) +
                     (quad.Face switch { 0 => 0, 1 => 1, _ => 2 });
-                AddQuad(detailOutput, quad.Face, quad.Plane, quad.U, quad.V, quad.Width, quad.Height,
+                AddQuad(output, quad.Face, quad.Plane, quad.U, quad.V, quad.Width, quad.Height,
                     layer, 1f, 0f,
                     regionOffsetX + placement.X, regionOffsetY + placement.Y, regionOffsetZ + placement.Z);
             }
         }
-
-        return baseQuadCount;
     }
 
-    private static bool TouchesAir(in BakedPlacement block,
-        Func<int, int, int, bool> isSolid, Func<int, int, int, BakedBlockShape?> shapeAt)
-    {
-        for (int face = 0; face < 6; face++)
-        {
-            int step = face % 2 == 0 ? 1 : -1;
-            int x = block.X + (face is 2 or 3 ? step : 0);
-            int y = block.Y + (face is 0 or 1 ? step : 0);
-            int z = block.Z + (face is 4 or 5 ? step : 0);
-            if (!isSolid(x, y, z) && shapeAt(x, y, z) is null) return true;
-        }
-        return false;
-    }
-
-    private static bool IsBuried(in BakedPlacement block,
+    internal static bool IsBuried(in BakedPlacement block,
         Func<int, int, int, bool> isSolid, Func<int, int, int, BakedBlockShape?> shapeAt)
     {
         for (int face = 0; face < 6; face++)
@@ -272,20 +249,6 @@ internal static class BakedChunkMesher
                 }
             }
         }
-    }
-
-    private static PackedVoxelVertex[] DetailVertices(BakedBlockShape shape, int[]? layers) =>
-        VoxelShapeGeometryCache.Shared.GetOrAdd(shape, layers, () => CreateDetail(shape, layers));
-
-    private static PackedVoxelVertex[] CreateDetail(BakedBlockShape shape, int[]? layers)
-    {
-        var vertices = new List<PackedVoxelVertex>(shape.DetailQuadCount * 4);
-        // Largest first: distant blocks draw only the start of this mesh.
-        foreach (BakedQuad quad in shape.Quads.OrderByDescending(q => q.Width * q.Height))
-            if (!quad.OnEdge)
-                AddQuad(vertices, quad.Face, quad.Plane, quad.U, quad.V, quad.Width, quad.Height,
-                    (layers is null ? 0 : layers[quad.Material]) + (quad.Face switch { 0 => 0, 1 => 1, _ => 2 }), 1f, 0f, 0, 0, 0);
-        return vertices.ToArray();
     }
 
     private static void AddQuad(List<PackedVoxelVertex> output, int face, int slice, int u, int v,

@@ -105,7 +105,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private void DrawChunks(RenderCameraState camera, Matrix4 view, Matrix4 projection,
         double renderDistance, double verticalRenderDistance, float aspect,
-        int renderWidth, int renderHeight, bool microvoxelLodEnabled, bool atmosphericHaze)
+        int renderWidth, int renderHeight, bool atmosphericHaze)
     {
         var residentChunks = _residentChunks;
         int residentChunkCount = residentChunks.Count;
@@ -117,12 +117,6 @@ internal sealed partial class VoxelOpenGlRenderer
             return;
         }
 
-        // Past this distance a microvoxel is under a pixel: custom shapes drop to
-        // their larger interior faces.
-        float detailEnd = (float)Math.Max(90.0, renderDistance * 0.98);
-        if (!camera.Orthographic)
-            detailEnd = Math.Clamp(renderWidth / (32f * MathF.Tan(camera.FieldOfViewRadians * 0.5f)), 24f, detailEnd);
-        float detailEndSquared = detailEnd * detailEnd;
         if (_multiDrawCounts.Length < residentChunkCount)
         {
             _multiDrawCounts = new int[residentChunkCount];
@@ -159,7 +153,7 @@ internal sealed partial class VoxelOpenGlRenderer
         Matrix4 viewProjection = view * projection;
 
         GL.ActiveTexture(TextureUnit.Texture2);
-        GL.BindTexture(TextureTarget.Texture3D, _lightTexture);
+        GL.BindTexture(TextureTarget.Texture3D, _light.Texture);
         GL.ActiveTexture(TextureUnit.Texture0);
         GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
         GL.Disable(EnableCap.Blend);
@@ -174,7 +168,7 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.Uniform3(_blockCameraLoc, camera.Position.X, camera.Position.Y, camera.Position.Z);
         GL.Uniform1(_blockAtlasLoc, 0);
         GL.Uniform1(_blockLightLoc, 2);
-        GL.Uniform3(_blockLightTexelLoc, 1f / LightWidth, 1f / LightWidth, 1f / (_lightLayers * 18));
+        GL.Uniform3(_blockLightTexelLoc, 1f / _light.Width, 1f / _light.Height, 1f / _light.Depth);
         SetHazeUniforms(_blockHaze, fog);
 
         int visibleChunkCount = 0;
@@ -182,8 +176,7 @@ internal sealed partial class VoxelOpenGlRenderer
         foreach (RenderRegionEntry regionEntry in _frontToBackRegions)
         {
             if (!IsRegionInFrustum(regionEntry.Region, frustum)) continue;
-            int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection,
-                camera.Position, detailEndSquared, microvoxelLodEnabled);
+            int drawn = DrawChunkRegion(regionEntry, residentChunks, frustum, viewProjection);
             if (drawn == 0) continue;
             visibleChunkCount += drawn;
             drawSubmissionCount++;
@@ -191,16 +184,11 @@ internal sealed partial class VoxelOpenGlRenderer
             _lastTotalDrawCalls++;
         }
 
-        DrawDetailInstances(frustum, viewProjection, camera.Position,
-            detailEndSquared, microvoxelLodEnabled);
-
-        // The retained hybrid renderer submits indexed base geometry and
-        // grouped 16^3 microvoxel DDA proxies.
-        float pixelWorldSize = camera.Orthographic ? camera.OrthographicWidth / renderWidth
+        float pixelScale = camera.Orthographic ? camera.OrthographicWidth / renderWidth
             : 2f * MathF.Tan(camera.FieldOfViewRadians * 0.5f) / renderWidth;
-        (int rayDrawCalls, int rayChunkCount) =
-            DrawRayVoxelInstances(viewProjection, camera, frustum, residentChunks, fog, pixelWorldSize,
-                skyLighting.Item1, skyLighting.Item2, skyLighting.Item3, skyLighting.Item4);
+        (int rayDrawCalls, int rayChunkCount) = DrawRayChunks(viewProjection, camera, frustum, residentChunks,
+            fog, forward, right * pixelScale, up * pixelScale,
+            skyLighting.Item1, skyLighting.Item2, skyLighting.Item3, skyLighting.Item4);
         PublishChunkSubmissionMetrics(residentChunkCount,
             visibleChunkCount + rayChunkCount, drawSubmissionCount + rayDrawCalls);
         GL.BindVertexArray(0);
@@ -219,8 +207,7 @@ internal sealed partial class VoxelOpenGlRenderer
     }
 
     private int DrawChunkRegion(RenderRegionEntry regionEntry, List<RenderChunkEntry> residentChunks,
-        RenderFrustum frustum, Matrix4 viewProjection, Vector3 cameraPosition, float detailEndSquared,
-        bool microvoxelLodEnabled)
+        RenderFrustum frustum, Matrix4 viewProjection)
     {
         // Treat stale or malformed region metadata as an empty region rather than
         // allowing an index exception to abort the entire GL frame (including grid
@@ -245,13 +232,6 @@ internal sealed partial class VoxelOpenGlRenderer
                 4 * (chunkEntry.ChunkZ - region.Z * 2)] = chunkEntry.Mesh.LightSlot;
             if (!IsChunkDrawable(chunkEntry, frustum)) continue;
             int indexCount = chunkEntry.Mesh.IndexCount;
-            if (microvoxelLodEnabled)
-            {
-                Vector3 delta = new Vector3(chunkEntry.ChunkX * 16f + 8f, chunkEntry.ChunkY * 16f + 8f,
-                    chunkEntry.ChunkZ * 16f + 8f) - cameraPosition;
-                float far = MathF.Sqrt(detailEndSquared) + 13.8565f;
-                if (delta.LengthSquared > far * far) indexCount = chunkEntry.Mesh.BaseIndexCount;
-            }
             if (indexCount <= 0) continue;
             _multiDrawCounts[drawCount] = indexCount;
             _multiDrawOffsets[drawCount] = IntPtr.Zero;

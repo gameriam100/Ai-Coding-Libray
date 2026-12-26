@@ -123,7 +123,7 @@ internal static class CustomShapeRayTraversal
     {
         hitTime = 0;
         hitNormal = (0, 0, 0);
-        if (occupancy is null || occupancy.Length != RayVoxelShape.VoxelCount)
+        if (occupancy is null || occupancy.Length != RayShapeData.VoxelCount)
             return false;
 
         const double startEpsilon = 1e-7;

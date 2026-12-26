@@ -52,22 +52,35 @@ internal static class RayVolumeTraversal
         if (axis >= 0) p[axis] = d[axis] > 0 ? min[axis] : max[axis] - 1;
 
         float t = entry;
+        // A ray starting inside opaque cubes (camera in rock) passes through them until
+        // it has left; meshes cull those faces too.
+        bool open = axis >= 0;
         ReadOnlySpan<uint> cells = volume.Cells;
         for (int step = 0; step < MaxSteps; step++)
         {
             int size;
             int x = p[0], y = p[1], z = p[2];
             if ((volume.CoarseMask >> ((x >> 6) + 4 * ((y >> 6) + 4 * (z >> 6))) & 1UL) == 0)
+            {
+                open = true;
                 size = 64;
+            }
             else
             {
                 uint cell = cells[(x >> 4) + 16 * ((y >> 4) + 16 * (z >> 4))];
-                if (cell == 0)
+                if ((cell & 0xFFFF) == RayChunkVolume.StopMarker)
+                {
+                    if (open) return false;
                     size = 16;
-                else if ((cell & 0xFFFF) == RayChunkVolume.StopMarker)
-                    return false;
+                }
+                else if (cell == 0)
+                {
+                    open = true;
+                    size = 16;
+                }
                 else
                 {
+                    open = true;
                     RayShapeData shape = volume.Shapes[(int)(cell & 0xFFFF) - 1];
                     int lx = x & 15, ly = y & 15, lz = z & 15;
                     if ((shape.CoarseMask >> ((lx >> 2) + 4 * ((ly >> 2) + 4 * (lz >> 2))) & 1UL) == 0)

@@ -108,24 +108,6 @@ public partial class MainWindow
         return sources.ToArray();
     }
 
-    private static byte ComputeBlockLightBucket(Cell cell, BlockLightSource[] sources)
-    {
-        float best = 0f;
-        foreach (BlockLightSource source in sources)
-        {
-            float dx = cell.X - source.Cell.X;
-            float dy = cell.Y - source.Cell.Y;
-            float dz = cell.Z - source.Cell.Z;
-            float distanceSquared = dx * dx + dy * dy + dz * dz;
-            float radius = Math.Clamp(source.Range, 1, 16) + 1f;
-            if (distanceSquared >= radius * radius) continue;
-            float intensity = 1f - MathF.Sqrt(distanceSquared) / radius;
-            if (intensity > best) best = intensity;
-            if (best >= 0.999f) break;
-        }
-        return (byte)Math.Clamp((int)MathF.Round(best * 255f), 0, 255);
-    }
-
     private static byte[] BuildAmbientLightMap(
         byte[] occupancy, SkylightHeightSnapshot skylight, int originY, CancellationToken token,
         int padding = 0)
@@ -188,20 +170,5 @@ public partial class MainWindow
         }
 
         return levels;
-    }
-
-    private static int GetFaceAmbientLightLevel(byte[] levels, int x, int y, int z, int face)
-    {
-        int lx = x + 1, ly = y + 1, lz = z + 1;
-        switch (face)
-        {
-            case 0: ly++; break;
-            case 1: ly--; break;
-            case 2: lx++; break;
-            case 3: lx--; break;
-            case 4: lz++; break;
-            default: lz--; break;
-        }
-        return levels[lx + 18 * (ly + 18 * lz)];
     }
 }

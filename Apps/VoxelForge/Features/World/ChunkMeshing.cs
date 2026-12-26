@@ -41,15 +41,21 @@ public partial class MainWindow
             (key.X & 1) * RenderChunkSize, (key.Y & 1) * RenderChunkSize, (key.Z & 1) * RenderChunkSize);
     }
 
-    private static int BuildBakedBlockVertices(
-        RenderChunkKey key, List<BakedBlockInstance> instances, byte[] occupancy, BakedBlockShape?[] shapeAt,
+    /// <summary>
+    /// Simple shapes are meshed with their interior faces; complex ones go to the ray
+    /// volume, where their neighbours still cull against them.
+    /// </summary>
+    private static void BuildCustomBlocks(
+        RenderChunkKey key, List<BakedBlockInstance> instances,
+        IReadOnlyDictionary<string, BakedCustomShapeSnapshot> customShapes,
+        byte[] occupancy, BakedBlockShape?[] shapeAt,
         IReadOnlyDictionary<string, int> layerBases, bool cullHiddenFaces,
-        int regionOffsetX, int regionOffsetY, int regionOffsetZ,
-        List<PackedVoxelVertex> output, List<PackedVoxelVertex> detailOutput, CancellationToken token,
-        List<DetailBatch> batches)
+        List<PackedVoxelVertex> output, RayChunkAssembler assembler, HashSet<int> rayCells,
+        CancellationToken token)
     {
         var placements = new List<BakedPlacement>(instances.Count);
         var materialLayersByShape = new Dictionary<BakedBlockShape, int[]>();
+        var definitions = new Dictionary<BakedBlockShape, BakedCustomShapeSnapshot>();
         foreach (BakedBlockInstance instance in instances)
         {
             if (!layerBases.TryGetValue(instance.BlockId, out int layerBase)) continue;
@@ -65,17 +71,34 @@ public partial class MainWindow
                     materialLayersByShape.Add(instance.Shape, materialLayers);
                 }
             }
+            definitions[instance.Shape] = customShapes[instance.BlockId];
             placements.Add(new BakedPlacement(
                 instance.Cell.X - key.X * RenderChunkSize,
                 instance.Cell.Y - key.Y * RenderChunkSize,
                 instance.Cell.Z - key.Z * RenderChunkSize,
                 layerBase, instance.Shape, materialLayers));
         }
-        return BakedChunkMesher.Build(placements,
-            (x, y, z) => IsChunkOccupied(occupancy, x, y, z),
-            (x, y, z) => shapeAt[x + 1 + 18 * (y + 1 + 18 * (z + 1))],
-            static (_, _, _, _) => 7,
-            cullHiddenFaces, regionOffsetX, regionOffsetY, regionOffsetZ, output, detailOutput, token, batches);
+
+        var meshed = new List<BakedPlacement>(placements.Count);
+        var ray = new List<BakedPlacement>();
+        BakedChunkMesher.Split(placements, meshed, ray);
+
+        bool Solid(int x, int y, int z) => IsChunkOccupied(occupancy, x, y, z);
+        BakedBlockShape? ShapeAt(int x, int y, int z) => shapeAt[x + 1 + 18 * (y + 1 + 18 * (z + 1))];
+        foreach (BakedPlacement placement in ray)
+        {
+            token.ThrowIfCancellationRequested();
+            rayCells.Add(placement.X + 16 * (placement.Y + 16 * placement.Z));
+            if (cullHiddenFaces && BakedChunkMesher.IsBuried(placement, Solid, ShapeAt)) continue;
+            BakedCustomShapeSnapshot definition = definitions[placement.Shape];
+            if (RayShapeCache.For(definition.Occupancy, definition.Materials,
+                placement.LayerBase, placement.Layers) is { } entry)
+                assembler.Add(placement.X, placement.Y, placement.Z, entry);
+        }
+
+        BakedChunkMesher.Build(meshed, Solid, ShapeAt, static (_, _, _, _) => 7, cullHiddenFaces,
+            (key.X & 1) * RenderChunkSize, (key.Y & 1) * RenderChunkSize, (key.Z & 1) * RenderChunkSize,
+            output, token);
     }
 
     private static Cell OffsetCell(Cell cell, int axis, int amount) => axis switch

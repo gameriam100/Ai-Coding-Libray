@@ -114,15 +114,15 @@ internal static class IndexedChunkMeshDiagnostics
 
     private static void VerifyRayOnlyChunkMesh()
     {
-        var builder = new RayVoxelChunkDataBuilder();
-        var occupancy = new bool[RayVoxelShape.VoxelCount];
-        Array.Fill(occupancy, true);
-        builder.Add("stone", 1, 2, 3, occupancy);
-        RayVoxelChunkData rayData = builder.Build();
-        IndexedChunkMesh mesh = IndexedChunkMesh.Empty with { RayVoxelData = rayData };
+        var layers = new ushort[RayShapeData.VoxelCount];
+        layers[0] = 1;
+        var assembler = new RayChunkAssembler();
+        assembler.Add(0, 0, 0, RayShapeEntry.From(layers)!);
+        RayChunkVolume volume = assembler.Build(static (_, _, _) => false)!;
+        IndexedChunkMesh mesh = IndexedChunkMesh.Empty with { Ray = volume };
 
         if (mesh.VertexCount != 0 || mesh.IndexCount != 0 || mesh.IsEmpty ||
-            mesh.UploadBytes < rayData.UploadBytes || rayData.UploadBytes <= 0)
+            mesh.UploadBytes != 4096 * 4 + 512)
             throw new InvalidOperationException("Ray-only chunks must remain resident without allocating triangle vertices.");
     }
 

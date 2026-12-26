@@ -168,7 +168,21 @@ internal static class MergedMeshDiagnostics
             foreach (var ((x, y, z), (layerBase, shape)) in cells)
             foreach (BakedQuad quad in shape.Quads)
             {
-                if (!quad.OnEdge) continue;
+                if (!quad.OnEdge)
+                {
+                    // Interior faces are unmerged and dropped only for buried blocks.
+                    if (BakedChunkMesher.IsBuried(new BakedPlacement(x, y, z, layerBase, shape, null), Solid, ShapeAt))
+                        continue;
+                    (int axis2, int cu, int cv) = quad.Face switch
+                    {
+                        0 or 1 => (y, x, z), 2 or 3 => (x, z, y), _ => (z, x, y)
+                    };
+                    for (int v = quad.V; v < quad.V + quad.Height; v++)
+                    for (int u = quad.U; u < quad.U + quad.Width; u++)
+                        expected.Add((quad.Face, axis2 * 16 + quad.Plane, cu * 16 + u, cv * 16 + v,
+                            CubeFaceVertices.FaceLayer(layerBase, quad.Face)));
+                    continue;
+                }
                 (int dx, int dy, int dz) = Steps[quad.Face];
                 BakedBlockShape? neighbor = ShapeAt(x + dx, y + dy, z + dz);
                 if (neighbor is null && Solid(x + dx, y + dy, z + dz)) continue;
@@ -186,8 +200,7 @@ internal static class MergedMeshDiagnostics
             var output = new List<PackedVoxelVertex>();
             BakedChunkMesher.Build(cells.Select(c => new BakedPlacement(c.Key.Item1, c.Key.Item2, c.Key.Item3,
                     c.Value.Layer, c.Value.Shape, null)).ToArray(), Solid, ShapeAt,
-                static (_, _, _, _) => 7, true, 0, 0, 0, output, new List<PackedVoxelVertex>(),
-                CancellationToken.None, new List<DetailBatch>());
+                static (_, _, _, _) => 7, true, 0, 0, 0, output, CancellationToken.None);
             for (int q = 0; q < output.Count; q += 4)
             {
                 int face = output[q].Normal;

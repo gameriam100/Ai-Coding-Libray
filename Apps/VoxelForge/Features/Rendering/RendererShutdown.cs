@@ -23,10 +23,7 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         _gpuTimerQueriesSupported = false;
 
-        ClearChunkRayVoxelData();
-        ClearChunkDetails();
-        ReleaseRayVoxelTextureResources();
-        ReleaseRayVoxelProxyResources();
+        ReleaseRayResources();
 
         foreach (var mesh in _chunks.Values)
             AccountChunkMeshRemoval(mesh);
@@ -62,12 +59,11 @@ internal sealed partial class VoxelOpenGlRenderer
         DeleteBufferSafe(ref _selectionFillVbo);
 
         DeleteTextureSafe(ref _atlasTexture);
-        DeleteTextureSafe(ref _lightTexture);
+        _light.Delete();
         try { DeleteScaledFramebufferResources(); } catch { }
 
         _skyboxMesh?.Dispose();
         _skyboxMesh = null;
-        DeleteProgramSafe(ref _rayVoxelProgram);
         DeleteProgramSafe(ref _blockProgram);
         DeleteProgramSafe(ref _lineProgram);
         DeleteProgramSafe(ref _particleProgram);
@@ -125,10 +121,7 @@ internal sealed partial class VoxelOpenGlRenderer
         // before normal window shutdown. If WPF misses that callback, context destruction reclaims them.
         lock (_commandSync)
         {
-            foreach (var key in _inFlightRayVoxelUploadKeys)
-                _cancelledInFlightRayVoxelUploadKeys.Add(key);
             _pendingChunkUploads.Clear();
-            _pendingRayVoxelUploads.Clear();
             _pendingChunkRemovals.Clear();
             _residentChunks.Clear();
             _residentRegions.Clear();

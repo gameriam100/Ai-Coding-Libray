@@ -164,22 +164,6 @@ internal sealed partial class VoxelOpenGlRenderer
         }
     }
 
-    private void RequeueRayVoxelUpload(
-        (int X, int Y, int Z) key, RayVoxelChunkData data)
-    {
-        lock (_commandSync)
-        {
-            if (!_disposed &&
-                !_clearChunksPending &&
-                !_pendingChunkRemovals.Contains(key) &&
-                !_pendingChunkUploads.ContainsKey(key) &&
-                !_cancelledInFlightRayVoxelUploadKeys.Contains(key) &&
-                _chunks.ContainsKey(key))
-                _pendingRayVoxelUploads.SetLatest(key, data);
-            Volatile.Write(ref _pendingGpuWork, HasPendingGpuCommands_NoLock() ? 1 : 0);
-        }
-    }
-
     // The per-frame time cap bounds the stall; these only bound the batch.
     private int GetChunkUploadBudget() => IsSoftwareRenderer ? 1 : MaxChunkUploadsPerFrame;
 

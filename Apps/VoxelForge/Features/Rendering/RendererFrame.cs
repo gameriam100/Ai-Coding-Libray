@@ -197,7 +197,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 GL.Enable(EnableCap.CullFace);
                 GL.CullFace(TriangleFace.Back);
                 DrawChunks(camera, view, projection, renderDistance, verticalRenderDistance, aspect,
-                    renderWidth, renderHeight, optimizations.MicrovoxelLod, optimizations.AtmosphericFade);
+                    renderWidth, renderHeight, optimizations.AtmosphericFade);
                 GL.Disable(EnableCap.CullFace);
                 if (collectDiagnostics)
                     chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;

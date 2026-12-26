@@ -88,7 +88,7 @@ public partial class MainWindow
                     double hitTime = currentT;
                     Vector3D hitNormal = normal;
                     bool occupiedSurface;
-                    if (hitBlock.CustomShapeVoxels is { Length: RayVoxelShape.VoxelCount } customShape)
+                    if (hitBlock.CustomShapeVoxels is { Length: RayShapeData.VoxelCount } customShape)
                     {
                         occupiedSurface = TryHitCustomBlockShape(
                             customShape, cell, origin, direction, currentT,

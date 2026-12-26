@@ -242,7 +242,6 @@ public partial class MainWindow
         AudioEngineDiagnostics audioDiagnostics = _positionalAudio?.GetDiagnostics() ?? new AudioEngineDiagnostics(0, 24, 0, 0, 0, 0, 0, 0);
         bool benchmarkPhaseAvailable = _lastBenchmarkReport is not null;
         PerformancePhaseSnapshot latestPhase = _lastBenchmarkReport?.InGamePhases ?? _lastPerformancePhaseWindow;
-        VoxelShapeGeometryCacheStatistics geometryCacheStats = VoxelShapeGeometryCache.Shared.GetStatistics();
         DateTime phaseCapturedAtUtc = _lastBenchmarkReport?.CapturedAtUtc ?? _lastPerformancePhaseWindowUtc;
         return new
         {
@@ -331,25 +330,12 @@ public partial class MainWindow
                     ResidentMeshesFound = _renderBackend.LastChunkResidentTestCount,
                     DrawSubmissions = _renderBackend.LastChunkDrawSubmissionCount
                 },
-                GroupedMicrovoxelRayRendering = new
+                RayChunkRendering = new
                 {
-                    ParentVolumesSubmitted = _renderBackend.LastRayVoxelInstanceCount,
-                    ShapeDrawBatches = _renderBackend.LastRayVoxelBatchCount,
+                    ChunksSubmitted = _renderBackend.LastRayVoxelInstanceCount,
+                    Draws = _renderBackend.LastRayVoxelBatchCount,
                     ProxyVerticesSubmitted = _renderBackend.LastRayVoxelProxyVertexCount,
-                    Notes = "Counts cover grouped 16³ microvoxel parent volumes drawn by the ray renderer in the last completed render callback. Proxy vertices are the shared 36-vertex box multiplied by submitted volumes; they are not unique triangles or fragment counts."
-                },
-                CustomShapeGeometryCache = new
-                {
-                    geometryCacheStats.CacheHits,
-                    geometryCacheStats.CacheMisses,
-                    geometryCacheStats.CoalescedRequests,
-                    geometryCacheStats.GeometryBuilds,
-                    geometryCacheStats.FailedBuilds,
-                    geometryCacheStats.Evictions,
-                    geometryCacheStats.BypassedEntries,
-                    geometryCacheStats.CachedBytes,
-                    geometryCacheStats.EntryCount,
-                    CounterScope = "Cumulative since process start; compare successive reports for workload deltas."
+                    Notes = "Complex custom shapes and microvoxels, ray traced per chunk with instanced boxes, in the last completed render callback."
                 },
                 ChunkMeshBuffers = new
                 {
@@ -530,7 +516,6 @@ public partial class MainWindow
     {
         using var process = System.Diagnostics.Process.GetCurrentProcess();
         RenderFrameMetrics frame = _renderBackend.LastFrameMetrics;
-        VoxelShapeGeometryCacheStatistics geometryCache = VoxelShapeGeometryCache.Shared.GetStatistics();
         SystemResourceSnapshot? sample = _lastBenchmarkResourceSnapshot ?? _systemResourceMonitor?.Latest;
 
         string applicationVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "unknown";
@@ -545,7 +530,6 @@ public partial class MainWindow
             $"Viewport: {OpenGlViewport.ActualWidth:0} x {OpenGlViewport.ActualHeight:0} | native rolling FPS {Volatile.Read(ref _measuredFps):0} | last frame interval {frame.FrameCallbackIntervalMilliseconds:0.00} ms | render CPU {frame.CpuMilliseconds:0.00} ms",
             $"Settings: FPS cap={(_maxFrameRate <= 0 ? "Uncapped" : _maxFrameRate.ToString())} | scale={_renderResolutionScale:0.00} | greedy={_greedyMeshingEnabled} | face-cull={_blockFaceCullingEnabled} | AO={_blockAmbientOcclusionEnabled} | sunlight={_blockSunlightShadingEnabled}",
             $"Chunk meshes: {_renderBackend.ResidentChunkMeshCount:N0} | packed vertices {PackedVoxelVertexBuilder.Stride} B (44 B float) | chunk batches: candidates {_renderBackend.LastChunkCandidateCount:N0} | resident meshes {_renderBackend.LastChunkResidentTestCount:N0} | draw submissions {_renderBackend.LastChunkDrawSubmissionCount:N0}",
-            $"Custom-shape cache (process lifetime): hits {geometryCache.CacheHits:N0} · misses {geometryCache.CacheMisses:N0} · coalesced {geometryCache.CoalescedRequests:N0} · builds {geometryCache.GeometryBuilds:N0} · failures {geometryCache.FailedBuilds:N0} · evictions {geometryCache.Evictions:N0} · bypassed {geometryCache.BypassedEntries:N0} · retained {FormatResourceBytes(geometryCache.CachedBytes)} / {geometryCache.EntryCount:N0} entries",
             $"First-person route: preferred {FirstPersonPointerInputRules.Resolve(_isInteractive, _interactiveMenuOpen, _rawMouseInput.IsRegistered, _renderHost.IsStarted)} | last accepted {_pointerButtonEventGate.LastAcceptedSource} {_pointerButtonEventGate.LastAcceptedButton} {(_pointerButtonEventGate.LastAcceptedPressed ? "down" : "up")}",
             $"Raw Input: registered {_rawMouseInput.IsRegistered} (attempted {_rawMouseInput.InitializationAttempted}), Win32 error {_rawMouseInput.LastErrorCode} | packets {_rawMouseInput.PacketCount:N0}, motion {_rawMouseInput.MotionPacketCount:N0}, buttons {_rawMouseInput.ButtonPacketCount:N0}, last packet age {_rawMouseInput.LastPacketAgeMilliseconds} ms, last button age {_rawMouseInput.LastButtonPacketAgeMilliseconds} ms",
             $"Pointer lock: desired {_pointerLockController.IsLocked}, clip applied {_pointerLockController.IsClipApplied}, last failure {_pointerLockController.LastFailure.Operation} Win32 {_pointerLockController.LastWin32ErrorCode} | native started {_renderHost.IsStarted}, capture enabled {_renderHost.PointerCaptureEnabled}, HWND owns capture {_renderHost.IsNativePointerCaptured}, native mask 0x{_renderHost.PointerButtonMask:X}",

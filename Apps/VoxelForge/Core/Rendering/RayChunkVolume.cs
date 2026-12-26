@@ -15,8 +15,19 @@ internal sealed class RayChunkVolume
     public const int CellCount = Size * Size * Size;
     public const uint StopMarker = 0xFFFF;
 
-    private RayChunkVolume(uint[] cells, ulong coarseMask, RayShapeData[] shapes, Bounds bounds)
+    /// <summary>Tight box in chunk microvoxels, max exclusive.</summary>
+    public readonly record struct Bounds(int MinX, int MinY, int MinZ, int MaxX, int MaxY, int MaxZ)
     {
+        public static readonly Bounds None = new(256, 256, 256, 0, 0, 0);
+        public long Volume => (long)(MaxX - MinX) * (MaxY - MinY) * (MaxZ - MinZ);
+        public Bounds Include(Bounds other) => new(
+            Math.Min(MinX, other.MinX), Math.Min(MinY, other.MinY), Math.Min(MinZ, other.MinZ),
+            Math.Max(MaxX, other.MaxX), Math.Max(MaxY, other.MaxY), Math.Max(MaxZ, other.MaxZ));
+    }
+
+    private RayChunkVolume(uint[] cells, ulong coarseMask, RayShapeData[] shapes, Bounds bounds, Bounds[] boxes)
+    {
+        Boxes = boxes;
         Cells = cells;
         CoarseMask = coarseMask;
         Shapes = shapes;
@@ -29,6 +40,11 @@ internal sealed class RayChunkVolume
     public ulong CoarseMask { get; }
     /// <summary>Distinct shapes, indexed by (cell &amp; 0xFFFF) - 1.</summary>
     public RayShapeData[] Shapes { get; }
+    /// <summary>
+    /// Proxy boxes to rasterise: the whole bounds, or one per occupied octant when that
+    /// covers much less empty space. Rays are clipped to the box they start from.
+    /// </summary>
+    public Bounds[] Boxes { get; }
     // Tight bounds of shape voxels in chunk microvoxels 0..256, max exclusive. Stops excluded.
     public int MinX { get; }
     public int MinY { get; }
@@ -36,8 +52,6 @@ internal sealed class RayChunkVolume
     public int MaxX { get; }
     public int MaxY { get; }
     public int MaxZ { get; }
-
-    private readonly record struct Bounds(int MinX, int MinY, int MinZ, int MaxX, int MaxY, int MaxZ);
 
     public sealed class Builder
     {
@@ -64,7 +78,8 @@ internal sealed class RayChunkVolume
         public RayChunkVolume? Build()
         {
             ulong mask = 0;
-            int minX = int.MaxValue, minY = int.MaxValue, minZ = int.MaxValue, maxX = 0, maxY = 0, maxZ = 0;
+            var octants = new Bounds[8];
+            Array.Fill(octants, Bounds.None);
             var used = new int[_shapes.Count]; // new index + 1; drops overwritten shapes
             var shapes = new List<RayShapeData>(_shapes.Count);
             var cells = (uint[])_cells.Clone();
@@ -84,13 +99,23 @@ internal sealed class RayChunkVolume
                     used[old] = shapes.Count;
                 }
                 cells[i] = (value & 0xFFFF0000u) | (uint)used[old];
-                minX = Math.Min(minX, x * 16 + shape.MinX); maxX = Math.Max(maxX, x * 16 + shape.MaxX);
-                minY = Math.Min(minY, y * 16 + shape.MinY); maxY = Math.Max(maxY, y * 16 + shape.MaxY);
-                minZ = Math.Min(minZ, z * 16 + shape.MinZ); maxZ = Math.Max(maxZ, z * 16 + shape.MaxZ);
+                int octant = (x >> 3) + 2 * (y >> 3) + 4 * (z >> 3);
+                octants[octant] = octants[octant].Include(new Bounds(
+                    x * 16 + shape.MinX, y * 16 + shape.MinY, z * 16 + shape.MinZ,
+                    x * 16 + shape.MaxX, y * 16 + shape.MaxY, z * 16 + shape.MaxZ));
             }
 
             if (shapes.Count == 0) return null;
-            return new RayChunkVolume(cells, mask, shapes.ToArray(), new Bounds(minX, minY, minZ, maxX, maxY, maxZ));
+            Bounds[] boxes = Array.FindAll(octants, box => box != Bounds.None);
+            Bounds total = boxes[0];
+            long parts = 0;
+            foreach (Bounds box in boxes)
+            {
+                total = total.Include(box);
+                parts += box.Volume;
+            }
+            if (parts * 2 > total.Volume) boxes = [total];
+            return new RayChunkVolume(cells, mask, shapes.ToArray(), total, boxes);
         }
 
         private static int CellIndex(int x, int y, int z)
