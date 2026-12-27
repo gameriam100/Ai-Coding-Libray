@@ -334,13 +334,20 @@ public partial class MainWindow
         SaveUserSettings();
     }
 
-    private const int DefaultGpuLimitPercent = 60;
-
     // Not part of a graphics preset: changing these keeps the preset.
     private void GpuLimit_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents || !IsLoaded) return;
         _gpuLimitEnabled = GpuLimitBox.IsChecked == true;
+        RequestViewportRender();
+        SaveUserSettings();
+    }
+
+    private void GpuLimitSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        _gpuLimitPercent = (int)e.NewValue;
+        GpuLimitBox.Content = $"GPU limit {_gpuLimitPercent}%";
         RequestViewportRender();
         SaveUserSettings();
     }

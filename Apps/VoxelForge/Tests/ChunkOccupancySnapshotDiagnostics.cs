@@ -37,6 +37,12 @@ internal static class ChunkOccupancySnapshotDiagnostics
             !Occupied(7, 0, 8) || !Occupied(7, 1, 8) || Occupied(7, 2, 8))
             throw new InvalidOperationException("Empty-transition fallback or initially occupied columns were not handled correctly.");
 
+        // Partial shapes (type 4) must not wall off light; full types stay solid.
+        var opened = Array.ConvertAll(columns, c => ChunkOccupancySnapshotBuilder.OpenPartial(c, 4, type => type == 4));
+        byte[] lit = ChunkOccupancySnapshotBuilder.Build(originY, minY, maxY, opened);
+        if (lit[1 + 18 * (2 + 18 * 2)] != 0 || lit[1 + 18 * (9 + 18 * 2)] == 0 || lit[3 + 18 * (0 + 18 * 4)] != 0)
+            throw new InvalidOperationException("Partial shapes were not opened for lighting.");
+
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
         try

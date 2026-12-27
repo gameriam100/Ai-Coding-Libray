@@ -311,8 +311,8 @@ public partial class MainWindow
             long snapshotBudgetStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             long snapshotBudgetTicks = (long)(snapshotPreparationBudgetMs *
                 System.Diagnostics.Stopwatch.Frequency / 1000.0);
-            // A chunk that shows nothing is a hole; one that waits for full detail is on screen
-            // as far mesh already. Holes go first, except right beside the camera.
+            // A chunk that shows nothing is a hole; one waiting for full detail is already
+            // represented by its far mesh. Fill holes first, except immediately beside the camera.
             _deferredUpgrades.Clear();
             // Best chunk of those a slow machine does not draw just now.
             int hidden = -1;

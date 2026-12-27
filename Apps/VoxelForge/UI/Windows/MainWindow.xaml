@@ -129,7 +129,8 @@
 <ComboBoxItem Content="High" Tag="High"/>
 <ComboBoxItem Content="Very high" Tag="Very High"/>
 <ComboBoxItem Content="Custom" Tag="Custom"/></ComboBox>
-<CheckBox x:Name="GpuLimitBox" Content="GPU limit 60%" IsChecked="True" Checked="GpuLimit_Changed" Unchecked="GpuLimit_Changed" />
+<CheckBox x:Name="GpuLimitBox" Content="GPU limit 50%" IsChecked="True" Checked="GpuLimit_Changed" Unchecked="GpuLimit_Changed" />
+<Slider x:Name="GpuLimitSlider" Minimum="10" Maximum="60" Value="50" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="GpuLimitSlider_Changed" />
 <CheckBox x:Name="ShowFpsBox" Content="FPS counter" IsChecked="False" Checked="HudOption_Changed" Unchecked="HudOption_Changed" />
 <CheckBox x:Name="ShowDiagnosticsBox" Content="Test box" IsChecked="False" Checked="HudOption_Changed" Unchecked="HudOption_Changed" />
 <DockPanel>

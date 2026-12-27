@@ -19,6 +19,21 @@ internal sealed class AtlasLayoutRegistry
 
     public int LayerCount => _slots.Count * LayersPerSlot;
 
+    /// <summary>
+    /// Creates an independent layout snapshot. Slot contents are copied, while immutable
+    /// pixel arrays are shared until Update replaces a slot in the clone.
+    /// </summary>
+    public AtlasLayoutRegistry Clone()
+    {
+        var clone = new AtlasLayoutRegistry
+        {
+            _slotById = new Dictionary<string, int>(_slotById, StringComparer.OrdinalIgnoreCase)
+        };
+        foreach (Slot slot in _slots)
+            clone._slots.Add(new Slot { Key = slot.Key, Layers = slot.Layers });
+        return clone;
+    }
+
     /// <summary>Every layer in atlas order.</summary>
     public List<byte[]> Layers()
     {

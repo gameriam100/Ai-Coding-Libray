@@ -64,14 +64,14 @@ internal static class HardwareTuner
     public static HardwareTuning Tune(in HardwareInfo info)
     {
         HardwareTier tier = Classify(info);
-        int spareCores = Math.Max(1, info.LogicalCores - 2);
+        int spareCores = Math.Max(1, info.LogicalCores / 2);
         int workers = Math.Min(spareCores, tier switch { HardwareTier.Low => 2, HardwareTier.Mid => 4, _ => 8 });
         if (info.PhysicalMemoryBytes > 0 && info.PhysicalMemoryBytes < 7 * Gb) workers = 1;
         return tier switch
         {
-            HardwareTier.Low => new(tier, 6, 0.75f, 0.35f, 0, workers, workers * 4, 1.5, 448 * Mb),
-            HardwareTier.Mid => new(tier, 10, 1f, 0.5f, 0, workers, workers * 4, 2.5, 544 * Mb),
-            _ => new(tier, 12, 1f, 0.6f, 4, workers, workers * 4, 4.0, 1024 * Mb)
+            HardwareTier.Low => new(tier, 6, 0.75f, 0.6f, 0, workers, workers * 4, 1.5, 448 * Mb),
+            HardwareTier.Mid => new(tier, 10, 1f, 0.7f, 0, workers, workers * 4, 2.5, 544 * Mb),
+            _ => new(tier, 12, 1f, 0.75f, 4, workers, workers * 4, 4.0, 1024 * Mb)
         };
     }
 }
