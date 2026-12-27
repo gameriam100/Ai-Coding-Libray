@@ -48,6 +48,8 @@ public partial class MainWindow
             return;
 
         _shownGpuCap = _gpuDistance.Cap;
+        // Only retry GPU-refused chunks after the cap has genuinely recovered.
+        RetryRefusedChunks();
         HorizontalRenderDistanceValue.Text = $"{HorizontalRenderDistanceChunks} chunks";
         VerticalRenderDistanceValue.Text = $"{VerticalRenderDistanceChunks} chunks";
         _chunkBuildQueueDirty = true;
