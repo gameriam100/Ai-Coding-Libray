@@ -187,11 +187,29 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.VertexAttribPointer(6, 1, VertexAttribPointerType.UnsignedByte, true, BytesPerVertex, (IntPtr)7);
     }
 
-    private unsafe void UploadPackedChunkVertices(int byteOffset, PackedVoxelVertex[] vertices)
+    private unsafe bool UploadPackedChunkVertices(int byteOffset, PackedVoxelVertex[] vertices,
+        (int X, int Y, int Z) key)
     {
+        // Attribute any GL error to this upload, not to unrelated work earlier in the frame.
+        DrainGlErrors();
         fixed (PackedVoxelVertex* data = vertices)
             GL.BufferSubData(BufferTarget.ArrayBuffer, (IntPtr)byteOffset,
                 (IntPtr)(vertices.Length * BytesPerVertex), (IntPtr)data);
+
+        ErrorCode firstError = ErrorCode.NoError;
+        for (int i = 0; i < 16; i++)
+        {
+            ErrorCode error = GL.GetError();
+            if (error == ErrorCode.NoError) break;
+            if (firstError == ErrorCode.NoError) firstError = error;
+        }
+        if (firstError == ErrorCode.NoError) return true;
+        _chunkVertexUploadFailed = true;
+        if (firstError == ErrorCode.OutOfMemory) MemoryBudget.NoteGpuOutOfMemory();
+        System.Diagnostics.Trace.WriteLine(
+            $"Chunk vertex upload failed at ({key.X}, {key.Y}, {key.Z}): OpenGL {firstError}; " +
+            $"{vertices.Length * BytesPerVertex} bytes.");
+        return false;
     }
 
     private void RequeueChunkUpload((int X, int Y, int Z) key, IndexedChunkMesh mesh)
