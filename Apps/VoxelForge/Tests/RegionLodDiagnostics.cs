@@ -351,9 +351,11 @@ internal static class RegionLodDiagnostics
             var mine = new FarChunkBuilder();
             mine.SetCube(15, 0, 0, 1);
             var next = new FarChunkBuilder();
-            for (int y = 0; y < 2; y++)
-            for (int z = 0; z < 2; z++)
-                if (complete || y + z == 0) next.SetCube(0, y, z, 1);
+            // LOD3 aggregates 4x4x4 cells, so its complete neighbour must cover
+            // the entire 4x4 coarse face; one filled cell is deliberately incomplete.
+            for (int y = 0; y < 4; y++)
+            for (int z = 0; z < 4; z++)
+                if (complete || (y == 0 && z == 0)) next.SetCube(0, y, z, 1);
             var chunks = new Dictionary<(int, int, int), FarChunk> { [(1, 0, 0)] = mine.Build(), [(2, 0, 0)] = next.Build() };
             bool faced = Mesh(chunks, 3).Any(v => (v.Normal & 7) == 2);
             Require(faced != complete, "A border face must go only behind a solid area.");
