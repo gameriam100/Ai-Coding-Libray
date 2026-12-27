@@ -105,6 +105,12 @@ internal interface IVoxelRenderBackend : IDisposable
     int PendingFarRegionBuildCount { get; }
     int PendingFarRegionUploadCount { get; }
     int AtlasUploadFailureCount { get; }
+    long ChunkUploadRefusalCount { get; }
+    long FarUploadRefusalCount { get; }
+    long GpuEvictedChunkCount { get; }
+    long GpuEvictedRegionCount { get; }
+    string LastGpuShortage { get; }
+    long LastRejectedUploadBytes { get; }
     long LastRayVoxelInstanceCount { get; }
     int LastRayVoxelBatchCount { get; }
     long LastRayVoxelProxyVertexCount { get; }

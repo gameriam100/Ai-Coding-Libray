@@ -70,11 +70,19 @@ internal sealed partial class VoxelOpenGlRenderer
                 candidate => Frees(candidate, shortage), out RoomCandidate victim))
             return false;
         NoteDropped(victim, shortage);
-        if (victim.Region) DropRegion(victim.Key);
+        if (victim.Region)
+        {
+            int chunksBefore = _evictedChunks.Count;
+            DropRegion(victim.Key);
+            Interlocked.Increment(ref _gpuEvictedRegionCount);
+            int removedChunks = _evictedChunks.Count - chunksBefore;
+            if (removedChunks > 0) Interlocked.Add(ref _gpuEvictedChunkCount, removedChunks);
+        }
         else
         {
             EvictChunk(victim.Key);
             _evictedChunks.Add(victim.Key);
+            Interlocked.Increment(ref _gpuEvictedChunkCount);
         }
         return true;
     }

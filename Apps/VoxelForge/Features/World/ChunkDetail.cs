@@ -9,6 +9,7 @@ public partial class MainWindow
     /// <summary>Chunks whose last build made far data only.</summary>
     private readonly HashSet<RenderChunkKey> _farOnlyChunks = new();
     private readonly List<RenderChunkKey> _farOnlyUpgradeBuffer = new();
+    private readonly List<int> _deferredUpgrades = new();
     // Far-only chunks that need more, to be sent back once their build has arrived.
     private readonly HashSet<RenderChunkKey> _awaitingUpgrade = new();
     // The camera, its lead and the switch distance the far-only choices were made with.
@@ -36,6 +37,21 @@ public partial class MainWindow
     /// <summary>A far-only chunk that waits for its full build; its little memory does not count as room.</summary>
     private bool AwaitsFullDetail(RenderChunkKey key) =>
         _farOnlyChunks.Contains(key) && !_chunkMeshesKnown.Contains(key);
+
+    /// <summary>More than DraftBurst wanted chunks currently have no visual representation.</summary>
+    private bool HasManyHoles(Func<RenderChunkKey, bool> wanted)
+    {
+        if (_detailView.Switch <= 0) return false;
+        int holes = 0;
+        foreach (RenderChunkKey key in _cachedRenderChunkKeys)
+        {
+            if (!wanted(key) || _chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key) ||
+                _farOnlyChunks.Contains(key) || _chunkMeshesStale.Contains(key) ||
+                StreamingPolicy.IsHidden(key.X, key.Z, _streamingFocus)) continue;
+            if (++holes > StreamingPolicy.DraftBurst) return true;
+        }
+        return false;
+    }
 
 
     /// <summary>

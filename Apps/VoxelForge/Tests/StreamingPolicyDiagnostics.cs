@@ -33,7 +33,7 @@ internal static class StreamingPolicyDiagnostics
         StreamingFocus east = East();
         double Rank(int x, int z) => StreamingPolicy.Priority(x, 0, z, east);
         Require(Rank(-3, 0) < Rank(4, 0), "The nearest ring comes first, also behind.");
-        Require(Rank(-4, 0) < Rank(12, 0), "Closer before farther, whichever side.");
+        Require(Rank(12, 0) < Rank(-4, 0), "In front before behind, even when much farther.");
         Require(Rank(5, 0) < Rank(9, 0) && Rank(-5, 0) < Rank(-9, 0), "Distance orders inside a group.");
         Require(StreamingPolicy.Tier(6, 0, 0, east) == 1 && StreamingPolicy.Tier(-6, 0, 0, east) == 2 &&
             StreamingPolicy.Tier(0, 0, 9, east) == 2, "Front is a cone around the view.");
@@ -49,9 +49,9 @@ internal static class StreamingPolicyDiagnostics
         Require(StreamingPolicy.IsHidden(6, 0, cut) && StreamingPolicy.IsHidden(0, -6, cut) &&
             !StreamingPolicy.IsHidden(4, 0, cut) && !StreamingPolicy.IsHidden(3, 3, cut), "One chunk past the drawn distance.");
         double Rank(int x, StreamingFocus focus) => StreamingPolicy.Priority(x, 0, 0, focus);
-        Require(Rank(-4, all) < Rank(6, all), "Uncut: closest first.");
+        Require(Rank(6, all) < Rank(-4, all), "Uncut: in front first.");
         Require(Rank(-4, cut) < Rank(6, cut), "Cut: the drawn chunk behind comes before the hidden one in front.");
-        Require(Rank(6, cut) < Rank(-9, cut), "Hidden ones keep their order.");
+        Require(Rank(6, cut) < Rank(-6, cut), "Hidden ones keep their order.");
         Require(Rank(3, cut) == Rank(3, all), "Near chunks are never put back.");
     }
 

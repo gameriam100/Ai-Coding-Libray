@@ -271,10 +271,21 @@ internal static class FarRegionMesher
         }
 
         var region = new Region(chunks);
-        // 3D blocks keep one proxy per block at every distance: 8, 4, then 2 cells per edge.
-        if (region.Boxes.Count > 0 || RegionLod.CubeSize(level) == 1)
-            BuildBlocks(region, output, shapeQuadBudget, 16 >> Math.Clamp(level, 1, 3), token);
-        else BuildCubes(region, RegionLod.CubeSize(level), output, token);
+        int cubeSize = RegionLod.CubeSize(level);
+        int shapeDetail = 16 >> Math.Clamp(level, 1, 3);
+        if (cubeSize == 1)
+        {
+            BuildBlocks(region, output, shapeQuadBudget, shapeDetail, token);
+        }
+        else
+        {
+            // Aggregate ordinary full blocks regardless of whether this region also contains
+            // partial/custom shapes. Those shapes are meshed separately at the selected detail,
+            // rather than forcing every ordinary block back through the full-resolution path.
+            BuildCubes(region, cubeSize, output, token, includePartial: false);
+            if (region.Boxes.Count > 0)
+                BuildBlocks(region, output, shapeQuadBudget, shapeDetail, token, drawCubes: false);
+        }
     }
 
     /// <summary>
@@ -288,8 +299,11 @@ internal static class FarRegionMesher
         ArgumentNullException.ThrowIfNull(chunk);
         var output = new List<PackedVoxelVertex>();
         int localX = chunkX & 1, localY = chunkY & 1, localZ = chunkZ & 1;
+        // This is a short-lived bridge while the merged region mesh is built. Use LOD2
+        // for ordinary cubes to avoid paying for a duplicate full-detail mesh; partial
+        // shapes still retain their four-by-four-by-four proxy detail.
         Build((x, y, z) => x == localX && y == localY && z == localZ ? chunk : null,
-            output, token, level: 1);
+            output, token, level: 2);
         return output.ToArray();
     }
 
@@ -333,7 +347,7 @@ internal static class FarRegionMesher
     };
 
     private static void BuildBlocks(Region region, List<PackedVoxelVertex> output, int shapeQuadBudget,
-        int detail, CancellationToken token)
+        int detail, CancellationToken token, bool drawCubes = true)
     {
         const int p = Size + 2;
         var materials = new ushort[Size * Size * Size];
@@ -355,32 +369,35 @@ internal static class FarRegionMesher
                 if (shapes.Count / 4 > shapeQuadBudget) { coarse = false; break; }
             }
         }
-        for (int z = -1; z <= Size; z++)
-        for (int y = -1; y <= Size; y++)
-        for (int x = -1; x <= Size; x++)
+        if (drawCubes)
         {
-            bool inX = (uint)x < Size, inY = (uint)y < Size, inZ = (uint)z < Size;
-            if ((inX ? 0 : 1) + (inY ? 0 : 1) + (inZ ? 0 : 1) > 1) continue;
-            ushort material = region.Cube(x, y, z);
-            if (region.SolidBox(x, y, z, out FarBox solid))
+            for (int z = -1; z <= Size; z++)
+            for (int y = -1; y <= Size; y++)
+            for (int x = -1; x <= Size; x++)
             {
-                // It hides its neighbours; over the shape budget it is merged like a cube.
+                bool inX = (uint)x < Size, inY = (uint)y < Size, inZ = (uint)z < Size;
+                if ((inX ? 0 : 1) + (inY ? 0 : 1) + (inZ ? 0 : 1) > 1) continue;
+                ushort material = region.Cube(x, y, z);
+                if (region.SolidBox(x, y, z, out FarBox solid))
+                {
+                    // It hides its neighbours; over the shape budget it is merged like a cube.
+                    occupancy[x + 1 + p * (y + 1 + p * (z + 1))] = 1;
+                    if (coarse) continue;
+                    material = solid.Material;
+                }
+                if (material == 0) continue;
                 occupancy[x + 1 + p * (y + 1 + p * (z + 1))] = 1;
-                if (coarse) continue;
-                material = solid.Material;
+                if (!inX || !inY || !inZ) continue;
+                materials[x + Size * (y + Size * z)] = material;
+                hasCubes = true;
             }
-            if (material == 0) continue;
-            occupancy[x + 1 + p * (y + 1 + p * (z + 1))] = 1;
-            if (!inX || !inY || !inZ) continue;
-            materials[x + Size * (y + Size * z)] = material;
-            hasCubes = true;
-        }
 
-        if (hasCubes)
-        {
-            var quads = new List<GreedyMeshQuad>();
-            BinaryGreedyMesher.Mesh(Size, materials, occupancy, quads, token: token);
-            CubeFaceVertices.Append(output, quads, 0, 0, 0);
+            if (hasCubes)
+            {
+                var quads = new List<GreedyMeshQuad>();
+                BinaryGreedyMesher.Mesh(Size, materials, occupancy, quads, token: token);
+                CubeFaceVertices.Append(output, quads, 0, 0, 0);
+            }
         }
 
         if (coarse) output.AddRange(shapes);
@@ -388,7 +405,7 @@ internal static class FarRegionMesher
         foreach ((int index, FarBox box) in region.Boxes)
         {
             token.ThrowIfCancellationRequested();
-            if (box.Mask != 0 && coarse || box.Solid && !coarse) continue;
+            if (box.Mask != 0 && coarse || box.Solid && drawCubes && !coarse) continue;
             int x = index % Size, y = index / Size % Size, z = index / (Size * Size);
             for (int face = 0; face < 6; face++)
             {
@@ -403,6 +420,7 @@ internal static class FarRegionMesher
                 {
                     var (dx, dy, dz) = Point(face, positive ? 1 : -1, 0, 0);
                     if (region.Cube(x + dx, y + dy, z + dz) != 0 ||
+                        region.SolidBox(x + dx, y + dy, z + dz, out _) ||
                         HiddenByBox(region, face, x + dx, y + dy, z + dz, u, v, uMax, vMax, coarse)) continue;
                 }
                 AddFace(output, face, x, y, z, plane, u, v, uMax, vMax, box.Material, Inside(box, plane), box.Micro);
@@ -462,7 +480,7 @@ internal static class FarRegionMesher
     /// <summary>True when the neighbouring cell hides sub-face (u, v) completely.</summary>
     private static bool Covered(Region region, int face, int x, int y, int z, int u, int v, int n)
     {
-        if (region.Cube(x, y, z) != 0) return true;
+        if (region.Cube(x, y, z) != 0 || region.SolidBox(x, y, z, out _)) return true;
         // Partial cells hide only inside this mesh: across the border another level may be drawn.
         if ((uint)x >= Size || (uint)y >= Size || (uint)z >= Size ||
             !region.Boxes.TryGetValue(x + Size * (y + Size * z), out FarBox box) || box.Mask == 0 ||
@@ -540,7 +558,8 @@ internal static class FarRegionMesher
     }
 
     /// <summary>One cube per s x s x s blocks.</summary>
-    private static void BuildCubes(Region region, int s, List<PackedVoxelVertex> output, CancellationToken token)
+    private static void BuildCubes(Region region, int s, List<PackedVoxelVertex> output, CancellationToken token,
+        bool includePartial = true)
     {
         int n = Size / s, p = n + 2;
         var materials = new ushort[n * n * n];
@@ -574,8 +593,9 @@ internal static class FarRegionMesher
                 bool topmost = true;
                 for (int y = s - 1; y >= 0; y--)
                 {
-                    ushort material = region.SolidBox(cx * s + x, cy * s + y, cz * s + z, out FarBox solid)
-                        ? solid.Material : region.Cube(cx * s + x, cy * s + y, cz * s + z);
+                    ushort material = includePartial &&
+                        region.SolidBox(cx * s + x, cy * s + y, cz * s + z, out FarBox solid)
+                            ? solid.Material : region.Cube(cx * s + x, cy * s + y, cz * s + z);
                     if (material == 0) continue;
                     if (topmost) tops[columns++] = material;
                     topmost = false;
@@ -604,19 +624,23 @@ internal static class FarRegionMesher
                 }
             }
 
-            for (int z = 0; z < s; z++)
-            for (int y = 0; y < s; y++)
-            for (int x = 0; x < s; x++)
+            if (includePartial)
             {
-                if (!region.Boxes.TryGetValue(cx * s + x + Size * (cy * s + y + Size * (cz * s + z)), out FarBox box))
-                    continue;
-                volume += box.Mask != 0 ? BitOperations.PopCount(box.Mask) * 64
-                    : (box.MaxX - box.MinX) * (box.MaxY - box.MinY) * (box.MaxZ - box.MinZ);
-                Grow(x * 16 + box.MinX, y * 16 + box.MinY, z * 16 + box.MinZ,
-                    x * 16 + box.MaxX, y * 16 + box.MaxY, z * 16 + box.MaxZ, box.Material);
+                for (int z = 0; z < s; z++)
+                for (int y = 0; y < s; y++)
+                for (int x = 0; x < s; x++)
+                {
+                    if (!region.Boxes.TryGetValue(cx * s + x + Size * (cy * s + y + Size * (cz * s + z)), out FarBox box))
+                        continue;
+                    volume += box.Mask != 0 ? BitOperations.PopCount(box.Mask) * 64
+                        : (box.MaxX - box.MinX) * (box.MaxY - box.MinY) * (box.MaxZ - box.MinZ);
+                    Grow(x * 16 + box.MinX, y * 16 + box.MinY, z * 16 + box.MinZ,
+                        x * 16 + box.MaxX, y * 16 + box.MaxY, z * 16 + box.MaxZ, box.Material);
+                }
             }
-            // Too little to show at this size: under a 32nd of the cube.
-            if (columns > 0 || volume >= s * s * s * 128)
+            // Full blocks in thin cells keep their silhouette; partial/custom boxes are
+            // included here only for the legacy all-in-one coarse path.
+            if (columns > 0 || (includePartial && volume >= s * s * s * 128))
                 partial.Add((cx, cy, cz, minX, minY, minZ, maxX, maxY, maxZ, top));
         }
 
@@ -632,7 +656,7 @@ internal static class FarRegionMesher
             for (int i = 0; i < s && covered; i++)
             {
                 var (x, y, z) = Point(face, positive ? Size : -1, u * s + i, v * s + j);
-                covered = region.Cube(x, y, z) != 0;
+                covered = region.Cube(x, y, z) != 0 || region.SolidBox(x, y, z, out _);
             }
             if (!covered) continue;
             var (hx, hy, hz) = Point(face, positive ? n : -1, u, v);

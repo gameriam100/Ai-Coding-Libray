@@ -10,8 +10,6 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        // Other programs get the processor first.
-        using (var process = Process.GetCurrentProcess()) process.PriorityClass = ProcessPriorityClass.BelowNormal;
         (int ramLimitGb, string theme) = ReadStartupSettings();
         string configuredLimit = ramLimitGb.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string appliedLimit = Environment.GetEnvironmentVariable("VOXELFORGE_RAM_LIMIT_GB") ?? string.Empty;

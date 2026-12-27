@@ -239,10 +239,18 @@ internal sealed partial class VoxelOpenGlRenderer
             }
             // Nothing farther is left: the old mesh's place is the last there is.
             if (mesh.Capacity > 0) { FreeFarMesh(mesh, forget: true); continue; }
+            Interlocked.Increment(ref _farUploadRefusalCount);
+            Volatile.Write(ref _lastGpuShortage, (int)GpuShortage.Vertices);
+            Interlocked.Exchange(ref _lastRejectedUploadBytes, (long)vertices.Length * BytesPerVertex);
+            MemoryBudget.NoteGpuRefusal((long)capacity);
             if (needed)
             {
                 NoteDropped(room!.Incoming, GpuShortage.Vertices);
+                int chunksBefore = _evictedChunks.Count;
                 DropRegion((build.Region.X, build.Region.Y, build.Region.Z));
+                Interlocked.Increment(ref _gpuEvictedRegionCount);
+                int removedChunks = _evictedChunks.Count - chunksBefore;
+                if (removedChunks > 0) Interlocked.Add(ref _gpuEvictedChunkCount, removedChunks);
             }
             else (mesh.RefusedRevision, mesh.RefusedAtFree) = (build.Revision, _vertexFrees);
             return false;
