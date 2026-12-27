@@ -433,6 +433,7 @@ public partial class MainWindow
         _previewPointerAway = true;
         InvalidatePreview();
         SaveUserSettingsNow();
+        if (_editorStateInitialized) ScheduleAutosave();
     }
 
     private void StartMovementFrames()
