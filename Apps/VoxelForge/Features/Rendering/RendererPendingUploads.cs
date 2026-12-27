@@ -210,6 +210,10 @@ internal sealed partial class VoxelOpenGlRenderer
     /// </summary>
     private void UploadChunkOrMakeRoom((int X, int Y, int Z) key, IndexedChunkMesh mesh, Vector3 streamCenter)
     {
+        // A replacement is transactional: TryUploadChunk keeps the previous resident
+        // mesh until the new mesh has acquired all of its light, ray, and vertex storage.
+        // If the replacement cannot fit, do not evict the still-valid old mesh here.
+        bool replacingResidentChunk = _chunks.ContainsKey(key);
         RoomSearch? room = null;
         while (!TryUploadChunk(key, mesh, out GpuShortage shortage))
         {
@@ -222,8 +226,11 @@ internal sealed partial class VoxelOpenGlRenderer
             Volatile.Write(ref _lastGpuShortage, (int)shortage);
             Interlocked.Exchange(ref _lastRejectedUploadBytes, mesh.UploadBytes);
             MemoryBudget.NoteGpuRefusal(mesh.UploadBytes);
-            EvictChunk(key);
-            _evictedChunks.Add(key);
+            if (!replacingResidentChunk)
+            {
+                EvictChunk(key);
+                _evictedChunks.Add(key);
+            }
             NoteDropped(room.Incoming, shortage);
             return;
         }
