@@ -145,7 +145,8 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             var key = candidate.Region ? ChunkOf(candidate.Key, i) : candidate.Key;
             if (StreamingPolicy.IsWithinActiveRenderDistance(
-                key.X, key.Y, key.Z, focus.X, focus.Y, focus.Z, radius)) return false;
+                key.X, key.Y, key.Z, focus.X, focus.Y, focus.Z, radius,
+                focus.ActiveVerticalChunks)) return false;
         }
         return true;
     }
