@@ -116,15 +116,23 @@ internal sealed partial class VoxelOpenGlRenderer
             {
                 _materialSlots.TryAllocate(out int materialSlot);
                 _shapeMaterialSlots[slot] = materialSlot;
-                _shapeMaterials.Upload(materialSlot, shape.Materials.ToArray());
+                if (!_shapeMaterials.Upload(materialSlot, shape.Materials.ToArray()))
+                {
+                    ReleaseAcquiredRayShapes(keys);
+                    return false;
+                }
                 material = materialSlot + 1;
                 _lastUploadedBytes += RayShapeData.VoxelCount * 2;
             }
-            _shapeBits.Upload(slot, shape.Bits.ToArray());
-            _shapeMeta.Upload(slot, new[]
+            if (!_shapeBits.Upload(slot, shape.Bits.ToArray()) ||
+                !_shapeMeta.Upload(slot, new[]
+                {
+                    (uint)shape.CoarseMask, (uint)(shape.CoarseMask >> 32), shape.PackedBounds, (uint)material
+                }))
             {
-                (uint)shape.CoarseMask, (uint)(shape.CoarseMask >> 32), shape.PackedBounds, (uint)material
-            });
+                ReleaseAcquiredRayShapes(keys);
+                return false;
+            }
             _lastUploadedBytes += RayShapeData.WordCount * 4 + 16;
         }
 
@@ -136,10 +144,25 @@ internal sealed partial class VoxelOpenGlRenderer
                 cells[i] = (cells[i] & 0xFFFF0000u) | (uint)(slots[local - 1] + 1);
         }
         _cellSlots.TryAllocate(out int cellSlot);
-        _cells.Upload(cellSlot, cells);
+        if (!_cells.Upload(cellSlot, cells))
+        {
+            _cellSlots.Free(cellSlot);
+            ReleaseAcquiredRayShapes(keys);
+            return false;
+        }
         _lastUploadedBytes += cells.Length * 4;
         chunk = new RayChunkGpu(volume, cellSlot);
         return true;
+    }
+
+    private void ReleaseAcquiredRayShapes(string[] keys)
+    {
+        foreach (string key in keys)
+        {
+            if (_shapeSlots.TryGetSlot(key, out int slot) && _shapeSlots.Release(key) &&
+                _shapeMaterialSlots.Remove(slot, out int material))
+                _materialSlots.Free(material);
+        }
     }
 
     private void ReleaseRayChunk(RayChunkGpu? chunk)
