@@ -306,17 +306,17 @@ public partial class MainWindow
         // Commit queue ownership only after every dispatcher-side snapshot has been
         // captured successfully. A snapshot exception must not leave a phantom active
         // job that blocks all later chunk admissions.
+        var buildCancellation = CancellationTokenSource.CreateLinkedTokenSource(_renderShutdown.Token);
+        var token = buildCancellation.Token;
         if (draft) _awaitingUpgrade.Add(key);
         if (farOnly) _farOnlyChunks.Add(key);
         else _farOnlyChunks.Remove(key);
         _chunkMeshesKnown.Add(key);
         _chunkMeshesRefused.Remove(key);
         ReserveChunkBytes(key);
+        _chunkBuildCancellations[key] = buildCancellation;
         Interlocked.Increment(ref _activeChunkBuildJobs);
         long version = _chunkBuildVersions.Advance(key);
-        var buildCancellation = CancellationTokenSource.CreateLinkedTokenSource(_renderShutdown.Token);
-        _chunkBuildCancellations[key] = buildCancellation;
-        var token = buildCancellation.Token;
 
         _ = Task.Run(async () =>
         {
