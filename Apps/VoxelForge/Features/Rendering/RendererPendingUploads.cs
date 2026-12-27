@@ -324,6 +324,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
         if (!TrySetChunkLight(key, mesh.Light, out int lightSlot))
         {
+            _chunkGpuUploadFailed = true;
             if (capacity > 0)
             {
                 _chunkVertexRanges.Free(offset, capacity);
