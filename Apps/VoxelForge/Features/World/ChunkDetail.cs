@@ -152,7 +152,14 @@ public partial class MainWindow
             for (int i = 0; i < cubes.Length; i++) opaque[i] = cubes[i] != 0;
             connectivity = ChunkVisibilityGraph.ComputeConnectivity(opaque);
         }
-        return IndexedChunkMesh.Empty with
+        // Far-only chunks used to upload no geometry at all. A region mesh is built
+        // asynchronously, so the gap between accepting this chunk and uploading that
+        // region could expose an empty region. Keep a temporary level-1 chunk mesh until
+        // the merged mesh is uploaded and its cross-fade completes.
+        PackedVoxelVertex[] fallback = farChunk.IsEmpty
+            ? Array.Empty<PackedVoxelVertex>()
+            : FarRegionMesher.BuildChunkFallback(farChunk, key.X, key.Y, key.Z, token);
+        return new IndexedChunkMesh(fallback, fallback.Length / 4)
         {
             FarOnly = true, Far = farChunk.IsEmpty ? null : farChunk, Connectivity = connectivity
         };

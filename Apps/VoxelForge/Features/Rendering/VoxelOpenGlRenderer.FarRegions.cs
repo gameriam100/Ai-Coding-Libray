@@ -119,8 +119,13 @@ internal sealed partial class VoxelOpenGlRenderer
         swap.Update(wanted, wanted == 0 || (state.At(wanted).HasMesh && (!Stale(wanted) || showsNothing)), now);
         // Keep one mesh per region once the old form has gone.
         if (wasSwapping && !swap.Swapping && swap.Level > 0)
+        {
             for (int level = 1; level <= RegionLod.Levels; level++)
                 if (level != swap.Level) FreeFarMesh(state.At(level), forget: true);
+            // The merged representation is now fully on screen. Release the temporary
+            // chunk-local meshes, but retain the far-only chunk metadata and CPU Far data.
+            ReleaseFarFallbackChunks(region);
+        }
         return swap.Level > 0 || swap.Swapping ? state : null;
     }
 
@@ -249,6 +254,34 @@ internal sealed partial class VoxelOpenGlRenderer
         _lastUploadedBytes += (long)vertices.Length * BytesPerVertex;
         (mesh.Offset, mesh.Capacity) = (offset, capacity);
         return true;
+    }
+
+    private void ReleaseFarFallbackChunks(GraphicsRegionKey region)
+    {
+        for (int i = 0; i < 8; i++)
+        {
+            var key = (region.X * 2 + (i & 1), region.Y * 2 + ((i >> 1) & 1),
+                region.Z * 2 + (i >> 2));
+            if (!_chunks.TryGetValue(key, out ChunkGpuMesh? mesh) || !mesh.FarOnly ||
+                mesh.VertexCapacityBytes <= 0)
+                continue;
+
+            _chunkVertexRanges.Free(mesh.VertexOffsetBytes, mesh.VertexCapacityBytes);
+            _vertexFrees++;
+            Interlocked.Add(ref _residentChunkVertexCount, -mesh.VertexCount);
+            Interlocked.Add(ref _residentChunkIndexCount, -mesh.IndexCount);
+            Interlocked.Add(ref _residentChunkVertexBufferBytes, -mesh.VertexCapacityBytes);
+
+            var withoutFallback = mesh with
+            {
+                VertexOffsetBytes = 0,
+                VertexCount = 0,
+                IndexCount = 0,
+                VertexCapacityBytes = 0
+            };
+            _chunks[key] = withoutFallback;
+            UpsertResidentChunkEntry(key, withoutFallback);
+        }
     }
 
     private void FreeFarMesh(FarMesh mesh, bool forget = false)

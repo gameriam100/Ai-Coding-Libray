@@ -10,7 +10,7 @@ internal sealed record IndexedChunkMesh(PackedVoxelVertex[] Vertices, int QuadCo
     /// </summary>
     public bool FarOnly { get; init; }
     /// <summary>Far data without even a light volume: nothing to hand to the GPU.</summary>
-    public bool FreeToUpload => FarOnly && Light is null;
+    public bool FreeToUpload => FarOnly && Light is null && VertexCount == 0 && Ray is null;
     public bool IsEmpty => QuadCount == 0 && Ray is null && !(FarOnly && Far is not null);
     /// <summary>RG8 18^3 light volume; null means full skylight and no block light.</summary>
     public byte[]? Light { get; init; }

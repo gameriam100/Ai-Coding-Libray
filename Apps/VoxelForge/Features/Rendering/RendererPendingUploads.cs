@@ -9,6 +9,7 @@ internal sealed partial class VoxelOpenGlRenderer
         Vector3 streamCenter)
     {
         byte[][]? atlasLayers;
+        Action<bool>? atlasCompletion;
         bool clearChunks;
         int removalCount;
         int uploadCount = 0;
@@ -18,7 +19,9 @@ internal sealed partial class VoxelOpenGlRenderer
         lock (_commandSync)
         {
             atlasLayers = _atlasUploadPending ? _pendingAtlasLayers : null;
+            atlasCompletion = _atlasUploadPending ? _pendingAtlasCompletion : null;
             _pendingAtlasLayers = null;
+            _pendingAtlasCompletion = null;
             _atlasUploadPending = false;
 
             clearChunks = _clearChunksPending;
@@ -102,7 +105,20 @@ internal sealed partial class VoxelOpenGlRenderer
             Volatile.Write(ref _pendingGpuWork, HasPendingGpuCommands_NoLock() ? 1 : 0);
         }
 
-        if (atlasLayers is not null) UploadAtlas(atlasLayers);
+        if (atlasLayers is not null)
+        {
+            bool uploaded = UploadAtlas(atlasLayers);
+            if (!uploaded) Interlocked.Increment(ref _atlasUploadFailureCount);
+            try { atlasCompletion?.Invoke(uploaded); }
+            catch (Exception exception)
+            {
+                System.Diagnostics.Trace.WriteLine($"Texture atlas completion callback failed: {exception}");
+            }
+        }
+        else
+        {
+            try { atlasCompletion?.Invoke(false); } catch { }
+        }
 
         if (clearChunks)
         {

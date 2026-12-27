@@ -18,6 +18,7 @@ internal static class RegionLodDiagnostics
         VerifyGpuCap();
         VerifyFarContent();
         VerifyInsideCube();
+        VerifyFarChunkFallback();
         VerifyFarPicture();
         Console.WriteLine("Region LOD diagnostics passed.");
     }
@@ -404,6 +405,36 @@ internal static class RegionLodDiagnostics
             new AtlasBlockTextures("a#far", null, Fill(2), Fill(2), Fill(2), Optional: true)
         }, 3, bases);
         Require(bases.ContainsKey("a") && !bases.ContainsKey("a#far"), "A full atlas drops the picture, not a block.");
+    }
+
+    private static void VerifyFarChunkFallback()
+    {
+        var builder = new FarChunkBuilder();
+        builder.SetCube(0, 0, 0, 1);
+        builder.SetCube(15, 15, 15, 2);
+        builder.AddBox(8, 8, 8, 0, 0, 0, 16, 8, 16, 1024, 3);
+
+        FarChunk chunk = builder.Build();
+        for (int z = -2; z <= -1; z++)
+        for (int y = -2; y <= -1; y++)
+        for (int x = -2; x <= -1; x++)
+        {
+            PackedVoxelVertex[] fallback = FarRegionMesher.BuildChunkFallback(chunk, x, y, z);
+            Require(fallback.Length > 0 && fallback.Length % 4 == 0,
+                "A nonempty far-only chunk must produce complete fallback quads.");
+            float minX = (x & 1) * 16, minY = (y & 1) * 16, minZ = (z & 1) * 16;
+            for (int i = 0; i < fallback.Length; i++)
+            {
+                var position = Position(fallback[i]);
+                Require(position.X >= minX - 0.01f && position.X <= minX + 16.01f &&
+                    position.Y >= minY - 0.01f && position.Y <= minY + 16.01f &&
+                    position.Z >= minZ - 0.01f && position.Z <= minZ + 16.01f,
+                    "Fallback geometry escaped its owning 16^3 chunk in region-local coordinates.");
+            }
+        }
+
+        Require(FarRegionMesher.BuildChunkFallback(new FarChunk(null, Array.Empty<FarBox>()),
+            -1, -1, -1).Length == 0, "An empty far chunk produced fallback geometry.");
     }
 
     private static void VerifyInsideCube()
