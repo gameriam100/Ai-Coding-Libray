@@ -330,6 +330,8 @@ public partial class MainWindow
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
                 if (_renderShutdown.IsCancellationRequested) return;
+                if (MemoryBudget.Pressure == MemoryPressure.Normal)
+                    RetryRefusedChunks();
                 _chunkBuildQueueDirty = true;
                 UpdateChunkVisibility();
             }));
