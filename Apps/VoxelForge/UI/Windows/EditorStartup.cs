@@ -88,9 +88,15 @@ public partial class MainWindow : Window
         if (!_favoriteIds.Any(id => QuickBlock(id) is not null)) ShowCategory("terrain");
         OpenMenuSection(_activeTab);
         _editorStateInitialized = true;
-        // Position the camera from the loaded world before choosing the first
-        // streaming priority. This ensures the initial chunks are queued nearby.
-        ResetCamera();
+        // A restored world already contains the exact saved player camera pose.
+        // ResetCamera is only for a genuinely new/empty world; calling it after
+        // ApplyProjectDto overwrote the saved position and aimed streaming elsewhere.
+        if (!restored)
+            ResetCamera();
+        else
+            UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: true);
+        // Run a fresh initial visibility pass after the saved pose and world indexes
+        // are both in place, so 3D/ray chunks are queued around the actual join point.
         UpdateChunkVisibility(true);
         UpdatePreview(GetCurrentRendererPointerPosition(), minimumIntervalMilliseconds: 0);
         UpdateViewportHudVisibility();
