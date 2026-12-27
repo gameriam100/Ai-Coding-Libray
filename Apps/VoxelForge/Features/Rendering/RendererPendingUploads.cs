@@ -199,6 +199,7 @@ internal sealed partial class VoxelOpenGlRenderer
         }
     }
 
+    private bool _chunkVertexUploadFailed;
     private readonly List<KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh>> _farOnlyUploads = new();
 
     private readonly List<(double Priority, KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh> Upload)>
@@ -215,8 +216,20 @@ internal sealed partial class VoxelOpenGlRenderer
         // If the replacement cannot fit, do not evict the still-valid old mesh here.
         bool replacingResidentChunk = _chunks.ContainsKey(key);
         RoomSearch? room = null;
-        while (!TryUploadChunk(key, mesh, out GpuShortage shortage))
+        while (true)
         {
+            _chunkVertexUploadFailed = false;
+            if (TryUploadChunk(key, mesh, out GpuShortage shortage)) return;
+            if (_chunkVertexUploadFailed)
+            {
+                // A driver-side upload error is not a capacity shortage. Do not evict
+                // unrelated chunks trying to make room for an operation the driver rejected.
+                Interlocked.Increment(ref _chunkUploadRefusalCount);
+                Volatile.Write(ref _lastGpuShortage, (int)GpuShortage.Vertices);
+                Interlocked.Exchange(ref _lastRejectedUploadBytes, mesh.UploadBytes);
+                if (!replacingResidentChunk) _evictedChunks.Add(key);
+                return;
+            }
             room ??= new RoomSearch(streamCenter, RegionOf(key), key);
             if (MakeRoom(room, shortage)) continue;
             // At this point no lower-priority allocation can be sacrificed without
