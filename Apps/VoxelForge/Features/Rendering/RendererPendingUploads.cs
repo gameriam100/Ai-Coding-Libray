@@ -199,7 +199,7 @@ internal sealed partial class VoxelOpenGlRenderer
         }
     }
 
-    private bool _chunkVertexUploadFailed;
+    private bool _chunkGpuUploadFailed;
     private readonly List<KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh>> _farOnlyUploads = new();
 
     private readonly List<(double Priority, KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh> Upload)>
@@ -218,9 +218,9 @@ internal sealed partial class VoxelOpenGlRenderer
         RoomSearch? room = null;
         while (true)
         {
-            _chunkVertexUploadFailed = false;
+            _chunkGpuUploadFailed = false;
             if (TryUploadChunk(key, mesh, out GpuShortage shortage)) return;
-            if (_chunkVertexUploadFailed)
+            if (_chunkGpuUploadFailed)
             {
                 // A driver-side upload error is not a capacity shortage. Do not evict
                 // unrelated chunks trying to make room for an operation the driver rejected.
