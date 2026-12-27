@@ -227,6 +227,9 @@ internal sealed partial class VoxelOpenGlRenderer
                 Interlocked.Increment(ref _chunkUploadRefusalCount);
                 Volatile.Write(ref _lastGpuShortage, (int)GpuShortage.Vertices);
                 Interlocked.Exchange(ref _lastRejectedUploadBytes, mesh.UploadBytes);
+                System.Diagnostics.Trace.WriteLine(
+                    "[VoxelForge GPU upload rejected] chunk=" + key +
+                    " reason=driver-side upload failure bytes=" + mesh.UploadBytes);
                 if (!replacingResidentChunk) _evictedChunks.Add(key);
                 return;
             }
@@ -239,6 +242,10 @@ internal sealed partial class VoxelOpenGlRenderer
             Volatile.Write(ref _lastGpuShortage, (int)shortage);
             Interlocked.Exchange(ref _lastRejectedUploadBytes, mesh.UploadBytes);
             MemoryBudget.NoteGpuRefusal(mesh.UploadBytes);
+            System.Diagnostics.Trace.WriteLine(
+                "[VoxelForge GPU upload refused] chunk=" + key +
+                " reason=" + shortage + " bytes=" + mesh.UploadBytes +
+                " detail=no eligible distant allocation could be evicted");
             if (!replacingResidentChunk)
             {
                 EvictChunk(key);
