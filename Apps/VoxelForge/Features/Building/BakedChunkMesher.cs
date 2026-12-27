@@ -148,11 +148,12 @@ internal static class BakedChunkMesher
             var key = new Surface(layer, quad.Face, axis * Cell + quad.Plane, 7);
             if (!surfaces.TryGetValue(key, out Dictionary<int, PlaneRow>? rows))
                 surfaces.Add(key, rows = new Dictionary<int, PlaneRow>());
-            int mask = ((1 << quad.Width) - 1) << (cellU * Cell + quad.U);
+            int mask = ((1 << quad.Width) - 1) << quad.U;
+            int offset = cellU * Cell;
             for (int row = quad.V; row < quad.V + quad.Height; row++)
             {
                 int rowIndex = cellV * Cell + row;
-                CollectionsMarshal.GetValueRefOrAddDefault(rows, rowIndex, out _).Add(0, mask);
+                CollectionsMarshal.GetValueRefOrAddDefault(rows, rowIndex, out _).Add(offset, mask);
             }
         }
     }
