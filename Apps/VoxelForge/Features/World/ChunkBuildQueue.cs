@@ -40,10 +40,11 @@ public partial class MainWindow
             if (hadReservation)
                 Interlocked.Decrement(ref _activeChunkBuildJobs);
 
-            _chunkMeshesKnown.Remove(key);
+            bool releasedKnown = _chunkMeshesKnown.Remove(key);
+            if (hadReservation || releasedKnown)
+                SetChunkBytes(key, 0);
             _chunkMeshesRefused.Remove(key);
             _urgentChunkBuilds.Remove(key);
-            SetChunkBytes(key, 0);
             _chunkBuildQueueDirty = true;
             System.Diagnostics.Trace.WriteLine($"Chunk queue admission failed for {key}: {error}");
             ShowStatus("Chunk queue failed");
