@@ -8,6 +8,7 @@ internal static class BaseRenderingDiagnostics
         AtlasSharesAndGrows();
         AtlasEditsAndFallsBack();
         AtlasDroppedFarPictureIsReported();
+        AtlasUpdatesAreStaged();
         PaddedLightAgreesAcrossChunks();
         VisibilityBounds();
         ThinWallDoesNotLeak();
@@ -76,6 +77,34 @@ internal static class BaseRenderingDiagnostics
         // Dropped now, slot refilled only by a later call.
         atlas.Update(new[] { a, far }, 6, bases);
         Require(atlas.Update(new[] { a }, 6, bases), "freed far picture slot not reported");
+    }
+
+    private static void AtlasUpdatesAreStaged()
+    {
+        var atlas = new AtlasLayoutRegistry();
+        var bases = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var original = new[] { Block("stone", 1, 2, 3), Block("dirt", 4, 5, 6) };
+        atlas.Update(original, 2048, bases);
+
+        AtlasLayoutRegistry staged = atlas.Clone();
+        var stagedBases = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var edited = new[]
+        {
+            Block("stone", 9, 8, 7),
+            Block("dirt", 4, 5, 6),
+            Block("sand", 10, 11, 12)
+        };
+        staged.Update(edited, 2048, stagedBases);
+
+        Require(atlas.Layers()[0][0] == 1, "staging mutated the live atlas pixels");
+        Require(bases["stone"] == 0 && !bases.ContainsKey("sand"), "staging mutated live layer assignments");
+        Require(staged.Layers()[0][0] == 9 && stagedBases.ContainsKey("sand"),
+            "staged atlas did not contain its replacement layout");
+
+        atlas = staged;
+        bases = stagedBases;
+        Require(atlas.Layers()[0][0] == 9 && bases.ContainsKey("sand"),
+            "successful staging could not be committed");
     }
 
     private static void PaddedLightAgreesAcrossChunks()

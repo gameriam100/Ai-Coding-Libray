@@ -179,7 +179,7 @@ public partial class MainWindow
         {
             if (button == MouseButton.Right)
                 return PointerInteractionMode.SelectionCornerPick;
-            if (button == MouseButton.Left && _editorMode != "Structures" &&
+            if (button == MouseButton.Left &&
                 _selectionA is not null && _selectionB is not null)
             {
                 selectionHandle = HitSelectionHandle(point);

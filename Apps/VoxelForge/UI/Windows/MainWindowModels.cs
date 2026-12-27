@@ -104,6 +104,7 @@ public partial class MainWindow : Window
         public string UiSize { get; set; } = "";
         public string Theme { get; set; } = "Dark";
         public bool GpuLimitEnabled { get; set; } = true;
+        public int GpuLimitPercent { get; set; } = 50;
         public bool EdgeDotsEnabled { get; set; } = true;
         public string TouchHud { get; set; } = "Auto";
         public bool ShowFps { get; set; }
