@@ -299,28 +299,27 @@ public partial class MainWindow
     /// </summary>
     private void ForgetEvictedChunks(IReadOnlyList<(int X, int Y, int Z)> evicted)
     {
-        bool atFloor = HorizontalRenderDistanceChunks <= StreamingPolicy.MinimumRadius;
         Point3D camera = GetBuildPriorityCameraPosition();
         int x = (int)Math.Floor(camera.X / RenderChunkSize), y = (int)Math.Floor(camera.Y / RenderChunkSize),
             z = (int)Math.Floor(camera.Z / RenderChunkSize);
         foreach (var (cx, cy, cz) in evicted)
         {
             var key = new RenderChunkKey(cx, cy, cz);
-            if (!atFloor || !IsChunkWithinRenderRange(key, x, y, z,
+            if (!IsChunkWithinRenderRange(key, x, y, z,
                 HorizontalRenderDistanceChunks, VerticalRenderDistanceChunks))
+            {
                 RemoveChunkVisual(key, invalidateViewport: false);
+            }
             else if (_chunkMeshesKnown.Contains(key))
             {
+                // Do not immediately rebuild a chunk that the GPU just refused. That
+                // creates an upload/evict/rebuild loop and makes distant chunks flicker.
+                // Keep its CPU-known marker until capacity, view range, or camera position
+                // changes enough to justify another attempt.
                 _chunkMeshesRefused.Add(key);
                 SetChunkBytes(key, 0);
             }
         }
-
-        // A refused in-range chunk otherwise stays marked as known forever at the
-        // minimum view radius. Retry after a quiet delay so transient GPU pressure
-        // can recover even when the player does not move or edit the world.
-        if (_chunkMeshesRefused.Count > 0 && !_chunkGpuRetryTimer.IsEnabled)
-            _chunkGpuRetryTimer.Start();
     }
 
     // A lowered or recovered view radius needs chunks streamed although nothing moved.
@@ -331,6 +330,8 @@ public partial class MainWindow
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
                 if (_renderShutdown.IsCancellationRequested) return;
+                if (MemoryBudget.Pressure == MemoryPressure.Normal)
+                    RetryRefusedChunks();
                 _chunkBuildQueueDirty = true;
                 UpdateChunkVisibility();
             }));

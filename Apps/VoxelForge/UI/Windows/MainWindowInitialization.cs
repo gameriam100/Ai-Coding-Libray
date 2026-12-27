@@ -227,15 +227,6 @@ public partial class MainWindow : Window
             _chunkStreamingTimer.Stop();
             UpdateChunkVisibility();
         };
-        _chunkGpuRetryTimer.Tick += (_, _) =>
-        {
-            _chunkGpuRetryTimer.Stop();
-            if (!_openGlAvailable || !_renderChunksEnabled || _renderShutdown.IsCancellationRequested ||
-                _chunkMeshesRefused.Count == 0)
-                return;
-            RetryRefusedChunks();
-            UpdateChunkVisibility(true);
-        };
         // Movement, edit-queue and particle timers are started only while active.
         Loaded += (_, _) =>
         {

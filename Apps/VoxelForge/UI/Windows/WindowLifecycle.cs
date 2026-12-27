@@ -322,7 +322,6 @@ public partial class MainWindow
         _autosaveTimer.Stop();
         _chunkBuildDebounceTimer.Stop();
         _chunkStreamingTimer.Stop();
-        _chunkGpuRetryTimer.Stop();
 
         // Persistence was disabled at the first close request. Wait only for the
         // canceled writer to remove any uncommitted files; never create an exit save.
