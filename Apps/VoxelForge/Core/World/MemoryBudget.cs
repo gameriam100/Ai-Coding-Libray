@@ -136,23 +136,6 @@ internal static class MemoryBudget
             : long.MaxValue;
     }
 
-    /// <summary>
-    /// Atomically reserves temporary GPU memory against the current limit. The caller
-    /// must release the reservation with AddGpu(-bytes) if ownership is not committed.
-    /// </summary>
-    public static bool TryReserveGpu(long bytes)
-    {
-        if (bytes < 0) throw new ArgumentOutOfRangeException(nameof(bytes));
-        while (true)
-        {
-            long current = Interlocked.Read(ref _gpuBytes);
-            long limit = GpuLimitBytes;
-            if (bytes > limit || current > limit - bytes) return false;
-            if (Interlocked.CompareExchange(ref _gpuBytes, current + bytes, current) == current)
-                return true;
-        }
-    }
-
     public static void AddGpu(long deltaBytes) => Interlocked.Add(ref _gpuBytes, deltaBytes);
 
     public static void NoteGpuRefusal(long refusedBytes = 0)

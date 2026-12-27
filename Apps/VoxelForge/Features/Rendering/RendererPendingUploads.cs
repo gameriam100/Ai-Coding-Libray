@@ -9,7 +9,6 @@ internal sealed partial class VoxelOpenGlRenderer
         Vector3 streamCenter)
     {
         byte[][]? atlasLayers;
-        Action<bool>? atlasCompletion;
         bool clearChunks;
         int removalCount;
         int uploadCount = 0;
@@ -19,9 +18,7 @@ internal sealed partial class VoxelOpenGlRenderer
         lock (_commandSync)
         {
             atlasLayers = _atlasUploadPending ? _pendingAtlasLayers : null;
-            atlasCompletion = _atlasUploadPending ? _pendingAtlasCompletion : null;
             _pendingAtlasLayers = null;
-            _pendingAtlasCompletion = null;
             _atlasUploadPending = false;
 
             clearChunks = _clearChunksPending;
@@ -105,20 +102,7 @@ internal sealed partial class VoxelOpenGlRenderer
             Volatile.Write(ref _pendingGpuWork, HasPendingGpuCommands_NoLock() ? 1 : 0);
         }
 
-        if (atlasLayers is not null)
-        {
-            bool uploaded = UploadAtlas(atlasLayers);
-            if (!uploaded) Interlocked.Increment(ref _atlasUploadFailureCount);
-            try { atlasCompletion?.Invoke(uploaded); }
-            catch (Exception exception)
-            {
-                System.Diagnostics.Trace.WriteLine($"Texture atlas completion callback failed: {exception}");
-            }
-        }
-        else
-        {
-            try { atlasCompletion?.Invoke(false); } catch { }
-        }
+        if (atlasLayers is not null) UploadAtlas(atlasLayers);
 
         if (clearChunks)
         {
@@ -215,13 +199,6 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             room ??= new RoomSearch(streamCenter, RegionOf(key), key);
             if (MakeRoom(room, shortage)) continue;
-            // At this point no lower-priority allocation can be sacrificed without
-            // exceeding the active view budget. Record the exact failed upload so the
-            // next diagnostics identify GPU pressure instead of looking like a build stall.
-            Interlocked.Increment(ref _chunkUploadRefusalCount);
-            Volatile.Write(ref _lastGpuShortage, (int)shortage);
-            Interlocked.Exchange(ref _lastRejectedUploadBytes, mesh.UploadBytes);
-            MemoryBudget.NoteGpuRefusal(mesh.UploadBytes);
             EvictChunk(key);
             _evictedChunks.Add(key);
             NoteDropped(room.Incoming, shortage);

@@ -90,20 +90,12 @@ public partial class MainWindow
         BakedChunkMesher.Split(placements, meshed, ray,
             BakedChunkMesher.ComplexQuadBudget(_hardwareTuning.Tier));
 
-        // One lookup per shape and base layer in this chunk, not one per placed block.
-        var entries = new Dictionary<(BakedBlockShape, int), RayShapeEntry?>();
-        RayShapeEntry? EntryFor(in BakedPlacement p)
-        {
-            if (entries.TryGetValue((p.Shape, p.LayerBase), out RayShapeEntry? found)) return found;
-            BakedCustomShapeSnapshot d = definitions[p.Shape];
-            return entries[(p.Shape, p.LayerBase)] = RayShapeCache.For(d.Occupancy, d.Materials,
-                p.LayerBase, p.Layers, farLayersByShape[p.Shape]);
-        }
-
         // Ray shapes reach the far chunk through the assembler, merged with microvoxels.
         foreach (BakedPlacement placement in meshed)
         {
-            EntryFor(placement)?.AddTo(far, placement.X, placement.Y, placement.Z);
+            BakedCustomShapeSnapshot definition = definitions[placement.Shape];
+            RayShapeCache.For(definition.Occupancy, definition.Materials, placement.LayerBase, placement.Layers,
+                farLayersByShape[placement.Shape])?.AddTo(far, placement.X, placement.Y, placement.Z);
         }
 
         bool Solid(int x, int y, int z) => IsChunkOccupied(occupancy, x, y, z);
@@ -113,7 +105,9 @@ public partial class MainWindow
             token.ThrowIfCancellationRequested();
             rayCells.Add(placement.X + 16 * (placement.Y + 16 * placement.Z));
             if (cullHiddenFaces && BakedChunkMesher.IsBuried(placement, Solid, ShapeAt)) continue;
-            if (EntryFor(placement) is { } entry)
+            BakedCustomShapeSnapshot definition = definitions[placement.Shape];
+            if (RayShapeCache.For(definition.Occupancy, definition.Materials,
+                placement.LayerBase, placement.Layers, farLayersByShape[placement.Shape]) is { } entry)
                 assembler.Add(placement.X, placement.Y, placement.Z, entry);
         }
 

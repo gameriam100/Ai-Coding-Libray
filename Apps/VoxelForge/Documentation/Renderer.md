@@ -36,7 +36,7 @@ A change of level cross-fades for 250 ms: the two forms use complementary dots (
 
 ### Chunks seen only through their region
 
-A chunk whose region is farther than the switch distance plus a margin, from the camera and from where it will be in a second (`StreamingPolicy.IsFarOnly`), is built from far data without the full occupancy or ray-volume capture. It gets a light volume only if a block shades it or a lamp reaches it. A level-1 chunk-local fallback mesh is also built on the worker and uploaded with that far data. The fallback keeps the region drawable while its merged 32³ mesh is being built and uploaded; once the merged representation has completed its 250 ms transition, the fallback vertex range is released while the FarOnly metadata and CPU far data remain. Before a region can be drawn from full chunks it goes back to streaming for their full data (`UpdateChunkDetail`); a far mesh remains active while any chunk is far-only. A chunk that had its full data keeps it when it is rebuilt.
+A chunk whose region is farther than the switch distance plus a margin, from the camera and from where it will be in a second (`StreamingPolicy.IsFarOnly`), is built as far data alone: no occupancy capture, mesh or ray volume (`FarOnly`). It gets a light volume only if a block shades it (also from above a chunk of small blocks only) or a lamp reaches it; under the open sky the default full light is the same, apart from the corner shading, which is lost at that distance. Before its region can be drawn from chunks it goes back to streaming for its full data (`UpdateChunkDetail`); the renderer keeps the far mesh up while any chunk of the region is far-only, so there is no hole. A chunk that had its full data keeps it when it is rebuilt. Far-only results without light cost the GPU nothing and skip the per-frame upload and in-flight limits.
 
 Streaming fills holes first: a chunk waiting for its full data is on screen as far mesh, so it queues after every chunk that shows nothing, unless it touches the camera's chunk (`StreamingPolicy.IsBeside`). When more than `StreamingPolicy.DraftBurst` wanted chunks show nothing (first load, teleport), each of them beyond the camera's neighbours is first built as a draft: far data without light, the same path as above, so the whole view appears at once as exact blocks without corner shading, and the drafts are then upgraded near to far. A region that shows nothing otherwise may start its far mesh with up to 32 builds in flight (4 for rebuilds) and show a slightly old one.
 
@@ -49,10 +49,6 @@ Defaults draw faces as 1.6 did; keep it that way.
 - **Inside a block**: faces of a custom shape that are not on the block border (`PackedVoxelVertex.InnerFace`) take 0.72 + 0.28 * sun, without light or tint, meshed, ray traced and on level 1. Microvoxels are lit like cubes.
 - **Mirroring**: microvoxel textures are mirrored on the bottom, west and north faces (`RayChunkVolume.MicroFlag`); custom shapes are not.
 - **Haze**: only with "Far fade". While it is off the sky keeps 1.6's gradient across the horizon.
-
-## Atlas replacement
-
-Atlas layout changes are staged against a cloned `AtlasLayoutRegistry`. The render thread builds a complete replacement texture array in a temporary GL texture and reserves that temporary allocation against `MemoryBudget`. It publishes the replacement only after storage and every layer upload succeed. A failed allocation keeps the previous texture and its matching layer map; the application commits staged layer assignments and remeshes only after the upload callback reports success. Failed attempts are rate-limited before retrying.
 
 ## Edge dots
 

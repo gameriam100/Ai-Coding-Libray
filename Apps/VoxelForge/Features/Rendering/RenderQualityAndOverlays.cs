@@ -50,26 +50,26 @@ public partial class MainWindow
         RequestViewportRender();
     }
 
-    private AtlasLayoutRegistry _atlasLayout = new();
-    private bool _atlasUploadInFlight;
-    private long _atlasUploadRetryAfter;
-    private DispatcherTimer? _atlasRetryTimer;
+    private readonly AtlasLayoutRegistry _atlasLayout = new();
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<BitmapSource, byte[]> _atlasTiles = new();
     private byte[]? _missingAtlasTile;
     private int _atlasBlockCount = -1;
     private int _atlasMaxLayers;
 
     /// <summary>
-    /// Builds a private atlas/layout snapshot. Layer assignments are not published until
-    /// the GL thread confirms that the replacement texture was uploaded successfully.
+    /// Assigns every block its layers in _blockLayerBases and sends the atlas to the
+    /// renderer, when blocks, textures or the driver's layer limit changed.
     /// </summary>
     private void SyncBlockAtlas()
     {
-        if (_atlasUploadInFlight || Environment.TickCount64 < _atlasUploadRetryAfter) return;
         int maxLayers = _renderBackend.MaximumArrayTextureLayers;
         if (maxLayers <= 0) maxLayers = 2048;
         if (_glUploadedAtlasRevision == _glAtlasRevision && _atlasBlockCount == _blocks.Count &&
             _atlasMaxLayers == maxLayers) return;
+        _glUploadedAtlasRevision = _glAtlasRevision;
+        _atlasBlockCount = _blocks.Count;
+        _atlasMaxLayers = maxLayers;
+        _particleTextureColorCache.Clear();
 
         byte[] Tile(BitmapSource? source)
         {
@@ -84,93 +84,9 @@ public partial class MainWindow
                 Tile(block.BottomTexture ?? block.Texture),
                 Tile(block.SideTexture ?? block.Texture)));
         AddFarShapePictures(textures, maxLayers, Tile);
-
-        AtlasLayoutRegistry stagedLayout = _atlasLayout.Clone();
-        var stagedLayerBases = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        stagedLayout.Update(textures, maxLayers, stagedLayerBases);
-        bool mappingsChanged = !LayerBasesEqual(_blockLayerBases, stagedLayerBases);
-        int revision = _glAtlasRevision;
-        int blockCount = _blocks.Count;
-        _atlasUploadInFlight = true;
-        try
-        {
-            _renderBackend.SetTextureAtlas(stagedLayout.Layers(), uploaded =>
-            {
-                if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
-                try
-                {
-                    Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
-                        CompleteBlockAtlasUpload(uploaded, revision, blockCount, maxLayers,
-                            stagedLayout, stagedLayerBases, mappingsChanged)));
-                }
-                catch (InvalidOperationException)
-                {
-                    _atlasUploadInFlight = false;
-                }
-            });
-        }
-        catch (Exception exception)
-        {
-            _atlasUploadInFlight = false;
-            _atlasUploadRetryAfter = Environment.TickCount64 + 2000;
-            System.Diagnostics.Trace.WriteLine($"Texture atlas upload could not be queued: {exception}");
-            ScheduleAtlasRetry();
-        }
-    }
-
-    private static bool LayerBasesEqual(
-        IReadOnlyDictionary<string, int> left, IReadOnlyDictionary<string, int> right)
-    {
-        if (left.Count != right.Count) return false;
-        foreach (var pair in left)
-            if (!right.TryGetValue(pair.Key, out int value) || value != pair.Value) return false;
-        return true;
-    }
-
-    private void CompleteBlockAtlasUpload(bool uploaded, int revision, int blockCount, int maxLayers,
-        AtlasLayoutRegistry stagedLayout, Dictionary<string, int> stagedLayerBases, bool mappingsChanged)
-    {
-        _atlasUploadInFlight = false;
-        if (!uploaded)
-        {
-            // Keep the previous GPU atlas and its matching layer map. Retry after a short
-            // cooldown; repeated driver OOM failures must not become a per-frame upload loop.
-            _atlasUploadRetryAfter = Environment.TickCount64 + 2000;
-            System.Diagnostics.Trace.WriteLine("Texture atlas replacement failed; the previous atlas remains active.");
-            ScheduleAtlasRetry();
-            return;
-        }
-
-        _atlasLayout = stagedLayout;
-        // Publish the complete mapping with one reference swap. Worker mesh builders
-        // either retain the previous immutable map or observe this complete new map.
-        _blockLayerBases = stagedLayerBases;
-        _glUploadedAtlasRevision = revision;
-        _atlasBlockCount = blockCount;
-        _atlasMaxLayers = maxLayers;
-        _atlasUploadRetryAfter = 0;
-        _particleTextureColorCache.Clear();
-
-        // Only remesh after the new texture is live. Failed uploads leave both old
-        // assignments and old meshes untouched.
-        if (mappingsChanged) RemeshBuiltChunks();
-        RequestViewportRender();
-    }
-
-    private void ScheduleAtlasRetry()
-    {
-        if (_atlasRetryTimer is null)
-        {
-            _atlasRetryTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
-            _atlasRetryTimer.Tick += (_, _) =>
-            {
-                _atlasRetryTimer.Stop();
-                RequestViewportRender();
-            };
-        }
-        _atlasRetryTimer.Stop();
-        _atlasRetryTimer.Interval = TimeSpan.FromSeconds(2);
-        _atlasRetryTimer.Start();
+        bool moved = _atlasLayout.Update(textures, maxLayers, _blockLayerBases);
+        _renderBackend.SetTextureAtlas(_atlasLayout.Layers());
+        if (moved) RemeshBuiltChunks();
     }
 
     // Multi-material shapes get a picture for their far boxes, after all blocks and

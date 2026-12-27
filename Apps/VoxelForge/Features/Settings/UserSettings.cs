@@ -70,7 +70,7 @@ public partial class MainWindow
                 VerticalRenderDistanceChunks = _verticalRenderDistanceChunks,
                 RenderResolutionScale = _renderResolutionScale,
                 MotionResolutionPercent = _motionScalePercent,
-                Theme = _theme, GpuLimitEnabled = _gpuLimitEnabled, GpuLimitPercent = _gpuLimitPercent, EdgeDotsEnabled = _edgeDotsEnabled,
+                Theme = _theme, GpuLimitEnabled = _gpuLimitEnabled, EdgeDotsEnabled = _edgeDotsEnabled,
                 UiSize = _uiSize, TouchHud = _touchHudMode, ShowFps = _showFps, ShowDiagnostics = _showDiagnosticsBox,
                 RenderScaleMigrationVersion = 1,
                 VisualQualityMigrationVersion = HardwareTuner.SettingsVersion,
@@ -180,7 +180,6 @@ public partial class MainWindow
             _uiSize = ShellRules.NormalizeUiSize(data.UiSize);
             _theme = ThemePalette.Normalize(data.Theme);
             _gpuLimitEnabled = data.GpuLimitEnabled;
-            _gpuLimitPercent = Math.Clamp(data.GpuLimitPercent, 10, 60);
             _edgeDotsEnabled = data.EdgeDotsEnabled;
             _touchHudMode = data.TouchHud is "On" or "Off" ? data.TouchHud : "Auto";
             _showFps = data.ShowFps;
@@ -288,8 +287,6 @@ public partial class MainWindow
         TouchHudBox.SelectedItem = TouchHudBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _touchHudMode);
         ThemeBox.SelectedItem = ThemeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _theme);
         GpuLimitBox.IsChecked = _gpuLimitEnabled;
-        GpuLimitSlider.Value = _gpuLimitPercent;
-        GpuLimitBox.Content = $"GPU limit {_gpuLimitPercent}%";
         EdgeDotsBox.IsChecked = _edgeDotsEnabled;
         ShowFpsBox.IsChecked = _showFps;
         ShowDiagnosticsBox.IsChecked = _showDiagnosticsBox;
