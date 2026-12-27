@@ -93,9 +93,14 @@ internal static class StreamingPolicy
         double x, double y, double z, double radius)
     {
         if (radius <= 0) return false;
-        double dx = chunkX * (double)ChunkSize + 8 - x;
-        double dy = chunkY * (double)ChunkSize + 8 - y;
-        double dz = chunkZ * (double)ChunkSize + 8 - z;
+        // Measure to the nearest point on the chunk AABB, not its center. Otherwise
+        // chunks crossing the render-distance boundary could be evicted while partly visible.
+        double dx = Math.Max(0, Math.Max(chunkX * (double)ChunkSize - x,
+            x - (chunkX + 1d) * ChunkSize));
+        double dy = Math.Max(0, Math.Max(chunkY * (double)ChunkSize - y,
+            y - (chunkY + 1d) * ChunkSize));
+        double dz = Math.Max(0, Math.Max(chunkZ * (double)ChunkSize - z,
+            z - (chunkZ + 1d) * ChunkSize));
         return dx * dx + dy * dy + dz * dz <= radius * radius;
     }
 
