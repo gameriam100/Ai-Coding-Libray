@@ -22,6 +22,37 @@ public partial class MainWindow
 
     private void QueueChunkBuild(RenderChunkKey key, bool bypassDebounce = false, bool draft = false)
     {
+        try
+        {
+            QueueChunkBuildCore(key, bypassDebounce, draft);
+        }
+        catch (Exception error)
+        {
+            // Snapshot preparation runs on the dispatcher before a worker is started.
+            // If it throws after admission, roll back that reservation so one bad chunk
+            // cannot permanently consume a worker slot or remain marked as "known".
+            bool hadReservation = _chunkBuildCancellations.Remove(key, out CancellationTokenSource? pending);
+            if (pending is not null)
+            {
+                try { pending.Cancel(); } catch (ObjectDisposedException) { }
+                pending.Dispose();
+            }
+            if (hadReservation)
+                Interlocked.Decrement(ref _activeChunkBuildJobs);
+
+            _chunkMeshesKnown.Remove(key);
+            _chunkMeshesRefused.Remove(key);
+            _urgentChunkBuilds.Remove(key);
+            SetChunkBytes(key, 0);
+            _chunkBuildQueueDirty = true;
+            System.Diagnostics.Trace.WriteLine($"Chunk queue admission failed for {key}: {error}");
+            ShowStatus("Chunk queue failed");
+            ScheduleChunkStreaming();
+        }
+    }
+
+    private void QueueChunkBuildCore(RenderChunkKey key, bool bypassDebounce, bool draft)
+    {
         if (!_renderChunksEnabled) return;
         // Layer bases captured below must match the atlas the renderer will hold.
         SyncBlockAtlas();
@@ -68,17 +99,6 @@ public partial class MainWindow
         bool farNow = IsFarOnlyNow(key);
         bool farOnly = draft || (farNow && (!_chunkMeshesStale.Contains(key) || _farOnlyChunks.Contains(key)));
         draft &= !farNow;
-        if (draft) _awaitingUpgrade.Add(key);
-        if (farOnly) _farOnlyChunks.Add(key);
-        else _farOnlyChunks.Remove(key);
-        _chunkMeshesKnown.Add(key);
-        _chunkMeshesRefused.Remove(key);
-        ReserveChunkBytes(key);
-        Interlocked.Increment(ref _activeChunkBuildJobs);
-
-        // Build generation is advanced when a job starts and invalidated immediately
-        // by every subsequent edit. A stale worker can never publish over a new mesh.
-        long version = _chunkBuildVersions.Advance(key);
         long snapshotPreparationStart = System.Diagnostics.Stopwatch.GetTimestamp();
         int indexedCellCount = hasBlocks
             ? indexedCells!.Sum(span => span.Length)
@@ -267,9 +287,6 @@ public partial class MainWindow
         }
         int[] boundaryPartialCustomSnapshot = boundaryPartialCustomIndices.ToArray();
         BlockCellSnapshot[] customShapeCellsSnapshot = customShapeCells.ToArray();
-        var buildCancellation = CancellationTokenSource.CreateLinkedTokenSource(_renderShutdown.Token);
-        _chunkBuildCancellations[key] = buildCancellation;
-        var token = buildCancellation.Token;
         string[] partialCustomShapeIdsSnapshot = partialCustomShapeIds.ToArray();
         // Worker jobs must never read the live UI-owned material lookup while the
         // editor can rebuild it after a texture/resource change.
@@ -284,6 +301,22 @@ public partial class MainWindow
         bool greedyMeshing = _greedyMeshingEnabled;
         bool faceCulling = _blockFaceCullingEnabled;
         bool ambientOcclusion = _blockAmbientOcclusionEnabled;
+
+        // Commit queue ownership only after every dispatcher-side snapshot has been
+        // captured successfully. A snapshot exception must not leave a phantom active
+        // job that blocks all later chunk admissions.
+        if (draft) _awaitingUpgrade.Add(key);
+        if (farOnly) _farOnlyChunks.Add(key);
+        else _farOnlyChunks.Remove(key);
+        _chunkMeshesKnown.Add(key);
+        _chunkMeshesRefused.Remove(key);
+        ReserveChunkBytes(key);
+        Interlocked.Increment(ref _activeChunkBuildJobs);
+        long version = _chunkBuildVersions.Advance(key);
+        var buildCancellation = CancellationTokenSource.CreateLinkedTokenSource(_renderShutdown.Token);
+        _chunkBuildCancellations[key] = buildCancellation;
+        var token = buildCancellation.Token;
+
         _ = Task.Run(async () =>
         {
             long queueStart = System.Diagnostics.Stopwatch.GetTimestamp();
