@@ -286,6 +286,12 @@ public partial class MainWindow : Window
     {
         Interval = TimeSpan.FromMilliseconds(ChunkStreamDelayMilliseconds)
     };
+    // GPU-refused chunks are retried slowly while the camera is stationary. This
+    // avoids leaving permanent holes without spinning the CPU on a full GPU.
+    private readonly DispatcherTimer _chunkGpuRetryTimer = new(DispatcherPriority.Background)
+    {
+        Interval = TimeSpan.FromSeconds(5)
+    };
     private int _lastStreamCameraChunkX = int.MinValue;
     private int _lastStreamCameraChunkY = int.MinValue;
     private int _lastStreamCameraChunkZ = int.MinValue;
