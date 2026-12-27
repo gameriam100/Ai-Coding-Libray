@@ -243,14 +243,29 @@ internal sealed partial class VoxelOpenGlRenderer
             Volatile.Write(ref _lastGpuShortage, (int)GpuShortage.Vertices);
             Interlocked.Exchange(ref _lastRejectedUploadBytes, (long)vertices.Length * BytesPerVertex);
             MemoryBudget.NoteGpuRefusal((long)capacity);
+            System.Diagnostics.Trace.WriteLine(
+                "[VoxelForge GPU far-mesh upload refused] region=" + build.Region +
+                " reason=Vertices bytes=" + (long)vertices.Length * BytesPerVertex);
             if (needed)
             {
                 NoteDropped(room!.Incoming, GpuShortage.Vertices);
-                int chunksBefore = _evictedChunks.Count;
-                DropRegion((build.Region.X, build.Region.Y, build.Region.Z));
-                Interlocked.Increment(ref _gpuEvictedRegionCount);
-                int removedChunks = _evictedChunks.Count - chunksBefore;
-                if (removedChunks > 0) Interlocked.Add(ref _gpuEvictedChunkCount, removedChunks);
+                var regionKey = (build.Region.X, build.Region.Y, build.Region.Z);
+                RoomCandidate regionCandidate = GpuRoom.Region(regionKey,
+                    Enumerable.Range(0, 8).Select(i => ChunkOf(regionKey, i)), true, room.Center, room.Focus);
+                if (CanEvict(regionCandidate, room.Focus))
+                {
+                    int chunksBefore = _evictedChunks.Count;
+                    DropRegion(regionKey, "GPU Vertices pressure; far-mesh upload could not fit");
+                    Interlocked.Increment(ref _gpuEvictedRegionCount);
+                    int removedChunks = _evictedChunks.Count - chunksBefore;
+                    if (removedChunks > 0) Interlocked.Add(ref _gpuEvictedChunkCount, removedChunks);
+                }
+                else
+                {
+                    System.Diagnostics.Trace.WriteLine(
+                        "[VoxelForge GPU region eviction blocked] region=" + regionKey +
+                        " reason=contains chunk intersecting active render distance");
+                }
             }
             else (mesh.RefusedRevision, mesh.RefusedAtFree) = (build.Revision, _vertexFrees);
             return false;
