@@ -123,6 +123,37 @@ internal static class BakedChunkMesherDiagnostics
                 "Interior geometry must remain visible when neighboring custom blocks only partially cover their faces.");
     }
 
+    private static void VerifyCoplanarInteriorFacesMergeAcrossPlacements()
+    {
+        var leftData = new bool[16 * 16 * 16];
+        var rightData = new bool[16 * 16 * 16];
+        leftData[15 + 16 * (8 + 16 * 8)] = true;
+        rightData[0 + 16 * (8 + 16 * 8)] = true;
+        BakedBlockShape left = BakedBlockShape.For(leftData, null, null);
+        BakedBlockShape right = BakedBlockShape.For(rightData, null, null);
+        if (left.DetailQuadCount == 0 || right.DetailQuadCount == 0)
+            throw new InvalidOperationException("The merge fixture must contain interior microvoxel faces.");
+
+        BakedPlacement[] placements =
+        [
+            new BakedPlacement(0, 0, 0, 12, left, null),
+            new BakedPlacement(1, 0, 0, 12, right, null)
+        ];
+        var output = new List<PackedVoxelVertex>();
+        BakedChunkMesher.Build(placements, static (_, _, _) => false, static (_, _, _) => null,
+            static (_, _, _, _) => 7, false, 0, 0, 0, output, CancellationToken.None);
+
+        int unmergedVertexCount = (left.Quads.Length + right.Quads.Length) * 4;
+        if (output.Count >= unmergedVertexCount)
+            throw new InvalidOperationException(
+                "Compatible coplanar interior faces from adjacent placements were not merged.");
+        if (output.Count % 4 != 0)
+            throw new InvalidOperationException("Merged custom geometry must contain complete quads.");
+        if (output.Any(vertex => vertex.Layer < 12 || vertex.Layer > 14 ||
+            vertex.Sunlight != byte.MaxValue || vertex.Reserved != 0))
+            throw new InvalidOperationException("Merging interior faces changed their material or lighting attributes.");
+    }
+
     private static void VerifyRaySplit()
     {
         var slabData = new bool[4096];
@@ -171,6 +202,7 @@ internal static class BakedChunkMesherDiagnostics
         VerifyFaceCullingSetting();
         VerifyPartialCustomNeighborsPreserveExposedGeometry();
         VerifyPartialNeighborsDoNotHideCustomBlockDetail();
+        VerifyCoplanarInteriorFacesMergeAcrossPlacements();
         VerifyRaySplit();
 
         var shapeData = new bool[16 * 16 * 16];
