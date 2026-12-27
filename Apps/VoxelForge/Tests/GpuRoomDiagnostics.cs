@@ -57,16 +57,18 @@ internal static class GpuRoomDiagnostics
 
     private static void ActiveDistanceProtection()
     {
-        Require(StreamingPolicy.IsWithinActiveRenderDistance(0, 0, 0, 8, 8, 8, 16),
+        Require(StreamingPolicy.IsWithinActiveRenderDistance(0, 0, 0, 8, 8, 8, 16, 4),
             "The camera chunk is protected.");
-        Require(StreamingPolicy.IsWithinActiveRenderDistance(1, 0, 0, 8, 8, 8, 24),
-            "A chunk inside the active radius is protected.");
-        Require(StreamingPolicy.IsWithinActiveRenderDistance(2, 0, 0, 8, 8, 8, 24),
-            "A chunk crossing the active-radius boundary is protected.");
-        Require(!StreamingPolicy.IsWithinActiveRenderDistance(3, 0, 0, 8, 8, 8, 24),
-            "A chunk wholly beyond the active radius remains eligible.");
-        Require(!StreamingPolicy.IsWithinActiveRenderDistance(4, 0, 0, 8, 8, 8, 0),
-            "No active radius means no distance protection.");
+        Require(StreamingPolicy.IsWithinActiveRenderDistance(1, 2, 0, 8, 8, 8, 24, 3),
+            "A chunk inside the horizontal and vertical active ranges is protected.");
+        Require(StreamingPolicy.IsWithinActiveRenderDistance(2, 0, 0, 8, 8, 8, 24, 3),
+            "A chunk crossing the horizontal active-range boundary is protected.");
+        Require(!StreamingPolicy.IsWithinActiveRenderDistance(3, 0, 0, 8, 8, 8, 24, 3),
+            "A chunk wholly beyond the horizontal active range remains eligible.");
+        Require(!StreamingPolicy.IsWithinActiveRenderDistance(0, 4, 0, 8, 8, 8, 24, 3),
+            "A chunk beyond the vertical active range remains eligible.");
+        Require(!StreamingPolicy.IsWithinActiveRenderDistance(4, 0, 0, 8, 8, 8, 0, 3),
+            "No active horizontal radius means no distance protection.");
     }
 
     private static void Victims()
