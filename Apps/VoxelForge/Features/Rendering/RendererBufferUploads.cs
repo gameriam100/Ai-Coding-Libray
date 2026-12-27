@@ -204,7 +204,7 @@ internal sealed partial class VoxelOpenGlRenderer
             if (firstError == ErrorCode.NoError) firstError = error;
         }
         if (firstError == ErrorCode.NoError) return true;
-        _chunkVertexUploadFailed = true;
+        _chunkGpuUploadFailed = true;
         if (firstError == ErrorCode.OutOfMemory) MemoryBudget.NoteGpuOutOfMemory();
         System.Diagnostics.Trace.WriteLine(
             $"Chunk vertex upload failed at ({key.X}, {key.Y}, {key.Z}): OpenGL {firstError}; " +
