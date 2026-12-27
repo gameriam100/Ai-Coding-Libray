@@ -89,6 +89,16 @@ internal static class StreamingPolicy
         return tier * TierWeight + Math.Min(here, ahead);
     }
 
+    public static bool IsWithinActiveRenderDistance(int chunkX, int chunkY, int chunkZ,
+        double x, double y, double z, double radius)
+    {
+        if (radius <= 0) return false;
+        double dx = chunkX * (double)ChunkSize + 8 - x;
+        double dy = chunkY * (double)ChunkSize + 8 - y;
+        double dz = chunkZ * (double)ChunkSize + 8 - z;
+        return dx * dx + dy * dy + dz * dz <= radius * radius;
+    }
+
     public static int Chunk(double block) => (int)Math.Floor(block / ChunkSize);
 
     /// <summary>
