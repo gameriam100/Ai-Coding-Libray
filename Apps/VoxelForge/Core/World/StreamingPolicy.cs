@@ -11,7 +11,8 @@ internal sealed record StreamingFocus(
     double ForwardX, double ForwardZ,
     Func<(int X, int Y, int Z), bool>? IsCached = null,
     double DrawnBlocks = 0,
-    double ActiveRenderBlocks = 0)
+    double ActiveRenderBlocks = 0,
+    int ActiveVerticalChunks = 0)
 {
     private static StreamingFocus? _current;
     public static StreamingFocus? Current
@@ -90,18 +91,19 @@ internal static class StreamingPolicy
     }
 
     public static bool IsWithinActiveRenderDistance(int chunkX, int chunkY, int chunkZ,
-        double x, double y, double z, double radius)
+        double x, double y, double z, double horizontalRadius, int verticalRadiusChunks = 0)
     {
-        if (radius <= 0) return false;
-        // Measure to the nearest point on the chunk AABB, not its center. Otherwise
-        // chunks crossing the render-distance boundary could be evicted while partly visible.
+        if (horizontalRadius <= 0 || verticalRadiusChunks < 0) return false;
+        // The renderer uses a circular horizontal range and a separate vertical chunk
+        // range. Measure horizontal distance to the nearest point on the chunk AABB so
+        // chunks crossing the view boundary are protected even when their centers are out.
         double dx = Math.Max(0, Math.Max(chunkX * (double)ChunkSize - x,
             x - (chunkX + 1d) * ChunkSize));
-        double dy = Math.Max(0, Math.Max(chunkY * (double)ChunkSize - y,
-            y - (chunkY + 1d) * ChunkSize));
         double dz = Math.Max(0, Math.Max(chunkZ * (double)ChunkSize - z,
             z - (chunkZ + 1d) * ChunkSize));
-        return dx * dx + dy * dy + dz * dz <= radius * radius;
+        long verticalDelta = Math.Abs((long)chunkY - Chunk(y));
+        return dx * dx + dz * dz <= horizontalRadius * horizontalRadius &&
+            verticalDelta <= verticalRadiusChunks;
     }
 
     public static int Chunk(double block) => (int)Math.Floor(block / ChunkSize);
