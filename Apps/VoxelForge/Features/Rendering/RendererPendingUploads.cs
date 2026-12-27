@@ -322,8 +322,20 @@ internal sealed partial class VoxelOpenGlRenderer
             }
         }
 
+        if (!TrySetChunkLight(key, mesh.Light, out int lightSlot))
+        {
+            if (capacity > 0)
+            {
+                _chunkVertexRanges.Free(offset, capacity);
+                _vertexFrees++;
+            }
+            ReleaseRayChunk(ray);
+            if (lightAdded) RemoveChunkLight(key);
+            return false;
+        }
+
         var uploaded = new ChunkGpuMesh(offset, mesh.VertexCount, mesh.IndexCount, capacity,
-            SetChunkLight(key, mesh.Light), mesh.FarOnly);
+            lightSlot, mesh.FarOnly);
         _visibility.Set(key, mesh.Connectivity);
         UpsertResidentChunkEntry(key, uploaded);
         _chunks[key] = uploaded;
