@@ -67,13 +67,14 @@ internal sealed partial class VoxelOpenGlRenderer
         // What is beyond the view already costs nothing that is in it.
         if (!room.Incoming.Cached && room.Incoming.Radius > GpuViewCap.Radius) return false;
         if (!GpuRoom.TryNext(room.Candidates!, ref room.Cursor, room.Incoming,
-                candidate => Frees(candidate, shortage), out RoomCandidate victim))
+                candidate => Frees(candidate, shortage) && CanEvict(candidate, room.Focus), out RoomCandidate victim))
             return false;
         NoteDropped(victim, shortage);
+        string reason = "GPU " + shortage + " pressure; farthest eligible allocation";
         if (victim.Region)
         {
             int chunksBefore = _evictedChunks.Count;
-            DropRegion(victim.Key);
+            DropRegion(victim.Key, reason);
             Interlocked.Increment(ref _gpuEvictedRegionCount);
             int removedChunks = _evictedChunks.Count - chunksBefore;
             if (removedChunks > 0) Interlocked.Add(ref _gpuEvictedChunkCount, removedChunks);
@@ -81,6 +82,7 @@ internal sealed partial class VoxelOpenGlRenderer
         else
         {
             EvictChunk(victim.Key);
+            System.Diagnostics.Trace.WriteLine("[VoxelForge GPU eviction] chunk=" + victim.Key + " reason=" + reason);
             _evictedChunks.Add(victim.Key);
             Interlocked.Increment(ref _gpuEvictedChunkCount);
         }
@@ -129,6 +131,26 @@ internal sealed partial class VoxelOpenGlRenderer
         room.Candidates = candidates;
     }
 
+    private bool CanEvict(in RoomCandidate candidate, StreamingFocus? focus)
+    {
+        // Cached means cheaper to rebuild, not safe to remove from the visible view.
+        // Cached candidates still obey the active-distance guard; only distant cached
+        // chunks get the first-priority eviction preference.
+        if (focus is null) return true;
+        double radius = focus.ActiveRenderBlocks;
+        if (focus.DrawnBlocks > 0) radius = radius > 0 ? Math.Min(radius, focus.DrawnBlocks) : focus.DrawnBlocks;
+        if (radius <= 0) return true;
+        int count = candidate.Region ? 8 : 1;
+        for (int i = 0; i < count; i++)
+        {
+            var key = candidate.Region ? ChunkOf(candidate.Key, i) : candidate.Key;
+            if (StreamingPolicy.IsWithinActiveRenderDistance(
+                key.X, key.Y, key.Z, focus.X, focus.Y, focus.Z, radius,
+                focus.ActiveVerticalChunks)) return false;
+        }
+        return true;
+    }
+
     private bool Frees(in RoomCandidate candidate, GpuShortage shortage)
     {
         bool Chunk((int X, int Y, int Z) key) => shortage switch
@@ -144,7 +166,7 @@ internal sealed partial class VoxelOpenGlRenderer
     }
 
     /// <summary>All chunks and far meshes of a region, at once.</summary>
-    private void DropRegion((int X, int Y, int Z) region)
+    private void DropRegion((int X, int Y, int Z) region, string reason)
     {
         for (int i = 0; i < 8; i++)
         {
@@ -152,6 +174,7 @@ internal sealed partial class VoxelOpenGlRenderer
             if (!_chunks.ContainsKey(key)) continue;
             EvictChunk(key);
             _evictedChunks.Add(key);
+            System.Diagnostics.Trace.WriteLine("[VoxelForge GPU eviction] chunk=" + key + " reason=" + reason);
         }
         if (_farRegions.Remove(new GraphicsRegionKey(region.X, region.Y, region.Z), out FarRegion? state))
             FreeFarMeshes(state);
