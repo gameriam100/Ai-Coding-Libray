@@ -130,6 +130,10 @@ public partial class MainWindow
         });
     }
 
+    /// <summary>How far past the closest unfinished chunk loading may go (three chunks).</summary>
+    private const double LoadBandBlocks = 48;
+    private double _loadReach = double.PositiveInfinity;
+
     private void UpdateChunkVisibility(bool force = false)
     {
         if (!_openGlAvailable || _renderShutdown.IsCancellationRequested ||
@@ -311,12 +315,16 @@ public partial class MainWindow
             long snapshotBudgetStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             long snapshotBudgetTicks = (long)(snapshotPreparationBudgetMs *
                 System.Diagnostics.Stopwatch.Frequency / 1000.0);
-            // A chunk that shows nothing is a hole; one that waits for full detail is on screen
-            // as far mesh already. Holes go first, except right beside the camera.
-            _deferredUpgrades.Clear();
             // Best chunk of those a slow machine does not draw just now.
             int hidden = -1;
-            bool drafting = HasManyHoles(Wanted);
+            // Near first: nothing loads far past the closest chunk still building, and the
+            // limit does not grow while meshes wait for the GPU.
+            double Distance(RenderChunkKey k) => Math.Sqrt(ChunkDistanceMath.GetChunkCenterDistanceSquared(
+                k.X, k.Y, k.Z, focus.X, focus.Y, focus.Z, RenderChunkSize));
+            double reach = double.PositiveInfinity;
+            foreach (RenderChunkKey k in _chunkBuildCancellations.Keys)
+                if (Wanted(k)) reach = Math.Min(reach, Distance(k) + LoadBandBlocks);
+            if (pendingUploads > 0) reach = Math.Min(reach, _loadReach);
             for (int i = 0; i < _cachedRenderChunkKeys.Length; i++)
             {
                 if (queued > 0 &&
@@ -335,11 +343,8 @@ public partial class MainWindow
                     if (hidden < 0) hidden = i;
                     continue;
                 }
-                if (AwaitsFullDetail(key) && !beside)
-                {
-                    _deferredUpgrades.Add(i);
-                    continue;
-                }
+                double distance = Distance(key);
+                if (!beside && distance > reach) continue;
                 if (!admission.TryAdmit(i))
                 {
                     // Chunks behind may stay out; a missing one in view shortens the distance.
@@ -349,26 +354,14 @@ public partial class MainWindow
                             horizontalRadiusChunks, verticalRadiusChunks);
                     break;
                 }
-                QueueChunkBuild(key, bypassDebounce: true,
-                    draft: drafting && !beside && !_chunkMeshesStale.Contains(key));
+                QueueChunkBuild(key, bypassDebounce: true);
+                if (_chunkBuildCancellations.ContainsKey(key)) reach = Math.Min(reach, distance + LoadBandBlocks);
                 queued++;
                 if (queued >= buildSlots) break;
             }
-            foreach (int i in _deferredUpgrades)
-            {
-                if (queued >= buildSlots || snapshotBudgetSpent) break;
-                if (queued > 0 &&
-                    System.Diagnostics.Stopwatch.GetTimestamp() - snapshotBudgetStarted >= snapshotBudgetTicks)
-                {
-                    snapshotBudgetSpent = true;
-                    break;
-                }
-                if (!admission.TryAdmit(i)) break;
-                QueueChunkBuild(_cachedRenderChunkKeys[i], bypassDebounce: true);
-                queued++;
-            }
+            _loadReach = reach;
             // Never counts as a shortfall: nothing that is on screen is missing.
-            if (hidden >= 0 && HasSpareTimeForHidden(queued) && admission.TryAdmit(hidden))
+            if (hidden >= 0 && Distance(_cachedRenderChunkKeys[hidden]) <= reach && HasSpareTimeForHidden(queued) && admission.TryAdmit(hidden))
             {
                 QueueChunkBuild(_cachedRenderChunkKeys[hidden], bypassDebounce: true);
                 _lastHiddenLoad = _streamingClock.ElapsedMilliseconds;

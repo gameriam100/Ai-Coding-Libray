@@ -30,10 +30,10 @@ internal static class RegionLod
     /// about 5 pixels wide.
     /// </summary>
     public static float Threshold(int level, float switchDistance) =>
-        level <= 1 ? switchDistance : switchDistance * (level == 2 ? 6f : 12f);
+        switchDistance * (1 << Math.Max(0, level - 1));
 
     /// <summary>Blocks per cube edge of a far level.</summary>
-    public static int CubeSize(int level) => level <= 1 ? 1 : 1 << (level - 1);
+    public static int CubeSize(int level) => level < Levels ? 1 : 2;
 
     /// <summary>A region keeps its current level inside the hysteresis band.</summary>
     public static int Level(int current, float distance, float switchDistance)

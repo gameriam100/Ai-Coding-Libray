@@ -51,11 +51,9 @@ internal static class RegionLodDiagnostics
             "A forced far mesh goes back to chunks in the band.");
         Require(RegionLod.Wanted(1, true, 109, 100, farOnly: false) == (1, false) &&
             RegionLod.Wanted(0, true, 95, 100, farOnly: false) == (0, false), "Forced ends.");
-        Require(RegionLod.Level(0, 599, 100) == 1 && RegionLod.Level(0, 609, 100) == 2 &&
-            RegionLod.Level(2, 595, 100) == 2 && RegionLod.Level(2, 591, 100) == 1, "Level 2 at six times.");
-        Require(RegionLod.Level(0, 1209, 100) == 3 && RegionLod.Level(3, 1195, 100) == 3 &&
-            RegionLod.Level(2, 1205, 100) == 2, "Level 3 at twelve times.");
-        Require(RegionLod.CubeSize(1) == 1 && RegionLod.CubeSize(2) == 2 && RegionLod.CubeSize(3) == 4, "Cube sizes.");
+        Require(RegionLod.Level(0, 209, 100) == 2 && RegionLod.Level(2, 195, 100) == 2, "Level 2 at two times.");
+        Require(RegionLod.Level(0, 409, 100) == 3 && RegionLod.Level(3, 395, 100) == 3, "Level 3 at four times.");
+        Require(RegionLod.CubeSize(1) == 1 && RegionLod.CubeSize(2) == 1 && RegionLod.CubeSize(3) == 2, "Cube sizes.");
     }
 
     private static void VerifySwap()
@@ -213,7 +211,7 @@ internal static class RegionLodDiagnostics
         builder.SetCube(1, 1, 1, 4);
         builder.SetCube(0, 1, 0, 4);
         var chunks = new Dictionary<(int, int, int), FarChunk> { [(0, 0, 0)] = builder.Build() };
-        foreach (int level in new[] { 2, 3 })
+        foreach (int level in new[] { 3 })
         {
             float size = RegionLod.CubeSize(level);
             List<PackedVoxelVertex> output = Mesh(chunks, level);
@@ -227,15 +225,15 @@ internal static class RegionLodDiagnostics
         // A pillar stays one block wide.
         var pillar = new FarChunkBuilder();
         for (int y = 0; y < 4; y++) pillar.SetCube(1, y, 1, 1);
-        List<PackedVoxelVertex> post = Mesh(new() { [(0, 0, 0)] = pillar.Build() }, 2);
+        List<PackedVoxelVertex> post = Mesh(new() { [(0, 0, 0)] = pillar.Build() }, 3);
         Require(post.Count > 0 && post.All(v => Position(v).X is >= 0.99f and <= 2.01f &&
             Position(v).Z is >= 0.99f and <= 2.01f) && MathF.Abs(post.Max(v => Position(v).Y) - 4f) < 0.01f,
             "A pillar must keep its outline.");
 
-        // A thin slab is not enough for a coarse cube, a thick one keeps its own height.
+        // A thin slab stays visible, a thick one keeps its own height.
         var thin = new FarChunkBuilder();
         thin.AddBox(0, 0, 0, 0, 0, 0, 16, 1, 16, 256, 5);
-        Require(Mesh(new() { [(0, 0, 0)] = thin.Build() }, 2).Count == 0, "Dust must go.");
+        Require(Mesh(new() { [(0, 0, 0)] = thin.Build() }, 3).Count == 6 * 4, "Thin 3D blocks stay.");
         var half = new FarChunkBuilder();
         half.AddBox(0, 0, 0, 0, 0, 0, 16, 8, 16, 2048, 5);
         List<PackedVoxelVertex> flat = Mesh(new() { [(0, 0, 0)] = half.Build() }, 2);
@@ -332,7 +330,7 @@ internal static class RegionLodDiagnostics
             for (int z = 0; z < 2; z++)
                 if (complete || y + z == 0) next.SetCube(0, y, z, 1);
             var chunks = new Dictionary<(int, int, int), FarChunk> { [(1, 0, 0)] = mine.Build(), [(2, 0, 0)] = next.Build() };
-            bool faced = Mesh(chunks, 2).Any(v => (v.Normal & 7) == 2);
+            bool faced = Mesh(chunks, 3).Any(v => (v.Normal & 7) == 2);
             Require(faced != complete, "A border face must go only behind a solid area.");
         }
     }
@@ -431,7 +429,7 @@ internal static class RegionLodDiagnostics
         assembler.AddTo(builder);
         FarChunk chunk = builder.Build();
         Require(chunk.Cells is null && chunk.Boxes.Length == 1 &&
-            chunk.Boxes[0] == new FarBox(1, 2, 3, 0, 0, 0, 16, 8, 16, 4, FarShapeMask.Of(layers)),
+            chunk.Boxes[0] == new FarBox(1, 2, 3, 0, 0, 0, 16, 8, 16, 4, FarShapeMask.Of(layers), Fine: FarShapeMask.Fine(layers)),
             "A half shape keeps its bounds and its 4x4x4 form.");
 
         Array.Fill(layers, (ushort)9);

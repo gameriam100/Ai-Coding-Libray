@@ -17,6 +17,9 @@ using System.Windows.Threading;
 namespace VoxelForge.Native;
 public partial class MainWindow
 {
+    // Shown in the copied diagnostics. The peak is approximate across workers.
+    private double _lastMeshBuildMs, _peakMeshBuildMs;
+
     private void QueueChunkBuild(RenderChunkKey key, bool bypassDebounce = false, bool draft = false)
     {
         if (!_renderChunksEnabled) return;
@@ -419,6 +422,8 @@ public partial class MainWindow
                     long allocatedBytes = Math.Max(0, GC.GetAllocatedBytesForCurrentThread() - allocationStart);
                     if (buildCompleted)
                     {
+                        Volatile.Write(ref _lastMeshBuildMs, meshBuildMs);
+                        if (meshBuildMs > Volatile.Read(ref _peakMeshBuildMs)) Volatile.Write(ref _peakMeshBuildMs, meshBuildMs);
                         _performancePhases.RecordChunkMeshBuild(meshBuildMs, allocatedBytes, inputCellCount, _cpuWorkerScheduler.ActiveWorkers);
                         _cpuWorkerScheduler.RecordBuild(concurrencyLevel, meshBuildMs, allocatedBytes, inputCellCount);
                     }

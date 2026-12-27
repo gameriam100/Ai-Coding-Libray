@@ -13,6 +13,7 @@ internal sealed partial class VoxelOpenGlRenderer
 {
     // Rebuilds keep their old mesh on screen and can wait; a region that shows nothing cannot.
     private const int MaxFarBuildsInFlight = 4, MaxFirstFarBuildsInFlight = 32;
+    private const int FarSettleMilliseconds = 250;
 
     private sealed class FarMesh
     {
@@ -26,6 +27,7 @@ internal sealed partial class VoxelOpenGlRenderer
     private sealed class FarRegion
     {
         public long Revision;
+        public long ChangedAt;
         public bool Building;
         public bool Forced;
         public readonly LevelSwap Swap = new();
@@ -73,7 +75,9 @@ internal sealed partial class VoxelOpenGlRenderer
 
         void Touch(GraphicsRegionKey touched)
         {
-            if (_farRegions.TryGetValue(touched, out FarRegion? state)) state.Revision++;
+            if (!_farRegions.TryGetValue(touched, out FarRegion? state)) return;
+            state.Revision++;
+            state.ChangedAt = Environment.TickCount64;
         }
     }
 
@@ -100,7 +104,10 @@ internal sealed partial class VoxelOpenGlRenderer
             state.At(level).RefusedRevision != state.Revision || state.At(level).RefusedAtFree != _vertexFrees);
         int build = Due(wanted) ? wanted : Due(swap.Level) ? swap.Level : 0;
         bool showsNothing = farOnly && swap.Level == 0;
-        if (build > 0 && !state.Building &&
+        // Rebuild once chunks stop arriving, not after each one. A region showing nothing never waits.
+        bool settling = !showsNothing && Environment.TickCount64 - state.ChangedAt < FarSettleMilliseconds;
+        if (build > 0 && settling) Invalidated?.Invoke(); // Ask for another frame so it still builds.
+        if (build > 0 && !state.Building && !settling &&
             _farBuildsInFlight < (showsNothing ? MaxFirstFarBuildsInFlight : MaxFarBuildsInFlight))
             StartFarBuild(region, state, build);
 

@@ -40,7 +40,7 @@ internal sealed record RayShapeEntry(RayShapeData Shape, ushort LayerBase, ushor
     public void AddTo(FarChunkBuilder far, int x, int y, int z) =>
         far.AddBox(x, y, z, Shape.MinX, Shape.MinY, Shape.MinZ, Shape.MaxX, Shape.MaxY, Shape.MaxZ,
             Shape.OccupiedCount, Dominant, FarShapeMask.Of(Layers), Micro,
-            _pictured ? null : FarShapeMask.Colors(Layers));
+            _pictured ? null : FarShapeMask.Colors(Layers), FarShapeMask.Fine(Layers));
 
     public static RayShapeEntry? From(ushort[] layersPlusOne)
     {
