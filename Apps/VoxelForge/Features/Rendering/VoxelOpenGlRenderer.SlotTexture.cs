@@ -99,14 +99,29 @@ internal sealed partial class VoxelOpenGlRenderer
             return true;
         }
 
-        public void Upload<T>(int slot, T[] texels) where T : struct
+        public bool Upload<T>(int slot, T[] texels) where T : struct
         {
             (int x, int y, int z) = grid.Origin(slot);
+            // Drain unrelated errors first so this result belongs to this slot upload.
+            DrainGlErrors();
             GL.ActiveTexture(TextureUnit.Texture7);
             GL.BindTexture(TextureTarget.Texture3D, Texture);
             GL.TexSubImage3D(TextureTarget.Texture3D, 0, x, y, z, grid.SizeX, grid.SizeY, grid.SizeZ,
                 format, type, texels);
             GL.ActiveTexture(TextureUnit.Texture0);
+            ErrorCode firstError = ErrorCode.NoError;
+            for (int i = 0; i < 16; i++)
+            {
+                ErrorCode error = GL.GetError();
+                if (error == ErrorCode.NoError) break;
+                if (firstError == ErrorCode.NoError) firstError = error;
+            }
+            if (firstError == ErrorCode.NoError) return true;
+            _chunkGpuUploadFailed = true;
+            if (firstError == ErrorCode.OutOfMemory) MemoryBudget.NoteGpuOutOfMemory();
+            System.Diagnostics.Trace.WriteLine(
+                $"3D chunk texture slot upload failed: OpenGL {firstError}, slot {slot}, texture {Texture}.");
+            return false;
         }
 
         public void Bind(TextureUnit unit)
