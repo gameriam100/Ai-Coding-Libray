@@ -114,7 +114,7 @@ public partial class MainWindow
         // Only a level first-person view has a front; an orbit camera sees all sides.
         bool sided = _isInteractive && Math.Abs(_pitch) < 1.2;
         _streamingFocus = new StreamingFocus(camera.X, camera.Y, camera.Z, ahead.X, ahead.Y, ahead.Z,
-            sided ? -Math.Sin(_yaw) : 0, sided ? -Math.Cos(_yaw) : 0, _meshCache.Contains, DrawnDistance.Blocks, _renderDistanceBlocks);
+            sided ? -Math.Sin(_yaw) : 0, sided ? -Math.Cos(_yaw) : 0, _meshCache.Contains, DrawnDistance.Blocks, _renderDistanceBlocks, VerticalRenderDistanceChunks);
         StreamingFocus.Current = _streamingFocus;
         return _streamingFocus;
     }
