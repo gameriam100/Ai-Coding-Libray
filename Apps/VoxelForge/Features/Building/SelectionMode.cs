@@ -62,7 +62,7 @@ public partial class MainWindow
     private void ApplySelectionModeLayout()
     {
         if (SectionSelection is not null)
-            SectionSelection.Visibility = BuildModeRules.UsesRegionSelection(_editorMode) ? Visibility.Visible : Visibility.Collapsed;
+            SectionSelection.Visibility = _selectionModeEnabled ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SelectionActionBox_SelectionChanged(object sender, SelectionChangedEventArgs e)

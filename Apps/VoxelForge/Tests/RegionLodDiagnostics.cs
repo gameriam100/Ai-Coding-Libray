@@ -13,13 +13,11 @@ internal static class RegionLodDiagnostics
         VerifyShapeMask();
         VerifyCoarseShapes();
         VerifyCoarseCubes();
-        VerifyMixedRegionCoarseLod();
         VerifyNoGaps();
         VerifyDropRadius();
         VerifyGpuCap();
         VerifyFarContent();
         VerifyInsideCube();
-        VerifyFarChunkFallback();
         VerifyFarPicture();
         Console.WriteLine("Region LOD diagnostics passed.");
     }
@@ -32,10 +30,10 @@ internal static class RegionLodDiagnostics
     private static void VerifySwitchDistance()
     {
         const double fov = Math.PI / 3;
-        Require(Math.Abs(RegionLod.SwitchDistance(1888, fov, 1) - 148.7f) < 0.3f, "11 pixel blocks.");
+        Require(Math.Abs(RegionLod.SwitchDistance(1888, fov, 1) - 102.2f) < 0.2f, "16 pixel blocks.");
         Require(RegionLod.SwitchDistance(320, fov, 1) == 48f, "Lower clamp.");
-        Require(RegionLod.SwitchDistance(8000, fov, 1) == 224f, "Upper clamp.");
-        Require(RegionLod.SwitchDistance(8000, fov, 0.75) == 168f, "Tier scale.");
+        Require(RegionLod.SwitchDistance(8000, fov, 1) == 160f, "Upper clamp.");
+        Require(RegionLod.SwitchDistance(8000, fov, 0.75) == 120f, "Tier scale.");
         Require(RegionLod.SwitchDistance(320, fov, 0.75) == 48f, "A weak tier keeps the minimum.");
         Require(RegionLod.DistanceToRegion(16, 16, 16, 0, 0, 0) == 0f, "Inside a region.");
         Require(RegionLod.DistanceToRegion(-6, 16, 40, 0, 0, 0) == 10f, "Nearest point of a region.");
@@ -53,8 +51,10 @@ internal static class RegionLodDiagnostics
             "A forced far mesh goes back to chunks in the band.");
         Require(RegionLod.Wanted(1, true, 109, 100, farOnly: false) == (1, false) &&
             RegionLod.Wanted(0, true, 95, 100, farOnly: false) == (0, false), "Forced ends.");
-        Require(RegionLod.Level(0, 209, 100) == 2 && RegionLod.Level(2, 195, 100) == 2, "Level 2 at two times.");
-        Require(RegionLod.Level(0, 409, 100) == 3 && RegionLod.Level(3, 395, 100) == 3, "Level 3 at four times.");
+        Require(RegionLod.Level(0, 599, 100) == 1 && RegionLod.Level(0, 609, 100) == 2 &&
+            RegionLod.Level(2, 595, 100) == 2 && RegionLod.Level(2, 591, 100) == 1, "Level 2 at six times.");
+        Require(RegionLod.Level(0, 1209, 100) == 3 && RegionLod.Level(3, 1195, 100) == 3 &&
+            RegionLod.Level(2, 1205, 100) == 2, "Level 3 at twelve times.");
         Require(RegionLod.CubeSize(1) == 1 && RegionLod.CubeSize(2) == 2 && RegionLod.CubeSize(3) == 4, "Cube sizes.");
     }
 
@@ -213,7 +213,7 @@ internal static class RegionLodDiagnostics
         builder.SetCube(1, 1, 1, 4);
         builder.SetCube(0, 1, 0, 4);
         var chunks = new Dictionary<(int, int, int), FarChunk> { [(0, 0, 0)] = builder.Build() };
-        foreach (int level in new[] { 3 })
+        foreach (int level in new[] { 2, 3 })
         {
             float size = RegionLod.CubeSize(level);
             List<PackedVoxelVertex> output = Mesh(chunks, level);
@@ -227,43 +227,20 @@ internal static class RegionLodDiagnostics
         // A pillar stays one block wide.
         var pillar = new FarChunkBuilder();
         for (int y = 0; y < 4; y++) pillar.SetCube(1, y, 1, 1);
-        List<PackedVoxelVertex> post = Mesh(new() { [(0, 0, 0)] = pillar.Build() }, 3);
+        List<PackedVoxelVertex> post = Mesh(new() { [(0, 0, 0)] = pillar.Build() }, 2);
         Require(post.Count > 0 && post.All(v => Position(v).X is >= 0.99f and <= 2.01f &&
             Position(v).Z is >= 0.99f and <= 2.01f) && MathF.Abs(post.Max(v => Position(v).Y) - 4f) < 0.01f,
             "A pillar must keep its outline.");
 
-        // A thin slab stays visible, a thick one keeps its own height.
+        // A thin slab is not enough for a coarse cube, a thick one keeps its own height.
         var thin = new FarChunkBuilder();
         thin.AddBox(0, 0, 0, 0, 0, 0, 16, 1, 16, 256, 5);
-        Require(Mesh(new() { [(0, 0, 0)] = thin.Build() }, 3).Count == 6 * 4, "Thin 3D blocks stay.");
+        Require(Mesh(new() { [(0, 0, 0)] = thin.Build() }, 2).Count == 0, "Dust must go.");
         var half = new FarChunkBuilder();
         half.AddBox(0, 0, 0, 0, 0, 0, 16, 8, 16, 2048, 5);
         List<PackedVoxelVertex> flat = Mesh(new() { [(0, 0, 0)] = half.Build() }, 2);
         Require(flat.Count == 6 * 4 && MathF.Abs(flat.Max(v => Position(v).Y) - 0.5f) < 0.01f &&
             MathF.Abs(flat.Max(v => Position(v).X) - 1f) < 0.01f, "Partial content keeps its bounds.");
-    }
-
-    private static void VerifyMixedRegionCoarseLod()
-    {
-        var builder = new FarChunkBuilder();
-        // Separated full cubes create many small faces at level 1.
-        for (int z = 0; z < 16; z += 2)
-        for (int x = 0; x < 16; x += 2)
-        for (int y = 0; y < 8; y++)
-            builder.SetCube(x, y, z, (ushort)(1 + (x + z) % 3));
-
-        // A partial 3D shape in the same region must not force those full cubes back to
-        // level-1 geometry. Its tight bounds and material remain represented at LOD3.
-        builder.AddBox(15, 15, 15, 1, 2, 3, 15, 14, 15, 1000, 8);
-        var chunks = new Dictionary<(int, int, int), FarChunk> { [(0, 0, 0)] = builder.Build() };
-        List<PackedVoxelVertex> fullDetail = Mesh(chunks, 1);
-        List<PackedVoxelVertex> coarse = Mesh(chunks, 3);
-
-        Require(coarse.Count < fullDetail.Count,
-            $"A mixed region did not reduce its ordinary cube geometry ({fullDetail.Count} -> {coarse.Count} vertices).");
-        Require(coarse.Any(v => v.Layer is >= 7 and <= 12 &&
-            Position(v).X >= 15.0f && Position(v).Y >= 15.0f && Position(v).Z >= 15.0f),
-            "The custom 3D shape disappeared from the coarse mixed-region mesh.");
     }
 
     // Whatever level draws a region, every block of it lies inside what is drawn, and a face on
@@ -351,13 +328,11 @@ internal static class RegionLodDiagnostics
             var mine = new FarChunkBuilder();
             mine.SetCube(15, 0, 0, 1);
             var next = new FarChunkBuilder();
-            // LOD3 aggregates 4x4x4 cells, so its complete neighbour must cover
-            // the entire 4x4 coarse face; one filled cell is deliberately incomplete.
-            for (int y = 0; y < 4; y++)
-            for (int z = 0; z < 4; z++)
-                if (complete || (y == 0 && z == 0)) next.SetCube(0, y, z, 1);
+            for (int y = 0; y < 2; y++)
+            for (int z = 0; z < 2; z++)
+                if (complete || y + z == 0) next.SetCube(0, y, z, 1);
             var chunks = new Dictionary<(int, int, int), FarChunk> { [(1, 0, 0)] = mine.Build(), [(2, 0, 0)] = next.Build() };
-            bool faced = Mesh(chunks, 3).Any(v => (v.Normal & 7) == 2);
+            bool faced = Mesh(chunks, 2).Any(v => (v.Normal & 7) == 2);
             Require(faced != complete, "A border face must go only behind a solid area.");
         }
     }
@@ -433,36 +408,6 @@ internal static class RegionLodDiagnostics
         Require(bases.ContainsKey("a") && !bases.ContainsKey("a#far"), "A full atlas drops the picture, not a block.");
     }
 
-    private static void VerifyFarChunkFallback()
-    {
-        var builder = new FarChunkBuilder();
-        builder.SetCube(0, 0, 0, 1);
-        builder.SetCube(15, 15, 15, 2);
-        builder.AddBox(8, 8, 8, 0, 0, 0, 16, 8, 16, 1024, 3);
-
-        FarChunk chunk = builder.Build();
-        for (int z = -2; z <= -1; z++)
-        for (int y = -2; y <= -1; y++)
-        for (int x = -2; x <= -1; x++)
-        {
-            PackedVoxelVertex[] fallback = FarRegionMesher.BuildChunkFallback(chunk, x, y, z);
-            Require(fallback.Length > 0 && fallback.Length % 4 == 0,
-                "A nonempty far-only chunk must produce complete fallback quads.");
-            float minX = (x & 1) * 16, minY = (y & 1) * 16, minZ = (z & 1) * 16;
-            for (int i = 0; i < fallback.Length; i++)
-            {
-                var position = Position(fallback[i]);
-                Require(position.X >= minX - 0.01f && position.X <= minX + 16.01f &&
-                    position.Y >= minY - 0.01f && position.Y <= minY + 16.01f &&
-                    position.Z >= minZ - 0.01f && position.Z <= minZ + 16.01f,
-                    "Fallback geometry escaped its owning 16^3 chunk in region-local coordinates.");
-            }
-        }
-
-        Require(FarRegionMesher.BuildChunkFallback(new FarChunk(null, Array.Empty<FarBox>()),
-            -1, -1, -1).Length == 0, "An empty far chunk produced fallback geometry.");
-    }
-
     private static void VerifyInsideCube()
     {
         var builder = new FarChunkBuilder();
@@ -486,7 +431,7 @@ internal static class RegionLodDiagnostics
         assembler.AddTo(builder);
         FarChunk chunk = builder.Build();
         Require(chunk.Cells is null && chunk.Boxes.Length == 1 &&
-            chunk.Boxes[0] == new FarBox(1, 2, 3, 0, 0, 0, 16, 8, 16, 4, FarShapeMask.Of(layers), Fine: FarShapeMask.Fine(layers)),
+            chunk.Boxes[0] == new FarBox(1, 2, 3, 0, 0, 0, 16, 8, 16, 4, FarShapeMask.Of(layers)),
             "A half shape keeps its bounds and its 4x4x4 form.");
 
         Array.Fill(layers, (ushort)9);

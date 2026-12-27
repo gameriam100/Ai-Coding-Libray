@@ -94,23 +94,6 @@ internal interface IVoxelRenderBackend : IDisposable
     int LastChunkCandidateCount { get; }
     int LastChunkResidentTestCount { get; }
     int LastChunkDrawSubmissionCount { get; }
-    int LastChunkFrustumCulledCount { get; }
-    int LastChunkCaveCulledCount { get; }
-    int LastFarFallbackChunkCount { get; }
-    int LastFarFallbackMissingChunkCount { get; }
-    int LastFarLod1RegionCount { get; }
-    int LastFarLod2RegionCount { get; }
-    int LastFarLod3RegionCount { get; }
-    int LastFarTransitionRegionCount { get; }
-    int PendingFarRegionBuildCount { get; }
-    int PendingFarRegionUploadCount { get; }
-    int AtlasUploadFailureCount { get; }
-    long ChunkUploadRefusalCount { get; }
-    long FarUploadRefusalCount { get; }
-    long GpuEvictedChunkCount { get; }
-    long GpuEvictedRegionCount { get; }
-    string LastGpuShortage { get; }
-    long LastRejectedUploadBytes { get; }
     long LastRayVoxelInstanceCount { get; }
     int LastRayVoxelBatchCount { get; }
     long LastRayVoxelProxyVertexCount { get; }
@@ -135,7 +118,7 @@ internal interface IVoxelRenderBackend : IDisposable
     void CancelPendingChunkUpload(int chunkX, int chunkY, int chunkZ);
     void RemoveChunk(int chunkX, int chunkY, int chunkZ);
     void ClearChunks();
-    void SetTextureAtlas(IReadOnlyList<byte[]> layers, Action<bool>? completed = null);
+    void SetTextureAtlas(IReadOnlyList<byte[]> layers);
     /// <summary>GL_MAX_ARRAY_TEXTURE_LAYERS; 0 until the context has been queried.</summary>
     int MaximumArrayTextureLayers { get; }
     void SetParticles(IReadOnlyList<ParticleInstance> particles, int? particleCount = null);

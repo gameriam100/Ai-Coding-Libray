@@ -99,13 +99,8 @@ internal sealed partial class VoxelOpenGlRenderer
         Invalidated?.Invoke();
     }
 
-    public void SetTextureAtlas(IReadOnlyList<byte[]> layers, Action<bool>? completed = null)
+    public void SetTextureAtlas(IReadOnlyList<byte[]> layers)
     {
-        if (_disposed)
-        {
-            completed?.Invoke(false);
-            return;
-        }
         int bytesPerLayer = TextureSize * TextureSize * 4;
         var copy = new byte[Math.Max(1, layers.Count)][];
         if (layers.Count == 0)
@@ -122,16 +117,12 @@ internal sealed partial class VoxelOpenGlRenderer
                     nameof(layers));
             copy[i] = layer;
         }
-        Action<bool>? superseded;
         lock (_commandSync)
         {
-            superseded = _pendingAtlasCompletion;
             _pendingAtlasLayers = copy;
-            _pendingAtlasCompletion = completed;
             _atlasUploadPending = true;
             Volatile.Write(ref _pendingGpuWork, 1);
         }
-        try { superseded?.Invoke(false); } catch { }
         Invalidated?.Invoke();
     }
 

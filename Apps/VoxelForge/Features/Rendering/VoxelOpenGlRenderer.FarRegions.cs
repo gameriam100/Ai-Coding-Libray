@@ -13,7 +13,6 @@ internal sealed partial class VoxelOpenGlRenderer
 {
     // Rebuilds keep their old mesh on screen and can wait; a region that shows nothing cannot.
     private const int MaxFarBuildsInFlight = 4, MaxFirstFarBuildsInFlight = 32;
-    private const int FarSettleMilliseconds = 250;
 
     private sealed class FarMesh
     {
@@ -27,7 +26,6 @@ internal sealed partial class VoxelOpenGlRenderer
     private sealed class FarRegion
     {
         public long Revision;
-        public long ChangedAt;
         public bool Building;
         public bool Forced;
         public readonly LevelSwap Swap = new();
@@ -75,9 +73,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
         void Touch(GraphicsRegionKey touched)
         {
-            if (!_farRegions.TryGetValue(touched, out FarRegion? state)) return;
-            state.Revision++;
-            state.ChangedAt = Environment.TickCount64;
+            if (_farRegions.TryGetValue(touched, out FarRegion? state)) state.Revision++;
         }
     }
 
@@ -104,10 +100,7 @@ internal sealed partial class VoxelOpenGlRenderer
             state.At(level).RefusedRevision != state.Revision || state.At(level).RefusedAtFree != _vertexFrees);
         int build = Due(wanted) ? wanted : Due(swap.Level) ? swap.Level : 0;
         bool showsNothing = farOnly && swap.Level == 0;
-        // Rebuild once chunks stop arriving, not after each one. A region showing nothing never waits.
-        bool settling = !showsNothing && Environment.TickCount64 - state.ChangedAt < FarSettleMilliseconds;
-        if (build > 0 && settling) Invalidated?.Invoke(); // Ask for another frame so it still builds.
-        if (build > 0 && !state.Building && !settling &&
+        if (build > 0 && !state.Building &&
             _farBuildsInFlight < (showsNothing ? MaxFirstFarBuildsInFlight : MaxFarBuildsInFlight))
             StartFarBuild(region, state, build);
 
@@ -119,13 +112,8 @@ internal sealed partial class VoxelOpenGlRenderer
         swap.Update(wanted, wanted == 0 || (state.At(wanted).HasMesh && (!Stale(wanted) || showsNothing)), now);
         // Keep one mesh per region once the old form has gone.
         if (wasSwapping && !swap.Swapping && swap.Level > 0)
-        {
             for (int level = 1; level <= RegionLod.Levels; level++)
                 if (level != swap.Level) FreeFarMesh(state.At(level), forget: true);
-            // The merged representation is now fully on screen. Release the temporary
-            // chunk-local meshes, but retain the far-only chunk metadata and CPU Far data.
-            ReleaseFarFallbackChunks(region);
-        }
         return swap.Level > 0 || swap.Swapping ? state : null;
     }
 
@@ -239,18 +227,10 @@ internal sealed partial class VoxelOpenGlRenderer
             }
             // Nothing farther is left: the old mesh's place is the last there is.
             if (mesh.Capacity > 0) { FreeFarMesh(mesh, forget: true); continue; }
-            Interlocked.Increment(ref _farUploadRefusalCount);
-            Volatile.Write(ref _lastGpuShortage, (int)GpuShortage.Vertices);
-            Interlocked.Exchange(ref _lastRejectedUploadBytes, (long)vertices.Length * BytesPerVertex);
-            MemoryBudget.NoteGpuRefusal((long)capacity);
             if (needed)
             {
                 NoteDropped(room!.Incoming, GpuShortage.Vertices);
-                int chunksBefore = _evictedChunks.Count;
                 DropRegion((build.Region.X, build.Region.Y, build.Region.Z));
-                Interlocked.Increment(ref _gpuEvictedRegionCount);
-                int removedChunks = _evictedChunks.Count - chunksBefore;
-                if (removedChunks > 0) Interlocked.Add(ref _gpuEvictedChunkCount, removedChunks);
             }
             else (mesh.RefusedRevision, mesh.RefusedAtFree) = (build.Revision, _vertexFrees);
             return false;
@@ -262,34 +242,6 @@ internal sealed partial class VoxelOpenGlRenderer
         _lastUploadedBytes += (long)vertices.Length * BytesPerVertex;
         (mesh.Offset, mesh.Capacity) = (offset, capacity);
         return true;
-    }
-
-    private void ReleaseFarFallbackChunks(GraphicsRegionKey region)
-    {
-        for (int i = 0; i < 8; i++)
-        {
-            var key = (region.X * 2 + (i & 1), region.Y * 2 + ((i >> 1) & 1),
-                region.Z * 2 + (i >> 2));
-            if (!_chunks.TryGetValue(key, out ChunkGpuMesh? mesh) || !mesh.FarOnly ||
-                mesh.VertexCapacityBytes <= 0)
-                continue;
-
-            _chunkVertexRanges.Free(mesh.VertexOffsetBytes, mesh.VertexCapacityBytes);
-            _vertexFrees++;
-            Interlocked.Add(ref _residentChunkVertexCount, -mesh.VertexCount);
-            Interlocked.Add(ref _residentChunkIndexCount, -mesh.IndexCount);
-            Interlocked.Add(ref _residentChunkVertexBufferBytes, -mesh.VertexCapacityBytes);
-
-            var withoutFallback = mesh with
-            {
-                VertexOffsetBytes = 0,
-                VertexCount = 0,
-                IndexCount = 0,
-                VertexCapacityBytes = 0
-            };
-            _chunks[key] = withoutFallback;
-            UpsertResidentChunkEntry(key, withoutFallback);
-        }
     }
 
     private void FreeFarMesh(FarMesh mesh, bool forget = false)

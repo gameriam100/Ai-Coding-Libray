@@ -33,8 +33,7 @@ public partial class MainWindow : Window
     private readonly HashSet<Cell> _attributeSelectedBlocks = new();
     private readonly HashSet<Cell> _lightSourceCellsPendingRefresh = new();
     private bool _attributePickMode;
-    // Published as an immutable snapshot after a successful GPU atlas replacement.
-    private Dictionary<string, int> _blockLayerBases = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _blockLayerBases = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<UIElement>> _paletteElementCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<BlockDefinition>> _paletteBlocksCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<BitmapSource, ImageBrush> _pixelPreviewBrushCache = new();
@@ -332,7 +331,6 @@ public partial class MainWindow : Window
     private bool _blockAtmosphericFadeEnabled;
     private bool _edgeDotsEnabled = true;
     private bool _gpuLimitEnabled = true;
-    private int _gpuLimitPercent = 50;
     private string _theme = "Dark";
     private bool _nearestBlockTexturesEnabled = true;
     private bool _smoothFarTexturesEnabled;

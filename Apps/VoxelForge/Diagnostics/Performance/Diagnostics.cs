@@ -248,7 +248,7 @@ public partial class MainWindow
         DateTime phaseCapturedAtUtc = _lastBenchmarkReport?.CapturedAtUtc ?? _lastPerformancePhaseWindowUtc;
         return new
         {
-            ReportSchema = "VoxelForge.PerformanceReport.v11",
+            ReportSchema = "VoxelForge.PerformanceReport.v10",
             CapturedAtUtc = DateTime.UtcNow,
             ApplicationVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "unknown",
             FirstPersonInput = CreateFirstPersonInputReport(),
@@ -332,30 +332,7 @@ public partial class MainWindow
                     CandidateChunks = _renderBackend.LastChunkCandidateCount,
                     ResidentMeshesFound = _renderBackend.LastChunkResidentTestCount,
                     DrawSubmissions = _renderBackend.LastChunkDrawSubmissionCount,
-                    FarRegionsDrawn = _renderBackend.LastFarRegionDrawCount,
-                    FrustumCulledChunks = _renderBackend.LastChunkFrustumCulledCount,
-                    CaveCulledChunks = _renderBackend.LastChunkCaveCulledCount,
-                    TemporaryFarFallbackChunks = _renderBackend.LastFarFallbackChunkCount,
-                    TemporaryFarFallbackMissingChunks = _renderBackend.LastFarFallbackMissingChunkCount,
-                    FarLod1Regions = _renderBackend.LastFarLod1RegionCount,
-                    FarLod2Regions = _renderBackend.LastFarLod2RegionCount,
-                    FarLod3Regions = _renderBackend.LastFarLod3RegionCount,
-                    FarTransitionRegions = _renderBackend.LastFarTransitionRegionCount,
-                    PendingFarRegionBuilds = _renderBackend.PendingFarRegionBuildCount,
-                    PendingFarRegionUploads = _renderBackend.PendingFarRegionUploadCount,
-                    AtlasUploadFailures = _renderBackend.AtlasUploadFailureCount,
-                    GpuChunkUploadRefusals = _renderBackend.ChunkUploadRefusalCount,
-                    GpuFarUploadRefusals = _renderBackend.FarUploadRefusalCount,
-                    GpuEvictedChunks = _renderBackend.GpuEvictedChunkCount,
-                    GpuEvictedRegions = _renderBackend.GpuEvictedRegionCount,
-                    LastGpuShortage = _renderBackend.LastGpuShortage,
-                    LastRejectedUploadBytes = _renderBackend.LastRejectedUploadBytes,
-                    GpuBudgetBytes = MemoryBudget.GpuLimitBytes,
-                    GpuTrackedBytes = MemoryBudget.GpuBytes,
-                    GpuVertexUsedBytes = MemoryBudget.GpuVertexUsedBytes,
-                    GpuVertexCapacityBytes = MemoryBudget.GpuVertexCapacityBytes,
-                    GpuRefusalEvents = MemoryBudget.GpuRefusalEvents,
-                    GpuRefusedBytes = MemoryBudget.GpuRefusedBytes
+                    FarRegionsDrawn = _renderBackend.LastFarRegionDrawCount
                 },
                 RayChunkRendering = new
                 {
@@ -556,10 +533,7 @@ public partial class MainWindow
             $"World: {_voxels.Count:N0} blocks | {_cellsByChunk.Count:N0} populated chunks | render distance {EffectiveRenderDistanceBlocks} blocks ({RenderDistanceChunks} chunks)",
             $"Viewport: {OpenGlViewport.ActualWidth:0} x {OpenGlViewport.ActualHeight:0} | native rolling FPS {Volatile.Read(ref _measuredFps):0} | last frame interval {frame.FrameCallbackIntervalMilliseconds:0.00} ms | render CPU {frame.CpuMilliseconds:0.00} ms",
             $"Settings: FPS cap={(_maxFrameRate <= 0 ? "Uncapped" : _maxFrameRate.ToString())} | scale={_renderResolutionScale:0.00} | greedy={_greedyMeshingEnabled} | face-cull={_blockFaceCullingEnabled} | AO={_blockAmbientOcclusionEnabled} | sunlight={_blockSunlightShadingEnabled}",
-            $"Chunk meshes: {_renderBackend.ResidentChunkMeshCount:N0} | packed vertices {PackedVoxelVertexBuilder.Stride} B (44 B float) | candidates {_renderBackend.LastChunkCandidateCount:N0} | resident tests {_renderBackend.LastChunkResidentTestCount:N0} | draws {_renderBackend.LastChunkDrawSubmissionCount:N0} | frustum/cave culled {_renderBackend.LastChunkFrustumCulledCount:N0}/{_renderBackend.LastChunkCaveCulledCount:N0}",
-            $"Far LOD: drawn {_renderBackend.LastFarRegionDrawCount:N0} | levels 1/2/3 {_renderBackend.LastFarLod1RegionCount:N0}/{_renderBackend.LastFarLod2RegionCount:N0}/{_renderBackend.LastFarLod3RegionCount:N0} | transitions {_renderBackend.LastFarTransitionRegionCount:N0} | fallback chunks {_renderBackend.LastFarFallbackChunkCount:N0} | missing fallback {_renderBackend.LastFarFallbackMissingChunkCount:N0} | builds/uploads {_renderBackend.PendingFarRegionBuildCount:N0}/{_renderBackend.PendingFarRegionUploadCount:N0} | atlas failures {_renderBackend.AtlasUploadFailureCount:N0}",
-            $"Chunk loading: mesh build last/peak {Volatile.Read(ref _lastMeshBuildMs):0}/{Volatile.Read(ref _peakMeshBuildMs):0} ms | building {_chunkBuildCancellations.Count:N0} | upload queue {_renderBackend.PendingChunkUploadCount:N0} | dropped {_chunkMeshesRefused.Count:N0} | view cap {(GpuViewCap.Radius == int.MaxValue ? "none" : GpuViewCap.Radius.ToString())} | last shortage {GpuViewCap.Shortage} | 3D ray instances {_renderBackend.LastRayVoxelInstanceCount:N0}",
-            $"GPU allocations: budget {FormatResourceBytes(MemoryBudget.GpuLimitBytes)} | tracked {FormatResourceBytes(MemoryBudget.GpuBytes)} | vertices {FormatResourceBytes(MemoryBudget.GpuVertexUsedBytes)}/{FormatResourceBytes(MemoryBudget.GpuVertexCapacityBytes)} | refused chunk/far {_renderBackend.ChunkUploadRefusalCount:N0}/{_renderBackend.FarUploadRefusalCount:N0} | evicted chunks/regions {_renderBackend.GpuEvictedChunkCount:N0}/{_renderBackend.GpuEvictedRegionCount:N0} | last {_renderBackend.LastGpuShortage} {FormatResourceBytes(_renderBackend.LastRejectedUploadBytes)} | driver refusals {MemoryBudget.GpuRefusalEvents:N0} ({FormatResourceBytes(MemoryBudget.GpuRefusedBytes)})",
+            $"Chunk meshes: {_renderBackend.ResidentChunkMeshCount:N0} | packed vertices {PackedVoxelVertexBuilder.Stride} B (44 B float) | chunk batches: candidates {_renderBackend.LastChunkCandidateCount:N0} | resident meshes {_renderBackend.LastChunkResidentTestCount:N0} | draw submissions {_renderBackend.LastChunkDrawSubmissionCount:N0} | far regions {_renderBackend.LastFarRegionDrawCount:N0}",
             $"First-person route: preferred {FirstPersonPointerInputRules.Resolve(_isInteractive, _interactiveMenuOpen, _rawMouseInput.IsRegistered, _renderHost.IsStarted)} | last accepted {_pointerButtonEventGate.LastAcceptedSource} {_pointerButtonEventGate.LastAcceptedButton} {(_pointerButtonEventGate.LastAcceptedPressed ? "down" : "up")}",
             $"Raw Input: registered {_rawMouseInput.IsRegistered} (attempted {_rawMouseInput.InitializationAttempted}), Win32 error {_rawMouseInput.LastErrorCode} | packets {_rawMouseInput.PacketCount:N0}, motion {_rawMouseInput.MotionPacketCount:N0}, buttons {_rawMouseInput.ButtonPacketCount:N0}, last packet age {_rawMouseInput.LastPacketAgeMilliseconds} ms, last button age {_rawMouseInput.LastButtonPacketAgeMilliseconds} ms",
             $"Pointer lock: desired {_pointerLockController.IsLocked}, clip applied {_pointerLockController.IsClipApplied}, last failure {_pointerLockController.LastFailure.Operation} Win32 {_pointerLockController.LastWin32ErrorCode} | native started {_renderHost.IsStarted}, capture enabled {_renderHost.PointerCaptureEnabled}, HWND owns capture {_renderHost.IsNativePointerCaptured}, native mask 0x{_renderHost.PointerButtonMask:X}",

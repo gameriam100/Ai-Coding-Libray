@@ -56,8 +56,7 @@ public partial class App : Application
     /// <summary>The two settings needed before the editor exists.</summary>
     private static (int RamLimitGb, string Theme) ReadStartupSettings()
     {
-        // Automatic default: a quarter of the memory this PC offers, 1 to 4 GB.
-        int ramLimitGb = (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (4L << 30), 1, 4);
+        int ramLimitGb = 4;
         string theme = ThemePalette.Dark;
         try
         {
