@@ -46,16 +46,18 @@ internal sealed partial class VoxelOpenGlRenderer
     }
 
     /// <summary>Stores a chunk's light in its reserved slot; slot 0 when it needs none.</summary>
-    private int SetChunkLight((int X, int Y, int Z) key, byte[]? light)
+    private bool TrySetChunkLight((int X, int Y, int Z) key, byte[]? light, out int resultSlot)
     {
+        resultSlot = 0;
         if (light is null)
         {
             RemoveChunkLight(key);
-            return 0;
+            return true;
         }
-        if (!_chunkLightSlots.TryGetValue(key, out int slot)) return 0;
-        UploadLightSlot(slot, light);
-        return slot;
+        if (!_chunkLightSlots.TryGetValue(key, out int slot)) return false;
+        if (!UploadLightSlot(slot, light)) return false;
+        resultSlot = slot;
+        return true;
     }
 
     private void RemoveChunkLight((int X, int Y, int Z) key)
@@ -69,10 +71,11 @@ internal sealed partial class VoxelOpenGlRenderer
         _chunkLightSlots.Clear();
     }
 
-    private void UploadLightSlot(int slot, byte[] light)
+    private bool UploadLightSlot(int slot, byte[] light)
     {
-        _light.Upload(slot, light);
+        if (!_light.Upload(slot, light)) return false;
         _lastUploadedBytes += light.Length;
+        return true;
     }
 
     private void UpdateCaveVisibility(RenderCameraState camera, double renderDistance, double verticalRenderDistance)
