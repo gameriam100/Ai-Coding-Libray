@@ -61,8 +61,10 @@ internal static class GpuRoomDiagnostics
             "The camera chunk is protected.");
         Require(StreamingPolicy.IsWithinActiveRenderDistance(1, 0, 0, 8, 8, 8, 24),
             "A chunk inside the active radius is protected.");
-        Require(!StreamingPolicy.IsWithinActiveRenderDistance(4, 0, 0, 8, 8, 8, 24),
-            "A distant chunk remains eligible.");
+        Require(StreamingPolicy.IsWithinActiveRenderDistance(2, 0, 0, 8, 8, 8, 24),
+            "A chunk crossing the active-radius boundary is protected.");
+        Require(!StreamingPolicy.IsWithinActiveRenderDistance(3, 0, 0, 8, 8, 8, 24),
+            "A chunk wholly beyond the active radius remains eligible.");
         Require(!StreamingPolicy.IsWithinActiveRenderDistance(4, 0, 0, 8, 8, 8, 0),
             "No active radius means no distance protection.");
     }
