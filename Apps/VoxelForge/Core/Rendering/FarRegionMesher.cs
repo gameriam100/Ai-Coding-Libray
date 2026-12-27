@@ -277,6 +277,22 @@ internal static class FarRegionMesher
         else BuildCubes(region, RegionLod.CubeSize(level), output, token);
     }
 
+    /// <summary>
+    /// Builds a temporary, chunk-local far representation in the owning 32^3 region's
+    /// coordinate space. It is uploaded with the far-only chunk and keeps it drawable
+    /// until the asynchronous merged-region mesh is ready.
+    /// </summary>
+    public static PackedVoxelVertex[] BuildChunkFallback(FarChunk chunk, int chunkX, int chunkY, int chunkZ,
+        CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(chunk);
+        var output = new List<PackedVoxelVertex>();
+        int localX = chunkX & 1, localY = chunkY & 1, localZ = chunkZ & 1;
+        Build((x, y, z) => x == localX && y == localY && z == localZ ? chunk : null,
+            output, token, level: 1);
+        return output.ToArray();
+    }
+
     private sealed class Region
     {
         private readonly FarChunk?[] _chunks;

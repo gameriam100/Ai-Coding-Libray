@@ -136,6 +136,7 @@ internal sealed partial class VoxelOpenGlRenderer
         if (residentChunkCount == 0 || _residentRegions.Count == 0)
         {
             PublishChunkSubmissionMetrics(residentChunkCount, 0, 0);
+            PublishChunkVisibilityDiagnostics(0, 0, 0, 0, 0, 0, 0, 0);
             return;
         }
 
@@ -216,14 +217,49 @@ internal sealed partial class VoxelOpenGlRenderer
         _dottedRegions.Clear();
         double now = System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalMilliseconds;
         bool swapping = false;
+        int frustumCulled = 0, caveCulled = 0;
+        int farFallbackChunks = 0, farFallbackMissingChunks = 0;
+        int farLod1 = 0, farLod2 = 0, farLod3 = 0, farTransitions = 0;
         UseBlockProgram(_blockProgram, _blockSolid);
         foreach (RenderRegionEntry regionEntry in _frontToBackRegions)
         {
-            if (!IsRegionInFrustum(regionEntry.Region, frustum) ||
-                !HasDrawableChunk(regionEntry, residentChunks, frustum)) continue;
+            if (!IsRegionInFrustum(regionEntry.Region, frustum))
+            {
+                frustumCulled += regionEntry.ChunkCount;
+                continue;
+            }
+            if (!HasDrawableChunk(regionEntry, residentChunks, frustum,
+                out int regionFrustumCulled, out int regionCaveCulled))
+            {
+                frustumCulled += regionFrustumCulled;
+                caveCulled += regionCaveCulled;
+                continue;
+            }
+            frustumCulled += regionFrustumCulled;
+            caveCulled += regionCaveCulled;
             GraphicsRegionKey region = regionEntry.Region;
             FarRegion? far = UpdateFarRegion(region, camera.Position, farDistance,
                 HasFarOnlyChunk(regionEntry, residentChunks), now);
+            if (far is not null)
+            {
+                if (far.Swap.Swapping) farTransitions++;
+                else
+                {
+                    switch (far.Swap.Level)
+                    {
+                        case 1: farLod1++; break;
+                        case 2: farLod2++; break;
+                        case 3: farLod3++; break;
+                    }
+                }
+            }
+            for (int i = 0; i < regionEntry.ChunkCount; i++)
+            {
+                ChunkGpuMesh mesh = residentChunks[regionEntry.FirstChunkIndex + i].Mesh;
+                if (!mesh.FarOnly) continue;
+                if (mesh.IndexCount > 0) farFallbackChunks++;
+                else if (far is null) farFallbackMissingChunks++;
+            }
             swapping |= far?.Swap.Swapping == true;
             // Regions that reach into the dots, or are changing level, wait for the second program.
             if (far?.Swap.Swapping == true || (edgeDots && RegionLod.TouchesEdge(camera.Position.X,
@@ -250,7 +286,23 @@ internal sealed partial class VoxelOpenGlRenderer
             skyLighting.Item1, skyLighting.Item2, skyLighting.Item3, skyLighting.Item4);
         PublishChunkSubmissionMetrics(residentChunkCount,
             visibleChunkCount + rayChunkCount, drawSubmissionCount + rayDrawCalls);
+        PublishChunkVisibilityDiagnostics(frustumCulled, caveCulled, farFallbackChunks,
+            farFallbackMissingChunks, farLod1, farLod2, farLod3, farTransitions);
         GL.BindVertexArray(0);
+    }
+
+    private void PublishChunkVisibilityDiagnostics(int frustumCulled, int caveCulled,
+        int farFallbackChunks, int farFallbackMissingChunks, int farLod1, int farLod2,
+        int farLod3, int farTransitions)
+    {
+        Volatile.Write(ref _lastChunkFrustumCulledCount, frustumCulled);
+        Volatile.Write(ref _lastChunkCaveCulledCount, caveCulled);
+        Volatile.Write(ref _lastFarFallbackChunkCount, farFallbackChunks);
+        Volatile.Write(ref _lastFarFallbackMissingChunkCount, farFallbackMissingChunks);
+        Volatile.Write(ref _lastFarLod1RegionCount, farLod1);
+        Volatile.Write(ref _lastFarLod2RegionCount, farLod2);
+        Volatile.Write(ref _lastFarLod3RegionCount, farLod3);
+        Volatile.Write(ref _lastFarTransitionRegionCount, farTransitions);
     }
 
     private bool IsChunkDrawable(in RenderChunkEntry chunk, in RenderFrustum frustum) =>
@@ -267,8 +319,10 @@ internal sealed partial class VoxelOpenGlRenderer
 
     // Cave culling and the frustum decide on the chunks, also when a far mesh stands in.
     private bool HasDrawableChunk(RenderRegionEntry regionEntry, List<RenderChunkEntry> residentChunks,
-        in RenderFrustum frustum)
+        in RenderFrustum frustum, out int frustumCulled, out int caveCulled)
     {
+        frustumCulled = 0;
+        caveCulled = 0;
         // Treat stale or malformed region metadata as an empty region rather than
         // allowing an index exception to abort the entire GL frame (including grid
         // and editor overlays). Validate both bounds and the identity of every
@@ -281,9 +335,26 @@ internal sealed partial class VoxelOpenGlRenderer
             regionEntry.Region,
             static chunk => chunk.Region))
             return false;
+
+        bool anyDrawable = false;
         for (int i = 0; i < regionEntry.ChunkCount; i++)
-            if (IsChunkDrawable(residentChunks[regionEntry.FirstChunkIndex + i], frustum)) return true;
-        return false;
+        {
+            RenderChunkEntry chunk = residentChunks[regionEntry.FirstChunkIndex + i];
+            Vector3 center = new(chunk.ChunkX * 16f + 8f, chunk.ChunkY * 16f + 8f,
+                chunk.ChunkZ * 16f + 8f);
+            if (!frustum.IntersectsSphere(center, 13.8565f))
+            {
+                frustumCulled++;
+                continue;
+            }
+            if (!_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
+            {
+                caveCulled++;
+                continue;
+            }
+            anyDrawable = true;
+        }
+        return anyDrawable;
     }
 
     private static bool HasFarOnlyChunk(RenderRegionEntry regionEntry, List<RenderChunkEntry> residentChunks)

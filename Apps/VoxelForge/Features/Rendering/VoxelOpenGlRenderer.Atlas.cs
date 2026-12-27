@@ -12,52 +12,117 @@ internal sealed partial class VoxelOpenGlRenderer
     public int MaximumArrayTextureLayers { get; private set; }
 
     /// <summary>
-    /// Uploads only the layers that changed. A larger texture is filled completely
-    /// before the old one is deleted.
+    /// Builds a complete replacement in a temporary texture. The live atlas is never
+    /// modified in place, so an allocation or upload failure leaves existing meshes
+    /// sampling the previous, internally consistent texture array.
     /// </summary>
-    private void UploadAtlas(byte[][] layers)
+    private bool UploadAtlas(byte[][] layers)
     {
         int maxLayers = MaximumArrayTextureLayers > 0 ? MaximumArrayTextureLayers : 256;
         int count = Math.Min(layers.Length, maxLayers);
-        if (count > _atlasCapacity)
+        if (count <= 0) return false;
+
+        int capacity = _atlasCapacity > 0 ? Math.Min(_atlasCapacity, maxLayers) : Math.Min(64, maxLayers);
+        if (capacity < count)
         {
-            // Spare room so that one new block does not reallocate the atlas.
-            int capacity = 64;
-            while (capacity < count + 16) capacity *= 2;
-            capacity = Math.Min(capacity, maxLayers);
-            int texture = GL.GenTexture();
+            while (capacity < count + 16 && capacity < maxLayers)
+                capacity = Math.Min(maxLayers, checked(capacity * 2));
+            capacity = Math.Max(capacity, count);
+        }
+
+        long replacementBytes = checked((long)capacity * AtlasTexelsPerLayer * 4);
+        if (!MemoryBudget.TryReserveGpu(replacementBytes))
+        {
+            System.Diagnostics.Trace.WriteLine(
+                $"Texture atlas replacement deferred: temporary copy needs {replacementBytes >> 20:N0} MB; " +
+                $"GPU budget has {Math.Max(0, MemoryBudget.GpuLimitBytes - MemoryBudget.GpuBytes) >> 20:N0} MB available.");
+            return false;
+        }
+
+        int replacement = 0;
+        bool committed = false;
+        bool outOfMemory = false;
+        try
+        {
             DrainGlErrors();
-            GL.BindTexture(TextureTarget.Texture2DArray, texture);
+            replacement = GL.GenTexture();
+            if (replacement == 0)
+            {
+                AtlasHasGlErrors(out outOfMemory);
+                return false;
+            }
+
+            GL.BindTexture(TextureTarget.Texture2DArray, replacement);
             for (int level = 0, size = TextureSize; level < AtlasMipLevels; level++, size >>= 1)
                 GL.TexImage3D(TextureTarget.Texture2DArray, level, PixelInternalFormat.Rgba8,
                     size, size, capacity, 0, PixelFormat.Bgra, PixelType.UnsignedByte, IntPtr.Zero);
-            if (RefusedByDriver())
+            if (AtlasHasGlErrors(out bool allocationOom))
             {
-                // Keep drawing with the old atlas; new blocks look wrong rather than crash.
-                GL.DeleteTexture(texture);
-                GL.BindTexture(TextureTarget.Texture2DArray, 0);
-                return;
+                outOfMemory |= allocationOom;
+                return false;
             }
+
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
             GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);
             SetAtlasFilter(_atlasNearestFilter, _atlasSmoothFar);
             for (int i = 0; i < count; i++) UploadAtlasLayer(i, layers[i]);
-            if (_atlasTexture != 0) GL.DeleteTexture(_atlasTexture);
-            _atlasTexture = texture;
-            MemoryBudget.AddGpu((long)(capacity - _atlasCapacity) * AtlasTexelsPerLayer * 4);
+            if (AtlasHasGlErrors(out bool uploadOom))
+            {
+                outOfMemory |= uploadOom;
+                return false;
+            }
+
+            int previousTexture = _atlasTexture;
+            int previousCapacity = _atlasCapacity;
+            byte[][] committedSources = layers.Length == count ? layers : layers[..count];
+            GL.BindTexture(TextureTarget.Texture2DArray, replacement);
+            _atlasTexture = replacement;
             _atlasCapacity = capacity;
+            _atlasSources = committedSources;
+            _atlasLayers = count;
+            replacement = 0; // Ownership transferred to the renderer.
+            if (previousTexture != 0)
+            {
+                try { GL.DeleteTexture(previousTexture); }
+                catch (Exception exception)
+                {
+                    System.Diagnostics.Trace.WriteLine($"Old atlas texture cleanup failed: {exception}");
+                }
+            }
+            MemoryBudget.AddGpu(-((long)previousCapacity * AtlasTexelsPerLayer * 4));
+            committed = true;
+            return true;
         }
-        else
+        catch (Exception exception)
         {
-            GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
-            for (int i = 0; i < count; i++)
-                if (i >= _atlasSources.Length || (!ReferenceEquals(_atlasSources[i], layers[i]) &&
-                    !layers[i].AsSpan().SequenceEqual(_atlasSources[i])))
-                    UploadAtlasLayer(i, layers[i]);
+            System.Diagnostics.Trace.WriteLine($"Texture atlas replacement failed: {exception}");
+            return false;
         }
-        _atlasSources = layers.Length == count ? layers : layers[..count];
-        _atlasLayers = count;
-        GL.BindTexture(TextureTarget.Texture2DArray, 0);
+        finally
+        {
+            if (replacement != 0)
+            {
+                try { GL.DeleteTexture(replacement); } catch { }
+            }
+            if (!committed) MemoryBudget.AddGpu(-replacementBytes);
+            if (outOfMemory) MemoryBudget.NoteGpuOutOfMemory();
+            GL.BindTexture(TextureTarget.Texture2DArray, _atlasTexture);
+        }
+    }
+
+    private static bool AtlasHasGlErrors(out bool outOfMemory)
+    {
+        bool failed = false;
+        outOfMemory = false;
+        for (int i = 0; i < 16; i++)
+        {
+            ErrorCode error = GL.GetError();
+            if (error == ErrorCode.NoError) break;
+            failed = true;
+            if (error == ErrorCode.OutOfMemory) outOfMemory = true;
+            System.Diagnostics.Trace.WriteLine($"Texture atlas GL error: {error}");
+        }
+        return failed;
     }
 
     private void UploadAtlasLayer(int layer, byte[] pixels)

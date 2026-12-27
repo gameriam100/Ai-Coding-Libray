@@ -91,6 +91,11 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _lastChunkCandidateCount;
     private int _lastChunkResidentTestCount;
     private int _lastChunkDrawSubmissionCount;
+    private int _lastChunkFrustumCulledCount, _lastChunkCaveCulledCount;
+    private int _lastFarFallbackChunkCount, _lastFarFallbackMissingChunkCount;
+    private int _lastFarLod1RegionCount, _lastFarLod2RegionCount, _lastFarLod3RegionCount;
+    private int _lastFarTransitionRegionCount;
+    private int _atlasUploadFailureCount;
     private readonly Dictionary<(int X, int Y, int Z), IndexedChunkMesh> _pendingChunkUploads = new();
     private readonly HashSet<(int X, int Y, int Z)> _pendingChunkRemovals = new();
     // Reused by the GL render callback so idle frames do not allocate empty queue snapshots.
@@ -234,6 +239,17 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     public int LastChunkCandidateCount => Volatile.Read(ref _lastChunkCandidateCount);
     public int LastChunkResidentTestCount => Volatile.Read(ref _lastChunkResidentTestCount);
     public int LastChunkDrawSubmissionCount => Volatile.Read(ref _lastChunkDrawSubmissionCount);
+    public int LastChunkFrustumCulledCount => Volatile.Read(ref _lastChunkFrustumCulledCount);
+    public int LastChunkCaveCulledCount => Volatile.Read(ref _lastChunkCaveCulledCount);
+    public int LastFarFallbackChunkCount => Volatile.Read(ref _lastFarFallbackChunkCount);
+    public int LastFarFallbackMissingChunkCount => Volatile.Read(ref _lastFarFallbackMissingChunkCount);
+    public int LastFarLod1RegionCount => Volatile.Read(ref _lastFarLod1RegionCount);
+    public int LastFarLod2RegionCount => Volatile.Read(ref _lastFarLod2RegionCount);
+    public int LastFarLod3RegionCount => Volatile.Read(ref _lastFarLod3RegionCount);
+    public int LastFarTransitionRegionCount => Volatile.Read(ref _lastFarTransitionRegionCount);
+    public int PendingFarRegionBuildCount => Volatile.Read(ref _farBuildsInFlight);
+    public int PendingFarRegionUploadCount => _farBuilt.Count;
+    public int AtlasUploadFailureCount => Volatile.Read(ref _atlasUploadFailureCount);
     public long LastRayVoxelInstanceCount => Interlocked.Read(ref _lastRayVoxelInstanceCount);
     public int LastRayVoxelBatchCount => Volatile.Read(ref _lastRayVoxelBatchCount);
     public long LastRayVoxelProxyVertexCount => Interlocked.Read(ref _lastRayVoxelProxyVertexCount);
@@ -270,6 +286,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     }
 
     private byte[][]? _pendingAtlasLayers;
+    private Action<bool>? _pendingAtlasCompletion;
     private bool _atlasUploadPending;
 
 
