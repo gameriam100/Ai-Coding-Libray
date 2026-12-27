@@ -137,6 +137,10 @@ internal sealed class PositionalAudioEngine : IDisposable
         private long _callbackTicksTotal;
         private long _callbackTicksMaximum;
         private float _masterVolume = 0.6f;
+        // Original, generated 8-bit background loop. Pre-rendered once so the audio
+        // callback does no allocation or oscillator setup while the game is running.
+        private readonly float[] _musicLoop = BuildMusicLoop();
+        private int _musicFrame;
 
         public WaveFormat WaveFormat { get; } = new WaveFormat(SampleRate, 16, 2);
 
@@ -205,6 +209,11 @@ internal sealed class PositionalAudioEngine : IDisposable
                     if (voice.Position >= samples.Length) voice.Samples = null;
                 }
 
+                int musicIndex = _musicFrame * 2;
+                left += _musicLoop[musicIndex] * master;
+                right += _musicLoop[musicIndex + 1] * master;
+                if (++_musicFrame >= _musicLoop.Length / 2) _musicFrame = 0;
+
                 int outputIndex = frame * 2;
                 output[outputIndex] = (short)MathF.Round(Math.Clamp(left * master, -1f, 1f) * short.MaxValue);
                 output[outputIndex + 1] = (short)MathF.Round(Math.Clamp(right * master, -1f, 1f) * short.MaxValue);
@@ -220,6 +229,63 @@ internal sealed class PositionalAudioEngine : IDisposable
             Interlocked.Add(ref _callbackTicksTotal, callbackTicks);
             AtomicMax(ref _callbackTicksMaximum, callbackTicks);
             return buffer.Length;
+        }
+
+        private static float[] BuildMusicLoop()
+        {
+            const float tempo = 112f;
+            const int stepCount = 32; // four bars of eighth notes
+            double stepSeconds = 60.0 / tempo / 2.0;
+            int frameCount = (int)Math.Round(stepSeconds * stepCount * SampleRate);
+            var samples = new float[frameCount * 2];
+            int[] melody =
+            [
+                72, 76, 79, 84, 79, 76, 74, 76,
+                72, 76, 81, 84, 81, 79, 76, 74,
+                67, 72, 76, 79, 84, 79, 76, 72,
+                74, 76, 79, 83, 81, 79, 76, 72
+            ];
+            int[] bass = [48, 55, 53, 55, 45, 52, 50, 52, 48, 55, 53, 55, 43, 50, 48, 50];
+
+            for (int frame = 0; frame < frameCount; frame++)
+            {
+                double time = frame / (double)SampleRate;
+                int step = Math.Min(stepCount - 1, (int)(time / stepSeconds));
+                float local = (float)(time - step * stepSeconds);
+                float attack = Math.Clamp(local * 90f, 0f, 1f);
+                float lead = 0f;
+                int note = melody[step];
+                if (note > 0)
+                {
+                    double frequency = 440.0 * Math.Pow(2.0, (note - 69) / 12.0);
+                    double phase = time * frequency % 1.0;
+                    float square = phase < 0.5 ? 1f : -1f;
+                    float envelope = attack * MathF.Exp(-local * 4.2f);
+                    lead = (square * 0.052f +
+                        MathF.Sin((float)(time * frequency * 2.0 * Math.PI)) * 0.018f) * envelope;
+                }
+
+                int bassNote = bass[(step / 2) % bass.Length];
+                double bassFrequency = 440.0 * Math.Pow(2.0, (bassNote - 69) / 12.0);
+                double bassPhase = time * bassFrequency % 1.0;
+                float triangle = 1f - 4f * Math.Abs((float)bassPhase - 0.5f);
+                float bassEnvelope = MathF.Exp(-local * 2.8f);
+                float low = triangle * 0.045f * bassEnvelope;
+
+                float kick = 0f;
+                if (step % 8 == 0)
+                {
+                    float kickEnvelope = MathF.Exp(-local * 18f);
+                    float kickFrequency = 92f - 42f * Math.Clamp(local / 0.18f, 0f, 1f);
+                    kick = MathF.Sin((float)(2.0 * Math.PI * kickFrequency * local)) *
+                        kickEnvelope * 0.045f;
+                }
+
+                float mixed = lead + low + kick;
+                samples[frame * 2] = mixed * 0.985f;
+                samples[frame * 2 + 1] = mixed;
+            }
+            return samples;
         }
 
         private static void AtomicMax(ref long location, long value)
