@@ -13,6 +13,7 @@ internal static class RegionLodDiagnostics
         VerifyShapeMask();
         VerifyCoarseShapes();
         VerifyCoarseCubes();
+        VerifyMixedRegionCoarseLod();
         VerifyNoGaps();
         VerifyDropRadius();
         VerifyGpuCap();
@@ -54,7 +55,7 @@ internal static class RegionLodDiagnostics
             RegionLod.Wanted(0, true, 95, 100, farOnly: false) == (0, false), "Forced ends.");
         Require(RegionLod.Level(0, 209, 100) == 2 && RegionLod.Level(2, 195, 100) == 2, "Level 2 at two times.");
         Require(RegionLod.Level(0, 409, 100) == 3 && RegionLod.Level(3, 395, 100) == 3, "Level 3 at four times.");
-        Require(RegionLod.CubeSize(1) == 1 && RegionLod.CubeSize(2) == 1 && RegionLod.CubeSize(3) == 2, "Cube sizes.");
+        Require(RegionLod.CubeSize(1) == 1 && RegionLod.CubeSize(2) == 2 && RegionLod.CubeSize(3) == 4, "Cube sizes.");
     }
 
     private static void VerifySwap()
@@ -240,6 +241,29 @@ internal static class RegionLodDiagnostics
         List<PackedVoxelVertex> flat = Mesh(new() { [(0, 0, 0)] = half.Build() }, 2);
         Require(flat.Count == 6 * 4 && MathF.Abs(flat.Max(v => Position(v).Y) - 0.5f) < 0.01f &&
             MathF.Abs(flat.Max(v => Position(v).X) - 1f) < 0.01f, "Partial content keeps its bounds.");
+    }
+
+    private static void VerifyMixedRegionCoarseLod()
+    {
+        var builder = new FarChunkBuilder();
+        // Separated full cubes create many small faces at level 1.
+        for (int z = 0; z < 16; z += 2)
+        for (int x = 0; x < 16; x += 2)
+        for (int y = 0; y < 8; y++)
+            builder.SetCube(x, y, z, (ushort)(1 + (x + z) % 3));
+
+        // A partial 3D shape in the same region must not force those full cubes back to
+        // level-1 geometry. Its tight bounds and material remain represented at LOD3.
+        builder.AddBox(15, 15, 15, 1, 2, 3, 15, 14, 15, 1000, 8);
+        var chunks = new Dictionary<(int, int, int), FarChunk> { [(0, 0, 0)] = builder.Build() };
+        List<PackedVoxelVertex> fullDetail = Mesh(chunks, 1);
+        List<PackedVoxelVertex> coarse = Mesh(chunks, 3);
+
+        Require(coarse.Count < fullDetail.Count,
+            $"A mixed region did not reduce its ordinary cube geometry ({fullDetail.Count} -> {coarse.Count} vertices).");
+        Require(coarse.Any(v => v.Layer is >= 7 and <= 12 &&
+            Position(v).X >= 15.0f && Position(v).Y >= 15.0f && Position(v).Z >= 15.0f),
+            "The custom 3D shape disappeared from the coarse mixed-region mesh.");
     }
 
     // Whatever level draws a region, every block of it lies inside what is drawn, and a face on

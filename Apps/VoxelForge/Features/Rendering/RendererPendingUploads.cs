@@ -215,6 +215,13 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             room ??= new RoomSearch(streamCenter, RegionOf(key), key);
             if (MakeRoom(room, shortage)) continue;
+            // At this point no lower-priority allocation can be sacrificed without
+            // exceeding the active view budget. Record the exact failed upload so the
+            // next diagnostics identify GPU pressure instead of looking like a build stall.
+            Interlocked.Increment(ref _chunkUploadRefusalCount);
+            Volatile.Write(ref _lastGpuShortage, (int)shortage);
+            Interlocked.Exchange(ref _lastRejectedUploadBytes, mesh.UploadBytes);
+            MemoryBudget.NoteGpuRefusal(mesh.UploadBytes);
             EvictChunk(key);
             _evictedChunks.Add(key);
             NoteDropped(room.Incoming, shortage);

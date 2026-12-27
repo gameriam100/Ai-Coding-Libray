@@ -83,9 +83,8 @@ internal static class StreamingPolicy
         double x = chunkX * (double)ChunkSize + 8, y = chunkY * (double)ChunkSize + 8, z = chunkZ * (double)ChunkSize + 8;
         double here = Square(x - focus.X) + Square(y - focus.Y) + Square(z - focus.Z);
         double ahead = Square(x - focus.AheadX) + Square(y - focus.AheadY) + Square(z - focus.AheadZ);
-        // Distance alone decides; only chunks that are not drawn wait behind the rest.
-        int tier = !IsNear(chunkX - Chunk(focus.X), chunkY - Chunk(focus.Y), chunkZ - Chunk(focus.Z)) &&
-            IsHidden(chunkX, chunkZ, focus) ? 1 : 0;
+        int tier = Tier(chunkX, chunkY, chunkZ, focus);
+        if (tier > 0 && IsHidden(chunkX, chunkZ, focus)) tier += 2;
         return tier * TierWeight + Math.Min(here, ahead);
     }
 

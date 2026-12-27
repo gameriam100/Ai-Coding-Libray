@@ -96,6 +96,9 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _lastFarLod1RegionCount, _lastFarLod2RegionCount, _lastFarLod3RegionCount;
     private int _lastFarTransitionRegionCount;
     private int _atlasUploadFailureCount;
+    private long _chunkUploadRefusalCount, _farUploadRefusalCount;
+    private long _gpuEvictedChunkCount, _gpuEvictedRegionCount, _lastRejectedUploadBytes;
+    private int _lastGpuShortage = -1;
     private readonly Dictionary<(int X, int Y, int Z), IndexedChunkMesh> _pendingChunkUploads = new();
     private readonly HashSet<(int X, int Y, int Z)> _pendingChunkRemovals = new();
     // Reused by the GL render callback so idle frames do not allocate empty queue snapshots.
@@ -250,6 +253,19 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     public int PendingFarRegionBuildCount => Volatile.Read(ref _farBuildsInFlight);
     public int PendingFarRegionUploadCount => _farBuilt.Count;
     public int AtlasUploadFailureCount => Volatile.Read(ref _atlasUploadFailureCount);
+    public long ChunkUploadRefusalCount => Interlocked.Read(ref _chunkUploadRefusalCount);
+    public long FarUploadRefusalCount => Interlocked.Read(ref _farUploadRefusalCount);
+    public long GpuEvictedChunkCount => Interlocked.Read(ref _gpuEvictedChunkCount);
+    public long GpuEvictedRegionCount => Interlocked.Read(ref _gpuEvictedRegionCount);
+    public string LastGpuShortage
+    {
+        get
+        {
+            int value = Volatile.Read(ref _lastGpuShortage);
+            return value < 0 ? "none" : ((GpuShortage)value).ToString();
+        }
+    }
+    public long LastRejectedUploadBytes => Interlocked.Read(ref _lastRejectedUploadBytes);
     public long LastRayVoxelInstanceCount => Interlocked.Read(ref _lastRayVoxelInstanceCount);
     public int LastRayVoxelBatchCount => Volatile.Read(ref _lastRayVoxelBatchCount);
     public long LastRayVoxelProxyVertexCount => Interlocked.Read(ref _lastRayVoxelProxyVertexCount);
