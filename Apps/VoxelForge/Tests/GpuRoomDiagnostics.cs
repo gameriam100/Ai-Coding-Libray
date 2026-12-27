@@ -10,6 +10,7 @@ internal static class GpuRoomDiagnostics
     public static void RunAll()
     {
         Order();
+        ActiveDistanceProtection();
         Victims();
         Cap();
         Growth();
@@ -52,6 +53,18 @@ internal static class GpuRoomDiagnostics
         Require(ring[0].Key.Z == -6 && ring[1].Key.Z == 4 && ring[2].Key.Z == -4 &&
             ring[1].Radius == ring[2].Radius, "Outermost first; in one ring the one behind.");
         Require(Region(3, 0).Radius == 6, "A region's radius is that of its nearest chunk.");
+    }
+
+    private static void ActiveDistanceProtection()
+    {
+        Require(StreamingPolicy.IsWithinActiveRenderDistance(0, 0, 0, 8, 8, 8, 16),
+            "The camera chunk is protected.");
+        Require(StreamingPolicy.IsWithinActiveRenderDistance(1, 0, 0, 8, 8, 8, 24),
+            "A chunk inside the active radius is protected.");
+        Require(!StreamingPolicy.IsWithinActiveRenderDistance(4, 0, 0, 8, 8, 8, 24),
+            "A distant chunk remains eligible.");
+        Require(!StreamingPolicy.IsWithinActiveRenderDistance(4, 0, 0, 8, 8, 8, 0),
+            "No active radius means no distance protection.");
     }
 
     private static void Victims()
