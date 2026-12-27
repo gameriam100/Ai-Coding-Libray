@@ -210,8 +210,8 @@ internal sealed class PositionalAudioEngine : IDisposable
                 }
 
                 int musicIndex = _musicFrame * 2;
-                left += _musicLoop[musicIndex] * master;
-                right += _musicLoop[musicIndex + 1] * master;
+                left += _musicLoop[musicIndex];
+                right += _musicLoop[musicIndex + 1];
                 if (++_musicFrame >= _musicLoop.Length / 2) _musicFrame = 0;
 
                 int outputIndex = frame * 2;
