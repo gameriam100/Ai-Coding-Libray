@@ -118,7 +118,8 @@ internal sealed partial class VoxelOpenGlRenderer
                 _shapeMaterialSlots[slot] = materialSlot;
                 if (!_shapeMaterials.Upload(materialSlot, shape.Materials.ToArray()))
                 {
-                    ReleaseAcquiredRayShapes(keys);
+                    _chunkGpuUploadFailed = true;
+                    ReleaseAcquiredRayShapes(keys, added);
                     return false;
                 }
                 material = materialSlot + 1;
@@ -130,7 +131,8 @@ internal sealed partial class VoxelOpenGlRenderer
                     (uint)shape.CoarseMask, (uint)(shape.CoarseMask >> 32), shape.PackedBounds, (uint)material
                 }))
             {
-                ReleaseAcquiredRayShapes(keys);
+                _chunkGpuUploadFailed = true;
+                ReleaseAcquiredRayShapes(keys, added);
                 return false;
             }
             _lastUploadedBytes += RayShapeData.WordCount * 4 + 16;
@@ -147,7 +149,8 @@ internal sealed partial class VoxelOpenGlRenderer
         if (!_cells.Upload(cellSlot, cells))
         {
             _cellSlots.Free(cellSlot);
-            ReleaseAcquiredRayShapes(keys);
+            _chunkGpuUploadFailed = true;
+            ReleaseAcquiredRayShapes(keys, added);
             return false;
         }
         _lastUploadedBytes += cells.Length * 4;
@@ -155,10 +158,13 @@ internal sealed partial class VoxelOpenGlRenderer
         return true;
     }
 
-    private void ReleaseAcquiredRayShapes(string[] keys)
+    private void ReleaseAcquiredRayShapes(string[] keys, List<int> added)
     {
-        foreach (string key in keys)
+        // Roll back only references acquired by this upload. Releasing pre-existing
+        // shared shapes here would corrupt reference counts for other resident chunks.
+        foreach (int index in added)
         {
+            string key = keys[index];
             if (_shapeSlots.TryGetSlot(key, out int slot) && _shapeSlots.Release(key) &&
                 _shapeMaterialSlots.Remove(slot, out int material))
                 _materialSlots.Free(material);

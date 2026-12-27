@@ -287,6 +287,8 @@ internal sealed partial class VoxelOpenGlRenderer
         RayChunkGpu? ray = null;
         if (mesh.Ray is not null && !TryUploadRayChunk(mesh.Ray, out ray, out shortage))
         {
+            // Ray texture writes can fail at the driver even when slot reservation succeeded.
+            // Those failures are flagged at the exact upload call in TryUploadRayChunk.
             if (lightAdded) RemoveChunkLight(key);
             return false;
         }
@@ -324,6 +326,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
         if (!TrySetChunkLight(key, mesh.Light, out int lightSlot))
         {
+            _chunkGpuUploadFailed = true;
             if (capacity > 0)
             {
                 _chunkVertexRanges.Free(offset, capacity);

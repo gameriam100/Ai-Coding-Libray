@@ -257,7 +257,12 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         GL.BindVertexArray(_chunkVao);
         GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
-        UploadPackedChunkVertices(offset, vertices);
+        if (!UploadPackedChunkVertices(offset, vertices, (build.Region.X, build.Region.Y, build.Region.Z)))
+        {
+            _chunkGpuUploadFailed = true;
+            if (capacity > 0 && offset != mesh.Offset) { _chunkVertexRanges.Free(offset, capacity); _vertexFrees++; }
+            return false;
+        }
         GL.BindVertexArray(0);
         _lastUploadedBytes += (long)vertices.Length * BytesPerVertex;
         (mesh.Offset, mesh.Capacity) = (offset, capacity);
