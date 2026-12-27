@@ -315,6 +315,12 @@ public partial class MainWindow
                 SetChunkBytes(key, 0);
             }
         }
+
+        // A refused in-range chunk otherwise stays marked as known forever at the
+        // minimum view radius. Retry after a quiet delay so transient GPU pressure
+        // can recover even when the player does not move or edit the world.
+        if (_chunkMeshesRefused.Count > 0 && !_chunkGpuRetryTimer.IsEnabled)
+            _chunkGpuRetryTimer.Start();
     }
 
     // A lowered or recovered view radius needs chunks streamed although nothing moved.
