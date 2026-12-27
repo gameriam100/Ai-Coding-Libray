@@ -117,6 +117,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 if (firstError == ErrorCode.NoError) firstError = error;
             }
             if (firstError == ErrorCode.NoError) return true;
+            _chunkGpuUploadFailed = true;
             if (firstError == ErrorCode.OutOfMemory) MemoryBudget.NoteGpuOutOfMemory();
             System.Diagnostics.Trace.WriteLine(
                 $"3D chunk texture slot upload failed: OpenGL {firstError}, slot {slot}, texture {Texture}.");
