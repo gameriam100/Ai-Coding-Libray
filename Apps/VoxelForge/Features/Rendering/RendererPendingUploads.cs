@@ -278,23 +278,28 @@ internal sealed partial class VoxelOpenGlRenderer
             return false;
         }
 
-        // Ray-only chunks need no vertex range, only ordering metadata.
+        // Always stage replacement vertices in a separate range. Reusing or resizing
+        // the resident range before the upload succeeds can corrupt the last good mesh.
         shortage = GpuShortage.Vertices;
         int offset = -1, capacity = 0;
-        bool reuse = false, resized = false;
         if (mesh.VertexCount > 0)
         {
             capacity = NextChunkBufferCapacity(checked(mesh.VertexCount * BytesPerVertex));
-            reuse = hasPrevious && previous!.VertexCapacityBytes >= capacity;
-            if (EnsureSharedQuadIndexBuffer())
+            if (EnsureSharedQuadIndexBuffer() && TryAllocateChunkRange(capacity, out offset))
             {
-                if (reuse)
-                    (offset, capacity) = (previous!.VertexOffsetBytes, previous.VertexCapacityBytes);
-                else if (hasPrevious && previous!.VertexCapacityBytes > 0 && _chunkVertexRanges.TryResizeInPlace(
-                    previous.VertexOffsetBytes, previous.VertexCapacityBytes, capacity))
-                    (offset, resized) = (previous.VertexOffsetBytes, true);
-                else if (!TryAllocateChunkRange(capacity, out offset))
-                    offset = -1;
+                GL.BindVertexArray(_chunkVao);
+                GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
+                bool vertexUploadSucceeded = UploadPackedChunkVertices(offset, mesh.Vertices, key);
+                GL.BindVertexArray(0);
+                if (!vertexUploadSucceeded)
+                {
+                    _chunkVertexRanges.Free(offset, capacity);
+                    _vertexFrees++;
+                    ReleaseRayChunk(ray);
+                    if (lightAdded) RemoveChunkLight(key);
+                    return false;
+                }
+                _lastUploadedBytes += (long)mesh.VertexCount * BytesPerVertex;
             }
             if (offset < 0)
             {
@@ -302,11 +307,6 @@ internal sealed partial class VoxelOpenGlRenderer
                 if (lightAdded) RemoveChunkLight(key);
                 return false;
             }
-            GL.BindVertexArray(_chunkVao);
-            GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
-            UploadPackedChunkVertices(offset, mesh.Vertices);
-            GL.BindVertexArray(0);
-            _lastUploadedBytes += (long)mesh.VertexCount * BytesPerVertex;
         }
 
         var uploaded = new ChunkGpuMesh(offset, mesh.VertexCount, mesh.IndexCount, capacity,
@@ -320,7 +320,7 @@ internal sealed partial class VoxelOpenGlRenderer
         if (hasPrevious)
         {
             AccountChunkMeshRemoval(previous!);
-            if (!reuse && !resized && previous!.VertexCapacityBytes > 0)
+            if (previous!.VertexCapacityBytes > 0)
             {
                 _chunkVertexRanges.Free(previous.VertexOffsetBytes, previous.VertexCapacityBytes);
                 _vertexFrees++;
