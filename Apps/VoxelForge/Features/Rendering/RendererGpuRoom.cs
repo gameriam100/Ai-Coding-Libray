@@ -137,15 +137,12 @@ internal sealed partial class VoxelOpenGlRenderer
         double radius = focus.ActiveRenderBlocks;
         if (focus.DrawnBlocks > 0) radius = radius > 0 ? Math.Min(radius, focus.DrawnBlocks) : focus.DrawnBlocks;
         if (radius <= 0) return true;
-        double radiusSquared = radius * radius;
         int count = candidate.Region ? 8 : 1;
         for (int i = 0; i < count; i++)
         {
             var key = candidate.Region ? ChunkOf(candidate.Key, i) : candidate.Key;
-            double dx = key.X * 16.0 + 8 - focus.X;
-            double dy = key.Y * 16.0 + 8 - focus.Y;
-            double dz = key.Z * 16.0 + 8 - focus.Z;
-            if (dx * dx + dy * dy + dz * dz <= radiusSquared) return false;
+            if (StreamingPolicy.IsWithinActiveRenderDistance(
+                key.X, key.Y, key.Z, focus.X, focus.Y, focus.Z, radius)) return false;
         }
         return true;
     }
