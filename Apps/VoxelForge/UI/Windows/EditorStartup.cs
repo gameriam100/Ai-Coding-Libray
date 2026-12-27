@@ -131,20 +131,41 @@ public partial class MainWindow : Window
             }
 
             elapsedTicks++;
-            bool streamingBusy = Volatile.Read(ref _activeChunkBuildJobs) > 0 ||
-                _chunkBuildCancellations.Count > 0 || _renderBackend.PendingChunkUploadCount > 0;
+
+            // Startup has several asynchronous stages: candidate gathering/sorting,
+            // dispatcher visibility work, CPU mesh builds, then render-thread GPU uploads.
+            // An empty build/upload queue alone is not proof that startup has finished:
+            // the priority sort may not have published its candidate list yet.
+            bool streamingBusy = _chunkPrioritySortPending ||
+                Volatile.Read(ref _chunkVisibilityUpdatePending) != 0 ||
+                _chunkBuildQueueDirty || _chunkStreamingTimer.IsEnabled ||
+                Volatile.Read(ref _activeChunkBuildJobs) > 0 ||
+                _chunkBuildCancellations.Count > 0 ||
+                _renderBackend.PendingChunkUploadCount > 0;
+
             if (streamingBusy)
                 idleTicks = 0;
             else
                 idleTicks++;
 
-            // Wait for two idle samples so the renderer's eviction callback can be
-            // processed before deciding whether any initial chunks need another try.
-            if (idleTicks < 2 && elapsedTicks < 60) return;
+            // Require a full second of quiescence after the final startup upload. This
+            // allows renderer eviction callbacks to reach the UI thread before retrying.
+            if (idleTicks < 4)
+            {
+                if (elapsedTicks < 240) return;
+                timer.Stop();
+                System.Diagnostics.Trace.WriteLine(
+                    "Initial GPU chunk retry skipped: startup streaming did not become idle within 60 seconds.");
+                return;
+            }
+
             timer.Stop();
             if (_chunkMeshesRefused.Count == 0) return;
+            int refusedBeforeRetry = _chunkMeshesRefused.Count;
             RetryRefusedChunks();
             UpdateChunkVisibility(true);
+            System.Diagnostics.Trace.WriteLine(
+                $"Initial GPU chunk retry queued after startup settled: {refusedBeforeRetry} refused chunks.");
         };
         timer.Start();
     }
