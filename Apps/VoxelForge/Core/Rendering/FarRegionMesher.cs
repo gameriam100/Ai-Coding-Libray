@@ -232,7 +232,7 @@ internal static class FarRegionMesher
 {
     public const int Size = 32;
     /// <summary>Most quads the 4x4x4 shapes of a region may take; above it they are plain bounds.</summary>
-    public const int ShapeQuadBudget = 24_000;
+    public const int ShapeQuadBudget = 48_000;
     private const float Unit = 1f / 16f;
 
     /// <param name="chunkAt">Chunk by region-relative chunk coordinate: 0..1 are the

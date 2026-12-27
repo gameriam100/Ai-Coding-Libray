@@ -30,10 +30,10 @@ internal static class RegionLodDiagnostics
     private static void VerifySwitchDistance()
     {
         const double fov = Math.PI / 3;
-        Require(Math.Abs(RegionLod.SwitchDistance(1888, fov, 1) - 102.2f) < 0.2f, "16 pixel blocks.");
+        Require(Math.Abs(RegionLod.SwitchDistance(1888, fov, 1) - 148.7f) < 0.3f, "11 pixel blocks.");
         Require(RegionLod.SwitchDistance(320, fov, 1) == 48f, "Lower clamp.");
-        Require(RegionLod.SwitchDistance(8000, fov, 1) == 160f, "Upper clamp.");
-        Require(RegionLod.SwitchDistance(8000, fov, 0.75) == 120f, "Tier scale.");
+        Require(RegionLod.SwitchDistance(8000, fov, 1) == 224f, "Upper clamp.");
+        Require(RegionLod.SwitchDistance(8000, fov, 0.75) == 168f, "Tier scale.");
         Require(RegionLod.SwitchDistance(320, fov, 0.75) == 48f, "A weak tier keeps the minimum.");
         Require(RegionLod.DistanceToRegion(16, 16, 16, 0, 0, 0) == 0f, "Inside a region.");
         Require(RegionLod.DistanceToRegion(-6, 16, 40, 0, 0, 0) == 10f, "Nearest point of a region.");

@@ -10,6 +10,8 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // Other programs get the processor first.
+        using (var process = Process.GetCurrentProcess()) process.PriorityClass = ProcessPriorityClass.BelowNormal;
         (int ramLimitGb, string theme) = ReadStartupSettings();
         string configuredLimit = ramLimitGb.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string appliedLimit = Environment.GetEnvironmentVariable("VOXELFORGE_RAM_LIMIT_GB") ?? string.Empty;
@@ -56,7 +58,8 @@ public partial class App : Application
     /// <summary>The two settings needed before the editor exists.</summary>
     private static (int RamLimitGb, string Theme) ReadStartupSettings()
     {
-        int ramLimitGb = 4;
+        // Automatic default: a quarter of the memory this PC offers, 1 to 4 GB.
+        int ramLimitGb = (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (4L << 30), 1, 4);
         string theme = ThemePalette.Dark;
         try
         {

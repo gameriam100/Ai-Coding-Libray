@@ -115,7 +115,7 @@ public partial class MainWindow
                 _isInteractive && !_interactiveMenuOpen && IsActive,
                 _motionScalePercent, _hardwareTuning.MotionScaleFloor, _activeAntiAliasingSamples,
                 _hardwareTuning.UploadMilliseconds,
-                GpuLimitPercent: _gpuLimitEnabled ? DefaultGpuLimitPercent : 0,
+                GpuLimitPercent: _gpuLimitEnabled ? _gpuLimitPercent : 0,
                 FarDistance: FarSwitchDistance(pixelWidth),
                 StreamCenter: new OpenTK.Mathematics.Vector3((float)streamCenter.X, (float)streamCenter.Y, (float)streamCenter.Z));
             if (collectPhaseMetrics)

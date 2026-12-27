@@ -9,19 +9,19 @@ internal static class RegionLod
 {
     public const float Hysteresis = 8f;
     public const float MinimumDistance = 48f;
-    public const float MaximumDistance = 160f;
+    public const float MaximumDistance = 224f;
     public const int Levels = 3;
 
     /// <summary>
     /// Blocks from the camera beyond which a region is drawn as one mesh: where a
-    /// block is about 16 pixels wide, scaled by the hardware tier and never nearer than
+    /// block is about 11 pixels wide, scaled by the hardware tier and never nearer than
     /// the minimum (weak machines would otherwise swap while blocks are still large).
     /// A microvoxel is then about a pixel.
     /// </summary>
     public static float SwitchDistance(double renderWidth, double horizontalFov, double tierScale)
     {
         double tangent = Math.Tan(Math.Clamp(horizontalFov, 0.05, Math.PI - 0.05) * 0.5);
-        double distance = Math.Clamp(renderWidth / (32.0 * tangent), MinimumDistance, MaximumDistance) * tierScale;
+        double distance = Math.Clamp(renderWidth / (22.0 * tangent), MinimumDistance, MaximumDistance) * tierScale;
         return (float)Math.Max(MinimumDistance, distance);
     }
 

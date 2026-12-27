@@ -331,6 +331,7 @@ public partial class MainWindow : Window
     private bool _blockAtmosphericFadeEnabled;
     private bool _edgeDotsEnabled = true;
     private bool _gpuLimitEnabled = true;
+    private int _gpuLimitPercent = 50;
     private string _theme = "Dark";
     private bool _nearestBlockTexturesEnabled = true;
     private bool _smoothFarTexturesEnabled;

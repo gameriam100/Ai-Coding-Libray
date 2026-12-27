@@ -77,6 +77,22 @@ internal static class ChunkOccupancySnapshotBuilder
         return occupancy;
     }
 
+    /// <summary>
+    /// The column as light sees it: cells of partial shapes are open, inside the halo and
+    /// beyond it. <paramref name="fallbackType"/> is the type of a column without transitions.
+    /// </summary>
+    public static ChunkOccupancyColumnSnapshot OpenPartial(ChunkOccupancyColumnSnapshot column,
+        ushort fallbackType, Func<ushort, bool> isPartial)
+    {
+        ushort Open(ushort type) => type != 0 && isPartial(type) ? (ushort)0 : type;
+        return column with
+        {
+            FallbackOccupied = column.FallbackOccupied && Open(fallbackType) != 0,
+            Transitions = Array.ConvertAll(column.Transitions,
+                t => new RleSurfaceTransition(t.Y, Open(t.BelowType), Open(t.AboveType)))
+        };
+    }
+
     /// <summary>True when a column has an empty cell below its highest block inside [minY, maxY].</summary>
     public static bool HasAirBelow(IReadOnlyList<RleSurfaceTransition> transitions, bool fallbackOccupied,
         int minY, int maxY, int surfaceHeight)

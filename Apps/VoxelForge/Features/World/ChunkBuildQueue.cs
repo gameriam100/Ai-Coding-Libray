@@ -189,8 +189,8 @@ public partial class MainWindow
             {
                 RleSurfaceTransition[] transitions = _voxels.GetColumnTransitions(x, z, minY, maxY + 1).ToArray();
                 bool fallbackOccupied = transitions.Length == 0 && _voxels.ContainsKey(new Cell(x, minY, z));
-                occupancyColumns[occupancyColumnIndex++] = new ChunkOccupancyColumnSnapshot(
-                    x - originX + 1, z - originZ + 1, fallbackOccupied, transitions);
+                occupancyColumns[occupancyColumnIndex++] = LightColumn(new ChunkOccupancyColumnSnapshot(
+                    x - originX + 1, z - originZ + 1, fallbackOccupied, transitions), new Cell(x, minY, z));
             }
         }
 
@@ -224,7 +224,8 @@ public partial class MainWindow
                     _voxels.GetColumnTransitions(baseX + x, baseZ + z, paddedMinY, paddedMaxY + 1).ToArray();
                 bool fallbackOccupied = transitions.Length == 0 &&
                     _voxels.ContainsKey(new Cell(baseX + x, paddedMinY, baseZ + z));
-                paddedColumns[i] = new ChunkOccupancyColumnSnapshot(x, z, fallbackOccupied, transitions);
+                paddedColumns[i] = LightColumn(new ChunkOccupancyColumnSnapshot(x, z, fallbackOccupied, transitions),
+                    new Cell(baseX + x, paddedMinY, baseZ + z));
             }
             skylight = new SkylightHeightSnapshot(heights, baseX, baseZ, size, size);
         }
@@ -468,6 +469,17 @@ public partial class MainWindow
             catch (InvalidOperationException) { }
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
+
+    private ChunkOccupancyColumnSnapshot LightColumn(ChunkOccupancyColumnSnapshot column, Cell bottom) =>
+        ChunkOccupancySnapshotBuilder.OpenPartial(column,
+            column.FallbackOccupied && _voxels.TryGetValue(bottom, out var block) &&
+                _materials.TryGetId(block.Id, out ushort id) ? id : (ushort)0,
+            IsPartialShape);
+
+    private bool IsPartialShape(ushort type) =>
+        _materials.TryGetBlock(type, out var block) &&
+        block?.CustomShapeVoxels is { Length: RayShapeData.VoxelCount } shape &&
+        Array.IndexOf(shape, false) >= 0;
 
     private const int LightPadding = 7;
     /// <summary>Brightness of a solid cell next to lit air: sets how dark corners get.</summary>
