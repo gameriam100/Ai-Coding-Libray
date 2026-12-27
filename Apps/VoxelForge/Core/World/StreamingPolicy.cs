@@ -10,7 +10,8 @@ internal sealed record StreamingFocus(
     double AheadX, double AheadY, double AheadZ,
     double ForwardX, double ForwardZ,
     Func<(int X, int Y, int Z), bool>? IsCached = null,
-    double DrawnBlocks = 0)
+    double DrawnBlocks = 0,
+    double ActiveRenderBlocks = 0)
 {
     private static StreamingFocus? _current;
     public static StreamingFocus? Current
