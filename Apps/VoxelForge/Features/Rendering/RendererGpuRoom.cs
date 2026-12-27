@@ -133,7 +133,10 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private bool CanEvict(in RoomCandidate candidate, StreamingFocus? focus)
     {
-        if (candidate.Cached || focus is null) return true;
+        // Cached means cheaper to rebuild, not safe to remove from the visible view.
+        // Cached candidates still obey the active-distance guard; only distant cached
+        // chunks get the first-priority eviction preference.
+        if (focus is null) return true;
         double radius = focus.ActiveRenderBlocks;
         if (focus.DrawnBlocks > 0) radius = radius > 0 ? Math.Min(radius, focus.DrawnBlocks) : focus.DrawnBlocks;
         if (radius <= 0) return true;
