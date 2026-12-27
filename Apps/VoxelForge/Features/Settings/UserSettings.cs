@@ -70,6 +70,7 @@ public partial class MainWindow
                 VerticalRenderDistanceChunks = _verticalRenderDistanceChunks,
                 RenderResolutionScale = _renderResolutionScale,
                 MotionResolutionPercent = _motionScalePercent,
+                Theme = _theme, GpuLimitEnabled = _gpuLimitEnabled, EdgeDotsEnabled = _edgeDotsEnabled,
                 UiSize = _uiSize, TouchHud = _touchHudMode, ShowFps = _showFps, ShowDiagnostics = _showDiagnosticsBox,
                 RenderScaleMigrationVersion = 1,
                 VisualQualityMigrationVersion = HardwareTuner.SettingsVersion,
@@ -89,6 +90,7 @@ public partial class MainWindow
                 BlockSunlightShadingEnabled = _blockSunlightShadingEnabled,
                 BlockAtmosphericFadeEnabled = _blockAtmosphericFadeEnabled,
                 NearestBlockTexturesEnabled = _nearestBlockTexturesEnabled,
+                SmoothFarTexturesEnabled = _smoothFarTexturesEnabled,
                 MicrovoxelLodEnabled = _microvoxelLodEnabled,
                 RenderParticlesEnabled = _renderParticlesEnabled,
                 RenderEditorOverlaysEnabled = _renderEditorOverlaysEnabled,
@@ -176,6 +178,9 @@ public partial class MainWindow
                 ? data.MotionResolutionPercent : 0;
             _showEditorGrid = data.ShowEditorGrid;
             _uiSize = ShellRules.NormalizeUiSize(data.UiSize);
+            _theme = ThemePalette.Normalize(data.Theme);
+            _gpuLimitEnabled = data.GpuLimitEnabled;
+            _edgeDotsEnabled = data.EdgeDotsEnabled;
             _touchHudMode = data.TouchHud is "On" or "Off" ? data.TouchHud : "Auto";
             _showFps = data.ShowFps;
             _showDiagnosticsBox = data.ShowDiagnostics;
@@ -192,12 +197,14 @@ public partial class MainWindow
             _blockSunlightShadingEnabled = applyVisualDefaults || data.SkylightLightingVersion < 1 || data.BlockSunlightShadingEnabled;
             _blockAtmosphericFadeEnabled = applyVisualDefaults ? false : data.BlockAtmosphericFadeEnabled;
             _nearestBlockTexturesEnabled = data.NearestBlockTexturesEnabled;
+            _smoothFarTexturesEnabled = data.SmoothFarTexturesEnabled;
             _microvoxelLodEnabled = data.MicrovoxelLodEnabled;
             _renderParticlesEnabled = data.RenderParticlesEnabled;
             _renderEditorOverlaysEnabled = restorePreviewOverlayDefaults || data.RenderEditorOverlaysEnabled;
             _adaptiveMeshWorkersEnabled = data.AdaptiveMeshWorkersEnabled;
             _emergencyFallbackEnabled = data.EmergencyFallbackEnabled;
-            _memoryBudgetGb = Math.Clamp(data.MemoryBudgetGb, 1, 2);
+            _memoryBudgetGb = Math.Clamp(data.MemoryBudgetGb, 1,
+                MemoryBudget.MaximumGigabytesFor(CpuHardware.TotalPhysicalMemoryBytes));
             _graphicsPreset = data.GraphicsPreset is "Auto" or "Low" or "Medium" or "High" or "Very High" or "Custom"
                 ? data.GraphicsPreset
                 : "Custom";
@@ -263,11 +270,13 @@ public partial class MainWindow
         BlockSunlightShadingBox.IsChecked = _blockSunlightShadingEnabled;
         BlockAtmosphericFadeBox.IsChecked = _blockAtmosphericFadeEnabled;
         NearestBlockTexturesBox.IsChecked = _nearestBlockTexturesEnabled;
+        SmoothFarTexturesBox.IsChecked = _smoothFarTexturesEnabled;
         MicrovoxelLodBox.IsChecked = _microvoxelLodEnabled;
         RenderParticlesBox.IsChecked = _renderParticlesEnabled;
         RenderEditorOverlaysBox.IsChecked = _renderEditorOverlaysEnabled;
         AdaptiveMeshWorkersBox.IsChecked = _adaptiveMeshWorkersEnabled;
         EmergencyFallbackBox.IsChecked = _emergencyFallbackEnabled;
+        MemoryBudgetSlider.Maximum = MemoryBudget.MaximumGigabytesFor(CpuHardware.TotalPhysicalMemoryBytes);
         MemoryBudgetSlider.Value = _memoryBudgetGb;
         MemoryBudgetValue.Text = $"{_memoryBudgetGb} GB";
         SkyTimeSpeedBox.SelectedItem = SkyTimeSpeedBox.Items.Cast<ComboBoxItem>()
@@ -276,6 +285,9 @@ public partial class MainWindow
             .FirstOrDefault(x => x.Tag?.ToString() == _graphicsPreset);
         UiSizeBox.SelectedItem = UiSizeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _uiSize);
         TouchHudBox.SelectedItem = TouchHudBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _touchHudMode);
+        ThemeBox.SelectedItem = ThemeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _theme);
+        GpuLimitBox.IsChecked = _gpuLimitEnabled;
+        EdgeDotsBox.IsChecked = _edgeDotsEnabled;
         ShowFpsBox.IsChecked = _showFps;
         ShowDiagnosticsBox.IsChecked = _showDiagnosticsBox;
         GridSizeBox.SelectedItem = GridSizeBox.Items.Cast<ComboBoxItem>().FirstOrDefault(x => x.Tag?.ToString() == _gridDetail.ToString());
@@ -291,10 +303,11 @@ public partial class MainWindow
         _positionalAudio?.SetMasterVolume((float)_effectsVolume);
         SelectionVisibleBox.IsChecked = _selectionVisible;
         _suppressUiEvents = false;
+        ApplyTheme(_theme);
         ApplyUiScale();
         ApplyHudOptions();
         SelectedBlockLabel.Text = SelectedBlock.Name;
-        SelectedBlockPreview.Background = PixelPreviewBrush(DisplayTexture(SelectedBlock));
+        ShowPixels(SelectedBlockPreview, DisplayTexture(SelectedBlock));
         UpdateBrushSizeLabel();
         MoveSpeedValue.Text = $"{_moveSpeed:0.0}×"; SensitivityValue.Text = $"{Math.Round(_mouseSensitivity * 200):0}%";
         FrameRateValue.Text = _maxFrameRate <= 0 ? "Uncapped" : $"{GetEffectiveFrameRateLimit()} FPS";

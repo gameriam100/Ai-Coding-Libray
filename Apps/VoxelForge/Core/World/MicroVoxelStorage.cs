@@ -15,11 +15,18 @@ public partial class MainWindow
     {
         private const int PageEdge = 16;
         private const int PageCellCount = PageEdge * PageEdge * PageEdge;
-        private const int OccupancyWordCount = PageCellCount / 64;
-        private readonly Dictionary<MicroPageKey, MicroPage> _pages = new();
+        private readonly Dictionary<MicroPageKey, MicroPageData> _pages = new();
         private readonly MicroVoxelRegionStore _compressedRegions = new();
         private readonly VoxelRegionChangeTracker _regionChanges = new();
         private long _count;
+        private EditStep? _journal;
+
+        /// <summary>Records the old pages and regions before they change (undo).</summary>
+        public EditStep? Journal
+        {
+            get => _journal;
+            set { _journal = value; _compressedRegions.Journal = value; }
+        }
 
         // Count is logical occupancy across materialized pages and compressed descriptors.
         // Enumeration intentionally yields only materialized cells; it never expands a
@@ -69,7 +76,7 @@ public partial class MainWindow
         /// </summary>
         public IEnumerable<KeyValuePair<MicroCell, ushort>> EnumerateMaterializedCells()
         {
-            foreach (KeyValuePair<MicroPageKey, MicroPage> page in _pages)
+            foreach (KeyValuePair<MicroPageKey, MicroPageData> page in _pages)
             foreach (KeyValuePair<MicroCell, ushort> entry in EnumeratePageCells(page.Key, page.Value))
                 yield return entry;
         }
@@ -104,7 +111,7 @@ public partial class MainWindow
             for (long pageX = minPageX; pageX <= maxPageX; pageX++)
             {
                 var key = new MicroPageKey((int)pageX, (int)pageY, (int)pageZ);
-                if (!_pages.TryGetValue(key, out MicroPage? page))
+                if (!_pages.TryGetValue(key, out MicroPageData? page))
                     continue;
 
                 foreach (KeyValuePair<MicroCell, ushort> entry in EnumeratePageCells(key, page))
@@ -135,11 +142,9 @@ public partial class MainWindow
                 EnsureNoMaterializedPageOverlap(descriptor.Bounds);
             }
 
-            MicroVoxelRegionDescriptor[] combined =
-                _compressedRegions.CaptureDescriptors().Concat(descriptors).ToArray();
-            // ReplaceAll validates every overlap and checked occupancy count before
-            // publishing the new immutable region snapshot to background readers.
-            _compressedRegions.ReplaceAll(combined);
+            // Every overlap and the occupancy count are checked before the new
+            // immutable region set is published to background readers.
+            _compressedRegions.AddDescriptors(descriptors);
             DataReplaced?.Invoke();
         }
 
@@ -181,19 +186,6 @@ public partial class MainWindow
         public bool HasCompressedRegionIn(MicroVoxelRegionBounds bounds) =>
             _compressedRegions.HasOccupiedIn(bounds);
 
-        /// <summary>
-        /// Removes compressed occupancy intersecting a selection without
-        /// expanding its pages. DataReplaced invalidates the canonical hierarchy
-        /// so the next read hydrates the new descriptor snapshot.
-        /// </summary>
-        public long RemoveCompressedRegion(MicroVoxelRegionBounds bounds)
-        {
-            long removed = _compressedRegions.RemoveOccupied(bounds);
-            if (removed > 0)
-                DataReplaced?.Invoke();
-            return removed;
-        }
-
         public ushort this[MicroCell cell]
         {
             get => TryGetValue(cell, out ushort value) ? value :
@@ -221,7 +213,7 @@ public partial class MainWindow
         public IEnumerable<MicroCell> EnumerateBlockPage(int blockX, int blockY, int blockZ)
         {
             var key = new MicroPageKey(blockX, blockY, blockZ);
-            if (!_pages.TryGetValue(key, out MicroPage? page))
+            if (!_pages.TryGetValue(key, out MicroPageData? page))
                 page = MaterializeCompressedPage(key);
             if (page is null)
                 yield break;
@@ -265,50 +257,7 @@ public partial class MainWindow
                 .ToArray();
             foreach (MicroPageKey key in matchingPages)
             {
-                if (!_pages.TryGetValue(key, out MicroPage? page))
-                    continue;
-                foreach (KeyValuePair<MicroCell, ushort> entry in EnumeratePageCells(key, page))
-                    yield return entry.Key;
-            }
-        }
-
-        /// <summary>
-        /// Enumerates only already-materialized microvoxel pages intersecting a
-        /// block-space selection. Compressed descriptors remain compressed and
-        /// are handled by RemoveCompressedRegion or CaptureCompressedRegions.
-        /// </summary>
-        public IEnumerable<MicroCell> EnumerateMaterializedBlockRegion(Cell min, Cell max)
-        {
-            if (min.X > max.X || min.Y > max.Y || min.Z > max.Z || _pages.Count == 0)
-                yield break;
-
-            double selectionPageCount =
-                ((double)max.X - min.X + 1) *
-                ((double)max.Y - min.Y + 1) *
-                ((double)max.Z - min.Z + 1);
-            if (selectionPageCount <= _pages.Count)
-            {
-                for (int y = min.Y; y <= max.Y; y++)
-                for (int z = min.Z; z <= max.Z; z++)
-                for (int x = min.X; x <= max.X; x++)
-                {
-                    var key = new MicroPageKey(x, y, z);
-                    if (!_pages.TryGetValue(key, out MicroPage? page))
-                        continue;
-                    foreach (KeyValuePair<MicroCell, ushort> entry in EnumeratePageCells(key, page))
-                        yield return entry.Key;
-                }
-                yield break;
-            }
-
-            MicroPageKey[] matchingPages = _pages.Keys
-                .Where(key => key.X >= min.X && key.X <= max.X &&
-                              key.Y >= min.Y && key.Y <= max.Y &&
-                              key.Z >= min.Z && key.Z <= max.Z)
-                .ToArray();
-            foreach (MicroPageKey key in matchingPages)
-            {
-                if (!_pages.TryGetValue(key, out MicroPage? page))
+                if (!_pages.TryGetValue(key, out MicroPageData? page))
                     continue;
                 foreach (KeyValuePair<MicroCell, ushort> entry in EnumeratePageCells(key, page))
                     yield return entry.Key;
@@ -332,7 +281,7 @@ public partial class MainWindow
             foreach (MicroPageKey key in keys)
             {
                 var region = ToRegionKey(key);
-                var items = _pages.TryGetValue(key, out MicroPage? page)
+                var items = _pages.TryGetValue(key, out MicroPageData? page)
                     ? EnumeratePageCells(key, page).ToArray()
                     : Array.Empty<KeyValuePair<MicroCell, ushort>>();
                 snapshots.Add(new VoxelRegionSnapshot<KeyValuePair<MicroCell, ushort>>(region, _regionChanges.GetVersion(region), items));
@@ -350,7 +299,7 @@ public partial class MainWindow
         public bool TryGetValue(MicroCell cell, out ushort value)
         {
             GetAddress(cell, out MicroPageKey key, out int index);
-            if (_pages.TryGetValue(key, out MicroPage? page))
+            if (_pages.TryGetValue(key, out MicroPageData? page))
             {
                 if (page.IsOccupied(index))
                 {
@@ -376,8 +325,9 @@ public partial class MainWindow
             if (!TryGetValue(cell, out _)) return false;
 
             GetAddress(cell, out MicroPageKey key, out int index);
-            if (!_pages.TryGetValue(key, out MicroPage? page))
+            if (!_pages.TryGetValue(key, out MicroPageData? page))
                 page = MaterializeCompressedPage(key);
+            if (page is not null) RecordPage(key, page);
             if (page is null || !page.Clear(index))
                 throw new InvalidOperationException("A previously occupied microvoxel could not be materialized for removal.");
 
@@ -389,7 +339,11 @@ public partial class MainWindow
 
         public void Clear()
         {
-            foreach (MicroPageKey key in _pages.Keys) _regionChanges.MarkDirty(ToRegionKey(key));
+            foreach (MicroPageKey key in _pages.Keys)
+            {
+                _regionChanges.MarkDirty(ToRegionKey(key));
+                _journal?.RecordPage(new Cell(key.X, key.Y, key.Z), _pages[key]);
+            }
             _pages.Clear();
             _compressedRegions.Clear();
             _count = 0;
@@ -424,9 +378,9 @@ public partial class MainWindow
                     yield return cell;
         }
 
-        private static IEnumerable<KeyValuePair<MicroCell, ushort>> EnumeratePageCells(MicroPageKey key, MicroPage page)
+        private static IEnumerable<KeyValuePair<MicroCell, ushort>> EnumeratePageCells(MicroPageKey key, MicroPageData page)
         {
-                for (int wordIndex = 0; wordIndex < OccupancyWordCount; wordIndex++)
+                for (int wordIndex = 0; wordIndex < MicroPageData.WordCount; wordIndex++)
                 {
                     ulong bits = page.Occupancy[wordIndex];
                     while (bits != 0)
@@ -449,10 +403,11 @@ public partial class MainWindow
             if (materialId == 0) { Remove(cell); return; }
             GetAddress(cell, out MicroPageKey key, out int index);
 
-            if (_pages.TryGetValue(key, out MicroPage? page))
+            if (_pages.TryGetValue(key, out MicroPageData? page))
             {
                 ushort previous = page.IsOccupied(index) ? page.Materials[index] : (ushort)0;
                 if (previous == materialId) return;
+                RecordPage(key, page);
                 if (page.Set(index, materialId)) _count++;
                 _regionChanges.MarkDirty(ToRegionKey(key));
                 return;
@@ -463,28 +418,82 @@ public partial class MainWindow
             // compressed and queryable.
             page = MaterializeCompressedPage(key);
             if (page is null)
-                _pages.Add(key, page = new MicroPage());
+            {
+                _journal?.RecordPage(new Cell(key.X, key.Y, key.Z), null);
+                _pages.Add(key, page = new MicroPageData());
+            }
 
             ushort existing = page.IsOccupied(index) ? page.Materials[index] : (ushort)0;
             if (existing == materialId) return;
+            RecordPage(key, page);
             if (page.Set(index, materialId)) _count++;
             _regionChanges.MarkDirty(ToRegionKey(key));
         }
 
-        private MicroPage? MaterializeCompressedPage(MicroPageKey key)
+        private MicroPageData? MaterializeCompressedPage(MicroPageKey key)
         {
             MicroVoxelPageMaterialization? payload =
                 _compressedRegions.MaterializePage(key.X, key.Y, key.Z);
             if (payload is null || payload.Count == 0) return null;
 
-            var page = new MicroPage(payload.Occupancy, payload.Materials, payload.Count);
+            var page = new MicroPageData(payload.Occupancy, payload.Materials, payload.Count);
+            _journal?.RecordPage(new Cell(key.X, key.Y, key.Z), null);
             _pages.Add(key, page);
             _count = checked(_count + payload.Count);
             return page;
         }
 
+        // A page edited in place is copied first; once per step.
+        private void RecordPage(MicroPageKey key, MicroPageData page)
+        {
+            var cell = new Cell(key.X, key.Y, key.Z);
+            if (_journal is not null && !_journal.HasPage(cell)) _journal.RecordPage(cell, page.Clone());
+        }
+
+        /// <summary>The single-voxel pages as they are now, keyed by block cell.</summary>
+        public Dictionary<Cell, MicroPageData> CapturePages()
+        {
+            var pages = new Dictionary<Cell, MicroPageData>(_pages.Count);
+            foreach (KeyValuePair<MicroPageKey, MicroPageData> pair in _pages)
+                pages.Add(new Cell(pair.Key.X, pair.Key.Y, pair.Key.Z), pair.Value);
+            return pages;
+        }
+
+        /// <summary>Puts a whole page in place (null removes it). The page is kept.</summary>
+        public void SwapPage(Cell block, MicroPageData? page)
+        {
+            var key = new MicroPageKey(block.X, block.Y, block.Z);
+            _pages.TryGetValue(key, out MicroPageData? old);
+            if (ReferenceEquals(old, page)) return;
+            _journal?.RecordPage(block, old);
+            if (page is null || page.Count == 0) _pages.Remove(key);
+            else _pages[key] = page;
+            _count += (page?.Count ?? 0) - (old?.Count ?? 0);
+            _regionChanges.MarkDirty(ToRegionKey(key));
+        }
+
+        public long CompressedCellCount => _compressedRegions.OccupiedCount;
+
+        /// <summary>Swaps in a whole, already validated region set.</summary>
+        public void SwapRegions(MicroVoxelRegionDescriptor[] regions, long occupied) =>
+            _compressedRegions.Swap(regions, occupied);
+
         private void EnsureNoMaterializedPageOverlap(MicroVoxelRegionBounds bounds)
         {
+            // A small region is checked page by page, a large one against all pages.
+            double covered =
+                ((double)FloorDiv(bounds.MaxX, PageEdge) - FloorDiv(bounds.MinX, PageEdge) + 1) *
+                ((double)FloorDiv(bounds.MaxY, PageEdge) - FloorDiv(bounds.MinY, PageEdge) + 1) *
+                ((double)FloorDiv(bounds.MaxZ, PageEdge) - FloorDiv(bounds.MinZ, PageEdge) + 1);
+            if (covered <= 64)
+            {
+                for (int y = FloorDiv(bounds.MinY, PageEdge); y <= FloorDiv(bounds.MaxY, PageEdge); y++)
+                for (int z = FloorDiv(bounds.MinZ, PageEdge); z <= FloorDiv(bounds.MaxZ, PageEdge); z++)
+                for (int x = FloorDiv(bounds.MinX, PageEdge); x <= FloorDiv(bounds.MaxX, PageEdge); x++)
+                    if (_pages.ContainsKey(new MicroPageKey(x, y, z)))
+                        throw new ArgumentException("A compressed region cannot overlap an existing materialized microvoxel page.", nameof(bounds));
+                return;
+            }
             foreach (MicroPageKey key in _pages.Keys)
             {
                 if (bounds.Intersects(GetPageBounds(key)))
@@ -533,52 +542,5 @@ public partial class MainWindow
             new(VoxelResolution.MicroVoxel, key.X, key.Y, key.Z);
 
         private readonly record struct MicroPageKey(int X, int Y, int Z);
-
-        private sealed class MicroPage
-        {
-            public readonly ulong[] Occupancy;
-            public readonly ushort[] Materials;
-            public int Count { get; private set; }
-
-            public MicroPage()
-            {
-                Occupancy = new ulong[OccupancyWordCount];
-                Materials = new ushort[PageCellCount];
-            }
-
-            public MicroPage(ulong[] occupancy, ushort[] materials, int count)
-            {
-                if (occupancy.Length != OccupancyWordCount || materials.Length != PageCellCount ||
-                    count < 0 || count > PageCellCount)
-                    throw new ArgumentException("Compressed page payload has invalid dimensions or occupancy count.");
-                Occupancy = occupancy;
-                Materials = materials;
-                Count = count;
-            }
-
-            public bool IsOccupied(int index) =>
-                (Occupancy[index >> 6] & (1UL << (index & 63))) != 0;
-
-            public bool Set(int index, ushort materialId)
-            {
-                bool wasOccupied = IsOccupied(index);
-                Materials[index] = materialId;
-                if (!wasOccupied)
-                {
-                    Occupancy[index >> 6] |= 1UL << (index & 63);
-                    Count++;
-                }
-                return !wasOccupied;
-            }
-
-            public bool Clear(int index)
-            {
-                if (!IsOccupied(index)) return false;
-                Occupancy[index >> 6] &= ~(1UL << (index & 63));
-                Materials[index] = 0;
-                Count--;
-                return true;
-            }
-        }
     }
 }

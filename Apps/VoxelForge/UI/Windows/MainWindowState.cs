@@ -29,7 +29,7 @@ public partial class MainWindow : Window
     // Tiny voxels store compact shared material IDs, never per-cell BlockDefinition references.
     private readonly MicroVoxelStorage _smallVoxels = new();
     private readonly HierarchicalVoxelWorldStore _hierarchicalVoxelWorld;
-    private readonly Dictionary<Cell, BlockAttributeState> _blockAttributes = new();
+    private readonly JournaledDictionary<Cell, BlockAttributeState> _blockAttributes = new();
     private readonly HashSet<Cell> _attributeSelectedBlocks = new();
     private readonly HashSet<Cell> _lightSourceCellsPendingRefresh = new();
     private bool _attributePickMode;
@@ -55,6 +55,7 @@ public partial class MainWindow : Window
     private long _chunkManifestRevision;
     private long _publishedChunkManifestRevision = -1;
     private RenderChunkKey[] _cachedRenderChunkKeys = Array.Empty<RenderChunkKey>();
+    private RenderChunkKey[] _gatheredChunkKeys = Array.Empty<RenderChunkKey>();
     private int _lastChunkPrioritySortX = int.MinValue;
     private int _lastChunkPrioritySortY = int.MinValue;
     private int _lastChunkPrioritySortZ = int.MinValue;
@@ -70,17 +71,12 @@ public partial class MainWindow : Window
     private string? _lastPreviewSignature;
     private bool _previewGeometryActive;
     private float[] _lastPreviewGeometryVertices = Array.Empty<float>();
-    private DateTime _lastPreviewBuild = DateTime.MinValue;
     private DateTime _lastEditTick = DateTime.UtcNow;
     private readonly ObservableCollection<StructureInfo> _structures = new();
     private readonly ObservableCollection<WaypointRecord> _waypoints = new();
     private readonly HashSet<string> _favoriteIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly LinkedList<string> _recentIds = new();
-    private sealed record WorldEditHistorySnapshot(
-        RleVoxelWorld.Snapshot Blocks,
-        Dictionary<MicroCell, string> MaterializedSmallBlocks,
-        MicroVoxelRegionDescriptor[] CompressedSmallBlocks);
-    private readonly BoundedEditHistory<WorldEditHistorySnapshot> _editHistory = new(40);
+    private readonly BoundedEditHistory<EditStep> _editHistory = new(40);
     private readonly Queue<Cell> _placeQueue = new();
     private readonly HashSet<Cell> _placeQueueSet = new();
     private readonly Queue<Cell> _breakQueue = new();
@@ -252,7 +248,7 @@ public partial class MainWindow : Window
         (int)Math.Round(_renderDistanceBlocks / RenderChunkSize),
         MinRenderDistanceChunks, MaxRenderDistanceChunks), MinRenderDistanceChunks);
     private int HorizontalRenderDistanceChunks => RenderDistanceChunks;
-    private int VerticalRenderDistanceChunks => Math.Max(MinRenderDistanceChunks, Math.Min(MemoryBudget.GpuRadiusCap,
+    private int VerticalRenderDistanceChunks => Math.Max(MinRenderDistanceChunks, Math.Min(MemoryBudget.ViewRadiusCap,
         Math.Clamp(_verticalRenderDistanceChunks, MinRenderDistanceChunks, MaxRenderDistanceChunks)));
     private double EffectiveRenderDistanceBlocks => RenderDistanceChunks * (double)RenderChunkSize;
     private double _renderResolutionScale = 1.0;
@@ -333,7 +329,11 @@ public partial class MainWindow : Window
     private bool _blockAmbientOcclusionEnabled = true;
     private bool _blockSunlightShadingEnabled;
     private bool _blockAtmosphericFadeEnabled;
+    private bool _edgeDotsEnabled = true;
+    private bool _gpuLimitEnabled = true;
+    private string _theme = "Dark";
     private bool _nearestBlockTexturesEnabled = true;
+    private bool _smoothFarTexturesEnabled;
     private bool _microvoxelLodEnabled = true;
     private bool _renderParticlesEnabled = true;
     private bool _renderEditorOverlaysEnabled = true;

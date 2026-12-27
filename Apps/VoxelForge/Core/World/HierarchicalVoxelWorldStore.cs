@@ -322,6 +322,19 @@ internal sealed class HierarchicalVoxelWorldStore
         }
     }
 
+    /// <summary>Drops the cached 64³ regions that hold the given cells of one resolution.</summary>
+    public void InvalidateRegions(VoxelResolution resolution, IEnumerable<HierarchicalVoxelChunkKey> regions)
+    {
+        ValidateResolution(resolution);
+        lock (_sync)
+        {
+            bool removed = false;
+            foreach (HierarchicalVoxelChunkKey region in regions)
+                removed |= _chunks.Remove((resolution, region)) | _emptyRegions.Remove((resolution, region));
+            if (removed) _revision = checked(_revision + 1);
+        }
+    }
+
     public void Clear()
     {
         lock (_sync)

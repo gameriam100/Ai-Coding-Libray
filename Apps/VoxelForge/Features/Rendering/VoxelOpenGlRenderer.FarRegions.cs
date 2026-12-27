@@ -5,27 +5,42 @@ using OpenTK.Graphics.OpenGL4;
 namespace VoxelForge.Native;
 
 /// <summary>
-/// One merged mesh per distant 32^3 region, built off-thread from the chunks' far data.
-/// A region draws either this mesh or its chunks, never both; until a mesh is ready it
-/// keeps drawing the chunks, so swapping leaves no holes.
+/// Merged meshes of distant 32^3 regions, built off-thread from the chunks' far data, one
+/// per level. A region keeps what it shows until the wanted form is ready, then dissolves
+/// from one to the other with the dot pattern.
 /// </summary>
 internal sealed partial class VoxelOpenGlRenderer
 {
-    private const int MaxFarBuildsInFlight = 4;
+    // Rebuilds keep their old mesh on screen and can wait; a region that shows nothing cannot.
+    private const int MaxFarBuildsInFlight = 4, MaxFirstFarBuildsInFlight = 32;
+
+    private sealed class FarMesh
+    {
+        public long BuiltRevision = -1;
+        public bool HasMesh;
+        public int Offset, Capacity, VertexCount;
+        // A region drawn from its chunks did not get this mesh: no retry until it or the room changes.
+        public long RefusedRevision = -1, RefusedAtFree;
+    }
 
     private sealed class FarRegion
     {
-        public long Revision, BuiltRevision = -1;
-        public bool Building, Showing, HasMesh;
-        public int Offset, Capacity, VertexCount;
+        public long Revision;
+        public bool Building;
+        public bool Forced;
+        public readonly LevelSwap Swap = new();
+        private readonly FarMesh[] _meshes = [new(), new(), new()];
+        public FarMesh At(int level) => _meshes[level - 1];
     }
 
     private readonly record struct FarBuild(
-        GraphicsRegionKey Region, FarRegion State, long Revision, PackedVoxelVertex[]? Vertices);
+        GraphicsRegionKey Region, FarRegion State, int Level, long Revision, PackedVoxelVertex[]? Vertices);
 
     private readonly Dictionary<(int X, int Y, int Z), FarChunk> _farChunks = new();
     private readonly Dictionary<GraphicsRegionKey, FarRegion> _farRegions = new();
     private readonly HashSet<GraphicsRegionKey> _farDrawn = new();
+    // Level swap of the chunks in a region, for their ray content (RegionFade.Code).
+    private readonly Dictionary<GraphicsRegionKey, int> _rayFade = new();
     private readonly ConcurrentQueue<FarBuild> _farBuilt = new();
     private readonly List<GraphicsRegionKey> _farRemovals = new();
     private int _farBuildsInFlight;
@@ -40,7 +55,13 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             if (!_farChunks.Remove(key)) return;
         }
-        else _farChunks[key] = chunk;
+        else
+        {
+            // A chunk that gets its full data has the same far form: nothing to rebuild.
+            bool same = _farChunks.TryGetValue(key, out FarChunk? previous) && previous.Same(chunk);
+            _farChunks[key] = chunk;
+            if (same) return;
+        }
 
         var region = new GraphicsRegionKey(ChunkRegionMath.FloorDivTwo(key.X),
             ChunkRegionMath.FloorDivTwo(key.Y), ChunkRegionMath.FloorDivTwo(key.Z));
@@ -56,26 +77,54 @@ internal sealed partial class VoxelOpenGlRenderer
         }
     }
 
-    /// <summary>The mesh to draw instead of the region's chunks, or null to draw the chunks.</summary>
-    private FarRegion? SelectFarRegion(GraphicsRegionKey region, Vector3 eye, float switchDistance)
+    /// <summary>What a region shows this frame; null draws just its chunks.</summary>
+    /// <param name="farOnly">A chunk of the region has far data only and cannot be drawn itself.</param>
+    private FarRegion? UpdateFarRegion(GraphicsRegionKey region, Vector3 eye, float switchDistance, bool farOnly,
+        double now)
     {
         _farRegions.TryGetValue(region, out FarRegion? state);
-        bool wanted = RegionLod.WantsFar(state?.Showing ?? false,
-            RegionLod.DistanceToRegion(eye.X, eye.Y, eye.Z, region.X, region.Y, region.Z), switchDistance);
-        if (!wanted)
+        // The far mesh stays up until the full data of all its chunks has arrived.
+        (int wanted, bool forced) = RegionLod.Wanted(state?.Swap.Level ?? 0, state?.Forced ?? false,
+            RegionLod.DistanceToRegion(eye.X, eye.Y, eye.Z, region.X, region.Y, region.Z), switchDistance, farOnly);
+        if (state is null)
         {
-            if (state is not null) state.Showing = false;
-            return null;
+            if (wanted == 0) return null;
+            _farRegions.Add(region, state = new FarRegion());
         }
-        if (state is null) _farRegions.Add(region, state = new FarRegion());
-        if (state.BuiltRevision != state.Revision && !state.Building && _farBuildsInFlight < MaxFarBuildsInFlight)
-            StartFarBuild(region, state);
-        // A mesh already on screen may lag an edit by a frame; a new swap needs a current one.
-        state.Showing = state.HasMesh && (state.Showing || state.BuiltRevision == state.Revision);
-        return state.Showing ? state : null;
+        state.Forced = forced;
+        LevelSwap swap = state.Swap;
+        // A shown mesh may lag an edit by a frame; a swap needs a current one.
+        bool Stale(int level) => level > 0 && state.At(level).BuiltRevision != state.Revision;
+        // A level that found no room waits, unless the region would show nothing without it.
+        bool Due(int level) => Stale(level) && (NeedsMesh(state, level, farOnly) ||
+            state.At(level).RefusedRevision != state.Revision || state.At(level).RefusedAtFree != _vertexFrees);
+        int build = Due(wanted) ? wanted : Due(swap.Level) ? swap.Level : 0;
+        bool showsNothing = farOnly && swap.Level == 0;
+        if (build > 0 && !state.Building &&
+            _farBuildsInFlight < (showsNothing ? MaxFirstFarBuildsInFlight : MaxFarBuildsInFlight))
+            StartFarBuild(region, state, build);
+
+        if ((swap.Level > 0 && !state.At(swap.Level).HasMesh) || (swap.From > 0 && !state.At(swap.From).HasMesh))
+            swap.Drop();
+        bool wasSwapping = swap.Swapping;
+        // While chunks stream in, a mesh is rarely current. For chunks that show nothing
+        // otherwise, a slightly old one is better.
+        swap.Update(wanted, wanted == 0 || (state.At(wanted).HasMesh && (!Stale(wanted) || showsNothing)), now);
+        // Keep one mesh per region once the old form has gone.
+        if (wasSwapping && !swap.Swapping && swap.Level > 0)
+            for (int level = 1; level <= RegionLod.Levels; level++)
+                if (level != swap.Level) FreeFarMesh(state.At(level), forget: true);
+        return swap.Level > 0 || swap.Swapping ? state : null;
     }
 
-    private void StartFarBuild(GraphicsRegionKey region, FarRegion state)
+    /// <summary>True when chunks with far data only would show nothing without this level's mesh.</summary>
+    private static bool NeedsMesh(FarRegion state, int level, bool farOnly)
+    {
+        int shown = state.Swap.Level;
+        return farOnly && !(shown > 0 && shown != level && state.At(shown).HasMesh);
+    }
+
+    private void StartFarBuild(GraphicsRegionKey region, FarRegion state, int level)
     {
         var chunks = new FarChunk?[64];
         for (int z = -1; z <= 2; z++)
@@ -92,7 +141,8 @@ internal sealed partial class VoxelOpenGlRenderer
             try
             {
                 var output = new List<PackedVoxelVertex>();
-                FarRegionMesher.Build((x, y, z) => chunks[x + 1 + 4 * (y + 1 + 4 * (z + 1))], output);
+                FarRegionMesher.Build((x, y, z) => chunks[x + 1 + 4 * (y + 1 + 4 * (z + 1))], output,
+                    level: level);
                 if (output.Count / 4 <= IndexedChunkMeshBuilder.MaxQuadsPerChunk) vertices = output.ToArray();
             }
             catch (Exception exception)
@@ -101,7 +151,7 @@ internal sealed partial class VoxelOpenGlRenderer
             }
             finally
             {
-                _farBuilt.Enqueue(new FarBuild(region, state, revision, vertices));
+                _farBuilt.Enqueue(new FarBuild(region, state, level, revision, vertices));
                 Invalidated?.Invoke();
             }
         });
@@ -111,7 +161,7 @@ internal sealed partial class VoxelOpenGlRenderer
     /// Uploads finished far meshes within what the chunk uploads left of this frame's time
     /// cap; the rest stays queued. Runs with the context current.
     /// </summary>
-    private void ProcessFarBuilds()
+    private void ProcessFarBuilds(Vector3 streamCenter)
     {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         while (_farBuilt.TryPeek(out FarBuild next))
@@ -129,31 +179,86 @@ internal sealed partial class VoxelOpenGlRenderer
             // The region may have been freed while its mesh was being built.
             if (!_farRegions.TryGetValue(build.Region, out FarRegion? state) || !ReferenceEquals(state, build.State))
                 continue;
-            FreeFarMesh(state);
-            state.BuiltRevision = build.Revision;
-            if (build.Vertices is null) continue;
-            if (build.Vertices.Length > 0)
+            FarMesh mesh = state.At(build.Level);
+            // A failed or oversized build has no mesh; it is not retried until the region changes.
+            if (build.Vertices is not { Length: > 0 })
             {
-                int capacity = NextChunkBufferCapacity(build.Vertices.Length * BytesPerVertex);
-                // No room: the chunks stay on screen until the region changes.
-                if (!EnsureSharedQuadIndexBuffer() || !TryAllocateChunkRange(capacity, out int offset)) continue;
-                GL.BindVertexArray(_chunkVao);
-                GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
-                UploadPackedChunkVertices(offset, build.Vertices);
-                GL.BindVertexArray(0);
-                _lastUploadedBytes += (long)build.Vertices.Length * BytesPerVertex;
-                (state.Offset, state.Capacity) = (offset, capacity);
+                FreeFarMesh(mesh);
+                mesh.BuiltRevision = build.Revision;
+                mesh.HasMesh = build.Vertices is not null;
+                continue;
             }
-            state.VertexCount = build.Vertices.Length;
-            state.HasMesh = true;
+            if (!PlaceFarMesh(build, state, mesh, streamCenter)) continue;
+            mesh.BuiltRevision = build.Revision;
+            mesh.VertexCount = build.Vertices.Length;
+            mesh.HasMesh = true;
         }
+        if (_evictedChunks.Count == 0) return;
+        RebuildResidentRegionEntries();
+        ReleaseEmptyFarRegions();
+        ReportEvictions();
     }
 
-    private void FreeFarMesh(FarRegion state)
+    /// <summary>
+    /// Uploads a far mesh. The old one is kept until there is a place for the new one. A region
+    /// that would show nothing without it gets room like a chunk does, or is dropped as a whole;
+    /// any other stays as it is and is tried again when something was freed.
+    /// </summary>
+    private bool PlaceFarMesh(in FarBuild build, FarRegion state, FarMesh mesh, Vector3 streamCenter)
     {
-        if (state.Capacity > 0) _chunkVertexRanges.Free(state.Offset, state.Capacity);
-        state.Capacity = state.VertexCount = 0;
-        state.HasMesh = false;
+        PackedVoxelVertex[] vertices = build.Vertices!;
+        int capacity = NextChunkBufferCapacity(vertices.Length * BytesPerVertex);
+        bool needed = NeedsMesh(state, build.Level, HasFarOnlyChunk(build.Region));
+        RoomSearch? room = null;
+        int offset;
+        while (true)
+        {
+            if (mesh.Capacity == capacity) { offset = mesh.Offset; break; }
+            if (EnsureSharedQuadIndexBuffer() && TryAllocateChunkRange(capacity, out offset))
+            {
+                FreeFarMesh(mesh);
+                break;
+            }
+            if (mesh.Capacity > capacity) { (offset, capacity) = (mesh.Offset, mesh.Capacity); break; }
+            if (needed)
+            {
+                room ??= new RoomSearch(streamCenter, (build.Region.X, build.Region.Y, build.Region.Z), null);
+                if (MakeRoom(room, GpuShortage.Vertices)) continue;
+            }
+            // Nothing farther is left: the old mesh's place is the last there is.
+            if (mesh.Capacity > 0) { FreeFarMesh(mesh, forget: true); continue; }
+            if (needed)
+            {
+                NoteDropped(room!.Incoming, GpuShortage.Vertices);
+                DropRegion((build.Region.X, build.Region.Y, build.Region.Z));
+            }
+            else (mesh.RefusedRevision, mesh.RefusedAtFree) = (build.Revision, _vertexFrees);
+            return false;
+        }
+        GL.BindVertexArray(_chunkVao);
+        GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
+        UploadPackedChunkVertices(offset, vertices);
+        GL.BindVertexArray(0);
+        _lastUploadedBytes += (long)vertices.Length * BytesPerVertex;
+        (mesh.Offset, mesh.Capacity) = (offset, capacity);
+        return true;
+    }
+
+    private void FreeFarMesh(FarMesh mesh, bool forget = false)
+    {
+        if (mesh.Capacity > 0)
+        {
+            _chunkVertexRanges.Free(mesh.Offset, mesh.Capacity);
+            _vertexFrees++;
+        }
+        mesh.Capacity = mesh.VertexCount = 0;
+        mesh.HasMesh = false;
+        if (forget) mesh.BuiltRevision = -1;
+    }
+
+    private void FreeFarMeshes(FarRegion state)
+    {
+        for (int level = 1; level <= RegionLod.Levels; level++) FreeFarMesh(state.At(level));
     }
 
     /// <summary>Drops the meshes of regions that no longer have any chunk on the GPU.</summary>
@@ -170,16 +275,17 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         foreach (GraphicsRegionKey region in _farRemovals)
         {
-            FreeFarMesh(_farRegions[region]);
+            FreeFarMeshes(_farRegions[region]);
             _farRegions.Remove(region);
         }
     }
 
     private void ClearFarRegions()
     {
-        foreach (FarRegion state in _farRegions.Values) FreeFarMesh(state);
+        foreach (FarRegion state in _farRegions.Values) FreeFarMeshes(state);
         _farRegions.Clear();
         _farChunks.Clear();
         _farDrawn.Clear();
+        _rayFade.Clear();
     }
 }

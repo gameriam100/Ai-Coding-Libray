@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Media;
 
 namespace VoxelForge.Native;
@@ -32,6 +33,23 @@ public partial class MainWindow
     private bool IsChromeFocusWithin => GuiPanel.IsKeyboardFocusWithin || MenuPanel.IsKeyboardFocusWithin ||
         SidePanel.IsKeyboardFocusWithin || BottomBar.IsKeyboardFocusWithin;
 
+    private void BuildCredits()
+    {
+        foreach (Credit credit in Credits.Contributors.Concat(Credits.Thanks))
+        {
+            var name = new TextBlock
+            {
+                Text = credit.Name, FontSize = 17, FontWeight = FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(3, 8, 3, 0)
+            };
+            name.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+            var line = new TextBlock { Text = credit.Line, FontSize = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(3, 0, 3, 0) };
+            line.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            SettingsAttributionSection.Children.Add(name);
+            SettingsAttributionSection.Children.Add(line);
+        }
+    }
+
     private void ApplyUiScale()
     {
         double scale = UiScale;
@@ -40,12 +58,31 @@ public partial class MainWindow
         UpdateShellForSize();
     }
 
-    private bool OnePanelOnly => ShellRules.OneAtATime(ActualWidth > 0 ? ActualWidth : Width, UiScale);
+    private double ShellWidth => ActualWidth > 0 ? ActualWidth : Width;
+    private bool OnePanelOnly => ShellRules.OneAtATime(ClientWidth, UiScale);
+
+    /// <summary>The window without its borders: what the panels and the view share.</summary>
+    private double ClientWidth
+    {
+        get
+        {
+            IntPtr handle = new WindowInteropHelper(this).Handle;
+            return handle != IntPtr.Zero && GetClientRect(handle, out ClientRect area) && area.Right > 0
+                ? area.Right / VisualTreeHelper.GetDpi(this).DpiScaleX
+                : ShellWidth;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientRect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(IntPtr window, out ClientRect area);
 
     /// <summary>Called when the window or the UI size changes.</summary>
     private void UpdateShellForSize()
     {
-        double width = ActualWidth > 0 ? ActualWidth : Width;
+        double width = ShellWidth;
         bool narrow = ShellRules.IsNarrow(width, UiScale);
         _panels = ShellRules.Resize(_panels, _narrowShell, narrow);
         _narrowShell = narrow;
@@ -78,6 +115,7 @@ public partial class MainWindow
         if (!shown) SetPickArmed(false);
         MenuPanel.Visibility = shown && _panels.Menu ? Visibility.Visible : Visibility.Collapsed;
         SidePanel.Visibility = shown && _panels.Blocks ? Visibility.Visible : Visibility.Collapsed;
+        SizePanels();
         Ui.SetSelected(MenuPanelButton, _panels.Menu);
         Ui.SetSelected(BlocksPanelButton, _panels.Blocks);
         if (_editorStateInitialized && ShellRules.VisiblePage(_activeTab, _panels.Menu) != _activeTab)
@@ -86,6 +124,17 @@ public partial class MainWindow
         UpdateLayout();
         UpdateNativeRendererBounds();
         RefreshOverlays();
+    }
+
+    /// <summary>Narrow panels stack icon over word, so two words still fit side by side.</summary>
+    private void SizePanels()
+    {
+        (double menu, double blocks) = ShellRules.PanelWidths(ClientWidth, UiScale, _panels);
+        MenuPanel.Width = menu;
+        SidePanel.Width = blocks;
+        foreach (Button tab in BlockTabs.Children.OfType<Button>()) Ui.SetStacked(tab, blocks < 430);
+        foreach (var grid in new[] { SectionMenu, SettingsCategoryMenu }.SelectMany(panel => panel.Children.OfType<UniformGrid>()))
+        foreach (Button tile in grid.Children.OfType<Button>()) Ui.SetStacked(tile, menu < 360);
     }
 
     private void OpenPanel(bool menu)
@@ -198,20 +247,38 @@ public partial class MainWindow
         Focusable = false
     };
 
+    private void ApplyTheme(string? theme)
+    {
+        _theme = ThemePalette.Normalize(theme);
+        if (AppTheme.Current == _theme) return;
+        AppTheme.Apply(_theme);
+        // Popups are trees of their own and miss the change: build them again.
+        foreach (Popup? popup in new[] { _fpsPopup, _statusPopup, _padPopup, _actionPopup })
+        {
+            if (popup is null) continue;
+            popup.IsOpen = false;
+            if (popup.Child is Border border) border.Child = null;
+        }
+        _fpsPopup = _statusPopup = _padPopup = _actionPopup = null;
+        _hudModeButton = null;
+        RefreshOverlays();
+    }
+
     private Popup CreateLabelPopup(TextBlock text)
     {
-        text.Foreground = Brushes.White;
+        text.SetResourceReference(TextBlock.ForegroundProperty, "OverlayText");
         text.FontSize = 17;
         text.FontWeight = FontWeights.SemiBold;
         Popup popup = CreateOverlayPopup(OpenGlViewport);
         popup.IsHitTestVisible = false;
-        popup.Child = new Border
+        var label = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(200, 16, 20, 27)),
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(10, 5, 10, 5),
             Child = text
         };
+        label.SetResourceReference(Border.BackgroundProperty, "OverlayBack");
+        popup.Child = label;
         return popup;
     }
 

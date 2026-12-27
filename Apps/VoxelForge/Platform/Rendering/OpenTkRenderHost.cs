@@ -436,11 +436,19 @@ internal sealed class OpenTkRenderHost : IDisposable
 
             long previousTimestamp = Stopwatch.GetTimestamp();
             long nextFrameDeadline = previousTimestamp;
+            // Set by the GPU limit: the last frame's cost keeps the next one waiting.
+            long budgetDeadline = 0;
             int observedPacingRevision = Volatile.Read(ref _frameRateLimitRevision);
             var planner = new FramePlanner();
-            var motion = new MotionResolutionController();
+            var busyResolution = new ResolutionController();
+            var skyResolution = new ResolutionController();
+            var drawDistance = new DrawDistanceController();
+            using var meter = new GpuFrameMeter();
             var clock = Stopwatch.StartNew();
-            bool wasMoving = false, idled = false;
+            bool idled = false;
+            Func<bool> stopping = () => Volatile.Read(ref _closeRequested) != 0 ||
+                _coordinator.GraphicsShutdownRequested;
+            Action pause = () => WaitUntil(Stopwatch.GetTimestamp() + Stopwatch.Frequency / 1000, framePacingTimer);
             while (true)
             {
                 if (_coordinator.GraphicsShutdownRequested)
@@ -470,8 +478,11 @@ internal sealed class OpenTkRenderHost : IDisposable
                 int targetFramesPerSecond = Volatile.Read(ref _frameRateLimit);
                 long intervalTicks = FrameRatePacing.GetFrameIntervalTicks(
                     targetFramesPerSecond, Stopwatch.Frequency);
-                if (intervalTicks > 0)
-                    WaitUntil(nextFrameDeadline, framePacingTimer);
+                long earliest = Math.Max(intervalTicks > 0 ? nextFrameDeadline : 0, budgetDeadline);
+                while (earliest > Stopwatch.GetTimestamp() && !stopping())
+                    WaitUntil(Math.Min(earliest, Stopwatch.GetTimestamp() + Stopwatch.Frequency / 50), framePacingTimer);
+                if (stopping()) continue;
+                while (meter.TryTake(out FrameSample finished)) Observe(finished);
 
                 if (!_coordinator.TryGetSnapshot(out RenderFrameSnapshot snapshot,
                     out bool changed, out bool cameraChanged))
@@ -482,6 +493,8 @@ internal sealed class OpenTkRenderHost : IDisposable
 
                 bool gpuWork = _coordinator.HasPendingUploads;
                 int pendingBefore = gpuWork ? _coordinator.PendingChunkUploadCount : 0;
+                double skySpeed = FramePlanner.VisibleSkySpeed(snapshot.Quality.DrawSkyPass,
+                    snapshot.Quality.DrawChunkPass, _coordinator.SkySpeed);
                 FramePlan plan = planner.Plan(new FrameDemand(
                     Continuous: snapshot.CollectDiagnostics,
                     SnapshotChanged: changed,
@@ -490,8 +503,7 @@ internal sealed class OpenTkRenderHost : IDisposable
                     Initializing: _coordinator.IsInitializationPending,
                     GpuWork: gpuWork,
                     Particles: _coordinator.HasLiveParticles && snapshot.Quality.DrawParticlePass,
-                    SkySpeed: FramePlanner.VisibleSkySpeed(snapshot.Quality.DrawSkyPass,
-                        snapshot.Quality.DrawChunkPass, _coordinator.SkySpeed)),
+                    SkySpeed: skySpeed),
                     clock.ElapsedMilliseconds);
                 if (!plan.Draw)
                 {
@@ -500,12 +512,27 @@ internal sealed class OpenTkRenderHost : IDisposable
                     continue;
                 }
 
-                if (plan.InMotion && !wasMoving) motion.MotionStarted();
-                wasMoving = plan.InMotion;
+                // Benchmarks measure the configured picture: no limit, no adapting while still.
+                bool measuring = snapshot.CollectDiagnostics;
+                FrameKind kind = measuring ? (plan.InMotion ? FrameKind.Busy : FrameKind.Quiet) : plan.Kind;
+                int limit = measuring ? 0 : snapshot.GpuLimitPercent;
                 float staticScale = snapshot.RenderScale;
-                float scale = motion.Scale(snapshot.MotionScalePercent, staticScale,
-                    snapshot.MotionScaleFloor, plan.InMotion);
-                bool automatic = plan.InMotion && snapshot.MotionScalePercent == 0;
+                float floor = snapshot.MotionScaleFloor;
+                float scale = (kind == FrameKind.Sky ? skyResolution : busyResolution)
+                    .Scale(snapshot.MotionScalePercent, staticScale, floor, kind, plan.InMotion);
+
+                double distanceCap = 0;
+                double minimumDistance = 0;
+                RenderCameraState camera = snapshot.Camera;
+                if (kind == FrameKind.Busy && !measuring && !camera.Orthographic)
+                {
+                    // Measured from the eye, so an orbiting camera still reaches its focus.
+                    Vector3 toFocus = snapshot.StreamCenter - camera.Position;
+                    minimumDistance = MathF.Sqrt(toFocus.X * toFocus.X + toFocus.Z * toFocus.Z) +
+                        DrawDistanceController.MinimumBlocks;
+                    double capped = drawDistance.Cap(snapshot.RenderDistance, minimumDistance);
+                    if (capped < snapshot.RenderDistance) distanceCap = capped;
+                }
 
                 long frameStart = Stopwatch.GetTimestamp();
                 TimeSpan delta = Stopwatch.GetElapsedTime(previousTimestamp, frameStart);
@@ -519,30 +546,92 @@ internal sealed class OpenTkRenderHost : IDisposable
                     RenderScale = scale,
                     InMotion = plan.InMotion,
                     AfterIdle = idled,
-                    CollectGpuDiagnostics = snapshot.CollectGpuDiagnostics || automatic
+                    DistanceCap = (float)distanceCap
                 };
+                // Streaming waits with what this cut hides; the radius is from the streaming position.
+                DrawnDistance.Blocks = distanceCap > 0
+                    ? distanceCap + new Vector2(snapshot.StreamCenter.X - camera.Position.X,
+                        snapshot.StreamCenter.Z - camera.Position.Z).Length
+                    : 0;
                 idled = false;
 
                 GL.Viewport(0, 0, FramebufferWidth, FramebufferHeight);
+                meter.Begin();
                 bool rendered = _coordinator.RenderOnContextThread(in snapshot);
                 RenderFrameMetrics metrics = _coordinator.LastFrameMetrics;
-                if (rendered)
-                {
-                    if (automatic && metrics.GpuSamplesCompleted > 0)
-                        motion.Observe(metrics.GpuMilliseconds / metrics.GpuSamplesCompleted,
-                            MotionResolutionController.TargetGpuMilliseconds(targetFramesPerSecond),
-                            staticScale, snapshot.MotionScaleFloor);
-                    NotifyFrameRendered(metrics);
-                }
 
                 // The render thread owns the current OpenGL context, so swap is
                 // safe here. Swap interval is zero; our deadline enforces the cap.
                 window.Context.SwapBuffers();
-                planner.Drawn(clock.ElapsedMilliseconds, scale < staticScale - 0.001f,
+                int rate = targetFramesPerSecond;
+                if (kind == FrameKind.Sky)
+                {
+                    int sky = FramePlanner.SkyFramesPerSecond(skySpeed);
+                    rate = rate <= 0 ? sky : Math.Min(rate, sky);
+                }
+                meter.End(new FrameTag(rendered ? kind : FrameKind.Quiet, scale, staticScale, floor,
+                    snapshot.MotionScalePercent != 0 || scale <= Math.Min(staticScale, floor) + 0.001f,
+                    drawDistance.Step,
+                    !camera.Orthographic &&
+                        (distanceCap > 0 ? distanceCap : snapshot.RenderDistance) > minimumDistance + 0.5,
+                    limit, rate, metrics.CpuMilliseconds));
+
+                budgetDeadline = 0;
+                double gpuMilliseconds = -1;
+                if (limit > 0)
+                {
+                    // Nothing is queued ahead: the frame's cost is known before the next one.
+                    double wall = meter.WaitForFrame(stopping, pause);
+                    double cost = wall;
+                    while (meter.TryTake(out FrameSample finished))
+                    {
+                        cost = finished.GpuMilliseconds;
+                        gpuMilliseconds = cost;
+                        Observe(finished);
+                    }
+                    budgetDeadline = frameStart + GpuBudget.MinimumFrameTicks(cost, limit, Stopwatch.Frequency);
+                }
+                else
+                {
+                    while (meter.TryTake(out FrameSample finished))
+                    {
+                        gpuMilliseconds = finished.GpuMilliseconds;
+                        Observe(finished);
+                    }
+                }
+
+                if (rendered)
+                {
+                    if (!measuring && gpuMilliseconds >= 0 && metrics.GpuSamplesCompleted == 0)
+                        metrics = metrics with
+                        {
+                            GpuMilliseconds = gpuMilliseconds,
+                            GpuSamplesCompleted = 1,
+                            GpuTimingSupported = true
+                        };
+                    NotifyFrameRendered(metrics);
+                }
+
+                planner.Drawn(clock.ElapsedMilliseconds, scale < staticScale - 0.001f || distanceCap > 0,
                     rendered && pendingBefore > 0 && metrics.UploadedBytes == 0 &&
                     _coordinator.PendingChunkUploadCount >= pendingBefore);
                 nextFrameDeadline = FrameRatePacing.AdvanceDeadline(
                     nextFrameDeadline, intervalTicks, Stopwatch.GetTimestamp());
+            }
+
+            void Observe(in FrameSample sample)
+            {
+                FrameTag tag = sample.Tag;
+                if (tag.Kind == FrameKind.Quiet) return;
+                ResolutionController resolution = tag.Kind == FrameKind.Sky ? skyResolution : busyResolution;
+                double target = ResolutionController.TargetGpuMilliseconds(tag.FrameRateLimit, tag.LimitPercent);
+                // A cut distance comes back before resolution does.
+                if (tag.Kind == FrameKind.Sky || !drawDistance.ComesBackFirst(tag.CpuMilliseconds) ||
+                    sample.GpuMilliseconds > target)
+                    resolution.Observe(sample.GpuMilliseconds, tag.Scale, target, tag.StaticScale, tag.Floor);
+                if (tag.Kind == FrameKind.Busy)
+                    drawDistance.Observe(DrawDistanceController.Load(tag.CpuMilliseconds, sample.GpuMilliseconds,
+                        tag.LimitPercent, tag.AtFloor), tag.DistanceStep, tag.CanShrink, clock.ElapsedMilliseconds);
             }
         }
         catch (Exception exception)

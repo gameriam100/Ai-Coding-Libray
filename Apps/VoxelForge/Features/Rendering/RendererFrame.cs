@@ -78,8 +78,10 @@ internal sealed partial class VoxelOpenGlRenderer
                     uploadCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
         }
-        if (processChunkUploads) ProcessFarBuilds();
-        ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures);
+        if (processChunkUploads) ProcessFarBuilds(frame.StreamCenter);
+        MemoryBudget.NoteGpuVertexUse(_chunkVertexBufferCapacityBytes, _chunkVertexRanges.Used, _chunks.Count);
+        MemoryBudget.GpuSlots = SlotUses();
+        ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures, optimizations.SmoothFarTextures);
 
         // The common editor frame has no particles. Avoid entering the shared command
         // lock and copying an empty particle array on those frames.
@@ -202,8 +204,16 @@ internal sealed partial class VoxelOpenGlRenderer
                 long passStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 GL.Enable(EnableCap.CullFace);
                 GL.CullFace(TriangleFace.Back);
-                DrawChunks(camera, view, projection, renderDistance, verticalRenderDistance, aspect,
-                    renderWidth, renderHeight, optimizations.AtmosphericFade, frame.FarDistance);
+                // A slow frame cuts only what is drawn (haze follows); the grid keeps its size.
+                double chunkDistance = renderDistance, chunkHeight = verticalRenderDistance;
+                if (frame.DistanceCap > 0)
+                {
+                    chunkDistance = Math.Min(chunkDistance, frame.DistanceCap);
+                    chunkHeight = Math.Min(chunkHeight, Math.Max(frame.DistanceCap,
+                        Math.Abs(camera.Position.Y - frame.StreamCenter.Y) + DrawDistanceController.MinimumBlocks));
+                }
+                DrawChunks(camera, view, projection, chunkDistance, chunkHeight, aspect,
+                    renderWidth, renderHeight, optimizations, frame.FarDistance);
                 GL.Disable(EnableCap.CullFace);
                 if (collectDiagnostics)
                     chunkPassCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - passStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -215,7 +225,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
             if (skybox is not null)
             {
-                skybox.Draw(camera, renderWidth, renderHeight);
+                skybox.Draw(camera, renderWidth, renderHeight, optimizations.AtmosphericFade && !camera.Orthographic);
                 _lastTotalDrawCalls++;
             }
             if (skyPassStart != 0)
@@ -267,9 +277,9 @@ internal sealed partial class VoxelOpenGlRenderer
             if (offscreen)
             {
                 long presentStart = collectDiagnostics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                // Static reduced scales may stay blocky-crisp; moving frames are smoothed.
+                // A smaller picture is smoothed, or with "Sharp upscale" enlarged and sharpened.
                 PresentScaledFrame(presentationFramebuffer, renderWidth, renderHeight, pixelWidth, pixelHeight,
-                    linear: renderScaled && (frame.InMotion || !optimizations.PixelCrispUpscaling));
+                    linear: renderScaled, sharpen: renderScaled && optimizations.PixelCrispUpscaling);
                 if (collectDiagnostics)
                     presentCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - presentStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }

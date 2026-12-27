@@ -41,11 +41,24 @@ internal sealed partial class VoxelOpenGlRenderer
             // results stay queued until the user re-enables chunk rendering.
             if (processChunkUploads)
             {
+                // Plain far-only chunks hand over no GPU data, so no upload budget applies.
+                _farOnlyUploads.Clear();
+                foreach (var upload in _pendingChunkUploads)
+                    if (upload.Value.FreeToUpload) _farOnlyUploads.Add(upload);
+                foreach (var upload in _farOnlyUploads)
+                    _pendingChunkUploads.Remove(upload.Key);
                 long selectedUploadBytes = 0;
                 KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh> oversizedUpload = default;
                 bool hasOversizedUpload = false;
                 int uploadLimit = Math.Clamp(chunkUploadBudget, 1, MaxChunkUploadsPerFrame);
+                // Same order as loading: near, then in view, then the rest.
+                StreamingFocus? focus = StreamingFocus.Current;
+                _uploadOrder.Clear();
                 foreach (var upload in _pendingChunkUploads)
+                    _uploadOrder.Add((focus is null ? 0 : StreamingPolicy.Priority(
+                        upload.Key.X, upload.Key.Y, upload.Key.Z, focus), upload));
+                _uploadOrder.Sort(static (left, right) => left.Priority.CompareTo(right.Priority));
+                foreach (var (_, upload) in _uploadOrder)
                 {
                     if (uploadCount >= uploadLimit) break;
                     long uploadBytes = upload.Value.UploadBytes;
@@ -68,6 +81,7 @@ internal sealed partial class VoxelOpenGlRenderer
                     _pendingUploadScratch[uploadCount++] = oversizedUpload;
                 for (int i = 0; i < uploadCount; i++)
                     _pendingChunkUploads.Remove(_pendingUploadScratch[i].Key);
+                _uploadOrder.Clear();
             }
 
             overlayPending = _overlayLinesPending;
@@ -136,11 +150,11 @@ internal sealed partial class VoxelOpenGlRenderer
             _frameUploads++;
         }
         _frameUploadMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(uploadStarted).TotalMilliseconds;
-        if (_evictedChunks.Count > 0)
-        {
-            ViewDistanceLowered?.Invoke(MemoryBudget.GpuRadiusCap, _evictedChunks.ToArray());
-            _evictedChunks.Clear();
-        }
+        foreach (var (key, mesh) in _farOnlyUploads)
+            UploadChunkOrMakeRoom(key, mesh, streamCenter);
+        int farOnlyCount = _farOnlyUploads.Count;
+        _farOnlyUploads.Clear();
+        ReportEvictions();
 
         if (overlayPending)
         {
@@ -158,7 +172,7 @@ internal sealed partial class VoxelOpenGlRenderer
             _lastUploadedBytes += (long)selectionFill.Length * sizeof(float);
         }
 
-        if (clearChunks || removalCount > 0 || uploadCount > 0)
+        if (clearChunks || removalCount > 0 || uploadCount > 0 || farOnlyCount > 0)
         {
             // Incremental insert/remove bookkeeping can temporarily shift the first
             // chunk of a region when its former first entry is replaced. Rebuild the
@@ -169,38 +183,26 @@ internal sealed partial class VoxelOpenGlRenderer
         }
     }
 
+    private readonly List<KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh>> _farOnlyUploads = new();
+
+    private readonly List<(double Priority, KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh> Upload)>
+        _uploadOrder = new();
+
     /// <summary>
-    /// Uploads a chunk. When GPU memory runs out, the farthest chunks are dropped first
-    /// (the incoming one if nothing is farther) and the view distance is lowered so that
-    /// they are not streamed again.
+    /// Uploads a chunk. When GPU memory runs out, room is made with what <see cref="GpuRoom"/>
+    /// names; with nothing farther left, the incoming chunk is dropped.
     /// </summary>
     private void UploadChunkOrMakeRoom((int X, int Y, int Z) key, IndexedChunkMesh mesh, Vector3 streamCenter)
     {
-        var center = ((int)MathF.Floor(streamCenter.X / 16f), (int)MathF.Floor(streamCenter.Y / 16f),
-            (int)MathF.Floor(streamCenter.Z / 16f));
-        (int Radius, long Squared) Distance((int X, int Y, int Z) chunk)
+        RoomSearch? room = null;
+        while (!TryUploadChunk(key, mesh, out GpuShortage shortage))
         {
-            int dx = chunk.X - center.Item1, dy = chunk.Y - center.Item2, dz = chunk.Z - center.Item3;
-            return (RegionLod.ChunkRadius(dx, dy, dz), (long)dx * dx + (long)dy * dy + (long)dz * dz);
-        }
-
-        List<(int X, int Y, int Z)>? farthestFirst = null;
-        int next = 0;
-        while (!TryUploadChunk(key, mesh))
-        {
-            if (farthestFirst is null)
-            {
-                farthestFirst = new List<(int X, int Y, int Z)>(_chunks.Keys);
-                farthestFirst.Sort((a, b) => Distance(b).CompareTo(Distance(a)));
-            }
-            while (next < farthestFirst.Count && farthestFirst[next] == key) next++;
-            var incoming = Distance(key);
-            bool dropIncoming = next >= farthestFirst.Count || Distance(farthestFirst[next]).CompareTo(incoming) <= 0;
-            var victim = dropIncoming ? key : farthestFirst[next++];
-            EvictChunk(victim);
-            _evictedChunks.Add(victim);
-            GpuViewCap.Lower(Math.Max(1, Distance(victim).Radius - 1));
-            if (dropIncoming) return;
+            room ??= new RoomSearch(streamCenter, RegionOf(key), key);
+            if (MakeRoom(room, shortage)) continue;
+            EvictChunk(key);
+            _evictedChunks.Add(key);
+            NoteDropped(room.Incoming, shortage);
+            return;
         }
     }
 
@@ -217,8 +219,9 @@ internal sealed partial class VoxelOpenGlRenderer
     }
 
     /// <summary>Changes nothing and returns false when the chunk does not fit.</summary>
-    private bool TryUploadChunk((int X, int Y, int Z) key, IndexedChunkMesh mesh)
+    private bool TryUploadChunk((int X, int Y, int Z) key, IndexedChunkMesh mesh, out GpuShortage shortage)
     {
+        shortage = GpuShortage.Light;
         if (mesh.IsEmpty)
         {
             SetFarChunk(key, mesh.Far);
@@ -239,13 +242,14 @@ internal sealed partial class VoxelOpenGlRenderer
         // Ray data goes into its own slots first; the previous slots stay in use
         // until the whole replacement is known to fit.
         RayChunkGpu? ray = null;
-        if (mesh.Ray is not null && !TryUploadRayChunk(mesh.Ray, out ray))
+        if (mesh.Ray is not null && !TryUploadRayChunk(mesh.Ray, out ray, out shortage))
         {
             if (lightAdded) RemoveChunkLight(key);
             return false;
         }
 
         // Ray-only chunks need no vertex range, only ordering metadata.
+        shortage = GpuShortage.Vertices;
         int offset = -1, capacity = 0;
         bool reuse = false, resized = false;
         if (mesh.VertexCount > 0)
@@ -276,7 +280,7 @@ internal sealed partial class VoxelOpenGlRenderer
         }
 
         var uploaded = new ChunkGpuMesh(offset, mesh.VertexCount, mesh.IndexCount, capacity,
-            SetChunkLight(key, mesh.Light));
+            SetChunkLight(key, mesh.Light), mesh.FarOnly);
         _visibility.Set(key, mesh.Connectivity);
         UpsertResidentChunkEntry(key, uploaded);
         _chunks[key] = uploaded;
@@ -287,7 +291,10 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             AccountChunkMeshRemoval(previous!);
             if (!reuse && !resized && previous!.VertexCapacityBytes > 0)
+            {
                 _chunkVertexRanges.Free(previous.VertexOffsetBytes, previous.VertexCapacityBytes);
+                _vertexFrees++;
+            }
         }
         Interlocked.Increment(ref _residentChunkMeshCount);
         Interlocked.Add(ref _residentChunkVertexCount, uploaded.VertexCount);

@@ -11,16 +11,18 @@ using System.Windows.Shapes;
 namespace VoxelForge.Native;
 internal sealed partial class TextureMakerWindow
 {
-    private static TextBlock SidebarHeading(string text) => new()
+    private static TextBlock SidebarHeading(string text)
     {
-        Text = text,
-        FontSize = 16,
-        FontWeight = FontWeights.Bold,
-        Foreground = Theme("AccentText"),
-        Margin = new Thickness(2, 8, 0, 4)
-    };
-
-    private static Brush Theme(string key) => (Brush)Application.Current.FindResource(key);
+        var heading = new TextBlock
+        {
+            Text = text,
+            FontSize = 16,
+            FontWeight = FontWeights.Bold,
+            Margin = new Thickness(2, 8, 0, 4)
+        };
+        heading.SetResourceReference(TextBlock.ForegroundProperty, "AccentText");
+        return heading;
+    }
 
     private static SolidColorBrush Brush(string hex) => new((Color)ColorConverter.ConvertFromString(hex)!);
 

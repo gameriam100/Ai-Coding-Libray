@@ -103,26 +103,10 @@ public partial class MainWindow
 
     private bool HasRenderableCells(RenderChunkKey key)
     {
-        if (_cellsByChunk.TryGetValue(key, out var blocks) && blocks.Count > 0)
-        {
-            int minX = checked(key.X * RenderChunkSize);
-            int minY = checked(key.Y * RenderChunkSize);
-            int minZ = checked(key.Z * RenderChunkSize);
-            int maxX = checked(minX + RenderChunkSize - 1);
-            int maxY = checked(minY + RenderChunkSize - 1);
-            int maxZ = checked(minZ + RenderChunkSize - 1);
-            if (_hierarchicalVoxelWorld.IntersectsOccupiedBox(
-                VoxelResolution.WholeBlock,
-                minX, minY, minZ, maxX, maxY, maxZ))
-                return true;
-        }
-
-        if (_smallCellsByChunk.TryGetValue(key, out var microBlocks) &&
-            microBlocks.Count > 0 &&
-            _hierarchicalVoxelWorld.IntersectsOccupiedCells(
-                VoxelResolution.MicroVoxel,
-                microBlocks.Select(static cell => (cell.X, cell.Y, cell.Z))))
-            return true;
+        // The indexes are kept with every write, so asking the lazy hierarchy too would
+        // only read its 64³ regions again after a large edit.
+        if (_cellsByChunk.TryGetValue(key, out var blocks) && blocks.Count > 0) return true;
+        if (_smallCellsByChunk.TryGetValue(key, out var microBlocks) && microBlocks.Count > 0) return true;
 
         // Descriptor-only regions are not represented in the materialized-cell
         // candidate set. Keep their immutable bounds as candidates without
@@ -193,31 +177,6 @@ public partial class MainWindow
         // A changed block may already be represented by a span with its old type.
         RemoveCellFromChunkIndex(key, cell);
         AddColumnSpanToChunkIndex(cell.X, cell.Z, cell.Y, 1);
-    }
-
-    private void RemoveColumnSpanFromChunkIndex(int x, int z, int startY, int length)
-    {
-        int endY = checked(startY + length);
-        int chunkX = FloorDiv16(x);
-        int chunkZ = FloorDiv16(z);
-        for (int chunkY = FloorDiv16(startY); chunkY <= FloorDiv16(endY - 1); chunkY++)
-        {
-            var key = new RenderChunkKey(chunkX, chunkY, chunkZ);
-            if (!_cellsByChunk.TryGetValue(key, out List<RleVoxelSpan>? spans)) continue;
-            for (int i = spans.Count - 1; i >= 0; i--)
-            {
-                RleVoxelSpan span = spans[i];
-                if (span.X != x || span.Z != z) continue;
-                int spanEnd = checked(span.StartY + span.Length);
-                if (spanEnd <= startY || span.StartY >= endY) continue;
-                spans.RemoveAt(i);
-                if (span.StartY < startY)
-                    spans.Insert(i++, span with { Length = startY - span.StartY });
-                if (spanEnd > endY)
-                    spans.Insert(i, span with { StartY = endY, Length = spanEnd - endY });
-            }
-            if (spans.Count == 0) _cellsByChunk.Remove(key);
-        }
     }
 
     private void AddColumnSpanToChunkIndex(int x, int z, int startY, int length)

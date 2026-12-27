@@ -6,19 +6,78 @@ OpenGL 3.3. A frame is drawn only when the picture can have changed: every conte
 
 Built off-thread (`ChunkBuildQueue`) into one `IndexedChunkMesh`:
 
-- **Mesh**: plain blocks (`BinaryGreedyMesher`) and simple custom shapes (`BakedChunkMesher`, at most 24 quads).
-- **Ray volume**: complex shapes and microvoxels (`RayChunkAssembler`). All visible volumes are one instanced draw. `RayVolumeTraversal` is the CPU reference of the shader.
+- **Mesh**: plain blocks (`BinaryGreedyMesher`) and custom shapes (`BakedChunkMesher`): shapes of at most 24 quads always, the chunk's complex ones too while all of them stay within a budget by hardware tier (512 / 1024 / 1536 quads).
+- **Ray volume**: the other complex shapes and microvoxels (`RayChunkAssembler`). `RayVolumeTraversal` is the CPU reference of the shader.
 - **Light**: an 18^3 RG8 volume (sun, block light) with soft corners.
 - **Connectivity**: which faces see each other, for cave culling.
-- **Far data**: full cubes plus one box per partial cell.
+- **Far data**: full cubes, plus per partial cell its bounds, a 4x4x4 mask and, with several materials, a material per sub-cell.
+
+### Ray drawing
+
+- Each 4x4x4 group of cells has a tight proxy box (joined when that adds little empty space). Content in a cavity without a way out (flood fill over the chunk plus one cell) is only drawn while the camera is inside that cavity.
+- A ray skips 64, 16, 4 or 2 microvoxels of empty space; the 2^3 test reads the 128-bit word group it already has. Shapes with small or solid bounds (slabs, pillars) are clipped to them on entry, a filled box is a hit at once. That test lives in a second compile of the shader, used only for chunks that have such a shape.
+- Measured and left out: a per-voxel distance field (8x the memory, not faster) and a mask of completely full 4^3 blocks (no gain).
 
 ## Far regions
 
-Beyond about 16 pixels per block (up to 160 blocks, scaled by hardware tier, never under 48) a 32^3 region is one mesh built from its chunks' far data (`FarRegionMesher`). A region draws its chunks or its far mesh, never both, and keeps its chunks until the mesh is ready. Setting: "Far detail LOD". Off in the 2D view.
+Beyond about 16 pixels per block (up to 160 blocks, scaled by hardware tier, never under 48) a 32^3 region is one mesh built from its chunks' far data (`FarRegionMesher`). A region draws its chunks or its far mesh and keeps what it shows until the next mesh is ready. Setting: "Far detail LOD". Off in the 2D view.
+
+Three levels (`RegionLod`, `LevelSwap`):
+
+| Level | From | Content |
+| --- | --- | --- |
+| 1 | switch distance | Full blocks; custom shapes as 4x4x4 cubes (`FarShapeMask`, a cell is full when half filled). Over `ShapeQuadBudget` quads the region uses one box per shape. |
+| 2 | 6x | One cube per 2x2x2 blocks. |
+| 3 | 12x | One cube per 4x4x4 blocks. |
+
+A 4x4x4 cube of a multi-material shape keeps its most common material. A full block of several materials stays a box, so its sides do not collapse to one. Coarse cubes take the material of the top blocks. Rows one block wide keep their tight bounds, small loose parts are dropped, and faces on a region border are removed only behind a solid area.
+
+A change of level cross-fades for 250 ms: the two forms use complementary dots (`RegionFade`), frames are requested while it runs.
+
+### Chunks seen only through their region
+
+A chunk whose region is farther than the switch distance plus a margin, from the camera and from where it will be in a second (`StreamingPolicy.IsFarOnly`), is built as far data alone: no occupancy capture, mesh or ray volume (`FarOnly`). It gets a light volume only if a block shades it (also from above a chunk of small blocks only) or a lamp reaches it; under the open sky the default full light is the same, apart from the corner shading, which is lost at that distance. Before its region can be drawn from chunks it goes back to streaming for its full data (`UpdateChunkDetail`); the renderer keeps the far mesh up while any chunk of the region is far-only, so there is no hole. A chunk that had its full data keeps it when it is rebuilt. Far-only results without light cost the GPU nothing and skip the per-frame upload and in-flight limits.
+
+Streaming fills holes first: a chunk waiting for its full data is on screen as far mesh, so it queues after every chunk that shows nothing, unless it touches the camera's chunk (`StreamingPolicy.IsBeside`). When more than `StreamingPolicy.DraftBurst` wanted chunks show nothing (first load, teleport), each of them beyond the camera's neighbours is first built as a draft: far data without light, the same path as above, so the whole view appears at once as exact blocks without corner shading, and the drafts are then upgraded near to far. A region that shows nothing otherwise may start its far mesh with up to 32 builds in flight (4 for rebuilds) and show a slightly old one.
+
+## The 1.6 look
+
+Defaults draw faces as 1.6 did; keep it that way.
+
+- **Textures**: nearest, level 0, no anisotropy at any distance. "Smooth far textures" (off) adds mip levels and anisotropy.
+- **Brightness** (`FaceShading`, `Shade`): face light times orientation is rounded in 1.6's seven steps, then multiplied by the smooth exposure from the light volume.
+- **Inside a block**: faces of a custom shape that are not on the block border (`PackedVoxelVertex.InnerFace`) take 0.72 + 0.28 * sun, without light or tint, meshed, ray traced and on level 1. Microvoxels are lit like cubes.
+- **Mirroring**: microvoxel textures are mirrored on the bottom, west and north faces (`RayChunkVolume.MicroFlag`); custom shapes are not.
+- **Haze**: only with "Far fade". While it is off the sky keeps 1.6's gradient across the horizon.
+
+## Edge dots
+
+With `Optimizations.EdgeDots` the last 16 blocks of the render distance dissolve in a world-anchored 4x4 dot pattern (the 1.6 look); with "Far fade" on as well, the haze is limited to 0.45 so the dots stay visible. `discard` exists only in the second block program (`VF_DOTS`), used for regions that touch this band or are cross-fading, so the other regions keep early depth testing. Ray volumes use the same test (`Dissolved`).
 
 ## GPU memory
 
-`MemoryBudget.GpuLimitBytes` bounds buffer and texture growth. When a chunk does not fit (or the driver reports out of memory) the farthest chunks are dropped, the incoming one if nothing is farther, and `GpuViewCap` lowers the view distance. The cap resets when the view distance is changed or the world is reloaded. Driver limits are written to `%LOCALAPPDATA%\VoxelForge\renderer.log` at start.
+`MemoryBudget.GpuLimitBytes` bounds buffer and texture growth. When a chunk or a far mesh does not fit (or the driver reports out of memory), `GpuRoom` names what gives way, one victim per retry: first far meshes kept for regions drawn from their chunks, then cached chunks, then whole far regions (their chunks and meshes), then regions with full chunks. Regions go outermost ring first, within a ring those behind the camera first; a victim that would free nothing of what ran out stays. With nothing farther left the incoming chunk or region is dropped. `GpuViewCap` lowers the view to just inside what was dropped, not below 3 chunks, and resets when the view distance is changed or the world is reloaded. A far mesh keeps its old range until the new one has a place; a region that also has full chunks evicts nothing for it and tries again when something was freed. Each candidate is measured once per search: the mesh cache changes under the render thread. Driver limits are written to `%LOCALAPPDATA%\VoxelForge\renderer.log` at start.
+
+## Streaming and RAM
+
+The RAM setting bounds what streaming can free again: meshes, light and ray data, uploads and snapshots, on CPU and GPU (`ChunkCost`). The process size never gates loading; only the PC's free memory and driver refusals do, as a safety net.
+
+Order (`StreamingPolicy.Priority`): chunks within 3 of the camera, then those in view, then the rest, each nearest first, counting the position about one second ahead. Uploads use the same order. Near chunks always load. A chunk that does not fit replaces worse loaded ones; when one in view still does not fit, `StreamingDistance` shortens the view in steps (never below 3), shows "Memory: N chunks", and grows it back when the next ring fits. `GpuViewCap` (see GPU memory) grows back the same way, when the next ring (vertex bytes per resident chunk, far meshes included) fits in what is free now, inside the vertex buffer and the budget, with a tenth of the budget to spare. Light slots and ray pools must have room too (`GpuRoom.SlotsFit`: free slots plus the layers the budget can still add, at the share the resident chunks take; ray pools count only chunks built in full, since far-only ones carry no ray data; after a ring that did not hold, a slot for every such chunk of the ring in the pool that ran out), because they cannot use what is free in the vertex buffer. Lifting either cap is a step of its own with the same wait and checks, for what comes without a cap: the ring kept beyond the view and the whole vertical distance. Until that fits, the cap stays at the requested distance, where no such ring is loaded. Neither cap grows before everything inside it is loaded.
+
+While a slow machine draws less than the view distance (speed cap), chunks more than one chunk beyond the drawn distance (`DrawnDistance`) load after all others and only when nothing else is on its way, one every 50 ms (`StreamingPolicy.IsHidden`).
+
+A finished chunk that leaves the view keeps its meshes (`ChunkMeshCache`, oldest dropped first), so walking back builds nothing. The cache gets at most an eighth of the RAM setting and of the GPU limit, only what the wanted chunks leave free, and nothing while memory limits the view or the GPU budget is over 80 % used. Edits, remeshing and a full GPU drop cached chunks first. The 2D view draws all that is loaded and keeps none.
+
+Loading leaves slack in the managed heap. Once streaming is done and the view has rested, one compacting collection gives it back (`HeapTrim`, only for heaps up to 384 MB of live data).
+
+## Frame pacing
+
+`OpenTkRenderHost` draws only on demand. Each frame is timed with two GL timestamps (uploads included); the rules live in `Core/Performance`.
+
+- **GPU limit** (`GpuBudget`): the host waits for the frame's fence, then starts the next one no sooner than `gpu / 0.6` after it. Without timestamps the wall time to the fence counts. A CPU stall inside a frame can count in part, which errs on the safe side.
+- **Resolution** (`ResolutionController`, Auto): while frames keep coming the scale steps down until the GPU time fits its share of the frame; a drifting sky has its own controller and rate. A single change, and the picture after things settle, are drawn in full.
+- **Distance** (`DrawDistanceController`): only when the lowest resolution (or the CPU) cannot hold 25 fps, less distance is drawn, never under 48 blocks past the focus. Loaded chunks stay; haze follows. While the CPU alone keeps the distance cut, resolution may rise again.
+- **Sharp upscale**: a picture smaller than the window is enlarged by a contrast-adaptive filter.
 
 ## Limits
 
@@ -29,3 +88,4 @@ Beyond about 16 pixels per block (up to 160 blocks, scaled by hardware tier, nev
 
 - The two-level ray traversal and the 4x4x2 RGBA32UI bit layout follow Demo 7 and [DeadlockCode/voxel_ray_traversal](https://github.com/DeadlockCode/voxel_ray_traversal) (MIT or Apache-2.0).
 - The greedy mesher is adapted from [cgerikj/binary-greedy-meshing](https://github.com/cgerikj/binary-greedy-meshing) (MIT; notice kept in `Core/Rendering/BinaryGreedyMesher.cs`).
+- The sharp upscale is adapted from [AMD FidelityFX CAS](https://github.com/GPUOpen-Effects/FidelityFX-CAS) (MIT; notice kept in `Features/Rendering/RendererPresentation.cs`).

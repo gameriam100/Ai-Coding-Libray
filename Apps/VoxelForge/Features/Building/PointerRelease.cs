@@ -45,6 +45,7 @@ public partial class MainWindow
     {
         if (!_editorStateInitialized) return;
         if (!TryAcceptPointerButtonTransition(changedButton, pressed: false, inputSource)) return;
+        InvalidatePreview();
         if (_isInteractive && !_interactiveMenuOpen)
             ApplyPendingLookBeforePointerAction();
         if (changedButton is MouseButton.Left or MouseButton.Right)
@@ -237,7 +238,6 @@ public partial class MainWindow
     {
         if (!_isInteractive && !_rightDragging && !_leftDragging)
         {
-            _lastPreviewSignature = null;
             ClearPreviewGeometry();
         }
     }

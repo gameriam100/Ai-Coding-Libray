@@ -27,6 +27,7 @@ public partial class MainWindow
 
     private void ApplyBlockAttributes_Click(object sender, RoutedEventArgs e)
     {
+        if (WorldJobRunning) { ShowStatus("Busy"); return; }
         _attributeSelectedBlocks.RemoveWhere(cell => !_voxels.ContainsKey(cell));
         Cell[] selected = _attributeSelectedBlocks.ToArray();
         if (selected.Length == 0)
@@ -44,13 +45,11 @@ public partial class MainWindow
             ShowStatus("World full");
             return;
         }
-        foreach (Cell cell in selected)
+        _blockAttributes.SetAll(selected, enableLight ? new BlockAttributeState(true, range) : null, () =>
         {
-            if (enableLight)
-                _blockAttributes[cell] = new BlockAttributeState(true, range);
-            else
-                _blockAttributes.Remove(cell);
-        }
+            PushUndo();
+            _strokeUndoCaptured = false;
+        });
 
         RefreshChunksForCells(selected, immediateBuild: true, chunkPadding: 1);
         ScheduleAutosave();

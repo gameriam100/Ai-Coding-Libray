@@ -27,15 +27,16 @@ internal static class TouchDialog
     private static (Window, StackPanel) Create(Window owner, double scale, string title)
     {
         var panel = new StackPanel { Width = 380, Margin = new Thickness(14), LayoutTransform = new ScaleTransform(scale, scale) };
-        panel.Children.Add(new TextBlock
+        var heading = new TextBlock
         {
             Text = title,
-            Foreground = (Brush)Application.Current.FindResource("Text"),
             FontSize = 20,
             FontWeight = FontWeights.Bold,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(3, 0, 3, 10)
-        });
+        };
+        heading.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+        panel.Children.Add(heading);
         var dialog = new Window
         {
             Title = "VoxelForge",
@@ -46,9 +47,10 @@ internal static class TouchDialog
             WindowStyle = WindowStyle.ToolWindow,
             ShowInTaskbar = false,
             Topmost = true, // the GL window is a popup over the owner
-            Background = (Brush)Application.Current.FindResource("Panel"),
             Content = panel
         };
+        dialog.SetResourceReference(Control.BackgroundProperty, "Panel");
+        AppTheme.Follow(dialog);
         return (dialog, panel);
     }
 

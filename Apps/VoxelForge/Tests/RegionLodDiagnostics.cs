@@ -5,8 +5,15 @@ internal static class RegionLodDiagnostics
 {
     public static void RunAll()
     {
+        VerifyFarColors();
         VerifySwitchDistance();
-        VerifyHysteresis();
+        VerifyLevels();
+        VerifySwap();
+        VerifyEdgeBand();
+        VerifyShapeMask();
+        VerifyCoarseShapes();
+        VerifyCoarseCubes();
+        VerifyNoGaps();
         VerifyDropRadius();
         VerifyGpuCap();
         VerifyFarContent();
@@ -32,12 +39,302 @@ internal static class RegionLodDiagnostics
         Require(RegionLod.DistanceToRegion(-6, 16, 40, 0, 0, 0) == 10f, "Nearest point of a region.");
     }
 
-    private static void VerifyHysteresis()
+    private static void VerifyLevels()
     {
-        Require(!RegionLod.WantsFar(false, 105, 100) && RegionLod.WantsFar(true, 105, 100), "Keeps its form above.");
-        Require(!RegionLod.WantsFar(false, 95, 100) && RegionLod.WantsFar(true, 95, 100), "Keeps its form below.");
-        Require(RegionLod.WantsFar(false, 109, 100) && !RegionLod.WantsFar(true, 91, 100), "Swaps outside the band.");
-        Require(!RegionLod.WantsFar(true, 1000, 0), "Off.");
+        Require(RegionLod.Level(0, 105, 100) == 0 && RegionLod.Level(1, 105, 100) == 1, "Keeps its form above.");
+        Require(RegionLod.Level(0, 95, 100) == 0 && RegionLod.Level(1, 95, 100) == 1, "Keeps its form below.");
+        Require(RegionLod.Level(0, 109, 100) == 1 && RegionLod.Level(1, 91, 100) == 0, "Swaps outside the band.");
+        Require(RegionLod.Level(1, 1000, 0) == 0, "Off.");
+        Require(RegionLod.Wanted(0, false, 95, 100, farOnly: true) == (1, true) &&
+            RegionLod.Wanted(1, true, 95, 100, farOnly: false) == (0, true) &&
+            RegionLod.Wanted(1, false, 95, 100, farOnly: false) == (1, false),
+            "A forced far mesh goes back to chunks in the band.");
+        Require(RegionLod.Wanted(1, true, 109, 100, farOnly: false) == (1, false) &&
+            RegionLod.Wanted(0, true, 95, 100, farOnly: false) == (0, false), "Forced ends.");
+        Require(RegionLod.Level(0, 599, 100) == 1 && RegionLod.Level(0, 609, 100) == 2 &&
+            RegionLod.Level(2, 595, 100) == 2 && RegionLod.Level(2, 591, 100) == 1, "Level 2 at six times.");
+        Require(RegionLod.Level(0, 1209, 100) == 3 && RegionLod.Level(3, 1195, 100) == 3 &&
+            RegionLod.Level(2, 1205, 100) == 2, "Level 3 at twelve times.");
+        Require(RegionLod.CubeSize(1) == 1 && RegionLod.CubeSize(2) == 2 && RegionLod.CubeSize(3) == 4, "Cube sizes.");
+    }
+
+    private static void VerifySwap()
+    {
+        var swap = new LevelSwap();
+        swap.Update(1, false, 0);
+        Require(swap.Level == 0 && !swap.Swapping, "Chunks stay until the mesh is ready.");
+        swap.Update(1, true, 1000);
+        Require(swap.Level == 1 && swap.From == 0 && swap.Step(1000) == 0, "The swap starts.");
+        swap.Update(0, true, 1125);
+        Require(swap.Level == 1 && swap.From == 0 && swap.Step(1125) == 8, "A running swap finishes first.");
+        swap.Update(1, true, 1250);
+        Require(!swap.Swapping && swap.Level == 1, "Done after 250 ms.");
+        swap.Update(2, true, 2000);
+        swap.Drop();
+        Require(swap.Level == 0 && !swap.Swapping, "A lost mesh falls back to the chunks.");
+
+        // Both halves together draw every dot value exactly once, at every step.
+        for (int step = 0; step <= RegionFade.Steps; step++)
+        {
+            int incoming = 0;
+            for (int dot = 0; dot < 16; dot++)
+            {
+                bool coming = RegionFade.Keeps(RegionFade.Code(true, step), dot);
+                bool going = RegionFade.Keeps(RegionFade.Code(false, step), dot);
+                Require(coming != going, "The halves overlap or leave a hole.");
+                if (coming) incoming++;
+            }
+            Require(incoming == step, "The incoming share follows the time.");
+        }
+        Require(RegionFade.Keeps(0, 0) && RegionFade.Keeps(0, 15), "No fade draws everything.");
+    }
+
+    private static void VerifyEdgeBand()
+    {
+        Require(!RegionLod.TouchesEdge(16, 16, 16, 0, 0, 0, 100, 100), "The camera's region is inside.");
+        Require(RegionLod.TouchesEdge(16, 16, 16, 3, 0, 0, 100, 100) &&
+            !RegionLod.TouchesEdge(16, 16, 16, 1, 0, 0, 100, 100), "The farthest corner decides.");
+        Require(RegionLod.TouchesEdge(16, 16, 16, 0, 3, 0, 100, 100), "Height has its own limit.");
+    }
+
+    private static ushort[] Voxels(Func<int, int, int, bool> filled)
+    {
+        var layers = new ushort[4096];
+        for (int i = 0; i < 4096; i++)
+            if (filled(i & 15, i >> 8, (i >> 4) & 15)) layers[i] = 3;
+        return layers;
+    }
+
+    private static void VerifyShapeMask()
+    {
+        Require(FarShapeMask.Of(Voxels((_, y, _) => y < 8)) == 0x00FF_00FF_00FF_00FFUL,
+            "A slab is the lower two layers.");
+        Require(FarShapeMask.Of(Voxels((x, y, z) => x == 0 && z == 0)) == 0, "A thread is below half.");
+        Require(FarShapeMask.Of(Voxels((x, y, z) => x >= 12 && y < 4 && z < 4)) == 1UL << 3, "Bit order.");
+        Require(FarShapeMask.Of(Voxels((x, y, z) => x < 4 && y >= 12 && z < 4)) == 1UL << 12 &&
+            FarShapeMask.Of(Voxels((x, y, z) => x < 4 && y < 4 && z >= 12)) == 1UL << 48, "Y then Z.");
+    }
+
+    /// <summary>Far microvoxel blocks of two materials keep both; 3D block pictures are left alone.</summary>
+    private static void VerifyFarColors()
+    {
+        // Stone below, red on top: every 4x4x4 cell has one of the two.
+        var layers = new ushort[4096];
+        for (int i = 0; i < 4096; i++) layers[i] = (ushort)((i >> 8) < 8 ? 3 : 6);
+        ushort[] colors = FarShapeMask.Colors(layers)!;
+        Require(colors[0] == 3 && colors[4 * 3] == 6 && colors[63] == 6, "Colour of each sub-cell.");
+        var one = new ushort[4096];
+        Array.Fill(one, (ushort)3);
+        one[0] = 6;
+        Require(FarShapeMask.Colors(one) is null, "A speck does not need colours.");
+
+        var assembler = new RayChunkAssembler();
+        layers.CopyTo(assembler.Loose(0, 0, 0), 0);
+        assembler.Build((_, _, _) => false);
+        var builder = new FarChunkBuilder();
+        assembler.AddTo(builder);
+        builder.SetCube(1, 0, 0, 9);
+        FarChunk chunk = builder.Build();
+        Require(!chunk.IsCube(0, 0, 0) && chunk.Boxes is [{ Solid: true, Micro: true, Colors: not null }],
+            "A full two-material block stays a coloured box.");
+
+        List<PackedVoxelVertex> output = Mesh(new() { [(0, 0, 0)] = chunk }, 1);
+        int top = output.Count(v => v.Normal == 0 && v.Layer == 5);
+        Require(top == 4 && output.Any(v => v.Normal == 0 && v.Layer == 8), "Red top on the box, cube beside it.");
+        Require(output.Any(v => v.Normal == 4 && v.Layer == 4) && output.Any(v => v.Normal == 4 && v.Layer == 7),
+            "Both materials on the side.");
+        Require(!output.Any(v => v.Normal == 3 && MathF.Abs(Position(v).X - 1f) < 0.01f) &&
+                !output.Any(v => v.Normal == 2 && MathF.Abs(Position(v).X - 1f) < 0.01f),
+            "The shared side of box and cube is not drawn.");
+
+        List<PackedVoxelVertex> plain = Mesh(new() { [(0, 0, 0)] = chunk }, 1, budget: 0);
+        Require(plain.Count > 0 && plain.All(v => v.Layer is 2 or 3 or 4 or 8 or 9 or 10 or 5 or 6 or 7),
+            "Over the budget the box is a cube of its main material.");
+
+        // A 3D block with a far picture keeps the picture instead.
+        var shape = new bool[4096];
+        Array.Fill(shape, true);
+        var materials = new byte[4096];
+        Array.Fill(materials, (byte)1, 0, 2048);
+        RayShapeEntry pictured = RayShapeCache.For(shape, materials, 0, [0, 3], farLayerBase: 30)!;
+        var far = new FarChunkBuilder();
+        pictured.AddTo(far, 2, 2, 2);
+        Require(far.Build().IsCube(2, 2, 2), "A pictured 3D block stays a cube of its picture.");
+    }
+
+    private static List<PackedVoxelVertex> Mesh(Dictionary<(int, int, int), FarChunk> chunks, int level,
+        int budget = FarRegionMesher.ShapeQuadBudget)
+    {
+        var output = new List<PackedVoxelVertex>();
+        FarRegionMesher.Build((x, y, z) => chunks.GetValueOrDefault((x, y, z)), output, default, level, budget);
+        return output;
+    }
+
+    private static (float X, float Y, float Z) Position(PackedVoxelVertex v) =>
+        (PackedVoxelVertexBuilder.DecodePosition(v.X), PackedVoxelVertexBuilder.DecodePosition(v.Y),
+            PackedVoxelVertexBuilder.DecodePosition(v.Z));
+
+    private static void VerifyCoarseShapes()
+    {
+        // A table: a top on four legs. Its bounds are the whole cell.
+        ushort[] table = Voxels((x, y, z) => y >= 12 || ((x < 4 || x >= 12) && (z < 4 || z >= 12)));
+        ulong mask = FarShapeMask.Of(table);
+        var builder = new FarChunkBuilder();
+        builder.AddBox(1, 1, 1, 0, 0, 0, 16, 16, 16, 1600, 5, mask);
+        var one = new Dictionary<(int, int, int), FarChunk> { [(0, 0, 0)] = builder.Build() };
+        List<PackedVoxelVertex> output = Mesh(one, 1);
+        Require(output.Count > 6 * 4, "The legs must stay apart.");
+        Require(output.Any(v => (v.Normal & 7) == 1 && MathF.Abs(Position(v).Y - 1.75f) < 0.01f),
+            "The underside of the top is missing.");
+        Require(Mesh(one, 1, budget: 4).Count == 6 * 4, "Over the budget a shape is its bounds.");
+
+        // Plain bounds hide each other too, but only where one covers the whole face.
+        var row = new FarChunkBuilder();
+        row.AddBox(1, 1, 1, 0, 0, 0, 16, 16, 16, 4000, 5);
+        row.AddBox(2, 1, 1, 0, 0, 0, 16, 8, 16, 2000, 5);
+        Require(Mesh(new() { [(0, 0, 0)] = row.Build() }, 1).Count == 11 * 4, "Only the covered face may go.");
+
+        // Two full-mask neighbours hide the faces between them.
+        var two = new FarChunkBuilder();
+        two.AddBox(1, 1, 1, 0, 0, 0, 16, 16, 16, 4000, 5, ulong.MaxValue);
+        two.AddBox(2, 1, 1, 0, 0, 0, 16, 16, 16, 4000, 5, ulong.MaxValue);
+        Require(Mesh(new() { [(0, 0, 0)] = two.Build() }, 1).Count == 10 * 4, "Shared shape faces stay.");
+
+        // The bounds clip the mask: a 2 voxel plate does not become 4 voxels thick.
+        var plate = new FarChunkBuilder();
+        plate.AddBox(0, 0, 0, 0, 0, 0, 16, 2, 16, 512, 5, FarShapeMask.Of(Voxels((_, y, _) => y < 2)));
+        Require(Mesh(new() { [(0, 0, 0)] = plate.Build() }, 1).Max(v => Position(v).Y) <= 0.126f, "Too thick.");
+    }
+
+    private static void VerifyCoarseCubes()
+    {
+        var builder = new FarChunkBuilder();
+        builder.SetCube(0, 0, 0, 1);
+        builder.SetCube(1, 1, 1, 4);
+        builder.SetCube(0, 1, 0, 4);
+        var chunks = new Dictionary<(int, int, int), FarChunk> { [(0, 0, 0)] = builder.Build() };
+        foreach (int level in new[] { 2, 3 })
+        {
+            float size = RegionLod.CubeSize(level);
+            List<PackedVoxelVertex> output = Mesh(chunks, level);
+            Require(output.Count == 6 * 4, "One cube.");
+            Require(output.Max(v => Position(v).X) is var x && MathF.Abs(x - size) < 0.01f &&
+                MathF.Abs(output.Max(v => Position(v).Y) - size) < 0.01f, "Cube size.");
+            // Layers 3, 4 and 5 are the top block's; the bottom block's 0 to 2 are gone.
+            Require(output.All(v => v.Layer is >= 3 and <= 5) && output.Any(v => v.Layer == 3), "The top colour.");
+        }
+
+        // A pillar stays one block wide.
+        var pillar = new FarChunkBuilder();
+        for (int y = 0; y < 4; y++) pillar.SetCube(1, y, 1, 1);
+        List<PackedVoxelVertex> post = Mesh(new() { [(0, 0, 0)] = pillar.Build() }, 2);
+        Require(post.Count > 0 && post.All(v => Position(v).X is >= 0.99f and <= 2.01f &&
+            Position(v).Z is >= 0.99f and <= 2.01f) && MathF.Abs(post.Max(v => Position(v).Y) - 4f) < 0.01f,
+            "A pillar must keep its outline.");
+
+        // A thin slab is not enough for a coarse cube, a thick one keeps its own height.
+        var thin = new FarChunkBuilder();
+        thin.AddBox(0, 0, 0, 0, 0, 0, 16, 1, 16, 256, 5);
+        Require(Mesh(new() { [(0, 0, 0)] = thin.Build() }, 2).Count == 0, "Dust must go.");
+        var half = new FarChunkBuilder();
+        half.AddBox(0, 0, 0, 0, 0, 0, 16, 8, 16, 2048, 5);
+        List<PackedVoxelVertex> flat = Mesh(new() { [(0, 0, 0)] = half.Build() }, 2);
+        Require(flat.Count == 6 * 4 && MathF.Abs(flat.Max(v => Position(v).Y) - 0.5f) < 0.01f &&
+            MathF.Abs(flat.Max(v => Position(v).X) - 1f) < 0.01f, "Partial content keeps its bounds.");
+    }
+
+    // Whatever level draws a region, every block of it lies inside what is drawn, and a face on
+    // the region border is left out only where the neighbour is solid.
+    private static void VerifyNoGaps()
+    {
+        var random = new Random(11);
+        foreach (int density in new[] { 3, 30, 85 })
+        {
+            var cube = new bool[32, 32, 32];
+            var chunks = new Dictionary<(int, int, int), FarChunk>();
+            for (int cz = 0; cz < 2; cz++)
+            for (int cy = 0; cy < 2; cy++)
+            for (int cx = 0; cx < 2; cx++)
+            {
+                var builder = new FarChunkBuilder();
+                for (int z = 0; z < 16; z++)
+                for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 16; x++)
+                    if (random.Next(100) < density)
+                    {
+                        cube[cx * 16 + x, cy * 16 + y, cz * 16 + z] = true;
+                        builder.SetCube(x, y, z, (ushort)(1 + 3 * random.Next(3)));
+                    }
+                chunks[(cx, cy, cz)] = builder.Build();
+            }
+
+            foreach (int level in new[] { 1, 2, 3 })
+            {
+                int s = RegionLod.CubeSize(level);
+                List<PackedVoxelVertex> output = Mesh(chunks, level);
+                // Seen along each axis, nothing may show through a block, and nothing may
+                // stick out farther than the coarse cell that holds it.
+                for (int face = 0; face < 6; face++)
+                {
+                    var drawn = new float[32, 32];
+                    for (int u = 0; u < 32; u++)
+                    for (int v = 0; v < 32; v++)
+                        drawn[u, v] = float.MaxValue;
+                    bool positive = face % 2 == 0;
+                    int axis = face switch { 0 or 1 => 1, 2 or 3 => 0, _ => 2 };
+                    // Depth counts from the side the face looks to; u and v are the other axes.
+                    (float D, float U, float V) Split(PackedVoxelVertex vertex)
+                    {
+                        var (x, y, z) = Position(vertex);
+                        var (d, u, v) = axis switch { 0 => (x, y, z), 1 => (y, x, z), _ => (z, x, y) };
+                        return (positive ? 32 - d : d, u, v);
+                    }
+                    for (int q = 0; q < output.Count; q += 4)
+                    {
+                        if ((output[q].Normal & 7) != face) continue;
+                        var corners = Enumerable.Range(q, 4).Select(i => Split(output[i])).ToArray();
+                        for (int u = (int)MathF.Round(corners.Min(c => c.U)); u < (int)MathF.Round(corners.Max(c => c.U)); u++)
+                        for (int v = (int)MathF.Round(corners.Min(c => c.V)); v < (int)MathF.Round(corners.Max(c => c.V)); v++)
+                            drawn[u, v] = Math.Min(drawn[u, v], corners[0].D);
+                    }
+                    int First(int u, int v)
+                    {
+                        for (int d = 0; d < 32; d++)
+                        {
+                            int at = positive ? 31 - d : d;
+                            if (axis switch { 0 => cube[at, u, v], 1 => cube[u, at, v], _ => cube[u, v, at] }) return d;
+                        }
+                        return int.MaxValue;
+                    }
+                    for (int u = 0; u < 32; u++)
+                    for (int v = 0; v < 32; v++)
+                    {
+                        int fine = First(u, v), coarse = int.MaxValue;
+                        for (int i = 0; i < s * s; i++)
+                            coarse = Math.Min(coarse, First(u / s * s + i % s, v / s * s + i / s));
+                        if (fine != int.MaxValue)
+                            Require(drawn[u, v] <= fine + 0.01f, $"Level {level} left a hole.");
+                        if (drawn[u, v] != float.MaxValue)
+                            Require(coarse != int.MaxValue && drawn[u, v] >= coarse / s * s - 0.01f,
+                                $"Level {level} grew past its cell.");
+                    }
+                }
+            }
+        }
+
+        // The neighbour across +X fills only part of the area behind a coarse face: keep the face.
+        foreach (bool complete in new[] { false, true })
+        {
+            var mine = new FarChunkBuilder();
+            mine.SetCube(15, 0, 0, 1);
+            var next = new FarChunkBuilder();
+            for (int y = 0; y < 2; y++)
+            for (int z = 0; z < 2; z++)
+                if (complete || y + z == 0) next.SetCube(0, y, z, 1);
+            var chunks = new Dictionary<(int, int, int), FarChunk> { [(1, 0, 0)] = mine.Build(), [(2, 0, 0)] = next.Build() };
+            bool faced = Mesh(chunks, 2).Any(v => (v.Normal & 7) == 2);
+            Require(faced != complete, "A border face must go only behind a solid area.");
+        }
     }
 
     // A chunk given up at radius r must be outside the streaming range r - 1.
@@ -64,6 +361,8 @@ internal static class RegionLodDiagnostics
             Require(GpuViewCap.Clamp(12) == 12, "No cap.");
             Require(GpuViewCap.Lower(7) && GpuViewCap.Clamp(12) == 7 && GpuViewCap.Clamp(5) == 5, "Capped.");
             Require(!GpuViewCap.Lower(9) && GpuViewCap.Radius == 7, "Only lowers.");
+            Require(!GpuViewCap.Raise(8, 9) && GpuViewCap.Radius == 7, "A raise decided before a lowering is dropped.");
+            Require(!GpuViewCap.Raise(7, 6) && GpuViewCap.Raise(7, 8) && GpuViewCap.Radius == 8, "One ring back.");
         }
         finally { GpuViewCap.Reset(); }
         Require(GpuViewCap.Clamp(12) == 12, "Reset.");
@@ -132,7 +431,8 @@ internal static class RegionLodDiagnostics
         assembler.AddTo(builder);
         FarChunk chunk = builder.Build();
         Require(chunk.Cells is null && chunk.Boxes.Length == 1 &&
-            chunk.Boxes[0] == new FarBox(1, 2, 3, 0, 0, 0, 16, 8, 16, 4), "A half shape is its bounds.");
+            chunk.Boxes[0] == new FarBox(1, 2, 3, 0, 0, 0, 16, 8, 16, 4, FarShapeMask.Of(layers)),
+            "A half shape keeps its bounds and its 4x4x4 form.");
 
         Array.Fill(layers, (ushort)9);
         var full = new FarChunkBuilder();

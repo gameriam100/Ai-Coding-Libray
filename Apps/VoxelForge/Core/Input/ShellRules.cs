@@ -27,11 +27,30 @@ internal static class ShellRules
     public static PanelState Resize(PanelState state, bool wasNarrow, bool narrow) =>
         wasNarrow == narrow ? state : narrow ? default : WideDefault;
 
-    public const double MenuWidth = 400, BlocksWidth = 440;
+    /// <summary>Panel widths before the UI size scales them.</summary>
+    public const double MenuWidth = 400, BlocksWidth = 440, NarrowestPanel = 300;
 
-    /// <summary>Only one panel at a time when both would leave the 3D view under 45 % of the window.</summary>
-    public static bool OneAtATime(double windowWidth, double uiScale) => IsNarrow(windowWidth, uiScale) ||
-        windowWidth - (MenuWidth + BlocksWidth) * uiScale < windowWidth * 0.45;
+    /// <summary>One key of the touch pad, and the three in a row with their margins (unscaled).</summary>
+    public const double PadKeyWidth = 68, PadWidth = 3 * (PadKeyWidth + 6);
+
+    /// <summary>Screen width the 3D view keeps beside the panels: room for the touch pad and its margins.</summary>
+    public static double SmallestView(double uiScale) => Math.Max(250, Math.Ceiling(PadWidth * uiScale) + 28);
+
+    /// <summary>Only one panel when even two narrow ones would squeeze the 3D view away.</summary>
+    public static bool OneAtATime(double windowWidth, double uiScale) =>
+        windowWidth - 2 * NarrowestPanel * uiScale < SmallestView(uiScale);
+
+    /// <summary>Widths (unscaled) of the open panels; they give up space before the view does.</summary>
+    public static (double Menu, double Blocks) PanelWidths(double windowWidth, double uiScale, PanelState state)
+    {
+        double room = (windowWidth - SmallestView(uiScale)) / uiScale;
+        if (state is not { Menu: true, Blocks: true })
+            return (Math.Clamp(room, NarrowestPanel, MenuWidth), Math.Clamp(room, NarrowestPanel, BlocksWidth));
+        // Both reach the narrowest width at the same moment.
+        double give = Math.Clamp((MenuWidth + BlocksWidth - room) / (MenuWidth + BlocksWidth - 2 * NarrowestPanel), 0, 1);
+        return (Math.Floor(MenuWidth - (MenuWidth - NarrowestPanel) * give),
+            Math.Floor(BlocksWidth - (BlocksWidth - NarrowestPanel) * give));
+    }
 
     public static PanelState Open(PanelState state, bool menu, bool single) => menu
         ? new PanelState(true, state.Blocks && !single)

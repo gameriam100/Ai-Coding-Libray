@@ -30,6 +30,7 @@ internal sealed class SkyboxMesh : IDisposable
     private readonly int _moonDiscInnerDotLocation;
     private readonly int _sunVisibilityLocation;
     private readonly int _moonVisibilityLocation;
+    private readonly int _horizonStartLocation;
     private readonly bool _sunEnabled;
     private readonly bool _moonEnabled;
     private readonly Vector3 _sunColor;
@@ -52,18 +53,8 @@ internal sealed class SkyboxMesh : IDisposable
 
     public SkyboxMesh()
     {
-        string skyDirectory = Path.Combine(AppContext.BaseDirectory, "Sky");
-        string configPath = Path.Combine(skyDirectory, "sky.config.json");
-        string shaderDirectory = Path.Combine(skyDirectory, "Shaders");
-        string vertexPath = Path.Combine(shaderDirectory, "skybox.vert");
-        string fragmentPath = Path.Combine(shaderDirectory, "skybox.frag");
-
-        if (!File.Exists(configPath))
-            throw new FileNotFoundException("Sky configuration was not copied to the application output.", configPath);
-        if (!File.Exists(vertexPath) || !File.Exists(fragmentPath))
-            throw new FileNotFoundException("Sky shader files were not copied to the application output.", vertexPath);
-
-        using JsonDocument config = JsonDocument.Parse(File.ReadAllText(configPath));
+        string configJson = AssetSource.ReadText(AssetSource.SkyConfig);
+        using JsonDocument config = JsonDocument.Parse(configJson);
         JsonElement skybox = config.RootElement.GetProperty("skybox");
         JsonElement celestial = skybox.GetProperty("celestial");
         JsonElement sunConfig = celestial.GetProperty("sun");
@@ -109,9 +100,9 @@ internal sealed class SkyboxMesh : IDisposable
         if (_keyframes.Length < 2)
             throw new InvalidDataException("Sky requires at least two color keyframes.");
 
-        _clock = SkyTimeSystem.Load(configPath);
-        string vertexSource = File.ReadAllText(vertexPath);
-        string fragmentSource = File.ReadAllText(fragmentPath);
+        _clock = SkyTimeSystem.Parse(configJson);
+        string vertexSource = AssetSource.ReadText(AssetSource.SkyVertexShader);
+        string fragmentSource = AssetSource.ReadText(AssetSource.SkyFragmentShader);
         _program = CreateProgram(vertexSource, fragmentSource);
 
         _cameraForwardLocation = GL.GetUniformLocation(_program, "uCameraForward");
@@ -134,11 +125,12 @@ internal sealed class SkyboxMesh : IDisposable
         _moonDiscInnerDotLocation = GL.GetUniformLocation(_program, "uMoonDiscInnerDot");
         _sunVisibilityLocation = GL.GetUniformLocation(_program, "uSunVisibility");
         _moonVisibilityLocation = GL.GetUniformLocation(_program, "uMoonVisibility");
+        _horizonStartLocation = GL.GetUniformLocation(_program, "uHorizonStart");
 
         _vao = GL.GenVertexArray();
     }
 
-    public void Draw(RenderCameraState camera, int width, int height)
+    public void Draw(RenderCameraState camera, int width, int height, bool haze)
     {
         if (_disposed || width <= 0 || height <= 0)
             return;
@@ -192,6 +184,7 @@ internal sealed class SkyboxMesh : IDisposable
         GL.Uniform1(_moonDiscInnerDotLocation, _moonDiscInnerDot);
         GL.Uniform1(_sunVisibilityLocation, sunVisibility);
         GL.Uniform1(_moonVisibilityLocation, moonVisibility);
+        GL.Uniform1(_horizonStartLocation, haze ? 0f : -0.16f);
 
         GL.Enable(EnableCap.DepthTest);
         GL.DepthFunc(DepthFunction.Lequal);

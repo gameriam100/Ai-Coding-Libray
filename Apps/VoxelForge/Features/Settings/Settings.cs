@@ -83,6 +83,7 @@ public partial class MainWindow
         _blockSunlightShadingEnabled = BlockSunlightShadingBox.IsChecked == true;
         _blockAtmosphericFadeEnabled = BlockAtmosphericFadeBox.IsChecked == true;
         _nearestBlockTexturesEnabled = NearestBlockTexturesBox.IsChecked == true;
+        _smoothFarTexturesEnabled = SmoothFarTexturesBox.IsChecked == true;
         _microvoxelLodEnabled = MicrovoxelLodBox.IsChecked == true;
         _renderParticlesEnabled = RenderParticlesBox.IsChecked == true;
         bool editorOverlaysWereEnabled = _renderEditorOverlaysEnabled;
@@ -212,6 +213,7 @@ public partial class MainWindow
         _blockSunlightShadingEnabled = sunlightShading;
         _blockAtmosphericFadeEnabled = atmosphericFade;
         _nearestBlockTexturesEnabled = true;
+        _smoothFarTexturesEnabled = false;
         _renderParticlesEnabled = particles;
         _renderEditorOverlaysEnabled = true;
         _adaptiveMeshWorkersEnabled = true;
@@ -237,6 +239,7 @@ public partial class MainWindow
         BlockSunlightShadingBox.IsChecked = _blockSunlightShadingEnabled;
         BlockAtmosphericFadeBox.IsChecked = _blockAtmosphericFadeEnabled;
         NearestBlockTexturesBox.IsChecked = _nearestBlockTexturesEnabled;
+        SmoothFarTexturesBox.IsChecked = _smoothFarTexturesEnabled;
         RenderParticlesBox.IsChecked = _renderParticlesEnabled;
         RenderEditorOverlaysBox.IsChecked = _renderEditorOverlaysEnabled;
         AdaptiveMeshWorkersBox.IsChecked = _adaptiveMeshWorkersEnabled;
@@ -275,9 +278,10 @@ public partial class MainWindow
     private void MemoryBudgetSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_suppressUiEvents || !IsLoaded) return;
-        int selected = Math.Clamp((int)Math.Round(MemoryBudgetSlider.Value), 1, 2);
+        int selected = Math.Clamp((int)Math.Round(MemoryBudgetSlider.Value), 1, MemoryBudget.MaximumGigabytes);
         if (_memoryBudgetGb == selected) return;
         _memoryBudgetGb = selected;
+        _streamingDistance.ResetWait();
         MemoryBudget.ConfigureMemoryLimit(selected);
         MemoryBudgetValue.Text = $"{selected} GB";
         SaveUserSettings();
@@ -327,6 +331,32 @@ public partial class MainWindow
             _ => 0.5
         };
         RequestViewportRender();
+        SaveUserSettings();
+    }
+
+    private const int DefaultGpuLimitPercent = 60;
+
+    // Not part of a graphics preset: changing these keeps the preset.
+    private void GpuLimit_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        _gpuLimitEnabled = GpuLimitBox.IsChecked == true;
+        RequestViewportRender();
+        SaveUserSettings();
+    }
+
+    private void EdgeDots_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        _edgeDotsEnabled = EdgeDotsBox.IsChecked == true;
+        RequestViewportRender();
+        SaveUserSettings();
+    }
+
+    private void Theme_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded || ThemeBox.SelectedItem is not ComboBoxItem item) return;
+        ApplyTheme(item.Tag as string);
         SaveUserSettings();
     }
 

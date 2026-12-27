@@ -40,7 +40,7 @@ public partial class MainWindow
             if (paletteIndex >= 0) _activePaletteIndex = paletteIndex;
         }
         SelectedBlockLabel.Text = block.Name;
-        SelectedBlockPreview.Background = PixelPreviewBrush(DisplayTexture(block));
+        ShowPixels(SelectedBlockPreview, DisplayTexture(block));
         UpdateColorPicker();
         HighlightBlockTiles();
         _recentIds.Remove(block.Id);

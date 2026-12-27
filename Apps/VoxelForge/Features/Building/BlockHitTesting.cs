@@ -18,10 +18,56 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow
 {
+    private (HitInfo Hit, Vector3D Face)? _lastAim;
+
+    /// <summary>
+    /// What the pointer aims at. Preview and edits all ask here, so that both keep the same
+    /// cell while the aim is on the seam to the next one.
+    /// </summary>
     private HitInfo? GetHit(Point point)
     {
-        if (_smallBlocksMode && !BuildModeRules.IsConnectedBlocksMode(_editorMode))
-            return GetSmallBlockHit(point);
+        HitInfo? hit = _smallBlocksMode && !BuildModeRules.IsConnectedBlocksMode(_editorMode)
+            ? GetSmallBlockHit(point) : GetBlockHit(point);
+        if (GetRay(point) is not { } ray || ray.Direction.LengthSquared < 1e-12) return hit;
+        Vector3D direction = ray.Direction;
+        direction.Normalize();
+        if (HeldAim(ray.Origin, direction, hit) is HitInfo held) return held;
+        _lastAim = hit is null ? null : (hit, ResolveHitFaceNormal(hit, direction));
+        return hit;
+    }
+
+    private HitInfo? HeldAim(Point3D origin, Vector3D direction, HitInfo? hit)
+    {
+        if (_lastAim is not ({ } last, Vector3D face) ||
+            (last.SmallCell is null) == (_smallBlocksMode && !BuildModeRules.IsConnectedBlocksMode(_editorMode)))
+            return null;
+        int axis = DominantAxis(face), sign = VectorAxisValue(face, axis) < 0 ? -1 : 1;
+        // Same cell and face: nothing to hold.
+        if (hit is not null && hit.Cell == last.Cell && hit.SmallCell == last.SmallCell && hit.IsFloor == last.IsFloor &&
+            VectorAxisValue(ResolveHitFaceNormal(hit, direction), axis) * sign > 0.5)
+            return null;
+        // What was aimed at must still be there.
+        if (!last.IsFloor && (last.SmallCell is { } micro
+                ? !IsCanonicalMicrocellOccupied(micro, last.Cell) : !_voxels.ContainsKey(last.Cell)))
+            return null;
+        double size = last.SmallCell is null ? 1.0 : 1.0 / 16.0;
+        Span<int> cell = last.SmallCell is { } small ? [small.X, small.Y, small.Z] : [last.Cell.X, last.Cell.Y, last.Cell.Z];
+        Span<double> at = [last.Point.X, last.Point.Y, last.Point.Z];
+        double u = cell[(axis + 1) % 3] * size, v = cell[(axis + 2) % 3] * size;
+        double reach = BuildViewModeRules.Reach(_buildViewMode, _infiniteRange || _twoDMode,
+            _blockRange, GetEditorRayTraceReachBlocks());
+        if (!AimRules.KeepsFace(origin.X, origin.Y, origin.Z, direction.X, direction.Y, direction.Z,
+                axis, sign, at[axis], u, v, size, hit?.Distance ?? double.PositiveInfinity, reach, out double t))
+            return null;
+        Point3D where = origin + direction * t;
+        Span<double> inside = [where.X, where.Y, where.Z];
+        inside[(axis + 1) % 3] = Math.Clamp(inside[(axis + 1) % 3], u + 1e-6, u + size - 1e-6);
+        inside[(axis + 2) % 3] = Math.Clamp(inside[(axis + 2) % 3], v + 1e-6, v + size - 1e-6);
+        return last with { Point = new Point3D(inside[0], inside[1], inside[2]), Distance = t };
+    }
+
+    private HitInfo? GetBlockHit(Point point, double? within = null)
+    {
         var ray = GetRay(point);
         if (ray is null) return null;
 
@@ -32,7 +78,7 @@ public partial class MainWindow
 
         // An empty ray must not walk thousands of blocks through the voxel store.
         // The editor can still reach the full visible world plus its camera offset.
-        double reach = BuildViewModeRules.Reach(_buildViewMode, _infiniteRange || _twoDMode,
+        double reach = within ?? BuildViewModeRules.Reach(_buildViewMode, _infiniteRange || _twoDMode,
             _blockRange, GetEditorRayTraceReachBlocks());
         HitInfo? blockHit = null;
         double enter = double.NegativeInfinity;

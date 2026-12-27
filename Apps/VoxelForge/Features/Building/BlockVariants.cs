@@ -9,7 +9,6 @@ namespace VoxelForge.Native;
 /// </summary>
 public partial class MainWindow
 {
-    private const int MaximumGhostCells = 8;
     private BlockOrientation _placementOrientation;
     private readonly Dictionary<string, Color> _tileColors = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<(string Id, Color Color), BitmapSource> _tileTextures = new();
@@ -290,55 +289,5 @@ public partial class MainWindow
         var bitmap = BitmapSource.Create(16, 16, 96, 96, PixelFormats.Bgra32, null, pixels, 16 * 4);
         bitmap.Freeze();
         return bitmap;
-    }
-
-    private bool NeedsBlockGhost => !_isBuildingCustomBlock &&
-        (!_placementOrientation.IsIdentity || SelectedBlock.CustomShapeVoxels is { Length: 4096 });
-
-    /// <summary>Adds a see-through, textured copy of the oriented block to the outline preview.</summary>
-    private float[] WithBlockGhost(float[] outline, IEnumerable<Cell> cells)
-    {
-        if (!NeedsBlockGhost) return outline;
-        Cell[] targets = cells.Distinct().Take(MaximumGhostCells).ToArray();
-        if (targets.Length == 0) return outline;
-
-        BlockDefinition block = PlacementBlock;
-        BakedBlockShape shape = block.CustomShapeVoxels is { Length: 4096 } voxels
-            ? BakedBlockShape.For(voxels, block.CustomShapeMaterials, block.CustomShapeColorIds)
-            : BakedBlockShape.Cube;
-        byte[][] tiles = [TilePixels(block.TopTexture!), TilePixels(block.BottomTexture!), TilePixels(block.SideTexture!)];
-        Color[]? materialColors = shape.Materials?
-            .Select(id => _blocks.FirstOrDefault(item => item.Id == id)?.Color ?? Colors.White).ToArray();
-
-        var ghost = new List<float>();
-        foreach (BakedQuad quad in shape.Quads)
-        {
-            int normal = quad.Face % 2 == 0 ? 1 : -1;
-            float plane = quad.Plane / 16f + normal * 0.002f;
-            for (int v = quad.V; v < quad.V + quad.Height; v++)
-            for (int u = quad.U; u < quad.U + quad.Width; u++)
-            {
-                byte[] tile = tiles[quad.Face switch { 0 => 0, 1 => 1, _ => 2 }];
-                int p = ((15 - v) * 16 + u) * 4;
-                Color texel = materialColors is not null && quad.Material < materialColors.Length
-                    ? materialColors[quad.Material]
-                    : Color.FromRgb(tile[p + 2], tile[p + 1], tile[p]);
-                float shade = quad.Face switch { 0 => 1f, 1 => 0.55f, 2 or 3 => 0.7f, _ => 0.85f };
-                (int U, int V)[] corners = BakedChunkMesher.Corners[quad.Face];
-                foreach (Cell cell in targets)
-                foreach (int corner in (ReadOnlySpan<int>)[0, 1, 2, 0, 2, 3])
-                {
-                    float cu = (u + corners[corner].U) / 16f, cv = (v + corners[corner].V) / 16f;
-                    (float x, float y, float z) = quad.Face switch
-                    {
-                        0 or 1 => (cu, plane, cv), 2 or 3 => (plane, cv, cu), _ => (cu, cv, plane)
-                    };
-                    ghost.AddRange([cell.X + x, cell.Y + y, cell.Z + z,
-                        texel.R / 255f * shade, texel.G / 255f * shade, texel.B / 255f * shade, 0.62f]);
-                }
-            }
-        }
-        ghost.AddRange(outline);
-        return ghost.ToArray();
     }
 }

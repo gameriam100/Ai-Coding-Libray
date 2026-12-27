@@ -10,7 +10,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        int ramLimitGb = ReadRamLimitGb();
+        (int ramLimitGb, string theme) = ReadStartupSettings();
         string configuredLimit = ramLimitGb.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string appliedLimit = Environment.GetEnvironmentVariable("VOXELFORGE_RAM_LIMIT_GB") ?? string.Empty;
 
@@ -45,27 +45,38 @@ public partial class App : Application
 
         DiagnosticResultMaintenance.CleanupPreviousResults();
 
+        // Before the first window exists, so nothing shows in the other colours.
+        AppTheme.Apply(theme);
         var mainWindow = new MainWindow();
+        AppTheme.Follow(mainWindow);
         MainWindow = mainWindow;
         mainWindow.Show();
     }
 
-    private static int ReadRamLimitGb()
+    /// <summary>The two settings needed before the editor exists.</summary>
+    private static (int RamLimitGb, string Theme) ReadStartupSettings()
     {
+        int ramLimitGb = 4;
+        string theme = ThemePalette.Dark;
         try
         {
             string path = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "VoxelForge", "settings.json");
-            if (!File.Exists(path)) return 4;
+            if (!File.Exists(path)) return (ramLimitGb, theme);
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
             foreach (JsonProperty property in document.RootElement.EnumerateObject())
             {
-                if (!string.Equals(property.Name, "RamLimitGb", StringComparison.OrdinalIgnoreCase)) continue;
-                if (property.Value.TryGetInt32(out int value)) return Math.Clamp(value, 1, 10);
+                if (string.Equals(property.Name, "RamLimitGb", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (property.Value.TryGetInt32(out int value)) ramLimitGb = Math.Clamp(value, 1, 10);
+                }
+                else if (string.Equals(property.Name, "Theme", StringComparison.OrdinalIgnoreCase) &&
+                    property.Value.ValueKind == JsonValueKind.String)
+                    theme = ThemePalette.Normalize(property.Value.GetString());
             }
         }
         catch { }
-        return 4;
+        return (ramLimitGb, theme);
     }
 }

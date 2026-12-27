@@ -37,10 +37,14 @@ internal readonly record struct RenderFrameSnapshot(
     double UploadMilliseconds = 2.5,
     bool InMotion = false,
     bool AfterIdle = false,
+    // Largest share of the GPU the app may keep busy; 0 turns the limit off.
+    int GpuLimitPercent = 0,
     // Regions farther than this are drawn as one mesh each; 0 turns that off.
     float FarDistance = 0f,
     // What chunk streaming is centred on: the camera, or the focus it orbits.
-    Vector3 StreamCenter = default);
+    Vector3 StreamCenter = default,
+    // Chunks are drawn no farther than this, loaded or not; 0 draws the whole distance.
+    float DistanceCap = 0f);
 
 /// <summary>
 /// Hardware accelerated OpenGL 3.3 renderer hosted by OpenTK native render window.
@@ -95,9 +99,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private (int X, int Y, int Z)[] _pendingRemovalScratch = Array.Empty<(int X, int Y, int Z)>();
     private bool _clearChunksPending;
 
-    private int _blockProgram;
-    private int _blockLightLoc, _blockLightSlotsLoc, _blockLightTexelLoc;
-    private HazeLocations _blockHaze;
+    private int _blockProgram, _blockDotsProgram;
+    private BlockUniforms _blockSolid, _blockDots;
     private readonly int[] _regionLightSlots = new int[8];
     private SkyboxMesh? _skyboxMesh;
     private readonly object _skyTimeSync = new();
@@ -137,9 +140,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _voidVertexCount;
     private int _atlasTexture;
     private int _atlasLayers;
-    private int _blockModelViewProjectionLoc, _blockRegionTranslationLoc, _blockSunLoc, _blockCameraLoc, _blockAtlasLoc;
-    private int _blockAmbientLoc, _blockDirectLoc, _blockSunColorLoc;
     private bool _atlasNearestFilter = true;
+    private bool _atlasSmoothFar;
     private int _lineModelLoc, _lineViewLoc, _lineProjectionLoc, _lineColorLoc;
     private int _overlayProgram, _overlayViewLoc, _overlayProjectionLoc;
     private int _overlayDistanceFadeEnabledLoc, _overlayFadeOriginLoc, _overlayFadeStartSquaredLoc, _overlayFadeEndSquaredLoc;
@@ -241,7 +243,14 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
         get
         {
             if (Volatile.Read(ref _pendingGpuWork) == 0) return 0;
-            lock (_commandSync) return _pendingChunkUploads.Count;
+            lock (_commandSync)
+            {
+                // Plain far-only chunks cost nothing to take over and do not hold back streaming.
+                int count = 0;
+                foreach (IndexedChunkMesh mesh in _pendingChunkUploads.Values)
+                    if (!mesh.FreeToUpload) count++;
+                return count;
+            }
         }
     }
 

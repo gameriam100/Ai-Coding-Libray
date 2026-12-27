@@ -10,7 +10,7 @@ internal sealed partial class VoxelOpenGlRenderer
         GraphicsRegionKey Region, Matrix4 RegionModel, int ChunkX, int ChunkY, int ChunkZ, ChunkGpuMesh Mesh);
     private readonly record struct RenderRegionEntry(GraphicsRegionKey Region, Matrix4 RegionModel, int FirstChunkIndex, int ChunkCount);
     private sealed record ChunkGpuMesh(int VertexOffsetBytes, int VertexCount,
-        int IndexCount, int VertexCapacityBytes, int LightSlot)
+        int IndexCount, int VertexCapacityBytes, int LightSlot, bool FarOnly)
     {
         public int BaseVertex => VertexOffsetBytes / PackedVoxelVertexBuilder.Stride;
     }
@@ -37,12 +37,15 @@ internal sealed partial class VoxelOpenGlRenderer
         """;
 
     // Distance fade into the sky gradient of the view direction (see Sky/Shaders/skybox.frag),
-    // so geometry at the render distance is indistinguishable from the sky behind it.
+    // (only with Far fade on) and the dot dissolve at the render distance. With both on the haze stays thin enough
+    // (uHazeCap) for them to show against the sky.
     private const string HazeFunctions = """
         uniform vec3 uHazeHorizon;
         uniform vec3 uHazeUpper;
         uniform vec3 uHazeZenith;
         uniform vec4 uFog; // horizontal start, end, vertical start, end
+        uniform vec4 uDots; // the same four for the dots
+        uniform float uHazeCap;
         vec3 ApplyHaze(vec3 color, vec3 delta)
         {
             float fade = max(smoothstep(uFog.x, uFog.y, length(delta.xz)),
@@ -51,7 +54,22 @@ internal sealed partial class VoxelOpenGlRenderer
             float elevation = delta.y / max(length(delta), 0.0001);
             vec3 sky = mix(mix(uHazeHorizon, uHazeUpper, smoothstep(0.0, 0.24, elevation)),
                            uHazeZenith, smoothstep(0.20, 0.86, elevation));
-            return mix(color, sky, fade);
+            return mix(color, sky, fade * uHazeCap);
+        }
+        // True where this pixel is one of the holes: a 4x4 ordered pattern, four dots to the
+        // block, anchored to the world on the face plane so it does not crawl with the camera.
+        // fade is a level swap (RegionFade.Code), 0 for none.
+        bool Dissolved(vec3 world, vec3 normal, vec3 delta, int fade)
+        {
+            vec3 n = abs(normal);
+            vec2 plane = n.y >= n.x && n.y >= n.z ? world.xz : (n.x >= n.z ? world.zy : world.xy);
+            ivec2 at = ivec2(floor(plane * 4.0)) & 3;
+            const int order[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+            int dotValue = order[at.y * 4 + at.x];
+            if (fade != 0 && (fade >= 32) != (dotValue < (fade & 31))) return true;
+            float cover = min(1.0 - smoothstep(uDots.x, uDots.y, length(delta.xz)),
+                              1.0 - smoothstep(uDots.z, uDots.w, abs(delta.y)));
+            return (float(dotValue) + 0.5) / 16.0 >= cover;
         }
 
         """;
@@ -80,10 +98,17 @@ internal sealed partial class VoxelOpenGlRenderer
             float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * sun);
             float exposure = mix(0.04, 1.0, light.r);
             float orientation = mix(0.62, 1.0, clamp(normal.y * 0.5 + 0.5, 0.0, 1.0));
-            float brightness = clamp(max(faceLight * exposure * orientation, light.g * 0.96), 0.04, 1.0);
+            // The 1.6 steps (FaceShading); skylight with soft corners stays smooth on top.
+            float faceStep = 0.04 + floor(clamp((faceLight * orientation - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0 * 0.96;
+            float brightness = clamp(max(faceStep * exposure, light.g * 0.96), 0.04, 1.0);
             float warmSun = clamp(uDirectIntensity * sun * 0.40, 0.0, 0.40) * light.r;
             vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(light.g * 0.55, 0.0, 0.55));
             return albedo * brightness * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
+        }
+        // Faces inside a 3D block, as 1.6 lit them: no skylight, lamps or tint.
+        vec3 ShadeInner(vec3 albedo, vec3 normal)
+        {
+            return albedo * (0.72 + 0.28 * max(dot(normal, normalize(uSunDirection)), 0.0));
         }
 
         """;
@@ -97,13 +122,13 @@ internal sealed partial class VoxelOpenGlRenderer
         uniform mat4 uModelViewProjection;
         uniform vec3 uRegionTranslation;
         flat out vec3 vNormal;
+        flat out int vInner;
         out vec3 vWorldPosition;
         out vec3 vRegionPosition;
         out vec2 vUv;
         flat out float vLayer;
-        vec3 DecodeNormal(float packedNormal)
+        vec3 DecodeNormal(int normalIndex)
         {
-            int normalIndex = int(packedNormal + 0.5);
             if (normalIndex == 0) return vec3(0.0, 1.0, 0.0);
             if (normalIndex == 1) return vec3(0.0, -1.0, 0.0);
             if (normalIndex == 2) return vec3(1.0, 0.0, 0.0);
@@ -117,7 +142,9 @@ internal sealed partial class VoxelOpenGlRenderer
             vRegionPosition = regionPosition;
             vWorldPosition = regionPosition + uRegionTranslation;
             gl_Position = vec4(regionPosition, 1.0) * uModelViewProjection;
-            vNormal = DecodeNormal(aNormalIndex);
+            int packedNormal = int(aNormalIndex + 0.5); // bit 3: a face inside a 3D block
+            vInner = packedNormal >> 3;
+            vNormal = DecodeNormal(packedNormal & 7);
             vUv = aPackedUv * 16.0;
             vLayer = aLayer;
         }
@@ -126,21 +153,27 @@ internal sealed partial class VoxelOpenGlRenderer
     private const string BlockFragmentShader = """
         #version 330 core
         flat in vec3 vNormal;
+        flat in int vInner;
         in vec3 vWorldPosition;
         in vec3 vRegionPosition;
         in vec2 vUv;
         flat in float vLayer;
         uniform int uLightSlots[8];
+        uniform int uFade;
         out vec4 FragColor;
 
         """ + HazeFunctions + ShadeFunctions + """
         void main()
         {
             vec4 texel = texture(uAtlas, vec3(vUv, vLayer));
+        #ifdef VF_DOTS
+            // Only this variant can discard, so the other keeps early depth testing.
+            if (Dissolved(vWorldPosition, vNormal, vWorldPosition - uCameraPosition, uFade)) discard;
+        #endif
             vec3 owner = clamp(floor((vRegionPosition - vNormal * 0.01) / 16.0), 0.0, 1.0);
             int slot = uLightSlots[int(owner.x + 2.0 * owner.y + 4.0 * owner.z)];
             vec2 light = ChunkLight(slot, vRegionPosition - owner * 16.0, vNormal);
-            vec3 color = Shade(texel.rgb, vNormal, light);
+            vec3 color = vInner != 0 ? ShadeInner(texel.rgb, vNormal) : Shade(texel.rgb, vNormal, light);
             FragColor = vec4(ApplyHaze(color, vWorldPosition - uCameraPosition), texel.a);
         }
         """;

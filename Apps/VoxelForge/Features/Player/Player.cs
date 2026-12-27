@@ -259,172 +259,146 @@ public partial class MainWindow
     private void Undo_Click(object sender, RoutedEventArgs e) => Undo();
     private void Redo_Click(object sender, RoutedEventArgs e) => Redo();
 
-    private Dictionary<MicroCell, string> CaptureMaterializedSmallSnapshot() =>
-        _smallVoxels.CaptureMaterializedCells().ToDictionary(
-            pair => pair.Key, pair => _materials.GetBlock(pair.Value).Id);
+    // Undo keeps only what a step changed. The newest undo step is the journal: the block,
+    // microvoxel and light stores record the old value of everything written after it.
+    private EditStep? _journalStep;
+    // Asked again for every kept step on each edit, so a closed step's answer is kept.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EditStep,
+        System.Runtime.CompilerServices.StrongBox<long>> _historyCosts = new();
+    /// <summary>Smaller steps are undone at once, larger ones are prepared on a worker.</summary>
+    private const int ImmediateHistorySize = 4096;
 
-    /// <summary>Block lights of each history step; the snapshot record holds the voxels.</summary>
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<WorldEditHistorySnapshot,
-        Dictionary<Cell, BlockAttributeState>> _historyLights = new();
-    /// <summary>Cells whose light a tool changed, which may keep their block.</summary>
-    private readonly HashSet<Cell> _lightCellsEdited = [];
-
-    private WorldEditHistorySnapshot CaptureWorldEditHistorySnapshot()
+    private void AttachJournal(EditStep? step)
     {
-        var snapshot = new WorldEditHistorySnapshot(
-            _voxels.CaptureSnapshot(),
-            CaptureMaterializedSmallSnapshot(),
-            // The published array is never changed, so unchanged steps share it.
-            _smallVoxels.CaptureCompressedRegions() as MicroVoxelRegionDescriptor[] ??
-                _smallVoxels.CaptureCompressedRegions().ToArray());
-        _historyLights.Add(snapshot, new Dictionary<Cell, BlockAttributeState>(_blockAttributes));
-        return snapshot;
+        _journalStep = step;
+        if (step is not null) _historyCosts.Remove(step);
+        _voxels.Storage.Journal = step;
+        _smallVoxels.Journal = step;
+        _blockAttributes.Changing = step is null ? null : (cell, old) =>
+            step.RecordLight(cell, old is { } light ? new LightValue(light.LightEnabled, light.LightRange) : null);
     }
 
-    // Asked again for every kept step on each edit, so each answer is kept.
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<WorldEditHistorySnapshot,
-        System.Runtime.CompilerServices.StrongBox<long>> _historyCosts = new();
+    private void AttachHistoryJournal() =>
+        AttachJournal(_editHistory.TryPeekUndo(out EditStep step) ? step : null);
 
-    private long HistoryCost(WorldEditHistorySnapshot snapshot, ISet<object> counted) =>
-        _historyCosts.GetValue(snapshot, s => new(
-            s.Blocks.Storage.EstimatedBytes + 64L * s.MaterializedSmallBlocks.Count +
-            (_historyLights.TryGetValue(s, out var lights) ? 32L * lights.Count : 0))).Value +
-        MicroVoxelRegionDescriptor.EstimatedBytes(snapshot.CompressedSmallBlocks, counted);
+    /// <summary>Starts a new step here; keep it with PushUndo if something changes.</summary>
+    private EditStep CaptureWorldEditHistorySnapshot()
+    {
+        var step = new EditStep();
+        AttachJournal(step);
+        return step;
+    }
+
+    private long HistoryCost(EditStep step, ISet<object> counted) =>
+        (step == _journalStep ? step.OwnBytes() : _historyCosts.GetValue(step, s => new(s.OwnBytes())).Value) +
+        (step.Regions is { } regions ? MicroVoxelRegionDescriptor.EstimatedBytes(regions, counted) : 0);
 
     /// <summary>An eighth of the memory, within 128 MB and 1.5 GB.</summary>
     private static long HistoryBudgetBytes() =>
         Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8, 128L << 20, 1536L << 20);
 
-    private void Undo()
-    {
-        if (!_editHistory.CanUndo ||
-            !_editHistory.TryUndo(CaptureWorldEditHistorySnapshot(), out WorldEditHistorySnapshot snapshot))
-            return;
-
-        RestoreHistory(snapshot);
-        ShowStatus("Undo");
-        ScheduleAutosave();
-    }
-
-    private void Redo()
-    {
-        if (!_editHistory.CanRedo ||
-            !_editHistory.TryRedo(CaptureWorldEditHistorySnapshot(), out WorldEditHistorySnapshot snapshot))
-            return;
-
-        RestoreHistory(snapshot);
-        ShowStatus("Redo");
-        ScheduleAutosave();
-    }
+    private void Undo() => StepHistory(undo: true);
+    private void Redo() => StepHistory(undo: false);
 
     private void PushUndo() =>
         _editHistory.PushUndo(CaptureWorldEditHistorySnapshot());
 
-    private void RestoreHistory(WorldEditHistorySnapshot snapshot)
+    private bool _historyStepBusy;
+
+    /// <summary>
+    /// A job that writes into the newest step. Steps hold only what changed, so undo, redo
+    /// and a step of another edit have to wait until it is done. A volume being generated
+    /// is no such job: it writes nothing until it is swapped in as one edit.
+    /// </summary>
+    private bool WorldJobRunning => _selectionOperationInProgress || _connectedActionInProgress ||
+        _worldGate.IsBusy;
+
+    private async void StepHistory(bool undo)
     {
-        var changed = new HashSet<Cell>(_lightCellsEdited);
-        foreach (KeyValuePair<Cell, BlockDefinition> pair in _voxels)
-            if (!snapshot.Blocks.TryGetValue(pair.Key, out BlockDefinition target) || target.Id != pair.Value.Id)
-                changed.Add(pair.Key);
-        foreach (KeyValuePair<Cell, BlockDefinition> pair in snapshot.Blocks)
-            if (!_voxels.ContainsKey(pair.Key)) changed.Add(pair.Key);
-
-        RestoreSnapshot(snapshot.Blocks, snapshot.MaterializedSmallBlocks, snapshot.CompressedSmallBlocks);
-
-        if (!_historyLights.TryGetValue(snapshot, out var lights)) return;
-        var relit = new List<Cell>();
-        foreach (Cell cell in changed)
+        if (_historyStepBusy) return;
+        // While a tool is still working, undo takes that back and nothing else.
+        if (_selectionOperationCancellation is { } running)
         {
-            bool had = _blockAttributes.TryGetValue(cell, out BlockAttributeState now);
-            if (lights.TryGetValue(cell, out BlockAttributeState wanted) && _voxels.ContainsKey(cell))
-            {
-                if (had && now.Equals(wanted)) continue;
-                _blockAttributes[cell] = wanted;
-            }
-            else if (!_blockAttributes.Remove(cell)) continue;
-            relit.Add(cell);
+            if (undo) running.Cancel();
+            return;
         }
-        if (relit.Count > 0) RefreshChunksForCells(relit, immediateBuild: false, chunkPadding: 1);
+        if (WorldJobRunning) { ShowStatus("Busy"); return; }
+        if (!(undo ? _editHistory.TryPeekUndo(out EditStep step) : _editHistory.TryPeekRedo(out step))) return;
+        string name = undo ? "Undo" : "Redo";
+        try
+        {
+            // Comparing many pattern regions takes a while; that goes to the worker too.
+            int size = step.Size + (step.Regions is null ? 0
+                : 16 * (step.Regions.Length + _smallVoxels.CompressedRegionCount));
+            if (size <= ImmediateHistorySize)
+                ApplyHistoryStep(undo, PrepareEdit(CaptureEditSource(step.Columns.Keys), step,
+                    CaptureCustomShapes(), _customShapeCollision));
+            else
+            {
+                _historyStepBusy = true;
+                Task work = ApplyLargeHistoryStepAsync(undo, step);
+                _selectionOperationTask = work;
+                await work;
+                if (_selectionOperationTask == work) _selectionOperationTask = null;
+            }
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Trace.WriteLine($"{name} failed: {exception}");
+            ShowStatus($"{name} failed");
+        }
     }
 
-    private void RestoreSnapshot(
-        RleVoxelWorld.Snapshot snapshot,
-        Dictionary<MicroCell, string>? smallSnapshot = null,
-        IReadOnlyList<MicroVoxelRegionDescriptor>? compressedSnapshot = null)
+    private async Task ApplyLargeHistoryStepAsync(bool undo, EditStep step)
     {
-        var blocksById = _blocks.ToDictionary(block => block.Id, StringComparer.OrdinalIgnoreCase);
-        var targetSmall = smallSnapshot ?? new Dictionary<MicroCell, string>();
-        IReadOnlyList<MicroVoxelRegionDescriptor> targetCompressed =
-            compressedSnapshot ?? Array.Empty<MicroVoxelRegionDescriptor>();
-        MicroVoxelRegionDescriptor[] previousCompressed =
-            _smallVoxels.CaptureCompressedRegions().ToArray();
-        var changedCellSet = new HashSet<Cell>();
-        var changedMicroCells = new List<MicroCell>();
-        bool compressedChanged =
-            previousCompressed.Length != targetCompressed.Count ||
-            !previousCompressed.SequenceEqual(targetCompressed);
-        MicroVoxelRegionBounds[] compressedDirtyBounds = compressedChanged
-            ? previousCompressed.Concat(targetCompressed).Select(region => region.Bounds).Distinct().ToArray()
-            : Array.Empty<MicroVoxelRegionBounds>();
-
-        // Descriptor pages are restored as immutable region snapshots. Clear them
-        // before reconciling materialized cells so cell removal never expands a
-        // large descriptor as a side effect of undo/redo.
-        _smallVoxels.ClearCompressedRegions();
-
-        foreach (KeyValuePair<Cell, BlockDefinition> pair in _voxels)
+        _selectionOperationInProgress = true;
+        SelectionApplyButton.IsEnabled = false;
+        BeginAutosaveBatch();
+        try
         {
-            if (!snapshot.TryGetValue(pair.Key, out BlockDefinition target) ||
-                !string.Equals(pair.Value.Id, target.Id, StringComparison.OrdinalIgnoreCase))
-                changedCellSet.Add(pair.Key);
+            long revision = _voxelRevision;
+            int generation = _editHistory.Generation;
+            // The open step may still record while the worker reads it.
+            EditStep target = step.Copy();
+            EditSource source = CaptureEditSource(target.Columns.Keys);
+            Dictionary<ushort, bool[]> shapes = CaptureCustomShapes();
+            PreparedEdit prepared = await Task.Run(() => PrepareEdit(source, target, shapes, _customShapeCollision));
+            if (_voxelRevision != revision || _editHistory.Generation != generation) ShowStatus("Stopped");
+            else ApplyHistoryStep(undo, prepared);
         }
-
-        foreach (KeyValuePair<Cell, BlockDefinition> pair in snapshot)
+        finally
         {
-            if (!_voxels.TryGetValue(pair.Key, out BlockDefinition current) ||
-                !string.Equals(pair.Value.Id, current.Id, StringComparison.OrdinalIgnoreCase))
-                changedCellSet.Add(pair.Key);
+            _historyStepBusy = false;
+            _selectionOperationInProgress = false;
+            SelectionApplyButton.IsEnabled = true;
+            EndAutosaveBatch();
         }
+    }
 
-        foreach (MicroCell cell in _smallVoxels.CaptureMaterializedCells().Select(pair => pair.Key))
+    private void ApplyHistoryStep(bool undo, PreparedEdit prepared)
+    {
+        // What the swap overwrites becomes the step that reverses it.
+        var reverse = new EditStep();
+        AttachJournal(reverse);
+        try
         {
-            bool remove = snapshot.ContainsKey(ToBlockCell(cell)) ||
-                !targetSmall.TryGetValue(cell, out string? targetId) ||
-                !_smallVoxels.TryGetValue(cell, out ushort current) ||
-                !string.Equals(_materials.GetBlock(current).Id, targetId, StringComparison.OrdinalIgnoreCase);
-            if (remove && RemoveSmallVoxel(cell)) changedMicroCells.Add(cell);
+            SwapInEdit(prepared);
+            if (undo) _editHistory.TryUndo(reverse, out _);
+            else _editHistory.TryRedo(reverse, out _);
         }
-
-        if (changedCellSet.Count > 0)
+        finally
         {
-            _voxels.RestoreSnapshot(snapshot);
-            RebuildChunkIndex();
+            AttachHistoryJournal();
         }
-
-        foreach (var pair in targetSmall)
-        {
-            if (!InMicroBounds(pair.Key) || !blocksById.TryGetValue(pair.Value, out var block) ||
-                _voxels.ContainsKey(ToBlockCell(pair.Key))) continue;
-            if (_smallVoxels.TryGetValue(pair.Key, out ushort current) &&
-                current == _materials.GetId(block)) continue;
-            if (SetSmallVoxel(pair.Key, block)) changedMicroCells.Add(pair.Key);
-        }
-
-        _smallVoxels.RestoreCompressedRegions(targetCompressed, notifyRenderChunks: false);
-
-        if (changedCellSet.Count > 0)
-            RefreshChunksForCells(changedCellSet, immediateBuild: false);
-        if (changedMicroCells.Count > 0)
-            RefreshChunksForMicroCells(changedMicroCells, immediateBuild: false);
-        if (compressedChanged)
-            RefreshChunksForCompressedMicroRegions(compressedDirtyBounds, immediateBuild: false);
-        if (changedCellSet.Count == 0 && changedMicroCells.Count == 0 && !compressedChanged)
-        {
-            UpdateStats();
-            UpdateSelectionVisual();
-        }
-        _lastPreviewSignature = null;
+        // A stroke still held starts a new step with its next write.
+        _strokeUndoCaptured = false;
+        UpdateAttributesPanel();
+        UpdateStats();
+        UpdateSelectionInfo();
+        UpdateSelectionVisual();
         OpenGlViewport?.InvalidateVisual();
+        ShowStatus(undo ? "Undo" : "Redo");
+        ScheduleAutosave();
     }
 
     private void UpdateSelectionAfterLoad()

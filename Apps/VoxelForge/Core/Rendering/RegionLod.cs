@@ -1,19 +1,22 @@
 namespace VoxelForge.Native;
 
 /// <summary>
-/// Rules for swapping a 32^3 region between its chunks and its far mesh, and for
-/// choosing what to give up when GPU memory runs out.
+/// Rules for swapping a 32^3 region between its chunks (level 0) and its far meshes
+/// (1 = blocks, 2 = cubes of 2x2x2 blocks, 3 = cubes of 4x4x4), and for choosing what to
+/// give up when GPU memory runs out.
 /// </summary>
 internal static class RegionLod
 {
     public const float Hysteresis = 8f;
     public const float MinimumDistance = 48f;
     public const float MaximumDistance = 160f;
+    public const int Levels = 3;
 
     /// <summary>
     /// Blocks from the camera beyond which a region is drawn as one mesh: where a
     /// block is about 16 pixels wide, scaled by the hardware tier and never nearer than
     /// the minimum (weak machines would otherwise swap while blocks are still large).
+    /// A microvoxel is then about a pixel.
     /// </summary>
     public static float SwitchDistance(double renderWidth, double horizontalFov, double tierScale)
     {
@@ -22,9 +25,37 @@ internal static class RegionLod
         return (float)Math.Max(MinimumDistance, distance);
     }
 
-    /// <summary>A region keeps its current form inside the hysteresis band.</summary>
-    public static bool WantsFar(bool isFar, float distance, float switchDistance) =>
-        switchDistance > 0f && distance > switchDistance + (isFar ? -Hysteresis : Hysteresis);
+    /// <summary>
+    /// Where a level starts: 6 and 12 times the block level's distance, where its cubes are
+    /// about 5 pixels wide.
+    /// </summary>
+    public static float Threshold(int level, float switchDistance) =>
+        level <= 1 ? switchDistance : switchDistance * (level == 2 ? 6f : 12f);
+
+    /// <summary>Blocks per cube edge of a far level.</summary>
+    public static int CubeSize(int level) => level <= 1 ? 1 : 1 << (level - 1);
+
+    /// <summary>A region keeps its current level inside the hysteresis band.</summary>
+    public static int Level(int current, float distance, float switchDistance)
+    {
+        int level = 0;
+        for (int k = 1; k <= Levels && switchDistance > 0f; k++)
+            if (distance > Threshold(k, switchDistance) + (current >= k ? -Hysteresis : Hysteresis)) level = k;
+        return level;
+    }
+
+    /// <summary>
+    /// The level a region should show. A chunk with far data only forces a far mesh; such a
+    /// mesh does not count for the hysteresis, so a near region goes back to its chunks.
+    /// </summary>
+    /// <param name="forced">The last result's value for this region.</param>
+    public static (int Level, bool Forced) Wanted(int shown, bool forced, float distance, float switchDistance,
+        bool farOnly)
+    {
+        int level = Level(forced ? 0 : shown, distance, switchDistance);
+        forced = level == 0 && (farOnly || (forced && shown > 0));
+        return (farOnly ? Math.Max(level, 1) : level, forced);
+    }
 
     /// <summary>Distance from a point to the nearest point of a 32^3 region.</summary>
     public static float DistanceToRegion(float x, float y, float z, int regionX, int regionY, int regionZ)
@@ -36,11 +67,70 @@ internal static class RegionLod
     }
 
     /// <summary>
+    /// True when part of the region lies beyond where the dot dissolve starts, so it must be
+    /// drawn with the shader that can discard.
+    /// </summary>
+    public static bool TouchesEdge(float x, float y, float z, int regionX, int regionY, int regionZ,
+        float horizontalStart, float verticalStart)
+    {
+        static float Reach(float point, int region) =>
+            MathF.Max(MathF.Abs(point - region * 32f), MathF.Abs(point - (region * 32f + 32f)));
+        float dx = Reach(x, regionX), dz = Reach(z, regionZ);
+        return dx * dx + dz * dz > horizontalStart * horizontalStart || Reach(y, regionY) > verticalStart;
+    }
+
+    /// <summary>
     /// The smallest view radius (chunks) that still contains a chunk at this offset:
     /// a radius one less drops it, matching the streaming range test.
     /// </summary>
     public static int ChunkRadius(int dx, int dy, int dz) =>
         Math.Max((int)Math.Ceiling(Math.Sqrt((double)dx * dx + (double)dz * dz)), Math.Abs(dy));
+}
+
+/// <summary>
+/// The cross-dissolve between two levels. The 16 dot values of the edge pattern are split:
+/// the incoming level shows the dots below the step, the outgoing one the rest, so together
+/// they cover every pixel once.
+/// </summary>
+internal static class RegionFade
+{
+    public const int Steps = 16;
+    public const double Milliseconds = 250;
+    private const int Incoming = 32;
+
+    public static int Step(double elapsedMilliseconds) =>
+        Math.Clamp((int)(elapsedMilliseconds / Milliseconds * Steps), 0, Steps);
+
+    /// <summary>The value the shaders take; 0 draws everything.</summary>
+    public static int Code(bool incoming, int step) => incoming ? Incoming | step : step;
+
+    /// <summary>CPU form of the shader test for dot value 0..15.</summary>
+    public static bool Keeps(int code, int dot) => code == 0 || (code >= Incoming) == (dot < (code & 31));
+}
+
+/// <summary>Which level a region shows, and the one it is dissolving from.</summary>
+internal sealed class LevelSwap
+{
+    private double _started;
+
+    /// <summary>The level shown; while swapping, the one coming in.</summary>
+    public int Level { get; private set; }
+    /// <summary>The level going out, or -1.</summary>
+    public int From { get; private set; } = -1;
+    public bool Swapping => From >= 0;
+
+    public int Step(double now) => RegionFade.Step(now - _started);
+
+    /// <param name="ready">The wanted level can be drawn now.</param>
+    public void Update(int wanted, bool ready, double now)
+    {
+        if (Swapping && Step(now) >= RegionFade.Steps) From = -1;
+        if (Swapping || wanted == Level || !ready) return;
+        (From, Level, _started) = (Level, wanted, now);
+    }
+
+    /// <summary>The far mesh is gone: back to the chunks at once.</summary>
+    public void Drop() => (Level, From) = (0, -1);
 }
 
 /// <summary>The view radius left after the renderer had to drop chunks for lack of GPU memory.</summary>
@@ -49,6 +139,14 @@ internal static class GpuViewCap
     private static int _radius = int.MaxValue;
     public static int Radius => Volatile.Read(ref _radius);
     public static int Clamp(int radiusChunks) => Math.Min(radiusChunks, Radius);
+
+    private static int _shortage;
+    /// <summary>What ran out when something in view was last dropped.</summary>
+    public static GpuShortage Shortage
+    {
+        get => (GpuShortage)Volatile.Read(ref _shortage);
+        set => Volatile.Write(ref _shortage, (int)value);
+    }
 
     /// <summary>True when the radius became smaller.</summary>
     public static bool Lower(int radiusChunks)
@@ -62,6 +160,11 @@ internal static class GpuViewCap
         while (Interlocked.CompareExchange(ref _radius, radiusChunks, current) != current);
         return true;
     }
+
+    /// <summary>There is room again. Does nothing when the radius was lowered meanwhile.</summary>
+    /// <param name="from">The radius the caller decided from.</param>
+    public static bool Raise(int from, int to) =>
+        to > from && Interlocked.CompareExchange(ref _radius, to, from) == from;
 
     /// <summary>The world or the chosen view distance changed: try the full radius again.</summary>
     public static void Reset() => Volatile.Write(ref _radius, int.MaxValue);

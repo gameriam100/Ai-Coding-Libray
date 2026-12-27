@@ -21,6 +21,8 @@ internal sealed class CpuWorkerScheduler
 {
     private readonly int _maximumWorkers;
     private readonly int _recommendedWorkers;
+    private readonly int _minimumWorkers;
+    private int _baselineLimit;
     private readonly int[] _jobsByConcurrency = new int[9];
     private readonly long[] _buildTicksByConcurrency = new long[9];
     private readonly long[] _allocatedBytesByConcurrency = new long[9];
@@ -40,21 +42,36 @@ internal sealed class CpuWorkerScheduler
 
     public CpuWorkerScheduler(CpuHardwareProfile profile)
     {
-        _maximumWorkers = Math.Clamp(profile.MaximumSafeMeshWorkers, 1, 8);
-        _recommendedWorkers = Math.Clamp(profile.RecommendedMeshWorkers, 1, _maximumWorkers);
-        _currentLimit = _recommendedWorkers;
+        _minimumWorkers = MinimumWorkers(profile.LogicalProcessorCount);
+        _maximumWorkers = Math.Clamp(profile.MaximumSafeMeshWorkers, _minimumWorkers, 8);
+        _recommendedWorkers = Math.Clamp(profile.RecommendedMeshWorkers, _minimumWorkers, _maximumWorkers);
+        _currentLimit = _baselineLimit = _recommendedWorkers;
     }
+
+    /// <summary>With 4 or more logical processors one worker starves streaming.</summary>
+    public static int MinimumWorkers(int logicalProcessors) => logicalProcessors >= 4 ? 2 : 1;
 
     public int CurrentLimit => Volatile.Read(ref _currentLimit);
     public int MaximumLimit => _maximumWorkers;
     public int RecommendedLimit => _recommendedWorkers;
     public void SetFixedLimit(int limit)
     {
-        int next = Math.Clamp(limit, 1, _maximumWorkers);
+        int next = Math.Clamp(limit, _minimumWorkers, _maximumWorkers);
         Interlocked.Exchange(ref _currentLimit, next);
+        _baselineLimit = next;
         _pressureWindows = 0;
         _headroomWindows = 0;
     }
+    /// <summary>Nothing is left to build: forget the reductions made while it was busy.</summary>
+    public void NoteIdle()
+    {
+        if (CurrentLimit >= _baselineLimit) return;
+        Interlocked.Exchange(ref _currentLimit, _baselineLimit);
+        _pressureWindows = 0;
+        _headroomWindows = 0;
+        _lastReason = "Restored while idle";
+    }
+
     public int ActiveWorkers => Volatile.Read(ref _activeWorkers);
     public int PeakActiveWorkers => Volatile.Read(ref _peakActiveWorkers);
 
@@ -135,11 +152,15 @@ internal sealed class CpuWorkerScheduler
         // GLWpfControl is event-driven (RenderContinuously=false), so callback gaps are
         // not a continuous FPS clock in the editor. Use callback intervals only while
         // the player camera is actively requesting frames.
+        // Single long frames are normal while a backlog loads; then only averages count.
+        double spike = backlog ? double.PositiveInfinity : 1.0;
         bool framePressure = interactive &&
-            (phase.FrameIntervalAverageMs >= 23.0 || phase.FrameIntervalMaximumMs >= 70.0);
-        bool cpuPressure = phase.CpuRenderAverageMs >= 10.0 || phase.CpuRenderMaximumMs >= 24.0;
-        bool dispatcherPressure = phase.DispatcherLatenessAverageMs >= 6.0 || phase.DispatcherLatenessMaximumMs >= 18.0;
-        bool callbackPressure = phase.WpfCallbackAverageMs >= 18.0 || phase.WpfCallbackMaximumMs >= 35.0;
+            (phase.FrameIntervalAverageMs >= (backlog ? 33.0 : 23.0) || phase.FrameIntervalMaximumMs >= 70.0 * spike);
+        bool cpuPressure = phase.CpuRenderAverageMs >= (backlog ? 16.0 : 10.0) || phase.CpuRenderMaximumMs >= 24.0 * spike;
+        bool dispatcherPressure = phase.DispatcherLatenessAverageMs >= (backlog ? 16.0 : 6.0) ||
+            phase.DispatcherLatenessMaximumMs >= 18.0 * spike;
+        bool callbackPressure = phase.WpfCallbackAverageMs >= (backlog ? 30.0 : 18.0) ||
+            phase.WpfCallbackMaximumMs >= 35.0 * spike;
         bool simulationPressure = interactive && phase.SimulationAverageMs >= 3.0;
         bool pressure = framePressure || cpuPressure || dispatcherPressure || callbackPressure || simulationPressure;
 
@@ -154,7 +175,7 @@ internal sealed class CpuWorkerScheduler
         {
             _pressureWindows++;
             _headroomWindows = 0;
-            if (_pressureWindows >= 2 && previous > 1)
+            if (_pressureWindows >= 2 && previous > _minimumWorkers)
             {
                 int next = previous - 1;
                 Interlocked.Exchange(ref _currentLimit, next);

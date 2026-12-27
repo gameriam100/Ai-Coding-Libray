@@ -368,7 +368,7 @@ public partial class MainWindow
     private Button CreateBlockTile(BlockDefinition block)
     {
         var content = new StackPanel();
-        content.Children.Add(new Border { Width = 56, Height = 56, Background = PixelPreviewBrush(DisplayTexture(block)) });
+        content.Children.Add(ShowPixels(new Border { Width = 56, Height = 56 }, DisplayTexture(block)));
         content.Children.Add(new TextBlock
         {
             Text = ShortBlockName(block.Name), FontSize = 15, Width = 90, Height = 44, TextAlignment = TextAlignment.Center,

@@ -57,39 +57,12 @@ public sealed class SkyTimeSystem
         _anchorTimestamp = Stopwatch.GetTimestamp();
     }
 
-    /// <summary>
-    /// Loads Sky/sky.config.json from the application directory, current
-    /// directory, or the VoxelForge project directory.
-    /// </summary>
-    public static SkyTimeSystem LoadDefault()
+    /// <summary>Creates a clock from the text of sky.config.json.</summary>
+    public static SkyTimeSystem Parse(string json)
     {
-        string[] candidates =
-        [
-            Path.Combine(AppContext.BaseDirectory, "Sky", "sky.config.json"),
-            Path.Combine(Environment.CurrentDirectory, "Sky", "sky.config.json"),
-            Path.Combine(Environment.CurrentDirectory, "Apps", "VoxelForge", "Sky", "sky.config.json")
-        ];
-
-        string? path = candidates.FirstOrDefault(File.Exists);
-        if (path is null)
-        {
-            throw new FileNotFoundException(
-                "Could not find Sky/sky.config.json. Ensure the VoxelForge sky configuration is deployed with the application.",
-                candidates[0]);
-        }
-
-        return Load(path);
-    }
-
-    /// <summary>Loads a clock from an explicit JSON configuration path.</summary>
-    public static SkyTimeSystem Load(string configPath)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
-
-        string json = File.ReadAllText(configPath);
         SkyTimeConfig? config = JsonSerializer.Deserialize<SkyTimeConfig>(json, JsonOptions);
         if (config is null)
-            throw new InvalidDataException($"Sky configuration '{configPath}' is empty or invalid.");
+            throw new InvalidDataException("Sky configuration is empty or invalid.");
 
         return new SkyTimeSystem(config);
     }

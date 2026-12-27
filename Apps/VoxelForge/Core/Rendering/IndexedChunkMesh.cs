@@ -4,7 +4,14 @@ namespace VoxelForge.Native;
 internal sealed record IndexedChunkMesh(PackedVoxelVertex[] Vertices, int QuadCount)
 {
     public static IndexedChunkMesh Empty { get; } = new(Array.Empty<PackedVoxelVertex>(), 0);
-    public bool IsEmpty => QuadCount == 0 && Ray is null;
+    /// <summary>
+    /// Only <see cref="Far"/> is filled: the chunk is seen through its region's far mesh and
+    /// gets its own mesh, light and ray data before the region turns near.
+    /// </summary>
+    public bool FarOnly { get; init; }
+    /// <summary>Far data without even a light volume: nothing to hand to the GPU.</summary>
+    public bool FreeToUpload => FarOnly && Light is null;
+    public bool IsEmpty => QuadCount == 0 && Ray is null && !(FarOnly && Far is not null);
     /// <summary>RG8 18^3 light volume; null means full skylight and no block light.</summary>
     public byte[]? Light { get; init; }
     /// <summary>Face pairs joined through this chunk, kept even when it has no faces.</summary>

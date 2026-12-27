@@ -18,14 +18,18 @@ internal sealed partial class VoxelOpenGlRenderer
         public int Height => grid.Rows * grid.SizeY;
         public int Depth => Layers * grid.SizeZ;
         public long Bytes => Layers * LayerBytes;
-        private long LayerBytes => (long)Width * Height * grid.SizeZ * bytesPerTexel;
+        public long LayerBytes => (long)Width * Height * grid.SizeZ * bytesPerTexel;
+        public int SlotsPerLayer => grid.SlotsPerLayer;
+        // Known from the first growth on; every pool is reserved at the start.
+        private int _layerLimit;
+        public int SpareLayers => Math.Max(0, _layerLimit - Layers);
 
         /// <summary>Makes room for at least <paramref name="slots"/> slots; false at a limit.</summary>
         public bool Reserve(int slots)
         {
             if (slots <= Capacity) return true;
             GL.GetInteger((GetPName)0x8073, out int maximumEdge); // GL_MAX_3D_TEXTURE_SIZE
-            int limit = Math.Min(maximumLayers, Math.Max(1, maximumEdge / grid.SizeZ));
+            int limit = _layerLimit = Math.Min(maximumLayers, Math.Max(1, maximumEdge / grid.SizeZ));
             int needed = (slots + grid.SlotsPerLayer - 1) / grid.SlotsPerLayer;
             if (needed > limit) return false;
             int layers = Math.Min(limit, Math.Max(needed, Layers * 2));

@@ -5,8 +5,10 @@ using OpenTK.Mathematics;
 namespace VoxelForge.Native;
 
 /// <summary>
-/// Draws every visible ray chunk with one instanced box (a second draw for boxes the
+/// Draws every visible ray chunk's proxy boxes instanced (another draw for boxes the
 /// camera is in). The fragment shader is the GLSL form of <see cref="RayVolumeTraversal"/>.
+/// It is compiled twice: the bounds test only goes to chunks with a shape it pays off for,
+/// since its code alone costs the others a few percent.
 /// </summary>
 internal sealed partial class VoxelOpenGlRenderer
 {
@@ -135,7 +137,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
             // A ray starting inside opaque cubes (camera in rock) leaves them first.
             bool open = axis >= 0;
-            int cellSlot = int(vData.x);
+            int cellSlot = int(vData.x & 0xFFFFu);
             ivec3 cellBase = ivec3(cellSlot % 16, (cellSlot / 16) % 8, cellSlot / 128) * 16;
             int lastCell = -1;
             int lastTexel = -1;
@@ -166,6 +168,43 @@ internal sealed partial class VoxelOpenGlRenderer
                         {
                             slot = int(low) - 1;
                             meta = texelFetch(uShapeMeta, ivec3(slot & 63, (slot >> 6) & 63, slot >> 12), 0);
+                            #ifdef BOUNDS_TEST
+                            // Bit 30: the bounds are completely filled. Bit 31: they are
+                            // worth a slab test (see RayShapeData.WorthBoundsTest).
+                            uint b = meta.z;
+                            bool solid = (b & 0x40000000u) != 0u;
+                            if ((b & 0x80000000u) != 0u)
+                            {
+                                // Slab test against the shape's bounds, clipped to the proxy box.
+                                ivec3 boxLow = max((cp << 4) + ivec3(uvec3(b, b >> 5u, b >> 10u) & 31u), vMin);
+                                ivec3 boxHigh = min((cp << 4) + ivec3(uvec3(b >> 15u, b >> 20u, b >> 25u) & 31u), vMax);
+                                vec3 near = (vec3(boxHigh + (boxLow - boxHigh) * forwards) - o) * inverse;
+                                vec3 far = (vec3(boxLow + (boxHigh - boxLow) * forwards) - o) * inverse;
+                                float boxEntry = max(near.x, max(near.y, near.z));
+                                float boxExit = min(far.x, min(far.y, far.z));
+                                if (max(boxEntry, t) >= boxExit)
+                                {
+                                    cell = 0u; // The ray passes the bounds: as good as empty.
+                                    solid = false;
+                                }
+                                else if (boxEntry > t)
+                                {
+                                    // Start where the ray enters the bounds, never stepping backwards.
+                                    axis = near.x >= near.y && near.x >= near.z ? 0 : (near.y >= near.z ? 1 : 2);
+                                    t = boxEntry;
+                                    ivec3 at = clamp(ivec3(floor(o + d * t)), boxLow, boxHigh - 1);
+                                    at[axis] = forwards[axis] != 0 ? boxLow[axis] : boxHigh[axis] - 1;
+                                    p = solid ? at : max(at, p) * forwards + min(at, p) * (1 - forwards);
+                                }
+                                else if (solid)
+                                    p = clamp(p, boxLow, boxHigh - 1);
+                            }
+                            if (solid)
+                            {
+                                hit = true;
+                                break;
+                            }
+                            #endif
                         }
                     }
                     if ((cell & 0xFFFFu) == 0xFFFFu)
@@ -199,6 +238,10 @@ internal sealed partial class VoxelOpenGlRenderer
                                 hit = true;
                                 break;
                             }
+                            // The 2^3 block lies in two channels of the word group just read.
+                            int c = l.x & 2;
+                            if ((((bits[c] | bits[c + 1]) >> uint((l.y & 2) + 4 * (l.z & 6))) & 0x33u) == 0u)
+                                size = 2;
                         }
                     }
                 }
@@ -233,9 +276,11 @@ internal sealed partial class VoxelOpenGlRenderer
             vec3 local = clamp(o + d * t, voxel, voxel + 1.0) / 16.0;
             vec3 world = vOrigin + local;
             vec3 fromCamera = world - uCameraPosition;
+            if (Dissolved(world, normal, fromCamera, int(vData.x >> 16u))) discard;
             float range = length(fromCamera);
             ivec3 l = p & 15;
-            int layer = int(cell >> 16);
+            bool micro = (cell & 0x80000000u) != 0u; // RayChunkVolume.MicroFlag
+            int layer = int((cell >> 16) & 0x7FFFu);
             if (meta.w != 0u)
             {
                 int m = int(meta.w) - 1;
@@ -244,44 +289,40 @@ internal sealed partial class VoxelOpenGlRenderer
             }
             layer += normal.y > 0.5 ? 0 : (normal.y < -0.5 ? 1 : 2);
             // Same texture orientation as the chunk meshers: tiles follow the cell.
-            vec2 uv = clamp(FaceUv(local - vec3(p >> 4), normal), 0.0005, 0.9995);
+            // 1.6 mirrored microvoxel textures on the bottom, west and north faces.
+            vec2 flip = vec2(micro && (normal.x < -0.5 || normal.z < -0.5) ? -1.0 : 1.0,
+                             micro && normal.y < -0.5 ? -1.0 : 1.0);
+            vec2 uv = clamp((FaceUv(local - vec3(p >> 4), normal) - 0.5) * flip + 0.5, 0.0005, 0.9995);
             vec4 texel = textureGrad(uAtlas, vec3(uv, float(layer)),
-                FaceUv(PlaneStep(uPixelRight, direction, normal, range), normal),
-                FaceUv(PlaneStep(uPixelUp, direction, normal, range), normal));
-            vec3 color = Shade(texel.rgb, normal, ChunkLight(int(vData.y), local, normal));
+                FaceUv(PlaneStep(uPixelRight, direction, normal, range), normal) * flip,
+                FaceUv(PlaneStep(uPixelUp, direction, normal, range), normal) * flip);
+            // Faces inside a 3D block (not on the cell border); microvoxels are lit like cubes.
+            int plane = l[axis] + (normal[axis] > 0.0 ? 1 : 0);
+            vec3 color = !micro && plane != 0 && plane != 16 ? ShadeInner(texel.rgb, normal)
+                : Shade(texel.rgb, normal, ChunkLight(int(vData.y), local, normal));
             FragColor = vec4(ApplyHaze(color, fromCamera), 1.0);
             vec4 clip = vec4(world, 1.0) * uModelViewProjection;
             gl_FragDepth = clamp((clip.z / clip.w) * 0.5 + 0.5, 0.0, 1.0);
         }
         """;
 
-    private int _rayProgram, _rayVao, _rayCubeBuffer, _rayIndexBuffer, _rayInstanceBuffer;
-    private int _rayMvpLoc, _rayNearProxyLoc, _rayCameraLoc, _rayForwardLoc, _rayPixelRightLoc, _rayPixelUpLoc,
-        _rayNearLoc, _rayOrthographicLoc, _rayLightTexelLoc, _raySunLoc, _rayAmbientLoc, _rayDirectLoc, _raySunColorLoc;
-    private HazeLocations _rayHaze;
+    private readonly record struct RayProgram(int Handle, int Mvp, int NearProxy, int Camera, int Forward,
+        int PixelRight, int PixelUp, int Near, int Orthographic, int LightTexel, int Sun, int Ambient, int Direct,
+        int SunColor, HazeLocations Haze);
+
+    private int _rayVao, _rayCubeBuffer, _rayIndexBuffer, _rayInstanceBuffer;
+    private RayProgram _rayPlain, _rayBounds;
     private long _rayInstanceBufferBytes;
     private RayInstance[] _rayInstances = new RayInstance[256];
-    private readonly List<(float Distance, RayInstance Instance, bool Inside)> _rayVisible = new();
+    // Group: bit 0 = the bounds test program, bit 1 = the camera is in the box.
+    private readonly List<(float Distance, RayInstance Instance, int Group)> _rayVisible = new();
+    private readonly int[] _rayGroupSizes = new int[4];
 
-    private void InitializeRayResources()
+    private RayProgram CreateRayProgram(string fragment)
     {
-        _rayProgram = CreateProgram(RayVertexShader, RayFragmentShader);
-        int Location(string name) => GL.GetUniformLocation(_rayProgram, name);
-        _rayMvpLoc = Location("uModelViewProjection");
-        _rayNearProxyLoc = Location("uNearProxy");
-        _rayCameraLoc = Location("uCameraPosition");
-        _rayForwardLoc = Location("uCameraForward");
-        _rayPixelRightLoc = Location("uPixelRight");
-        _rayPixelUpLoc = Location("uPixelUp");
-        _rayNearLoc = Location("uNear");
-        _rayOrthographicLoc = Location("uOrthographic");
-        _rayLightTexelLoc = Location("uLightTexel");
-        _raySunLoc = Location("uSunDirection");
-        _rayAmbientLoc = Location("uAmbientIntensity");
-        _rayDirectLoc = Location("uDirectIntensity");
-        _raySunColorLoc = Location("uSunColor");
-        _rayHaze = HazeLocations.Of(_rayProgram);
-        GL.UseProgram(_rayProgram);
+        int program = CreateProgram(RayVertexShader, fragment);
+        int Location(string name) => GL.GetUniformLocation(program, name);
+        GL.UseProgram(program);
         GL.Uniform1(Location("uAtlas"), 0);
         GL.Uniform1(Location("uLight"), 2);
         GL.Uniform1(Location("uShapeBits"), 3);
@@ -290,6 +331,18 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.Uniform1(Location("uCells"), 6);
         GL.Uniform1(Location("uMaxSteps"), RayVolumeTraversal.MaxSteps);
         GL.UseProgram(0);
+        return new RayProgram(program, Location("uModelViewProjection"), Location("uNearProxy"),
+            Location("uCameraPosition"), Location("uCameraForward"), Location("uPixelRight"), Location("uPixelUp"),
+            Location("uNear"), Location("uOrthographic"), Location("uLightTexel"), Location("uSunDirection"),
+            Location("uAmbientIntensity"), Location("uDirectIntensity"), Location("uSunColor"),
+            HazeLocations.Of(program));
+    }
+
+    private void InitializeRayResources()
+    {
+        _rayPlain = CreateRayProgram(RayFragmentShader);
+        _rayBounds = CreateRayProgram(RayFragmentShader.Replace("#version 330 core",
+            "#version 330 core\n#define BOUNDS_TEST"));
 
         // Every sampler needs a complete texture, also before the first upload.
         ReserveStartingRayPools();
@@ -339,7 +392,7 @@ internal sealed partial class VoxelOpenGlRenderer
         Vector3 forward, Vector3 pixelRight, Vector3 pixelUp,
         Vector3 sunDirection, float ambientIntensity, float directIntensity, Vector3 sunColor)
     {
-        if (_rayProgram == 0 || _rayChunks.Count == 0) return (0, 0);
+        if (_rayPlain.Handle == 0 || _rayChunks.Count == 0) return (0, 0);
 
         // Boxes the near plane can cut are drawn from the inside.
         float margin = camera.NearPlane * 2f + 0.05f;
@@ -353,21 +406,27 @@ internal sealed partial class VoxelOpenGlRenderer
             chunks++;
             RayChunkVolume volume = ray.Volume;
             Vector3 origin = new(chunk.ChunkX * 16f, chunk.ChunkY * 16f, chunk.ChunkZ * 16f);
-            foreach (RayChunkVolume.Bounds box in volume.Boxes)
+            // Whether the near plane can be inside a box given in chunk microvoxels.
+            bool Around(in RayChunkVolume.Bounds box, out Vector3 min, out Vector3 max)
             {
-                Vector3 min = origin + new Vector3(box.MinX, box.MinY, box.MinZ) / 16f;
-                Vector3 max = origin + new Vector3(box.MaxX, box.MaxY, box.MaxZ) / 16f;
-                bool inside;
+                min = origin + new Vector3(box.MinX, box.MinY, box.MinZ) / 16f;
+                max = origin + new Vector3(box.MaxX, box.MaxY, box.MaxZ) / 16f;
                 if (camera.Orthographic)
                 {
                     Vector3 nearest = new(forward.X > 0 ? min.X : max.X, forward.Y > 0 ? min.Y : max.Y,
                         forward.Z > 0 ? min.Z : max.Z);
-                    inside = Vector3.Dot(nearest - camera.Position, forward) < margin;
+                    return Vector3.Dot(nearest - camera.Position, forward) < margin;
                 }
-                else
-                    inside = camera.Position.X > min.X - margin && camera.Position.X < max.X + margin &&
-                        camera.Position.Y > min.Y - margin && camera.Position.Y < max.Y + margin &&
-                        camera.Position.Z > min.Z - margin && camera.Position.Z < max.Z + margin;
+                return camera.Position.X > min.X - margin && camera.Position.X < max.X + margin &&
+                    camera.Position.Y > min.Y - margin && camera.Position.Y < max.Y + margin &&
+                    camera.Position.Z > min.Z - margin && camera.Position.Z < max.Z + margin;
+            }
+            foreach (RayChunkVolume.Proxy proxy in volume.Boxes)
+            {
+                // Content of a sealed cavity can only be seen from inside it.
+                if (proxy.IsSealed && !Around(proxy.Room, out _, out _)) continue;
+                RayChunkVolume.Bounds box = proxy.Box;
+                bool inside = Around(box, out Vector3 min, out Vector3 max);
                 Vector3 center = (min + max) * 0.5f - camera.Position;
                 float distance = camera.Orthographic ? Vector3.Dot(center, forward) : center.LengthSquared;
                 _rayVisible.Add((distance, new RayInstance
@@ -375,39 +434,25 @@ internal sealed partial class VoxelOpenGlRenderer
                     Origin = origin,
                     MinX = (ushort)box.MinX, MinY = (ushort)box.MinY, MinZ = (ushort)box.MinZ,
                     MaxX = (ushort)box.MaxX, MaxY = (ushort)box.MaxY, MaxZ = (ushort)box.MaxZ,
-                    CellSlot = (uint)ray.CellSlot, LightSlot = (uint)chunk.Mesh.LightSlot,
+                    CellSlot = (uint)ray.CellSlot | ((uint)_rayFade.GetValueOrDefault(chunk.Region) << 16), LightSlot = (uint)chunk.Mesh.LightSlot,
                     MaskLow = (uint)volume.CoarseMask, MaskHigh = (uint)(volume.CoarseMask >> 32)
-                }, inside));
+                }, (volume.TestsBounds ? 1 : 0) | (inside ? 2 : 0)));
             }
         }
         int count = _rayVisible.Count;
         if (count == 0) return (0, 0);
 
         // Outside boxes front to back so depth rejects hidden pixels early.
-        _rayVisible.Sort(static (a, b) => a.Inside != b.Inside
-            ? a.Inside.CompareTo(b.Inside) : a.Distance.CompareTo(b.Distance));
+        _rayVisible.Sort(static (a, b) => a.Group != b.Group
+            ? a.Group.CompareTo(b.Group) : a.Distance.CompareTo(b.Distance));
         if (_rayInstances.Length < count) _rayInstances = new RayInstance[Math.Max(count, _rayInstances.Length * 2)];
-        int outside = 0;
+        Array.Clear(_rayGroupSizes);
         for (int i = 0; i < count; i++)
         {
             _rayInstances[i] = _rayVisible[i].Instance;
-            if (!_rayVisible[i].Inside) outside++;
+            _rayGroupSizes[_rayVisible[i].Group]++;
         }
 
-        GL.UseProgram(_rayProgram);
-        GL.UniformMatrix4(_rayMvpLoc, true, ref viewProjection);
-        GL.Uniform3(_rayCameraLoc, camera.Position);
-        GL.Uniform3(_rayForwardLoc, forward);
-        GL.Uniform3(_rayPixelRightLoc, pixelRight);
-        GL.Uniform3(_rayPixelUpLoc, pixelUp);
-        GL.Uniform1(_rayNearLoc, camera.NearPlane);
-        GL.Uniform1(_rayOrthographicLoc, camera.Orthographic ? 1 : 0);
-        GL.Uniform3(_rayLightTexelLoc, 1f / _light.Width, 1f / _light.Height, 1f / _light.Depth);
-        GL.Uniform3(_raySunLoc, sunDirection);
-        GL.Uniform1(_rayAmbientLoc, ambientIntensity);
-        GL.Uniform1(_rayDirectLoc, directIntensity);
-        GL.Uniform3(_raySunColorLoc, sunColor);
-        SetHazeUniforms(_rayHaze, fog);
         _shapeBits.Bind(TextureUnit.Texture3);
         _shapeMeta.Bind(TextureUnit.Texture4);
         _shapeMaterials.Bind(TextureUnit.Texture5);
@@ -427,15 +472,32 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.Enable(EnableCap.DepthTest);
         GL.DepthFunc(DepthFunction.Lequal);
         GL.DepthMask(true);
-        int draws = 0;
-        for (int pass = 0; pass < 2; pass++)
+        int draws = 0, first = 0;
+        for (int group = 0; group < 4; group++)
         {
-            int first = pass == 0 ? 0 : outside, instances = pass == 0 ? outside : count - outside;
+            int instances = _rayGroupSizes[group];
             if (instances == 0) continue;
-            GL.CullFace(pass == 0 ? TriangleFace.Back : TriangleFace.Front);
-            GL.Uniform1(_rayNearProxyLoc, pass);
+            RayProgram program = (group & 1) == 0 ? _rayPlain : _rayBounds;
+            int inside = group >> 1;
+            GL.UseProgram(program.Handle);
+            GL.UniformMatrix4(program.Mvp, true, ref viewProjection);
+            GL.Uniform3(program.Camera, camera.Position);
+            GL.Uniform3(program.Forward, forward);
+            GL.Uniform3(program.PixelRight, pixelRight);
+            GL.Uniform3(program.PixelUp, pixelUp);
+            GL.Uniform1(program.Near, camera.NearPlane);
+            GL.Uniform1(program.Orthographic, camera.Orthographic ? 1 : 0);
+            GL.Uniform3(program.LightTexel, 1f / _light.Width, 1f / _light.Height, 1f / _light.Depth);
+            GL.Uniform3(program.Sun, sunDirection);
+            GL.Uniform1(program.Ambient, ambientIntensity);
+            GL.Uniform1(program.Direct, directIntensity);
+            GL.Uniform3(program.SunColor, sunColor);
+            SetHazeUniforms(program.Haze, fog);
+            GL.CullFace(inside == 0 ? TriangleFace.Back : TriangleFace.Front);
+            GL.Uniform1(program.NearProxy, inside);
             BindRayInstances(first);
             GL.DrawElementsInstanced(PrimitiveType.Triangles, 36, DrawElementsType.UnsignedByte, IntPtr.Zero, instances);
+            first += instances;
             draws++;
         }
         GL.CullFace(TriangleFace.Back);
@@ -462,7 +524,9 @@ internal sealed partial class VoxelOpenGlRenderer
             if (buffer != 0) GL.DeleteBuffer(buffer);
         MemoryBudget.AddGpu(-_rayInstanceBufferBytes);
         _rayInstanceBufferBytes = 0;
-        if (_rayProgram != 0) GL.DeleteProgram(_rayProgram);
-        _rayVao = _rayCubeBuffer = _rayIndexBuffer = _rayInstanceBuffer = _rayProgram = 0;
+        if (_rayPlain.Handle != 0) GL.DeleteProgram(_rayPlain.Handle);
+        if (_rayBounds.Handle != 0) GL.DeleteProgram(_rayBounds.Handle);
+        _rayPlain = _rayBounds = default;
+        _rayVao = _rayCubeBuffer = _rayIndexBuffer = _rayInstanceBuffer = 0;
     }
 }

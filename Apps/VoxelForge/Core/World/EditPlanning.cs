@@ -35,6 +35,26 @@ internal static class EditPlanning
         return runs;
     }
 
+    /// <summary>The box as smaller boxes that leave out the given cells.</summary>
+    public static List<(Cell Min, Cell Max)> Without(Cell min, Cell max, IEnumerable<Cell> cells)
+    {
+        List<(Cell Min, Cell Max)> boxes = [(min, max)];
+        foreach (Cell cell in cells)
+            for (int i = boxes.Count - 1; i >= 0; i--)
+            {
+                (Cell a, Cell b) = boxes[i];
+                if (cell.X < a.X || cell.X > b.X || cell.Y < a.Y || cell.Y > b.Y || cell.Z < a.Z || cell.Z > b.Z) continue;
+                boxes.RemoveAt(i);
+                if (a.X < cell.X) boxes.Add((a, b with { X = cell.X - 1 }));
+                if (b.X > cell.X) boxes.Add((a with { X = cell.X + 1 }, b));
+                if (a.Y < cell.Y) boxes.Add((a with { X = cell.X }, new Cell(cell.X, cell.Y - 1, b.Z)));
+                if (b.Y > cell.Y) boxes.Add((new Cell(cell.X, cell.Y + 1, a.Z), b with { X = cell.X }));
+                if (a.Z < cell.Z) boxes.Add((new Cell(cell.X, cell.Y, a.Z), new Cell(cell.X, cell.Y, cell.Z - 1)));
+                if (b.Z > cell.Z) boxes.Add((new Cell(cell.X, cell.Y, cell.Z + 1), new Cell(cell.X, cell.Y, b.Z)));
+            }
+        return boxes;
+    }
+
     /// <summary>
     /// Minimum corner of a clip placed against a face: it grows away from that face and is
     /// centred on the target along the other horizontal axes, with its bottom on the target.

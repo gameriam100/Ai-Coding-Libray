@@ -12,6 +12,14 @@ internal readonly record struct RleVoxelColumnAddress(int X, int Z);
 
 internal readonly record struct RleSurfaceTransition(int Y, ushort BelowType, ushort AboveType);
 
+/// <summary>
+/// The changes of many columns of one section, worked out off the UI thread: the new
+/// column table to put in place, and the old values for undo.
+/// </summary>
+internal sealed record PreparedSection(
+    Dictionary<int, RleVoxelRun[]> Before, Dictionary<int, RleVoxelRun[]> After,
+    Dictionary<int, RleVoxelRun[]?> Reverse, long VoxelDelta);
+
 internal sealed record RleChunkSnapshot(string Key, int X, int Section, int Z, long Version, RleVoxelSpan[] Spans);
 
 internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
@@ -27,6 +35,11 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
     private readonly Dictionary<RleWorldColumnKey, RleColumnMetadata> _columnMetadata = new();
     private readonly VoxelRegionChangeTracker _regionChanges = new();
     private long _storedVoxelCount;
+    // Raised for every swapped section: a cached height of it is then out of date.
+    private readonly Dictionary<(int ChunkX, int ChunkZ), int> _heightStamps = new();
+
+    /// <summary>Records the old runs of every column this storage changes (undo).</summary>
+    public EditStep? Journal;
 
     public long StoredVoxelCount => _storedVoxelCount;
 
@@ -84,8 +97,11 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
         }
 
         ushort previousType = column.GetVoxelType(localX, localY, localZ);
+        int index = ColumnKey.IndexOf(localX, localZ);
+        RleVoxelRun[]? old = column.GetRuns(index);
         if (!column.SetVoxelType(localX, localY, localZ, voxelType))
             return false;
+        Journal?.RecordColumn(ToColumnKey(key), index, old);
 
         if (previousType == 0 && voxelType != 0)
             _storedVoxelCount++;
@@ -138,7 +154,10 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
                 AddChunkColumnIndex(key.Chunk);
             }
 
+            int index = ColumnKey.IndexOf(key.LocalX, key.LocalZ);
+            RleVoxelRun[]? old = column.GetRuns(index);
             int columnChanges = column.SetVoxelTypes(key.LocalX, key.LocalZ, entry.Value, out int occupancyDelta);
+            if (columnChanges > 0) Journal?.RecordColumn(ToColumnKey(key.Chunk), index, old);
             changedCount += columnChanges;
             _storedVoxelCount += occupancyDelta;
 
@@ -185,6 +204,8 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
                 AddChunkColumnIndex(key);
             }
 
+            int index = ColumnKey.IndexOf(x, z);
+            RleVoxelRun[]? old = column.GetRuns(index);
             int sectionChanges = column.SetVoxelSpan(
                 FloorMod(x, ColumnWidth),
                 FloorMod(z, ColumnDepth),
@@ -192,6 +213,7 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
                 spanLength,
                 voxelType,
                 out int occupancyDelta);
+            if (sectionChanges > 0) Journal?.RecordColumn(ToColumnKey(key), index, old);
             changedCount += sectionChanges;
             _storedVoxelCount += occupancyDelta;
 
@@ -219,7 +241,9 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
 
         RleWorldColumnKey key = new(x, z);
         RleColumnMetadata metadata = GetOrCreateMetadata(key);
-        if (metadata.HeightValid && metadata.HeightLimit == maxYExclusive)
+        int stamp = _heightStamps.Count == 0 ? 0
+            : _heightStamps.GetValueOrDefault((FloorDiv(x, ColumnWidth), FloorDiv(z, ColumnDepth)));
+        if (metadata.HeightValid && metadata.HeightLimit == maxYExclusive && metadata.HeightStamp == stamp)
             return metadata.Height;
 
         int highest = -1;
@@ -246,6 +270,7 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
         metadata.Height = highest;
         metadata.HeightLimit = maxYExclusive;
         metadata.HeightValid = true;
+        metadata.HeightStamp = stamp;
         return highest;
     }
 
@@ -412,6 +437,104 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
         _regionChanges.MarkDirty(ToRegionKey(key));
     }
 
+    /// <summary>
+    /// The runs of every occupied x/z column of one section as they are now. Read only:
+    /// nothing is copied until the storage writes to the section again.
+    /// </summary>
+    public Dictionary<int, RleVoxelRun[]> CaptureColumn(ColumnKey key) =>
+        _columns.TryGetValue(new RleChunkKey(key.ChunkX, key.Section, key.ChunkZ), out RleChunkColumn? column)
+            ? column.Share()
+            : new Dictionary<int, RleVoxelRun[]>();
+
+    /// <summary>
+    /// What <see cref="SetRuns"/> for every changed column would leave, built beside the
+    /// storage. Safe on a worker: <paramref name="before"/> is a captured column table.
+    /// </summary>
+    public static PreparedSection PrepareSection(
+        Dictionary<int, RleVoxelRun[]> before, Dictionary<int, RleVoxelRun[]?> changes)
+    {
+        var after = new Dictionary<int, RleVoxelRun[]>(before);
+        var reverse = new Dictionary<int, RleVoxelRun[]?>(changes.Count);
+        long delta = 0;
+        foreach ((int index, RleVoxelRun[]? runs) in changes)
+        {
+            RleVoxelRun[]? old = before.GetValueOrDefault(index);
+            if (ReferenceEquals(old, runs) || (old is not null && runs is not null && old.AsSpan().SequenceEqual(runs)))
+                continue;
+            reverse.Add(index, old);
+            delta += RleChunkColumn.CountOccupied(runs) - RleChunkColumn.CountOccupied(old);
+            if (runs is null) after.Remove(index);
+            else after[index] = runs;
+        }
+        return new PreparedSection(before, after, reverse, delta);
+    }
+
+    /// <summary>
+    /// Puts a prepared section in place at once. False, with nothing changed, when the
+    /// section was written since it was captured. A section is swapped only once.
+    /// </summary>
+    public bool TrySwapSection(ColumnKey columnKey, PreparedSection section)
+    {
+        var key = new RleChunkKey(columnKey.ChunkX, columnKey.Section, columnKey.ChunkZ);
+        _columns.TryGetValue(key, out RleChunkColumn? column);
+        if (column is null ? section.Before.Count != 0 : !column.Holds(section.Before)) return false;
+        if (section.Reverse.Count == 0) return true;
+        Journal?.RecordColumns(columnKey, section.Reverse);
+        _storedVoxelCount += section.VoxelDelta;
+        if (column is null)
+        {
+            column = new RleChunkColumn();
+            _columns.Add(key, column);
+            AddChunkColumnIndex(key);
+        }
+        column.Replace(section.After, column.NonAirVoxelCount + section.VoxelDelta);
+        if (column.IsEmpty)
+        {
+            _columns.Remove(key);
+            RemoveChunkColumnIndex(key);
+        }
+        MarkChunkDirty(key);
+        _heightStamps[(key.X, key.Z)] = _heightStamps.GetValueOrDefault((key.X, key.Z)) + 1;
+        return true;
+    }
+
+    public RleVoxelRun[]? GetRuns(ColumnKey key, int index) =>
+        _columns.TryGetValue(new RleChunkKey(key.ChunkX, key.Section, key.ChunkZ), out RleChunkColumn? column)
+            ? column.GetRuns(index)
+            : null;
+
+    /// <summary>
+    /// Swaps in the whole run list of one x/z column (null: all air). The array must
+    /// cover the section and is kept: never change it afterwards.
+    /// </summary>
+    public bool SetRuns(ColumnKey columnKey, int index, RleVoxelRun[]? runs)
+    {
+        var key = new RleChunkKey(columnKey.ChunkX, columnKey.Section, columnKey.ChunkZ);
+        if (!_columns.TryGetValue(key, out RleChunkColumn? column))
+        {
+            if (runs is null) return false;
+            column = new RleChunkColumn();
+            _columns.Add(key, column);
+            AddChunkColumnIndex(key);
+        }
+
+        RleVoxelRun[]? old = column.GetRuns(index);
+        if (ReferenceEquals(old, runs) || (old is not null && runs is not null && old.AsSpan().SequenceEqual(runs)))
+            return false;
+        Journal?.RecordColumn(columnKey, index, old);
+        _storedVoxelCount += column.SetRuns(index, runs);
+        if (column.IsEmpty)
+        {
+            _columns.Remove(key);
+            RemoveChunkColumnIndex(key);
+        }
+        MarkChunkDirty(key);
+        InvalidateHeightCache(key.X * ColumnWidth + index % ColumnWidth, key.Z * ColumnDepth + index / ColumnWidth);
+        return true;
+    }
+
+    private static ColumnKey ToColumnKey(RleChunkKey key) => new(key.X, key.Section, key.Z);
+
     public RleVoxelStorage Clone()
     {
         var clone = new RleVoxelStorage
@@ -424,8 +547,10 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
             clone._columns.Add(entry.Key, entry.Value.Clone());
             clone.AddChunkColumnIndex(entry.Key);
         }
+        // Heights are a cache the copy fills again when asked: copying one entry per
+        // block column made this the slowest step of starting a bulk edit.
         foreach (KeyValuePair<RleWorldColumnKey, RleColumnMetadata> entry in _columnMetadata)
-            clone._columnMetadata.Add(entry.Key, entry.Value.Clone());
+            if (entry.Value.HasBiome) clone._columnMetadata.Add(entry.Key, entry.Value.Clone());
         clone._regionChanges.CopyFrom(_regionChanges);
 
         return clone;
@@ -436,7 +561,15 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
         ArgumentNullException.ThrowIfNull(source);
         if (ReferenceEquals(this, source)) return;
 
-        foreach (RleChunkKey key in _columns.Keys.Concat(source._columns.Keys).Distinct()) MarkChunkDirty(key);
+        foreach (RleChunkKey key in _columns.Keys.Concat(source._columns.Keys).Distinct())
+        {
+            MarkChunkDirty(key);
+            if (Journal is null) continue;
+            _columns.TryGetValue(key, out RleChunkColumn? before);
+            source._columns.TryGetValue(key, out RleChunkColumn? after);
+            foreach (int index in (before?.Indices ?? []).Concat(after?.Indices ?? []).Distinct().ToArray())
+                Journal.RecordColumn(ToColumnKey(key), index, before?.GetRuns(index));
+        }
         _columns.Clear();
         ClearChunkColumnIndex();
         foreach (KeyValuePair<RleChunkKey, RleChunkColumn> entry in source._columns)
@@ -591,7 +724,13 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
 
     public void Clear()
     {
-        foreach (RleChunkKey key in _columns.Keys.ToArray()) MarkChunkDirty(key);
+        foreach (RleChunkKey key in _columns.Keys.ToArray())
+        {
+            MarkChunkDirty(key);
+            if (Journal is null) continue;
+            foreach (int index in _columns[key].Indices)
+                Journal.RecordColumn(ToColumnKey(key), index, _columns[key].GetRuns(index));
+        }
         _columns.Clear();
         ClearChunkColumnIndex();
         _columnMetadata.Clear();
@@ -705,14 +844,13 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
         public bool HeightValid { get; set; }
         public int Height { get; set; } = -1;
         public int HeightLimit { get; set; }
+        public int HeightStamp { get; set; }
         public bool HasBiome { get; set; }
         public ushort BiomeId { get; set; }
 
+        // A copy works its heights out again.
         public RleColumnMetadata Clone() => new()
         {
-            HeightValid = HeightValid,
-            Height = Height,
-            HeightLimit = HeightLimit,
             HasBiome = HasBiome,
             BiomeId = BiomeId
         };
@@ -721,7 +859,56 @@ internal sealed class RleVoxelStorage : IVoxelMaterialLookup<RleVoxelAddress>
 
 internal sealed class RleChunkColumn
 {
-    private readonly Dictionary<int, List<RleVoxelRun>> _runs = new();
+    // The arrays are never changed, only replaced: clones, undo steps and workers share them.
+    private Dictionary<int, RleVoxelRun[]> _runs = new();
+    // A snapshot or a clone reads the same table: copy it before writing.
+    private bool _shared;
+
+    public Dictionary<int, RleVoxelRun[]> Share()
+    {
+        _shared = true;
+        return _runs;
+    }
+
+    public bool Holds(Dictionary<int, RleVoxelRun[]> runs) => ReferenceEquals(_runs, runs);
+
+    public void Replace(Dictionary<int, RleVoxelRun[]> runs, long count)
+    {
+        _runs = runs;
+        _shared = false;
+        NonAirVoxelCount = count;
+    }
+
+    private void Own()
+    {
+        if (!_shared) return;
+        _runs = new Dictionary<int, RleVoxelRun[]>(_runs);
+        _shared = false;
+    }
+
+    public IEnumerable<int> Indices => _runs.Keys;
+    public RleVoxelRun[]? GetRuns(int index) => _runs.GetValueOrDefault(index);
+
+    /// <summary>Replaces one column and returns the change of the voxel count.</summary>
+    public long SetRuns(int index, RleVoxelRun[]? runs)
+    {
+        long delta = (runs is null ? 0 : CountOccupied(runs)) -
+            (_runs.TryGetValue(index, out RleVoxelRun[]? old) ? CountOccupied(old) : 0);
+        Own();
+        if (runs is null) _runs.Remove(index);
+        else _runs[index] = runs;
+        NonAirVoxelCount += delta;
+        return delta;
+    }
+
+    internal static int CountOccupied(RleVoxelRun[]? runs)
+    {
+        if (runs is null) return 0;
+        int count = 0;
+        foreach (RleVoxelRun run in runs)
+            if (run.VoxelType != 0) count += run.RunLength;
+        return count;
+    }
 
     public long NonAirVoxelCount { get; private set; }
     public bool IsEmpty => NonAirVoxelCount == 0;
@@ -731,15 +918,15 @@ internal sealed class RleChunkColumn
         get
         {
             long count = 0;
-            foreach (List<RleVoxelRun> runs in _runs.Values)
-                count += runs.Count;
+            foreach (RleVoxelRun[] runs in _runs.Values)
+                count += runs.Length;
             return count;
         }
     }
 
     public ushort GetVoxelType(int x, int y, int z)
     {
-        if (!_runs.TryGetValue(GetColumnIndex(x, z), out List<RleVoxelRun>? runs))
+        if (!_runs.TryGetValue(GetColumnIndex(x, z), out RleVoxelRun[]? runs))
             return 0;
 
         int runEnd = 0;
@@ -755,15 +942,13 @@ internal sealed class RleChunkColumn
     public bool SetVoxelType(int x, int y, int z, ushort voxelType)
     {
         int columnIndex = GetColumnIndex(x, z);
-        _runs.TryGetValue(columnIndex, out List<RleVoxelRun>? runs);
-        ushort previousType = runs is null ? (ushort)0 : GetVoxelType(x, y, z);
+        _runs.TryGetValue(columnIndex, out RleVoxelRun[]? existing);
+        ushort previousType = existing is null ? (ushort)0 : GetVoxelType(x, y, z);
         if (previousType == voxelType) return false;
 
-        if (runs is null)
-        {
-            runs = [new RleVoxelRun(0, RleVoxelStorage.ColumnHeight)];
-            _runs.Add(columnIndex, runs);
-        }
+        List<RleVoxelRun> runs = existing is null
+            ? [new RleVoxelRun(0, RleVoxelStorage.ColumnHeight)]
+            : [.. existing];
 
         int runStart = 0;
         int runIndex = 0;
@@ -802,8 +987,11 @@ internal sealed class RleChunkColumn
         else if (previousType != 0 && voxelType == 0)
             NonAirVoxelCount--;
 
+        Own();
         if (runs.Count == 1 && runs[0].VoxelType == 0 && runs[0].RunLength == RleVoxelStorage.ColumnHeight)
             _runs.Remove(columnIndex);
+        else
+            _runs[columnIndex] = [.. runs];
 
         return true;
     }
@@ -811,11 +999,11 @@ internal sealed class RleChunkColumn
     public int GetHighestOccupiedY(int x, int z, int maxLocalYExclusive)
     {
         if ((uint)maxLocalYExclusive > RleVoxelStorage.ColumnHeight ||
-            !_runs.TryGetValue(GetColumnIndex(x, z), out List<RleVoxelRun>? runs))
+            !_runs.TryGetValue(GetColumnIndex(x, z), out RleVoxelRun[]? runs))
             return -1;
 
         int cursor = RleVoxelStorage.ColumnHeight;
-        for (int index = runs.Count - 1; index >= 0; index--)
+        for (int index = runs.Length - 1; index >= 0; index--)
         {
             RleVoxelRun run = runs[index];
             int runStart = cursor - run.RunLength;
@@ -838,7 +1026,7 @@ internal sealed class RleChunkColumn
         ref ushort previousType,
         List<RleSurfaceTransition> transitions)
     {
-        if (!_runs.TryGetValue(GetColumnIndex(x, z), out List<RleVoxelRun>? runs))
+        if (!_runs.TryGetValue(GetColumnIndex(x, z), out RleVoxelRun[]? runs))
         {
             if (previousType != 0)
             {
@@ -882,15 +1070,13 @@ internal sealed class RleChunkColumn
             return 0;
 
         int columnIndex = GetColumnIndex(x, z);
-        _runs.TryGetValue(columnIndex, out List<RleVoxelRun>? runs);
-        if (runs is null && voxelType == 0)
+        _runs.TryGetValue(columnIndex, out RleVoxelRun[]? existing);
+        if (existing is null && voxelType == 0)
             return 0;
 
-        if (runs is null)
-        {
-            runs = [new RleVoxelRun(0, RleVoxelStorage.ColumnHeight)];
-            _runs.Add(columnIndex, runs);
-        }
+        List<RleVoxelRun> runs = existing is null
+            ? [new RleVoxelRun(0, RleVoxelStorage.ColumnHeight)]
+            : [.. existing];
 
         int endY = startY + length;
         int cursor = 0;
@@ -922,8 +1108,11 @@ internal sealed class RleChunkColumn
         occupancyDelta = (voxelType == 0 ? 0 : length) - occupiedBefore;
         NonAirVoxelCount += occupancyDelta;
 
+        Own();
         if (runs.Count == 1 && runs[0].VoxelType == 0 && runs[0].RunLength == RleVoxelStorage.ColumnHeight)
             _runs.Remove(columnIndex);
+        else
+            _runs[columnIndex] = [.. runs];
 
         return changedCount;
     }
@@ -983,7 +1172,7 @@ internal sealed class RleChunkColumn
         if (updates.Count == 0) return 0;
 
         int columnIndex = GetColumnIndex(x, z);
-        _runs.TryGetValue(columnIndex, out List<RleVoxelRun>? existingRuns);
+        _runs.TryGetValue(columnIndex, out RleVoxelRun[]? existingRuns);
 
         var currentTypes = new ushort[RleVoxelStorage.ColumnHeight];
         int beforeCount = 0;
@@ -1025,6 +1214,7 @@ internal sealed class RleChunkColumn
         occupancyDelta = afterCount - beforeCount;
         NonAirVoxelCount += occupancyDelta;
 
+        Own();
         if (afterCount == 0)
         {
             _runs.Remove(columnIndex);
@@ -1047,24 +1237,22 @@ internal sealed class RleChunkColumn
             runLength = 1;
         }
         rebuiltRuns.Add(new RleVoxelRun(runType, (ushort)runLength));
-        _runs[columnIndex] = rebuiltRuns;
+        _runs[columnIndex] = [.. rebuiltRuns];
 
         return changedCount;
     }
 
-    public long EstimatedBytes => 256 + _runs.Values.Sum(runs => 80L + 8L * runs.Count);
+    public long EstimatedBytes => 256 + _runs.Values.Sum(runs => 56L + 4L * runs.Length);
 
     public RleChunkColumn Clone()
     {
-        var clone = new RleChunkColumn
+        _shared = true;
+        return new RleChunkColumn
         {
-            NonAirVoxelCount = NonAirVoxelCount
+            NonAirVoxelCount = NonAirVoxelCount,
+            _runs = _runs,
+            _shared = true
         };
-
-        foreach (KeyValuePair<int, List<RleVoxelRun>> entry in _runs)
-            clone._runs.Add(entry.Key, new List<RleVoxelRun>(entry.Value));
-
-        return clone;
     }
 
     public int[] CaptureOccupiedLocalColumnIndices(int minLocalY, int maxLocalYExclusive)
@@ -1073,7 +1261,7 @@ internal sealed class RleChunkColumn
             return Array.Empty<int>();
 
         var occupiedColumns = new List<int>();
-        foreach (KeyValuePair<int, List<RleVoxelRun>> entry in _runs)
+        foreach (KeyValuePair<int, RleVoxelRun[]> entry in _runs)
         {
             int cursor = 0;
             foreach (RleVoxelRun run in entry.Value)
@@ -1104,7 +1292,7 @@ internal sealed class RleChunkColumn
         int maxLocalYExclusive,
         List<RleVoxelSpan> target)
     {
-        if (!_runs.TryGetValue(GetColumnIndex(localX, localZ), out List<RleVoxelRun>? runs))
+        if (!_runs.TryGetValue(GetColumnIndex(localX, localZ), out RleVoxelRun[]? runs))
             return;
 
         int cursor = 0;
@@ -1132,7 +1320,7 @@ internal sealed class RleChunkColumn
 
     public IEnumerable<RleVoxelSpan> EnumerateSpans(int originX, int originY, int originZ)
     {
-        foreach (KeyValuePair<int, List<RleVoxelRun>> entry in _runs)
+        foreach (KeyValuePair<int, RleVoxelRun[]> entry in _runs)
         {
             int localX = entry.Key % RleVoxelStorage.ColumnWidth;
             int localZ = entry.Key / RleVoxelStorage.ColumnWidth;
@@ -1149,10 +1337,10 @@ internal sealed class RleChunkColumn
 
     public IEnumerable<RleStoredVoxel> EnumerateVoxels(int originX, int originY, int originZ)
     {
-        foreach (KeyValuePair<int, List<RleVoxelRun>> entry in _runs)
+        foreach (KeyValuePair<int, RleVoxelRun[]> entry in _runs)
         {
             int columnIndex = entry.Key;
-            List<RleVoxelRun> runs = entry.Value;
+            RleVoxelRun[] runs = entry.Value;
             int localX = columnIndex % RleVoxelStorage.ColumnWidth;
             int localZ = columnIndex / RleVoxelStorage.ColumnWidth;
             int localY = 0;
@@ -1178,9 +1366,9 @@ internal sealed class RleChunkColumn
     {
         long countedVoxels = 0;
 
-        foreach (List<RleVoxelRun> runs in _runs.Values)
+        foreach (RleVoxelRun[] runs in _runs.Values)
         {
-            if (runs.Count == 0) return false;
+            if (runs.Length == 0) return false;
 
             int totalLength = 0;
             ushort previousType = 0;
@@ -1202,7 +1390,7 @@ internal sealed class RleChunkColumn
             if (totalLength != RleVoxelStorage.ColumnHeight)
                 return false;
 
-            if (runs.Count == 1 && runs[0].VoxelType == 0)
+            if (runs.Length == 1 && runs[0].VoxelType == 0)
                 return false;
         }
 

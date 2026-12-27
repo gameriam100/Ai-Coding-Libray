@@ -138,6 +138,21 @@ internal static class BakedChunkMesherDiagnostics
         if (mesh.Count != 1 || mesh[0].Shape != slab || ray.Count != 1 || ray[0].Shape != noisy)
             throw new InvalidOperationException("Simple shapes are meshed and complex shapes ray traced.");
 
+        // A chunk's complex shapes are meshed only while all of them fit the budget.
+        int quads = noisy.Quads.Length;
+        BakedPlacement[] pair = [new(0, 0, 0, 0, noisy, null), new(1, 0, 0, 0, noisy, null), new(2, 0, 0, 0, slab, null)];
+        mesh.Clear(); ray.Clear();
+        BakedChunkMesher.Split(pair[1..], mesh, ray, quads);
+        if (mesh.Count != 2 || ray.Count != 0)
+            throw new InvalidOperationException("One complex shape within the budget must be meshed.");
+        mesh.Clear(); ray.Clear();
+        BakedChunkMesher.Split(pair, mesh, ray, 2 * quads - 1);
+        if (mesh.Count != 1 || mesh[0].Shape != slab || ray.Count != 2)
+            throw new InvalidOperationException("Complex shapes past the budget must be ray traced together.");
+        if (!(BakedChunkMesher.ComplexQuadBudget(HardwareTier.Low) < BakedChunkMesher.ComplexQuadBudget(HardwareTier.Mid) &&
+            BakedChunkMesher.ComplexQuadBudget(HardwareTier.Mid) < BakedChunkMesher.ComplexQuadBudget(HardwareTier.High)))
+            throw new InvalidOperationException("A stronger tier must have the larger budget.");
+
         // A shape with interior faces past the per-chunk limit moves to the ray volume.
         var stepped = new bool[4096];
         for (int i = 0; i < 4096; i++) stepped[i] = (i >> 8) < 8 || ((i >> 4) & 15) >= 8;

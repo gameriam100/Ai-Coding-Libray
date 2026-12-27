@@ -17,7 +17,7 @@ using System.Windows.Threading;
 namespace VoxelForge.Native;
 public partial class MainWindow
 {
-    private void QueueChunkBuild(RenderChunkKey key, bool bypassDebounce = false)
+    private void QueueChunkBuild(RenderChunkKey key, bool bypassDebounce = false, bool draft = false)
     {
         if (!_renderChunksEnabled) return;
         // Layer bases captured below must match the atlas the renderer will hold.
@@ -60,8 +60,17 @@ public partial class MainWindow
         if (!urgent && _chunkDirtySince.TryGetValue(key, out var dirtyAt) &&
             (DateTime.UtcNow - dirtyAt).TotalMilliseconds < 120.0) return;
 
+        // A rebuild of a chunk that had its full data keeps it, so its look does not change.
+        // A draft is far data for a chunk that needs more; it goes back for that.
+        bool farNow = IsFarOnlyNow(key);
+        bool farOnly = draft || (farNow && (!_chunkMeshesStale.Contains(key) || _farOnlyChunks.Contains(key)));
+        draft &= !farNow;
+        if (draft) _awaitingUpgrade.Add(key);
+        if (farOnly) _farOnlyChunks.Add(key);
+        else _farOnlyChunks.Remove(key);
         _chunkMeshesKnown.Add(key);
         _chunkMeshesRefused.Remove(key);
+        ReserveChunkBytes(key);
         Interlocked.Increment(ref _activeChunkBuildJobs);
 
         // Build generation is advanced when a job starts and invalidated immediately
@@ -132,10 +141,18 @@ public partial class MainWindow
         int originZ = key.Z * RenderChunkSize;
 
         bool hasLooseVoxels = smallCells.Length > 0 || hasCompressedRegions;
-        bool useSunlightShading = _blockSunlightShadingEnabled && (cellCount > 0 || hasLooseVoxels);
+        BlockLightSource[] lightSources = cellCount > 0 || smallCells.Length > 0 || compressedRegions.Length > 0
+            ? CaptureBlockLightSourcesForChunk(key)
+            : Array.Empty<BlockLightSource>();
+        // A far mesh shows shade and lamp light too: a far-only chunk that has either gets
+        // its light volume. Under the open sky the default full light is the same.
+        bool lit = !farOnly || lightSources.Length > 0 ||
+            // Chunks of small blocks only are shaded by a roof above them too.
+            (_blockSunlightShadingEnabled && HasShadedCells(key, hasBlocks ? indexedCells! : []));
+        bool useSunlightShading = lit && _blockSunlightShadingEnabled && (cellCount > 0 || hasLooseVoxels);
         SkylightHeightSnapshot skylight = default;
         // Microvoxels only need the surroundings when a block can shade them.
-        bool captureOccupancy = cellCount > 0;
+        bool captureOccupancy = lit && cellCount > 0;
         if (useSunlightShading)
         {
             // Cache an 18x18 surface-height halo. The worker uses it to seed open-air
@@ -216,7 +233,7 @@ public partial class MainWindow
         // Partial custom blocks are not full-cell solids for the sunlight flood.
         // Keep only the boundary indices needed to correct the one-cell halo.
         var boundaryPartialCustomIndices = new List<int>();
-        if (cellCount > 0)
+        if (lit && cellCount > 0)
         {
             for (int z = 0; z < 18; z++)
             for (int y = 0; y < 18; y++)
@@ -250,9 +267,6 @@ public partial class MainWindow
         _chunkBuildCancellations[key] = buildCancellation;
         var token = buildCancellation.Token;
         string[] partialCustomShapeIdsSnapshot = partialCustomShapeIds.ToArray();
-        BlockLightSource[] lightSources = cellCount > 0 || smallCells.Length > 0 || compressedRegions.Length > 0
-            ? CaptureBlockLightSourcesForChunk(key)
-            : Array.Empty<BlockLightSource>();
         // Worker jobs must never read the live UI-owned material lookup while the
         // editor can rebuild it after a texture/resource change.
         var layerBasesSnapshot = new Dictionary<string, int>(_blockLayerBases, StringComparer.OrdinalIgnoreCase);
@@ -328,6 +342,14 @@ public partial class MainWindow
                             ambientOcclusion ? CornerShadeFactor : 1f, padding);
                     }
 
+                    if (farOnly)
+                    {
+                        IndexedChunkMesh farMesh = BuildFarOnlyMesh(key, cells, customShapes, smallCells,
+                            compressedRegions, layerBasesSnapshot, materialLayerBasesSnapshot, token);
+                        buildCompleted = true;
+                        return farMesh with { Light = lit ? light : null };
+                    }
+
                     var vertices = new List<PackedVoxelVertex>();
                     var assembler = new RayChunkAssembler();
                     var rayCells = new HashSet<int>();
@@ -375,7 +397,8 @@ public partial class MainWindow
                         layerBasesSnapshot, materialLayerBasesSnapshot, occupancy, token);
                     // Rays end at cubes the mesh draws; ray shapes themselves are not stops.
                     RayChunkVolume? ray = assembler.IsEmpty ? null : assembler.Build((x, y, z) =>
-                        IsChunkOccupied(occupancy, x, y, z) && !rayCells.Contains(x + 16 * (y + 16 * z)));
+                        IsChunkOccupied(occupancy, x, y, z) && !rayCells.Contains(x + 16 * (y + 16 * z)),
+                        faceCulling ? (x, y, z) => IsChunkOccupied(occupancy, x, y, z) : null);
                     assembler.AddTo(far);
                     FarChunk farChunk = far.Build();
 
@@ -432,6 +455,7 @@ public partial class MainWindow
                     else if (task.IsFaulted && _chunkBuildVersions.IsCurrent(key, version))
                     {
                         _chunkMeshesKnown.Remove(key);
+                        SetChunkBytes(key, 0);
                         System.Diagnostics.Trace.WriteLine($"Chunk render failed: {error}");
                         ShowStatus("Chunk failed");
                     }
@@ -494,6 +518,7 @@ public partial class MainWindow
     /// <summary>Rebuilds every built chunk while the old meshes stay on screen.</summary>
     private void RemeshBuiltChunks()
     {
+        ClearMeshCache();
         foreach (RenderChunkKey key in _chunkMeshesKnown.ToArray())
         {
             _chunkBuildVersions.Advance(key);

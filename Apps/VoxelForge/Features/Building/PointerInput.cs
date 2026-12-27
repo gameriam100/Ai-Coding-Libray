@@ -223,6 +223,8 @@ public partial class MainWindow
             return;
         }
         if (!TryAcceptPointerButtonTransition(changedButton, pressed: true, inputSource)) return;
+        _previewPointerAway = false;
+        InvalidatePreview();
         if (!menuMouseEdit) ApplyPendingLookBeforePointerAction();
         if (changedButton is MouseButton.Left or MouseButton.Right)
             RecordFirstPersonBuildActionPose();
@@ -365,6 +367,9 @@ public partial class MainWindow
         {
             if (!IsSelectionToolActive() && changedButton == MouseButton.Right)
             {
+                // Something there, only out of reach?
+                if (_brushMode != "Drawing" && GetBlockHit(point, GetEditorRayTraceReachBlocks()) is { } far)
+                    ShowRefusedAt(far, point);
                 _rightDragging = true;
                 BeginPointerAutosaveBatch();
                 _leftDragging = false;
@@ -427,7 +432,7 @@ public partial class MainWindow
             }
             else
             {
-                ShowStatus("Out of reach");
+                ShowRefusedAt(hit, point);
             }
             CaptureWorldPointer(nativeInput);
         }
@@ -438,7 +443,7 @@ public partial class MainWindow
         if (InMicroBounds(target) && _smallPlaceStrokeSet.Add(target))
         {
             _smallPlaceStrokeCells.Add(target);
-            UpdateSmallPlaceStrokePreview();
+            InvalidatePreview();
         }
     }
 
@@ -447,8 +452,6 @@ public partial class MainWindow
         if (_smallPlaceStrokeCells.Count == 0)
         {
             _smallPlaceStrokeSet.Clear();
-            _smallPlacePreviewRefreshPending = false;
-            _lastSmallPlacePreviewBuildTimestamp = 0;
             _lastPreviewSignature = null;
             UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
             return;
@@ -457,25 +460,19 @@ public partial class MainWindow
         MicroCell[] pending = _smallPlaceStrokeCells.ToArray();
         _smallPlaceStrokeCells.Clear();
         _smallPlaceStrokeSet.Clear();
-        _smallPlacePreviewRefreshPending = false;
-        _lastSmallPlacePreviewBuildTimestamp = 0;
         _lastPreviewSignature = null;
         var touched = new List<MicroCell>();
         var changedParents = new HashSet<Cell>();
 
         foreach (MicroCell target in pending)
         {
-            if (!InMicroBounds(target)) continue;
-            Cell parent = ToBlockCell(target);
-            bool expandingLargeBlock = _voxels.ContainsKey(parent);
-            bool alreadySelected = _smallVoxels.TryGetValue(target, out ushort existing) &&
-                existing == _materials.GetId(PlacementBlock);
-            if (!expandingLargeBlock && alreadySelected) continue;
-            if (IsPlayerIntersectingMicroCell(target))
+            if (!CanPlaceMicro(target))
             {
-                ShowStatus("Blocked by player");
+                if (IsPlayerIntersectingMicroCell(target)) ShowStatus("Blocked");
                 continue;
             }
+            Cell parent = ToBlockCell(target);
+            bool expandingLargeBlock = _voxels.ContainsKey(parent);
 
             if (!_strokeUndoCaptured) CaptureStrokeUndo();
             if (expandingLargeBlock)

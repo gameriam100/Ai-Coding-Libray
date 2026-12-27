@@ -65,56 +65,6 @@ public partial class MainWindow
             startDebounceOnImmediate: false);
     }
 
-    // Rectangular selection fills/clears already know their inclusive bounds.
-    // Derive the complete set of touched render chunks and their boundary halo
-    // directly from those bounds instead of re-walking every changed voxel.
-    private void RefreshChunksForBounds(
-        Cell min, Cell max, bool immediateBuild = true, int chunkPadding = 0)
-    {
-        if (min.X > max.X || min.Y > max.Y || min.Z > max.Z)
-            return;
-
-        int lightCells = _lightSourceCellsPendingRefresh.RemoveWhere(cell =>
-            cell.X >= min.X && cell.X <= max.X &&
-            cell.Y >= min.Y && cell.Y <= max.Y &&
-            cell.Z >= min.Z && cell.Z <= max.Z);
-        if (lightCells > 0)
-            chunkPadding = Math.Max(chunkPadding, 1);
-
-        ChunkKeyBounds affected = ChunkRangeMath.GetAffectedChunkBounds(
-            min, max, RenderChunkSize, chunkPadding);
-        int primaryMinX = FloorDiv16(min.X);
-        int primaryMinY = FloorDiv16(min.Y);
-        int primaryMinZ = FloorDiv16(min.Z);
-        int primaryMaxX = FloorDiv16(max.X);
-        int primaryMaxY = FloorDiv16(max.Y);
-        int primaryMaxZ = FloorDiv16(max.Z);
-
-        var dirty = new HashSet<RenderChunkKey>();
-        var primary = new List<RenderChunkKey>();
-        for (int y = affected.MinY; y <= affected.MaxY; y++)
-        {
-            if (y < 0 || y * RenderChunkSize >= WorldHeight)
-                continue;
-
-            for (int z = affected.MinZ; z <= affected.MaxZ; z++)
-            for (int x = affected.MinX; x <= affected.MaxX; x++)
-            {
-                var key = new RenderChunkKey(x, y, z);
-                dirty.Add(key);
-                if (x >= primaryMinX && x <= primaryMaxX &&
-                    y >= primaryMinY && y <= primaryMaxY &&
-                    z >= primaryMinZ && z <= primaryMaxZ)
-                    primary.Add(key);
-            }
-        }
-
-        RefreshDirtyChunkSet(
-            dirty, primary.ToArray(), immediateBuild,
-            updatePreview: !_isInteractive,
-            startDebounceOnImmediate: false);
-    }
-
     private void AddMicroCellChunkKey(
         MicroCell cell,
         HashSet<RenderChunkKey> primaryChunks,
@@ -147,29 +97,6 @@ public partial class MainWindow
     // Span edits record only chunks that actually received a changed voxel,
     // along with the exact face/edge/corner neighbors touched during the scan.
     // Light-source removals retain their wider one-chunk refresh requirement.
-    private void RefreshChunksForDirtyChunkKeys(
-        HashSet<RenderChunkKey> primaryChunks,
-        HashSet<RenderChunkKey> dirtyChunks,
-        HashSet<RenderChunkKey> lightSourceChunks)
-    {
-        foreach (RenderChunkKey key in lightSourceChunks)
-        {
-            for (int ox = -1; ox <= 1; ox++)
-            for (int oy = -1; oy <= 1; oy++)
-            for (int oz = -1; oz <= 1; oz++)
-            {
-                if (ox == 0 && oy == 0 && oz == 0) continue;
-                dirtyChunks.Add(key with { X = key.X + ox, Y = key.Y + oy, Z = key.Z + oz });
-            }
-        }
-
-        dirtyChunks.RemoveWhere(key => key.Y < 0 || key.Y * RenderChunkSize >= WorldHeight);
-        RefreshDirtyChunkSet(
-            dirtyChunks, primaryChunks.ToArray(), immediateBuild: true,
-            updatePreview: !_isInteractive,
-            startDebounceOnImmediate: false);
-    }
-
     private void RefreshDirtyChunkSet(
         HashSet<RenderChunkKey> dirty,
         RenderChunkKey[] primaryChunks,
@@ -182,6 +109,7 @@ public partial class MainWindow
         _voxelRevision++;
         CancelConnectedPreviewRequest();
         _lastPreviewSignature = null;
+        DropCachedChunks(dirty);
         DateTime dirtyAt = DateTime.UtcNow;
         foreach (var key in dirty)
         {
@@ -219,7 +147,7 @@ public partial class MainWindow
             _chunkBuildDebounceTimer.Stop();
             _chunkBuildDebounceTimer.Start();
         }
-        OpenGlViewport?.InvalidateVisual();
+        RequestViewportRender();
     }
 
     private bool AccumulateCompressedMicroRegionChunkKeys(
@@ -244,10 +172,10 @@ public partial class MainWindow
         }
 
         // A descriptor may span millions of render chunks. Only already-known
-        // chunks can have stale resident visuals/builds that need removal, so
+        // chunks (current or waiting for a rebuild) can have visuals to remove, so
         // intersect that bounded set directly instead of enumerating descriptor
         // volume.
-        foreach (RenderChunkKey key in _chunkMeshesKnown)
+        foreach (RenderChunkKey key in _chunkMeshesKnown.Concat(_chunkMeshesStale))
             if (ChunkIntersectsChangedBounds(key))
                 affectedPrimary.Add(key);
 
@@ -360,6 +288,7 @@ public partial class MainWindow
         _voxelRevision++;
         CancelConnectedPreviewRequest();
         _lastPreviewSignature = null;
+        DropCachedChunks(dirty);
         DateTime dirtyAt = DateTime.UtcNow;
         foreach (var key in dirty)
         {

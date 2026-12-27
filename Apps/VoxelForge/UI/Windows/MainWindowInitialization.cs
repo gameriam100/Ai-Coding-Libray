@@ -140,6 +140,7 @@ public partial class MainWindow : Window
         SourceInitialized += Window_SourceInitialized;
         ShowSideTab(tools: false);
         BuildColorSwatches();
+        BuildCredits();
         StructuresListBox.ItemsSource = _structures;
         MoveSpeedSlider.AddHandler(
             UIElement.PreviewMouseWheelEvent,

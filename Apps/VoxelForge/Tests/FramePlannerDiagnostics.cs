@@ -10,6 +10,11 @@ internal static class FramePlannerDiagnostics
         SkyAndStallsAreThrottled();
         AutoScaleDropsOnlyWhenNeeded();
         PassingTimeAndFpsReading();
+        StreamsAreBusyAndQuietFramesFull();
+        GpuLimitSpacesFrames();
+        DistanceShrinksOnlyWhenNeededAndComesBack();
+        ACpuCutDoesNotHoldResolution();
+        FenceWaitSaysWhetherItPassed();
         Require(UploadTimeBudget.MayStartAnother(0, 50, 2), "The first upload must always run.");
         Require(UploadTimeBudget.MayStartAnother(1, 1.9, 2), "Uploads under the cap must continue.");
         Require(!UploadTimeBudget.MayStartAnother(1, 2.0, 2), "Uploads at the cap must stop.");
@@ -19,7 +24,7 @@ internal static class FramePlannerDiagnostics
     {
         var planner = new FramePlanner();
         Require(planner.Plan(new FrameDemand(SnapshotChanged: true), 0).Draw, "A new snapshot must draw.");
-        planner.Drawn(0, reducedScale: false, gpuMadeNoProgress: false);
+        planner.Drawn(0, reduced: false, gpuMadeNoProgress: false);
         for (long t = 1; t < 5000; t += 7)
         {
             FramePlan plan = planner.Plan(default, t);
@@ -37,12 +42,12 @@ internal static class FramePlannerDiagnostics
         var planner = new FramePlanner();
         FramePlan moving = planner.Plan(new FrameDemand(SnapshotChanged: true, CameraChanged: true), 1000);
         Require(moving.Draw && moving.InMotion, "A camera change is motion.");
-        planner.Drawn(1000, reducedScale: true, gpuMadeNoProgress: false);
+        planner.Drawn(1000, reduced: true, gpuMadeNoProgress: false);
         FramePlan hold = planner.Plan(default, 1100);
         Require(!hold.Draw && hold.InMotion && hold.WaitMilliseconds == 80, "The restore frame waits out the motion hold.");
         FramePlan restore = planner.Plan(default, 1180);
         Require(restore.Draw && !restore.InMotion, "A full frame is due after motion stops.");
-        planner.Drawn(1180, reducedScale: false, gpuMadeNoProgress: false);
+        planner.Drawn(1180, reduced: false, gpuMadeNoProgress: false);
         Require(!planner.Plan(default, 1200).Draw, "Only one restore frame is needed.");
     }
 
@@ -67,38 +72,168 @@ internal static class FramePlannerDiagnostics
 
     private static void AutoScaleDropsOnlyWhenNeeded()
     {
-        var controller = new MotionResolutionController();
-        Require(controller.Scale(0, 1f, 0.5f, false) == 1f && controller.Scale(0, 1f, 0.5f, true) == 1f,
-            "Auto starts at full resolution.");
-        Require(controller.Scale(50, 1f, 0.35f, true) == 0.5f && controller.Scale(50, 1f, 0.35f, false) == 1f,
-            "A fixed motion scale applies only while moving.");
-        Require(controller.Scale(100, 0.75f, 0.35f, true) == 0.75f, "Motion never exceeds the static scale.");
+        var controller = new ResolutionController();
+        Require(controller.Scale(0, 1f, 0.5f, FrameKind.Quiet, false) == 1f &&
+            controller.Scale(0, 1f, 0.5f, FrameKind.Busy, true) == 1f, "Auto starts at full resolution.");
+        Require(controller.Scale(50, 1f, 0.35f, FrameKind.Busy, true) == 0.5f &&
+            controller.Scale(50, 1f, 0.35f, FrameKind.Busy, false) == 1f, "A fixed motion scale applies only while moving.");
+        Require(controller.Scale(100, 0.75f, 0.35f, FrameKind.Busy, true) == 0.75f, "Motion never exceeds the static scale.");
 
-        double target = MotionResolutionController.TargetGpuMilliseconds(60);
-        Require(Math.Abs(target - 12.5) < 1e-9 && MotionResolutionController.TargetGpuMilliseconds(0) == target &&
-            Math.Abs(MotionResolutionController.TargetGpuMilliseconds(30) - 25) < 1e-9, "GPU targets follow the frame cap.");
+        double target = ResolutionController.TargetGpuMilliseconds(60);
+        Require(Math.Abs(target - 12.5) < 1e-9 && ResolutionController.TargetGpuMilliseconds(0) == target &&
+            Math.Abs(ResolutionController.TargetGpuMilliseconds(30) - 25) < 1e-9, "GPU targets follow the frame cap.");
+        Require(Math.Abs(ResolutionController.TargetGpuMilliseconds(60, 60) - 10) < 1e-9 &&
+            ResolutionController.TargetGpuMilliseconds(60, 90) == target, "The GPU limit tightens the target only below the headroom.");
         Feed(100, 5);
-        Require(controller.Scale(0, 1f, 0.5f, true) == 1f, "Cheap frames keep full resolution.");
+        Require(Scale() == 1f, "Cheap frames keep full resolution.");
         Feed(2, 40);
-        Require(controller.Scale(0, 1f, 0.5f, true) == 1f, "A short spike is ignored.");
+        Require(Scale() == 1f, "A short spike is ignored.");
         Feed(1, 5);
         Feed(3, 40);
-        Require(controller.Scale(0, 1f, 0.5f, true) == 0.85f, "Sustained slow frames drop one step.");
+        Require(Scale() == 0.85f, "Sustained slow frames drop one step.");
+        for (int i = 0; i < 20; i++) controller.Observe(40, 1f, target, 1f, 0.5f);
+        Require(Scale() == 0.85f, "Late results of an older scale must not drop further.");
         Feed(200, 40);
-        Require(controller.Scale(0, 1f, 0.5f, true) == 0.5f, "The floor bounds the drop.");
+        Require(Scale() == 0.5f, "The floor bounds the drop.");
         Feed(200, 12);
-        Require(controller.Scale(0, 1f, 0.5f, true) == 0.5f, "Near-target frames do not oscillate upward.");
+        Require(Scale() == 0.5f, "Near-target frames do not oscillate upward.");
+        Require(controller.Scale(0, 1f, 0.5f, FrameKind.Busy, false) == 0.5f,
+            "Frames that keep coming stay reduced while standing still.");
+        Require(controller.Scale(0, 1f, 0.5f, FrameKind.Quiet, false) == 1f, "The quiet frame is drawn in full.");
         Feed(300, 1);
-        Require(controller.Scale(0, 1f, 0.5f, true) == 1f, "Fast frames recover full resolution.");
+        Require(Scale() == 1f, "Fast frames recover full resolution.");
 
-        var low = new MotionResolutionController();
-        for (int i = 0; i < 4; i++) low.Observe(40, target, 0.75f, 0.35f);
-        Require(low.Scale(0, 0.75f, 0.35f, true) == 0.6f, "A drop must lower a reduced static scale at once.");
+        var low = new ResolutionController();
+        for (int i = 0; i < 3; i++) low.Observe(40, 0.75f, target, 0.75f, 0.35f);
+        Require(low.Current(0.75f, 0.35f) == 0.6f, "A drop must lower a reduced static scale at once.");
 
+        // Fits at 0.85 but never at full: after the first failed rise it waits longer.
+        var pumping = new ResolutionController();
+        int rises = 0;
+        float last = 1f;
+        for (int i = 0; i < 2000; i++)
+        {
+            float scale = pumping.Current(1f, 0.35f);
+            pumping.Observe(scale > 0.9f ? 40 : 5, scale, target, 1f, 0.35f);
+            if (pumping.Current(1f, 0.35f) > last) rises++;
+            last = pumping.Current(1f, 0.35f);
+        }
+        Require(rises is > 0 and <= 12, $"A rise that fails is retried ever more rarely, not {rises} times.");
+
+        float Scale() => controller.Scale(0, 1f, 0.5f, FrameKind.Busy, true);
         void Feed(int samples, double milliseconds)
         {
-            for (int i = 0; i < samples; i++) controller.Observe(milliseconds, target, 1f, 0.5f);
+            for (int i = 0; i < samples; i++)
+                controller.Observe(milliseconds, controller.Current(1f, 0.5f), target, 1f, 0.5f);
         }
+    }
+
+    private static void StreamsAreBusyAndQuietFramesFull()
+    {
+        var planner = new FramePlanner();
+        Require(Frame(new FrameDemand(Invalidated: true), 1000).Kind == FrameKind.Quiet,
+            "A single change after quiet is drawn in full.");
+        Require(Frame(new FrameDemand(Invalidated: true), 1030).Kind == FrameKind.Busy, "A second one starts a stream.");
+        Frame(default, 1031, reduced: true);
+        Require(Frame(new FrameDemand(Invalidated: true), 1300).Kind == FrameKind.Busy,
+            "Gaps shorter than the hold stay in the stream.");
+        Require(!planner.Plan(default, 1310).Draw && !planner.Plan(default, 1690).Draw,
+            "The full frame waits for the stream to end.");
+        FramePlan restore = planner.Plan(default, 1700);
+        Require(restore.Draw && restore.Kind == FrameKind.Quiet, "One full frame once it is quiet.");
+        planner.Drawn(1700, reduced: false, gpuMadeNoProgress: false);
+        Require(!planner.Plan(default, 1800).Draw, "Only one.");
+
+        // A frame that took a second: the work waiting behind it is the same stream.
+        Require(Frame(new FrameDemand(GpuWork: true), 5000).Kind == FrameKind.Quiet, "Loading starts.");
+        Require(Frame(new FrameDemand(GpuWork: true), 6000).Kind == FrameKind.Busy,
+            "A slow machine that always finds work is in a stream.");
+
+        var sky = new FramePlanner();
+        FramePlan drift = sky.Plan(new FrameDemand(SkySpeed: 1), 100);
+        Require(drift.Draw && drift.Kind == FrameKind.Sky, "Sky alone is its own kind.");
+        sky.Drawn(100, reduced: true, gpuMadeNoProgress: false);
+        Require(!sky.Plan(new FrameDemand(SkySpeed: 1), 120).Draw, "A reduced sky frame is not redrawn at once.");
+        Require(sky.Plan(new FrameDemand(SkySpeed: 1, Particles: true), 130).Kind == FrameKind.Quiet, "First particle frame.");
+        Require(sky.Plan(new FrameDemand(SkySpeed: 1), 300).Kind == FrameKind.Busy,
+            "Sky frames inside a stream must not flip the resolution back and forth.");
+
+        FramePlan Frame(FrameDemand demand, long at, bool reduced = false)
+        {
+            FramePlan plan = planner.Plan(demand, at);
+            if (plan.Draw) planner.Drawn(at, reduced || plan.Kind == FrameKind.Busy, false);
+            return plan;
+        }
+    }
+
+    private static void GpuLimitSpacesFrames()
+    {
+        Require(GpuBudget.MinimumFrameTicks(12, 60, 1000) == 20, "A 12 ms frame at 60 % keeps the next one 20 ms away.");
+        Require(GpuBudget.MinimumFrameTicks(10, 60, 10_000) == 167, "The wait rounds up, never down.");
+        Require(GpuBudget.MinimumFrameTicks(12, 0, 1000) == 0 && GpuBudget.MinimumFrameTicks(-1, 60, 1000) == 0 &&
+            GpuBudget.MinimumFrameTicks(double.NaN, 60, 1000) == 0, "No limit or no measurement: no wait.");
+        Require(GpuBudget.MinimumFrameTicks(9000, 60, 1000) < 2000, "One stall cannot freeze the view for long.");
+        Require(GpuBudget.Share(60) == 0.6 && GpuBudget.Share(0) == 0.75 && GpuBudget.Share(100) == 0.75, "Shares.");
+    }
+
+    private static void DistanceShrinksOnlyWhenNeededAndComesBack()
+    {
+        Require(DrawDistanceController.Load(8, 200, 60, resolutionAtFloor: false) < 1,
+            "A slow GPU is first answered with resolution.");
+        Require(DrawDistanceController.Load(8, 25, 60, resolutionAtFloor: true) > 1 &&
+            DrawDistanceController.Load(8, 25, 0, resolutionAtFloor: true) < 1 &&
+            DrawDistanceController.Load(50, 1, 0, resolutionAtFloor: false) > 1,
+            "Under 25 fps on the limited GPU or the CPU is overload.");
+
+        var distance = new DrawDistanceController();
+        long now = 0;
+        Require(distance.Cap(192, 48) == 192, "Nothing is cut at first.");
+        for (int i = 0; i < 5; i++) distance.Observe(2, distance.Step, true, now += 200);
+        Require(distance.Step == 0, "A few slow frames are not enough.");
+        distance.Observe(0.5, distance.Step, true, now += 200);
+        for (int i = 0; i < 40; i++) distance.Observe(2, 0, true, now += 100);
+        Require(distance.Step == 1, "Late results of the old distance must not cut twice.");
+        Require(Math.Abs(distance.Cap(192, 48) - 153.6) < 1e-9, "One step shorter.");
+        for (int i = 0; i < 200; i++) distance.Observe(3, distance.Step, distance.Cap(192, 48) > 48.5, now += 100);
+        Require(distance.Cap(192, 48) == 48, "Never below the camera's chunk and one ring.");
+        int deepest = distance.Step;
+        for (int i = 0; i < 100; i++) distance.Observe(0.9, distance.Step, false, now += 100);
+        Require(distance.Step == deepest, "No room, no growth.");
+        for (int i = 0; i < 15; i++) distance.Observe(0.1, distance.Step, false, now += 100);
+        Require(distance.Step == deepest, "Growth needs a calm stretch, not a moment.");
+        for (int i = 0; i < 10; i++) distance.Observe(0.1, distance.Step, false, now += 100);
+        Require(distance.Step == deepest - 1, "Then one step at a time.");
+        for (int i = 0; i < 600; i++) distance.Observe(0.1, distance.Step, true, now += 100);
+        Require(distance.Step == 0 && distance.Cap(192, 48) == 192, "Full distance returns.");
+    }
+
+    // The host's rule: a cut distance comes back before resolution does.
+    private static void ACpuCutDoesNotHoldResolution()
+    {
+        var resolution = new ResolutionController();
+        var distance = new DrawDistanceController();
+        long now = 0;
+        void Frame(double cpu, double gpuAtFull)
+        {
+            float scale = resolution.Current(1f, 0.6f);
+            double gpu = gpuAtFull * scale * scale;
+            if (!distance.ComesBackFirst(cpu) || gpu > 10) resolution.Observe(gpu, scale, 10, 1f, 0.6f);
+            distance.Observe(DrawDistanceController.Load(cpu, gpu, 0, scale <= 0.601f), distance.Step, true, now += 50);
+        }
+        for (int i = 0; i < 60; i++) Frame(45, 90);
+        Require(resolution.Current(1f, 0.6f) < 0.7f && distance.Step > 0, "Both are cut.");
+        for (int i = 0; i < 2400; i++) Frame(30, 4);
+        Require(distance.Step > 0, "The processor keeps the distance cut.");
+        Require(resolution.Current(1f, 0.6f) == 1f, "The idle GPU draws sharp again.");
+        Require(distance.ComesBackFirst(8), "With a free processor the distance is first.");
+    }
+
+    private static void FenceWaitSaysWhetherItPassed()
+    {
+        int polls = 0, pauses = 0;
+        Require(FenceWait.Until(() => ++polls < 3 ? null : true, () => false, () => pauses++) && pauses == 2, "Passed.");
+        Require(!FenceWait.Until(() => null, () => ++pauses > 6, () => { }), "Given up: not passed.");
+        Require(!FenceWait.Until(() => false, () => false, () => { }), "A failed wait did not pass.");
     }
 
     private static void PassingTimeAndFpsReading()

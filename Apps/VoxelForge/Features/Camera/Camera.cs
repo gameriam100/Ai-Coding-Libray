@@ -24,6 +24,7 @@ public partial class MainWindow
         try { UpdateCameraCore(updateVisibility, refreshSelectionOverlay, invalidateViewport); }
         finally
         {
+            InvalidatePreview();
             if (started > 0)
                 _performancePhases.RecordCameraUpdate((System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
         }
@@ -56,6 +57,11 @@ public partial class MainWindow
             camera.Width = Math.Max(64.0, EffectiveRenderDistanceBlocks * 2.0);
             camera.NearPlaneDistance = 0.1;
             camera.FarPlaneDistance = 20000;
+            if (_meshCache.Count > 0)
+            {
+                _chunkBuildQueueDirty = true;
+                UpdateChunkVisibility();
+            }
             if (refreshSelectionOverlay) RefreshSelectionOverlayAfterCameraChange();
             if (updateVisibility) UpdateChunkVisibilityForCameraMovement();
             if (invalidateViewport) RequestViewportRender();
@@ -131,12 +137,8 @@ public partial class MainWindow
     {
         if (lookDirection.LengthSquared < 1e-10) return new Vector3D(0, 1, 0);
         lookDirection.Normalize();
-        Vector3D worldUp = new(0, 1, 0);
-        if (Math.Abs(Vector3D.DotProduct(lookDirection, worldUp)) < 0.985) return worldUp;
-        Vector3D headingUp = new(-Math.Sin(_yaw), 0, -Math.Cos(_yaw));
-        if (headingUp.LengthSquared < 1e-10) headingUp = new Vector3D(0, 0, -1);
-        headingUp.Normalize();
-        return headingUp;
+        (double x, double y, double z) = CameraRules.StableUp(lookDirection.Y, _yaw);
+        return new Vector3D(x, y, z);
     }
 
     private Point3D GetBuildFocusPoint()
@@ -297,8 +299,6 @@ public partial class MainWindow
         _drawingAxis = null;
         _smallPlaceStrokeCells.Clear();
         _smallPlaceStrokeSet.Clear();
-        _smallPlacePreviewRefreshPending = false;
-        _lastSmallPlacePreviewBuildTimestamp = 0;
         ClearVoxelStrokeState(clearGeometry: true);
         _editTimer.Stop();
         ReleaseWorldPointerCapture();
@@ -429,7 +429,9 @@ public partial class MainWindow
         AimCrosshair.Visibility = Visibility.Collapsed;
         ApplyInteractivePointerState(focusViewport: false, recenterPointer: false);
         UpdateCamera();
-        UpdatePreview(_lastPreviewPoint);
+        // The pointer was held in the middle of the view; nothing is shown until it moves there.
+        _previewPointerAway = true;
+        InvalidatePreview();
         SaveUserSettingsNow();
     }
 
@@ -522,7 +524,8 @@ public partial class MainWindow
         int streamChunkX = (int)Math.Floor(_cameraEye.X / RenderChunkSize);
         int streamChunkY = (int)Math.Floor(_cameraEye.Y / RenderChunkSize);
         int streamChunkZ = (int)Math.Floor(_cameraEye.Z / RenderChunkSize);
-        if (streamChunkX != _lastStreamCameraChunkX || streamChunkY != _lastStreamCameraChunkY || streamChunkZ != _lastStreamCameraChunkZ)
+        if (NoteStreamingMotion() || // turned, or the path ahead moved on
+            streamChunkX != _lastStreamCameraChunkX || streamChunkY != _lastStreamCameraChunkY || streamChunkZ != _lastStreamCameraChunkZ)
         {
             _chunkBuildQueueDirty = true;
             UpdateChunkVisibility();

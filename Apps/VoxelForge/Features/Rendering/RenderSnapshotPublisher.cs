@@ -29,8 +29,7 @@ public partial class MainWindow
             if (!_openGlAvailable) return;
 
             ApplyLatestPlayerMotionSnapshot();
-            if (_isInteractive && !_interactiveMenuOpen && !_rightDragging && !_leftDragging)
-                UpdatePreview(RendererViewportCenter, minimumIntervalMilliseconds: 80);
+            FlushPreview();
             SyncBlockAtlas();
             if (CurrentCamera is null) return;
             long snapshotPreparationStart = collectPhaseMetrics ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -69,14 +68,9 @@ public partial class MainWindow
             int pixelWidth = Math.Max(1, Volatile.Read(ref _rendererPixelWidth));
             int pixelHeight = Math.Max(1, Volatile.Read(ref _rendererPixelHeight));
             bool fallbackActive = !_benchmarkRunning && _emergencyFallbackEnabled && _emergencyQualityFallbackActive;
-            double effectiveRenderDistance = EffectiveRenderDistanceBlocks;
-            double effectiveVerticalRenderDistance = VerticalRenderDistanceChunks * (double)RenderChunkSize;
-            double renderDistance = fallbackActive
-                ? Math.Min(effectiveRenderDistance, 96.0)
-                : effectiveRenderDistance;
-            double verticalRenderDistance = fallbackActive
-                ? Math.Min(effectiveVerticalRenderDistance, 96.0)
-                : effectiveVerticalRenderDistance;
+            // A slow machine gets a shorter distance from the render thread, which also gives it back.
+            double renderDistance = EffectiveRenderDistanceBlocks;
+            double verticalRenderDistance = VerticalRenderDistanceChunks * (double)RenderChunkSize;
             // The render thread lowers this further while the camera moves.
             float configuredRenderScale = (float)_renderResolutionScale;
             float renderScale = fallbackActive
@@ -103,7 +97,9 @@ public partial class MainWindow
                 _blockAmbientOcclusionEnabled,
                 _blockSunlightShadingEnabled,
                 _blockAtmosphericFadeEnabled,
-                _nearestBlockTexturesEnabled);
+                _nearestBlockTexturesEnabled,
+                _edgeDotsEnabled,
+                _smoothFarTexturesEnabled);
             // Grid/floor are centered on the active world focus, not the orbit camera eye.
             // Orbiting and looking around therefore do not regenerate the ground patch.
             Point3D gridCenter = _isInteractive ? _cameraEye : _focus;
@@ -119,10 +115,8 @@ public partial class MainWindow
                 _isInteractive && !_interactiveMenuOpen && IsActive,
                 _motionScalePercent, _hardwareTuning.MotionScaleFloor, _activeAntiAliasingSamples,
                 _hardwareTuning.UploadMilliseconds,
-                FarDistance: _microvoxelLodEnabled && !camera.Orthographic
-                    ? RegionLod.SwitchDistance(pixelWidth * _renderResolutionScale, camera.FieldOfViewRadians,
-                        _hardwareTuning.Tier switch { HardwareTier.Low => 0.75, HardwareTier.High => 1.25, _ => 1.0 })
-                    : 0f,
+                GpuLimitPercent: _gpuLimitEnabled ? DefaultGpuLimitPercent : 0,
+                FarDistance: FarSwitchDistance(pixelWidth),
                 StreamCenter: new OpenTK.Mathematics.Vector3((float)streamCenter.X, (float)streamCenter.Y, (float)streamCenter.Z));
             if (collectPhaseMetrics)
             {
@@ -130,6 +124,7 @@ public partial class MainWindow
                     1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 _performancePhases.RecordRenderSnapshotPreparation(snapshotPreparationMilliseconds);
             }
+            NoteDetailView();
             _renderCoordinator.Publish(in frameSnapshot);
             _renderHost.RequestRender();
         }

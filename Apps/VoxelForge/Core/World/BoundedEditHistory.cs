@@ -22,6 +22,10 @@ internal sealed class BoundedEditHistory<TSnapshot> where TSnapshot : notnull
     public int UndoCount => _undo.Count;
     /// <summary>Changes on Clear, so work begun on an older world can see it is stale.</summary>
     public int Generation { get; private set; }
+    public event Action? Cleared;
+
+    public bool TryPeekUndo(out TSnapshot snapshot) => _undo.TryPeek(out snapshot!);
+    public bool TryPeekRedo(out TSnapshot snapshot) => _redo.TryPeek(out snapshot!);
 
     private long _budget = long.MaxValue;
     private Func<TSnapshot, ISet<object>, long>? _cost;
@@ -84,6 +88,7 @@ internal sealed class BoundedEditHistory<TSnapshot> where TSnapshot : notnull
         _undo.Clear();
         _redo.Clear();
         Generation++;
+        Cleared?.Invoke();
     }
 
     private void TrimOldest(Stack<TSnapshot> stack)

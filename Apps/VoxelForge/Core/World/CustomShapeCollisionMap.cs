@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-
 namespace VoxelForge.Native;
 
 /// <summary>
@@ -10,9 +8,12 @@ internal sealed class CustomShapeCollisionMap
 {
     private const int ShapeCellCount = 16 * 16 * 16;
     private const int WordCount = ShapeCellCount / 64;
-    private readonly ConcurrentDictionary<Cell, ReadOnlyMemory<ulong>> _shapes = new();
+    // Not a ConcurrentDictionary: that allocates one object per cell, and a
+    // bulk edit swaps in many thousands of cells within one UI frame.
+    private readonly Dictionary<Cell, ReadOnlyMemory<ulong>> _shapes = new();
+    private readonly Lock _gate = new();
 
-    public int Count => _shapes.Count;
+    public int Count { get { lock (_gate) return _shapes.Count; } }
 
     public void Set(Cell cell, bool[] shape) =>
         SetPacked(cell, CreateSnapshot(shape));
@@ -37,12 +38,21 @@ internal sealed class CustomShapeCollisionMap
     {
         if (packed.Length != WordCount)
             throw new ArgumentException("Packed custom collision masks must contain exactly 64 words.", nameof(packed));
-        _shapes[cell] = packed;
+        lock (_gate) _shapes[cell] = packed;
     }
 
-    public bool Remove(Cell cell) => _shapes.TryRemove(cell, out _);
+    public bool Remove(Cell cell)
+    {
+        lock (_gate) return _shapes.Remove(cell);
+    }
 
-    public bool TryGetValue(Cell cell, out ReadOnlyMemory<ulong> shape) => _shapes.TryGetValue(cell, out shape);
+    public bool TryGetValue(Cell cell, out ReadOnlyMemory<ulong> shape)
+    {
+        lock (_gate) return _shapes.TryGetValue(cell, out shape);
+    }
 
-    public void Clear() => _shapes.Clear();
+    public void Clear()
+    {
+        lock (_gate) _shapes.Clear();
+    }
 }

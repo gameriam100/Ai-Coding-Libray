@@ -22,21 +22,40 @@ internal static class BakedChunkMesher
     ];
     private readonly record struct Surface(int Layer, int Face, int Slice, int Sunlight);
 
-    /// <summary>Shapes with more baked quads than this are ray traced instead of meshed.</summary>
+    /// <summary>Shapes with at most this many baked quads are always meshed.</summary>
     public const int SimpleQuadLimit = 24;
     public const int MaxInteriorQuads = 16 * 1024;
 
     /// <summary>
-    /// Separates placements into meshed and ray-traced ones. Meshed interior faces are
-    /// limited per chunk; past the limit the most complex shapes are ray traced too.
+    /// Quads the complex shapes of one chunk may add as a mesh. A few of them are cheaper
+    /// meshed than ray traced; many cost about 88 bytes a quad and gain nothing, so the
+    /// budget follows the tier's graphics memory.
+    /// </summary>
+    public static int ComplexQuadBudget(HardwareTier tier) => tier switch
+    {
+        HardwareTier.Low => 512,
+        HardwareTier.Mid => 1024,
+        _ => 1536
+    };
+
+    /// <summary>
+    /// Separates placements into meshed and ray-traced ones. Complex shapes are meshed
+    /// only when all of the chunk's together stay within <paramref name="complexQuadBudget"/>.
+    /// Meshed interior faces are limited per chunk; past the limit the most complex shapes
+    /// are ray traced.
     /// </summary>
     public static void Split(IReadOnlyList<BakedPlacement> placements,
-        List<BakedPlacement> mesh, List<BakedPlacement> ray)
+        List<BakedPlacement> mesh, List<BakedPlacement> ray, int complexQuadBudget = 0)
     {
+        long complex = 0;
+        foreach (BakedPlacement placement in placements)
+            if (placement.Shape.Quads.Length > SimpleQuadLimit) complex += placement.Shape.Quads.Length;
+        bool meshComplex = complex <= complexQuadBudget;
+
         long interior = 0;
         foreach (BakedPlacement placement in placements)
         {
-            if (placement.Shape.Quads.Length > SimpleQuadLimit) ray.Add(placement);
+            if (placement.Shape.Quads.Length > SimpleQuadLimit && !meshComplex) ray.Add(placement);
             else
             {
                 mesh.Add(placement);
@@ -104,7 +123,7 @@ internal static class BakedChunkMesher
                     (quad.Face switch { 0 => 0, 1 => 1, _ => 2 });
                 AddQuad(output, quad.Face, quad.Plane, quad.U, quad.V, quad.Width, quad.Height,
                     layer, 1f, 0f,
-                    regionOffsetX + placement.X, regionOffsetY + placement.Y, regionOffsetZ + placement.Z);
+                    regionOffsetX + placement.X, regionOffsetY + placement.Y, regionOffsetZ + placement.Z, inner: true);
             }
         }
     }
@@ -252,7 +271,8 @@ internal static class BakedChunkMesher
     }
 
     private static void AddQuad(List<PackedVoxelVertex> output, int face, int slice, int u, int v,
-        int width, int height, int layer, float sunlight, float blockLight, int rox, int roy, int roz)
+        int width, int height, int layer, float sunlight, float blockLight, int rox, int roy, int roz,
+        bool inner = false)
     {
         const float unit = 1f / Cell;
         float normal = face % 2 == 0 ? 1f : -1f;
@@ -265,7 +285,7 @@ internal static class BakedChunkMesher
             };
             output.Add(PackedVoxelVertexBuilder.PackVertex(x * unit, y * unit, z * unit,
                 face is 2 or 3 ? normal : 0, face is 0 or 1 ? normal : 0, face is 4 or 5 ? normal : 0,
-                cu * unit, cv * unit, layer, 1f, sunlight, rox, roy, roz, blockLight));
+                cu * unit, cv * unit, layer, 1f, sunlight, rox, roy, roz, blockLight, inner));
         }
     }
 }

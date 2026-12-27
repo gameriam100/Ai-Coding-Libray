@@ -335,7 +335,8 @@ public partial class MainWindow
         var drawing = new DrawingGroup();
         using (DrawingContext dc = drawing.Open())
         {
-            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(16, 27, 40)), null, new Rect(0, 0, 250, 190));
+            // Clear, so the box around the picture gives it the theme's background.
+            dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, 250, 190));
             var cells = new List<(int X, int Y, int Z)>();
             for (int y = 0; y < 16; y++)
             for (int z = 0; z < 16; z++)

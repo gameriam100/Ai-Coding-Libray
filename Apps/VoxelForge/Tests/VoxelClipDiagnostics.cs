@@ -9,6 +9,44 @@ internal static class VoxelClipDiagnostics
         FlipAndMirror();
         JsonRoundTripAndOldFiles();
         LimitsAndBadInput();
+        RepeatedSectionsAreStoredOnce();
+    }
+
+    private static void RepeatedSectionsAreStoredOnce()
+    {
+        // 4 x 2 x 3 copies of one 16^3 pattern with a hole and one odd section, plus
+        // the same microvoxel page in three blocks.
+        var blocks = new List<(Cell, string)>();
+        for (int x = 0; x < 64; x++)
+        for (int y = 0; y < 40; y++)
+        for (int z = 0; z < 48; z++)
+            if (((x & 15) + (y & 15) * 3 + (z & 15) * 5) % 7 != 0 && !(x < 16 && y < 16 && z < 16 && x == z))
+                blocks.Add((new Cell(x, y, z), ((x ^ y ^ z) & 16) == 0 ? "stone" : "dirt"));
+        var micro = new List<(Cell, string)>();
+        foreach (int block in new[] { 1, 2, 3 })
+            for (int i = 0; i < 9; i++) micro.Add((new Cell(block * 16 + i, 45 * 16, i), "glass"));
+        VoxelClip clip = VoxelClip.Capture(new Cell(0, 0, 0), new Cell(63, 47, 47), blocks, micro,
+            [(new Cell(20, 3, 4), 9)]);
+        (int unique, int used) = clip.SectionUse;
+        Check(used > 20 && unique < used / 2, $"equal sections are shared ({unique} of {used})");
+        Equal(blocks.Count, clip.BlockCount, "block count with shared sections");
+        Equal(micro.Count, clip.MicroCount, "microvoxel count with shared pages");
+        var expected = blocks.ToDictionary(b => b.Item1, b => b.Item2);
+        Check(clip.Blocks().Count() == expected.Count && clip.Blocks().All(b => expected[b.Cell] == b.Id), "blocks read back");
+
+        string json = clip.ToJson();
+        Check(json.Contains("\"Version\":3"), "a repeating clip is written as version 3");
+        VoxelClip loaded = VoxelClip.FromJson(json);
+        Same(clip, loaded, "version 3 round trip");
+        Check(loaded.Lights().Single() == (new Cell(20, 3, 4), 9), "lights in version 3");
+        Equal(clip.SectionUse.Unique, loaded.SectionUse.Unique, "sharing survives loading");
+        Check(json.Length < 100_000, $"version 3 is small ({json.Length})");
+        Throws<InvalidDataException>(() => VoxelClip.FromJson(json.Replace("\"Map\":[1", "\"Map\":[99999")), "bad section number");
+
+        VoxelClip turned = clip.RotateY(1, (id, _, _) => id);
+        VoxelClip back = turned.RotateY(3, (id, _, _) => id);
+        Same(clip, back, "rotating shared sections");
+        Check(Sample().ToJson().Contains("\"Version\":2"), "other clips stay version 2");
     }
 
     // Stand-in for block orientation: records the transform in the id.

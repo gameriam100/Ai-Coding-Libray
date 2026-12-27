@@ -11,7 +11,7 @@ internal static class MicroVoxelRayPayloadDiagnostics
         AllSixPageFacesRemainRepresented();
         CancellationStopsPagePreparation();
         SourcesInOneCellMergeAndOpaqueCubesStopRays();
-        SparseContentGetsOneProxyBoxPerOctant();
+        SparseContentGetsTightProxyBoxes();
         Console.WriteLine("PASS: compressed microvoxel regions become ray chunk volumes with shared shapes.");
     }
 
@@ -23,7 +23,7 @@ internal static class MicroVoxelRayPayloadDiagnostics
 
         Equal(1, volume.Shapes.Length, "shared full-page shape");
         Equal(4096, volume.Shapes[0].OccupiedCount, "full-page occupancy");
-        Equal(4096, volume.Cells.Count(cell => cell == (1u | 6u << 16)), "16³ cells with shape and layer");
+        Equal(4096, volume.Cells.Count(cell => cell == (1u | 6u << 16 | RayChunkVolume.MicroFlag)), "16³ cells with shape and layer");
     }
 
     private static void PartialDescriptorsMergeIntoOneRayPage()
@@ -60,7 +60,7 @@ internal static class MicroVoxelRayPayloadDiagnostics
         RayChunkVolume volume = Volume(0, [descriptor], LayerMap((4, 6)))!;
 
         Equal(1, volume.Shapes.Length, "identical repeated-page shape sharing");
-        Equal(1u | 6u << 16, volume.Cells[0], "first repeated-pattern page");
+        Equal(1u | 6u << 16 | RayChunkVolume.MicroFlag, volume.Cells[0], "first repeated-pattern page");
         Equal(volume.Cells[0], volume.Cells[1], "second page reuses the translated template shape");
         Equal(true, volume.Shapes[0].IsOccupied(0, 0, 0), "translated occupancy at page-local origin");
     }
@@ -126,7 +126,7 @@ internal static class MicroVoxelRayPayloadDiagnostics
             new System.Numerics.Vector3(-1, 0, 0), out _), "cube hides what is behind it");
     }
 
-    private static void SparseContentGetsOneProxyBoxPerOctant()
+    private static void SparseContentGetsTightProxyBoxes()
     {
         var full = new ushort[4096];
         Array.Fill(full, (ushort)1);
@@ -135,7 +135,7 @@ internal static class MicroVoxelRayPayloadDiagnostics
         assembler.Add(15, 15, 15, RayShapeEntry.From(full)!);
         RayChunkVolume sparse = assembler.Build(static (_, _, _) => false)!;
         Equal(2, sparse.Boxes.Length, "two far corners");
-        Equal(new RayChunkVolume.Bounds(240, 240, 240, 256, 256, 256), sparse.Boxes[1], "tight corner box");
+        Equal(new RayChunkVolume.Bounds(240, 240, 240, 256, 256, 256), sparse.Boxes[1].Box, "tight corner box");
 
         assembler = new RayChunkAssembler();
         assembler.Add(7, 0, 0, RayShapeEntry.From(full)!);

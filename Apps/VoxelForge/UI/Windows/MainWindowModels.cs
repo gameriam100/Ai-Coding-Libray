@@ -102,6 +102,9 @@ public partial class MainWindow : Window
     private sealed class UserSettingsDto
     {
         public string UiSize { get; set; } = "";
+        public string Theme { get; set; } = "Dark";
+        public bool GpuLimitEnabled { get; set; } = true;
+        public bool EdgeDotsEnabled { get; set; } = true;
         public string TouchHud { get; set; } = "Auto";
         public bool ShowFps { get; set; }
         public bool ShowDiagnostics { get; set; }
@@ -156,6 +159,7 @@ public partial class MainWindow : Window
         public bool BlockSunlightShadingEnabled { get; set; } = true;
         public bool BlockAtmosphericFadeEnabled { get; set; }
         public bool NearestBlockTexturesEnabled { get; set; } = true;
+        public bool SmoothFarTexturesEnabled { get; set; }
         public bool MicrovoxelLodEnabled { get; set; } = true;
         public bool RenderParticlesEnabled { get; set; } = true;
         public bool RenderEditorOverlaysEnabled { get; set; } = true;

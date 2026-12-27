@@ -22,6 +22,7 @@ public partial class MainWindow
         if (!_openGlAvailable || _renderShutdown.IsCancellationRequested || !_chunkBuildVersions.IsCurrent(key, version)) return;
         _chunkDirtySince.Remove(key);
         _chunkMeshesStale.Remove(key);
+        SetChunkBytes(key, ChunkCost(mesh));
         _renderBackend.SetChunkMesh(key.X, key.Y, key.Z, mesh);
         RequestViewportRender();
     }
@@ -36,13 +37,11 @@ public partial class MainWindow
             dx, dy, dz, horizontalRadiusChunks, verticalRadiusChunks);
     }
 
-    private bool HasUnbuiltChunksInRenderRange(int cameraChunkX, int cameraChunkY, int cameraChunkZ,
-        int horizontalRadiusChunks, int verticalRadiusChunks)
+    private bool HasUnbuiltChunks(Func<RenderChunkKey, bool> wanted)
     {
         foreach (var key in _cachedRenderChunkKeys)
         {
-            if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
-                horizontalRadiusChunks, verticalRadiusChunks)) continue;
+            if (!wanted(key)) continue;
             if (_chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key)) continue;
             return true;
         }
@@ -56,52 +55,62 @@ public partial class MainWindow
         if (!_chunkStreamingTimer.IsEnabled) _chunkStreamingTimer.Start();
     }
 
-    private void RequestChunkPrioritySort(int cameraChunkX, int cameraChunkY, int cameraChunkZ)
+    /// <summary>Collects the chunks with content around the camera; the sort follows on a worker.</summary>
+    private void GatherChunkCandidates(int cameraChunkX, int cameraChunkY, int cameraChunkZ)
     {
         _lastChunkPrioritySortX = cameraChunkX;
         _lastChunkPrioritySortY = cameraChunkY;
         _lastChunkPrioritySortZ = cameraChunkZ;
-        _chunkPrioritySortRefreshPending = false;
-        // Priority sorting is deferred until the camera has travelled four
-        // chunks. Include that travel margin around the live streaming radius so
-        // nearby candidates cannot fall out of the cached list before the next sort.
-        const int prioritySortTravelMarginChunks = 4;
+        // Gathering is deferred until the camera has travelled four chunks. Include that
+        // travel margin and the look-ahead around the live streaming radius.
+        const int travelMarginChunks = 4;
+        StreamingFocus focus = _streamingFocus;
+        int lead = (int)Math.Ceiling(Math.Max(Math.Abs(focus.AheadX - focus.X), Math.Abs(focus.AheadZ - focus.Z)) /
+            RenderChunkSize);
         int horizontalCandidateRadius = checked(
             (int)Math.Min(int.MaxValue,
                 Math.Abs((long)HorizontalRenderDistanceChunks) +
-                MemoryBudget.RetentionBufferChunks +
-                prioritySortTravelMarginChunks));
+                MemoryBudget.RetentionBufferChunks + travelMarginChunks + lead));
         int verticalCandidateRadius = checked(
             (int)Math.Min(int.MaxValue,
                 Math.Max(0L, VerticalRenderDistanceChunks) +
-                MemoryBudget.RetentionBufferChunks +
-                prioritySortTravelMarginChunks));
-        RenderChunkKey[] keys = GetRenderableChunkKeys(
+                MemoryBudget.RetentionBufferChunks + travelMarginChunks));
+        _gatheredChunkKeys = GetRenderableChunkKeys(
             cameraChunkX, cameraChunkY, cameraChunkZ,
             horizontalCandidateRadius, verticalCandidateRadius);
+        RequestChunkPrioritySort();
+    }
+
+    // Loading keeps using the previous order until the new one is ready.
+    private void RequestChunkPrioritySort()
+    {
+        if (_chunkPrioritySortPending)
+        {
+            _chunkPrioritySortRefreshPending = true;
+            return;
+        }
+        _chunkPrioritySortRefreshPending = false;
+        StreamingFocus focus = _streamingFocus;
+        _sortedFocus = focus;
+        RenderChunkKey[] gathered = _gatheredChunkKeys;
         int revision = ++_chunkPrioritySortRevision;
         _chunkPrioritySortPending = true;
-        _chunkStreamingTimer.Stop();
 
         _ = Task.Run(() =>
         {
-            Array.Sort(keys, (left, right) =>
+            var keys = new (double Priority, RenderChunkKey Key)[gathered.Length];
+            for (int i = 0; i < keys.Length; i++)
+                keys[i] = (StreamingPolicy.Priority(gathered[i].X, gathered[i].Y, gathered[i].Z, focus), gathered[i]);
+            Array.Sort(keys, static (left, right) =>
             {
-                long leftX = (long)left.X - cameraChunkX;
-                long leftY = (long)left.Y - cameraChunkY;
-                long leftZ = (long)left.Z - cameraChunkZ;
-                long rightX = (long)right.X - cameraChunkX;
-                long rightY = (long)right.Y - cameraChunkY;
-                long rightZ = (long)right.Z - cameraChunkZ;
-                UInt128 leftDistance = ChunkDistanceMath.GetSquaredDistance3D(leftX, leftY, leftZ);
-                UInt128 rightDistance = ChunkDistanceMath.GetSquaredDistance3D(rightX, rightY, rightZ);
-                int comparison = leftDistance.CompareTo(rightDistance);
+                int comparison = left.Priority.CompareTo(right.Priority);
                 if (comparison != 0) return comparison;
-                comparison = left.Y.CompareTo(right.Y);
+                comparison = left.Key.Y.CompareTo(right.Key.Y);
                 if (comparison != 0) return comparison;
-                comparison = left.Z.CompareTo(right.Z);
-                return comparison != 0 ? comparison : left.X.CompareTo(right.X);
+                comparison = left.Key.Z.CompareTo(right.Key.Z);
+                return comparison != 0 ? comparison : left.Key.X.CompareTo(right.Key.X);
             });
+            RenderChunkKey[] sorted = Array.ConvertAll(keys, entry => entry.Key);
 
             try
             {
@@ -109,19 +118,11 @@ public partial class MainWindow
                 {
                     if (revision != _chunkPrioritySortRevision || _renderShutdown.IsCancellationRequested)
                         return;
-                    _cachedRenderChunkKeys = keys;
+                    _cachedRenderChunkKeys = sorted;
                     _chunkPrioritySortPending = false;
                     _chunkBuildQueueDirty = true;
                     if (_chunkPrioritySortRefreshPending)
-                    {
-                        _chunkPrioritySortRefreshPending = false;
-                        Point3D latestCamera = GetBuildPriorityCameraPosition();
-                        RequestChunkPrioritySort(
-                            (int)Math.Floor(latestCamera.X / RenderChunkSize),
-                            (int)Math.Floor(latestCamera.Y / RenderChunkSize),
-                            (int)Math.Floor(latestCamera.Z / RenderChunkSize));
-                        return;
-                    }
+                        RequestChunkPrioritySort();
                     UpdateChunkVisibility();
                 }));
             }
@@ -180,6 +181,7 @@ public partial class MainWindow
         }
 
         MemoryBudget.Sample();
+        StreamingFocus focus = UpdateStreamingFocus();
         Point3D camera = GetBuildPriorityCameraPosition();
         int cameraChunkX = (int)Math.Floor(camera.X / RenderChunkSize);
         int cameraChunkY = (int)Math.Floor(camera.Y / RenderChunkSize);
@@ -203,13 +205,14 @@ public partial class MainWindow
         long sortDx = (long)cameraChunkX - _lastChunkPrioritySortX;
         long sortDy = (long)cameraChunkY - _lastChunkPrioritySortY;
         long sortDz = (long)cameraChunkZ - _lastChunkPrioritySortZ;
-        bool prioritySortDue = _cachedRenderChunkKeys.Length == 0 ||
+        bool gatherDue = _cachedRenderChunkKeys.Length == 0 ||
             manifestChanged || rangeChanged || force ||
             ChunkDistanceMath.GetSquaredDistance3D(sortDx, sortDy, sortDz) >= (UInt128)16;
+        bool orderStale = _sortedFocus is null || SortIsStale(_sortedFocus, focus);
+        UpdateChunkDetail(focus);
 
         // Streaming retention still updates at every 16-block boundary, but the
-        // full all-chunk priority sort only refreshes after four chunks of travel
-        // or a world/range change.
+        // chunks are only gathered again after four chunks of travel or a world/range change.
         if (manifestChanged || cameraChunkChanged || rangeChanged || force)
         {
             _lastStreamCameraChunkX = cameraChunkX;
@@ -219,16 +222,14 @@ public partial class MainWindow
             _lastStreamVerticalRenderRadius = verticalRadiusChunks;
             _lastStreamRetentionBufferChunks = retentionBufferChunks;
             _chunkBuildQueueDirty = true;
-            if (prioritySortDue)
-            {
-                if (_chunkPrioritySortPending)
-                    _chunkPrioritySortRefreshPending = true;
-                else
-                    RequestChunkPrioritySort(cameraChunkX, cameraChunkY, cameraChunkZ);
-            }
+            if (gatherDue) GatherChunkCandidates(cameraChunkX, cameraChunkY, cameraChunkZ);
+            else if (orderStale) RequestChunkPrioritySort();
         }
-
-        if (_chunkPrioritySortPending) return;
+        else if (orderStale)
+        {
+            _chunkBuildQueueDirty = true;
+            RequestChunkPrioritySort();
+        }
 
         if (!manifestChanged && !cameraChunkChanged && !rangeChanged && !force &&
             (!_chunkBuildQueueDirty || _chunkStreamingTimer.IsEnabled))
@@ -237,15 +238,27 @@ public partial class MainWindow
         // Retain and prebuild one chunk ring beyond the visible radius. This prevents
         // chunks at the edge of the view from being evicted and rebuilt as the player
         // moves across chunk boundaries, while keeping residency bounded.
+        // Chunks around the predicted position are loaded early, unless memory is short.
+        int aheadChunkX = StreamingPolicy.Chunk(focus.AheadX), aheadChunkY = StreamingPolicy.Chunk(focus.AheadY),
+            aheadChunkZ = StreamingPolicy.Chunk(focus.AheadZ);
+        bool lookAhead = MemoryBudget.ViewRadiusCap == int.MaxValue && MemoryBudget.Pressure == MemoryPressure.Normal &&
+            (aheadChunkX != cameraChunkX || aheadChunkY != cameraChunkY || aheadChunkZ != cameraChunkZ);
+        bool Wanted(RenderChunkKey key) =>
+            IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
+                streamHorizontalRadiusChunks, streamVerticalRadiusChunks) ||
+            (lookAhead && IsChunkWithinRenderRange(key, aheadChunkX, aheadChunkY, aheadChunkZ,
+                horizontalRadiusChunks, verticalRadiusChunks));
+        // Finished chunks that leave the view are cached, not removed; coming back costs nothing.
         bool removedAny = false;
         _chunkMeshRemovalBuffer.Clear();
         foreach (var key in _chunkMeshesKnown)
-            if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
-                streamHorizontalRadiusChunks, streamVerticalRadiusChunks))
+        {
+            if (Wanted(key)) _meshCache.Remove(CacheKey(key));
+            else if (!_meshCache.Contains(CacheKey(key)) && !TryCacheChunk(key))
                 _chunkMeshRemovalBuffer.Add(key);
+        }
         foreach (var key in _chunkMeshesStale)
-            if (!_chunkMeshesKnown.Contains(key) && !IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY,
-                cameraChunkZ, streamHorizontalRadiusChunks, streamVerticalRadiusChunks))
+            if (!_chunkMeshesKnown.Contains(key) && !Wanted(key))
                 _chunkMeshRemovalBuffer.Add(key);
         foreach (var key in _chunkMeshRemovalBuffer)
         {
@@ -255,12 +268,12 @@ public partial class MainWindow
 
         _urgentChunkRemovalBuffer.Clear();
         foreach (var key in _urgentChunkBuilds)
-            if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
-                streamHorizontalRadiusChunks, streamVerticalRadiusChunks))
+            if (!Wanted(key))
                 _urgentChunkRemovalBuffer.Add(key);
         foreach (var key in _urgentChunkRemovalBuffer)
             _urgentChunkBuilds.Remove(key);
-        if (removedAny) OpenGlViewport?.InvalidateVisual();
+        removedAny |= TrimMeshCache();
+        if (removedAny) RequestViewportRender();
         // Only after a change that can free room, so standing still never rebuilds.
         if (removedAny || cameraChunkChanged || rangeChanged) RetryRefusedChunks();
 
@@ -275,16 +288,36 @@ public partial class MainWindow
         int buildSlots = Math.Min(cpuSlots, pipelineSlots);
         int queued = 0;
         bool snapshotBudgetSpent = false;
+        // Only what streaming can free counts against the setting. When the PC itself is
+        // short of memory nothing more is taken: nearer chunks still replace farther ones.
+        long used = _chunkBytesTotal + _renderBackend.PendingChunkUploadBytes;
+        long budget = MemoryBudget.Pressure == MemoryPressure.Normal ? MemoryBudget.TotalLimitBytes : used;
+        bool blocked = false, shortfall = MemoryBudget.Pressure == MemoryPressure.Critical ||
+            used > budget + budget / 8;
         if (buildSlots > 0)
         {
+            var admission = new StreamingAdmission<RenderChunkKey>(_cachedRenderChunkKeys, used, budget,
+                ChunkEstimateBytes, key => AwaitsFullDetail(key) ? 0 : _chunkBytes.GetValueOrDefault(key),
+                key => StreamingPolicy.IsNear(key.X - cameraChunkX, key.Y - cameraChunkY, key.Z - cameraChunkZ),
+                key =>
+                {
+                    RemoveChunkVisual(key, invalidateViewport: false);
+                    removedAny = true;
+                });
             // QueueChunkBuild captures its immutable mesh snapshot synchronously on
             // the UI thread. Bound cumulative snapshot preparation per dispatcher
-            // pass so several expensive chunks cannot monopolize one frame.
-            const double snapshotPreparationBudgetMs = 6.0;
+            // pass, so that with the last chunk and a collection it stays under 8 ms.
+            const double snapshotPreparationBudgetMs = 4.0;
             long snapshotBudgetStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             long snapshotBudgetTicks = (long)(snapshotPreparationBudgetMs *
                 System.Diagnostics.Stopwatch.Frequency / 1000.0);
-            foreach (var key in _cachedRenderChunkKeys)
+            // A chunk that shows nothing is a hole; one that waits for full detail is on screen
+            // as far mesh already. Holes go first, except right beside the camera.
+            _deferredUpgrades.Clear();
+            // Best chunk of those a slow machine does not draw just now.
+            int hidden = -1;
+            bool drafting = HasManyHoles(Wanted);
+            for (int i = 0; i < _cachedRenderChunkKeys.Length; i++)
             {
                 if (queued > 0 &&
                     System.Diagnostics.Stopwatch.GetTimestamp() - snapshotBudgetStarted >= snapshotBudgetTicks)
@@ -292,24 +325,80 @@ public partial class MainWindow
                     snapshotBudgetSpent = true;
                     break;
                 }
-                if (!IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
-                    streamHorizontalRadiusChunks, streamVerticalRadiusChunks)) continue;
+                RenderChunkKey key = _cachedRenderChunkKeys[i];
+                if (!Wanted(key)) continue;
                 if (_chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key)) continue;
-                if (!MemoryBudget.CanAdmitChunk()) break;
-                QueueChunkBuild(key, bypassDebounce: true);
+                bool beside = StreamingPolicy.IsBeside(
+                    key.X - cameraChunkX, key.Y - cameraChunkY, key.Z - cameraChunkZ);
+                if (!beside && StreamingPolicy.IsHidden(key.X, key.Z, focus))
+                {
+                    if (hidden < 0) hidden = i;
+                    continue;
+                }
+                if (AwaitsFullDetail(key) && !beside)
+                {
+                    _deferredUpgrades.Add(i);
+                    continue;
+                }
+                if (!admission.TryAdmit(i))
+                {
+                    // Chunks behind may stay out; a missing one in view shortens the distance.
+                    blocked = true;
+                    shortfall |= StreamingPolicy.Tier(key.X, key.Y, key.Z, focus) <= 1 &&
+                        IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
+                            horizontalRadiusChunks, verticalRadiusChunks);
+                    break;
+                }
+                QueueChunkBuild(key, bypassDebounce: true,
+                    draft: drafting && !beside && !_chunkMeshesStale.Contains(key));
                 queued++;
                 if (queued >= buildSlots) break;
             }
+            foreach (int i in _deferredUpgrades)
+            {
+                if (queued >= buildSlots || snapshotBudgetSpent) break;
+                if (queued > 0 &&
+                    System.Diagnostics.Stopwatch.GetTimestamp() - snapshotBudgetStarted >= snapshotBudgetTicks)
+                {
+                    snapshotBudgetSpent = true;
+                    break;
+                }
+                if (!admission.TryAdmit(i)) break;
+                QueueChunkBuild(_cachedRenderChunkKeys[i], bypassDebounce: true);
+                queued++;
+            }
+            // Never counts as a shortfall: nothing that is on screen is missing.
+            if (hidden >= 0 && HasSpareTimeForHidden(queued) && admission.TryAdmit(hidden))
+            {
+                QueueChunkBuild(_cachedRenderChunkKeys[hidden], bypassDebounce: true);
+                _lastHiddenLoad = _streamingClock.ElapsedMilliseconds;
+                queued++;
+            }
+            used = admission.Used;
+            if (admission.Evicted > 0) RequestViewportRender();
         }
 
-        bool hasMoreInRange = HasUnbuiltChunksInRenderRange(cameraChunkX, cameraChunkY, cameraChunkZ,
-            streamHorizontalRadiusChunks, streamVerticalRadiusChunks);
-        bool hasUrgentInRange = _urgentChunkBuilds.Any(key => IsChunkWithinRenderRange(key,
-            cameraChunkX, cameraChunkY, cameraChunkZ, streamHorizontalRadiusChunks, streamVerticalRadiusChunks));
+        bool hasMoreInRange = !blocked && HasUnbuiltChunks(Wanted);
+        bool hasUrgentInRange = _urgentChunkBuilds.Any(Wanted);
         _chunkBuildQueueDirty = hasMoreInRange || hasUrgentInRange;
         if (snapshotBudgetSpent) ContinueChunkStreaming();
         else if (_chunkBuildQueueDirty) ScheduleChunkStreaming();
-        else _chunkStreamingTimer.Stop();
+        else
+        {
+            _chunkStreamingTimer.Stop();
+            if (activeBuilds == 0 && queued == 0)
+            {
+                _cpuWorkerScheduler.NoteIdle();
+                ScheduleHeapTrim();
+            }
+        }
+        SetStreamingRecheck(blocked || MemoryBudget.ViewRadiusCap != int.MaxValue);
+        // The caps grow only once all inside them is loaded (that includes what a slow
+        // machine leaves out for now): before that, "used" says nothing about what fits.
+        bool loading = hasMoreInRange || queued > 0 || activeBuilds > 0 || pendingUploads > 0;
+        StepStreamingDistance(shortfall, loading ? budget : used, budget,
+            cameraChunkX, cameraChunkY, cameraChunkZ);
+        StepGpuViewCap(loading, cameraChunkX, cameraChunkY, cameraChunkZ);
     }
 
     /// <summary>
