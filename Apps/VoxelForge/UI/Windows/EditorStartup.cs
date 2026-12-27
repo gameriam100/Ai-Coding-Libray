@@ -88,10 +88,17 @@ public partial class MainWindow : Window
         if (!_favoriteIds.Any(id => QuickBlock(id) is not null)) ShowCategory("terrain");
         OpenMenuSection(_activeTab);
         _editorStateInitialized = true;
-        // Position the camera from the loaded world before choosing the first
-        // streaming priority. This ensures the initial chunks are queued nearby.
-        ResetCamera();
+        // A restored world already contains the exact saved player camera pose.
+        // ResetCamera is only for a genuinely new/empty world; calling it after
+        // ApplyProjectDto overwrote the saved position and aimed streaming elsewhere.
+        if (!restored)
+            ResetCamera();
+        else
+            UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: true);
+        // Run a fresh initial visibility pass after the saved pose and world indexes
+        // are both in place, so 3D/ray chunks are queued around the actual join point.
         UpdateChunkVisibility(true);
+        ScheduleInitialGpuChunkRetry();
         UpdatePreview(GetCurrentRendererPointerPosition(), minimumIntervalMilliseconds: 0);
         UpdateViewportHudVisibility();
         UpdateSelectionInfo();
@@ -100,6 +107,46 @@ public partial class MainWindow : Window
         SaveUserSettings();
         if (autosave is null) ScheduleAutosave();
         InitializePositionalAudio();
+    }
+
+    /// <summary>
+    /// Some first-join ray/3D chunk uploads are refused while the initial GPU pools
+    /// and view budget are settling. Once the first upload wave is idle, retry those
+    /// refused chunks once; this is deliberately bounded and cannot create a retry loop.
+    /// </summary>
+    private void ScheduleInitialGpuChunkRetry()
+    {
+        var timer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(300)
+        };
+        int idleTicks = 0, elapsedTicks = 0;
+        timer.Tick += (_, _) =>
+        {
+            if (_renderShutdown.IsCancellationRequested || !_editorStateInitialized ||
+                Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+            {
+                timer.Stop();
+                return;
+            }
+
+            elapsedTicks++;
+            bool streamingBusy = Volatile.Read(ref _activeChunkBuildJobs) > 0 ||
+                _chunkBuildCancellations.Count > 0 || _renderBackend.PendingChunkUploadCount > 0;
+            if (streamingBusy)
+                idleTicks = 0;
+            else
+                idleTicks++;
+
+            // Wait for two idle samples so the renderer's eviction callback can be
+            // processed before deciding whether any initial chunks need another try.
+            if (idleTicks < 2 && elapsedTicks < 60) return;
+            timer.Stop();
+            if (_chunkMeshesRefused.Count == 0) return;
+            RetryRefusedChunks();
+            UpdateChunkVisibility(true);
+        };
+        timer.Start();
     }
 
 }

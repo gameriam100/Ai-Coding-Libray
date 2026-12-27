@@ -199,6 +199,10 @@ public partial class MainWindow : Window
                 _pitch = latestMotion.Pitch;
                 UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
             }
+            // Player movement changes the camera pose without editing blocks. Persist
+            // that pose on focus loss so the next join does not restore an older spawn.
+            if (_editorStateInitialized && _isInteractive)
+                ScheduleAutosave();
             ResetTouch();
             FinalizePointerInteractions();
             _pendingRawMouse.Clear();

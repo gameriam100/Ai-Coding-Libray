@@ -316,6 +316,7 @@ public partial class MainWindow
             UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
         }
         CancelActiveEditStroke();
+        if (_editorStateInitialized) ScheduleAutosave();
         _interactiveMenuOpen = true;
         UpdateFirstPersonInputStatusOverlay();
         _pendingRawMouse.Clear();
@@ -433,6 +434,7 @@ public partial class MainWindow
         _previewPointerAway = true;
         InvalidatePreview();
         SaveUserSettingsNow();
+        if (_editorStateInitialized) ScheduleAutosave();
     }
 
     private void StartMovementFrames()
