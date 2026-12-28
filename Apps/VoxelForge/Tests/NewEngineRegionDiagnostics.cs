@@ -9,6 +9,7 @@ internal static class NewEngineRegionDiagnostics
         SignedRegionAddressing();
         RegionSnapshotStaleness();
         RegionSnapshotsAreSparse();
+        ChunkBoundaryDependencies();
     }
 
     private static void SignedRegionAddressing()
@@ -36,11 +37,11 @@ internal static class NewEngineRegionDiagnostics
         Check(snapshot.HasData && snapshot.MaterializedChunkCount == 1, "Region snapshot omitted populated chunks.");
         Check(world.IsCurrent(snapshot), "Fresh region snapshot was rejected.");
 
-        world.SetVoxel(32, 1, 1, 6);
-        Check(world.IsCurrent(snapshot), "An edit in a neighboring model tile incorrectly invalidated this region.");
+        world.SetVoxel(48, 1, 1, 6);
+        Check(world.IsCurrent(snapshot), "A non-adjacent model tile edit incorrectly invalidated this region.");
 
-        world.SetVoxel(15, 1, 1, 7);
-        Check(!world.IsCurrent(snapshot), "An edit inside the model tile did not invalidate its snapshot.");
+        world.SetVoxel(32, 1, 1, 7);
+        Check(!world.IsCurrent(snapshot), "A chunk-boundary edit did not invalidate the adjacent model tile.");
     }
 
     private static void RegionSnapshotsAreSparse()
@@ -58,6 +59,27 @@ internal static class NewEngineRegionDiagnostics
         Check(snapshot.MaterializedChunkCount == 2, "Region snapshot did not include both voxel and microvoxel chunks.");
         Check(snapshot.Chunks.Any(chunk => chunk.MicroVoxelRegions.Count == 1),
             "Region snapshot omitted a microvoxel-only chunk.");
+    }
+
+    private static void ChunkBoundaryDependencies()
+    {
+        var world = new VoxelWorldStore();
+        WorldChangeSet change = world.SetVoxel(15, 0, 0, 8);
+        Check(change.ChangedChunks.Count == 1, "Boundary edit changed more than one authoritative chunk.");
+        Check(change.AffectedChunks.Contains(new ChunkCoordinate(0, 0, 0)) &&
+              change.AffectedChunks.Contains(new ChunkCoordinate(1, 0, 0)),
+            "Boundary edit did not invalidate the neighboring chunk mesh.");
+        Check(change.ChangedRegions.Count == 1, "Same-tile boundary edit invalidated an unrelated model tile.");
+
+        ChunkMeshingSnapshot snapshot = world.CaptureChunkNeighborhood(new ChunkCoordinate(0, 0, 0));
+        Check(snapshot.Neighborhood.Count == 27 && world.IsCurrent(snapshot),
+            "Chunk mesh snapshot did not capture a complete current 3x3x3 neighborhood.");
+        world.SetVoxel(16, 0, 0, 9);
+        Check(!world.IsCurrent(snapshot), "A changed boundary neighbor did not stale the dependent mesh snapshot.");
+
+        WorldChangeSet tileEdge = world.SetVoxel(31, 0, 0, 10);
+        Check(tileEdge.ChangedRegions.Count == 2,
+            "A boundary edit crossing the 2x2x2 tile edge did not invalidate both model tiles.");
     }
 
     private static void Check(bool condition, string message)
