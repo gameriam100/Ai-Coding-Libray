@@ -105,6 +105,11 @@ internal static class NewEngineRepresentationDiagnostics
         Check(threw, "Representation policy accepted an infinite edit range.");
 
         threw = false;
+        try { _ = new RepresentationPolicy(5, 20, 36); }
+        catch (ArgumentOutOfRangeException) { threw = true; }
+        Check(threw, "Representation policy allowed the hard four-block range to be increased.");
+
+        threw = false;
         try { _ = new RepresentationPolicy(4, 20, 20); }
         catch (ArgumentOutOfRangeException) { threw = true; }
         Check(threw, "Representation policy accepted a missing hysteresis band.");
