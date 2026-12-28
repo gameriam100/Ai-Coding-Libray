@@ -264,3 +264,8 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 
 - Record source occupancy, generated ray payloads, upload attempts, ray upload failures, staged slots, and committed GPU residency.
 - Add a regression test ensuring ray-only fallback meshes retain valid geometry and bypass the empty-upload path.
+
+## 2026-12-28 — Expanded chunk startup regression suites
+
+- Added randomized upload-budget, asynchronous build-generation, ray-payload/proxy, and chunk-command ordering tests.
+- Extracted the production upload selector and command coalescing rules so tests exercise the same logic used by the renderer.
