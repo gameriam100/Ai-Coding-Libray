@@ -109,3 +109,25 @@ The far-rendering plan now includes three low-end GPU measures, owned by the sha
 3. **Outer edge:** blend far model silhouettes into sky-matched atmospheric fog. Use a small residency hysteresis buffer so models are prepared just inside the configured render edge and retained slightly beyond it before unload. Fog keeps the visible limit unchanged.
 
 These are plan requirements, not implemented or measured optimizations yet. Validate GPU shadow cost, material state changes, mip selection, fog seams, and edge flicker on the target PC after the model-to-chunk pipeline exists.
+
+
+## Engine rewrite implementation pass — current status
+
+Added to the standalone engine:
+- Canonical voxel cells for empty, solid, and custom-shape blocks.
+- Immutable custom-shape descriptors with 16³ occupancy, optional per-cell material indices, and material palettes.
+- Immutable uniform and repeated-pattern microvoxel region descriptors, owned by 16³ block chunks at 256³ microvoxel coordinates.
+- Chunk and 2³-chunk model-tile revision tracking; boundary edits invalidate adjacent chunk meshes and any affected model-tile revisions.
+- Immutable 3×3×3 chunk meshing snapshots, including empty-neighbor revision stamps so later neighbor insertion invalidates a running build.
+- Sparse model-region snapshots containing only materialized source chunks.
+- Bounded background model-build coordinator with a builder contract, CPU geometry validation, stale-result rejection, and host-consumed ready/failure queues.
+- Region representation manager with hysteresis, source-revision job tokens, model/chunk visibility ownership, and a fixed finite edit reach.
+- World edit transaction service that checks every target region and range before atomically applying a multi-edit transaction.
+
+Regression coverage has been wired for canonical payloads, signed coordinates, region snapshot invalidation, boundary dependencies, conversion transitions, stale work, finite edit reach, model-only edit refusal, batch atomicity, and stale background model builds.
+
+Remaining compatibility blockers:
+- The current material cell/descriptor store is now richer, but it still needs persistent region serialization, generation recipes, edit journal/undo, and stable asset metadata before it can replace existing project storage.
+- The model-build coordinator currently depends on an injected `IRegionModelBuilder`; a production builder for ordinary blocks, custom shapes, and microvoxels is not implemented.
+- Chunk materialization is not yet a separate bounded cache/service; canonical source and live chunk residency are not fully separated.
+- The new engine is not connected to WPF/OpenTK or the player's edit tools.
