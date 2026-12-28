@@ -25,6 +25,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 
+using System.Buffers;
 using System.Numerics;
 
 namespace VoxelForge.Native;
@@ -61,8 +62,14 @@ internal static class BinaryGreedyMesher
         // One bit column per (u, v) for each axis (0 = Y, 1 = X, 2 = Z faces).
         // Bit t + 1 is cell t along the axis; bits 0 and size + 1 are the halo.
         int area = size * size;
-        var drawn = new ulong[3 * area];
-        var solid = new ulong[3 * area];
+        ulong[] drawn = ArrayPool<ulong>.Shared.Rent(3 * area);
+        ulong[] solid = ArrayPool<ulong>.Shared.Rent(3 * area);
+        ulong[] rows = ArrayPool<ulong>.Shared.Rent(area);
+        try
+        {
+        Array.Clear(drawn, 0, 3 * area);
+        Array.Clear(solid, 0, 3 * area);
+        Array.Clear(rows, 0, area);
         for (int z = 0, i = 0; z < size; z++)
         for (int y = 0; y < size; y++)
         for (int x = 0; x < size; x++, i++)
@@ -89,7 +96,7 @@ internal static class BinaryGreedyMesher
         }
 
         ulong inner = (1UL << size) - 1;
-        var rows = new ulong[area]; // rows[t * size + v], bit u
+        // rows[t * size + v], bit u. Reused between all six face directions.
         for (int face = 0; face < 6; face++)
         {
             token.ThrowIfCancellationRequested();
@@ -145,6 +152,13 @@ internal static class BinaryGreedyMesher
                     }
                 }
             }
+        }
+        }
+        finally
+        {
+            ArrayPool<ulong>.Shared.Return(drawn);
+            ArrayPool<ulong>.Shared.Return(solid);
+            ArrayPool<ulong>.Shared.Return(rows);
         }
     }
 }
