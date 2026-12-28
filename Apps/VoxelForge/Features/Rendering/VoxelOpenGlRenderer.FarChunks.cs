@@ -159,7 +159,7 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             // Only free far LODs that are not currently displayed. A displayed mesh,
             // the full-detail chunk mesh, and a far-only fallback are never sacrificed.
-            if (FreeSpareFarChunkMeshes()) continue;
+            if (FreeSpareFarChunkMeshes(streamCenter)) continue;
 
             Interlocked.Increment(ref _farUploadRefusalCount);
             Volatile.Write(ref _lastGpuShortage, (int)GpuShortage.Vertices);
@@ -195,16 +195,45 @@ internal sealed partial class VoxelOpenGlRenderer
         return true;
     }
 
-    private bool FreeSpareFarChunkMeshes()
+    /// <summary>
+    /// Releases one far LOD owner at a time, farthest first. Its original chunk mesh remains
+    /// resident and drawable, so this is a safe per-chunk GPU eviction rather than a region drop.
+    /// A refusal marker prevents the same chunk from immediately rebuilding into the same pressure.
+    /// </summary>
+    private bool FreeSpareFarChunkMeshes(Vector3 streamCenter)
     {
-        long before = _vertexFrees;
-        foreach (FarChunkLod state in _farChunkLods.Values)
+        FarChunkLod? victim = null;
+        (int X, int Y, int Z) victimKey = default;
+        float farthest = -1f;
+        foreach (var (key, state) in _farChunkLods)
         {
-            if (state.Swap.Level != 0 || state.Swap.Swapping) continue;
+            if (state.Swap.Swapping || !_chunks.TryGetValue(key, out ChunkGpuMesh? fallback) ||
+                fallback.IndexCount <= 0)
+                continue;
+            float dx = key.X * 16f + 8f - streamCenter.X;
+            float dy = key.Y * 16f + 8f - streamCenter.Y;
+            float dz = key.Z * 16f + 8f - streamCenter.Z;
+            float distance = dx * dx + dy * dy + dz * dz;
+            if (distance <= farthest) continue;
+            bool ownsMesh = false;
             for (int level = 1; level <= RegionLod.Levels; level++)
-                if (state.At(level).Capacity > 0) FreeFarMesh(state.At(level), forget: true);
+                ownsMesh |= state.At(level).Capacity > 0;
+            if (!ownsMesh) continue;
+            (victim, victimKey, farthest) = (state, key, distance);
         }
-        return _vertexFrees != before;
+        if (victim is null) return false;
+
+        victim.Swap.Drop();
+        for (int level = 1; level <= RegionLod.Levels; level++)
+        {
+            FarMesh mesh = victim.At(level);
+            FreeFarMesh(mesh, forget: true);
+            mesh.RefusedRevision = victim.Revision;
+            mesh.RefusedAtFree = _vertexFrees;
+        }
+        System.Diagnostics.Trace.WriteLine(
+            $"[VoxelForge GPU far-chunk LOD eviction] chunk={victimKey} reason=vertex-buffer pressure fallbackRetained=true");
+        return true;
     }
 
     private void FreeFarChunkLod((int X, int Y, int Z) key)
