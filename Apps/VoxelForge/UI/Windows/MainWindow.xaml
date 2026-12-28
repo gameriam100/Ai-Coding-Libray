@@ -181,6 +181,8 @@
 <CheckBox x:Name="RenderVoidBox" Content="Void" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="RenderGridPassBox" Content="Grid lines" IsChecked="True" Checked="GridPass_Changed" Unchecked="GridPass_Changed" />
 <CheckBox x:Name="RenderChunksBox" Content="Blocks" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
+<CheckBox x:Name="CaveCullingBox" Content="Debug: cave culling" IsChecked="True" Checked="CullingDiagnostics_Changed" Unchecked="CullingDiagnostics_Changed" />
+<CheckBox x:Name="FrustumCullingBox" Content="Debug: frustum culling" IsChecked="True" Checked="CullingDiagnostics_Changed" Unchecked="CullingDiagnostics_Changed" />
 <CheckBox x:Name="BlockAmbientOcclusionBox" Content="Soft shadows" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="BlockSunlightShadingBox" Content="Sunlight" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
 <CheckBox x:Name="BlockAtmosphericFadeBox" Content="Far fade" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
