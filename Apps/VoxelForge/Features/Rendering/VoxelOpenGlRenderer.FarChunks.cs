@@ -26,6 +26,8 @@ internal sealed partial class VoxelOpenGlRenderer
     private readonly Dictionary<(int X, int Y, int Z), FarChunkLod> _farChunkLods = new();
     private readonly ConcurrentQueue<FarChunkBuild> _farChunkBuilt = new();
     private int _farChunkBuildsInFlight;
+    private readonly HashSet<(int X, int Y, int Z)> _farDrawnChunks = new();
+    private readonly Dictionary<(int X, int Y, int Z), int> _rayFadeChunks = new();
 
     public int PendingFarChunkBuildCount => Volatile.Read(ref _farChunkBuildsInFlight);
     public int PendingFarChunkUploadCount => _farChunkBuilt.Count;
@@ -216,6 +218,8 @@ internal sealed partial class VoxelOpenGlRenderer
         foreach (var (key, state) in _farChunkLods)
             for (int level = 1; level <= RegionLod.Levels; level++) FreeFarMesh(state.At(level));
         _farChunkLods.Clear();
+        _farDrawnChunks.Clear();
+        _rayFadeChunks.Clear();
         while (_farChunkBuilt.TryDequeue(out _)) Interlocked.Decrement(ref _farChunkBuildsInFlight);
     }
 }
