@@ -1,5 +1,8 @@
 using VoxelForge.Engine.ModelGeneration;
 using VoxelForge.Engine.World;
+using EngineMicroVoxelBounds = VoxelForge.Engine.World.MicroVoxelBounds;
+using EngineMicroVoxelEncoding = VoxelForge.Engine.World.MicroVoxelEncoding;
+using EngineMicroVoxelRegionDescriptor = VoxelForge.Engine.World.MicroVoxelRegionDescriptor;
 
 namespace VoxelForge.Native;
 
@@ -86,10 +89,10 @@ internal static class NewEngineModelBuilderDiagnostics
         Check(threw, "Unsupported custom shapes were silently omitted from far geometry.");
 
         var microWorld = new VoxelWorldStore();
-        microWorld.SetMicroVoxelRegion(new MicroVoxelRegionDescriptor(
+        microWorld.SetMicroVoxelRegion(new EngineMicroVoxelRegionDescriptor(
             902, new ChunkCoordinate(0, 0, 0),
-            new MicroVoxelBounds(0, 0, 0, 1, 1, 1),
-            MicroVoxelEncoding.Uniform, 2));
+            new EngineMicroVoxelBounds(0, 0, 0, 1, 1, 1),
+            EngineMicroVoxelEncoding.Uniform, 2));
         threw = false;
         try { _ = Build(microWorld, new WorldRegionCoordinate(0, 0, 0)); }
         catch (NotSupportedException) { threw = true; }
