@@ -12,6 +12,7 @@ internal static class NewEngineChunkMaterializationDiagnostics
     {
         MaterializesCanonicalPayloads();
         RegionMaterializationIsBounded();
+        ResidentCacheIsBoundedAndRevisionAware();
         StaleResultsAreRejected();
     }
 
@@ -84,6 +85,67 @@ internal static class NewEngineChunkMaterializationDiagnostics
             received++;
         }
         Check(received == WorldRegionCoordinate.ChunkCount, "Region materialization did not publish all eight snapshots.");
+        }
+        finally
+        {
+            coordinator.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    private static void ResidentCacheIsBoundedAndRevisionAware()
+    {
+        var world = new VoxelWorldStore();
+        ChunkCoordinate first = new(0, 0, 0);
+        ChunkCoordinate second = new(1, 0, 0);
+        world.SetVoxel(0, 0, 0, 1);
+
+        const long oneChunkCapacity =
+            WorldCoordinates.VoxelsPerChunk * 16L + WorldCoordinates.VoxelsPerChunk / 64L * sizeof(ulong);
+        var coordinator = new ChunkMaterializationCoordinator(
+            world, workerCount: 1, queueCapacity: 2, readyCapacity: 2,
+            residentCapacityBytes: oneChunkCapacity);
+        RenderDistanceBudgetController governor = CreateGovernor();
+        try
+        {
+            Check(coordinator.TryQueueNearbyChunk(first, governor), "Initial resident chunk was not queued.");
+            Check(SpinWait.SpinUntil(() => coordinator.CompletedJobs == 1, TimeSpan.FromSeconds(5)),
+                "Initial resident chunk was not materialized.");
+            Check(coordinator.TryDequeueReady(out MaterializedVoxelChunk? initial) && initial is not null,
+                "Initial resident chunk was not published.");
+            Check(coordinator.TryGetResidentChunk(first, out MaterializedVoxelChunk? cached) &&
+                cached!.SourceRevision == initial!.SourceRevision,
+                "Dequeued chunk was not retained in the resident cache.");
+
+            governor.Update(CreateTelemetry(), 32, 4, TimeSpan.FromSeconds(2));
+            Check(!coordinator.TryQueueNearbyChunk(first, governor),
+                "A current resident chunk was queued for duplicate materialization.");
+
+            world.SetVoxel(1, 0, 0, 2);
+            Check(!coordinator.TryGetResidentChunk(first, out _),
+                "A resident chunk from an older source revision remained available.");
+            Check(coordinator.TryQueueNearbyChunk(first, governor),
+                "An edited resident chunk could not be rematerialized.");
+            Check(SpinWait.SpinUntil(() => coordinator.CompletedJobs == 2, TimeSpan.FromSeconds(5)),
+                "Edited resident chunk was not rematerialized.");
+            Check(coordinator.TryDequeueReady(out MaterializedVoxelChunk? updated) && updated is not null &&
+                updated.SourceRevision > initial.SourceRevision,
+                "Updated resident revision was not published.");
+
+            world.SetVoxel(16, 0, 0, 3);
+            governor.Update(CreateTelemetry(), 32, 4, TimeSpan.FromSeconds(2));
+            Check(coordinator.TryQueueNearbyChunk(second, governor),
+                "Second resident chunk was not queued.");
+            Check(SpinWait.SpinUntil(() => coordinator.CompletedJobs == 3, TimeSpan.FromSeconds(5)),
+                "Second resident chunk was not materialized.");
+            Check(coordinator.TryDequeueReady(out MaterializedVoxelChunk? newest) && newest is not null,
+                "Second resident chunk was not published.");
+
+            Check(coordinator.ResidentChunkCount == 1 && coordinator.ResidentBytes <= oneChunkCapacity,
+                "Resident cache exceeded its configured byte capacity.");
+            Check(!coordinator.TryGetResidentChunk(first, out _) &&
+                coordinator.TryGetResidentChunk(second, out MaterializedVoxelChunk? secondResident) &&
+                secondResident!.SourceRevision == newest!.SourceRevision,
+                "Least-recently-used resident eviction did not retain the newest chunk.");
         }
         finally
         {
