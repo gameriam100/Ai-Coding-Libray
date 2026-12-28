@@ -9,6 +9,7 @@ namespace VoxelForge.Native;
 public partial class MainWindow
 {
     private int _uiSoundCount;
+    private long _lastUiHoverTimestamp;
 
     static MainWindow()
     {
@@ -38,8 +39,15 @@ public partial class MainWindow
 
     private static void OnAnyHover(object sender, MouseEventArgs e)
     {
-        if (sender is UIElement { IsEnabled: true } &&
-            Application.Current?.MainWindow is MainWindow window)
-            window.PlayUi("ui_hover", 0.28f);
+        if (sender is not UIElement { IsEnabled: true } ||
+            Application.Current?.MainWindow is not MainWindow window)
+            return;
+
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        long previous = Interlocked.Read(ref window._lastUiHoverTimestamp);
+        if (now - previous < System.Diagnostics.Stopwatch.Frequency / 14)
+            return;
+        if (Interlocked.CompareExchange(ref window._lastUiHoverTimestamp, now, previous) == previous)
+            window.PlayUi("ui_hover", 0.24f);
     }
 }
