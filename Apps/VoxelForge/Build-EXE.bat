@@ -91,9 +91,18 @@ if errorlevel 1 (
   exit /b 1
 )
 
+if /I "%~2"=="--restore" goto :restore_publish
+if not exist "%~dp0obj\project.assets.json" goto :restore_publish
+
+echo Skipping NuGet restore; existing dependency assets are present.
+goto :publish_app
+
+:restore_publish
+echo Restoring NuGet dependencies...
 dotnet restore "%~dp0VoxelForge.Native.csproj" -r %RID%
 if errorlevel 1 goto :failed
 
+:publish_app
 if not exist "%~dp0bin" mkdir "%~dp0bin"
 if errorlevel 1 goto :failed
 
