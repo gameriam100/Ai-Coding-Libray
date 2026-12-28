@@ -280,3 +280,7 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 
 - Added VoxelEngine hosting, near-region meshing/collision, far-tile streaming, upload credits, view-region tracking, and host round-trip diagnostics.
 - Connected hosting diagnostics to the standalone test runner and shared mesh accumulation to far and near geometry.
+
+## 2026-12-28 — Remove per-frame ray-batch log traffic
+
+- Keep lifecycle history for meaningful chunk events; ray batch totals remain in renderer counters.
