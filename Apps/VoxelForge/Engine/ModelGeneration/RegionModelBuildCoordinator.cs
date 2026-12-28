@@ -165,7 +165,18 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
     public long StaleJobs => Interlocked.Read(ref _staleJobs);
     public long FailedJobs => Interlocked.Read(ref _failedJobs);
 
-    public bool TryQueue(WorldRegionCoordinate region)
+    public bool TryQueue(WorldRegionCoordinate region) =>
+        TryQueueCore(region, null);
+
+    public bool TryQueueFar(WorldRegionCoordinate region, RenderDistanceBudgetController governor)
+    {
+        ArgumentNullException.ThrowIfNull(governor);
+        return TryQueueCore(region, governor);
+    }
+
+    private bool TryQueueCore(
+        WorldRegionCoordinate region,
+        RenderDistanceBudgetController? governor)
     {
         WorldRegionSnapshot snapshot = _world.CaptureRegionSnapshot(region);
         if (!snapshot.HasData && snapshot.Revision == 0)
@@ -175,6 +186,9 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
         {
             if (_pending.TryGetValue(region, out long pendingRevision) &&
                 pendingRevision >= snapshot.Revision)
+                return false;
+
+            if (governor is not null && !governor.TryConsumeFarModelTileAdmission())
                 return false;
 
             if (!_queue.Writer.TryWrite(snapshot))
