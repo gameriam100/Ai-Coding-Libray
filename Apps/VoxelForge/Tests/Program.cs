@@ -14,6 +14,7 @@ internal static class Program
             NewEngineModelPipelineDiagnostics.RunAll();
             NewEngineModelBuilderDiagnostics.RunAll();
             NewEngineRenderDistanceBudgetDiagnostics.RunAll();
+            NewEngineChunkMaterializationDiagnostics.RunAll();
             Console.WriteLine("PASS: new engine canonical cells, custom shapes, uniform/repeated microvoxels, immutable snapshots, and revision invalidation completed.");
             Console.WriteLine("PASS: bounded model tile snapshots and region revision invalidation completed.");
             Console.WriteLine("PASS: model-to-chunk state transitions, conversion staleness, and finite edit reach completed.");
@@ -21,6 +22,7 @@ internal static class Program
             Console.WriteLine("PASS: bounded region model worker rejects stale revisions and publishes current model data.");
             Console.WriteLine("PASS: solid-block model meshes remove internal chunk/tile faces and reject unsupported payloads explicitly.");
             Console.WriteLine("PASS: resource-aware render distance reserves GPU/RAM headroom, rate-limits far tiles, and backs off on allocation failures.");
+            Console.WriteLine("PASS: nearby chunk materialization uses the near-resource admission and queue limits.");
             Console.WriteLine("PASS: new engine chunk addressing, authoritative voxel edits, immutable snapshots, and concurrent writes completed.");
 
             foreach (RleStorageDiagnosticResult result in RleVoxelStorageDiagnostics.RunAll(CancellationToken.None))
