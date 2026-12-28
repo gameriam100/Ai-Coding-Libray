@@ -261,23 +261,25 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
 
                     await _readySlots.WaitAsync(cancellationToken).ConfigureAwait(false);
                     current = _world.IsCurrent(snapshot);
+                    bool published = false;
                     lock (_pendingSync)
                     {
                         ownsPendingSlot = _pending.TryGetValue(snapshot.Coordinate, out long pendingRevision) &&
                             pendingRevision == snapshot.Revision;
                         if (ownsPendingSlot)
+                        {
                             _pending.Remove(snapshot.Coordinate);
+                            if (current)
+                            {
+                                _readyRevisions[snapshot.Coordinate] = snapshot.Revision;
+                                _ready.Enqueue(new RegionModelBuildResult(snapshot, geometry));
+                                published = true;
+                            }
+                        }
                     }
 
-                    if (current && ownsPendingSlot)
-                    {
-                        lock (_pendingSync)
-                        {
-                            _readyRevisions[snapshot.Coordinate] = snapshot.Revision;
-                            _ready.Enqueue(new RegionModelBuildResult(snapshot, geometry));
-                        }
+                    if (published)
                         Interlocked.Increment(ref _completedJobs);
-                    }
                     else
                     {
                         _readySlots.Release();
