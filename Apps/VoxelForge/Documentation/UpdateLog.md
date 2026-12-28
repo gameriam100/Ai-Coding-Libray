@@ -242,6 +242,6 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 
 - Bounded chunk residency; repaired shaped fallback across five-chunk handoff.
 
-## 2026-12-28 — Startup chunk detail stability
+## 2026-12-28 — Startup chunk atlas readiness
 
 - Gated startup chunk builds until GPU atlas mappings are fully uploaded.
