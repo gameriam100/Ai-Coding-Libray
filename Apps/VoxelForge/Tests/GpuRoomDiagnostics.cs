@@ -69,6 +69,36 @@ internal static class GpuRoomDiagnostics
             "A chunk beyond the vertical active range remains eligible.");
         Require(!StreamingPolicy.IsWithinActiveRenderDistance(4, 0, 0, 8, 8, 8, 0, 3),
             "No active horizontal radius means no distance protection.");
+
+        // A shortened adaptive draw distance must not weaken protection for the
+        // configured active render distance.
+        StreamingFocus adaptive = Still with
+        {
+            ActiveRenderBlocks = 48,
+            DrawnBlocks = 16,
+            ActiveVerticalChunks = 3
+        };
+        RoomCandidate visibleCached = GpuRoom.CachedChunk((2, 0, 0), (0, 0, 0), adaptive);
+        Require(!GpuRoom.CanEvict(visibleCached, adaptive),
+            "A cached chunk inside active render distance stays protected even when drawn distance is shorter.");
+        RoomCandidate distantCached = GpuRoom.CachedChunk((5, 0, 0), (0, 0, 0), adaptive);
+        Require(GpuRoom.CanEvict(distantCached, adaptive),
+            "A cached chunk wholly outside active render distance remains eligible.");
+
+        RoomCandidate touchingRegion = GpuRoom.Region((1, 0, 0),
+            [(2, 0, 0), (3, 0, 0)], far: true, (0, 0, 0), adaptive);
+        Require(!GpuRoom.CanEvict(touchingRegion, adaptive),
+            "A whole region is protected when any of its eight chunks overlaps the active view.");
+        RoomCandidate distantRegion = GpuRoom.Region((2, 0, 0),
+            [(4, 0, 0), (5, 0, 0)], far: true, (0, 0, 0), adaptive);
+        Require(GpuRoom.CanEvict(distantRegion, adaptive),
+            "A whole region outside the active view remains eligible.");
+
+        StreamingFocus moved = adaptive with { X = 120, Z = 8 };
+        Require(GpuRoom.CanEvict(visibleCached, moved) && !GpuRoom.CanEvict(visibleCached, adaptive),
+            "Eviction eligibility follows the latest camera focus.");
+        Require(!GpuRoom.CanEvict(distantCached, null),
+            "Missing camera focus fails closed instead of evicting unknown visibility.");
     }
 
     private static void Victims()
