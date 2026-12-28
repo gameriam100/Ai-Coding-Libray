@@ -77,6 +77,7 @@ public sealed class ChunkMaterializationCoordinator : IAsyncDisposable
     private readonly ConcurrentQueue<MaterializedVoxelChunk> _ready = new();
     private readonly ConcurrentQueue<ChunkMaterializationFailure> _failures = new();
     private readonly Dictionary<ChunkCoordinate, long> _pending = new();
+    private readonly Dictionary<ChunkCoordinate, long> _readyRevisions = new();
     private readonly object _pendingSync = new();
     private readonly SemaphoreSlim _readySlots;
     private readonly CancellationTokenSource _shutdown = new();
@@ -137,8 +138,10 @@ public sealed class ChunkMaterializationCoordinator : IAsyncDisposable
         long sourceRevision = _world.GetChunkRevision(coordinate);
         lock (_pendingSync)
         {
-            if (_pending.TryGetValue(coordinate, out long pendingRevision) &&
-                pendingRevision >= sourceRevision)
+            if ((_pending.TryGetValue(coordinate, out long pendingRevision) &&
+                 pendingRevision >= sourceRevision) ||
+                (_readyRevisions.TryGetValue(coordinate, out long readyRevision) &&
+                 readyRevision >= sourceRevision))
                 return false;
 
             if (!governor.TryConsumeNearChunkAdmission())
@@ -172,6 +175,14 @@ public sealed class ChunkMaterializationCoordinator : IAsyncDisposable
     {
         if (!_ready.TryDequeue(out chunk))
             return false;
+
+        lock (_pendingSync)
+        {
+            if (_readyRevisions.TryGetValue(chunk.Coordinate, out long revision) &&
+                revision == chunk.SourceRevision)
+                _readyRevisions.Remove(chunk.Coordinate);
+        }
+
         _readySlots.Release();
         return true;
     }
@@ -237,7 +248,11 @@ public sealed class ChunkMaterializationCoordinator : IAsyncDisposable
 
                     if (current && ownsPending)
                     {
-                        _ready.Enqueue(materialized);
+                        lock (_pendingSync)
+                        {
+                            _readyRevisions[request.Chunk] = request.SourceRevision;
+                            _ready.Enqueue(materialized);
+                        }
                         Interlocked.Increment(ref _completedJobs);
                     }
                     else
