@@ -1,4 +1,4 @@
-namespace VoxelForge.Native.Engine.World;
+namespace VoxelForge.Engine.World;
 
 public readonly record struct ChunkRevision(ChunkCoordinate Coordinate, long Revision);
 
