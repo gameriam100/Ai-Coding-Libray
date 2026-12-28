@@ -4,6 +4,9 @@ internal static class ChunkBuildVersionTrackerDiagnostics
 {
     public static void RunAll()
     {
+        UnknownGenerationsAreNeverCurrent();
+        SupersededResultsCannotPublishOutOfOrder();
+        InterleavedChunksRemainIndependent();
         var tracker = new ChunkBuildVersionTracker<string>();
         long first = tracker.Advance("chunk-a");
         if (!tracker.IsCurrent("chunk-a", first))
