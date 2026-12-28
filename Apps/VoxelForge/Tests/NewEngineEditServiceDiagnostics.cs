@@ -44,7 +44,7 @@ internal static class NewEngineEditServiceDiagnostics
     {
         var world = new VoxelWorldStore();
         var representations = new RegionRepresentationManager();
-        MakeEditable(representations, new WorldRegionCoordinate(0, 0, 0));
+        MakeEditable(world, representations, new WorldRegionCoordinate(0, 0, 0));
         var edits = new WorldEditService(world, representations);
 
         WorldEditResult result = edits.TryApplyBatch(
@@ -62,7 +62,7 @@ internal static class NewEngineEditServiceDiagnostics
     {
         var world = new VoxelWorldStore();
         var representations = new RegionRepresentationManager();
-        MakeEditable(representations, new WorldRegionCoordinate(0, 0, 0));
+        MakeEditable(world, representations, new WorldRegionCoordinate(0, 0, 0));
         var edits = new WorldEditService(world, representations);
 
         WorldEditResult result = edits.TryApplyBatch(
