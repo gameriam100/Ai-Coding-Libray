@@ -180,6 +180,19 @@ public partial class MainWindow
             return;
         }
 
+        // Start or await the asynchronous atlas upload before doing any streaming work.
+        // Stop the polling timer while it is pending; a successful upload explicitly
+        // restarts visibility updates, so we do not burn dispatcher time every tick.
+        SyncBlockAtlas();
+        if (_atlasUploadInFlight || _glUploadedAtlasRevision != _glAtlasRevision ||
+            _atlasBlockCount != _blocks.Count ||
+            _atlasMaxLayers != (_renderBackend.MaximumArrayTextureLayers > 0 ? _renderBackend.MaximumArrayTextureLayers : 2048))
+        {
+            _chunkBuildQueueDirty = true;
+            _chunkStreamingTimer.Stop();
+            return;
+        }
+
         MemoryBudget.Sample();
         StreamingFocus focus = UpdateStreamingFocus();
         Point3D camera = GetBuildPriorityCameraPosition();
