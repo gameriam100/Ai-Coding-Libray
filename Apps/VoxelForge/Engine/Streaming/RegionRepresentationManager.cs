@@ -46,7 +46,7 @@ public readonly record struct RepresentationPolicy
     public float ChunkPrepareDistanceBlocks { get; }
     public float ReturnToModelDistanceBlocks { get; }
 
-    public static RepresentationPolicy Default => new();
+    public static RepresentationPolicy Default => new(4f, 20f, 36f);
 }
 
 public readonly record struct RepresentationWorkRequest(
