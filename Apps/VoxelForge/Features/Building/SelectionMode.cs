@@ -20,6 +20,7 @@ public partial class MainWindow
 {
     private void SetSelectionCorner(Cell cell)
     {
+        PlayUi("tool_selection_point");
         // Curve takes any number of points; the corners show the first and newest.
         if (_editorMode == "Selection" && SelectedAction == "Curve")
         {

@@ -168,6 +168,7 @@ public partial class MainWindow : Window
     private int _selectionPickMode;
     private int _activePaletteIndex;
     private PositionalAudioEngine? _positionalAudio;
+    private int _audioInitializationStarted;
     private const double MaximumSoundDistance = 80.0;
     private Cell? _selectionA;
     private Cell? _selectionB;

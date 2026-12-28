@@ -20,6 +20,7 @@ public partial class MainWindow
 {
     private void InitializePositionalAudio()
     {
+        if (Interlocked.Exchange(ref _audioInitializationStarted, 1) != 0) return;
         _ = Task.Run(() =>
         {
             PositionalAudioEngine? audio = null;
@@ -39,7 +40,15 @@ public partial class MainWindow
 
                     _positionalAudio = audio;
                     if (audio is not null)
+                    {
                         audio.SetMasterVolume((float)_effectsVolume);
+                        if (SoundBank.ClipCount < 76 || MusicDirector.LoadedStemCount < 6)
+                        {
+                            System.Diagnostics.Trace.WriteLine(
+                                $"Audio assets incomplete: {SoundBank.ClipCount}/76 effects and {MusicDirector.LoadedStemCount}/6 music stems loaded.");
+                            ShowStatus("Audio assets missing");
+                        }
+                    }
                     else if (error is not null)
                     {
                         System.Diagnostics.Trace.WriteLine($"Audio unavailable: {error}");
@@ -61,6 +70,9 @@ public partial class MainWindow
         IReadOnlyDictionary<Cell, BlockDefinition>? brokenBlocks = null)
     {
         if (cells.Count == 0) return;
+
+        // Music reacts to building independently of whether the player has effects muted.
+        _positionalAudio?.AddBuildActivity(cells.Count, placing);
 
         int particleLimit = Math.Min(16, cells.Count);
         int particleStride = Math.Max(1, (int)Math.Ceiling(cells.Count / (double)particleLimit));
@@ -94,6 +106,7 @@ public partial class MainWindow
 
     private void PlayPositionalBlockSound(BlockDefinition block, bool placing, Point3D worldPosition)
     {
+        if (placing ? !_placeSounds : !_breakSounds) return;
         PositionalAudioEngine? audio = _positionalAudio;
         if (audio is null) return;
 
@@ -125,6 +138,14 @@ public partial class MainWindow
         {
             "wool" => BlockSoundProfile.Wool,
             "concrete" => BlockSoundProfile.Concrete,
+            _ when block.Id.Contains("snow", StringComparison.OrdinalIgnoreCase) => BlockSoundProfile.Snow,
+            _ when block.Id.Contains("glass", StringComparison.OrdinalIgnoreCase) => BlockSoundProfile.Glass,
+            _ when block.Id.Contains("wood", StringComparison.OrdinalIgnoreCase) ||
+                   block.Id.Contains("plank", StringComparison.OrdinalIgnoreCase) => BlockSoundProfile.Wood,
+            _ when block.Id.Contains("metal", StringComparison.OrdinalIgnoreCase) ||
+                   block.Id.Contains("iron", StringComparison.OrdinalIgnoreCase) => BlockSoundProfile.Metal,
+            _ when block.Id.Contains("marble", StringComparison.OrdinalIgnoreCase) ||
+                   block.Id.Contains("slate", StringComparison.OrdinalIgnoreCase) => BlockSoundProfile.Stone,
             _ when block.Id.Contains("grass", StringComparison.OrdinalIgnoreCase) ||
                    block.Id.Contains("dirt", StringComparison.OrdinalIgnoreCase) => BlockSoundProfile.Grass,
             _ when block.Id.Contains("stone", StringComparison.OrdinalIgnoreCase) ||

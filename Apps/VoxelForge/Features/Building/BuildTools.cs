@@ -349,6 +349,7 @@ public partial class MainWindow
         (Cell min, Cell max) = Corners(a, b);
         if (!fill)
         {
+            PlayUi("tool_delete_selection");
             StartEditJob("Clear", _ =>
             {
                 var plan = new EditPlan();
@@ -378,6 +379,7 @@ public partial class MainWindow
             ShowStatus("World full");
             return;
         }
+        PlayUi("tool_fill");
         StartEditJob("Fill", _ =>
         {
             var plan = new EditPlan();
@@ -522,6 +524,7 @@ public partial class MainWindow
         if (clip is null) return false;
         if (clip.BlockCount == 0 && clip.MicroCount == 0) { ShowStatus("Empty"); return false; }
         _clipboard = clip;
+        PlayUi("tool_copy");
         ShowStatus($"\u2398 {clip.SizeX}\u00D7{clip.SizeY}\u00D7{clip.SizeZ}");
         return true;
     }
@@ -549,7 +552,8 @@ public partial class MainWindow
 
     private void PasteClipboard()
     {
-        if (_clipboard is null) { ShowStatus("Copy first"); return; }
+        if (_clipboard is null) { PlayUi("ui_error"); ShowStatus("Copy first"); return; }
+        PlayUi("tool_paste");
         SetGhost(_clipboard, GhostKind.Paste);
     }
 

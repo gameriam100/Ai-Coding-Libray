@@ -2,6 +2,7 @@ name: VoxelForge Windows build and diagnostics
 
 on:
   push:
+    branches: [main]
     paths:
       - "Apps/VoxelForge/**"
       - ".github/workflows/voxel-forge-windows.yml"
@@ -26,9 +27,8 @@ jobs:
       - name: Run standalone storage and rendering diagnostics
         run: dotnet run --project Apps/VoxelForge/Tests/RleStorage.Tests.csproj -c Release
 
-      - name: Build VoxelForge using incremental development mode
-        shell: cmd
-        run: Apps\\VoxelForge\\Build-EXE.bat --build-only
+      # The single-file publish below performs the build and validates the deliverable.
+      # Avoid compiling the same project twice in one CI run.
 
       - name: Publish 64-bit single-file application
         shell: pwsh

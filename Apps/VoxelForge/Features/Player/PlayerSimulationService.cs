@@ -15,6 +15,7 @@ internal sealed class PlayerSimulationService
     private readonly Func<int> _getCurrentRevision;
     private readonly Action<long> _recordInputTimestamp;
     private readonly Action _requestCameraFrame;
+    private readonly Action<double>? _recordMovementSpeed;
     private readonly Func<Point3D, Vector3D, Point3D> _moveWithCollision;
     private readonly PerformancePhaseCollector _phaseTimings;
     private int _poseRevision;
@@ -34,7 +35,8 @@ internal sealed class PlayerSimulationService
         Action<long> recordInputTimestamp,
         Action requestCameraFrame,
         Func<Point3D, Vector3D, Point3D> moveWithCollision,
-        PerformancePhaseCollector phaseTimings)
+        PerformancePhaseCollector phaseTimings,
+        Action<double>? recordMovementSpeed = null)
     {
         _mouseInput = mouseInput;
         _snapshots = snapshots;
@@ -43,6 +45,7 @@ internal sealed class PlayerSimulationService
         _getCurrentRevision = getCurrentRevision;
         _recordInputTimestamp = recordInputTimestamp;
         _requestCameraFrame = requestCameraFrame;
+        _recordMovementSpeed = recordMovementSpeed;
         _moveWithCollision = moveWithCollision;
         _phaseTimings = phaseTimings;
     }
@@ -123,6 +126,7 @@ internal sealed class PlayerSimulationService
 
                 bool inputActive = false;
                 bool requestCameraFrame = false;
+                double actualMovementSpeed = 0;
                 lock (_poseSync)
                 {
                     if (!_poseInitialized || _poseRevision != revision ||
@@ -148,10 +152,14 @@ internal sealed class PlayerSimulationService
                         _yaw, movementKeys, dt, _getMoveSpeed());
                     if (move.LengthSquared > 1e-8)
                     {
+                        Point3D previousEye = _eye;
                         Point3D movedEye = _moveWithCollision(
                             _eye, new Vector3D(move.X, move.Y, move.Z));
-                        cameraChanged |= (movedEye - _eye).LengthSquared > 1e-12;
+                        Vector3D actualDelta = movedEye - previousEye;
+                        cameraChanged |= actualDelta.LengthSquared > 1e-12;
                         _eye = movedEye;
+                        if (dt > 1e-5)
+                            actualMovementSpeed = actualDelta.Length / dt;
                     }
 
                     if (cameraChanged && revision == _getCurrentRevision())
@@ -163,6 +171,9 @@ internal sealed class PlayerSimulationService
                     }
                 }
 
+                // Report collision-resolved velocity, not held keys or requested input.
+                _recordMovementSpeed?.Invoke(actualMovementSpeed);
+
                 if (requestCameraFrame)
                     _requestCameraFrame();
 
@@ -173,7 +184,11 @@ internal sealed class PlayerSimulationService
         }
         catch (OperationCanceledException) { }
         catch (ObjectDisposedException) { }
-        finally { timer.Dispose(); }
+        finally
+        {
+            timer.Dispose();
+            _recordMovementSpeed?.Invoke(0);
+        }
     }
 
     private static bool ApplyLookDelta(ref double yaw, ref double pitch, double rawDx, double rawDy, double sensitivity)
