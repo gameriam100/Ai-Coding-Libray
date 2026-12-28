@@ -10,9 +10,11 @@ internal static class Program
             NewEnginePayloadDiagnostics.RunAll();
             NewEngineRegionDiagnostics.RunAll();
             NewEngineRepresentationDiagnostics.RunAll();
+            NewEngineEditServiceDiagnostics.RunAll();
             Console.WriteLine("PASS: new engine canonical cells, custom shapes, uniform/repeated microvoxels, immutable snapshots, and revision invalidation completed.");
             Console.WriteLine("PASS: bounded model tile snapshots and region revision invalidation completed.");
             Console.WriteLine("PASS: model-to-chunk state transitions, conversion staleness, and finite edit reach completed.");
+            Console.WriteLine("PASS: model-only edit refusal, atomic batch validation, and finite-range edit transactions completed.");
             Console.WriteLine("PASS: new engine chunk addressing, authoritative voxel edits, immutable snapshots, and concurrent writes completed.");
 
             foreach (RleStorageDiagnosticResult result in RleVoxelStorageDiagnostics.RunAll(CancellationToken.None))
