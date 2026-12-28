@@ -48,8 +48,7 @@
     <Resource Include="Assets/UI/frame-button.png" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Assets/SFX/*.wav" LogicalName="SFX.%(Filename)" />
-    <EmbeddedResource Include="Assets/Music/*.wav" LogicalName="Music.%(Filename)" />
+    <EmbeddedResource Include="Assets/VoxelForge_AudioAssets.zip" LogicalName="VoxelForge.AudioAssets.zip" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Assets/Textures/block_texture_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
