@@ -23,6 +23,8 @@ public partial class MainWindow
         _chunkDirtySince.Remove(key);
         _chunkMeshesStale.Remove(key);
         SetChunkBytes(key, ChunkCost(mesh));
+        ChunkLifecycleRecorder.Record("upload-queued", (key.X, key.Y, key.Z),
+            mesh.VertexCount, mesh.IndexCount, $"empty={mesh.IsEmpty}; far={mesh.FarOnly}; version={version}");
         _renderBackend.SetChunkMesh(key.X, key.Y, key.Z, mesh);
         RequestViewportRender();
     }
@@ -270,6 +272,7 @@ public partial class MainWindow
                 _chunkMeshRemovalBuffer.Add(key);
         foreach (var key in _chunkMeshRemovalBuffer)
         {
+            ChunkLifecycleRecorder.Record("stream-removed", (key.X, key.Y, key.Z), detail: "outside wanted range and not cached");
             RemoveChunkVisual(key, invalidateViewport: false);
             removedAny = true;
         }
