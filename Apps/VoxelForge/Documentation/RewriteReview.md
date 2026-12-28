@@ -90,14 +90,12 @@ New foundation diagnostics cover signed coordinate boundaries, cross-chunk batch
 
 See `Documentation/EngineRewriteCompatibility.md` for legacy systems that must be replaced or adapted and the custom-shape/microvoxel data-model blocker. No legacy renderer or world store has been connected to the replacement engine.
 
-## Updated hybrid rendering plan
+## Updated model-to-chunk streaming plan
 
-The initial rewrite outline proposed merging distant chunks into cluster meshes. This is no longer the default design because it couples edit invalidation, culling, resource lifetime, and upload cost across multiple chunks.
+The previous per-chunk far-LOD plan is superseded by the user's latest direction. Distant areas are represented by bounded 3D model tiles. As the player approaches, the engine materializes the relevant 16³ editable chunks from the same authoritative region source. Model tiles remain visible while conversion runs and are replaced only when chunks, local meshes, and collision are ready.
 
-**Decision:** keep one independent mesh/LOD resource per chunk at all render distances. Reduce draw-call overhead by batching submission commands, not by joining chunk geometry. Use spatial groups only for coarse visibility and streaming priority, then test and draw visible chunks individually.
+The model mesh is not the source of truth. The canonical region payload/generation recipe plus edit journal must preserve exact materials, custom 3D block occupancy, microvoxels, and metadata. Do not voxelize the simplified GPU model as the only way to recover editable data.
 
-**Far detail:** use revision-keyed cached/precomputed per-chunk LODs. Build missing LODs from immutable snapshots on low-priority workers with strict job and upload budgets. Keep the current valid mesh until a replacement is ready. Do not run synchronous far-mesh conversion or rebuild a multi-chunk object after an edit. Optional pre-baked cluster geometry is out of scope for the default editable-world path.
+Interaction is finite: remove all infinite-range paths and start with a hard maximum of 4 world blocks for both mining and placing. ModelOnly and PreparingChunks regions reject selection and edits at the engine transaction layer. Start chunk preparation at least one 16-block chunk before the player can reach that interaction boundary.
 
-This changes the current compatibility table: legacy far-chunk rendering and the old near/far transitions must be replaced by a single per-chunk representation manager. It also changes the scheduler and eviction rule: they must use the same per-chunk owner/LOD state, so distance, culling, LOD, memory pressure, and upload limits cannot disagree.
-
-The canonical material-only store remains a foundation and must be expanded to hold custom block shapes and microvoxel descriptors before those features can migrate.
+The representation manager owns ModelOnly, PreparingChunks, EditableChunks, and ReturningToModel transitions with hysteresis. Render distance, culling, collision residency, memory/eviction, and GPU upload budgets all use this same ownership state. Chunks may return to model representation only after edits are committed and the updated model is ready.
