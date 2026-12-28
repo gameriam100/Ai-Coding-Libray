@@ -105,6 +105,9 @@ public sealed class RenderDistanceBudgetController
     private TimeSpan _allocationFailureHold;
     private int _allocationFailureStreak;
     private int _admissionsRemaining;
+    private int _nearChunkAdmissionsRemaining;
+    private double _nearChunkTokens;
+    private bool _nearChunkPreparationAllowed;
     private long _uploadBytesRemaining;
 
     public RenderDistanceBudgetDecision Update(
@@ -201,6 +204,7 @@ public sealed class RenderDistanceBudgetController
             if (_allocationFailureHold > TimeSpan.Zero)
             {
                 rate = 0;
+                nearChunkRate = 0;
                 pressure = RenderResourcePressure.AllocationBackoff;
             }
 
@@ -235,6 +239,14 @@ public sealed class RenderDistanceBudgetController
             int maximumRadius = canExpand
                 ? Math.Min(requestedRadiusChunks, checked(currentRadiusChunks + radiusStep))
                 : Math.Min(requestedRadiusChunks, currentRadiusChunks);
+
+            _nearChunkPreparationAllowed = nearChunkCapacityAvailable &&
+                pressure != RenderResourcePressure.AllocationBackoff;
+            _nearChunkTokens = _nearChunkPreparationAllowed
+                ? Math.Min(4.0, _nearChunkTokens + nearChunkRate * elapsed.TotalSeconds)
+                : 0;
+            _nearChunkAdmissionsRemaining = (int)Math.Floor(_nearChunkTokens);
+            _nearChunkTokens -= _nearChunkAdmissionsRemaining;
 
             long uploadBudget = Math.Min(
                 telemetry.ConfiguredUploadLimitBytesPerFrame,
@@ -285,6 +297,31 @@ public sealed class RenderDistanceBudgetController
     public int FarModelTileAdmissionsRemaining
     {
         get { lock (_sync) return _admissionsRemaining; }
+    }
+
+    public bool AllowNearChunkPreparation
+    {
+        get { lock (_sync) return _nearChunkPreparationAllowed && _nearChunkAdmissionsRemaining > 0; }
+    }
+
+    public bool TryConsumeNearChunkAdmission()
+    {
+        lock (_sync)
+        {
+            if (!_nearChunkPreparationAllowed || _nearChunkAdmissionsRemaining <= 0)
+                return false;
+            _nearChunkAdmissionsRemaining--;
+            return true;
+        }
+    }
+
+    public void ReturnNearChunkAdmission()
+    {
+        lock (_sync)
+        {
+            if (_nearChunkPreparationAllowed)
+                _nearChunkAdmissionsRemaining = Math.Min(4, _nearChunkAdmissionsRemaining + 1);
+        }
     }
 
     public void ReturnFarModelTileAdmission()
