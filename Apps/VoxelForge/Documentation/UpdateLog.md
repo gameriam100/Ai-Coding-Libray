@@ -269,3 +269,8 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 
 - Added randomized upload-budget, asynchronous build-generation, ray-payload/proxy, and chunk-command ordering tests.
 - Extracted the production upload selector and command coalescing rules so tests exercise the same logic used by the renderer.
+
+## 2026-12-28 — Ten startup chunk regression tests added to the app
+
+- Added cold-start atlas gating, source snapshot integrity, CPU mesh completeness, atlas layout revision, GPU transaction failure, slot reuse, eviction recovery, six-direction ray hits, visibility changes, and out-of-order worker completion tests.
+- Wired the suite into the app's Run Full Tests button and the standalone regression test project.
