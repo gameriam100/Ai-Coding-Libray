@@ -526,6 +526,17 @@ internal static class RegionLodDiagnostics
             }
             Require(negativeX && positiveX && negativeY && positiveY && negativeZ && positiveZ,
                 $"Independent chunk LOD {level} must retain all six outer boundary faces.");
+
+            // The adjacent chunk owns its own opposing boundary face. Its build cannot
+            // cull the face above because the two chunks are never passed to one mesher.
+            PackedVoxelVertex[] adjacent = FarRegionMesher.BuildChunkLod(chunk, 0, chunkY, chunkZ, level);
+            bool adjacentNegativeX = false;
+            foreach (PackedVoxelVertex vertex in adjacent)
+            {
+                var p = Position(vertex);
+                adjacentNegativeX |= MathF.Abs(p.X) < 0.01f && vertex.Normal == 3;
+            }
+            Require(adjacentNegativeX, $"Adjacent chunk LOD {level} lost its independently owned boundary face.");
         }
 
         Require(FarRegionMesher.BuildChunkLod(new FarChunk(null, Array.Empty<FarBox>()),
