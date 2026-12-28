@@ -1,4 +1,5 @@
 using VoxelForge.Engine.ModelGeneration;
+using VoxelForge.Engine.Streaming;
 using VoxelForge.Engine.World;
 
 namespace VoxelForge.Native;
@@ -7,6 +8,7 @@ internal static class NewEngineModelPipelineDiagnostics
 {
     public static void RunAll()
     {
+        BudgetGateRejectsFarTileQueue();
         var world = new VoxelWorldStore();
         WorldRegionCoordinate region = new(0, 0, 0);
         world.SetVoxel(0, 0, 0, 1);
@@ -54,6 +56,58 @@ internal static class NewEngineModelPipelineDiagnostics
         finally
         {
             builder.Release.Set();
+            coordinator.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    private static void BudgetGateRejectsFarTileQueue()
+    {
+        var world = new VoxelWorldStore();
+        world.SetVoxel(0, 0, 0, 1);
+        var governor = new RenderDistanceBudgetController();
+        var coordinator = new RegionModelBuildCoordinator(world);
+        try
+        {
+            var constrained = new RenderResourceTelemetry(
+                gpuBudgetBytes: 1024L * 1024 * 1024,
+                gpuResidentBytes: 980L * 1024 * 1024,
+                gpuPendingUploadBytes: 0,
+                ramBudgetBytes: 8192L * 1024 * 1024,
+                ramResidentBytes: 1024L * 1024 * 1024,
+                estimatedFarTileGpuBytes: 64L * 1024 * 1024,
+                estimatedFarTileRamBytes: 32L * 1024 * 1024,
+                estimatedNearChunkGpuBytes: 8L * 1024 * 1024,
+                estimatedNearChunkRamBytes: 8L * 1024 * 1024,
+                configuredUploadLimitBytesPerFrame: 8L * 1024 * 1024,
+                gpuAllocationFailuresSinceSample: 0,
+                averageFrameTimeMilliseconds: 12,
+                targetFrameTimeMilliseconds: 16.67);
+            governor.Update(constrained, 32, 4, TimeSpan.FromSeconds(2));
+            Check(!coordinator.TryQueueFar(region, governor),
+                "Far model build bypassed the resource reserve.");
+
+            var healthy = new RenderResourceTelemetry(
+                1024L * 1024 * 1024,
+                128L * 1024 * 1024,
+                0,
+                8192L * 1024 * 1024,
+                1024L * 1024 * 1024,
+                32L * 1024 * 1024,
+                16L * 1024 * 1024,
+                8L * 1024 * 1024,
+                8L * 1024 * 1024,
+                8L * 1024 * 1024,
+                0,
+                12,
+                16.67);
+            governor.Update(healthy, 32, 4, TimeSpan.FromSeconds(2));
+            Check(coordinator.TryQueueFar(region, governor),
+                "Far model build was not admitted after resource headroom recovered.");
+            Check(!coordinator.TryQueueFar(new WorldRegionCoordinate(1, 0, 0), governor),
+                "Far model scheduler exceeded its one-use resource admission tokens.");
+        }
+        finally
+        {
             coordinator.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
     }
