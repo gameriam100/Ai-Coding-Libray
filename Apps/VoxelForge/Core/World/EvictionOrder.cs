@@ -84,6 +84,37 @@ internal static class GpuRoom
     });
 
     /// <summary>
+    /// A GPU eviction is allowed only when every chunk affected by the candidate is
+    /// wholly outside the configured active render distance. DrawnDistance is deliberately
+    /// not used here: adaptive frame pacing may shorten the current draw distance, but it
+    /// must not make chunks inside the user's active view eligible for eviction.
+    /// Missing focus data fails closed so an uninitialized/stale camera cannot evict
+    /// potentially visible content.
+    /// </summary>
+    public static bool CanEvict(in RoomCandidate candidate, StreamingFocus? focus)
+    {
+        if (focus is null || !double.IsFinite(focus.ActiveRenderBlocks) ||
+            focus.ActiveRenderBlocks <= 0 || focus.ActiveVerticalChunks < 0)
+            return false;
+
+        int count = candidate.Region ? 8 : 1;
+        for (int i = 0; i < count; i++)
+        {
+            var chunk = candidate.Region
+                ? (candidate.Key.X * 2 + (i & 1),
+                   candidate.Key.Y * 2 + ((i >> 1) & 1),
+                   candidate.Key.Z * 2 + (i >> 2))
+                : candidate.Key;
+            if (StreamingPolicy.IsWithinActiveRenderDistance(
+                chunk.Item1, chunk.Item2, chunk.Item3,
+                focus.X, focus.Y, focus.Z, focus.ActiveRenderBlocks,
+                focus.ActiveVerticalChunks))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
     /// The next one to drop for <paramref name="incoming"/>; false when nothing farther is
     /// left, and the incoming one has to go. A region counts as farther only when a view
     /// radius that drops it still keeps the incoming one.
