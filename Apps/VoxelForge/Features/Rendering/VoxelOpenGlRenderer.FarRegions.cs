@@ -10,7 +10,7 @@ internal sealed partial class VoxelOpenGlRenderer
         public long BuiltRevision = -1;
         public bool HasMesh;
         public int Offset, Capacity, VertexCount;
-        public long RefusedRevision = -1, RefusedAtFree;
+        public long RefusedRevision = -1, RefusedAtCapacityEpoch;
     }
 
     private readonly Dictionary<(int X, int Y, int Z), FarChunk> _farChunks = new();
