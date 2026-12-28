@@ -131,15 +131,19 @@ internal static class NewEngineRenderDistanceBudgetDiagnostics
             currentRadiusChunks: 0,
             elapsed: TimeSpan.FromSeconds(2));
 
-        Check(decision.MaximumUploadBytesThisFrame <= 6 * Mb,
+        Check(decision.MaximumUploadBytesThisFrame <= 8 * Mb,
             "The governor expanded the configured upload limit.");
         long remaining = governor.GpuUploadBytesRemaining;
         Check(remaining == decision.MaximumUploadBytesThisFrame,
             "The upload token budget does not match the decision.");
-        Check(governor.TryConsumeGpuUploadBytes(4 * Mb),
-            "An upload within the current-frame allowance was rejected.");
-        Check(!governor.TryConsumeGpuUploadBytes(3 * Mb),
-            "The upload scheduler allowed a burst beyond the remaining frame budget.");
+        Check(governor.NearGpuUploadBytesRemaining == 4 * Mb,
+            "The near ring did not receive its reserved upload share.");
+        Check(governor.TryConsumeGpuUploadBytes(4 * Mb, nearChunk: true),
+            "A near-chunk upload within the current-frame allowance was rejected.");
+        Check(!governor.TryConsumeGpuUploadBytes(1, nearChunk: true),
+            "The upload scheduler allowed a near chunk to exceed its frame share.");
+        Check(governor.FarGpuUploadBytesRemaining <= 4 * Mb,
+            "Far uploads consumed the near chunk upload reserve.");
         Check(governor.GpuUploadBytesRemaining == remaining - 4 * Mb,
             "Upload byte accounting was not decremented correctly.");
     }
