@@ -81,6 +81,7 @@ internal static class NewEngineModelPipelineDiagnostics
     {
         var world = new VoxelWorldStore();
         world.SetVoxel(0, 0, 0, 1);
+        world.SetVoxel(32, 0, 0, 2);
         var governor = new RenderDistanceBudgetController();
         var coordinator = new RegionModelBuildCoordinator(world);
         WorldRegionCoordinate region = new(0, 0, 0);
