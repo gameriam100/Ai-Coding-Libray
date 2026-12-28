@@ -14,6 +14,7 @@ internal static class MergedMeshDiagnostics
     {
         VerifyBinaryGreedyCoverage();
         VerifyBinaryGreedyMerges();
+        VerifyBinaryGreedyParallelIsolation();
         VerifyCubeFaceVertices();
         VerifyBakedCoverage();
         VerifyFarRegion();
@@ -101,6 +102,38 @@ internal static class MergedMeshDiagnostics
             int perSide = (size + 15) / 16;
             Check(quads.Count == 6 * perSide * perSide, "A solid volume did not merge into maximal quads.");
         }
+    }
+
+    private static void VerifyBinaryGreedyParallelIsolation()
+    {
+        const int size = 32, padded = size + 2;
+        var materials = new ushort[size * size * size];
+        var occupancy = new byte[padded * padded * padded];
+        for (int z = 0; z < size; z++)
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            int index = x + size * (y + size * z);
+            if (((x * 17 + y * 11 + z * 7) % 5) != 0)
+                materials[index] = (ushort)(1 + (x + y + z) % 3);
+            if (((x * 13 + y * 5 + z * 19) % 4) != 0)
+                occupancy[x + 1 + padded * (y + 1 + padded * (z + 1))] = 1;
+        }
+
+        List<GreedyMeshQuad> Build()
+        {
+            var result = new List<GreedyMeshQuad>();
+            BinaryGreedyMesher.Mesh(size, materials, occupancy, result, true, 16);
+            return result;
+        }
+
+        GreedyMeshQuad[] expected = Build().ToArray();
+        Parallel.For(0, 12, _ =>
+        {
+            GreedyMeshQuad[] actual = Build().ToArray();
+            Check(actual.SequenceEqual(expected),
+                "Concurrent greedy meshing shared or corrupted pooled scratch buffers.");
+        });
     }
 
     private static void VerifyCubeFaceVertices()
