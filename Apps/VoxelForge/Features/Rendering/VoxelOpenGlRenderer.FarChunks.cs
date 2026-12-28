@@ -225,11 +225,13 @@ internal sealed partial class VoxelOpenGlRenderer
 
         victim.Swap.Drop();
         for (int level = 1; level <= RegionLod.Levels; level++)
+            FreeFarMesh(victim.At(level), forget: true);
+        long refusedAtFree = _vertexFrees;
+        for (int level = 1; level <= RegionLod.Levels; level++)
         {
             FarMesh mesh = victim.At(level);
-            FreeFarMesh(mesh, forget: true);
             mesh.RefusedRevision = victim.Revision;
-            mesh.RefusedAtFree = _vertexFrees;
+            mesh.RefusedAtFree = refusedAtFree;
         }
         System.Diagnostics.Trace.WriteLine(
             $"[VoxelForge GPU far-chunk LOD eviction] chunk={victimKey} reason=vertex-buffer pressure fallbackRetained=true");
