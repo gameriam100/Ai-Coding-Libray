@@ -435,9 +435,14 @@ internal sealed partial class VoxelOpenGlRenderer
                     ChunkLifecycleRecorder.RecordOnce("drawn-full", key,
                         chunk.Mesh.VertexCount, chunk.Mesh.IndexCount, $"baseVertex={chunk.Mesh.BaseVertex}");
                 }
+                else if (_rayChunks.TryGetValue(key, out RayChunkGpu? rayOnly))
+                    ChunkLifecycleRecorder.RecordOnce("visible-ray-only", key,
+                        rayOnly.Volume.Boxes.Length, rayOnly.Volume.Shapes.Length,
+                        $"no triangle indices; ray cells={rayOnly.Volume.Cells.Length}");
                 else
-                    ChunkLifecycleRecorder.RecordOnce("visible-no-full-geometry", key,
-                        chunk.Mesh.VertexCount, chunk.Mesh.IndexCount, "visible but index count is zero");
+                    ChunkLifecycleRecorder.RecordOnce("visible-no-geometry", key,
+                        chunk.Mesh.VertexCount, chunk.Mesh.IndexCount,
+                        $"no triangle indices; far={(chunk.Mesh.Far?.IsEmpty == false)}");
                 continue;
             }
 
@@ -455,6 +460,10 @@ internal sealed partial class VoxelOpenGlRenderer
                     ChunkLifecycleRecorder.RecordOnce("drawn-transition", key,
                         chunk.Mesh.VertexCount, chunk.Mesh.IndexCount, $"from={swap.From}; to={swap.Level}");
                 }
+                else if (_rayChunks.TryGetValue(key, out RayChunkGpu? rayOnly))
+                    ChunkLifecycleRecorder.RecordOnce("visible-ray-only-transition", key,
+                        rayOnly.Volume.Boxes.Length, rayOnly.Volume.Shapes.Length,
+                        $"from={swap.From}; to={swap.Level}");
                 else
                     ChunkLifecycleRecorder.RecordOnce("visible-no-lod-geometry", key,
                         chunk.Mesh.VertexCount, chunk.Mesh.IndexCount, $"from={swap.From}; to={swap.Level}");
