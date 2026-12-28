@@ -20,6 +20,7 @@ public partial class MainWindow
 {
     private void InitializePositionalAudio()
     {
+        if (Interlocked.Exchange(ref _audioInitializationStarted, 1) != 0) return;
         _ = Task.Run(() =>
         {
             PositionalAudioEngine? audio = null;
