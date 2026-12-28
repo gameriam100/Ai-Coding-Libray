@@ -171,6 +171,8 @@ public partial class MainWindow : Window
         public bool FrustumCullingEnabled { get; set; } = true;
         public bool RayBoundsAccelerationEnabled { get; set; } = true;
         public bool MultiDrawSubmissionEnabled { get; set; } = true;
+        public bool RegionFrustumCullingEnabled { get; set; } = true;
+        public bool FrontToBackRegionSortingEnabled { get; set; } = true;
         public string GraphicsPreset { get; set; } = "";
         public int MemoryBudgetGb { get; set; } = 2;
         public double? SkyTime { get; set; }

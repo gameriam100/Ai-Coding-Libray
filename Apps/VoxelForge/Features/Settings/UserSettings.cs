@@ -101,6 +101,8 @@ public partial class MainWindow
                 FrustumCullingEnabled = _frustumCullingEnabled,
                 RayBoundsAccelerationEnabled = _rayBoundsAccelerationEnabled,
                 MultiDrawSubmissionEnabled = _multiDrawSubmissionEnabled,
+                RegionFrustumCullingEnabled = _regionFrustumCullingEnabled,
+                FrontToBackRegionSortingEnabled = _frontToBackRegionSortingEnabled,
                 GraphicsPreset = _graphicsPreset,
                 MemoryBudgetGb = _memoryBudgetGb,
                 SkyTime = _renderBackend.GetSkyTime() ?? _savedSkyTime,
@@ -214,10 +216,14 @@ public partial class MainWindow
             _frustumCullingEnabled = data.FrustumCullingEnabled;
             _rayBoundsAccelerationEnabled = data.RayBoundsAccelerationEnabled;
             _multiDrawSubmissionEnabled = data.MultiDrawSubmissionEnabled;
+            _regionFrustumCullingEnabled = data.RegionFrustumCullingEnabled;
+            _frontToBackRegionSortingEnabled = data.FrontToBackRegionSortingEnabled;
             VoxelOpenGlRenderer.CaveCulling = _caveCullingEnabled;
             VoxelOpenGlRenderer.FrustumCulling = _frustumCullingEnabled;
             VoxelOpenGlRenderer.SetRayBoundsAccelerationEnabled(_rayBoundsAccelerationEnabled);
             VoxelOpenGlRenderer.MultiDrawSubmissionEnabled = _multiDrawSubmissionEnabled;
+            VoxelOpenGlRenderer.RegionFrustumCulling = _regionFrustumCullingEnabled;
+            VoxelOpenGlRenderer.FrontToBackRegionSortingEnabled = _frontToBackRegionSortingEnabled;
             _memoryBudgetGb = Math.Clamp(data.MemoryBudgetGb, 1,
                 MemoryBudget.MaximumGigabytesFor(CpuHardware.TotalPhysicalMemoryBytes));
             _graphicsPreset = data.GraphicsPreset is "Auto" or "Low" or "Medium" or "High" or "Very High" or "Custom"
@@ -296,6 +302,8 @@ public partial class MainWindow
         FrustumCullingBox.IsChecked = _frustumCullingEnabled;
         RayBoundsAccelerationBox.IsChecked = _rayBoundsAccelerationEnabled;
         MultiDrawSubmissionBox.IsChecked = _multiDrawSubmissionEnabled;
+        RegionFrustumCullingBox.IsChecked = _regionFrustumCullingEnabled;
+        FrontToBackRegionSortingBox.IsChecked = _frontToBackRegionSortingEnabled;
         MemoryBudgetSlider.Maximum = MemoryBudget.MaximumGigabytesFor(CpuHardware.TotalPhysicalMemoryBytes);
         MemoryBudgetSlider.Value = _memoryBudgetGb;
         MemoryBudgetValue.Text = $"{_memoryBudgetGb} GB";

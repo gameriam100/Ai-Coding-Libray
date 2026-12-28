@@ -127,7 +127,7 @@ public partial class MainWindow
         _rayProxyRenderingEnabled = enabled;
         RemeshBuiltChunks();
         RequestViewportRender();
-        SaveUserSettings();
+        SaveUserSettingsNow();
     }
 
     private void CullingDiagnostics_Changed(object sender, RoutedEventArgs e)
@@ -138,7 +138,7 @@ public partial class MainWindow
         VoxelOpenGlRenderer.CaveCulling = _caveCullingEnabled;
         VoxelOpenGlRenderer.FrustumCulling = _frustumCullingEnabled;
         RequestViewportRender();
-        SaveUserSettings();
+        SaveUserSettingsNow();
     }
 
     private void AdditionalRenderFeatures_Changed(object sender, RoutedEventArgs e)
@@ -146,10 +146,14 @@ public partial class MainWindow
         if (_suppressUiEvents || !IsLoaded) return;
         _rayBoundsAccelerationEnabled = RayBoundsAccelerationBox.IsChecked == true;
         _multiDrawSubmissionEnabled = MultiDrawSubmissionBox.IsChecked == true;
+        _regionFrustumCullingEnabled = RegionFrustumCullingBox.IsChecked == true;
+        _frontToBackRegionSortingEnabled = FrontToBackRegionSortingBox.IsChecked == true;
         VoxelOpenGlRenderer.SetRayBoundsAccelerationEnabled(_rayBoundsAccelerationEnabled);
         VoxelOpenGlRenderer.MultiDrawSubmissionEnabled = _multiDrawSubmissionEnabled;
+        VoxelOpenGlRenderer.RegionFrustumCulling = _regionFrustumCullingEnabled;
+        VoxelOpenGlRenderer.FrontToBackRegionSortingEnabled = _frontToBackRegionSortingEnabled;
         RequestViewportRender();
-        SaveUserSettings();
+        SaveUserSettingsNow();
     }
 
     private void GraphicsPreset_SelectionChanged(object sender, SelectionChangedEventArgs e)

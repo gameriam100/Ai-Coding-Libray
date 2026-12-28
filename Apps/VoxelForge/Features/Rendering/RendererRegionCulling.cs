@@ -159,7 +159,8 @@ internal sealed partial class VoxelOpenGlRenderer
         _regionSortCameraPosition = camera.Position;
         _frontToBackRegions.Clear();
         _frontToBackRegions.AddRange(_residentRegions);
-        _frontToBackRegions.Sort(_frontToBackRegionComparer);
+        if (FrontToBackRegionSortingEnabled)
+            _frontToBackRegions.Sort(_frontToBackRegionComparer);
         UpdateCaveVisibility(camera, renderDistance, verticalRenderDistance);
 
         Vector3 forward = camera.Forward.LengthSquared > 1e-8f
@@ -340,7 +341,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private static bool IsRegionInFrustum(GraphicsRegionKey region, RenderFrustum frustum)
     {
-        if (!FrustumCulling) return true;
+        if (!FrustumCulling || !RegionFrustumCulling) return true;
         const float regionBoundingRadius = 27.713f;
         Vector3 center = new(region.X * 32f + 16f, region.Y * 32f + 16f, region.Z * 32f + 16f);
         return frustum.IntersectsSphere(center, regionBoundingRadius);

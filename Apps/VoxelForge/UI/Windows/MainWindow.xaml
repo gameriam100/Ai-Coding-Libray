@@ -193,6 +193,8 @@
         <CheckBox x:Name="PixelCrispUpscalingBox" Content="Sharp upscale" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
         <CheckBox x:Name="CaveCullingBox" Content="Cave culling" IsChecked="True" Checked="CullingDiagnostics_Changed" Unchecked="CullingDiagnostics_Changed" />
         <CheckBox x:Name="FrustumCullingBox" Content="Frustum culling" IsChecked="True" Checked="CullingDiagnostics_Changed" Unchecked="CullingDiagnostics_Changed" />
+        <CheckBox x:Name="RegionFrustumCullingBox" Content="Region pre-cull" ToolTip="Disables only the region-level frustum early-out; per-chunk frustum checks remain active." IsChecked="True" Checked="AdditionalRenderFeatures_Changed" Unchecked="AdditionalRenderFeatures_Changed" />
+        <CheckBox x:Name="FrontToBackRegionSortingBox" Content="Front-to-back order" ToolTip="Sorts regions front to back to reduce overdraw. Turn off to compare unsorted region drawing." IsChecked="True" Checked="AdditionalRenderFeatures_Changed" Unchecked="AdditionalRenderFeatures_Changed" />
         <CheckBox x:Name="BlockAmbientOcclusionBox" Content="Soft shadows" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
         <CheckBox x:Name="BlockSunlightShadingBox" Content="Sunlight" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
         <CheckBox x:Name="BlockAtmosphericFadeBox" Content="Far fade" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
