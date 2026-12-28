@@ -212,13 +212,13 @@ internal sealed partial class VoxelOpenGlRenderer
 
         int visibleChunkCount = 0;
         int drawSubmissionCount = 0;
-        void Count(int drawn)
+        void Count((int VisibleChunks, int DrawCalls) result)
         {
-            if (drawn == 0) return;
-            visibleChunkCount += drawn;
-            drawSubmissionCount++;
-            _lastChunkDrawCalls++;
-            _lastTotalDrawCalls++;
+            if (result.VisibleChunks == 0) return;
+            visibleChunkCount += result.VisibleChunks;
+            drawSubmissionCount += result.DrawCalls;
+            _lastChunkDrawCalls += result.DrawCalls;
+            _lastTotalDrawCalls += result.DrawCalls;
         }
 
         _farDrawnChunks.Clear();
@@ -334,7 +334,7 @@ internal sealed partial class VoxelOpenGlRenderer
     }
 
     private bool IsChunkDrawable(in RenderChunkEntry chunk, in RenderFrustum frustum) =>
-        _visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ) &&
+        (!CaveCulling || _visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ)) &&
         (!FrustumCulling || frustum.IntersectsSphere(
             new Vector3(chunk.ChunkX * 16f + 8f, chunk.ChunkY * 16f + 8f, chunk.ChunkZ * 16f + 8f), 13.8565f));
 
@@ -377,7 +377,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 frustumCulled++;
                 continue;
             }
-            if (!_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
+            if (CaveCulling && !_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
             {
                 ChunkLifecycleRecorder.RecordOnce("culled-cave", (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ));
                 caveCulled++;
@@ -395,10 +395,10 @@ internal sealed partial class VoxelOpenGlRenderer
         return false;
     }
 
-    private int DrawChunkRegion(RenderRegionEntry regionEntry, in BlockUniforms uniforms,
+    private (int VisibleChunks, int DrawCalls) DrawChunkRegion(RenderRegionEntry regionEntry, in BlockUniforms uniforms,
         List<RenderChunkEntry> residentChunks, RenderFrustum frustum, Matrix4 viewProjection, double now)
     {
-        int fullCount = 0, farCount = 0, visibleChunks = 0;
+        int fullCount = 0, farCount = 0, visibleChunks = 0, drawCalls = 0;
         Array.Clear(_regionLightSlots);
         GraphicsRegionKey region = regionEntry.Region;
         for (int i = 0; i < regionEntry.ChunkCount; i++)
@@ -497,17 +497,43 @@ internal sealed partial class VoxelOpenGlRenderer
         if (fullCount > 0)
         {
             GL.Uniform1(uniforms.Fade, 0);
-            GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles, _multiDrawCounts,
-                DrawElementsType.UnsignedInt, _multiDrawOffsets, fullCount, _multiDrawBaseVertices);
+            if (MultiDrawSubmissionEnabled)
+            {
+                GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles, _multiDrawCounts,
+                    DrawElementsType.UnsignedInt, _multiDrawOffsets, fullCount, _multiDrawBaseVertices);
+                drawCalls++;
+            }
+            else
+            {
+                for (int i = 0; i < fullCount; i++)
+                {
+                    GL.DrawElementsBaseVertex(PrimitiveType.Triangles, _multiDrawCounts[i],
+                        DrawElementsType.UnsignedInt, _multiDrawOffsets[i], _multiDrawBaseVertices[i]);
+                    drawCalls++;
+                }
+            }
         }
         if (farCount > 0)
         {
             GL.Uniform1(uniforms.Fade, 0);
-            GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles, _farMultiDrawCounts,
-                DrawElementsType.UnsignedInt, _farMultiDrawOffsets, farCount, _farMultiDrawBaseVertices);
+            if (MultiDrawSubmissionEnabled)
+            {
+                GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles, _farMultiDrawCounts,
+                    DrawElementsType.UnsignedInt, _farMultiDrawOffsets, farCount, _farMultiDrawBaseVertices);
+                drawCalls++;
+            }
+            else
+            {
+                for (int i = 0; i < farCount; i++)
+                {
+                    GL.DrawElementsBaseVertex(PrimitiveType.Triangles, _farMultiDrawCounts[i],
+                        DrawElementsType.UnsignedInt, _farMultiDrawOffsets[i], _farMultiDrawBaseVertices[i]);
+                    drawCalls++;
+                }
+            }
             Interlocked.Add(ref _lastFarRegionDrawCount, farCount);
         }
-        return visibleChunks;
+        return (visibleChunks, drawCalls);
     }
 
     private int DrawFarChunkForm(RenderChunkEntry chunk, FarChunkLod state, int level, int fade,

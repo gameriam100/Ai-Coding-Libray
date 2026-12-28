@@ -298,3 +298,9 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 ## 2026-12-28 — Add compact feature and optimization controls
 
 - Group optional renderer and engine switches in one page, including ray-proxy rendering.
+
+
+## 2026-12-28 — Keep complex blocks visible with ray proxies disabled
+
+- Route complex custom shapes through regular chunk meshes when ray proxies are disabled; retain current proxies until replacement meshes upload.
+- Save cave/frustum culling preferences and add ray-bounds and multi-draw diagnostic switches.

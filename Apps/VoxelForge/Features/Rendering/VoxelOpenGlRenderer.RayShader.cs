@@ -13,10 +13,10 @@ namespace VoxelForge.Native;
 internal sealed partial class VoxelOpenGlRenderer
 {
     private static int _rayChunkDrawingEnabled = 1;
-    private static int _rayChunkDrawingPreferenceEnabled = 1;
+    private static int _rayBoundsAccelerationEnabled = 1;
 
-    internal static void SetRayChunkDrawingEnabled(bool enabled) =>
-        Volatile.Write(ref _rayChunkDrawingPreferenceEnabled, enabled ? 1 : 0);
+    internal static void SetRayBoundsAccelerationEnabled(bool enabled) =>
+        Volatile.Write(ref _rayBoundsAccelerationEnabled, enabled ? 1 : 0);
 
     internal static void SetRayChunkDrawingForDiagnostics(bool enabled) =>
         Volatile.Write(ref _rayChunkDrawingEnabled, enabled ? 1 : 0);
@@ -402,7 +402,6 @@ internal sealed partial class VoxelOpenGlRenderer
         Vector3 sunDirection, float ambientIntensity, float directIntensity, Vector3 sunColor)
     {
         if (Volatile.Read(ref _rayChunkDrawingEnabled) == 0 ||
-            Volatile.Read(ref _rayChunkDrawingPreferenceEnabled) == 0 ||
             _rayPlain.Handle == 0 || _rayChunks.Count == 0)
         {
             Interlocked.Exchange(ref _lastRayVoxelInstanceCount, 0);
@@ -458,6 +457,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 bool inside = Around(box, out Vector3 min, out Vector3 max);
                 Vector3 center = (min + max) * 0.5f - camera.Position;
                 float distance = camera.Orthographic ? Vector3.Dot(center, forward) : center.LengthSquared;
+                int boundsTest = volume.TestsBounds && Volatile.Read(ref _rayBoundsAccelerationEnabled) != 0 ? 1 : 0;
                 _rayVisible.Add((distance, new RayInstance
                 {
                     Origin = origin,
@@ -465,7 +465,7 @@ internal sealed partial class VoxelOpenGlRenderer
                     MaxX = (ushort)box.MaxX, MaxY = (ushort)box.MaxY, MaxZ = (ushort)box.MaxZ,
                     CellSlot = (uint)ray.CellSlot | ((uint)_rayFadeChunks.GetValueOrDefault((chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ)) << 16), LightSlot = (uint)chunk.Mesh.LightSlot,
                     MaskLow = (uint)volume.CoarseMask, MaskHigh = (uint)(volume.CoarseMask >> 32)
-                }, (volume.TestsBounds ? 1 : 0) | (inside ? 2 : 0)));
+                }, boundsTest | (inside ? 2 : 0)));
             }
             int submittedBoxes = _rayVisible.Count - before;
             ChunkLifecycleRecorder.RecordOnce(submittedBoxes > 0 ? "ray-proxies-visible" : "ray-no-visible-proxies",

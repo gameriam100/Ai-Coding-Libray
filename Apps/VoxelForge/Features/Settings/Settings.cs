@@ -122,8 +122,10 @@ public partial class MainWindow
     private void RayProxyRendering_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents || !IsLoaded) return;
-        _rayProxyRenderingEnabled = RayProxyRenderingBox.IsChecked == true;
-        VoxelOpenGlRenderer.SetRayChunkDrawingEnabled(_rayProxyRenderingEnabled);
+        bool enabled = RayProxyRenderingBox.IsChecked == true;
+        if (_rayProxyRenderingEnabled == enabled) return;
+        _rayProxyRenderingEnabled = enabled;
+        RemeshBuiltChunks();
         RequestViewportRender();
         SaveUserSettings();
     }
@@ -131,9 +133,23 @@ public partial class MainWindow
     private void CullingDiagnostics_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents || !IsLoaded) return;
-        VoxelOpenGlRenderer.CaveCulling = CaveCullingBox.IsChecked == true;
-        VoxelOpenGlRenderer.FrustumCulling = FrustumCullingBox.IsChecked == true;
+        _caveCullingEnabled = CaveCullingBox.IsChecked == true;
+        _frustumCullingEnabled = FrustumCullingBox.IsChecked == true;
+        VoxelOpenGlRenderer.CaveCulling = _caveCullingEnabled;
+        VoxelOpenGlRenderer.FrustumCulling = _frustumCullingEnabled;
         RequestViewportRender();
+        SaveUserSettings();
+    }
+
+    private void AdditionalRenderFeatures_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        _rayBoundsAccelerationEnabled = RayBoundsAccelerationBox.IsChecked == true;
+        _multiDrawSubmissionEnabled = MultiDrawSubmissionBox.IsChecked == true;
+        VoxelOpenGlRenderer.SetRayBoundsAccelerationEnabled(_rayBoundsAccelerationEnabled);
+        VoxelOpenGlRenderer.MultiDrawSubmissionEnabled = _multiDrawSubmissionEnabled;
+        RequestViewportRender();
+        SaveUserSettings();
     }
 
     private void GraphicsPreset_SelectionChanged(object sender, SelectionChangedEventArgs e)

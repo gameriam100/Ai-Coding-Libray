@@ -108,18 +108,30 @@ public partial class MainWindow
 
         bool Solid(int x, int y, int z) => IsChunkOccupied(occupancy, x, y, z);
         BakedBlockShape? ShapeAt(int x, int y, int z) => shapeAt[x + 1 + 18 * (y + 1 + 18 * (z + 1))];
+        List<BakedPlacement>? fallbackRay = _rayProxyRenderingEnabled ? null : new List<BakedPlacement>(ray.Count);
         foreach (BakedPlacement placement in ray)
         {
             token.ThrowIfCancellationRequested();
             rayCells.Add(placement.X + 16 * (placement.Y + 16 * placement.Z));
             if (cullHiddenFaces && BakedChunkMesher.IsBuried(placement, Solid, ShapeAt)) continue;
-            if (EntryFor(placement) is { } entry)
+            if (EntryFor(placement) is not { } entry) continue;
+            if (fallbackRay is null)
                 assembler.Add(placement.X, placement.Y, placement.Z, entry);
+            else
+            {
+                entry.AddTo(far, placement.X, placement.Y, placement.Z);
+                fallbackRay.Add(placement);
+            }
         }
 
+        int offsetX = (key.X & 1) * RenderChunkSize;
+        int offsetY = (key.Y & 1) * RenderChunkSize;
+        int offsetZ = (key.Z & 1) * RenderChunkSize;
+        if (fallbackRay is { Count: > 0 })
+            BakedChunkMesher.Build(fallbackRay, Solid, ShapeAt, static (_, _, _, _) => 7, cullHiddenFaces,
+                offsetX, offsetY, offsetZ, output, token);
         BakedChunkMesher.Build(meshed, Solid, ShapeAt, static (_, _, _, _) => 7, cullHiddenFaces,
-            (key.X & 1) * RenderChunkSize, (key.Y & 1) * RenderChunkSize, (key.Z & 1) * RenderChunkSize,
-            output, token);
+            offsetX, offsetY, offsetZ, output, token);
     }
 
     private static Cell OffsetCell(Cell cell, int axis, int amount) => axis switch
