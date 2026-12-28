@@ -12,6 +12,7 @@ internal static class NewEngineRenderDistanceBudgetDiagnostics
         FrameTimeReducesExpansionRate();
         RamPressureAlsoLimitsFarWork();
         AdmissionsAreConsumedOnce();
+        UploadBudgetIsConsumedOnce();
     }
 
     private static void PreservesConfiguredGpuHeadroom()
@@ -121,6 +122,28 @@ internal static class NewEngineRenderDistanceBudgetDiagnostics
             "Far tile admissions were not one-use bounded slots.");
     }
 
+    private static void UploadBudgetIsConsumedOnce()
+    {
+        var governor = new RenderDistanceBudgetController();
+        RenderDistanceBudgetDecision decision = governor.Update(
+            CreateTelemetry(configuredUploadLimit: 6 * Mb),
+            requestedRadiusChunks: 32,
+            currentRadiusChunks: 0,
+            elapsed: TimeSpan.FromSeconds(2));
+
+        Check(decision.MaximumUploadBytesThisFrame <= 6 * Mb,
+            "The governor expanded the configured upload limit.");
+        long remaining = governor.GpuUploadBytesRemaining;
+        Check(remaining == decision.MaximumUploadBytesThisFrame,
+            "The upload token budget does not match the decision.");
+        Check(governor.TryConsumeGpuUploadBytes(4 * Mb),
+            "An upload within the current-frame allowance was rejected.");
+        Check(!governor.TryConsumeGpuUploadBytes(3 * Mb),
+            "The upload scheduler allowed a burst beyond the remaining frame budget.");
+        Check(governor.GpuUploadBytesRemaining == remaining - 4 * Mb,
+            "Upload byte accounting was not decremented correctly.");
+    }
+
     private static RenderResourceTelemetry CreateTelemetry(
         long gpuBudgetBytes = 1024 * Mb,
         long gpuResidentBytes = 200 * Mb,
@@ -129,7 +152,8 @@ internal static class NewEngineRenderDistanceBudgetDiagnostics
         long ramResidentBytes = 2048 * Mb,
         int gpuAllocationFailures = 0,
         double averageFrameTime = 12,
-        double targetFrameTime = 16.67) =>
+        double targetFrameTime = 16.67,
+        long configuredUploadLimit = 8 * Mb) =>
         new(
             gpuBudgetBytes,
             gpuResidentBytes,
@@ -140,7 +164,7 @@ internal static class NewEngineRenderDistanceBudgetDiagnostics
             estimatedFarTileRamBytes: 32 * Mb,
             estimatedNearChunkGpuBytes: 8 * Mb,
             estimatedNearChunkRamBytes: 8 * Mb,
-            configuredUploadLimitBytesPerFrame: 8 * Mb,
+            configuredUploadLimitBytesPerFrame: configuredUploadLimit,
             gpuAllocationFailuresSinceSample: gpuAllocationFailures,
             averageFrameTimeMilliseconds: averageFrameTime,
             targetFrameTimeMilliseconds: targetFrameTime);
