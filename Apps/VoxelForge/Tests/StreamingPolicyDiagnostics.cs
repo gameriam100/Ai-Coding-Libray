@@ -211,8 +211,10 @@ internal static class StreamingPolicyDiagnostics
         builder.SetCube(1, 2, 3, 5);
         FarChunk data = builder.Build();
         IndexedChunkMesh farOnly = IndexedChunkMesh.Empty with { FarOnly = true, Far = data };
-        Require(!farOnly.IsEmpty && (IndexedChunkMesh.Empty with { Far = data }).IsEmpty &&
-            (IndexedChunkMesh.Empty with { FarOnly = true }).IsEmpty, "Only far-only data keeps a faceless chunk.");
+        Require(!farOnly.IsEmpty && !(IndexedChunkMesh.Empty with { Far = data }).IsEmpty &&
+            (IndexedChunkMesh.Empty with { FarOnly = true }).IsEmpty &&
+            (IndexedChunkMesh.Empty with { Far = new FarChunk(null, Array.Empty<FarBox>()) }).IsEmpty,
+            "Any non-empty far snapshot keeps a faceless chunk; empty far data does not.");
 
         var again = new FarChunkBuilder();
         again.SetCube(1, 2, 3, 5);
