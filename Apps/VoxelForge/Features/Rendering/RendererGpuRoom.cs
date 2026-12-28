@@ -60,7 +60,11 @@ internal sealed partial class VoxelOpenGlRenderer
         if (!room.SpareTried)
         {
             room.SpareTried = true;
-            if (shortage == GpuShortage.Vertices && FreeSpareFarMeshes()) return true;
+            if (shortage == GpuShortage.Vertices)
+            {
+                Vector3 center = new(room.Center.X * 16f, room.Center.Y * 16f, room.Center.Z * 16f);
+                if (FreeSpareFarChunkMeshes(center) || FreeSpareFarMeshes()) return true;
+            }
         }
         if (room.Candidates is null) ListCandidates(room);
         if (room.Shortage != shortage) (room.Shortage, room.Cursor) = (shortage, 0);
