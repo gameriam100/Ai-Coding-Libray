@@ -225,16 +225,17 @@ public sealed class RegionRepresentationManager
         RepresentationWorkRequest request,
         bool meshesReady,
         bool collisionReady,
-        long currentSourceRevision)
+        VoxelWorldStore world)
     {
-        if (request.Kind != RepresentationWorkKind.PrepareChunks ||
-            !meshesReady || !collisionReady ||
-            currentSourceRevision != request.SourceRevision)
+        ArgumentNullException.ThrowIfNull(world);
+        if (request.Kind != RepresentationWorkKind.PrepareChunks || !meshesReady || !collisionReady)
             return false;
 
         lock (_sync)
         {
             if (!TryGetCurrentEntry(request, RegionRepresentationState.PreparingChunks, out Entry entry))
+                return false;
+            if (!world.IsCurrentRegionRevision(request.Region, request.SourceRevision))
                 return false;
 
             entry.State = RegionRepresentationState.EditableChunks;
@@ -245,16 +246,22 @@ public sealed class RegionRepresentationManager
     public bool CompleteModelBuild(
         RepresentationWorkRequest request,
         bool modelReady,
-        long currentSourceRevision)
+        WorldRegionSnapshot snapshot,
+        VoxelWorldStore world)
     {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(world);
         if (request.Kind != RepresentationWorkKind.BuildModel ||
             !modelReady ||
-            currentSourceRevision != request.SourceRevision)
+            snapshot.Coordinate != request.Region ||
+            snapshot.Revision != request.SourceRevision)
             return false;
 
         lock (_sync)
         {
             if (!TryGetCurrentEntry(request, RegionRepresentationState.ReturningToModel, out Entry entry))
+                return false;
+            if (!world.IsCurrent(snapshot))
                 return false;
 
             entry.State = RegionRepresentationState.ModelOnly;
