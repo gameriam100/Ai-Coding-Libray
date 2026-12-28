@@ -63,6 +63,11 @@ internal static class RegionLodDiagnostics
     {
         Require(RegionLod.CanPublishBuild(12, 12), "A build from the current region snapshot may publish.");
         Require(!RegionLod.CanPublishBuild(11, 12), "A stale region build must not replace the current mesh.");
+        Require(!RegionLod.CanRetryFailedBuild(12, 12, 4, 4),
+            "A failed build must wait rather than spin on the same snapshot and GPU capacity.");
+        Require(RegionLod.CanRetryFailedBuild(12, 13, 4, 4) &&
+            RegionLod.CanRetryFailedBuild(12, 12, 4, 5),
+            "A failed build retries after its input changes or GPU space is freed.");
     }
 
     private static void VerifySwap()
