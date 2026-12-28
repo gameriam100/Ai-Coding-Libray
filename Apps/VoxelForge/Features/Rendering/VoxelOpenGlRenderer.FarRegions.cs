@@ -100,8 +100,8 @@ internal sealed partial class VoxelOpenGlRenderer
         // A shown mesh may lag an edit by a frame; a swap needs a current one.
         bool Stale(int level) => level > 0 && state.At(level).BuiltRevision != state.Revision;
         // A level that found no room waits, unless the region would show nothing without it.
-        bool Due(int level) => Stale(level) && (NeedsMesh(state, level, farOnly) ||
-            state.At(level).RefusedRevision != state.Revision || state.At(level).RefusedAtFree != _vertexFrees);
+        bool Due(int level) => Stale(level) && RegionLod.CanRetryFailedBuild(
+            state.At(level).RefusedRevision, state.Revision, state.At(level).RefusedAtFree, _vertexFrees);
         int build = Due(wanted) ? wanted : Due(swap.Level) ? swap.Level : 0;
         bool showsNothing = farOnly && swap.Level == 0;
         // Rebuild once chunks stop arriving, not after each one. A region showing nothing never waits.
@@ -200,12 +200,21 @@ internal sealed partial class VoxelOpenGlRenderer
                 continue;
             }
             FarMesh mesh = state.At(build.Level);
-            // A failed or oversized build has no mesh; it is not retried until the region changes.
-            if (build.Vertices is not { Length: > 0 })
+            // A null result means the worker failed or exceeded the mesh limit. Keep
+            // the last good merged mesh on screen (and keep chunk fallbacks if there is
+            // no merged mesh yet) instead of turning a recoverable build failure into a hole.
+            if (build.Vertices is null)
+            {
+                mesh.RefusedRevision = build.Revision;
+                mesh.RefusedAtFree = _vertexFrees;
+                continue;
+            }
+            // An empty array is a valid result: all faces in this region are currently hidden.
+            if (build.Vertices.Length == 0)
             {
                 FreeFarMesh(mesh);
                 mesh.BuiltRevision = build.Revision;
-                mesh.HasMesh = build.Vertices is not null;
+                mesh.HasMesh = true;
                 continue;
             }
             if (!PlaceFarMesh(build, state, mesh, streamCenter)) continue;
@@ -275,7 +284,7 @@ internal sealed partial class VoxelOpenGlRenderer
                         " reason=contains chunk intersecting active render distance");
                 }
             }
-            else (mesh.RefusedRevision, mesh.RefusedAtFree) = (build.Revision, _vertexFrees);
+            (mesh.RefusedRevision, mesh.RefusedAtFree) = (build.Revision, _vertexFrees);
             return false;
         }
         GL.BindVertexArray(_chunkVao);
