@@ -21,6 +21,7 @@ internal static class RegionLodDiagnostics
         VerifyFarContent();
         VerifyInsideCube();
         VerifyFarChunkFallback();
+        VerifyIndependentChunkLods();
         VerifyFarPicture();
         Console.WriteLine("Region LOD diagnostics passed.");
     }
@@ -473,6 +474,45 @@ internal static class RegionLodDiagnostics
 
         Require(FarRegionMesher.BuildChunkFallback(new FarChunk(null, Array.Empty<FarBox>()),
             -1, -1, -1).Length == 0, "An empty far chunk produced fallback geometry.");
+    }
+
+    private static void VerifyIndependentChunkLods()
+    {
+        var builder = new FarChunkBuilder();
+        builder.SetCube(0, 0, 0, 1);
+        builder.SetCube(15, 15, 15, 2);
+        FarChunk chunk = builder.Build();
+
+        const int chunkX = -1, chunkY = 2, chunkZ = 3;
+        float minX = (chunkX & 1) * 16, minY = (chunkY & 1) * 16, minZ = (chunkZ & 1) * 16;
+        float maxX = minX + 16, maxY = minY + 16, maxZ = minZ + 16;
+        foreach (int level in Enumerable.Range(1, RegionLod.Levels))
+        {
+            PackedVoxelVertex[] vertices = FarRegionMesher.BuildChunkLod(chunk, chunkX, chunkY, chunkZ, level);
+            Require(vertices.Length > 0 && vertices.Length % 4 == 0,
+                $"Independent chunk LOD {level} must produce complete quads.");
+            bool negativeX = false, positiveX = false, negativeY = false, positiveY = false,
+                negativeZ = false, positiveZ = false;
+            foreach (PackedVoxelVertex vertex in vertices)
+            {
+                var p = Position(vertex);
+                Require(p.X >= minX - 0.01f && p.X <= maxX + 0.01f &&
+                    p.Y >= minY - 0.01f && p.Y <= maxY + 0.01f &&
+                    p.Z >= minZ - 0.01f && p.Z <= maxZ + 0.01f,
+                    $"Independent chunk LOD {level} crossed its owning chunk boundary.");
+                negativeX |= MathF.Abs(p.X - minX) < 0.01f && vertex.Normal == 3;
+                positiveX |= MathF.Abs(p.X - maxX) < 0.01f && vertex.Normal == 2;
+                negativeY |= MathF.Abs(p.Y - minY) < 0.01f && vertex.Normal == 1;
+                positiveY |= MathF.Abs(p.Y - maxY) < 0.01f && vertex.Normal == 0;
+                negativeZ |= MathF.Abs(p.Z - minZ) < 0.01f && vertex.Normal == 5;
+                positiveZ |= MathF.Abs(p.Z - maxZ) < 0.01f && vertex.Normal == 4;
+            }
+            Require(negativeX && positiveX && negativeY && positiveY && negativeZ && positiveZ,
+                $"Independent chunk LOD {level} must retain all six outer boundary faces.");
+        }
+
+        Require(FarRegionMesher.BuildChunkLod(new FarChunk(null, Array.Empty<FarBox>()),
+            chunkX, chunkY, chunkZ, 3).Length == 0, "An empty independent chunk produced geometry.");
     }
 
     private static void VerifyInsideCube()
