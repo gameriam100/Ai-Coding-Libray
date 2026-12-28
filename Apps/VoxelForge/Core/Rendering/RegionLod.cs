@@ -104,7 +104,7 @@ internal static class RegionLod
         if (utilization >= 0.90f) scale = Math.Min(scale, 0.65f);
         else if (utilization >= 0.80f) scale = Math.Min(scale, 0.78f);
         else if (utilization >= 0.70f) scale = Math.Min(scale, 0.90f);
-        return Math.Max(MinimumDistance, baseDistance * scale);
+        return Math.Max(Math.Min(MinimumDistance, baseDistance), baseDistance * scale);
     }
 
     /// <summary>
