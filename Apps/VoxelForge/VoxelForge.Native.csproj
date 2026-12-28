@@ -48,7 +48,9 @@
     <Resource Include="Assets/UI/frame-button.png" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Assets/VoxelForge_AudioAssets.zip" LogicalName="VoxelForge.AudioAssets.zip" />
+    <EmbeddedResource Include="Assets/VoxelForge_AudioAssets.zip"
+                      Condition="Exists('Assets/VoxelForge_AudioAssets.zip')"
+                      LogicalName="VoxelForge.AudioAssets.zip" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Assets/Textures/block_texture_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
