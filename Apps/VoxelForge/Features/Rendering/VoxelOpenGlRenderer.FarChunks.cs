@@ -70,9 +70,10 @@ internal sealed partial class VoxelOpenGlRenderer
             (state.At(target).HasMesh && (!Stale(target) || showsNothing)), now);
         if (wasSwapping && !swap.Swapping)
         {
+            if (swap.Level > 0) ReleaseFarChunkFallback(key);
             for (int level = 1; level <= RegionLod.Levels; level++)
             {
-                if (level == swap.Level || (farOnly && level == 1)) continue;
+                if (level == swap.Level) continue;
                 FreeFarMesh(state.At(level), forget: true);
             }
         }
@@ -247,6 +248,34 @@ internal sealed partial class VoxelOpenGlRenderer
         System.Diagnostics.Trace.WriteLine(
             $"[VoxelForge GPU far-chunk LOD eviction] chunk={victimKey} reason=vertex-buffer pressure fallbackRetained=true");
         return true;
+    }
+
+    /// <summary>
+    /// A far-only upload can carry a temporary chunk-local fallback. Once this chunk's
+    /// independent far mesh has completed its transition, release that fallback range.
+    /// The active FarMesh now owns the drawable representation and remains protected.
+    /// </summary>
+    private void ReleaseFarChunkFallback((int X, int Y, int Z) key)
+    {
+        if (!_chunks.TryGetValue(key, out ChunkGpuMesh? mesh) || !mesh.FarOnly ||
+            mesh.VertexCapacityBytes <= 0)
+            return;
+
+        _chunkVertexRanges.Free(mesh.VertexOffsetBytes, mesh.VertexCapacityBytes);
+        _vertexFrees++;
+        Interlocked.Add(ref _residentChunkVertexCount, -mesh.VertexCount);
+        Interlocked.Add(ref _residentChunkIndexCount, -mesh.IndexCount);
+        Interlocked.Add(ref _residentChunkVertexBufferBytes, -mesh.VertexCapacityBytes);
+
+        ChunkGpuMesh withoutFallback = mesh with
+        {
+            VertexOffsetBytes = 0,
+            VertexCount = 0,
+            IndexCount = 0,
+            VertexCapacityBytes = 0
+        };
+        _chunks[key] = withoutFallback;
+        UpsertResidentChunkEntry(key, withoutFallback);
     }
 
     private void FreeFarChunkLod((int X, int Y, int Z) key)
