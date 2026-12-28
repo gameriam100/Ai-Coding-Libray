@@ -1,4 +1,7 @@
 using VoxelForge.Engine.World;
+using EngineMicroVoxelBounds = VoxelForge.Engine.World.MicroVoxelBounds;
+using EngineMicroVoxelEncoding = VoxelForge.Engine.World.MicroVoxelEncoding;
+using EngineMicroVoxelRegionDescriptor = VoxelForge.Engine.World.MicroVoxelRegionDescriptor;
 
 namespace VoxelForge.Native;
 
@@ -48,11 +51,11 @@ internal static class NewEngineRegionDiagnostics
     {
         var world = new VoxelWorldStore();
         world.SetVoxel(0, 0, 0, 1);
-        world.SetMicroVoxelRegion(new MicroVoxelRegionDescriptor(
+        world.SetMicroVoxelRegion(new EngineMicroVoxelRegionDescriptor(
             501,
             new ChunkCoordinate(1, 0, 0),
-            new MicroVoxelBounds(0, 0, 0, 1, 1, 1),
-            MicroVoxelEncoding.Uniform,
+            new EngineMicroVoxelBounds(0, 0, 0, 1, 1, 1),
+            EngineMicroVoxelEncoding.Uniform,
             uniformMaterialId: 3));
 
         WorldRegionSnapshot snapshot = world.CaptureRegionSnapshot(new WorldRegionCoordinate(0, 0, 0));
