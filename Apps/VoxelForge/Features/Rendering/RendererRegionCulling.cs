@@ -373,11 +373,13 @@ internal sealed partial class VoxelOpenGlRenderer
                 chunk.ChunkZ * 16f + 8f);
             if (FrustumCulling && !frustum.IntersectsSphere(center, 13.8565f))
             {
+                ChunkLifecycleRecorder.RecordOnce("culled-frustum", (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ));
                 frustumCulled++;
                 continue;
             }
             if (!_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
             {
+                ChunkLifecycleRecorder.RecordOnce("culled-cave", (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ));
                 caveCulled++;
                 continue;
             }
@@ -418,6 +420,8 @@ internal sealed partial class VoxelOpenGlRenderer
             RenderChunkEntry chunk = residentChunks[regionEntry.FirstChunkIndex + i];
             if (!IsChunkDrawable(chunk, frustum)) continue;
             var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
+            ChunkLifecycleRecorder.RecordOnce("drawn", key, chunk.Mesh.VertexCount, chunk.Mesh.IndexCount,
+                $"far={chunk.Mesh.FarOnly}");
             _farChunkLods.TryGetValue(key, out FarChunkLod? state);
             if (state is null || (!state.Swap.Swapping && state.Swap.Level == 0))
             {
