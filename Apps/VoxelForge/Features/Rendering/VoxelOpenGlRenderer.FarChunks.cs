@@ -219,7 +219,7 @@ internal sealed partial class VoxelOpenGlRenderer
         foreach (var (key, state) in _farChunkLods)
         {
             if (state.Swap.Swapping || !_chunks.TryGetValue(key, out ChunkGpuMesh? fallback) ||
-                fallback.IndexCount <= 0)
+                (fallback.IndexCount <= 0 && !_rayChunks.ContainsKey(key)))
                 continue;
             float dx = key.X * 16f + 8f - streamCenter.X;
             float dy = key.Y * 16f + 8f - streamCenter.Y;
