@@ -145,21 +145,6 @@ public partial class MainWindow
                     smallCells[smallCellCount++] = new SmallBlockSnapshot(cell, _materials.GetBlock(materialId).Id);
         }
         if (smallCellCount != smallCells.Length) Array.Resize(ref smallCells, smallCellCount);
-        long compressedCellCount = 0;
-        foreach (MicroVoxelRegionDescriptor descriptor in compressedRegions)
-        {
-            long count = descriptor.CountOccupied(microChunkBounds);
-            compressedCellCount = compressedCellCount > long.MaxValue - count
-                ? long.MaxValue
-                : compressedCellCount + count;
-        }
-        long inputCellCountLong = (long)blockCellCount + smallCells.Length;
-        inputCellCountLong = inputCellCountLong > long.MaxValue - compressedCellCount
-            ? long.MaxValue
-            : inputCellCountLong + compressedCellCount;
-        int inputCellCount = (int)Math.Min(int.MaxValue, inputCellCountLong);
-
-
         int originX = key.X * RenderChunkSize;
         int originY = key.Y * RenderChunkSize;
         int originZ = key.Z * RenderChunkSize;
@@ -326,11 +311,26 @@ public partial class MainWindow
                 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             _performancePhases.RecordChunkMeshQueueWait(queueWaitMs);
             int concurrencyLevel = _cpuWorkerScheduler.WorkerStarted();
+            int inputCellCount = 0;
             try
             {
                 token.ThrowIfCancellationRequested();
                 long meshBuildStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 long allocationStart = GC.GetAllocatedBytesForCurrentThread();
+                long compressedCellCount = 0;
+                foreach (MicroVoxelRegionDescriptor descriptor in compressedRegions)
+                {
+                    token.ThrowIfCancellationRequested();
+                    long count = descriptor.CountOccupied(microChunkBounds);
+                    compressedCellCount = compressedCellCount > long.MaxValue - count
+                        ? long.MaxValue
+                        : compressedCellCount + count;
+                }
+                long inputCellCountLong = (long)blockCellCount + smallCells.Length;
+                inputCellCountLong = inputCellCountLong > long.MaxValue - compressedCellCount
+                    ? long.MaxValue
+                    : inputCellCountLong + compressedCellCount;
+                inputCellCount = (int)Math.Min(int.MaxValue, inputCellCountLong);
                 bool buildCompleted = false;
                 try
                 {
