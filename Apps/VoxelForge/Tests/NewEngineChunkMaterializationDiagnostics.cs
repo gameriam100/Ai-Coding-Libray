@@ -34,9 +34,10 @@ internal static class NewEngineChunkMaterializationDiagnostics
             uniformMaterialId: 6));
 
         var coordinator = new ChunkMaterializationCoordinator(world, workerCount: 1, queueCapacity: 2, readyCapacity: 2);
+        RenderDistanceBudgetController governor = CreateGovernor();
         try
         {
-        Check(coordinator.TryQueueChunk(new ChunkCoordinate(0, 0, 0)), "Editable chunk was not queued.");
+        Check(coordinator.TryQueueNearbyChunk(new ChunkCoordinate(0, 0, 0), governor), "Editable chunk was not queued.");
         Check(SpinWait.SpinUntil(() => coordinator.CompletedJobs == 1, TimeSpan.FromSeconds(5)),
             "Editable chunk was not materialized.");
 
@@ -62,9 +63,13 @@ internal static class NewEngineChunkMaterializationDiagnostics
         var coordinator = new ChunkMaterializationCoordinator(
             world, workerCount: 1, queueCapacity: WorldRegionCoordinate.ChunkCount,
             readyCapacity: WorldRegionCoordinate.ChunkCount);
+        RenderDistanceBudgetController governor = CreateGovernor();
         try
         {
-        int queued = coordinator.TryQueueRegion(new WorldRegionCoordinate(-1, 0, 1));
+        WorldRegionCoordinate region = new(-1, 0, 1);
+        int queued = coordinator.TryQueueNearbyRegion(region, governor);
+        governor.Update(CreateTelemetry(), 32, 4, TimeSpan.FromSeconds(2));
+        queued += coordinator.TryQueueNearbyRegion(region, governor);
         Check(queued == WorldRegionCoordinate.ChunkCount, "One 2x2x2 model tile did not schedule exactly eight editable chunks.");
         Check(coordinator.QueuedJobs + coordinator.ActiveJobs <= WorldRegionCoordinate.ChunkCount,
             "Region materialization scheduled unbounded work.");
@@ -95,12 +100,14 @@ internal static class NewEngineChunkMaterializationDiagnostics
         using var materializer = new BlockingFirstMaterializer();
         var coordinator = new ChunkMaterializationCoordinator(
             world, materializer, workerCount: 1, queueCapacity: 1, readyCapacity: 1);
+        RenderDistanceBudgetController governor = CreateGovernor();
         try
         {
-        Check(coordinator.TryQueueChunk(coordinate), "Initial materialization was not queued.");
+        Check(coordinator.TryQueueNearbyChunk(coordinate, governor), "Initial materialization was not queued.");
         Check(materializer.Started.Wait(TimeSpan.FromSeconds(5)), "Chunk materializer did not start.");
         world.SetVoxel(1, 0, 0, 2);
-        Check(coordinator.TryQueueChunk(coordinate), "Newer chunk revision could not be queued.");
+        governor.Update(CreateTelemetry(), 32, 4, TimeSpan.FromSeconds(2));
+        Check(coordinator.TryQueueNearbyChunk(coordinate, governor), "Newer chunk revision could not be queued.");
         materializer.Release.Set();
 
         Check(SpinWait.SpinUntil(
@@ -118,6 +125,28 @@ internal static class NewEngineChunkMaterializationDiagnostics
             coordinator.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
     }
+
+    private static RenderDistanceBudgetController CreateGovernor()
+    {
+        var governor = new RenderDistanceBudgetController();
+        governor.Update(CreateTelemetry(), 32, 4, TimeSpan.FromSeconds(2));
+        return governor;
+    }
+
+    private static RenderResourceTelemetry CreateTelemetry() => new(
+        gpuBudgetBytes: 1024L * 1024 * 1024,
+        gpuResidentBytes: 128L * 1024 * 1024,
+        gpuPendingUploadBytes: 0,
+        ramBudgetBytes: 8192L * 1024 * 1024,
+        ramResidentBytes: 1024L * 1024 * 1024,
+        estimatedFarTileGpuBytes: 32L * 1024 * 1024,
+        estimatedFarTileRamBytes: 16L * 1024 * 1024,
+        estimatedNearChunkGpuBytes: 8L * 1024 * 1024,
+        estimatedNearChunkRamBytes: 8L * 1024 * 1024,
+        configuredUploadLimitBytesPerFrame: 8L * 1024 * 1024,
+        gpuAllocationFailuresSinceSample: 0,
+        averageFrameTimeMilliseconds: 12,
+        targetFrameTimeMilliseconds: 16.67);
 
     private sealed class BlockingFirstMaterializer : IEditableChunkMaterializer, IDisposable
     {
