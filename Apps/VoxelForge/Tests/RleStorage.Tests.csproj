@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- New Core files are picked up automatically. Excluded files need OpenTK, WPF, or MainWindow-private types. -->
+    <Compile Include="../Engine/**/*.cs" LinkBase="Source/Engine" />
     <Compile Include="../Controllers/**/*.cs" LinkBase="Source/Controllers" />
     <Compile Include="../Debug/**/*.cs" LinkBase="Source/Debug" />
     <Compile Include="../Core/**/*.cs" LinkBase="Source/Core"
