@@ -129,8 +129,11 @@ public sealed class ChunkMaterializationCoordinator : IAsyncDisposable
     public long StaleJobs => Interlocked.Read(ref _staleJobs);
     public long FailedJobs => Interlocked.Read(ref _failedJobs);
 
-    public bool TryQueueChunk(ChunkCoordinate coordinate)
+    public bool TryQueueNearbyChunk(
+        ChunkCoordinate coordinate,
+        RenderDistanceBudgetController governor)
     {
+        ArgumentNullException.ThrowIfNull(governor);
         long sourceRevision = _world.GetChunkRevision(coordinate);
         lock (_pendingSync)
         {
@@ -138,8 +141,14 @@ public sealed class ChunkMaterializationCoordinator : IAsyncDisposable
                 pendingRevision >= sourceRevision)
                 return false;
 
-            if (!_queue.Writer.TryWrite(new Request(coordinate, sourceRevision)))
+            if (!governor.TryConsumeNearChunkAdmission())
                 return false;
+
+            if (!_queue.Writer.TryWrite(new Request(coordinate, sourceRevision)))
+            {
+                governor.ReturnNearChunkAdmission();
+                return false;
+            }
 
             _pending[coordinate] = sourceRevision;
             Interlocked.Increment(ref _queuedJobs);
@@ -147,11 +156,14 @@ public sealed class ChunkMaterializationCoordinator : IAsyncDisposable
         }
     }
 
-    public int TryQueueRegion(WorldRegionCoordinate region)
+    public int TryQueueNearbyRegion(
+        WorldRegionCoordinate region,
+        RenderDistanceBudgetController governor)
     {
+        ArgumentNullException.ThrowIfNull(governor);
         int queued = 0;
         foreach (ChunkCoordinate chunk in region.EnumerateChunks())
-            if (TryQueueChunk(chunk))
+            if (TryQueueNearbyChunk(chunk, governor))
                 queued++;
         return queued;
     }
