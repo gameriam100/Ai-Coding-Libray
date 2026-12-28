@@ -60,3 +60,8 @@ Every derived result records its source revisions and may publish only if they s
 - `RegionRepresentationManager` owns the four model/chunk states and the hysteresis policy. `WorldEditService` checks edit distance and editable ownership under the same transition lock before committing edits atomically.
 
 These modules are engine foundations only. The production model builder, storage serialization/edit journal, chunk materialization worker, near renderer, collision builder, and application host are still required.
+
+
+## Initial far model builder limitation
+
+The replacement's first `VoxelRegionModelBuilder` builds ordinary solid-block geometry with visible-face removal. It reads the 2×2×2 tile interior and six-face boundary snapshots, so internal faces are removed across chunk and tile edges. It fails the build explicitly when custom-shape descriptors or microvoxel regions are present. The existing valid model must remain visible on this failure; do not substitute a cube or discard detail. Custom-shape and microvoxel model meshing must be implemented and tested before the new far renderer can be considered feature-complete.
