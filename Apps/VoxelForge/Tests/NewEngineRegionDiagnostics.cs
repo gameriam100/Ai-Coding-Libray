@@ -13,6 +13,7 @@ internal static class NewEngineRegionDiagnostics
         RegionSnapshotStaleness();
         RegionSnapshotsAreSparse();
         ChunkBoundaryDependencies();
+        ModelTileBoundarySnapshots();
     }
 
     private static void SignedRegionAddressing()
@@ -83,6 +84,23 @@ internal static class NewEngineRegionDiagnostics
         WorldChangeSet tileEdge = world.SetVoxel(31, 0, 0, 10);
         Check(tileEdge.ChangedRegions.Count == 2,
             "A boundary edit crossing the 2x2x2 tile edge did not invalidate both model tiles.");
+    }
+
+    private static void ModelTileBoundarySnapshots()
+    {
+        var world = new VoxelWorldStore();
+        world.SetVoxel(-1, 0, 0, 12);
+        WorldRegionSnapshot snapshot = world.CaptureRegionSnapshot(new WorldRegionCoordinate(0, 0, 0));
+        Check(snapshot.Chunks.Count == 8 && snapshot.BoundaryChunks.Count == 24,
+            "Model tile snapshot did not include its bounded interior and six-face halo.");
+        Check(snapshot.BoundaryChunks.Any(chunk =>
+            chunk.Coordinate == new ChunkCoordinate(-1, 0, 0) && chunk.HasData),
+            "Model tile snapshot omitted occupied boundary-neighbor data.");
+        Check(world.IsCurrent(snapshot), "Fresh model tile boundary snapshot was rejected.");
+
+        world.SetVoxel(-2, 0, 0, 13);
+        Check(!world.IsCurrent(snapshot),
+            "A change in the captured boundary halo did not invalidate model generation.");
     }
 
     private static void Check(bool condition, string message)
