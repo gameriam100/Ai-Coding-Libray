@@ -31,6 +31,13 @@ if errorlevel 1 (
   exit /b 1
 )
 
+if exist "%~dp0Assets\VoxelForge_AudioAssets.zip" (
+  echo Audio asset pack found; music and effects will be embedded.
+) else (
+  echo WARNING: Audio pack not found. VoxelForge will start without music or sound effects.
+  echo Copy VoxelForge_AudioAssets.zip into "%~dp0Assets" before building for audio.
+)
+
 if not exist "%DEV_DIR%" mkdir "%DEV_DIR%"
 if errorlevel 1 goto :failed
 
@@ -80,6 +87,13 @@ if errorlevel 1 goto :launch_failed
 exit /b 0
 
 :publish
+if exist "%~dp0Assets\VoxelForge_AudioAssets.zip" (
+  echo Audio asset pack found; music and effects will be embedded.
+) else (
+  echo WARNING: Audio pack not found. VoxelForge will start without music or sound effects.
+  echo Copy VoxelForge_AudioAssets.zip into "%~dp0Assets" before building for audio.
+)
+
 echo.
 echo Publishing the self-contained 64-bit single-file application...
 echo Output: %PUBLISH_EXE%
