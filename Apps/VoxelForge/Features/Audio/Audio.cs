@@ -62,6 +62,9 @@ public partial class MainWindow
     {
         if (cells.Count == 0) return;
 
+        // Music reacts to building independently of whether the player has effects muted.
+        _positionalAudio?.AddBuildActivity(cells.Count, placing);
+
         int particleLimit = Math.Min(16, cells.Count);
         int particleStride = Math.Max(1, (int)Math.Ceiling(cells.Count / (double)particleLimit));
         int index = 0;
@@ -94,6 +97,7 @@ public partial class MainWindow
 
     private void PlayPositionalBlockSound(BlockDefinition block, bool placing, Point3D worldPosition)
     {
+        if (placing ? !_placeSounds : !_breakSounds) return;
         PositionalAudioEngine? audio = _positionalAudio;
         if (audio is null) return;
 
