@@ -70,6 +70,12 @@ public sealed class RegionRepresentationManager
     public RegionRepresentationManager(RepresentationPolicy? policy = null)
     {
         Policy = policy ?? RepresentationPolicy.Default;
+        if (!float.IsFinite(Policy.MaxEditReachBlocks) || Policy.MaxEditReachBlocks <= 0 ||
+            !float.IsFinite(Policy.ChunkPrepareDistanceBlocks) ||
+            Policy.ChunkPrepareDistanceBlocks <= Policy.MaxEditReachBlocks ||
+            !float.IsFinite(Policy.ReturnToModelDistanceBlocks) ||
+            Policy.ReturnToModelDistanceBlocks <= Policy.ChunkPrepareDistanceBlocks)
+            throw new ArgumentException("Representation policy requires a finite edit range and a positive hysteresis band.", nameof(policy));
     }
 
     public RepresentationPolicy Policy { get; }
@@ -92,6 +98,42 @@ public sealed class RegionRepresentationManager
     {
         RegionRepresentationState state = GetState(region);
         return state is RegionRepresentationState.EditableChunks or RegionRepresentationState.ReturningToModel;
+    }
+
+    public bool TryExecuteEdits<T>(
+        IEnumerable<(WorldRegionCoordinate Region, float TargetDistanceBlocks)> targets,
+        Func<T> commit,
+        out T result,
+        out string refusalReason)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        ArgumentNullException.ThrowIfNull(commit);
+
+        var targetList = targets.Distinct().ToArray();
+        lock (_sync)
+        {
+            foreach ((WorldRegionCoordinate region, float distance) in targetList)
+            {
+                if (!float.IsFinite(distance) || distance < 0 || distance > Policy.MaxEditReachBlocks)
+                {
+                    result = default!;
+                    refusalReason = $"Target is outside the {Policy.MaxEditReachBlocks:0.##}-block edit reach.";
+                    return false;
+                }
+
+                if (!_entries.TryGetValue(region, out Entry? entry) ||
+                    entry.State != RegionRepresentationState.EditableChunks)
+                {
+                    result = default!;
+                    refusalReason = "Target region is not in editable chunk mode.";
+                    return false;
+                }
+            }
+
+            result = commit();
+            refusalReason = string.Empty;
+            return true;
+        }
     }
 
     public EditAccessResult CanEdit(WorldRegionCoordinate region, float targetDistanceBlocks)
