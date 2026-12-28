@@ -121,8 +121,10 @@ internal static class NewEngineModelPipelineDiagnostics
             governor.Update(healthy, 32, 4, TimeSpan.FromSeconds(2));
             Check(coordinator.TryQueueFar(region, governor),
                 "Far model build was not admitted after resource headroom recovered.");
-            Check(!coordinator.TryQueueFar(new WorldRegionCoordinate(1, 0, 0), governor),
-                "Far model scheduler exceeded its one-use resource admission tokens.");
+            Check(coordinator.TryQueueFar(new WorldRegionCoordinate(1, 0, 0), governor),
+                "Second available far-tile admission was not accepted.");
+            Check(!coordinator.TryQueueFar(new WorldRegionCoordinate(2, 0, 0), governor),
+                "Far model scheduler exceeded its two-tile burst limit.");
         }
         finally
         {
