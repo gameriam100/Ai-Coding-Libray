@@ -144,7 +144,7 @@ public partial class MainWindow
             _activeTab = data.ActiveTab is "menu" or "modes" or "blocks" or "maker" or
                 "waypoints" or "attributes" or "settings" or "worlds" or "export" or "keybinds"
                 ? data.ActiveTab : "menu";
-            _activeSettingsPage = data.ActiveSettingsPage is "menu" or "graphics" or "time" or
+            _activeSettingsPage = data.ActiveSettingsPage is "menu" or "graphics" or "features" or "time" or
                 "controls" or "world" or "effects" or "attribution"
                 ? data.ActiveSettingsPage : "menu";
             _drawingPlane = data.DrawingPlane; _brushShape = data.BrushShape;
