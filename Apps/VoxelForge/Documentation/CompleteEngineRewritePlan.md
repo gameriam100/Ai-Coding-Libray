@@ -143,3 +143,33 @@ Prioritize: (1) current edits and their affected data, (2) collision and chunk m
 - Do not let fog or hysteresis silently expand the configured visible render distance.
 - Do not add extra culling, adaptive, graphics-backend, or compression systems until the simple model/chunk pipeline is stable and measured.
 - Report incompatible features and their replacement before integration. Test each major stage and distinguish verified behavior from planned work.
+
+
+## Current implementation status
+
+This status records code that exists in the replacement engine. A step is not considered fully complete merely because its interfaces or tests exist.
+
+| Step | Status | Current result / remaining work |
+|---|---|---|
+| 1 | Complete | Backup and separate rewrite branch preserved. |
+| 2 | Partial | Existing Windows CI baseline exists; repeatable target-PC gameplay measurements are still missing. |
+| 3 | Partial | Feature list and 4-block interaction policy are defined; validate final range in the app after host integration. |
+| 4 | Partial | Legacy owners and incompatibilities have been identified; full call-site migration audit remains. |
+| 5 | Partial | Independent .NET 10 engine project exists; host lifecycle/input/render integration remains. |
+| 6 | Partial | World, streaming, model generation, and editing modules have started; remaining modules still need implementation. |
+| 7 | Partial | Canonical cell payload now supports ordinary blocks, custom-shape descriptors, per-cell shape materials, and uniform/repeated microvoxel descriptors. Save/load, edit journal, asset metadata, and compact persistent region backing remain. |
+| 8 | Partial | Chunk and model-tile revisions, affected boundary chunks, adjacent tile invalidation, immutable chunk snapshots, and 3x3x3 mesh dependency snapshots exist. Cross-system persisted change events and full lighting/collision dependencies remain. |
+| 9 | Partial | Bounded background model-build queue, builder contract, CPU geometry validation, stale-result rejection, and ready/failure queues exist. A production model mesher for all canonical payload types is still required. |
+| 10 | Started | Bounded 2x2x2-chunk model tile coordinates and sparse region snapshots exist. Concrete far-model geometry/tile cache implementation remains. |
+| 11 | Started | ModelOnly, PreparingChunks, EditableChunks, and ReturningToModel state machine exists with hysteresis and revision/token checks. Runtime host wiring remains. |
+| 12 | Started | Four-block reach and model-only rejection are enforced by a transaction service, including atomic multi-edit validation. All app edit tools still need to be routed through it. |
+| 13 | Not started | Source-backed asynchronous chunk materialization and cache management remain. |
+| 14 | Not started | Production near-chunk meshing and collision preparation remain. |
+| 15 | Not started | Placement, mining, selection, undo, and redo have not yet been migrated from the legacy app. |
+| 16 | Not started | Shared horizontal/vertical model and chunk streaming scheduler remains. |
+| 17 | Not started | Safe dematerialization and model refresh from committed edits remain. |
+| 18 | Requirements defined | Far shadows, cheaper shaders/materials, texture mip selection, fog, and residency hysteresis are specified; implementation and target-PC measurement remain. |
+| 19 | Partial | Foundation tests cover payloads, revisions, boundaries, ownership transitions, finite reach, and stale model jobs. Full application integration/stress suite remains. |
+| 20 | Not started | Final comparison, application switch, and legacy removal remain. |
+
+The latest development pass adds a canonical cell/payload layer, a 2x2x2 model-tile grouping, revisioned region snapshots, boundary-aware dependency invalidation, a background model build coordinator, a representation state machine, and a finite-range world edit service. These pieces establish integration contracts; they do not yet provide a runnable replacement engine inside the game window.
