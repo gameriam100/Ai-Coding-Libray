@@ -97,6 +97,10 @@ public partial class MainWindow
                 AdaptiveMeshWorkersEnabled = _adaptiveMeshWorkersEnabled,
                 EmergencyFallbackEnabled = _emergencyFallbackEnabled,
                 RayProxyRenderingEnabled = _rayProxyRenderingEnabled,
+                CaveCullingEnabled = _caveCullingEnabled,
+                FrustumCullingEnabled = _frustumCullingEnabled,
+                RayBoundsAccelerationEnabled = _rayBoundsAccelerationEnabled,
+                MultiDrawSubmissionEnabled = _multiDrawSubmissionEnabled,
                 GraphicsPreset = _graphicsPreset,
                 MemoryBudgetGb = _memoryBudgetGb,
                 SkyTime = _renderBackend.GetSkyTime() ?? _savedSkyTime,
@@ -206,7 +210,14 @@ public partial class MainWindow
             _adaptiveMeshWorkersEnabled = data.AdaptiveMeshWorkersEnabled;
             _emergencyFallbackEnabled = data.EmergencyFallbackEnabled;
             _rayProxyRenderingEnabled = data.RayProxyRenderingEnabled;
-            VoxelOpenGlRenderer.SetRayChunkDrawingEnabled(_rayProxyRenderingEnabled);
+            _caveCullingEnabled = data.CaveCullingEnabled;
+            _frustumCullingEnabled = data.FrustumCullingEnabled;
+            _rayBoundsAccelerationEnabled = data.RayBoundsAccelerationEnabled;
+            _multiDrawSubmissionEnabled = data.MultiDrawSubmissionEnabled;
+            VoxelOpenGlRenderer.CaveCulling = _caveCullingEnabled;
+            VoxelOpenGlRenderer.FrustumCulling = _frustumCullingEnabled;
+            VoxelOpenGlRenderer.SetRayBoundsAccelerationEnabled(_rayBoundsAccelerationEnabled);
+            VoxelOpenGlRenderer.MultiDrawSubmissionEnabled = _multiDrawSubmissionEnabled;
             _memoryBudgetGb = Math.Clamp(data.MemoryBudgetGb, 1,
                 MemoryBudget.MaximumGigabytesFor(CpuHardware.TotalPhysicalMemoryBytes));
             _graphicsPreset = data.GraphicsPreset is "Auto" or "Low" or "Medium" or "High" or "Very High" or "Custom"
@@ -281,6 +292,10 @@ public partial class MainWindow
         AdaptiveMeshWorkersBox.IsChecked = _adaptiveMeshWorkersEnabled;
         EmergencyFallbackBox.IsChecked = _emergencyFallbackEnabled;
         RayProxyRenderingBox.IsChecked = _rayProxyRenderingEnabled;
+        CaveCullingBox.IsChecked = _caveCullingEnabled;
+        FrustumCullingBox.IsChecked = _frustumCullingEnabled;
+        RayBoundsAccelerationBox.IsChecked = _rayBoundsAccelerationEnabled;
+        MultiDrawSubmissionBox.IsChecked = _multiDrawSubmissionEnabled;
         MemoryBudgetSlider.Maximum = MemoryBudget.MaximumGigabytesFor(CpuHardware.TotalPhysicalMemoryBytes);
         MemoryBudgetSlider.Value = _memoryBudgetGb;
         MemoryBudgetValue.Text = $"{_memoryBudgetGb} GB";
