@@ -161,8 +161,9 @@ internal static class NewEngineChunkMaterializationDiagnostics
         var representations = new RegionRepresentationManager();
         var materializations = new ChunkMaterializationCoordinator(
             world, workerCount: 2, queueCapacity: 8, readyCapacity: 8);
+        RenderDistanceBudgetController governor = CreateGovernor();
         var preparation = new RegionChunkPreparationService(
-            world, representations, materializations, CreateGovernor());
+            world, representations, materializations, governor);
         try
         {
             RepresentationWorkRequest? request = preparation.UpdateDistance(region, 20);
@@ -170,11 +171,17 @@ internal static class NewEngineChunkMaterializationDiagnostics
                 "Entering the preparation radius did not start chunk preparation.");
             Check(representations.IsModelVisible(region) && !representations.AreChunksVisible(region),
                 "The model was hidden before editable chunks were ready.");
-            Check(SpinWait.SpinUntil(() => materializations.CompletedJobs == WorldRegionCoordinate.ChunkCount,
-                TimeSpan.FromSeconds(5)), "The region's eight chunks were not materialized.");
+            Check(SpinWait.SpinUntil(() => materializations.CompletedJobs >= 4, TimeSpan.FromSeconds(5)),
+                "The first admitted chunk batch was not materialized.");
+            Check(preparation.Pump(WorldRegionCoordinate.ChunkCount) == 4,
+                "First ready chunk batch was not transferred into resident ownership.");
 
-            Check(preparation.Pump(WorldRegionCoordinate.ChunkCount) == WorldRegionCoordinate.ChunkCount,
-                "Ready region chunks were not transferred into resident ownership.");
+            governor.Update(CreateTelemetry(), 32, 4, TimeSpan.FromSeconds(2));
+            preparation.Pump(WorldRegionCoordinate.ChunkCount);
+            Check(SpinWait.SpinUntil(() => materializations.CompletedJobs == WorldRegionCoordinate.ChunkCount,
+                TimeSpan.FromSeconds(5)), "The region's deferred chunks were not materialized.");
+            Check(preparation.Pump(WorldRegionCoordinate.ChunkCount) == 4,
+                "Deferred region chunks were not transferred into resident ownership.");
             Check(preparation.TryGetPreparedRegion(region, out MaterializedVoxelChunk[] chunks) &&
                 chunks.Length == WorldRegionCoordinate.ChunkCount &&
                 chunks.All(chunk => materializations.IsCurrent(chunk)),
