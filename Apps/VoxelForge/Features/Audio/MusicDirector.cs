@@ -17,6 +17,8 @@ internal sealed class MusicDirector
     private const float Smoothing = 0.035f;
     private const float ActivityFade = 0.9988f;
     private const float IdleEnergy = 0.025f;
+    private static int _loadedStemCount;
+    internal static int LoadedStemCount => Volatile.Read(ref _loadedStemCount);
 
     private readonly float[] _pad = Load("pad");
     private readonly float[] _keys = Load("keys");
@@ -196,7 +198,7 @@ internal sealed class MusicDirector
         if (stream is null || stream.Length < 44 || stream.Length > 8 * 1024 * 1024)
             return silent;
 
-        byte[] bytes = new byte[stream.Length];
+        byte[] bytes = new byte[(int)stream.Length];
         stream.ReadExactly(bytes);
         ReadOnlySpan<byte> header = bytes.AsSpan(0, 44);
         if (!header[..4].SequenceEqual("RIFF"u8) ||
@@ -216,6 +218,7 @@ internal sealed class MusicDirector
         int count = Math.Min(expectedSamples, pcm.Length);
         var samples = new float[expectedSamples];
         for (int i = 0; i < count; i++) samples[i] = pcm[i] / 32768f;
+        if (count == expectedSamples) Interlocked.Increment(ref _loadedStemCount);
         return samples;
     }
 }
