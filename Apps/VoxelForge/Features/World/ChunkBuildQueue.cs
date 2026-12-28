@@ -317,23 +317,24 @@ public partial class MainWindow
                 token.ThrowIfCancellationRequested();
                 long meshBuildStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 long allocationStart = GC.GetAllocatedBytesForCurrentThread();
-                long compressedCellCount = 0;
-                foreach (MicroVoxelRegionDescriptor descriptor in compressedRegions)
-                {
-                    token.ThrowIfCancellationRequested();
-                    long count = descriptor.CountOccupied(microChunkBounds);
-                    compressedCellCount = compressedCellCount > long.MaxValue - count
-                        ? long.MaxValue
-                        : compressedCellCount + count;
-                }
-                long inputCellCountLong = (long)blockCellCount + smallCells.Length;
-                inputCellCountLong = inputCellCountLong > long.MaxValue - compressedCellCount
-                    ? long.MaxValue
-                    : inputCellCountLong + compressedCellCount;
-                inputCellCount = (int)Math.Min(int.MaxValue, inputCellCountLong);
                 bool buildCompleted = false;
                 try
                 {
+                    long compressedCellCount = 0;
+                    foreach (MicroVoxelRegionDescriptor descriptor in compressedRegions)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        long count = descriptor.CountOccupied(microChunkBounds);
+                        compressedCellCount = compressedCellCount > long.MaxValue - count
+                            ? long.MaxValue
+                            : compressedCellCount + count;
+                    }
+                    long inputCellCountLong = (long)blockCellCount + smallCells.Length;
+                    inputCellCountLong = inputCellCountLong > long.MaxValue - compressedCellCount
+                        ? long.MaxValue
+                        : inputCellCountLong + compressedCellCount;
+                    inputCellCount = (int)Math.Min(int.MaxValue, inputCellCountLong);
+
                     // Expand immutable RLE spans into the per-cell arrays off the UI
                     // thread. The material IDs and custom-shape references were captured
                     // before queue ownership was committed, so this never reads live world state.
