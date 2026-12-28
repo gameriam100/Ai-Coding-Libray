@@ -306,11 +306,14 @@ public partial class MainWindow
         else _farOnlyChunks.Remove(key);
         _chunkMeshesKnown.Add(key);
         _chunkMeshesRefused.Remove(key);
+        ChunkLifecycleRecorder.Record("snapshot", (key.X, key.Y, key.Z),
+            detail: $"blocks={blockCellCount}; micro={smallCellCount}; far={farOnly}; atlas={_glUploadedAtlasRevision}");
         ReserveChunkBytes(key);
         _chunkBuildCancellations[key] = buildCancellation;
         Interlocked.Increment(ref _activeChunkBuildJobs);
         long version = _chunkBuildVersions.Advance(key);
 
+        ChunkLifecycleRecorder.Record("build-start", (key.X, key.Y, key.Z), detail: $"version={version}");
         _ = Task.Run(async () =>
         {
             long queueStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -521,18 +524,26 @@ public partial class MainWindow
                         _chunkBuildCancellations.Remove(key);
 
                     if (task.IsCompletedSuccessfully)
-                        ApplyChunkBuildResult(key, version, task.Result);
+                    {
+                        IndexedChunkMesh result = task.Result;
+                        ChunkLifecycleRecorder.Record("mesh-built", (key.X, key.Y, key.Z),
+                            result.VertexCount, result.IndexCount,
+                            $"empty={result.IsEmpty}; far={result.FarOnly}; version={version}");
+                        ApplyChunkBuildResult(key, version, result);
+                    }
                     else if (task.IsCanceled && _chunkBuildVersions.IsCurrent(key, version))
                     {
                         // A cancelled job that still owns the current generation did
                         // not publish a mesh. Release its known marker so streaming can retry.
                         _chunkMeshesKnown.Remove(key);
+                        ChunkLifecycleRecorder.Record("build-cancelled", (key.X, key.Y, key.Z), detail: $"version={version}");
                         _urgentChunkBuilds.Add(key);
                     }
                     else if (task.IsFaulted && _chunkBuildVersions.IsCurrent(key, version))
                     {
                         _chunkMeshesKnown.Remove(key);
                         SetChunkBytes(key, 0);
+                        ChunkLifecycleRecorder.Record("build-failed", (key.X, key.Y, key.Z), detail: error ?? "unknown");
                         System.Diagnostics.Trace.WriteLine($"Chunk render failed: {error}");
                         ShowStatus("Chunk failed");
                     }
