@@ -180,6 +180,14 @@ public partial class MainWindow
             return;
         }
 
+        SyncBlockAtlas();
+        if (!IsBlockAtlasReady)
+        {
+            _chunkBuildQueueDirty = true;
+            _chunkStreamingTimer.Stop();
+            return;
+        }
+
         MemoryBudget.Sample();
         StreamingFocus focus = UpdateStreamingFocus();
         Point3D camera = GetBuildPriorityCameraPosition();
