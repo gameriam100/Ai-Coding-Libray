@@ -138,3 +138,12 @@ Remaining compatibility blockers:
 The replacement now has an injected model-build worker pipeline plus a default CPU builder for ordinary solid blocks. It removes hidden faces within a tile and across adjacent chunk/tile boundaries using eight core chunk snapshots and 24 six-face halo snapshots. Results are revision-checked before they enter a bounded ready queue; an emptied region produces an explicit empty model result so deleted geometry can be removed safely.
 
 The initial builder deliberately throws a clear unsupported-payload error when a tile contains custom 3D shapes or microvoxels. It does not approximate those features as cubes or silently omit them. Those two geometry paths, GPU upload/rendering, and real residency/cache integration remain open. The model path is therefore functional for standard solid blocks only at this stage.
+
+
+## Resource-aware render-distance governor
+
+Added a controller that does not increase the GPU allocation ceiling. It reserves GPU and RAM headroom, reserves estimated capacity for nearby chunks, rate-limits far model admissions according to remaining resources and frame pacing, separately rate-limits nearby chunk materialization, and applies temporary exponential backoff after GPU allocation refusals. It also divides the existing per-frame upload cap into near and far shares.
+
+Both the far model coordinator and nearby chunk materialization coordinator require one-use admissions. Ready/pending revision tracking prevents repeated model/chunk work from building up while results wait for installation.
+
+**Important limitation:** the replacement renderer has not yet been connected to real GPU telemetry or to the actual render-distance radius setting. The controller and queue policies are implemented, but this does not yet fix disappearing chunks in the existing game window. The legacy GPU allocator/eviction/handle path remains a separate system until the new renderer is built and hosted.
