@@ -23,7 +23,7 @@ internal static class SoundBank
             using Stream? stream = assembly.GetManifestResourceStream(resource);
             if (stream is null || stream.Length < 44 || stream.Length > 16 * 1024 * 1024) continue;
 
-            byte[] bytes = new byte[stream.Length];
+            byte[] bytes = new byte[(int)stream.Length];
             stream.ReadExactly(bytes);
             ReadOnlySpan<byte> header = bytes.AsSpan(0, 44);
             if (!header[..4].SequenceEqual("RIFF"u8) ||
