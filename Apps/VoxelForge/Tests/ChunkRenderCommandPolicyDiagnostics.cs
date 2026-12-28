@@ -111,6 +111,8 @@ internal static class ChunkRenderCommandPolicyDiagnostics
 
             if (uploads.Any(pair => removals.Contains(pair.Key)))
                 throw new InvalidOperationException($"Iteration {i}: one chunk had both upload and removal queued.");
+            if (reference.Count != uploads.Count + removals.Count)
+                throw new InvalidOperationException($"Iteration {i}: command buffer lost or duplicated a chunk command.");
             foreach ((int id, (bool remove, string? mesh)) in reference)
             {
                 if (remove)
