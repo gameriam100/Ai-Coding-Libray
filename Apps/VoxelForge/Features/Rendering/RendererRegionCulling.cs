@@ -313,6 +313,9 @@ internal sealed partial class VoxelOpenGlRenderer
             visibleChunkCount + rayChunkCount, drawSubmissionCount + rayDrawCalls);
         PublishChunkVisibilityDiagnostics(frustumCulled, caveCulled, farFallbackChunks,
             farFallbackMissingChunks, farLod1, farLod2, farLod3, farTransitions);
+        ChunkLifecycleRecorder.RecordFrameIfDue(
+            residentChunkCount, visibleChunkCount + rayChunkCount,
+            frustumCulled, caveCulled, farFallbackMissingChunks);
         GL.BindVertexArray(0);
     }
 
