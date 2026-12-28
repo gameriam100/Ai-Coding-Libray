@@ -227,4 +227,5 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 - Added three distance-selected 3D detail levels and adjusted the switch distance using live memory pressure and GPU vertex-buffer utilization.
 - Replacement uploads retain the old drawable representation on failure. GPU pressure can release far LOD ranges one chunk at a time while preserving that chunk's original full-detail or far-only fallback mesh.
 - Added regression diagnostics for per-chunk bounds, all six retained outer faces, empty chunks, and adaptive pressure thresholds.
+- Keep zero-near-face chunks resident whenever their far source data is non-empty, and show the first far mesh immediately when there is no old triangle or ray representation to cross-fade from.
 - Build and runtime verification are still pending; no performance improvement is claimed until the Windows build and in-app diagnostics are run.
