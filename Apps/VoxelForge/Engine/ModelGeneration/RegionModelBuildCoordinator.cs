@@ -166,9 +166,6 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
     public long StaleJobs => Interlocked.Read(ref _staleJobs);
     public long FailedJobs => Interlocked.Read(ref _failedJobs);
 
-    public bool TryQueue(WorldRegionCoordinate region) =>
-        TryQueueCore(region, null);
-
     public bool TryQueueFar(WorldRegionCoordinate region, RenderDistanceBudgetController governor)
     {
         ArgumentNullException.ThrowIfNull(governor);
