@@ -40,7 +40,9 @@ internal sealed class MusicDirector
     private bool _resting;
     private bool _useMelodyB;
     private uint _restSeed = 0x4D555349u;
-    private int _phrasesUntilRest = NextRestPhraseCount();
+    private int _phrasesUntilRest;
+
+    public MusicDirector() => _phrasesUntilRest = NextRestPhraseCount();
 
     public void SetMovementSpeed(double blocksPerSecond)
     {
