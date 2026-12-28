@@ -19,6 +19,16 @@ public sealed class RegionModelGeometry
         ReadOnlySpan<uint> indices,
         ReadOnlySpan<ushort> triangleMaterials)
     {
+        if (positions.IsEmpty && normals.IsEmpty && textureCoordinates.IsEmpty && indices.IsEmpty && triangleMaterials.IsEmpty)
+        {
+            _positions = Array.Empty<float>();
+            _normals = Array.Empty<float>();
+            _textureCoordinates = Array.Empty<float>();
+            _indices = Array.Empty<uint>();
+            _triangleMaterials = Array.Empty<ushort>();
+            return;
+        }
+
         if (positions.Length == 0 || positions.Length % 3 != 0)
             throw new ArgumentException("Model positions must contain complete XYZ vertices.", nameof(positions));
         int vertexCount = positions.Length / 3;
@@ -52,6 +62,14 @@ public sealed class RegionModelGeometry
         _triangleMaterials = triangleMaterials.ToArray();
     }
 
+    public static RegionModelGeometry Empty { get; } = new(
+        ReadOnlySpan<float>.Empty,
+        ReadOnlySpan<float>.Empty,
+        ReadOnlySpan<float>.Empty,
+        ReadOnlySpan<uint>.Empty,
+        ReadOnlySpan<ushort>.Empty);
+
+    public bool IsEmpty => _indices.Length == 0;
     public int VertexCount => _positions.Length / 3;
     public int TriangleCount => _indices.Length / 3;
     public long EstimatedBytes =>
@@ -147,7 +165,7 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
     public bool TryQueue(WorldRegionCoordinate region)
     {
         WorldRegionSnapshot snapshot = _world.CaptureRegionSnapshot(region);
-        if (!snapshot.HasData)
+        if (!snapshot.HasData && snapshot.Revision == 0)
             return false;
 
         lock (_pendingSync)
@@ -181,7 +199,9 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
                 Interlocked.Increment(ref _activeJobs);
                 try
                 {
-                    RegionModelGeometry geometry = _builder.Build(snapshot, cancellationToken);
+                    RegionModelGeometry geometry = snapshot.HasData
+                        ? _builder.Build(snapshot, cancellationToken)
+                        : RegionModelGeometry.Empty;
                     cancellationToken.ThrowIfCancellationRequested();
 
                     bool current = _world.IsCurrent(snapshot);
