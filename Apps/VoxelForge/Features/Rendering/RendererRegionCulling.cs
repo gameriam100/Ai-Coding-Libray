@@ -221,8 +221,6 @@ internal sealed partial class VoxelOpenGlRenderer
             _lastTotalDrawCalls++;
         }
 
-        _farDrawn.Clear();
-        _rayFade.Clear();
         _farDrawnChunks.Clear();
         _rayFadeChunks.Clear();
         _dottedRegions.Clear();
