@@ -231,8 +231,14 @@ internal sealed partial class VoxelOpenGlRenderer
         int frustumCulled = 0, caveCulled = 0;
         int farFallbackChunks = 0, farFallbackMissingChunks = 0;
         int farLod1 = 0, farLod2 = 0, farLod3 = 0, farTransitions = 0;
+        FarLodPressure pressure = MemoryBudget.Pressure switch
+        {
+            MemoryPressure.Critical => FarLodPressure.Critical,
+            MemoryPressure.High => FarLodPressure.High,
+            _ => FarLodPressure.Normal
+        };
         float chunkFarSwitchDistance = RegionLod.AdaptiveSwitchDistance(farDistance,
-            MemoryBudget.Pressure, MemoryBudget.GpuVertexUsedBytes, MemoryBudget.GpuVertexCapacityBytes);
+            pressure, MemoryBudget.GpuVertexUsedBytes, MemoryBudget.GpuVertexCapacityBytes);
         UseBlockProgram(_blockProgram, _blockSolid);
         foreach (RenderRegionEntry regionEntry in _frontToBackRegions)
         {
