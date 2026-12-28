@@ -1,7 +1,7 @@
 namespace VoxelForge.Engine.World;
 
 public readonly record struct VoxelEdit(int X, int Y, int Z, ushort MaterialId);
-
+public readonly record struct VoxelCellEdit(int X, int Y, int Z, VoxelCell Cell);
 public readonly record struct VoxelWorldCoordinate(int X, int Y, int Z);
 
 public sealed class WorldChangeSet
@@ -16,20 +16,22 @@ public sealed class WorldChangeSet
     public long WorldRevision { get; }
     public int ChangedVoxelCount { get; }
     public IReadOnlyList<ChunkRevision> ChangedChunks { get; }
-    public bool Changed => ChangedVoxelCount != 0;
+    public bool Changed => ChangedVoxelCount != 0 || ChangedChunks.Count != 0;
 }
 
 public sealed class VoxelWorldStore
 {
     private sealed class ChunkState
     {
-        public readonly ushort[] Voxels = new ushort[WorldCoordinates.VoxelsPerChunk];
+        public readonly VoxelCell[] Cells = new VoxelCell[WorldCoordinates.VoxelsPerChunk];
         public int OccupiedCount;
     }
 
     private readonly object _sync = new();
     private readonly Dictionary<ChunkCoordinate, ChunkState> _chunks = new();
     private readonly Dictionary<ChunkCoordinate, long> _revisionLedger = new();
+    private readonly Dictionary<ulong, CustomShapeDescriptor> _shapeDescriptors = new();
+    private readonly Dictionary<ChunkCoordinate, Dictionary<ulong, MicroVoxelRegionDescriptor>> _microVoxelRegions = new();
     private long _worldRevision;
 
     public long WorldRevision
@@ -42,13 +44,55 @@ public sealed class VoxelWorldStore
         get { lock (_sync) return _chunks.Count; }
     }
 
-    public ushort GetVoxel(int x, int y, int z)
+    public int CustomShapeDescriptorCount
+    {
+        get { lock (_sync) return _shapeDescriptors.Count; }
+    }
+
+    public int MicroVoxelRegionCount
+    {
+        get
+        {
+            lock (_sync)
+                return _microVoxelRegions.Values.Sum(regions => regions.Count);
+        }
+    }
+
+    public ushort GetVoxel(int x, int y, int z) => GetCell(x, y, z).MaterialId;
+
+    public VoxelCell GetCell(int x, int y, int z)
     {
         VoxelChunkAddress address = WorldCoordinates.GetChunkAddress(x, y, z);
         lock (_sync)
             return _chunks.TryGetValue(address.Chunk, out ChunkState? chunk)
-                ? chunk.Voxels[address.Index]
-                : (ushort)0;
+                ? chunk.Cells[address.Index]
+                : VoxelCell.Empty;
+    }
+
+    public ushort GetMicroVoxel(int worldX, int worldY, int worldZ)
+    {
+        if ((uint)worldX >= int.MaxValue || (uint)worldY >= int.MaxValue || (uint)worldZ >= int.MaxValue)
+            return 0;
+
+        int blockX = WorldCoordinates.FloorDiv(worldX, 16);
+        int blockY = WorldCoordinates.FloorDiv(worldY, 16);
+        int blockZ = WorldCoordinates.FloorDiv(worldZ, 16);
+        VoxelChunkAddress address = WorldCoordinates.GetChunkAddress(blockX, blockY, blockZ);
+        int localX = WorldCoordinates.FloorMod(worldX, 256);
+        int localY = WorldCoordinates.FloorMod(worldY, 256);
+        int localZ = WorldCoordinates.FloorMod(worldZ, 256);
+
+        lock (_sync)
+        {
+            if (!_microVoxelRegions.TryGetValue(address.Chunk, out Dictionary<ulong, MicroVoxelRegionDescriptor>? regions))
+                return 0;
+
+            foreach (MicroVoxelRegionDescriptor descriptor in regions.Values)
+                if (descriptor.TryGetMaterial(localX, localY, localZ, out ushort materialId))
+                    return materialId;
+
+            return 0;
+        }
     }
 
     public long GetChunkRevision(ChunkCoordinate coordinate)
@@ -57,55 +101,91 @@ public sealed class VoxelWorldStore
             return _revisionLedger.GetValueOrDefault(coordinate);
     }
 
+    public void RegisterShapeDescriptor(CustomShapeDescriptor descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        lock (_sync)
+        {
+            if (_shapeDescriptors.TryGetValue(descriptor.Id, out CustomShapeDescriptor? existing))
+            {
+                if (!ReferenceEquals(existing, descriptor))
+                    throw new InvalidOperationException($"Custom shape descriptor {descriptor.Id} is immutable and already registered.");
+                return;
+            }
+
+            _shapeDescriptors.Add(descriptor.Id, descriptor);
+        }
+    }
+
+    public bool TryGetShapeDescriptor(ulong id, out CustomShapeDescriptor? descriptor)
+    {
+        lock (_sync)
+            return _shapeDescriptors.TryGetValue(id, out descriptor);
+    }
+
     public WorldChangeSet SetVoxel(int x, int y, int z, ushort materialId) =>
         ApplyEdits([new VoxelEdit(x, y, z, materialId)]);
+
+    public WorldChangeSet SetCell(int x, int y, int z, VoxelCell cell) =>
+        ApplyCellEdits([new VoxelCellEdit(x, y, z, cell)]);
 
     public WorldChangeSet ApplyEdits(IEnumerable<VoxelEdit> edits)
     {
         ArgumentNullException.ThrowIfNull(edits);
+        return ApplyCellEdits(edits.Select(edit => new VoxelCellEdit(
+            edit.X, edit.Y, edit.Z,
+            edit.MaterialId == 0 ? VoxelCell.Empty : VoxelCell.Solid(edit.MaterialId))));
+    }
 
-        var finalEdits = new Dictionary<VoxelWorldCoordinate, ushort>();
-        foreach (VoxelEdit edit in edits)
-            finalEdits[new VoxelWorldCoordinate(edit.X, edit.Y, edit.Z)] = edit.MaterialId;
+    public WorldChangeSet ApplyCellEdits(IEnumerable<VoxelCellEdit> edits)
+    {
+        ArgumentNullException.ThrowIfNull(edits);
+
+        var finalEdits = new Dictionary<VoxelWorldCoordinate, VoxelCell>();
+        foreach (VoxelCellEdit edit in edits)
+        {
+            edit.Cell.Validate();
+            finalEdits[new VoxelWorldCoordinate(edit.X, edit.Y, edit.Z)] = edit.Cell;
+        }
 
         lock (_sync)
         {
             if (finalEdits.Count == 0)
                 return new WorldChangeSet(_worldRevision, 0, Array.Empty<ChunkRevision>());
 
+            foreach (VoxelCell cell in finalEdits.Values)
+                if (cell.Kind == VoxelCellKind.CustomShape && !_shapeDescriptors.ContainsKey(cell.ShapeDescriptorId))
+                    throw new InvalidOperationException($"Custom shape descriptor {cell.ShapeDescriptorId} is not registered.");
+
             var changedChunks = new HashSet<ChunkCoordinate>();
             int changedVoxelCount = 0;
 
-            foreach (KeyValuePair<VoxelWorldCoordinate, ushort> edit in finalEdits
-                .OrderBy(pair => WorldCoordinates.GetChunkAddress(
-                    pair.Key.X, pair.Key.Y, pair.Key.Z).Chunk.X)
-                .ThenBy(pair => WorldCoordinates.GetChunkAddress(
-                    pair.Key.X, pair.Key.Y, pair.Key.Z).Chunk.Y)
-                .ThenBy(pair => WorldCoordinates.GetChunkAddress(
-                    pair.Key.X, pair.Key.Y, pair.Key.Z).Chunk.Z)
-                .ThenBy(pair => WorldCoordinates.GetChunkAddress(
-                    pair.Key.X, pair.Key.Y, pair.Key.Z).Index))
+            foreach (KeyValuePair<VoxelWorldCoordinate, VoxelCell> edit in finalEdits
+                .OrderBy(pair => WorldCoordinates.GetChunkAddress(pair.Key.X, pair.Key.Y, pair.Key.Z).Chunk.X)
+                .ThenBy(pair => WorldCoordinates.GetChunkAddress(pair.Key.X, pair.Key.Y, pair.Key.Z).Chunk.Y)
+                .ThenBy(pair => WorldCoordinates.GetChunkAddress(pair.Key.X, pair.Key.Y, pair.Key.Z).Chunk.Z)
+                .ThenBy(pair => WorldCoordinates.GetChunkAddress(pair.Key.X, pair.Key.Y, pair.Key.Z).Index))
             {
                 VoxelChunkAddress address = WorldCoordinates.GetChunkAddress(
                     edit.Key.X, edit.Key.Y, edit.Key.Z);
 
                 if (!_chunks.TryGetValue(address.Chunk, out ChunkState? chunk))
                 {
-                    if (edit.Value == 0)
+                    if (!edit.Value.IsOccupied)
                         continue;
 
                     chunk = new ChunkState();
                     _chunks.Add(address.Chunk, chunk);
                 }
 
-                ushort previous = chunk.Voxels[address.Index];
+                VoxelCell previous = chunk.Cells[address.Index];
                 if (previous == edit.Value)
                     continue;
 
-                chunk.Voxels[address.Index] = edit.Value;
-                if (previous == 0 && edit.Value != 0)
+                chunk.Cells[address.Index] = edit.Value;
+                if (!previous.IsOccupied && edit.Value.IsOccupied)
                     chunk.OccupiedCount++;
-                else if (previous != 0 && edit.Value == 0)
+                else if (previous.IsOccupied && !edit.Value.IsOccupied)
                     chunk.OccupiedCount--;
 
                 changedVoxelCount++;
@@ -123,18 +203,60 @@ public sealed class VoxelWorldStore
             {
                 long revision = checked(_revisionLedger.GetValueOrDefault(coordinate) + 1);
                 _revisionLedger[coordinate] = revision;
-
-                if (_chunks.TryGetValue(coordinate, out ChunkState? chunk))
-                {
-                    if (chunk.OccupiedCount == 0)
-                        _chunks.Remove(coordinate);
-                }
-
+                RemoveChunkIfEmptyLocked(coordinate);
                 revisions.Add(new ChunkRevision(coordinate, revision));
             }
 
             _worldRevision = checked(_worldRevision + 1);
             return new WorldChangeSet(_worldRevision, changedVoxelCount, revisions.ToArray());
+        }
+    }
+
+    public WorldChangeSet SetMicroVoxelRegion(MicroVoxelRegionDescriptor descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        lock (_sync)
+        {
+            if (!_microVoxelRegions.TryGetValue(descriptor.OwnerChunk, out Dictionary<ulong, MicroVoxelRegionDescriptor>? regions))
+                _microVoxelRegions.Add(descriptor.OwnerChunk, regions = new Dictionary<ulong, MicroVoxelRegionDescriptor>());
+
+            foreach (MicroVoxelRegionDescriptor existing in regions.Values)
+            {
+                if (existing.Id != descriptor.Id && Overlaps(existing.Bounds, descriptor.Bounds))
+                    throw new InvalidOperationException("Microvoxel descriptors in one chunk may not overlap.");
+            }
+
+            if (regions.TryGetValue(descriptor.Id, out MicroVoxelRegionDescriptor? previous) &&
+                ReferenceEquals(previous, descriptor))
+                return new WorldChangeSet(_worldRevision, 0, Array.Empty<ChunkRevision>());
+
+            regions[descriptor.Id] = descriptor;
+            if (!_chunks.ContainsKey(descriptor.OwnerChunk))
+                _chunks.Add(descriptor.OwnerChunk, new ChunkState());
+
+            long revision = checked(_revisionLedger.GetValueOrDefault(descriptor.OwnerChunk) + 1);
+            _revisionLedger[descriptor.OwnerChunk] = revision;
+            _worldRevision = checked(_worldRevision + 1);
+            return new WorldChangeSet(_worldRevision, 0, [new ChunkRevision(descriptor.OwnerChunk, revision)]);
+        }
+    }
+
+    public WorldChangeSet RemoveMicroVoxelRegion(ChunkCoordinate ownerChunk, ulong descriptorId)
+    {
+        lock (_sync)
+        {
+            if (!_microVoxelRegions.TryGetValue(ownerChunk, out Dictionary<ulong, MicroVoxelRegionDescriptor>? regions) ||
+                !regions.Remove(descriptorId))
+                return new WorldChangeSet(_worldRevision, 0, Array.Empty<ChunkRevision>());
+
+            if (regions.Count == 0)
+                _microVoxelRegions.Remove(ownerChunk);
+
+            long revision = checked(_revisionLedger.GetValueOrDefault(ownerChunk) + 1);
+            _revisionLedger[ownerChunk] = revision;
+            RemoveChunkIfEmptyLocked(ownerChunk);
+            _worldRevision = checked(_worldRevision + 1);
+            return new WorldChangeSet(_worldRevision, 0, [new ChunkRevision(ownerChunk, revision)]);
         }
     }
 
@@ -181,13 +303,43 @@ public sealed class VoxelWorldStore
     private VoxelChunkSnapshot CaptureSnapshotLocked(ChunkCoordinate coordinate)
     {
         long revision = _revisionLedger.GetValueOrDefault(coordinate);
-        if (_chunks.TryGetValue(coordinate, out ChunkState? chunk))
-            return new VoxelChunkSnapshot(coordinate, revision, (ushort[])chunk.Voxels.Clone(), true);
+        VoxelCell[] cells = _chunks.TryGetValue(coordinate, out ChunkState? chunk)
+            ? (VoxelCell[])chunk.Cells.Clone()
+            : new VoxelCell[WorldCoordinates.VoxelsPerChunk];
 
-        return new VoxelChunkSnapshot(
-            coordinate,
-            revision,
-            new ushort[WorldCoordinates.VoxelsPerChunk],
-            false);
+        var shapeIds = new HashSet<ulong>();
+        foreach (VoxelCell cell in cells)
+            if (cell.Kind == VoxelCellKind.CustomShape)
+                shapeIds.Add(cell.ShapeDescriptorId);
+
+        CustomShapeDescriptor[] shapes = shapeIds
+            .OrderBy(id => id)
+            .Select(id => _shapeDescriptors.TryGetValue(id, out CustomShapeDescriptor? descriptor)
+                ? descriptor
+                : throw new InvalidOperationException($"Chunk {coordinate} references missing shape descriptor {id}."))
+            .ToArray();
+
+        MicroVoxelRegionDescriptor[] microRegions =
+            _microVoxelRegions.TryGetValue(coordinate, out Dictionary<ulong, MicroVoxelRegionDescriptor>? regions)
+                ? regions.Values.OrderBy(value => value.Id).ToArray()
+                : Array.Empty<MicroVoxelRegionDescriptor>();
+
+        bool hasData = (chunk?.OccupiedCount ?? 0) > 0 || microRegions.Length > 0;
+        return new VoxelChunkSnapshot(coordinate, revision, cells, hasData, shapes, microRegions);
     }
+
+    private void RemoveChunkIfEmptyLocked(ChunkCoordinate coordinate)
+    {
+        if (!_chunks.TryGetValue(coordinate, out ChunkState? chunk) || chunk.OccupiedCount != 0)
+            return;
+        if (_microVoxelRegions.TryGetValue(coordinate, out Dictionary<ulong, MicroVoxelRegionDescriptor>? regions) &&
+            regions.Count != 0)
+            return;
+        _chunks.Remove(coordinate);
+    }
+
+    private static bool Overlaps(MicroVoxelBounds a, MicroVoxelBounds b) =>
+        a.MinX <= b.MaxX && a.MaxX >= b.MinX &&
+        a.MinY <= b.MaxY && a.MaxY >= b.MinY &&
+        a.MinZ <= b.MaxZ && a.MaxZ >= b.MinZ;
 }
