@@ -10,6 +10,7 @@ internal static class NewEngineModelPipelineDiagnostics
     {
         BudgetGateRejectsFarTileQueue();
         var world = new VoxelWorldStore();
+        RenderDistanceBudgetController governor = CreateGovernor();
         WorldRegionCoordinate region = new(0, 0, 0);
         world.SetVoxel(0, 0, 0, 1);
 
@@ -17,11 +18,12 @@ internal static class NewEngineModelPipelineDiagnostics
         var coordinator = new RegionModelBuildCoordinator(world, builder, workerCount: 1, queueCapacity: 1);
         try
         {
-            Check(coordinator.TryQueue(region), "Model build was not queued.");
+            Check(coordinator.TryQueueFar(region, governor), "Model build was not queued.");
             Check(builder.Started.Wait(TimeSpan.FromSeconds(5)), "Model worker did not begin its build.");
 
             world.SetVoxel(1, 0, 0, 2);
-            Check(coordinator.TryQueue(region), "Updated model revision could not be queued behind an active build.");
+            governor.Update(CreateTelemetry(), 32, 4, TimeSpan.FromSeconds(2));
+            Check(coordinator.TryQueueFar(region, governor), "Updated model revision could not be queued behind an active build.");
             builder.Release.Set();
 
             bool completed = SpinWait.SpinUntil(
@@ -44,7 +46,8 @@ internal static class NewEngineModelPipelineDiagnostics
                 new VoxelEdit(1, 0, 0, 0)
             ]);
             Check(!world.CaptureRegionSnapshot(region).HasData, "Test world did not become empty.");
-            Check(coordinator.TryQueue(region), "Empty model tile was not queued for removal.");
+            governor.Update(CreateTelemetry(), 32, 4, TimeSpan.FromSeconds(2));
+            Check(coordinator.TryQueueFar(region, governor), "Empty model tile was not queued for removal.");
             Check(SpinWait.SpinUntil(() => coordinator.CompletedJobs == 2, TimeSpan.FromSeconds(5)),
                 "Empty model tile removal result was not published.");
 
@@ -59,6 +62,20 @@ internal static class NewEngineModelPipelineDiagnostics
             coordinator.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
     }
+
+    private static RenderDistanceBudgetController CreateGovernor()
+    {
+        var governor = new RenderDistanceBudgetController();
+        governor.Update(CreateTelemetry(), 32, 4, TimeSpan.FromSeconds(2));
+        return governor;
+    }
+
+    private static RenderResourceTelemetry CreateTelemetry() => new(
+        1024L * 1024 * 1024, 128L * 1024 * 1024, 0,
+        8192L * 1024 * 1024, 1024L * 1024 * 1024,
+        32L * 1024 * 1024, 16L * 1024 * 1024,
+        8L * 1024 * 1024, 8L * 1024 * 1024,
+        8L * 1024 * 1024, 0, 12, 16.67);
 
     private static void BudgetGateRejectsFarTileQueue()
     {
