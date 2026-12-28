@@ -388,8 +388,12 @@ internal sealed partial class VoxelOpenGlRenderer
         Interlocked.Add(ref _residentChunkVertexCount, uploaded.VertexCount);
         Interlocked.Add(ref _residentChunkIndexCount, uploaded.IndexCount);
         Interlocked.Add(ref _residentChunkVertexBufferBytes, capacity);
+        int committedRayCells = _rayChunks.TryGetValue(key, out RayChunkGpu? committedRay)
+            ? committedRay.Volume.Cells.Count(cell => cell != 0)
+            : 0;
+        int committedRayShapes = committedRay?.Volume.Shapes.Length ?? 0;
         ChunkLifecycleRecorder.Record("gpu-uploaded", key, uploaded.VertexCount, uploaded.IndexCount,
-            $"farOnly={uploaded.FarOnly}; bytes={capacity}; rayResident={_rayChunks.ContainsKey(key)}; rayCells={_rayChunks.TryGetValue(key, out RayChunkGpu? committedRay) ? committedRay.Volume.Cells.Count(cell => cell != 0) : 0}; rayShapes={committedRay?.Volume.Shapes.Length ?? 0}; residentCount={_chunks.Count}");
+            $"farOnly={uploaded.FarOnly}; bytes={capacity}; rayResident={committedRay is not null}; rayCells={committedRayCells}; rayShapes={committedRayShapes}; residentCount={_chunks.Count}");
         return true;
     }
 
