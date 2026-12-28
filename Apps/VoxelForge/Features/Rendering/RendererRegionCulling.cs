@@ -108,7 +108,10 @@ internal sealed partial class VoxelOpenGlRenderer
     private const float HazeUnderDots = 0.45f;
     private Vector4 _dotRange;
     private float _hazeCap = 1f;
-    private readonly List<(RenderRegionEntry Region, FarRegion? Far)> _dottedRegions = new();
+    private readonly List<RenderRegionEntry> _dottedRegions = new();
+    private int[] _farMultiDrawCounts = Array.Empty<int>();
+    private IntPtr[] _farMultiDrawOffsets = Array.Empty<IntPtr>();
+    private int[] _farMultiDrawBaseVertices = Array.Empty<int>();
 
     private (Vector3 Horizon, Vector3 Upper, Vector3 Zenith) HazeColors() =>
         _skyboxMesh?.GetHazeColors() ??
@@ -145,6 +148,12 @@ internal sealed partial class VoxelOpenGlRenderer
             _multiDrawCounts = new int[residentChunkCount];
             _multiDrawOffsets = new IntPtr[residentChunkCount];
             _multiDrawBaseVertices = new int[residentChunkCount];
+        }
+        if (_farMultiDrawCounts.Length < residentChunkCount)
+        {
+            _farMultiDrawCounts = new int[residentChunkCount];
+            _farMultiDrawOffsets = new IntPtr[residentChunkCount];
+            _farMultiDrawBaseVertices = new int[residentChunkCount];
         }
 
         _regionSortCameraPosition = camera.Position;
@@ -212,14 +221,22 @@ internal sealed partial class VoxelOpenGlRenderer
             _lastTotalDrawCalls++;
         }
 
-        _farDrawn.Clear();
-        _rayFade.Clear();
+        _farDrawnChunks.Clear();
+        _rayFadeChunks.Clear();
         _dottedRegions.Clear();
         double now = System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalMilliseconds;
         bool swapping = false;
         int frustumCulled = 0, caveCulled = 0;
         int farFallbackChunks = 0, farFallbackMissingChunks = 0;
         int farLod1 = 0, farLod2 = 0, farLod3 = 0, farTransitions = 0;
+        FarLodPressure pressure = MemoryBudget.Pressure switch
+        {
+            MemoryPressure.Critical => FarLodPressure.Critical,
+            MemoryPressure.High => FarLodPressure.High,
+            _ => FarLodPressure.Normal
+        };
+        float chunkFarSwitchDistance = RegionLod.AdaptiveSwitchDistance(farDistance,
+            pressure, MemoryBudget.GpuVertexUsedBytes, MemoryBudget.GpuVertexCapacityBytes);
         UseBlockProgram(_blockProgram, _blockSolid);
         foreach (RenderRegionEntry regionEntry in _frontToBackRegions)
         {
@@ -238,43 +255,51 @@ internal sealed partial class VoxelOpenGlRenderer
             frustumCulled += regionFrustumCulled;
             caveCulled += regionCaveCulled;
             GraphicsRegionKey region = regionEntry.Region;
-            FarRegion? far = UpdateFarRegion(region, camera.Position, farDistance,
-                HasFarOnlyChunk(regionEntry, residentChunks), now);
-            if (far is not null)
-            {
-                if (far.Swap.Swapping) farTransitions++;
-                else
-                {
-                    switch (far.Swap.Level)
-                    {
-                        case 1: farLod1++; break;
-                        case 2: farLod2++; break;
-                        case 3: farLod3++; break;
-                    }
-                }
-            }
+            bool regionTransition = false;
             for (int i = 0; i < regionEntry.ChunkCount; i++)
             {
-                ChunkGpuMesh mesh = residentChunks[regionEntry.FirstChunkIndex + i].Mesh;
-                if (!mesh.FarOnly) continue;
-                if (mesh.IndexCount > 0) farFallbackChunks++;
-                else if (far is null) farFallbackMissingChunks++;
+                RenderChunkEntry chunk = residentChunks[regionEntry.FirstChunkIndex + i];
+                var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
+                FarChunkLod? state = UpdateFarChunk(key, camera.Position, chunkFarSwitchDistance,
+                    chunk.Mesh.FarOnly, now);
+                if (state is not null)
+                {
+                    if (state.Swap.Swapping)
+                    {
+                        farTransitions++;
+                        regionTransition = true;
+                    }
+                    else
+                    {
+                        switch (state.Swap.Level)
+                        {
+                            case 1: farLod1++; break;
+                            case 2: farLod2++; break;
+                            case 3: farLod3++; break;
+                        }
+                    }
+                }
+                if (!chunk.Mesh.FarOnly) continue;
+                if (chunk.Mesh.IndexCount > 0) farFallbackChunks++;
+                else if (state is null || state.Swap.Level == 0) farFallbackMissingChunks++;
             }
-            swapping |= far?.Swap.Swapping == true;
-            // Regions that reach into the dots, or are changing level, wait for the second program.
-            if (far?.Swap.Swapping == true || (edgeDots && RegionLod.TouchesEdge(camera.Position.X,
+
+            swapping |= regionTransition;
+            // Only the presentation pass is grouped by region. Mesh ownership and LOD
+            // decisions are per chunk, even when adjacent chunks are in the same region.
+            if (regionTransition || (edgeDots && RegionLod.TouchesEdge(camera.Position.X,
                 camera.Position.Y, camera.Position.Z, region.X, region.Y, region.Z, _dotRange.X, _dotRange.Z)))
             {
-                _dottedRegions.Add((regionEntry, far));
+                _dottedRegions.Add(regionEntry);
                 continue;
             }
-            Count(DrawChunkRegion(regionEntry, far, _blockSolid, residentChunks, frustum, viewProjection, now));
+            Count(DrawChunkRegion(regionEntry, _blockSolid, residentChunks, frustum, viewProjection, now));
         }
         if (_dottedRegions.Count > 0)
         {
             UseBlockProgram(_blockDotsProgram, _blockDots);
-            foreach (var (regionEntry, far) in _dottedRegions)
-                Count(DrawChunkRegion(regionEntry, far, _blockDots, residentChunks, frustum, viewProjection, now));
+            foreach (RenderRegionEntry regionEntry in _dottedRegions)
+                Count(DrawChunkRegion(regionEntry, _blockDots, residentChunks, frustum, viewProjection, now));
         }
         // A level swap is running: ask for the next frame.
         if (swapping) Invalidated?.Invoke();
@@ -364,69 +389,125 @@ internal sealed partial class VoxelOpenGlRenderer
         return false;
     }
 
-    private int DrawChunkRegion(RenderRegionEntry regionEntry, FarRegion? far, in BlockUniforms uniforms,
+    private int DrawChunkRegion(RenderRegionEntry regionEntry, in BlockUniforms uniforms,
         List<RenderChunkEntry> residentChunks, RenderFrustum frustum, Matrix4 viewProjection, double now)
     {
-        int drawCount = 0;
+        int fullCount = 0, farCount = 0, visibleChunks = 0;
         Array.Clear(_regionLightSlots);
         GraphicsRegionKey region = regionEntry.Region;
         for (int i = 0; i < regionEntry.ChunkCount; i++)
         {
-            RenderChunkEntry chunkEntry = residentChunks[regionEntry.FirstChunkIndex + i];
-            _regionLightSlots[(chunkEntry.ChunkX - region.X * 2) + 2 * (chunkEntry.ChunkY - region.Y * 2) +
-                4 * (chunkEntry.ChunkZ - region.Z * 2)] = chunkEntry.Mesh.LightSlot;
-            if (!IsChunkDrawable(chunkEntry, frustum)) continue;
-            int indexCount = chunkEntry.Mesh.IndexCount;
-            if (indexCount <= 0) continue;
-            _multiDrawCounts[drawCount] = indexCount;
-            _multiDrawOffsets[drawCount] = IntPtr.Zero;
-            _multiDrawBaseVertices[drawCount] = chunkEntry.Mesh.BaseVertex;
-            drawCount++;
+            RenderChunkEntry chunk = residentChunks[regionEntry.FirstChunkIndex + i];
+            int lightIndex = (chunk.ChunkX - region.X * 2) + 2 * (chunk.ChunkY - region.Y * 2) +
+                4 * (chunk.ChunkZ - region.Z * 2);
+            _regionLightSlots[lightIndex] = chunk.Mesh.LightSlot;
         }
-        if (far is null && drawCount == 0) return 0;
 
         Matrix4 modelViewProjection = regionEntry.RegionModel * viewProjection;
         GL.UniformMatrix4(uniforms.Mvp, true, ref modelViewProjection);
-        GL.Uniform3(uniforms.Translation,
-            region.X * (float)ChunkRegionSize,
-            region.Y * (float)ChunkRegionSize,
-            region.Z * (float)ChunkRegionSize);
+        GL.Uniform3(uniforms.Translation, region.X * (float)ChunkRegionSize,
+            region.Y * (float)ChunkRegionSize, region.Z * (float)ChunkRegionSize);
         GL.Uniform1(uniforms.LightSlots, 8, _regionLightSlots);
 
-        if (far is null)
+        for (int i = 0; i < regionEntry.ChunkCount; i++)
+        {
+            RenderChunkEntry chunk = residentChunks[regionEntry.FirstChunkIndex + i];
+            if (!IsChunkDrawable(chunk, frustum)) continue;
+            var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
+            _farChunkLods.TryGetValue(key, out FarChunkLod? state);
+            if (state is null || (!state.Swap.Swapping && state.Swap.Level == 0))
+            {
+                if (chunk.Mesh.IndexCount > 0)
+                {
+                    _multiDrawCounts[fullCount] = chunk.Mesh.IndexCount;
+                    _multiDrawOffsets[fullCount] = IntPtr.Zero;
+                    _multiDrawBaseVertices[fullCount] = chunk.Mesh.BaseVertex;
+                    fullCount++;
+                    visibleChunks++;
+                }
+                continue;
+            }
+
+            LevelSwap swap = state.Swap;
+            if (swap.Swapping)
+            {
+                int step = swap.Step(now);
+                int fromFade = RegionFade.Code(false, step);
+                int toFade = RegionFade.Code(true, step);
+                int fromDrawn = DrawFarChunkForm(chunk, state, swap.From, fromFade, uniforms);
+                int toDrawn = DrawFarChunkForm(chunk, state, swap.Level, toFade, uniforms);
+                if (fromDrawn > 0 || toDrawn > 0) visibleChunks++;
+            }
+            else if (swap.Level == 0)
+            {
+                if (chunk.Mesh.IndexCount > 0)
+                {
+                    _multiDrawCounts[fullCount] = chunk.Mesh.IndexCount;
+                    _multiDrawOffsets[fullCount] = IntPtr.Zero;
+                    _multiDrawBaseVertices[fullCount] = chunk.Mesh.BaseVertex;
+                    fullCount++;
+                    visibleChunks++;
+                }
+            }
+            else
+            {
+                FarMesh mesh = state.At(swap.Level);
+                if (mesh.VertexCount <= 0) continue;
+                _farMultiDrawCounts[farCount] = mesh.VertexCount / 4 * 6;
+                _farMultiDrawOffsets[farCount] = IntPtr.Zero;
+                _farMultiDrawBaseVertices[farCount] = mesh.Offset / BytesPerVertex;
+                farCount++;
+                visibleChunks++;
+                _farDrawnChunks.Add(key);
+            }
+        }
+
+        if (fullCount > 0)
         {
             GL.Uniform1(uniforms.Fade, 0);
-            return DrawForm(region, null, 0, 0, uniforms, drawCount);
+            GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles, _multiDrawCounts,
+                DrawElementsType.UnsignedInt, _multiDrawOffsets, fullCount, _multiDrawBaseVertices);
         }
-        LevelSwap swap = far.Swap;
-        if (!swap.Swapping)
-            return DrawForm(region, far, swap.Level, 0, uniforms, drawCount);
-        // Both forms, each with its own half of the dots. Ray content belongs to the chunks.
-        int step = swap.Step(now);
-        return DrawForm(region, far, swap.From, RegionFade.Code(false, step), uniforms, drawCount) +
-            DrawForm(region, far, swap.Level, RegionFade.Code(true, step), uniforms, drawCount);
+        if (farCount > 0)
+        {
+            GL.Uniform1(uniforms.Fade, 0);
+            GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles, _farMultiDrawCounts,
+                DrawElementsType.UnsignedInt, _farMultiDrawOffsets, farCount, _farMultiDrawBaseVertices);
+            Interlocked.Add(ref _lastFarRegionDrawCount, farCount);
+        }
+        return visibleChunks;
     }
 
-    private int DrawForm(GraphicsRegionKey region, FarRegion? far, int level, int fade,
-        in BlockUniforms uniforms, int drawCount)
+    private int DrawFarChunkForm(RenderChunkEntry chunk, FarChunkLod state, int level, int fade,
+        in BlockUniforms uniforms)
     {
+        var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
+        // A far-only draft with neither triangle nor ray fallback has no outgoing form
+        // to cross-fade from. Show its first uploaded 3D mesh immediately instead of
+        // dissolving from empty space and creating a temporary hole.
+        if (level > 0 && state.Swap.Swapping && state.Swap.From == 0 &&
+            chunk.Mesh.IndexCount == 0 && !_rayChunks.ContainsKey(key))
+            fade = 0;
         GL.Uniform1(uniforms.Fade, fade);
         if (level == 0)
         {
-            if (fade != 0) _rayFade[region] = fade;
-            if (drawCount > 0)
-                GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles,
-                    _multiDrawCounts, DrawElementsType.UnsignedInt,
-                    _multiDrawOffsets, drawCount, _multiDrawBaseVertices);
-            return drawCount;
+            if (fade == 0) _rayFadeChunks.Remove(key);
+            else _rayFadeChunks[key] = fade;
+            if (chunk.Mesh.IndexCount <= 0) return 0;
+            GL.DrawElementsBaseVertex(PrimitiveType.Triangles, chunk.Mesh.IndexCount,
+                DrawElementsType.UnsignedInt, IntPtr.Zero, chunk.Mesh.BaseVertex);
+            return 1;
         }
-        // One mesh stands in for all the region's chunks; alone it also replaces their ray content.
-        if (!far!.Swap.Swapping || far.Swap.From != 0 && far.Swap.Level != 0) _farDrawn.Add(region);
+
+        // Ray content is faded with the full chunk only during transitions to/from LOD0.
+        // Between far levels it is absent, and the chunk's own far mesh takes over.
+        if (!(state.Swap.Swapping && (state.Swap.From == 0 || state.Swap.Level == 0)))
+            _farDrawnChunks.Add(key);
+        FarMesh mesh = state.At(level);
+        if (mesh.VertexCount <= 0) return 0;
+        GL.DrawElementsBaseVertex(PrimitiveType.Triangles, mesh.VertexCount / 4 * 6,
+            DrawElementsType.UnsignedInt, IntPtr.Zero, mesh.Offset / BytesPerVertex);
         Interlocked.Increment(ref _lastFarRegionDrawCount);
-        FarMesh mesh = far.At(level);
-        if (mesh.VertexCount > 0)
-            GL.DrawElementsBaseVertex(PrimitiveType.Triangles, mesh.VertexCount / 4 * 6,
-                DrawElementsType.UnsignedInt, IntPtr.Zero, mesh.Offset / BytesPerVertex);
         return 1;
     }
 

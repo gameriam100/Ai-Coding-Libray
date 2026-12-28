@@ -218,3 +218,15 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 1.5.6 — Built intermediate native editor version.
 1.5.5 — Established native editing and projects.
 1 — Added Windows CI build validation.
+
+## 2026-12-27 — Independent far-chunk LOD rendering
+
+- Replaced the active merged 32^3 far-region draw path with independently built and uploaded LOD meshes for each 16^3 chunk.
+- Each chunk now owns its far LOD revision, build job, mesh ranges, transition state, stale-build checks, and upload retry state. Region grouping remains only for visibility, transform, lighting slots, and batched draw submission.
+- Far meshes are generated from one chunk at a time. Neighboring chunk data is not consulted for face culling, and boundary faces are retained.
+- Added three distance-selected 3D detail levels and adjusted the switch distance using live memory pressure and GPU vertex-buffer utilization.
+- Replacement uploads retain the old drawable representation on failure. GPU pressure can release far LOD ranges one chunk at a time while preserving that chunk's original full-detail or far-only fallback mesh.
+- Added regression diagnostics for per-chunk bounds, all six retained outer faces, empty chunks, and adaptive pressure thresholds.
+- Keep zero-near-face chunks resident whenever their far source data is non-empty, and show the first coarse far mesh immediately when there is no old triangle or ray representation to cross-fade from.
+- Release a far-only chunk's temporary GPU fallback only after that chunk's own far LOD transition completes; retain the active far mesh if no other drawable fallback exists.
+- Build and runtime verification are still pending; no performance improvement is claimed until the Windows build and in-app diagnostics are run.

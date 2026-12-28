@@ -401,7 +401,7 @@ internal sealed partial class VoxelOpenGlRenderer
         foreach (RenderChunkEntry chunk in residentChunks)
         {
             if (!_rayChunks.TryGetValue((chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ), out RayChunkGpu? ray) ||
-                !IsChunkDrawable(chunk, frustum) || _farDrawn.Contains(chunk.Region))
+                !IsChunkDrawable(chunk, frustum) || _farDrawnChunks.Contains((chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ)))
                 continue;
             chunks++;
             RayChunkVolume volume = ray.Volume;
@@ -434,7 +434,7 @@ internal sealed partial class VoxelOpenGlRenderer
                     Origin = origin,
                     MinX = (ushort)box.MinX, MinY = (ushort)box.MinY, MinZ = (ushort)box.MinZ,
                     MaxX = (ushort)box.MaxX, MaxY = (ushort)box.MaxY, MaxZ = (ushort)box.MaxZ,
-                    CellSlot = (uint)ray.CellSlot | ((uint)_rayFade.GetValueOrDefault(chunk.Region) << 16), LightSlot = (uint)chunk.Mesh.LightSlot,
+                    CellSlot = (uint)ray.CellSlot | ((uint)_rayFadeChunks.GetValueOrDefault((chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ)) << 16), LightSlot = (uint)chunk.Mesh.LightSlot,
                     MaskLow = (uint)volume.CoarseMask, MaskHigh = (uint)(volume.CoarseMask >> 32)
                 }, (volume.TestsBounds ? 1 : 0) | (inside ? 2 : 0)));
             }

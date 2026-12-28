@@ -7,6 +7,7 @@ internal static class RegionLodDiagnostics
     {
         VerifyFarColors();
         VerifySwitchDistance();
+        VerifyAdaptiveSwitchDistance();
         VerifyLevels();
         VerifyBuildRevision();
         VerifySwap();
@@ -21,6 +22,7 @@ internal static class RegionLodDiagnostics
         VerifyFarContent();
         VerifyInsideCube();
         VerifyFarChunkFallback();
+        VerifyIndependentChunkLods();
         VerifyFarPicture();
         Console.WriteLine("Region LOD diagnostics passed.");
     }
@@ -40,6 +42,24 @@ internal static class RegionLodDiagnostics
         Require(RegionLod.SwitchDistance(320, fov, 0.75) == 48f, "A weak tier keeps the minimum.");
         Require(RegionLod.DistanceToRegion(16, 16, 16, 0, 0, 0) == 0f, "Inside a region.");
         Require(RegionLod.DistanceToRegion(-6, 16, 40, 0, 0, 0) == 10f, "Nearest point of a region.");
+    }
+
+    private static void VerifyAdaptiveSwitchDistance()
+    {
+        Require(RegionLod.DistanceToChunk(16, 8, 8, 1, 0, 0) == 0f, "Point inside a chunk.");
+        Require(RegionLod.DistanceToChunk(33, 8, 8, 1, 0, 0) == 1f, "Distance to chunk bounds.");
+        Require(RegionLod.AdaptiveSwitchDistance(120, FarLodPressure.Normal, 50, 100) == 120f,
+            "Normal GPU pressure preserves the hardware-adjusted threshold.");
+        Require(RegionLod.AdaptiveSwitchDistance(120, FarLodPressure.High, 0, 100) < 120f,
+            "High memory pressure moves simplification closer.");
+        Require(RegionLod.AdaptiveSwitchDistance(120, FarLodPressure.Normal, 95, 100) < 120f,
+            "High live vertex-buffer utilization moves simplification closer.");
+        Require(RegionLod.AdaptiveSwitchDistance(120, FarLodPressure.Critical, 0, 100) >=
+            RegionLod.MinimumDistance, "Critical pressure respects the minimum transition distance.");
+        Require(RegionLod.AdaptiveSwitchDistance(0, FarLodPressure.Critical, 100, 100) == 0f,
+            "Disabled far LOD remains disabled.");
+        Require(RegionLod.AdaptiveSwitchDistance(32, FarLodPressure.Critical, 100, 100) <= 32f,
+            "Adaptive pressure must not move the LOD threshold farther than the configured base distance.");
     }
 
     private static void VerifyLevels()
@@ -473,6 +493,60 @@ internal static class RegionLodDiagnostics
 
         Require(FarRegionMesher.BuildChunkFallback(new FarChunk(null, Array.Empty<FarBox>()),
             -1, -1, -1).Length == 0, "An empty far chunk produced fallback geometry.");
+    }
+
+    private static void VerifyIndependentChunkLods()
+    {
+        var builder = new FarChunkBuilder();
+        builder.SetCube(0, 0, 0, 1);
+        builder.SetCube(15, 15, 15, 2);
+        FarChunk chunk = builder.Build();
+
+        const int chunkX = -1, chunkY = 2, chunkZ = 3;
+        float minX = (chunkX & 1) * 16, minY = (chunkY & 1) * 16, minZ = (chunkZ & 1) * 16;
+        float maxX = minX + 16, maxY = minY + 16, maxZ = minZ + 16;
+        foreach (int level in Enumerable.Range(1, RegionLod.Levels))
+        {
+            PackedVoxelVertex[] vertices = FarRegionMesher.BuildChunkLod(chunk, chunkX, chunkY, chunkZ, level);
+            Require(vertices.Length > 0 && vertices.Length % 4 == 0,
+                $"Independent chunk LOD {level} must produce complete quads.");
+            bool negativeX = false, positiveX = false, negativeY = false, positiveY = false,
+                negativeZ = false, positiveZ = false;
+            foreach (PackedVoxelVertex vertex in vertices)
+            {
+                var p = Position(vertex);
+                Require(p.X >= minX - 0.01f && p.X <= maxX + 0.01f &&
+                    p.Y >= minY - 0.01f && p.Y <= maxY + 0.01f &&
+                    p.Z >= minZ - 0.01f && p.Z <= maxZ + 0.01f,
+                    $"Independent chunk LOD {level} crossed its owning chunk boundary.");
+                negativeX |= MathF.Abs(p.X - minX) < 0.01f && vertex.Normal == 3;
+                positiveX |= MathF.Abs(p.X - maxX) < 0.01f && vertex.Normal == 2;
+                negativeY |= MathF.Abs(p.Y - minY) < 0.01f && vertex.Normal == 1;
+                positiveY |= MathF.Abs(p.Y - maxY) < 0.01f && vertex.Normal == 0;
+                negativeZ |= MathF.Abs(p.Z - minZ) < 0.01f && vertex.Normal == 5;
+                positiveZ |= MathF.Abs(p.Z - maxZ) < 0.01f && vertex.Normal == 4;
+            }
+            Require(negativeX && positiveX && negativeY && positiveY && negativeZ && positiveZ,
+                $"Independent chunk LOD {level} must retain all six outer boundary faces.");
+
+            // The adjacent chunk owns its own opposing boundary face. Its build cannot
+            // cull the face above because the two chunks are never passed to one mesher.
+            PackedVoxelVertex[] adjacent = FarRegionMesher.BuildChunkLod(chunk, 0, chunkY, chunkZ, level);
+            bool adjacentNegativeX = false;
+            foreach (PackedVoxelVertex vertex in adjacent)
+            {
+                var p = Position(vertex);
+                adjacentNegativeX |= MathF.Abs(p.X) < 0.01f && vertex.Normal == 3;
+            }
+            Require(adjacentNegativeX, $"Adjacent chunk LOD {level} lost its independently owned boundary face.");
+        }
+
+        Require(FarRegionMesher.BuildChunkLod(new FarChunk(null, Array.Empty<FarBox>()),
+            chunkX, chunkY, chunkZ, 3).Length == 0, "An empty independent chunk produced geometry.");
+        Require(!(IndexedChunkMesh.Empty with { Far = chunk }).IsEmpty,
+            "A chunk with only far geometry must remain resident for independent LOD drawing.");
+        Require((IndexedChunkMesh.Empty with { Far = new FarChunk(null, Array.Empty<FarBox>()) }).IsEmpty,
+            "An empty far snapshot must not keep an empty chunk resident.");
     }
 
     private static void VerifyInsideCube()

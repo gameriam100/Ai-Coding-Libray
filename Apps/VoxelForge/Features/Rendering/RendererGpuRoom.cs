@@ -48,8 +48,12 @@ internal sealed partial class VoxelOpenGlRenderer
     private long FarMeshBytes((int X, int Y, int Z) region)
     {
         long bytes = 0;
-        if (_farRegions.TryGetValue(new GraphicsRegionKey(region.X, region.Y, region.Z), out FarRegion? state))
+        for (int i = 0; i < 8; i++)
+        {
+            var key = ChunkOf(region, i);
+            if (!_farChunkLods.TryGetValue(key, out FarChunkLod? state)) continue;
             for (int level = 1; level <= RegionLod.Levels; level++) bytes += state.At(level).Capacity;
+        }
         return bytes;
     }
 
@@ -60,7 +64,11 @@ internal sealed partial class VoxelOpenGlRenderer
         if (!room.SpareTried)
         {
             room.SpareTried = true;
-            if (shortage == GpuShortage.Vertices && FreeSpareFarMeshes()) return true;
+            if (shortage == GpuShortage.Vertices)
+            {
+                Vector3 center = new(room.Center.X * 16f, room.Center.Y * 16f, room.Center.Z * 16f);
+                if (FreeSpareFarChunkMeshes(center)) return true;
+            }
         }
         if (room.Candidates is null) ListCandidates(room);
         if (room.Shortage != shortage) (room.Shortage, room.Cursor) = (shortage, 0);
@@ -157,20 +165,6 @@ internal sealed partial class VoxelOpenGlRenderer
             _evictedChunks.Add(key);
             System.Diagnostics.Trace.WriteLine("[VoxelForge GPU eviction] chunk=" + key + " reason=" + reason);
         }
-        if (_farRegions.Remove(new GraphicsRegionKey(region.X, region.Y, region.Z), out FarRegion? state))
-            FreeFarMeshes(state);
-    }
-
-    private bool FreeSpareFarMeshes()
-    {
-        long before = _vertexFrees;
-        foreach (var (region, state) in _farRegions)
-        {
-            if (state.Swap.Level != 0 || state.Swap.Swapping || HasFarOnlyChunk(region)) continue;
-            for (int level = 1; level <= RegionLod.Levels; level++)
-                if (state.At(level).Capacity > 0) FreeFarMesh(state.At(level), forget: true);
-        }
-        return _vertexFrees != before;
     }
 
     private GpuSlots SlotUses() => new(

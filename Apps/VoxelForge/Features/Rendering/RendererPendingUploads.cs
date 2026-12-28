@@ -151,7 +151,6 @@ internal sealed partial class VoxelOpenGlRenderer
             // Compact the resident list once for the entire removal batch instead
             // of shifting it once per removed chunk.
             RebuildResidentEntriesFromChunks();
-            ReleaseEmptyFarRegions();
         }
 
         long uploadStarted = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -210,7 +209,6 @@ internal sealed partial class VoxelOpenGlRenderer
             // compact region ranges once after the whole upload batch from the sorted
             // resident chunk list, so every range is valid before the next draw.
             RebuildResidentRegionEntries();
-            ReleaseEmptyFarRegions();
         }
     }
 

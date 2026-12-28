@@ -18,27 +18,19 @@ Built off-thread (`ChunkBuildQueue`) into one `IndexedChunkMesh`:
 - A ray skips 64, 16, 4 or 2 microvoxels of empty space; the 2^3 test reads the 128-bit word group it already has. Shapes with small or solid bounds (slabs, pillars) are clipped to them on entry, a filled box is a hit at once. That test lives in a second compile of the shader, used only for chunks that have such a shape.
 - Measured and left out: a per-voxel distance field (8x the memory, not faster) and a mask of completely full 4^3 blocks (no gain).
 
-## Far regions
+## Far chunk LODs
 
-Beyond about 16 pixels per block (up to 160 blocks, scaled by hardware tier, never under 48) a 32^3 region is one mesh built from its chunks' far data (`FarRegionMesher`). A region draws its chunks or its far mesh and keeps what it shows until the next mesh is ready. Setting: "Far detail LOD". Off in the 2D view.
+Beyond the hardware-adjusted switch distance, each 16^3 chunk builds and owns its own far meshes (VoxelOpenGlRenderer.FarChunks). The 32^3 region remains only a visibility, transform, lighting-slot, and draw-batching group; it is not a mesh owner.
 
-Three levels (`RegionLod`, `LevelSwap`):
-
-| Level | From | Content |
-| --- | --- | --- |
-| 1 | switch distance | Full blocks; custom shapes as 4x4x4 cubes (`FarShapeMask`, a cell is full when half filled). Over `ShapeQuadBudget` quads the region uses one box per shape. |
-| 2 | 6x | One cube per 2x2x2 blocks. |
-| 3 | 12x | One cube per 4x4x4 blocks. |
-
-A 4x4x4 cube of a multi-material shape keeps its most common material. A full block of several materials stays a box, so its sides do not collapse to one. Coarse cubes take the material of the top blocks. Rows one block wide keep their tight bounds, small loose parts are dropped, and faces on a region border are removed only behind a solid area.
-
-A change of level cross-fades for 250 ms: the two forms use complementary dots (`RegionFade`), frames are requested while it runs.
-
-### Chunks seen only through their region
-
-A chunk whose region is farther than the switch distance plus a margin, from the camera and from where it will be in a second (`StreamingPolicy.IsFarOnly`), is built from far data without the full occupancy or ray-volume capture. It gets a light volume only if a block shades it or a lamp reaches it. A level-1 chunk-local fallback mesh is also built on the worker and uploaded with that far data. The fallback keeps the region drawable while its merged 32³ mesh is being built and uploaded; once the merged representation has completed its 250 ms transition, the fallback vertex range is released while the FarOnly metadata and CPU far data remain. Before a region can be drawn from full chunks it goes back to streaming for their full data (`UpdateChunkDetail`); a far mesh remains active while any chunk is far-only. A chunk that had its full data keeps it when it is rebuilt.
-
-Streaming fills holes first: a chunk waiting for its full data is on screen as far mesh, so it queues after every chunk that shows nothing, unless it touches the camera's chunk (`StreamingPolicy.IsBeside`). When more than `StreamingPolicy.DraftBurst` wanted chunks show nothing (first load, teleport), each of them beyond the camera's neighbours is first built as a draft: far data without light, the same path as above, so the whole view appears at once as exact blocks without corner shading, and the drafts are then upgraded near to far. A region that shows nothing otherwise may start its far mesh with up to 32 builds in flight (4 for rebuilds) and show a slightly old one.
+- **No cross-chunk mesh merging:** FarRegionMesher.BuildChunkLod receives exactly one FarChunk. It does not read neighboring chunk data or cull faces against another chunk. Every generated vertex stays inside its owning 16^3 chunk bounds, including negative world coordinates. Boundary faces remain present, so rebuilding or evicting a neighbor cannot erase this chunk's faces.
+- **Nearby rendering:** chunks inside the LOD switch distance keep their existing full-detail mesh and ray-volume path. The far mesh is prepared independently and cross-fades per chunk only after its upload succeeds.
+- **Far-only residency:** a chunk whose nearby mesh has zero visible faces but whose FarChunk data is non-empty remains in the resident-chunk list. This is required because its independent far mesh can still have boundary faces; it is not discarded as an empty chunk.
+- **Three far levels:** ordinary full blocks are drawn individually at level 1, as one cube per 2x2x2 blocks at level 2, and one cube per 4x4x4 blocks at level 3. Custom shapes use progressively coarser 8x8x8, 4x4x4, and 2x2x2 proxies where the source data supports them. Coarse cell widths divide 16, so none can straddle a chunk boundary.
+- **Per-chunk transitions:** each chunk has its own revision, build job, three mesh ranges, retry state, and LevelSwap. A stale worker result cannot publish over a newer chunk snapshot. Region-level grouping does not combine geometry or revisions.
+- **Adaptive distance:** the starting switch distance is hardware-tier adjusted. Live MemoryBudget.Pressure and vertex-buffer utilization then move simplification closer: high/critical pressure and 70%, 80%, or 90% vertex-buffer utilization progressively increase LOD aggressiveness. The adaptive threshold keeps a 48-block floor when the configured base is at least 48 blocks, and never exceeds that base; hysteresis prevents rapid level oscillation.
+- **No-hole replacement:** a replacement uploads to a distinct range. The old far mesh remains allocated until the new upload succeeds. Full-detail chunks keep their original mesh. Chunks with an outgoing triangle or ray representation keep it until replacement succeeds. If a chunk has no outgoing form, it first establishes the smallest 3D level (level 3) before refining. A far-only chunk's temporary fallback range is released only after its own far mesh finishes the transition. If GPU capacity is unavailable during replacement, the current representation remains drawable and retries wait for a revision or capacity change.
+- **Per-chunk GPU relief:** under vertex-buffer pressure, the farthest eligible chunk's far LOD allocations can be released independently. Its original full-detail or far-only fallback mesh remains resident and is drawn instead. The freed chunk is not immediately rebuilt into the same pressure.
+- **Ray content:** ray volumes are faded or suppressed per chunk as that chunk's far mesh takes over. A neighboring chunk's LOD transition does not change this chunk's ray state.
 
 ## The 1.6 look
 
