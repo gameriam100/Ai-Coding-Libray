@@ -240,11 +240,9 @@ internal sealed class FarChunkBuilder
 }
 
 /// <summary>
-/// One merged mesh for a 32^3 region (2x2x2 chunks). Level 1 keeps every block and shows
-/// partial shapes at 4x4x4; levels 2 and 3 draw one cube for 2x2x2 and 4x4x4 blocks. A
-/// coarse cell covers every block in it (a row one block thick as its bounds, anything wider
-/// as the whole cube), so neighbouring levels cannot leave a gap. Pure and thread safe, so the renderer can run it
-/// on a worker.
+/// Legacy 32^3 aggregate mesher retained for offline regression comparisons. The live renderer
+/// exclusively uses BuildChunkLod, which builds one chunk at a time and never consults neighbors.
+—
 /// </summary>
 internal static class FarRegionMesher
 {
