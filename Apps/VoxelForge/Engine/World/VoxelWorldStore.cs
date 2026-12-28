@@ -71,9 +71,6 @@ public sealed class VoxelWorldStore
 
     public ushort GetMicroVoxel(int worldX, int worldY, int worldZ)
     {
-        if ((uint)worldX >= int.MaxValue || (uint)worldY >= int.MaxValue || (uint)worldZ >= int.MaxValue)
-            return 0;
-
         int blockX = WorldCoordinates.FloorDiv(worldX, 16);
         int blockY = WorldCoordinates.FloorDiv(worldY, 16);
         int blockZ = WorldCoordinates.FloorDiv(worldZ, 16);
