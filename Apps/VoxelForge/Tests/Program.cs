@@ -7,7 +7,9 @@ internal static class Program
         try
         {
             NewEngineFoundationDiagnostics.RunAll();
-            Console.WriteLine("PASS: new engine chunk addressing, authoritative voxel edits, immutable snapshots, revision invalidation, and concurrent writes completed.");
+            NewEnginePayloadDiagnostics.RunAll();
+            Console.WriteLine("PASS: new engine canonical cells, custom shapes, uniform/repeated microvoxels, immutable snapshots, and revision invalidation completed.");
+            Console.WriteLine("PASS: new engine chunk addressing, authoritative voxel edits, immutable snapshots, and concurrent writes completed.");
 
             foreach (RleStorageDiagnosticResult result in RleVoxelStorageDiagnostics.RunAll(CancellationToken.None))
             {
