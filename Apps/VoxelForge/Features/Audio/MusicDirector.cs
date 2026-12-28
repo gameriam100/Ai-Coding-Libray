@@ -1,12 +1,8 @@
-using System.IO;
-using System.Buffers.Binary;
-using System.Runtime.InteropServices;
-
 namespace VoxelForge.Native;
 
 /// <summary>
 /// Phrase-synchronous, activity-responsive mixer for the six aligned 96 BPM score stems.
-/// All file decoding happens once during construction; Next() allocates nothing.
+/// MP3 decoding is completed once during construction; Next() allocates nothing.
 /// </summary>
 internal sealed class MusicDirector
 {
@@ -134,8 +130,6 @@ internal sealed class MusicDirector
         float mixRight = _pad[i + 1] + _keys[i + 1] * _keysGain + _bass[i + 1] * _bassGain +
             melody[i + 1] * _melodyGain + _drums[i + 1] * _drumsGain;
 
-        // Fade out only before the scheduled rest. Ordinary 10-second score
-        // phrases remain connected at full level rather than pumping every loop.
         float fadeOut = _phrasesUntilRest <= 1
             ? Smooth01(Math.Clamp((PhraseFrames - _frame) / (float)FadeFrames, 0f, 1f))
             : 1f;
@@ -164,8 +158,6 @@ internal sealed class MusicDirector
             _activity * ActivityFade + Interlocked.Exchange(ref _pendingEnergy, 0) / 1000f);
         _activity = eventActivity;
         float movement = Volatile.Read(ref _movementActivity);
-        // Running and actively editing reinforce one another. A single activity
-        // source still has a strong effect, but simultaneous sources can reach full energy.
         float target = Math.Max(IdleEnergy,
             Math.Clamp(movement * 0.72f + eventActivity * 0.78f, 0f, 1f));
         _energy += (target - _energy) * Smoothing;
@@ -198,33 +190,19 @@ internal sealed class MusicDirector
     private static float[] Load(string name)
     {
         const int expectedSamples = PhraseFrames * 2;
-        var silent = new float[expectedSamples];
-        using Stream? stream = typeof(MusicDirector).Assembly
-            .GetManifestResourceStream($"Music.{name}");
-        if (stream is null || stream.Length < 44 || stream.Length > 8 * 1024 * 1024)
-            return silent;
+        float[]? decoded = AudioAssetArchive.LoadFile($"Assets/Music/{name}.mp3", channels: 2);
+        if (decoded is null || decoded.Length == 0)
+        {
+            System.Diagnostics.Trace.WriteLine($"Music stem missing or unreadable: {name}");
+            return new float[expectedSamples];
+        }
 
-        byte[] bytes = new byte[(int)stream.Length];
-        stream.ReadExactly(bytes);
-        ReadOnlySpan<byte> header = bytes.AsSpan(0, 44);
-        if (!header[..4].SequenceEqual("RIFF"u8) ||
-            !header.Slice(8, 4).SequenceEqual("WAVE"u8) ||
-            !header.Slice(12, 4).SequenceEqual("fmt "u8) ||
-            !header.Slice(36, 4).SequenceEqual("data"u8) ||
-            BinaryPrimitives.ReadInt16LittleEndian(header.Slice(20, 2)) != 1 ||
-            BinaryPrimitives.ReadInt16LittleEndian(header.Slice(22, 2)) != 2 ||
-            BinaryPrimitives.ReadInt32LittleEndian(header.Slice(24, 4)) != SampleRate ||
-            BinaryPrimitives.ReadInt16LittleEndian(header.Slice(34, 2)) != 16)
-            return silent;
-
-        int dataLength = Math.Clamp(
-            BinaryPrimitives.ReadInt32LittleEndian(header.Slice(40, 4)), 0, bytes.Length - 44);
-        dataLength &= ~1;
-        ReadOnlySpan<short> pcm = MemoryMarshal.Cast<byte, short>(bytes.AsSpan(44, dataLength));
-        int count = Math.Min(expectedSamples, pcm.Length);
         var samples = new float[expectedSamples];
-        for (int i = 0; i < count; i++) samples[i] = pcm[i] / 32768f;
-        if (count == expectedSamples) Interlocked.Increment(ref _loadedStemCount);
+        Array.Copy(decoded, samples, Math.Min(decoded.Length, expectedSamples));
+        if (Math.Abs(decoded.Length - expectedSamples) > SampleRate * 2)
+            System.Diagnostics.Trace.WriteLine(
+                $"Music stem duration differs from the 10-second phrase: {name} ({decoded.Length / 2 / (double)SampleRate:0.000}s).");
+        Interlocked.Increment(ref _loadedStemCount);
         return samples;
     }
 }
