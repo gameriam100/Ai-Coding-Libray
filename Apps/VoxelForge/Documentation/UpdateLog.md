@@ -244,4 +244,4 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 
 ## 2026-12-28 — Startup chunk detail stability
 
-- Removed temporary far-only drafts for chunks inside the full-detail radius.
+- Gated startup chunk builds until GPU atlas mappings are fully uploaded.
