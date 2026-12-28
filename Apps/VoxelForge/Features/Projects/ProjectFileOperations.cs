@@ -64,6 +64,7 @@ public partial class MainWindow
             temporaryPath = null;
             _currentProjectPath = destinationPath;
             AutoSaveStatus.Text = "Project saved";
+            PlayUi("tool_save");
             ShowStatus("Saved");
         }
         catch (Exception ex)
