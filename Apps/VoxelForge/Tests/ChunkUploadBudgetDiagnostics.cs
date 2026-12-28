@@ -81,8 +81,8 @@ internal static class ChunkUploadBudgetDiagnostics
             "Zero-cost candidates must be selectable even with a zero byte budget.");
 
         selected = Select(candidates, 8, -1, out count);
-        Check(count == 1 && selected[0].Id == 3,
-            "A negative budget is treated as zero and only the first positive-cost item may use the progress fallback.");
+        Check(count == 2 && selected[0].Id == 1 && selected[1].Id == 2,
+            "A negative budget is treated as zero while zero-cost uploads can still progress.");
     }
 
     private static void RejectsNegativeCandidateCosts()
