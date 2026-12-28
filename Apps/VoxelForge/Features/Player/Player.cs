@@ -297,8 +297,8 @@ public partial class MainWindow
     private static long HistoryBudgetBytes() =>
         Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8, 128L << 20, 1536L << 20);
 
-    private void Undo() => StepHistory(undo: true);
-    private void Redo() => StepHistory(undo: false);
+    private void Undo() { PlayUi("tool_undo"); StepHistory(undo: true); }
+    private void Redo() { PlayUi("tool_redo"); StepHistory(undo: false); }
 
     private void PushUndo() =>
         _editHistory.PushUndo(CaptureWorldEditHistorySnapshot());
