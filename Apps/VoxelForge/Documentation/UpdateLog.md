@@ -240,4 +240,4 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 
 ## 2026-12-28 — Step 13 and startup far-chunk handoff
 
-- Added a bounded resident chunk cache and repaired the first far-LOD fallback.
+- Bounded chunk residency; repaired shaped fallback across five-chunk handoff.
