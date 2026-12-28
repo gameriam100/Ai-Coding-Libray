@@ -13,7 +13,7 @@ internal sealed class MusicDirector
     private const int SampleRate = 48000;
     private const int PhraseFrames = 480000; // 4 bars x 4 beats at 96 BPM
     private const int StepFrames = 480;      // 10 ms control-rate updates
-    private const int FadeFrames = SampleRate;
+    private const int FadeFrames = SampleRate * 5 / 4; // two beats at 96 BPM
     private const int RestFrames = SampleRate * 15;
     private const float Smoothing = 0.035f;
     private const float ActivityFade = 0.9988f;
@@ -43,7 +43,7 @@ internal sealed class MusicDirector
     private int _resumeFadeFramesRemaining = FadeFrames;
     private bool _resting;
     private bool _useMelodyB;
-    private uint _restSeed = 0x4D555349u;
+    private uint _restSeed = unchecked((uint)Environment.TickCount) ^ 0x4D555349u;
     private int _phrasesUntilRest;
 
     public MusicDirector() => _phrasesUntilRest = NextRestPhraseCount();
