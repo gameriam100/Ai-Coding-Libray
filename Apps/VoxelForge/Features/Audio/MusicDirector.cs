@@ -55,7 +55,9 @@ internal sealed class MusicDirector
             return;
         }
 
-        float t = (float)Math.Clamp((blocksPerSecond - 1.25) / (18.0 - 1.25), 0.0, 1.0);
+        // Default walk is 4.3 blocks/s; sprint is about 5.6. Put these in
+        // the middle-to-upper energy range without requiring the maximum speed setting.
+        float t = (float)Math.Clamp((blocksPerSecond - 1.0) / (7.5 - 1.0), 0.0, 1.0);
         float eased = t * t * (3f - 2f * t);
         Volatile.Write(ref _movementActivity, eased);
     }
