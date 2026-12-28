@@ -8,6 +8,7 @@ internal static class GpuRangeAllocatorDiagnostics
         VerifyGrowthPreservesExistingAllocations();
         VerifyInPlaceResizePreservesOffset();
         VerifyInPlaceGrowthRequiresAdjacentSpace();
+        VerifyReplacementKeepsOldRangeUntilCommit();
         VerifyInvalidReleaseIsRejected();
         VerifyResetCanShrink();
     }
@@ -77,6 +78,29 @@ internal static class GpuRangeAllocatorDiagnostics
             throw new InvalidOperationException("GPU range grew in place across an occupied range.");
         if (!allocator.AllocatedRanges.Any(range => range.Key == first && range.Value == 32))
             throw new InvalidOperationException("Failed in-place growth modified the original allocation.");
+    }
+
+    private static void VerifyReplacementKeepsOldRangeUntilCommit()
+    {
+        var allocator = new GpuRangeAllocator(96);
+        if (!allocator.TryAllocate(32, out int oldOffset) ||
+            !allocator.TryAllocate(32, out int replacementOffset) ||
+            oldOffset == replacementOffset)
+            throw new InvalidOperationException("A replacement must receive a separate GPU range.");
+
+        // A failed upload releases only its staged range; the displayed allocation remains live.
+        allocator.Free(replacementOffset, 32);
+        if (!allocator.AllocatedRanges.Any(range => range.Key == oldOffset && range.Value == 32) ||
+            allocator.Used != 32)
+            throw new InvalidOperationException("A failed replacement must preserve the old GPU range.");
+
+        if (!allocator.TryAllocate(32, out replacementOffset) || replacementOffset == oldOffset)
+            throw new InvalidOperationException("A replacement could not be staged again.");
+        // Commit frees the previous allocation only after the replacement is ready.
+        allocator.Free(oldOffset, 32);
+        if (!allocator.AllocatedRanges.Any(range => range.Key == replacementOffset && range.Value == 32) ||
+            allocator.Used != 32)
+            throw new InvalidOperationException("A successful replacement did not retain only the new GPU range.");
     }
 
     private static void VerifyInvalidReleaseIsRejected()
