@@ -48,6 +48,10 @@
     <Resource Include="Assets/UI/frame-button.png" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Assets/SFX/*.wav" LogicalName="SFX.%(Filename)" />
+    <EmbeddedResource Include="Assets/Music/*.wav" LogicalName="Music.%(Filename)" />
+  </ItemGroup>
+  <ItemGroup>
     <Content Include="Assets/Textures/block_texture_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets/Textures/block_nature_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets/Textures/block_color_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
