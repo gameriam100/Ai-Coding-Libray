@@ -1,0 +1,221 @@
+using System.Collections.Concurrent;
+using OpenTK.Mathematics;
+using OpenTK.Graphics.OpenGL4;
+
+namespace VoxelForge.Native;
+
+internal sealed partial class VoxelOpenGlRenderer
+{
+    private const int MaxFarChunkBuildsInFlight = 4;
+    private const int MaxFirstFarChunkBuildsInFlight = 32;
+
+    private sealed class FarChunkLod
+    {
+        public long Revision;
+        public bool Building;
+        public bool Forced;
+        public readonly LevelSwap Swap = new();
+        private readonly FarMesh[] _meshes = [new(), new(), new()];
+        public FarMesh At(int level) => _meshes[level - 1];
+    }
+
+    private readonly record struct FarChunkBuild(
+        (int X, int Y, int Z) Chunk, FarChunkLod State, int Level, long Revision,
+        PackedVoxelVertex[]? Vertices);
+
+    private readonly Dictionary<(int X, int Y, int Z), FarChunkLod> _farChunkLods = new();
+    private readonly ConcurrentQueue<FarChunkBuild> _farChunkBuilt = new();
+    private int _farChunkBuildsInFlight;
+
+    public int PendingFarChunkBuildCount => Volatile.Read(ref _farChunkBuildsInFlight);
+    public int PendingFarChunkUploadCount => _farChunkBuilt.Count;
+
+    private FarChunkLod? UpdateFarChunk((int X, int Y, int Z) key, Vector3 eye,
+        float switchDistance, bool farOnly, double now)
+    {
+        _farChunkLods.TryGetValue(key, out FarChunkLod? state);
+        float distance = RegionLod.DistanceToChunk(eye.X, eye.Y, eye.Z, key.X, key.Y, key.Z);
+        (int wanted, bool forced) = RegionLod.Wanted(state?.Swap.Level ?? 0, state?.Forced ?? false,
+            distance, switchDistance, farOnly);
+        if (state is null)
+        {
+            if (wanted == 0) return null;
+            _farChunkLods.Add(key, state = new FarChunkLod());
+        }
+
+        state.Forced = forced;
+        LevelSwap swap = state.Swap;
+        bool Stale(int level) => level > 0 && state.At(level).BuiltRevision != state.Revision;
+        bool Due(int level) => Stale(level) && RegionLod.CanRetryFailedBuild(
+            state.At(level).RefusedRevision, state.Revision, state.At(level).RefusedAtFree, _vertexFrees);
+        int build = Due(wanted) ? wanted : Due(swap.Level) ? swap.Level : 0;
+        bool showsNothing = farOnly && swap.Level == 0;
+        if (build > 0 && !state.Building &&
+            _farChunkBuildsInFlight < (showsNothing ? MaxFirstFarChunkBuildsInFlight : MaxFarChunkBuildsInFlight))
+            StartFarChunkBuild(key, state, build);
+
+        if ((swap.Level > 0 && !state.At(swap.Level).HasMesh) ||
+            (swap.From > 0 && !state.At(swap.From).HasMesh))
+            swap.Drop();
+
+        bool wasSwapping = swap.Swapping;
+        swap.Update(wanted, wanted == 0 ||
+            (state.At(wanted).HasMesh && (!Stale(wanted) || showsNothing)), now);
+        if (wasSwapping && !swap.Swapping)
+        {
+            for (int level = 1; level <= RegionLod.Levels; level++)
+            {
+                if (level == swap.Level || (farOnly && level == 1)) continue;
+                FreeFarMesh(state.At(level), forget: true);
+            }
+        }
+
+        return swap.Level > 0 || swap.Swapping ? state : null;
+    }
+
+    private void StartFarChunkBuild((int X, int Y, int Z) key, FarChunkLod state, int level)
+    {
+        if (!_farChunks.TryGetValue(key, out FarChunk? chunk)) return;
+        state.Building = true;
+        _farChunkBuildsInFlight++;
+        long revision = state.Revision;
+        _ = Task.Run(() =>
+        {
+            PackedVoxelVertex[]? vertices = null;
+            try
+            {
+                vertices = FarRegionMesher.BuildChunkLod(chunk, key.X, key.Y, key.Z, level);
+                if (vertices.Length / 4 > IndexedChunkMeshBuilder.MaxQuadsPerChunk) vertices = null;
+            }
+            catch (Exception exception)
+            {
+                System.Diagnostics.Trace.WriteLine($"Far chunk build failed: chunk={key} level={level} {exception}");
+            }
+            finally
+            {
+                _farChunkBuilt.Enqueue(new FarChunkBuild(key, state, level, revision, vertices));
+                Invalidated?.Invoke();
+            }
+        });
+    }
+
+    private void ProcessFarChunkBuilds(Vector3 streamCenter)
+    {
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (_farChunkBuilt.TryPeek(out FarChunkBuild next))
+        {
+            bool uploads = next.Vertices is { Length: > 0 } &&
+                _farChunkLods.TryGetValue(next.Chunk, out FarChunkLod? current) &&
+                ReferenceEquals(current, next.State);
+            if (uploads && !UploadTimeBudget.MayStartAnother(_frameUploads,
+                _frameUploadMilliseconds + System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                _uploadTimeCapMilliseconds))
+                break;
+
+            if (uploads) _frameUploads++;
+            _farChunkBuilt.TryDequeue(out FarChunkBuild build);
+            Interlocked.Decrement(ref _farChunkBuildsInFlight);
+            build.State.Building = false;
+            if (!_farChunkLods.TryGetValue(build.Chunk, out FarChunkLod? state) ||
+                !ReferenceEquals(state, build.State))
+                continue;
+            if (!RegionLod.CanPublishBuild(build.Revision, state.Revision))
+            {
+                Invalidated?.Invoke();
+                continue;
+            }
+
+            FarMesh mesh = state.At(build.Level);
+            if (build.Vertices is null)
+            {
+                mesh.RefusedRevision = build.Revision;
+                mesh.RefusedAtFree = _vertexFrees;
+                continue;
+            }
+            if (build.Vertices.Length == 0)
+            {
+                FreeFarMesh(mesh);
+                mesh.BuiltRevision = build.Revision;
+                mesh.HasMesh = true;
+                continue;
+            }
+            if (!PlaceFarChunkMesh(build, mesh, streamCenter)) continue;
+            mesh.BuiltRevision = build.Revision;
+            mesh.VertexCount = build.Vertices.Length;
+            mesh.HasMesh = true;
+        }
+    }
+
+    private bool PlaceFarChunkMesh(in FarChunkBuild build, FarMesh mesh, Vector3 streamCenter)
+    {
+        PackedVoxelVertex[] vertices = build.Vertices!;
+        int capacity = NextChunkBufferCapacity(vertices.Length * BytesPerVertex);
+        int oldOffset = mesh.Offset, oldCapacity = mesh.Capacity;
+        int offset = -1;
+
+        while (!(EnsureSharedQuadIndexBuffer() && TryAllocateChunkRange(capacity, out offset)))
+        {
+            // Only free far LODs that are not currently displayed. A displayed mesh,
+            // the full-detail chunk mesh, and a far-only fallback are never sacrificed.
+            if (FreeSpareFarChunkMeshes()) continue;
+
+            Interlocked.Increment(ref _farUploadRefusalCount);
+            Volatile.Write(ref _lastGpuShortage, (int)GpuShortage.Vertices);
+            Interlocked.Exchange(ref _lastRejectedUploadBytes, (long)vertices.Length * BytesPerVertex);
+            MemoryBudget.NoteGpuRefusal(capacity);
+            mesh.RefusedRevision = build.Revision;
+            mesh.RefusedAtFree = _vertexFrees;
+            System.Diagnostics.Trace.WriteLine(
+                $"[VoxelForge GPU far-chunk upload deferred] chunk={build.Chunk} level={build.Level} " +
+                $"bytes={(long)vertices.Length * BytesPerVertex} existingMeshRetained={mesh.HasMesh}");
+            return false;
+        }
+
+        GL.BindVertexArray(_chunkVao);
+        GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
+        if (!UploadPackedChunkVertices(offset, vertices, RegionOf(build.Chunk)))
+        {
+            GL.BindVertexArray(0);
+            _chunkGpuUploadFailed = true;
+            _chunkVertexRanges.Free(offset, capacity);
+            _vertexFrees++;
+            return false;
+        }
+        GL.BindVertexArray(0);
+
+        if (oldCapacity > 0)
+        {
+            _chunkVertexRanges.Free(oldOffset, oldCapacity);
+            _vertexFrees++;
+        }
+        (mesh.Offset, mesh.Capacity) = (offset, capacity);
+        _lastUploadedBytes += (long)vertices.Length * BytesPerVertex;
+        return true;
+    }
+
+    private bool FreeSpareFarChunkMeshes()
+    {
+        long before = _vertexFrees;
+        foreach (FarChunkLod state in _farChunkLods.Values)
+        {
+            if (state.Swap.Level != 0 || state.Swap.Swapping) continue;
+            for (int level = 1; level <= RegionLod.Levels; level++)
+                if (state.At(level).Capacity > 0) FreeFarMesh(state.At(level), forget: true);
+        }
+        return _vertexFrees != before;
+    }
+
+    private void FreeFarChunkLod((int X, int Y, int Z) key)
+    {
+        if (!_farChunkLods.Remove(key, out FarChunkLod? state)) return;
+        for (int level = 1; level <= RegionLod.Levels; level++) FreeFarMesh(state.At(level));
+    }
+
+    private void ClearFarChunkLods()
+    {
+        foreach (var (key, state) in _farChunkLods)
+            for (int level = 1; level <= RegionLod.Levels; level++) FreeFarMesh(state.At(level));
+        _farChunkLods.Clear();
+        while (_farChunkBuilt.TryDequeue(out _)) Interlocked.Decrement(ref _farChunkBuildsInFlight);
+    }
+}
