@@ -12,6 +12,11 @@ namespace VoxelForge.Native;
 /// </summary>
 internal sealed partial class VoxelOpenGlRenderer
 {
+    private static int _rayChunkDrawingEnabled = 1;
+
+    internal static void SetRayChunkDrawingForDiagnostics(bool enabled) =>
+        Volatile.Write(ref _rayChunkDrawingEnabled, enabled ? 1 : 0);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct RayInstance
     {
@@ -392,7 +397,13 @@ internal sealed partial class VoxelOpenGlRenderer
         Vector3 forward, Vector3 pixelRight, Vector3 pixelUp,
         Vector3 sunDirection, float ambientIntensity, float directIntensity, Vector3 sunColor)
     {
-        if (_rayPlain.Handle == 0 || _rayChunks.Count == 0) return (0, 0);
+        if (Volatile.Read(ref _rayChunkDrawingEnabled) == 0 || _rayPlain.Handle == 0 || _rayChunks.Count == 0)
+        {
+            Interlocked.Exchange(ref _lastRayVoxelInstanceCount, 0);
+            Volatile.Write(ref _lastRayVoxelBatchCount, 0);
+            Interlocked.Exchange(ref _lastRayVoxelProxyVertexCount, 0);
+            return (0, 0);
+        }
 
         // Boxes the near plane can cut are drawn from the inside.
         float margin = camera.NearPlane * 2f + 0.05f;
@@ -522,8 +533,6 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.Disable(EnableCap.CullFace);
         GL.BindVertexArray(0);
 
-        ChunkLifecycleRecorder.Record("ray-batch-submitted", (0, 0, 0), count, draws,
-            $"visibleChunks={chunks}; groups={string.Join("/", _rayGroupSizes)}");
         Interlocked.Exchange(ref _lastRayVoxelInstanceCount, count);
         Volatile.Write(ref _lastRayVoxelBatchCount, draws);
         Interlocked.Exchange(ref _lastRayVoxelProxyVertexCount, 36L * count);
