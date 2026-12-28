@@ -13,6 +13,7 @@ internal static class NewEngineChunkMaterializationDiagnostics
         MaterializesCanonicalPayloads();
         RegionMaterializationIsBounded();
         ResidentCacheIsBoundedAndRevisionAware();
+        RegionPreparationHandsOffOnlyCurrentChunks();
         StaleResultsAreRejected();
     }
 
@@ -150,6 +151,45 @@ internal static class NewEngineChunkMaterializationDiagnostics
         finally
         {
             coordinator.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    private static void RegionPreparationHandsOffOnlyCurrentChunks()
+    {
+        var world = new VoxelWorldStore();
+        var region = new WorldRegionCoordinate(0, 0, 0);
+        var representations = new RegionRepresentationManager();
+        var materializations = new ChunkMaterializationCoordinator(
+            world, workerCount: 2, queueCapacity: 8, readyCapacity: 8);
+        var preparation = new RegionChunkPreparationService(
+            world, representations, materializations, CreateGovernor());
+        try
+        {
+            RepresentationWorkRequest? request = preparation.UpdateDistance(region, 20);
+            Check(request is { Kind: RepresentationWorkKind.PrepareChunks },
+                "Entering the preparation radius did not start chunk preparation.");
+            Check(representations.IsModelVisible(region) && !representations.AreChunksVisible(region),
+                "The model was hidden before editable chunks were ready.");
+            Check(SpinWait.SpinUntil(() => materializations.CompletedJobs == WorldRegionCoordinate.ChunkCount,
+                TimeSpan.FromSeconds(5)), "The region's eight chunks were not materialized.");
+
+            Check(preparation.Pump(WorldRegionCoordinate.ChunkCount) == WorldRegionCoordinate.ChunkCount,
+                "Ready region chunks were not transferred into resident ownership.");
+            Check(preparation.TryGetPreparedRegion(region, out MaterializedVoxelChunk[] chunks) &&
+                chunks.Length == WorldRegionCoordinate.ChunkCount &&
+                chunks.All(chunk => materializations.IsCurrent(chunk)),
+                "The complete current region was not available to the next preparation stage.");
+            Check(representations.IsModelVisible(region) && !representations.AreChunksVisible(region),
+                "Materialization alone switched the region away from its model.");
+            Check(!preparation.CompleteChunkPreparation(request!.Value, meshesReady: false, collisionReady: false),
+                "Representation switched without mesh and collision readiness.");
+            Check(preparation.CompleteChunkPreparation(request.Value, meshesReady: true, collisionReady: true) &&
+                representations.AreChunksVisible(region) && !representations.IsModelVisible(region),
+                "A fully prepared region did not transfer representation ownership.");
+        }
+        finally
+        {
+            materializations.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
     }
 
