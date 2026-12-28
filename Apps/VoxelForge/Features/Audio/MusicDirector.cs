@@ -37,6 +37,7 @@ internal sealed class MusicDirector
     private int _frame;
     private int _stepFrame;
     private int _restFramesRemaining;
+    private int _resumeFadeFramesRemaining = FadeFrames;
     private bool _resting;
     private bool _useMelodyB;
     private uint _restSeed = 0x4D555349u;
@@ -110,6 +111,7 @@ internal sealed class MusicDirector
                 _restFramesRemaining = 0;
                 _resting = false;
                 _phrasesUntilRest = NextRestPhraseCount();
+                _resumeFadeFramesRemaining = FadeFrames;
                 _stepFrame = 0;
             }
             left = 0f;
@@ -127,9 +129,16 @@ internal sealed class MusicDirector
         float mixRight = _pad[i + 1] + _keys[i + 1] * _keysGain + _bass[i + 1] * _bassGain +
             melody[i + 1] * _melodyGain + _drums[i + 1] * _drumsGain;
 
-        float fadeOut = Smooth01(Math.Clamp((PhraseFrames - _frame) / (float)FadeFrames, 0f, 1f));
-        float fadeIn = Smooth01(Math.Clamp(_frame / (float)FadeFrames, 0f, 1f));
-        float transition = Math.Min(fadeOut, fadeIn);
+        // Fade out only before the scheduled rest. Ordinary 10-second score
+        // phrases remain connected at full level rather than pumping every loop.
+        float fadeOut = _phrasesUntilRest <= 1
+            ? Smooth01(Math.Clamp((PhraseFrames - _frame) / (float)FadeFrames, 0f, 1f))
+            : 1f;
+        float fadeIn = _resumeFadeFramesRemaining > 0
+            ? Smooth01(1f - _resumeFadeFramesRemaining / (float)FadeFrames)
+            : 1f;
+        if (_resumeFadeFramesRemaining > 0) _resumeFadeFramesRemaining--;
+        float transition = fadeOut * fadeIn;
         left = mixLeft * transition;
         right = mixRight * transition;
 
