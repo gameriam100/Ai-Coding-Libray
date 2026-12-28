@@ -40,7 +40,15 @@ public partial class MainWindow
 
                     _positionalAudio = audio;
                     if (audio is not null)
+                    {
                         audio.SetMasterVolume((float)_effectsVolume);
+                        if (SoundBank.ClipCount < 76 || MusicDirector.LoadedStemCount < 6)
+                        {
+                            System.Diagnostics.Trace.WriteLine(
+                                $"Audio assets incomplete: {SoundBank.ClipCount}/76 effects and {MusicDirector.LoadedStemCount}/6 music stems loaded.");
+                            ShowStatus("Audio assets missing");
+                        }
+                    }
                     else if (error is not null)
                     {
                         System.Diagnostics.Trace.WriteLine($"Audio unavailable: {error}");
