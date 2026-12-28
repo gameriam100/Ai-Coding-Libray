@@ -86,8 +86,9 @@ internal static class NewEngineRepresentationDiagnostics
             region, 5, world.GetRegionRevision(region))!.Value;
         Check(manager.CompleteChunkPreparation(prepare, true, true, world), "Could not prepare test region.");
 
-        Check(manager.UpdateDistance(region, 30, 2) is null, "Region crossed the return threshold too early.");
-        RepresentationWorkRequest buildModel = manager.UpdateDistance(region, 36.1f, 2)!.Value;
+        long sourceRevision = world.GetRegionRevision(region);
+        Check(manager.UpdateDistance(region, 30, sourceRevision) is null, "Region crossed the return threshold too early.");
+        RepresentationWorkRequest buildModel = manager.UpdateDistance(region, 36.1f, sourceRevision)!.Value;
         Check(buildModel.Kind == RepresentationWorkKind.BuildModel, "Moving away did not schedule model regeneration.");
         Check(manager.GetState(region) == RegionRepresentationState.ReturningToModel,
             "Region did not enter return transition.");
