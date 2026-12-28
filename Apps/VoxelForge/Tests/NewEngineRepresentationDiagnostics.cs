@@ -16,24 +16,28 @@ internal static class NewEngineRepresentationDiagnostics
 
     private static void ModelToChunkTransition()
     {
+        var world = new VoxelWorldStore();
         var manager = new RegionRepresentationManager();
         WorldRegionCoordinate region = new(0, 0, 0);
         Check(manager.GetState(region) == RegionRepresentationState.ModelOnly, "New regions must start model-only.");
         Check(manager.IsModelVisible(region) && !manager.AreChunksVisible(region), "Model-only ownership is incorrect.");
         Check(!manager.CanEdit(region, 1).Allowed, "A visible model-only region accepted an edit.");
 
-        Check(manager.UpdateDistance(region, 24, 4) is null, "A distant region started chunk conversion too early.");
-        RepresentationWorkRequest? request = manager.UpdateDistance(region, 20, 4);
+        Check(manager.UpdateDistance(region, 24, world.GetRegionRevision(region)) is null, "A distant region started chunk conversion too early.");
+        RepresentationWorkRequest? request = manager.UpdateDistance(region, 20, world.GetRegionRevision(region));
         Check(request is { Kind: RepresentationWorkKind.PrepareChunks }, "Approaching region did not start chunk preparation.");
         Check(manager.GetState(region) == RegionRepresentationState.PreparingChunks, "Region did not enter preparation state.");
         Check(manager.IsModelVisible(region) && !manager.AreChunksVisible(region), "Model was not retained while chunks prepared.");
         Check(!manager.CanEdit(region, 4).Allowed, "Preparing chunks accepted mining or placement.");
 
-        Check(!manager.CompleteChunkPreparation(request.Value, true, false, 4),
+        Check(!manager.CompleteChunkPreparation(request.Value, true, false, world),
             "Chunk conversion completed without collision being ready.");
-        Check(!manager.CompleteChunkPreparation(request.Value, true, true, 5),
+        world.SetVoxel(0, 0, 0, 1);
+        Check(!manager.CompleteChunkPreparation(request.Value, true, true, world),
             "Chunk conversion accepted a stale source revision.");
-        Check(manager.CompleteChunkPreparation(request.Value, true, true, 4),
+        RepresentationWorkRequest replacement = manager.UpdateDistance(
+            region, 20, world.GetRegionRevision(region))!.Value;
+        Check(manager.CompleteChunkPreparation(replacement, true, true, world),
             "Ready chunks and collision failed to take ownership.");
         Check(manager.GetState(region) == RegionRepresentationState.EditableChunks, "Region did not become editable.");
         Check(!manager.IsModelVisible(region) && manager.AreChunksVisible(region), "Editable chunk ownership is incorrect.");
@@ -43,8 +47,9 @@ internal static class NewEngineRepresentationDiagnostics
     {
         var manager = new RegionRepresentationManager();
         WorldRegionCoordinate region = new(1, 0, 0);
-        RepresentationWorkRequest request = manager.UpdateDistance(region, 1, 0)!.Value;
-        Check(manager.CompleteChunkPreparation(request, true, true, 0), "Preparation failed in reach validation test.");
+        var world = new VoxelWorldStore();
+        RepresentationWorkRequest request = manager.UpdateDistance(region, 1, world.GetRegionRevision(region))!.Value;
+        Check(manager.CompleteChunkPreparation(request, true, true, world), "Preparation failed in reach validation test.");
 
         Check(manager.CanEdit(region, 4).Allowed, "Exact maximum edit reach should be allowed.");
         Check(!manager.CanEdit(region, 4.001f).Allowed, "Edit beyond the hard reach was allowed.");
@@ -55,24 +60,31 @@ internal static class NewEngineRepresentationDiagnostics
 
     private static void StalePreparationIsRejected()
     {
+        var world = new VoxelWorldStore();
         var manager = new RegionRepresentationManager();
         WorldRegionCoordinate region = new(-1, 0, 0);
-        RepresentationWorkRequest first = manager.UpdateDistance(region, 5, 10)!.Value;
-        RepresentationWorkRequest replacement = manager.UpdateDistance(region, 5, 11)!.Value;
+        RepresentationWorkRequest first = manager.UpdateDistance(
+            region, 5, world.GetRegionRevision(region))!.Value;
+        world.SetVoxel(-16, 0, 0, 1);
+        RepresentationWorkRequest replacement = manager.UpdateDistance(
+            region, 5, world.GetRegionRevision(region))!.Value;
 
         Check(first.Token != replacement.Token, "Source revision change did not replace the preparation token.");
-        Check(!manager.CompleteChunkPreparation(first, true, true, 10),
+        Check(!manager.CompleteChunkPreparation(first, true, true, world),
             "An obsolete chunk-preparation result was accepted.");
-        Check(manager.CompleteChunkPreparation(replacement, true, true, 11),
+        Check(manager.CompleteChunkPreparation(replacement, true, true, world),
             "Current chunk-preparation result was rejected.");
     }
 
     private static void ReturnTransitionIsReversible()
     {
+        var world = new VoxelWorldStore();
         var manager = new RegionRepresentationManager();
         WorldRegionCoordinate region = new(0, 1, 0);
-        RepresentationWorkRequest prepare = manager.UpdateDistance(region, 5, 2)!.Value;
-        Check(manager.CompleteChunkPreparation(prepare, true, true, 2), "Could not prepare test region.");
+        world.SetVoxel(0, 32, 0, 2);
+        RepresentationWorkRequest prepare = manager.UpdateDistance(
+            region, 5, world.GetRegionRevision(region))!.Value;
+        Check(manager.CompleteChunkPreparation(prepare, true, true, world), "Could not prepare test region.");
 
         Check(manager.UpdateDistance(region, 30, 2) is null, "Region crossed the return threshold too early.");
         RepresentationWorkRequest buildModel = manager.UpdateDistance(region, 36.1f, 2)!.Value;
@@ -82,17 +94,22 @@ internal static class NewEngineRepresentationDiagnostics
         Check(manager.AreChunksVisible(region) && !manager.IsModelVisible(region),
             "Editable chunks were not retained while the replacement model built.");
         Check(!manager.CanEdit(region, 2).Allowed, "Region accepted edits during return-to-model transition.");
-        Check(!manager.CompleteModelBuild(buildModel, true, 3), "A stale model build was accepted.");
+        WorldRegionSnapshot staleModel = world.CaptureRegionSnapshot(region);
+        world.SetVoxel(1, 32, 0, 3);
+        Check(!manager.CompleteModelBuild(buildModel, true, staleModel, world), "A stale model build was accepted.");
 
-        RepresentationWorkRequest cancel = manager.UpdateDistance(region, 20, 2)!.Value;
+        long currentRevision = world.GetRegionRevision(region);
+        RepresentationWorkRequest cancel = manager.UpdateDistance(region, 20, currentRevision)!.Value;
         Check(cancel.Kind == RepresentationWorkKind.CancelModelBuild, "Approach did not cancel far model conversion.");
         Check(manager.GetState(region) == RegionRepresentationState.EditableChunks,
             "Region did not return to editable chunks after the player approached.");
-        Check(manager.CompleteChunkPreparation(prepare, true, true, 2) == false,
+        Check(manager.CompleteChunkPreparation(prepare, true, true, world) == false,
             "A previous preparation request was reused after later transitions.");
 
-        RepresentationWorkRequest rebuild = manager.UpdateDistance(region, 36.1f, 2)!.Value;
-        Check(manager.CompleteModelBuild(rebuild, true, 2), "Current far model failed to take ownership.");
+        RepresentationWorkRequest rebuild = manager.UpdateDistance(
+            region, 36.1f, world.GetRegionRevision(region))!.Value;
+        WorldRegionSnapshot currentModel = world.CaptureRegionSnapshot(region);
+        Check(manager.CompleteModelBuild(rebuild, true, currentModel, world), "Current far model failed to take ownership.");
         Check(manager.GetState(region) == RegionRepresentationState.ModelOnly,
             "Completed region did not become model-only.");
     }
