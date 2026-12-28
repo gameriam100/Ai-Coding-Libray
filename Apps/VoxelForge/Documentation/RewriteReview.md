@@ -75,3 +75,17 @@ Do not remove the planned 75% yet. First capture the same in-game benchmark at l
 The latest Windows CI run must pass against the final `Features/Blocks/` rename before that move is treated as build-verified.
 
 This review is source analysis, not a claim that runtime performance improved.
+
+## Complete engine rewrite — initial implementation
+
+The previous incremental-refactor direction is superseded by the standalone engine project. The legacy app remains available as the working reference.
+
+- Step 5: started — `Engine/VoxelForge.Engine.csproj` is an independent `net10.0` library. The WPF app excludes its source; the standalone tests reference the project. The app host interface is still to be built.
+- Step 6: started — the new `Engine/World` area and project boundary exist. Editing, meshing, streaming, rendering, collision, and runtime modules remain to be added.
+- Step 7: started — the first canonical material-grid store is implemented with sparse 16³ chunks. It is not yet the final cell format because custom block shapes and microvoxel descriptors need a unified payload.
+- Step 8: implemented in the foundation — chunks retain revision numbers even after becoming empty; batch edits increment each affected chunk once; immutable snapshots can be checked against the live revision ledger.
+- Steps 9–20: not yet implemented in the new engine.
+
+New foundation diagnostics cover signed coordinate boundaries, cross-chunk batch edits, last-write-wins edits, no-op edits, snapshot isolation, stale result rejection, empty-chunk revision retention, and concurrent writes. The tests are included in the standalone test project; a Windows CI result for this new project is still pending.
+
+See `Documentation/EngineRewriteCompatibility.md` for legacy systems that must be replaced or adapted and the custom-shape/microvoxel data-model blocker. No legacy renderer or world store has been connected to the replacement engine.
