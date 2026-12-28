@@ -400,10 +400,22 @@ internal sealed partial class VoxelOpenGlRenderer
         int chunks = 0;
         foreach (RenderChunkEntry chunk in residentChunks)
         {
-            if (!_rayChunks.TryGetValue((chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ), out RayChunkGpu? ray) ||
-                !IsChunkDrawable(chunk, frustum) || _farDrawnChunks.Contains((chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ)))
+            var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
+            if (!_rayChunks.TryGetValue(key, out RayChunkGpu? ray)) continue;
+            if (_farDrawnChunks.Contains(key))
+            {
+                ThreeDBlockLog.Note("draw", key, "skipped: far view is showing");
                 continue;
+            }
+            if (!IsChunkDrawable(chunk, frustum))
+            {
+                // Off-screen is normal and not logged.
+                if (!_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
+                    ThreeDBlockLog.Note("draw", key, "skipped: cave culling");
+                continue;
+            }
             chunks++;
+            int before = _rayVisible.Count;
             RayChunkVolume volume = ray.Volume;
             Vector3 origin = new(chunk.ChunkX * 16f, chunk.ChunkY * 16f, chunk.ChunkZ * 16f);
             // Whether the near plane can be inside a box given in chunk microvoxels.
@@ -438,6 +450,8 @@ internal sealed partial class VoxelOpenGlRenderer
                     MaskLow = (uint)volume.CoarseMask, MaskHigh = (uint)(volume.CoarseMask >> 32)
                 }, (volume.TestsBounds ? 1 : 0) | (inside ? 2 : 0)));
             }
+            ThreeDBlockLog.Note("draw", key, "sent boxes (sent/total)",
+                _rayVisible.Count - before, volume.Boxes.Length);
         }
         int count = _rayVisible.Count;
         if (count == 0) return (0, 0);

@@ -107,10 +107,20 @@ internal sealed class PositionalAudioEngine : IDisposable
             return;
 
         int variation = Interlocked.Increment(ref _pitchVariation);
-        string name = $"{(placing ? "place" : "dig")}_{profile.ToString().ToLowerInvariant()}_{(uint)variation % 3 + 1:00}";
+        // One clip per action; the material moves it in steps of the score's key (C major).
+        int semitones = profile switch
+        {
+            BlockSoundProfile.Wool => -5,
+            BlockSoundProfile.Snow => -3,
+            BlockSoundProfile.Grass or BlockSoundProfile.Concrete => 2,
+            BlockSoundProfile.Stone or BlockSoundProfile.Metal => 4,
+            BlockSoundProfile.Glass => 7,
+            _ => 0
+        };
+        float material = MathF.Pow(2f, semitones / 12f);
         float attenuation = 1f / MathF.Pow(1f + distance * 0.045f, 2f);
-        Enqueue(name, attenuation * 0.62f, Math.Clamp(pan, -1f, 1f),
-            0.97f + ((uint)variation % 7) * 0.01f);
+        Enqueue(placing ? "place" : "break", attenuation * 0.62f, Math.Clamp(pan, -1f, 1f),
+            material * (0.995f + ((uint)variation % 3) * 0.005f));
     }
 
     public void SetMovementSpeed(double blocksPerSecond) =>
@@ -123,7 +133,8 @@ internal sealed class PositionalAudioEngine : IDisposable
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         _provider.Music.OnUiSound(name);
-        Enqueue(name, gain, 0f, 1f);
+        if (name == "ui_hover") return;
+        Enqueue(name == "ui_hotbar_scroll" ? "ui_scroll" : "ui_click", gain, 0f, 1f);
     }
 
     private void Enqueue(string name, float gain, float pan, float pitch)

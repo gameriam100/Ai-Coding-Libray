@@ -1,13 +1,15 @@
 namespace VoxelForge.Native;
 
 /// <summary>
-/// Phrase-synchronous, activity-responsive mixer for the six aligned 96 BPM score stems.
-/// All WAV decoding happens once during construction; Next() allocates nothing.
+/// Activity-responsive mixer: six aligned stems at three tempos. Layers follow the
+/// player's energy at once; the tempo changes on the next bar. All WAV decoding happens once during construction; Next() allocates nothing.
 /// </summary>
 internal sealed class MusicDirector
 {
     private const int SampleRate = 48000;
-    private const int PhraseFrames = 480000; // 4 bars x 4 beats at 96 BPM
+    private const int BarsPerPhrase = 4;
+    private const int CrossFrames = SampleRate / 20; // 50 ms across a tempo change
+    private static readonly (string Name, int Bpm)[] Paces = [("calm", 80), ("flow", 96), ("drive", 112)];
     private const int StepFrames = 480;      // 10 ms control-rate updates
     private const int FadeFrames = SampleRate * 5 / 4; // two beats at 96 BPM
     private const int RestFrames = SampleRate * 15;
@@ -17,12 +19,19 @@ internal sealed class MusicDirector
     private static int _loadedStemCount;
     internal static int LoadedStemCount => Volatile.Read(ref _loadedStemCount);
 
-    private readonly float[] _pad = Load("pad");
-    private readonly float[] _keys = Load("keys");
-    private readonly float[] _bass = Load("bass");
-    private readonly float[] _melodyA = Load("melody_a");
-    private readonly float[] _melodyB = Load("melody_b");
-    private readonly float[] _drums = Load("drums");
+    private sealed record Stems(float[] Pad, float[] Keys, float[] Bass, float[] MelodyA,
+        float[] MelodyB, float[] Drums)
+    {
+        public int Frames => Pad.Length / 2;
+    }
+
+    private readonly Stems[] _paces = Array.ConvertAll(Paces, pace => new Stems(
+        Load(pace, "pad"), Load(pace, "keys"), Load(pace, "bass"),
+        Load(pace, "melody_a"), Load(pace, "melody_b"), Load(pace, "drums")));
+    private int _pace;
+    private int _previousPace;
+    private int _previousFrame;
+    private int _crossFramesRemaining;
 
     private int _pendingEnergy;
     private int _calmRequested;
@@ -123,15 +132,21 @@ internal sealed class MusicDirector
         if (_stepFrame == 0) Step();
         _stepFrame = (_stepFrame + 1) % StepFrames;
 
-        int i = _frame * 2;
-        float[] melody = _useMelodyB ? _melodyB : _melodyA;
-        float mixLeft = _pad[i] + _keys[i] * _keysGain + _bass[i] * _bassGain +
-            melody[i] * _melodyGain + _drums[i] * _drumsGain;
-        float mixRight = _pad[i + 1] + _keys[i + 1] * _keysGain + _bass[i + 1] * _bassGain +
-            melody[i + 1] * _melodyGain + _drums[i + 1] * _drumsGain;
+        ChangePaceOnBar();
+        int length = _paces[_pace].Frames;
+        Mix(_paces[_pace], _frame, out float mixLeft, out float mixRight);
+        if (_crossFramesRemaining > 0)
+        {
+            Stems previous = _paces[_previousPace];
+            Mix(previous, _previousFrame, out float oldLeft, out float oldRight);
+            _previousFrame = (_previousFrame + 1) % previous.Frames;
+            float old = _crossFramesRemaining-- / (float)CrossFrames;
+            mixLeft += (oldLeft - mixLeft) * old;
+            mixRight += (oldRight - mixRight) * old;
+        }
 
         float fadeOut = _phrasesUntilRest <= 1
-            ? Smooth01(Math.Clamp((PhraseFrames - _frame) / (float)FadeFrames, 0f, 1f))
+            ? Smooth01(Math.Clamp((length - _frame) / (float)FadeFrames, 0f, 1f))
             : 1f;
         float fadeIn = _resumeFadeFramesRemaining > 0
             ? Smooth01(1f - _resumeFadeFramesRemaining / (float)FadeFrames)
@@ -141,12 +156,44 @@ internal sealed class MusicDirector
         left = mixLeft * transition;
         right = mixRight * transition;
 
-        if (++_frame >= PhraseFrames)
+        if (++_frame >= length)
         {
             _frame = 0;
             _useMelodyB = !_useMelodyB;
             _phrasesUntilRest--;
         }
+    }
+
+    private void Mix(Stems stems, int frame, out float left, out float right)
+    {
+        int i = frame * 2;
+        float[] melody = _useMelodyB ? stems.MelodyB : stems.MelodyA;
+        left = stems.Pad[i] + stems.Keys[i] * _keysGain + stems.Bass[i] * _bassGain +
+            melody[i] * _melodyGain + stems.Drums[i] * _drumsGain;
+        i++;
+        right = stems.Pad[i] + stems.Keys[i] * _keysGain + stems.Bass[i] * _bassGain +
+            melody[i] * _melodyGain + stems.Drums[i] * _drumsGain;
+    }
+
+    /// <summary>Moves one tempo step at a bar line, keeping the same place in the chords.</summary>
+    private void ChangePaceOnBar()
+    {
+        int length = _paces[_pace].Frames;
+        int barFrames = length / BarsPerPhrase;
+        int bar = _frame / barFrames;
+        if (bar >= BarsPerPhrase || _frame % barFrames != 0) return;
+
+        // Separate up and down thresholds stop the tempo flapping.
+        int next = _pace;
+        if (_energy > (_pace == 0 ? 0.25f : 0.55f)) next = Math.Min(_pace + 1, Paces.Length - 1);
+        else if (_energy < (_pace == 2 ? 0.45f : 0.15f)) next = Math.Max(_pace - 1, 0);
+        if (next == _pace) return;
+
+        _previousPace = _pace;
+        _previousFrame = _frame;
+        _crossFramesRemaining = CrossFrames;
+        _pace = next;
+        _frame = bar * (_paces[next].Frames / BarsPerPhrase);
     }
 
     private void Step()
@@ -187,22 +234,19 @@ internal sealed class MusicDirector
         return 8 + (int)(_restSeed % 9);
     }
 
-    private static float[] Load(string name)
+    private static float[] Load((string Name, int Bpm) pace, string stem)
     {
-        const int expectedSamples = PhraseFrames * 2;
+        int frames = (int)(SampleRate * 60L * BarsPerPhrase * 4 / pace.Bpm);
+        var samples = new float[frames * 2];
         float[]? decoded = AudioAssetArchive.LoadFile(
-            $"Apps/VoxelForge/Assets/Music/{name}.wav", channels: 2);
+            $"Apps/VoxelForge/Assets/Music/{pace.Name}/{stem}.wav", channels: 2);
         if (decoded is null || decoded.Length == 0)
         {
-            System.Diagnostics.Trace.WriteLine($"Music stem missing or unreadable: {name}");
-            return new float[expectedSamples];
+            System.Diagnostics.Trace.WriteLine($"Music stem missing or unreadable: {pace.Name}/{stem}");
+            return samples;
         }
 
-        var samples = new float[expectedSamples];
-        Array.Copy(decoded, samples, Math.Min(decoded.Length, expectedSamples));
-        if (Math.Abs(decoded.Length - expectedSamples) > SampleRate * 2)
-            System.Diagnostics.Trace.WriteLine(
-                $"Music stem duration differs from the 10-second phrase: {name} ({decoded.Length / 2 / (double)SampleRate:0.000}s).");
+        Array.Copy(decoded, samples, Math.Min(decoded.Length, samples.Length));
         Interlocked.Increment(ref _loadedStemCount);
         return samples;
     }

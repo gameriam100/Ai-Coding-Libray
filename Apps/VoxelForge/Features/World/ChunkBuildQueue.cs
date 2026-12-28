@@ -462,6 +462,11 @@ public partial class MainWindow
                         IsChunkOccupied(occupancy, x, y, z) && !rayCells.Contains(x + 16 * (y + 16 * z)),
                         faceCulling ? (x, y, z) => IsChunkOccupied(occupancy, x, y, z) : null);
                     assembler.AddTo(far);
+                    if (customShapes.Count > 0)
+                        ThreeDBlockLog.Note("build", (key.X, key.Y, key.Z),
+                            (greedyMeshing ? "greedy=on" : "greedy=off") +
+                            (ray is null ? " no ray data" : " has ray data") + " (rayBlocks/quads)",
+                            rayCells.Count, vertices.Count / 4);
                     FarChunk farChunk = far.Build();
 
                     IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.BuildPacked(vertices, token)

@@ -502,10 +502,11 @@ internal sealed partial class VoxelOpenGlRenderer
 
         // Ray content is faded with the full chunk only during transitions to/from LOD0.
         // Between far levels it is absent, and the chunk's own far mesh takes over.
+        FarMesh mesh = state.At(level);
+        // An empty far mesh must not hide the chunk's ray-traced blocks.
+        if (mesh.VertexCount <= 0) return 0;
         if (!(state.Swap.Swapping && (state.Swap.From == 0 || state.Swap.Level == 0)))
             _farDrawnChunks.Add(key);
-        FarMesh mesh = state.At(level);
-        if (mesh.VertexCount <= 0) return 0;
         GL.DrawElementsBaseVertex(PrimitiveType.Triangles, mesh.VertexCount / 4 * 6,
             DrawElementsType.UnsignedInt, IntPtr.Zero, mesh.Offset / BytesPerVertex);
         Interlocked.Increment(ref _lastFarRegionDrawCount);

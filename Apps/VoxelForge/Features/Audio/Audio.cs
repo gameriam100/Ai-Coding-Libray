@@ -42,15 +42,15 @@ public partial class MainWindow
                     if (audio is not null)
                     {
                         audio.SetMasterVolume((float)_effectsVolume);
-                        if (SoundBank.ClipCount != 76 || MusicDirector.LoadedStemCount != 6)
+                        if (SoundBank.ClipCount != 4 || MusicDirector.LoadedStemCount != 18)
                         {
-                            string warning = $"Audio incomplete: {SoundBank.ClipCount}/76 effects, {MusicDirector.LoadedStemCount}/6 music stems.";
+                            string warning = $"Audio incomplete: {SoundBank.ClipCount}/4 effects, {MusicDirector.LoadedStemCount}/18 music stems.";
                             System.Diagnostics.Trace.WriteLine(warning);
                             ShowStatus("Audio assets incomplete");
                         }
                         else
                         {
-                            System.Diagnostics.Trace.WriteLine("VoxelForge audio initialized: 76 effects and 6 music stems loaded.");
+                            System.Diagnostics.Trace.WriteLine("VoxelForge audio initialized: 4 effects and 18 music stems loaded.");
                             ShowStatus("Audio ready");
                         }
                     }

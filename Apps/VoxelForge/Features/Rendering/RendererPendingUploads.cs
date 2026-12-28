@@ -243,6 +243,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 System.Diagnostics.Trace.WriteLine(
                     "[VoxelForge GPU upload rejected] chunk=" + key +
                     " reason=driver-side upload failure bytes=" + mesh.UploadBytes);
+                ThreeDBlockLog.Note("upload", key, "refused: graphics driver error");
                 if (!replacingResidentChunk) _evictedChunks.Add(key);
                 return;
             }
@@ -264,6 +265,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 EvictChunk(key);
                 _evictedChunks.Add(key);
             }
+            ThreeDBlockLog.Note("upload", key, "refused: graphics memory full", (int)shortage);
             NoteDropped(room.Incoming, shortage);
             return;
         }
@@ -287,6 +289,7 @@ internal sealed partial class VoxelOpenGlRenderer
         shortage = GpuShortage.Light;
         if (mesh.IsEmpty)
         {
+            if (_rayChunks.ContainsKey(key)) ThreeDBlockLog.Note("upload", key, "removed: new mesh is empty");
             SetFarChunk(key, mesh.Far);
             RemoveRayChunk(key);
             RemoveChunkLight(key);
@@ -362,6 +365,8 @@ internal sealed partial class VoxelOpenGlRenderer
         _visibility.Set(key, mesh.Connectivity);
         UpsertResidentChunkEntry(key, uploaded);
         _chunks[key] = uploaded;
+        if (mesh.Ray is not null) ThreeDBlockLog.Note("upload", key, "ray data stored");
+        else if (_rayChunks.ContainsKey(key)) ThreeDBlockLog.Note("upload", key, "ray data removed: new mesh has none");
         CommitRayChunk(key, ray);
         SetFarChunk(key, mesh.Far);
 
