@@ -12,6 +12,7 @@ public partial class MainWindow
     private enum BenchmarkRenderStage
     {
         CurrentSettings,
+        CurrentSettingsWithoutRayProxies,
         SkyOnly,
         VoidOnly,
         FloorOnly,
@@ -37,6 +38,7 @@ public partial class MainWindow
     private static readonly (BenchmarkRenderStage Stage, string Label)[] BenchmarkRenderPlan =
     [
         (BenchmarkRenderStage.CurrentSettings, "Current scene"),
+        (BenchmarkRenderStage.CurrentSettingsWithoutRayProxies, "Current scene (ray proxies off)"),
         (BenchmarkRenderStage.SkyOnly, "Sky pass"),
         (BenchmarkRenderStage.VoidOnly, "Void pass"),
         (BenchmarkRenderStage.FloorOnly, "Floor pass"),
@@ -203,6 +205,8 @@ public partial class MainWindow
 
         var item = BenchmarkRenderPlan[_benchmarkStageIndex];
         _benchmarkRenderStage = item.Stage;
+        VoxelOpenGlRenderer.SetRayChunkDrawingForDiagnostics(
+            _benchmarkRenderStage != BenchmarkRenderStage.CurrentSettingsWithoutRayProxies);
         _benchmarkStageStartTimestamp = Stopwatch.GetTimestamp();
         _benchmarkMeasureStartTimestamp = _benchmarkStageStartTimestamp + (long)(0.25 * Stopwatch.Frequency);
         _benchmarkCpuSamples.Clear();
@@ -298,6 +302,7 @@ public partial class MainWindow
         }
         _benchmarkCollectRenderSamples = false;
         _benchmarkRenderStage = BenchmarkRenderStage.CurrentSettings;
+        VoxelOpenGlRenderer.SetRayChunkDrawingForDiagnostics(true);
         _benchmarkRunning = false;
         StopDispatcherLatencyProbe();
         _lastBenchmarkResourceSnapshot = _systemResourceMonitor?.Latest;
@@ -371,6 +376,7 @@ public partial class MainWindow
         else
             lines.Add("Resource sampling: no complete one-second sample was captured.");
         lines.Add($"Audio: {report.Audio.ActiveVoices}/{report.Audio.MaximumVoices} voices · callbacks {report.Audio.OutputCallbacks:N0} · avg/max {report.Audio.AverageCallbackMilliseconds:0.000}/{report.Audio.MaximumCallbackMilliseconds:0.000} ms");
+        lines.Add("Compare Current scene with Current scene (ray proxies off) to estimate custom-shape and microvoxel ray-rendering cost; all other scene passes remain enabled.");
         lines.Add("Frame intervals are renderer submission intervals, not monitor scan-out. The benchmark forces one viewport invalidation per WPF composition tick.");
         lines.Add("Dispatcher latency is sampled every 250 ms at Render, Input, Normal, Background, and ContextIdle priorities. Each priority has an independent in-flight guard, so a starved low-priority callback cannot block higher-priority sampling. Percentiles cover the full benchmark capture; skipped counts mean the prior callback was still pending.");
         lines.Add("N/A (0 samples) means that subsystem did not produce a measurement during this capture; it is not a zero-cost measurement.");
