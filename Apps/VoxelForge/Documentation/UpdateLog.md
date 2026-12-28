@@ -237,3 +237,7 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 - Keep zero-near-face chunks resident whenever their far source data is non-empty, and show the first coarse far mesh immediately when there is no old triangle or ray representation to cross-fade from.
 - Release a far-only chunk's temporary GPU fallback only after that chunk's own far LOD transition completes; retain the active far mesh if no other drawable fallback exists.
 - Build and runtime verification are still pending; no performance improvement is claimed until the Windows build and in-app diagnostics are run.
+
+## 2026-12-28 — Step 13 and startup far-chunk handoff
+
+- Added a bounded resident chunk cache and repaired the first far-LOD fallback.
