@@ -144,9 +144,13 @@ internal sealed partial class VoxelOpenGlRenderer
             }
             if (build.Vertices.Length == 0)
             {
-                FreeFarMesh(mesh);
-                mesh.BuiltRevision = build.Revision;
-                mesh.HasMesh = true;
+                // A non-empty FarChunk should produce a drawable 3D proxy. Treat an
+                // unexpected empty result as a failed build so the old representation
+                // is not replaced by an invisible mesh.
+                mesh.RefusedRevision = build.Revision;
+                mesh.RefusedAtFree = _vertexFrees;
+                System.Diagnostics.Trace.WriteLine(
+                    $"[VoxelForge far-chunk LOD build refusal] chunk={build.Chunk} level={build.Level} revision={build.Revision} reason=empty-output");
                 continue;
             }
             if (!PlaceFarChunkMesh(build, mesh, streamCenter)) continue;
