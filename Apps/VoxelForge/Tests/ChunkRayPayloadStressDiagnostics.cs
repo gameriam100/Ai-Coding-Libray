@@ -99,11 +99,6 @@ internal static class ChunkRayPayloadStressDiagnostics
 
         foreach (Placement placement in placements.Values)
         {
-            RayChunkVolume.Bounds[] proxies = volume.Boxes
-                .Where(proxy => !proxy.IsSealed &&
-                    proxy.Box.MinX >= placement.X * 16 && proxy.Box.MaxX <= (placement.X + 1) * 16 ||
-                    !proxy.IsSealed && proxy.Box.MinY >= placement.Y * 16 && proxy.Box.MaxY <= (placement.Y + 1) * 16)
-                .Select(proxy => proxy.Box).ToArray();
             for (int y = 0; y < 16; y++)
             for (int z = 0; z < 16; z++)
             for (int x = 0; x < 16; x++)
@@ -119,7 +114,6 @@ internal static class ChunkRayPayloadStressDiagnostics
                 Check(covered,
                     $"Iteration {iteration}: occupied voxel ({px},{py},{pz}) has no drawable proxy.");
             }
-            _ = proxies;
         }
     }
 
