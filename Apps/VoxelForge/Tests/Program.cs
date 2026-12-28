@@ -14,6 +14,9 @@ internal static class Program
             NewEngineModelPipelineDiagnostics.RunAll();
             NewEngineModelBuilderDiagnostics.RunAll();
             NewEngineRenderDistanceBudgetDiagnostics.RunAll();
+            NewEngineHostingDiagnostics.RunAll();
+            BlockAtlasReadinessDiagnostics.RunAll();
+            ChunkLifecycleRecorderDiagnostics.RunAll();
             NewEngineChunkMaterializationDiagnostics.RunAll();
             Console.WriteLine("PASS: new engine canonical cells, custom shapes, uniform/repeated microvoxels, immutable snapshots, and revision invalidation completed.");
             Console.WriteLine("PASS: bounded model tile snapshots and region revision invalidation completed.");

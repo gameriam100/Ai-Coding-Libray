@@ -155,21 +155,21 @@ This status records code that exists in the replacement engine. A step is not co
 | 2 | Partial | Existing Windows CI baseline exists; repeatable target-PC gameplay measurements are still missing. |
 | 3 | Partial | Feature list and 4-block interaction policy are defined; validate final range in the app after host integration. |
 | 4 | Partial | Legacy owners and incompatibilities have been identified; full call-site migration audit remains. |
-| 5 | Partial | Independent .NET 10 engine project exists; host lifecycle/input/render integration remains. |
+| 5 | Partial | Engine host boundary now defines start/stop, viewer position, resize, settings, render sink, and diagnostics. WPF/OpenGL sink implementation and app wiring remain. |
 | 6 | Partial | World, streaming, model generation, and editing modules have started; remaining modules still need implementation. |
 | 7 | Partial | Canonical cell payload now supports ordinary blocks, custom-shape descriptors, per-cell shape materials, and uniform/repeated microvoxel descriptors. Save/load, edit journal, asset metadata, and compact persistent region backing remain. |
 | 8 | Partial | Chunk and model-tile revisions, affected boundary chunks, adjacent tile invalidation, immutable chunk snapshots, 3x3x3 chunk meshing dependency snapshots, and model-tile boundary halo revisions exist. Persistent change events and full lighting/collision dependencies remain. |
 | 9 | Partial | Bounded background model-build queue, CPU geometry validation, stale-result rejection, and empty-tile removal exist. The initial builder renders ordinary solid blocks with cross-chunk/tile face removal; custom-shape and microvoxel far meshing remain unsupported. |
 | 10 | Started | 2x2x2-chunk tiles capture eight core chunks plus 24 six-face boundary snapshots. Initial model geometry can cull shared faces across chunks and adjacent tiles. Persistent tile caching and residency integration remain. |
-| 11 | Started | ModelOnly, PreparingChunks, EditableChunks, and ReturningToModel state machine exists with hysteresis and revision/token checks. Runtime host wiring remains. |
-| 12 | Started | Four-block reach and model-only rejection are enforced by a transaction service, including atomic multi-edit validation. All app edit tools still need to be routed through it. |
-| 13 | Started | Bounded worker coordinator materializes immutable 16³ chunk snapshots from canonical data, preserves custom shapes/microvoxel descriptors, rejects stale revisions, and limits queued/ready work. Persistent resident cache and runtime handoff remain. |
-| 14 | Not started | Production near-chunk meshing and collision preparation remain. |
-| 15 | Not started | Placement, mining, selection, undo, and redo have not yet been migrated from the legacy app. |
+| 11 | Partial | ModelOnly, PreparingChunks, EditableChunks, and ReturningToModel are coordinated by the engine host with hysteresis and revision/token checks. The WPF host is not wired. |
+| 12 | Partial | Engine host computes reach from the viewer and routes edits through atomic transactions. Legacy app edit tools are not routed yet. |
+| 13 | Partial | Bounded workers, descriptor-aware byte accounting, a revision-aware LRU resident cache, and region preparation hand off all eight current chunks while retaining the model. Main-window hosting remains. |
+| 14 | Partial | Background near-chunk meshing and chunk collision publish together for ordinary solid blocks. Custom shapes and microvoxels are explicitly refused. |
+| 15 | Partial | Engine placement, mining, batch editing, undo, and redo exist. Legacy app tools and selection are not migrated. |
 | 16 | Partial | Resource-aware governor reserves GPU/RAM headroom, slows far tile admissions by free capacity and frame time, rate-limits near chunk conversion, pauses after GPU allocation refusal, and separates near/far upload budgets. Far-model and near-chunk queues require one-use admissions. Live GPU telemetry and application of the returned radius cap to the renderer remain. |
-| 17 | Not started | Safe dematerialization and model refresh from committed edits remain. |
+| 17 | Partial | Engine rebuilds distant models from committed world data and releases near chunks after the representation swap. In-game behavior is not verified. |
 | 18 | Partial | Resource governor now prevents new far work from consuming reserved GPU/RAM headroom and backs off on allocation failures without increasing the configured GPU budget. Close-ring-only shadows, cheap far shaders/materials, lower mips, fog, and final render-edge integration remain planned, unimplemented, and unmeasured. |
-| 19 | Partial | Tests now cover canonical payloads, boundaries, stale model builds, chunk materialization, four-block edit gates, resource admission, near/far upload budgets, and GPU-failure backoff. Windows validation of the latest combined head and full in-game stress tests remain. |
+| 19 | Partial | Tests cover canonical payloads, boundaries, stale model builds, chunk materialization, atlas readiness, edit gates, resource admission, ray payloads, GPU transactions, randomized queue/build policies, ten startup regression scenarios, and a host round-trip test. One model-pipeline admission check for a second far tile still fails; Windows validation and in-game stress tests remain. |
 | 20 | Not started | Final comparison, application switch, and legacy removal remain. |
 
 The latest development pass also adds a source-backed chunk materialization worker and a resource-aware streaming governor. The governor does not raise the GPU allocation limit: it preserves reserve headroom, caps near/far admissions and per-frame uploads, and backs off after allocation failures. Its telemetry source and returned radius cap are not yet connected to a live renderer, so this is not yet a fix to the legacy app's disappearing chunks. The replacement engine still is not hosted in the game window.

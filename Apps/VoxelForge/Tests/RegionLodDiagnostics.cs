@@ -7,6 +7,7 @@ internal static class RegionLodDiagnostics
     {
         VerifyFarColors();
         VerifySwitchDistance();
+        VerifyFiveChunkFarOnlyThreshold();
         VerifyAdaptiveSwitchDistance();
         VerifyLevels();
         VerifyBuildRevision();
@@ -22,6 +23,7 @@ internal static class RegionLodDiagnostics
         VerifyFarContent();
         VerifyInsideCube();
         VerifyFarChunkFallback();
+        VerifyFirstDrawableLevel();
         VerifyIndependentChunkLods();
         VerifyFarPicture();
         Console.WriteLine("Region LOD diagnostics passed.");
@@ -42,6 +44,17 @@ internal static class RegionLodDiagnostics
         Require(RegionLod.SwitchDistance(320, fov, 0.75) == 48f, "A weak tier keeps the minimum.");
         Require(RegionLod.DistanceToRegion(16, 16, 16, 0, 0, 0) == 0f, "Inside a region.");
         Require(RegionLod.DistanceToRegion(-6, 16, 40, 0, 0, 0) == 10f, "Nearest point of a region.");
+    }
+
+    private static void VerifyFiveChunkFarOnlyThreshold()
+    {
+        const float switchDistance = RegionLod.MinimumDistance;
+        const float fullDetailLimit = switchDistance + RegionLod.Hysteresis + StreamingPolicy.FullDetailMargin;
+        Require(fullDetailLimit == 80f, "The minimum far-detail threshold must remain five 16-block chunks.");
+        Require(!StreamingPolicy.IsFarOnly(0, 0, 0, 112, 8, 8, 0, 0, 0, switchDistance),
+            "Chunks must keep full detail through the five-chunk handoff boundary.");
+        Require(StreamingPolicy.IsFarOnly(0, 0, 0, 112.1, 8, 8, 0, 0, 0, switchDistance),
+            "Far-only preparation should begin only after the full-detail boundary.");
     }
 
     private static void VerifyAdaptiveSwitchDistance()
@@ -493,6 +506,31 @@ internal static class RegionLodDiagnostics
 
         Require(FarRegionMesher.BuildChunkFallback(new FarChunk(null, Array.Empty<FarBox>()),
             -1, -1, -1).Length == 0, "An empty far chunk produced fallback geometry.");
+
+        PackedVoxelVertex[] shapedExpected = FarRegionMesher.BuildChunkLod(chunk, 0, 0, 0, level: 1);
+        PackedVoxelVertex[] shapedFallback = FarRegionMesher.BuildChunkFallback(chunk, 0, 0, 0);
+        Require(shapedFallback.SequenceEqual(shapedExpected),
+            "The far-only fallback must preserve finer geometry for custom and microvoxel content.");
+
+        var cubeBuilder = new FarChunkBuilder();
+        cubeBuilder.SetCube(0, 0, 0, 1);
+        cubeBuilder.SetCube(15, 15, 15, 2);
+        FarChunk cubes = cubeBuilder.Build();
+        PackedVoxelVertex[] cubeExpected = FarRegionMesher.BuildChunkLod(cubes, 0, 0, 0, level: 2);
+        PackedVoxelVertex[] cubeFallback = FarRegionMesher.BuildChunkFallback(cubes, 0, 0, 0);
+        Require(cubeFallback.SequenceEqual(cubeExpected),
+            "Cube-only fallback must retain the lower upload cost of level 2.");
+    }
+
+    private static void VerifyFirstDrawableLevel()
+    {
+        Require(RegionLod.FirstDrawableLevel(false, false, false) == 0,
+            "No unavailable far mesh may be treated as drawable.");
+        Require(RegionLod.FirstDrawableLevel(true, true, true) == 1,
+            "The full-fidelity far mesh must be preferred as the first visible fallback.");
+        Require(RegionLod.FirstDrawableLevel(false, true, true) == 2 &&
+            RegionLod.FirstDrawableLevel(false, false, true) == 3,
+            "A coarser far mesh is selected only when all finer levels are unavailable.");
     }
 
     private static void VerifyIndependentChunkLods()

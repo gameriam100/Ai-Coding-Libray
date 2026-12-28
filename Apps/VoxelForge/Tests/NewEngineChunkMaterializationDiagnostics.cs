@@ -12,6 +12,8 @@ internal static class NewEngineChunkMaterializationDiagnostics
     {
         MaterializesCanonicalPayloads();
         RegionMaterializationIsBounded();
+        ResidentCacheIsBoundedAndRevisionAware();
+        RegionPreparationHandsOffOnlyCurrentChunks();
         StaleResultsAreRejected();
     }
 
@@ -88,6 +90,113 @@ internal static class NewEngineChunkMaterializationDiagnostics
         finally
         {
             coordinator.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    private static void ResidentCacheIsBoundedAndRevisionAware()
+    {
+        var world = new VoxelWorldStore();
+        ChunkCoordinate first = new(0, 0, 0);
+        ChunkCoordinate second = new(1, 0, 0);
+        world.SetVoxel(0, 0, 0, 1);
+
+        const long oneChunkCapacity =
+            WorldCoordinates.VoxelsPerChunk * 16L + WorldCoordinates.VoxelsPerChunk / 64L * sizeof(ulong);
+        var coordinator = new ChunkMaterializationCoordinator(
+            world, workerCount: 1, queueCapacity: 2, readyCapacity: 2,
+            residentCapacityBytes: oneChunkCapacity);
+        RenderDistanceBudgetController governor = CreateGovernor();
+        try
+        {
+            Check(coordinator.TryQueueNearbyChunk(first, governor), "Initial resident chunk was not queued.");
+            Check(SpinWait.SpinUntil(() => coordinator.CompletedJobs == 1, TimeSpan.FromSeconds(5)),
+                "Initial resident chunk was not materialized.");
+            Check(coordinator.TryDequeueReady(out MaterializedVoxelChunk? initial) && initial is not null,
+                "Initial resident chunk was not published.");
+            Check(coordinator.TryGetResidentChunk(first, out MaterializedVoxelChunk? cached) &&
+                cached!.SourceRevision == initial!.SourceRevision,
+                "Dequeued chunk was not retained in the resident cache.");
+
+            governor.Update(CreateTelemetry(), 32, 4, TimeSpan.FromSeconds(2));
+            Check(!coordinator.TryQueueNearbyChunk(first, governor),
+                "A current resident chunk was queued for duplicate materialization.");
+
+            world.SetVoxel(1, 0, 0, 2);
+            Check(!coordinator.TryGetResidentChunk(first, out _),
+                "A resident chunk from an older source revision remained available.");
+            Check(coordinator.TryQueueNearbyChunk(first, governor),
+                "An edited resident chunk could not be rematerialized.");
+            Check(SpinWait.SpinUntil(() => coordinator.CompletedJobs == 2, TimeSpan.FromSeconds(5)),
+                "Edited resident chunk was not rematerialized.");
+            Check(coordinator.TryDequeueReady(out MaterializedVoxelChunk? updated) && updated is not null &&
+                updated.SourceRevision > initial.SourceRevision,
+                "Updated resident revision was not published.");
+
+            world.SetVoxel(16, 0, 0, 3);
+            governor.Update(CreateTelemetry(), 32, 4, TimeSpan.FromSeconds(2));
+            Check(coordinator.TryQueueNearbyChunk(second, governor),
+                "Second resident chunk was not queued.");
+            Check(SpinWait.SpinUntil(() => coordinator.CompletedJobs == 3, TimeSpan.FromSeconds(5)),
+                "Second resident chunk was not materialized.");
+            Check(coordinator.TryDequeueReady(out MaterializedVoxelChunk? newest) && newest is not null,
+                "Second resident chunk was not published.");
+
+            Check(coordinator.ResidentChunkCount == 1 && coordinator.ResidentBytes <= oneChunkCapacity,
+                "Resident cache exceeded its configured byte capacity.");
+            Check(!coordinator.TryGetResidentChunk(first, out _) &&
+                coordinator.TryGetResidentChunk(second, out MaterializedVoxelChunk? secondResident) &&
+                secondResident!.SourceRevision == newest!.SourceRevision,
+                "Least-recently-used resident eviction did not retain the newest chunk.");
+        }
+        finally
+        {
+            coordinator.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    private static void RegionPreparationHandsOffOnlyCurrentChunks()
+    {
+        var world = new VoxelWorldStore();
+        var region = new WorldRegionCoordinate(0, 0, 0);
+        var representations = new RegionRepresentationManager();
+        var materializations = new ChunkMaterializationCoordinator(
+            world, workerCount: 2, queueCapacity: 8, readyCapacity: 8);
+        RenderDistanceBudgetController governor = CreateGovernor();
+        var preparation = new RegionChunkPreparationService(
+            world, representations, materializations, governor);
+        try
+        {
+            RepresentationWorkRequest? request = preparation.UpdateDistance(region, 20);
+            Check(request is { Kind: RepresentationWorkKind.PrepareChunks },
+                "Entering the preparation radius did not start chunk preparation.");
+            Check(representations.IsModelVisible(region) && !representations.AreChunksVisible(region),
+                "The model was hidden before editable chunks were ready.");
+            Check(SpinWait.SpinUntil(() => materializations.CompletedJobs >= 4, TimeSpan.FromSeconds(5)),
+                "The first admitted chunk batch was not materialized.");
+            Check(preparation.Pump(WorldRegionCoordinate.ChunkCount) == 4,
+                "First ready chunk batch was not transferred into resident ownership.");
+
+            governor.Update(CreateTelemetry(), 32, 4, TimeSpan.FromSeconds(2));
+            preparation.Pump(WorldRegionCoordinate.ChunkCount);
+            Check(SpinWait.SpinUntil(() => materializations.CompletedJobs == WorldRegionCoordinate.ChunkCount,
+                TimeSpan.FromSeconds(5)), "The region's deferred chunks were not materialized.");
+            Check(preparation.Pump(WorldRegionCoordinate.ChunkCount) == 4,
+                "Deferred region chunks were not transferred into resident ownership.");
+            Check(preparation.TryGetPreparedRegion(region, out MaterializedVoxelChunk[] chunks) &&
+                chunks.Length == WorldRegionCoordinate.ChunkCount &&
+                chunks.All(chunk => materializations.IsCurrent(chunk)),
+                "The complete current region was not available to the next preparation stage.");
+            Check(representations.IsModelVisible(region) && !representations.AreChunksVisible(region),
+                "Materialization alone switched the region away from its model.");
+            Check(!preparation.CompleteChunkPreparation(request!.Value, meshesReady: false, collisionReady: false),
+                "Representation switched without mesh and collision readiness.");
+            Check(preparation.CompleteChunkPreparation(request.Value, meshesReady: true, collisionReady: true) &&
+                representations.AreChunksVisible(region) && !representations.IsModelVisible(region),
+                "A fully prepared region did not transfer representation ownership.");
+        }
+        finally
+        {
+            materializations.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
     }
 

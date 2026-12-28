@@ -70,6 +70,8 @@
     <ApplicationDefinition Include="App/App.xaml" />
     <Page Include="UI/Windows/MainWindow.xaml" />
     <Compile Remove="Tests/**/*.cs" />
+    <Compile Include="Tests/RegressionSuiteAttribute.cs" />
+    <Compile Include="Tests/StartupChunkRegressionDiagnostics.cs" />
     <Compile Remove="Engine/**/*.cs" />
     <Compile Update="App/App.xaml.cs">
       <DependentUpon>App.xaml</DependentUpon>

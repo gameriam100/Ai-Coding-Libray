@@ -450,8 +450,12 @@ internal sealed partial class VoxelOpenGlRenderer
                     MaskLow = (uint)volume.CoarseMask, MaskHigh = (uint)(volume.CoarseMask >> 32)
                 }, (volume.TestsBounds ? 1 : 0) | (inside ? 2 : 0)));
             }
+            int submittedBoxes = _rayVisible.Count - before;
+            ChunkLifecycleRecorder.RecordOnce(submittedBoxes > 0 ? "ray-proxies-visible" : "ray-no-visible-proxies",
+                key, submittedBoxes, volume.Boxes.Length,
+                $"shapes={volume.Shapes.Length}; testsBounds={volume.TestsBounds}");
             ThreeDBlockLog.Note("draw", key, "sent boxes (sent/total)",
-                _rayVisible.Count - before, volume.Boxes.Length);
+                submittedBoxes, volume.Boxes.Length);
         }
         int count = _rayVisible.Count;
         if (count == 0) return (0, 0);
@@ -518,6 +522,8 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.Disable(EnableCap.CullFace);
         GL.BindVertexArray(0);
 
+        ChunkLifecycleRecorder.Record("ray-batch-submitted", (0, 0, 0), count, draws,
+            $"visibleChunks={chunks}; groups={string.Join("/", _rayGroupSizes)}");
         Interlocked.Exchange(ref _lastRayVoxelInstanceCount, count);
         Volatile.Write(ref _lastRayVoxelBatchCount, draws);
         Interlocked.Exchange(ref _lastRayVoxelProxyVertexCount, 36L * count);

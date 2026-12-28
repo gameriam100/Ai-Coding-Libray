@@ -122,6 +122,21 @@ public partial class MainWindow
         bool sunlight = _blockSunlightShadingEnabled;
         try
         {
+            BenchmarkStatusText.Text = "Running 10 startup chunk regression checks";
+            CpuBenchmarkResult startupRegression = await Task.Run(() =>
+            {
+                long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+                long started = Stopwatch.GetTimestamp();
+                StartupChunkRegressionDiagnostics.RunAll();
+                double elapsed = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+                return new CpuBenchmarkResult(
+                    "Startup chunk regression tests (10 scenarios)",
+                    elapsed, allocated, 10, 1, "checks");
+            }, benchmarkToken);
+            if (!_benchmarkRunning || benchmarkToken.IsCancellationRequested) return;
+            _benchmarkCpuResults.Add(startupRegression);
+
             BlockDefinition[] blockDefinitions = _blocks.ToArray();
             List<CpuBenchmarkResult> cpuResults = await Task.Run(
                 () => RunCpuBenchmarkSuite(layerBases, blockDefinitions, greedy, faceCull, ao, sunlight, benchmarkToken),

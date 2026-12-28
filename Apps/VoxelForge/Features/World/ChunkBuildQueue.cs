@@ -35,6 +35,8 @@ public partial class MainWindow
             // If it throws after admission, roll back that reservation so one bad chunk
             // cannot permanently consume a worker slot or remain marked as "known".
             bool hadReservation = _chunkBuildCancellations.Remove(key, out CancellationTokenSource? pending);
+            ChunkLifecycleRecorder.Record("queue-failed", (key.X, key.Y, key.Z),
+                detail: error.GetType().Name + ": " + error.Message);
             if (pending is not null)
             {
                 try { pending.Cancel(); } catch (ObjectDisposedException) { }
@@ -63,6 +65,11 @@ public partial class MainWindow
         if (!_renderChunksEnabled) return;
         // Layer bases captured below must match the atlas the renderer will hold.
         SyncBlockAtlas();
+        if (!IsBlockAtlasReady)
+        {
+            _chunkBuildQueueDirty = true;
+            return;
+        }
         // Always take the key out: a short-circuit here left built chunks "urgent" for
         // ever, which kept the streaming loop running after every edit.
         bool urgent = _urgentChunkBuilds.Remove(key) | bypassDebounce;
@@ -301,11 +308,14 @@ public partial class MainWindow
         else _farOnlyChunks.Remove(key);
         _chunkMeshesKnown.Add(key);
         _chunkMeshesRefused.Remove(key);
+        ChunkLifecycleRecorder.Record("snapshot", (key.X, key.Y, key.Z),
+            detail: $"blocks={blockCellCount}; micro={smallCellCount}; compressedRegions={compressedRegions.Length}; far={farOnly}; draft={draft}; atlas={_glUploadedAtlasRevision}");
         ReserveChunkBytes(key);
         _chunkBuildCancellations[key] = buildCancellation;
         Interlocked.Increment(ref _activeChunkBuildJobs);
         long version = _chunkBuildVersions.Advance(key);
 
+        ChunkLifecycleRecorder.Record("build-start", (key.X, key.Y, key.Z), detail: $"version={version}");
         _ = Task.Run(async () =>
         {
             long queueStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -516,18 +526,26 @@ public partial class MainWindow
                         _chunkBuildCancellations.Remove(key);
 
                     if (task.IsCompletedSuccessfully)
-                        ApplyChunkBuildResult(key, version, task.Result);
+                    {
+                        IndexedChunkMesh result = task.Result;
+                        ChunkLifecycleRecorder.Record("mesh-built", (key.X, key.Y, key.Z),
+                            result.VertexCount, result.IndexCount,
+                            $"empty={result.IsEmpty}; farOnly={result.FarOnly}; rayCells={result.Ray?.Cells.Count(cell => cell != 0) ?? 0}; rayShapes={result.Ray?.Shapes.Length ?? 0}; rayBoxes={result.Ray?.Boxes.Length ?? 0}; farMesh={result.Far is not null}; version={version}");
+                        ApplyChunkBuildResult(key, version, result);
+                    }
                     else if (task.IsCanceled && _chunkBuildVersions.IsCurrent(key, version))
                     {
                         // A cancelled job that still owns the current generation did
                         // not publish a mesh. Release its known marker so streaming can retry.
                         _chunkMeshesKnown.Remove(key);
+                        ChunkLifecycleRecorder.Record("build-cancelled", (key.X, key.Y, key.Z), detail: $"version={version}");
                         _urgentChunkBuilds.Add(key);
                     }
                     else if (task.IsFaulted && _chunkBuildVersions.IsCurrent(key, version))
                     {
                         _chunkMeshesKnown.Remove(key);
                         SetChunkBytes(key, 0);
+                        ChunkLifecycleRecorder.Record("build-failed", (key.X, key.Y, key.Z), detail: error ?? "unknown");
                         System.Diagnostics.Trace.WriteLine($"Chunk render failed: {error}");
                         ShowStatus("Chunk failed");
                     }

@@ -16,7 +16,7 @@ internal sealed class ChunkBuildVersionTracker<TKey> where TKey : notnull
     }
 
     public bool IsCurrent(TKey key, long version) =>
-        _versions.GetValueOrDefault(key) == version;
+        version > 0 && _versions.TryGetValue(key, out long current) && current == version;
 
     public TKey[] GetKeys() => _versions.Keys.ToArray();
 }

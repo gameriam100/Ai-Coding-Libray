@@ -19,10 +19,23 @@ public partial class MainWindow
 {
     private void ApplyChunkBuildResult(RenderChunkKey key, long version, IndexedChunkMesh mesh)
     {
-        if (!_openGlAvailable || _renderShutdown.IsCancellationRequested || !_chunkBuildVersions.IsCurrent(key, version)) return;
+        if (!_openGlAvailable || _renderShutdown.IsCancellationRequested)
+        {
+            ChunkLifecycleRecorder.Record("result-discarded", (key.X, key.Y, key.Z), mesh.VertexCount, mesh.IndexCount,
+                "renderer unavailable or shutting down");
+            return;
+        }
+        if (!_chunkBuildVersions.IsCurrent(key, version))
+        {
+            ChunkLifecycleRecorder.Record("result-stale", (key.X, key.Y, key.Z), mesh.VertexCount, mesh.IndexCount,
+                $"version={version}");
+            return;
+        }
         _chunkDirtySince.Remove(key);
         _chunkMeshesStale.Remove(key);
         SetChunkBytes(key, ChunkCost(mesh));
+        ChunkLifecycleRecorder.Record("upload-queued", (key.X, key.Y, key.Z),
+            mesh.VertexCount, mesh.IndexCount, $"empty={mesh.IsEmpty}; far={mesh.FarOnly}; version={version}");
         _renderBackend.SetChunkMesh(key.X, key.Y, key.Z, mesh);
         RequestViewportRender();
     }
@@ -180,6 +193,14 @@ public partial class MainWindow
             return;
         }
 
+        SyncBlockAtlas();
+        if (!IsBlockAtlasReady)
+        {
+            _chunkBuildQueueDirty = true;
+            _chunkStreamingTimer.Stop();
+            return;
+        }
+
         MemoryBudget.Sample();
         StreamingFocus focus = UpdateStreamingFocus();
         Point3D camera = GetBuildPriorityCameraPosition();
@@ -262,6 +283,7 @@ public partial class MainWindow
                 _chunkMeshRemovalBuffer.Add(key);
         foreach (var key in _chunkMeshRemovalBuffer)
         {
+            ChunkLifecycleRecorder.Record("stream-removed", (key.X, key.Y, key.Z), detail: "outside wanted range and not cached");
             RemoveChunkVisual(key, invalidateViewport: false);
             removedAny = true;
         }
@@ -314,9 +336,9 @@ public partial class MainWindow
             // A chunk that shows nothing is a hole; one waiting for full detail is already
             // represented by its far mesh. Fill holes first, except immediately beside the camera.
             _deferredUpgrades.Clear();
+            bool drafting = HasManyHoles(Wanted);
             // Best chunk of those a slow machine does not draw just now.
             int hidden = -1;
-            bool drafting = HasManyHoles(Wanted);
             for (int i = 0; i < _cachedRenderChunkKeys.Length; i++)
             {
                 if (queued > 0 &&

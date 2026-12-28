@@ -238,3 +238,45 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 - Keep zero-near-face chunks resident whenever their far source data is non-empty, and show the first coarse far mesh immediately when there is no old triangle or ray representation to cross-fade from.
 - Release a far-only chunk's temporary GPU fallback only after that chunk's own far LOD transition completes; retain the active far mesh if no other drawable fallback exists.
 - Build and runtime verification are still pending; no performance improvement is claimed until the Windows build and in-app diagnostics are run.
+
+## 2026-12-28 — Step 13 and startup far-chunk handoff
+
+- Bounded chunk residency; repaired shaped fallback across five-chunk handoff.
+
+## 2026-12-28 — Startup chunk atlas readiness
+
+- Gated startup chunk builds until GPU atlas mappings are fully uploaded.
+
+## 2026-12-28 — Startup chunk lifecycle diagnostics
+
+- Added bounded per-chunk generation, meshing, upload, residency, eviction, and draw-stage recording.
+- Added recorder regression tests for ordering, geometry metadata, and bounded history.
+
+## 2026-12-28 — Correct chunk draw diagnostics
+
+- Separate visible candidates from actual full-mesh, far-LOD, and transition submissions.
+- Clarify that the draw metric counts region/ray submissions, not individual chunks.
+
+## 2026-12-28 — Ray-only chunk diagnostics
+
+- Distinguish ray-only chunks from chunks with no geometry and record per-chunk proxy visibility plus submitted ray batches.
+
+## 2026-12-28 — Chunk upload transaction diagnostics
+
+- Record source occupancy, generated ray payloads, upload attempts, ray upload failures, staged slots, and committed GPU residency.
+- Add a regression test ensuring ray-only fallback meshes retain valid geometry and bypass the empty-upload path.
+
+## 2026-12-28 — Expanded chunk startup regression suites
+
+- Added randomized upload-budget, asynchronous build-generation, ray-payload/proxy, and chunk-command ordering tests.
+- Extracted the production upload selector and command coalescing rules so tests exercise the same logic used by the renderer.
+
+## 2026-12-28 — Ten startup chunk regression tests added to the app
+
+- Added cold-start atlas gating, source snapshot integrity, CPU mesh completeness, atlas layout revision, GPU transaction failure, slot reuse, eviction recovery, six-direction ray hits, visibility changes, and out-of-order worker completion tests.
+- Wired the suite into the app's Run Full Tests button and the standalone regression test project.
+
+## 2026-12-28 — Add the engine host and near/far streaming pipeline
+
+- Added VoxelEngine hosting, near-region meshing/collision, far-tile streaming, upload credits, view-region tracking, and host round-trip diagnostics.
+- Connected hosting diagnostics to the standalone test runner and shared mesh accumulation to far and near geometry.

@@ -11,8 +11,9 @@ internal sealed partial class VoxelOpenGlRenderer
         var key = (chunkX, chunkY, chunkZ);
         lock (_commandSync)
         {
-            _pendingChunkRemovals.Remove(key);
-            _pendingChunkUploads[key] = mesh ?? IndexedChunkMesh.Empty;
+            ChunkRenderCommandPolicy.SetMesh(
+                _pendingChunkUploads, _pendingChunkRemovals,
+                key, mesh ?? IndexedChunkMesh.Empty);
             Volatile.Write(ref _pendingGpuWork, 1);
         }
         Invalidated?.Invoke();
@@ -68,7 +69,7 @@ internal sealed partial class VoxelOpenGlRenderer
         lock (_commandSync)
         {
             var key = (chunkX, chunkY, chunkZ);
-            _pendingChunkUploads.Remove(key);
+            ChunkRenderCommandPolicy.CancelUpload(_pendingChunkUploads, key);
             Volatile.Write(ref _pendingGpuWork, HasPendingGpuCommands_NoLock() ? 1 : 0);
         }
     }
@@ -79,8 +80,7 @@ internal sealed partial class VoxelOpenGlRenderer
         var key = (chunkX, chunkY, chunkZ);
         lock (_commandSync)
         {
-            _pendingChunkUploads.Remove(key);
-            _pendingChunkRemovals.Add(key);
+            ChunkRenderCommandPolicy.Remove(_pendingChunkUploads, _pendingChunkRemovals, key);
             Volatile.Write(ref _pendingGpuWork, 1);
         }
         Invalidated?.Invoke();
@@ -91,8 +91,7 @@ internal sealed partial class VoxelOpenGlRenderer
         if (_disposed) return;
         lock (_commandSync)
         {
-            _pendingChunkUploads.Clear();
-            _pendingChunkRemovals.Clear();
+            ChunkRenderCommandPolicy.Clear(_pendingChunkUploads, _pendingChunkRemovals);
             _clearChunksPending = true;
             Volatile.Write(ref _pendingGpuWork, 1);
         }

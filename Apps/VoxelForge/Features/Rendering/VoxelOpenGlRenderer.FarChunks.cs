@@ -51,9 +51,24 @@ internal sealed partial class VoxelOpenGlRenderer
             state.At(level).RefusedRevision, state.Revision, state.At(level).RefusedAtCapacityEpoch, FarChunkCapacityEpoch);
         bool hasChunkFallback = _chunks.TryGetValue(key, out ChunkGpuMesh? fallback) && fallback.IndexCount > 0;
         bool hasOldDrawable = hasChunkFallback || _rayChunks.ContainsKey(key);
-        bool needsFirstFallback = !hasOldDrawable && swap.Level == 0 && !state.At(3).HasMesh;
+        int firstDrawableLevel = RegionLod.FirstDrawableLevel(
+            state.At(1).HasMesh && !Stale(1),
+            state.At(2).HasMesh && !Stale(2),
+            state.At(3).HasMesh && !Stale(3));
+        bool needsFirstFallback = !hasOldDrawable && swap.Level == 0 && firstDrawableLevel == 0;
+        int firstFallbackBuild = 0;
+        if (needsFirstFallback)
+        {
+            for (int level = 1; level <= RegionLod.Levels; level++)
+            {
+                if (state.At(level).HasMesh && !Stale(level)) continue;
+                if (!Due(level)) continue;
+                firstFallbackBuild = level;
+                break;
+            }
+        }
         int build = needsFirstFallback
-            ? (Due(3) ? 3 : 0)
+            ? firstFallbackBuild
             : Due(wanted) ? wanted : Due(swap.Level) ? swap.Level : 0;
         bool showsNothing = !hasOldDrawable && swap.Level == 0;
         if (build > 0 && !state.Building &&
@@ -64,9 +79,10 @@ internal sealed partial class VoxelOpenGlRenderer
             (swap.From > 0 && !state.At(swap.From).HasMesh))
             swap.Drop();
 
-        // A far-only draft may have no fallback vertex range at all. Establish its
-        // smallest 3D form first, then refine to the distance-selected level.
-        int target = !hasOldDrawable && swap.Level == 0 && state.At(3).HasMesh ? 3 : wanted;
+        // With no chunk/ray fallback, show whichever far level became drawable first.
+        // Refine to the distance-selected level only after a visible 3D representation exists.
+        int target = !hasOldDrawable && swap.Level == 0 && firstDrawableLevel > 0
+            ? firstDrawableLevel : wanted;
         bool wasSwapping = swap.Swapping;
         swap.Update(target, target == 0 ||
             (state.At(target).HasMesh && (!Stale(target) || showsNothing)), now);

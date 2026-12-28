@@ -10,10 +10,26 @@ public partial class MainWindow
     private readonly HashSet<RenderChunkKey> _farOnlyChunks = new();
     private readonly List<RenderChunkKey> _farOnlyUpgradeBuffer = new();
     private readonly List<int> _deferredUpgrades = new();
+
     // Far-only chunks that need more, to be sent back once their build has arrived.
     private readonly HashSet<RenderChunkKey> _awaitingUpgrade = new();
     // The camera, its lead and the switch distance the far-only choices were made with.
     private (Point3D Eye, Vector3D Lead, float Switch) _detailView;
+
+    /// <summary>More than DraftBurst wanted chunks currently have no visual representation.</summary>
+    private bool HasManyHoles(Func<RenderChunkKey, bool> wanted)
+    {
+        if (_detailView.Switch <= 0) return false;
+        int holes = 0;
+        foreach (RenderChunkKey key in _cachedRenderChunkKeys)
+        {
+            if (!wanted(key) || _chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key) ||
+                _farOnlyChunks.Contains(key) || _chunkMeshesStale.Contains(key) ||
+                StreamingPolicy.IsHidden(key.X, key.Z, _streamingFocus)) continue;
+            if (++holes > StreamingPolicy.DraftBurst) return true;
+        }
+        return false;
+    }
 
     /// <summary>Blocks beyond which a region is drawn as one far mesh; 0 when it never is.</summary>
     private float FarSwitchDistance(int pixelWidth) =>
@@ -37,22 +53,6 @@ public partial class MainWindow
     /// <summary>A far-only chunk that waits for its full build; its little memory does not count as room.</summary>
     private bool AwaitsFullDetail(RenderChunkKey key) =>
         _farOnlyChunks.Contains(key) && !_chunkMeshesKnown.Contains(key);
-
-    /// <summary>More than DraftBurst wanted chunks currently have no visual representation.</summary>
-    private bool HasManyHoles(Func<RenderChunkKey, bool> wanted)
-    {
-        if (_detailView.Switch <= 0) return false;
-        int holes = 0;
-        foreach (RenderChunkKey key in _cachedRenderChunkKeys)
-        {
-            if (!wanted(key) || _chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key) ||
-                _farOnlyChunks.Contains(key) || _chunkMeshesStale.Contains(key) ||
-                StreamingPolicy.IsHidden(key.X, key.Z, _streamingFocus)) continue;
-            if (++holes > StreamingPolicy.DraftBurst) return true;
-        }
-        return false;
-    }
-
 
     /// <summary>
     /// Sends far-only chunks that are about to be seen as chunks back to streaming. Their far
@@ -168,10 +168,8 @@ public partial class MainWindow
             for (int i = 0; i < cubes.Length; i++) opaque[i] = cubes[i] != 0;
             connectivity = ChunkVisibilityGraph.ComputeConnectivity(opaque);
         }
-        // Far-only chunks used to upload no geometry at all. A region mesh is built
-        // asynchronously, so the gap between accepting this chunk and uploading that
-        // region could expose an empty region. Keep a temporary level-1 chunk mesh until
-        // the merged mesh is uploaded and its cross-fade completes.
+        // Keep a temporary drawable chunk fallback while its independent far LOD builds.
+        // Shaped data gets the finer fallback; ordinary cubes use a smaller upload.
         PackedVoxelVertex[] fallback = farChunk.IsEmpty
             ? Array.Empty<PackedVoxelVertex>()
             : FarRegionMesher.BuildChunkFallback(farChunk, key.X, key.Y, key.Z, token);

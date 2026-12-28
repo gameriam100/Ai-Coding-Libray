@@ -50,10 +50,6 @@ internal sealed partial class VoxelOpenGlRenderer
                     if (upload.Value.FreeToUpload) _farOnlyUploads.Add(upload);
                 foreach (var upload in _farOnlyUploads)
                     _pendingChunkUploads.Remove(upload.Key);
-                long selectedUploadBytes = 0;
-                KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh> oversizedUpload = default;
-                bool hasOversizedUpload = false;
-                int uploadLimit = Math.Clamp(chunkUploadBudget, 1, MaxChunkUploadsPerFrame);
                 // Same order as loading: near, then in view, then the rest.
                 StreamingFocus? focus = StreamingFocus.Current;
                 _uploadOrder.Clear();
@@ -61,30 +57,13 @@ internal sealed partial class VoxelOpenGlRenderer
                     _uploadOrder.Add((focus is null ? 0 : StreamingPolicy.Priority(
                         upload.Key.X, upload.Key.Y, upload.Key.Z, focus), upload));
                 _uploadOrder.Sort(static (left, right) => left.Priority.CompareTo(right.Priority));
-                foreach (var (_, upload) in _uploadOrder)
-                {
-                    if (uploadCount >= uploadLimit) break;
-                    long uploadBytes = upload.Value.UploadBytes;
-                    if (uploadBytes > chunkUploadByteBudget - selectedUploadBytes)
-                    {
-                        // Do not let one large mesh block smaller uploads behind it.
-                        // The single-upload fallback below is required for eventual progress:
-                        // permanently enforcing the 4 MB batch limit would starve any larger
-                        // chunk forever. A single GL upload cannot be preempted mid-call, so
-                        // record its real size and duration below rather than pretending the
-                        // per-frame budget can bound that one operation.
-                        if (!hasOversizedUpload)
-                        {
-                            oversizedUpload = upload;
-                            hasOversizedUpload = true;
-                        }
-                        continue;
-                    }
-                    _pendingUploadScratch[uploadCount++] = upload;
-                    selectedUploadBytes += uploadBytes;
-                }
-                if (uploadCount == 0 && hasOversizedUpload)
-                    _pendingUploadScratch[uploadCount++] = oversizedUpload;
+                uploadCount = ChunkUploadBudgetPolicy.Select(
+                    _uploadOrder,
+                    _pendingUploadScratch,
+                    Math.Min(chunkUploadBudget, MaxChunkUploadsPerFrame),
+                    chunkUploadByteBudget,
+                    static candidate => candidate.Upload.Value.UploadBytes,
+                    static candidate => candidate.Upload);
                 for (int i = 0; i < uploadCount; i++)
                     _pendingChunkUploads.Remove(_pendingUploadScratch[i].Key);
                 _uploadOrder.Clear();
@@ -229,10 +208,17 @@ internal sealed partial class VoxelOpenGlRenderer
         // If the replacement cannot fit, do not evict the still-valid old mesh here.
         bool replacingResidentChunk = _chunks.ContainsKey(key);
         RoomSearch? room = null;
+        ChunkLifecycleRecorder.Record("gpu-upload-attempt", key, mesh.VertexCount, mesh.IndexCount,
+            $"replace={replacingResidentChunk}; bytes={mesh.UploadBytes}; rayCells={mesh.Ray?.Cells.Count(cell => cell != 0) ?? 0}; rayShapes={mesh.Ray?.Shapes.Length ?? 0}; far={mesh.Far is not null}");
         while (true)
         {
             _chunkGpuUploadFailed = false;
-            if (TryUploadChunk(key, mesh, out GpuShortage shortage)) return;
+            if (TryUploadChunk(key, mesh, out GpuShortage shortage))
+            {
+                ChunkLifecycleRecorder.Record("gpu-upload-accepted", key, mesh.VertexCount, mesh.IndexCount,
+                    $"resident={_chunks.ContainsKey(key)}; rayResident={_rayChunks.ContainsKey(key)}; replace={replacingResidentChunk}");
+                return;
+            }
             if (_chunkGpuUploadFailed)
             {
                 // A driver-side upload error is not a capacity shortage. Do not evict
@@ -247,6 +233,7 @@ internal sealed partial class VoxelOpenGlRenderer
                     "Rendering", "GPU chunk upload",
                     "The graphics driver rejected a chunk upload.",
                     "World", $"Chunk {key}; {mesh.UploadBytes} bytes");
+                ChunkLifecycleRecorder.Record("gpu-upload-failed", key, mesh.VertexCount, mesh.IndexCount, "driver error");
                 ThreeDBlockLog.Note("upload", key, "refused: graphics driver error");
                 if (!replacingResidentChunk) _evictedChunks.Add(key);
                 return;
@@ -273,6 +260,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 "Rendering", "GPU memory",
                 "A chunk upload was refused because graphics memory was full.",
                 "World", $"Chunk {key}; {shortage}; {mesh.UploadBytes} bytes");
+            ChunkLifecycleRecorder.Record("gpu-upload-refused", key, mesh.VertexCount, mesh.IndexCount, shortage.ToString());
             ThreeDBlockLog.Note("upload", key, "refused: graphics memory full", (int)shortage);
             NoteDropped(room.Incoming, shortage);
             return;
@@ -286,6 +274,7 @@ internal sealed partial class VoxelOpenGlRenderer
         RemoveChunkLight(key);
         if (_chunks.Remove(key, out var old))
         {
+            ChunkLifecycleRecorder.Record("gpu-evicted", key, old.VertexCount, old.IndexCount, "GPU residency eviction");
             RemoveResidentChunkEntry(key);
             DeleteChunkGpuMesh(old);
         }
@@ -297,6 +286,7 @@ internal sealed partial class VoxelOpenGlRenderer
         shortage = GpuShortage.Light;
         if (mesh.IsEmpty)
         {
+            ChunkLifecycleRecorder.Record("gpu-uploaded-empty", key, 0, 0, "empty geometry; visibility occupancy retained");
             if (_rayChunks.ContainsKey(key)) ThreeDBlockLog.Note("upload", key, "removed: new mesh is empty");
             SetFarChunk(key, mesh.Far);
             RemoveRayChunk(key);
@@ -318,11 +308,18 @@ internal sealed partial class VoxelOpenGlRenderer
         RayChunkGpu? ray = null;
         if (mesh.Ray is not null && !TryUploadRayChunk(mesh.Ray, out ray, out shortage))
         {
+            ChunkLifecycleRecorder.Record("ray-upload-rejected", key,
+                mesh.Ray.Cells.Count(cell => cell != 0), mesh.Ray.Shapes.Length,
+                $"reason={shortage}; boxes={mesh.Ray.Boxes.Length}; driverFailure={_chunkGpuUploadFailed}");
             // Ray texture writes can fail at the driver even when slot reservation succeeded.
             // Those failures are flagged at the exact upload call in TryUploadRayChunk.
             if (lightAdded) RemoveChunkLight(key);
             return false;
         }
+        if (ray is not null)
+            ChunkLifecycleRecorder.Record("ray-upload-staged", key,
+                mesh.Ray!.Cells.Count(cell => cell != 0), mesh.Ray.Shapes.Length,
+                $"boxes={mesh.Ray.Boxes.Length}; cellSlot={ray.CellSlot}");
 
         // Always stage replacement vertices in a separate range. Reusing or resizing
         // the resident range before the upload succeeds can corrupt the last good mesh.
@@ -391,6 +388,12 @@ internal sealed partial class VoxelOpenGlRenderer
         Interlocked.Add(ref _residentChunkVertexCount, uploaded.VertexCount);
         Interlocked.Add(ref _residentChunkIndexCount, uploaded.IndexCount);
         Interlocked.Add(ref _residentChunkVertexBufferBytes, capacity);
+        int committedRayCells = _rayChunks.TryGetValue(key, out RayChunkGpu? committedRay)
+            ? committedRay.Volume.Cells.Count(cell => cell != 0)
+            : 0;
+        int committedRayShapes = committedRay?.Volume.Shapes.Length ?? 0;
+        ChunkLifecycleRecorder.Record("gpu-uploaded", key, uploaded.VertexCount, uploaded.IndexCount,
+            $"farOnly={uploaded.FarOnly}; bytes={capacity}; rayResident={committedRay is not null}; rayCells={committedRayCells}; rayShapes={committedRayShapes}; residentCount={_chunks.Count}");
         return true;
     }
 
