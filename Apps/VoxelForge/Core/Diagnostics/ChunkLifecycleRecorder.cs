@@ -17,6 +17,7 @@ internal static class ChunkLifecycleRecorder
     private const int Capacity = 512;
     private static readonly object Sync = new();
     private static readonly ChunkLifecycleEvent[] Events = new ChunkLifecycleEvent[Capacity];
+    private static readonly HashSet<(string Stage, int X, int Y, int Z)> Once = new();
     private static int _next;
     private static int _count;
     private static long _sequence;
@@ -33,6 +34,17 @@ internal static class ChunkLifecycleRecorder
             if (_count < Capacity) _count++;
             _sequence++;
         }
+    }
+
+    public static void RecordOnce(string stage, (int X, int Y, int Z) key,
+        int vertices = 0, int indices = 0, string detail = "")
+    {
+        lock (Sync)
+        {
+            if (!Once.Add((stage, key.X, key.Y, key.Z))) return;
+            if (Once.Count > 4096) Once.Clear();
+        }
+        Record(stage, key, vertices, indices, detail);
     }
 
     private static long _lastFrameRecordTicks;
@@ -69,7 +81,7 @@ internal static class ChunkLifecycleRecorder
             counts[entry.Stage] = counts.GetValueOrDefault(entry.Stage) + 1;
         var lines = new List<string>
         {
-            $"Chunk lifecycle recorder: {events.Length} recent events (bounded ring {Capacity}); sequence {_sequence}.",
+            $"Chunk lifecycle recorder: {events.Length} recent events (bounded ring {Capacity}); sequence {Interlocked.Read(ref _sequence)}.",
             "Stage counts: " + string.Join(", ", counts.Select(pair => $"{pair.Key}={pair.Value}")),
             "Recent events (oldest to newest):"
         };
@@ -93,6 +105,7 @@ internal static class ChunkLifecycleRecorder
             _count = 0;
             _sequence = 0;
             _lastFrameRecordTicks = 0;
+            Once.Clear();
         }
     }
 }
