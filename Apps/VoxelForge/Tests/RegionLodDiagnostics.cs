@@ -541,6 +541,10 @@ internal static class RegionLodDiagnostics
 
         Require(FarRegionMesher.BuildChunkLod(new FarChunk(null, Array.Empty<FarBox>()),
             chunkX, chunkY, chunkZ, 3).Length == 0, "An empty independent chunk produced geometry.");
+        Require(!(IndexedChunkMesh.Empty with { Far = chunk }).IsEmpty,
+            "A chunk with only far geometry must remain resident for independent LOD drawing.");
+        Require((IndexedChunkMesh.Empty with { Far = new FarChunk(null, Array.Empty<FarBox>()) }).IsEmpty,
+            "An empty far snapshot must not keep an empty chunk resident.");
     }
 
     private static void VerifyInsideCube()
