@@ -435,6 +435,9 @@ internal sealed partial class VoxelOpenGlRenderer
                     ChunkLifecycleRecorder.RecordOnce("drawn-full", key,
                         chunk.Mesh.VertexCount, chunk.Mesh.IndexCount, $"baseVertex={chunk.Mesh.BaseVertex}");
                 }
+                else
+                    ChunkLifecycleRecorder.RecordOnce("visible-no-full-geometry", key,
+                        chunk.Mesh.VertexCount, chunk.Mesh.IndexCount, "visible but index count is zero");
                 continue;
             }
 
