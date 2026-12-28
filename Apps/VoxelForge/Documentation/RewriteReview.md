@@ -147,3 +147,10 @@ Added a controller that does not increase the GPU allocation ceiling. It reserve
 Both the far model coordinator and nearby chunk materialization coordinator require one-use admissions. Ready/pending revision tracking prevents repeated model/chunk work from building up while results wait for installation.
 
 **Important limitation:** the replacement renderer has not yet been connected to real GPU telemetry or to the actual render-distance radius setting. The controller and queue policies are implemented, but this does not yet fix disappearing chunks in the existing game window. The legacy GPU allocator/eviction/handle path remains a separate system until the new renderer is built and hosted.
+
+
+## Merged checkpoint validation
+
+PR #308 and the validation follow-up PR #309 are merged to `main`. Windows workflow #2600 passed all standalone diagnostics, the 64-bit single-file publish, and artifact upload. The run includes the corrected region-boundary/edit-batch fixtures, explicit representation-policy defaults, and the resource-governor tests.
+
+This confirms the standalone engine foundation builds and its current regression suite passes. It does **not** confirm in-game rendering or fix the reported disappearing chunks: the new engine still needs a production renderer, live GPU telemetry, actual render-radius application, GPU resource retention/rollback, and integration into the game window. Workflow #2601 is checking the post-merge main commit.
