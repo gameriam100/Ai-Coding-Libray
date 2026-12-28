@@ -522,8 +522,6 @@ internal sealed partial class VoxelOpenGlRenderer
         GL.Disable(EnableCap.CullFace);
         GL.BindVertexArray(0);
 
-        ChunkLifecycleRecorder.Record("ray-batch-submitted", (0, 0, 0), count, draws,
-            $"visibleChunks={chunks}; groups={string.Join("/", _rayGroupSizes)}");
         Interlocked.Exchange(ref _lastRayVoxelInstanceCount, count);
         Volatile.Write(ref _lastRayVoxelBatchCount, draws);
         Interlocked.Exchange(ref _lastRayVoxelProxyVertexCount, 36L * count);
