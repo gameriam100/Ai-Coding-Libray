@@ -121,6 +121,7 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
     private readonly SemaphoreSlim _readySlots;
     private int _failureCount;
     private readonly Dictionary<WorldRegionCoordinate, long> _pending = new();
+    private readonly Dictionary<WorldRegionCoordinate, long> _readyRevisions = new();
     private readonly object _pendingSync = new();
     private readonly CancellationTokenSource _shutdown = new();
     private readonly Task[] _workers;
@@ -182,8 +183,10 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
 
         lock (_pendingSync)
         {
-            if (_pending.TryGetValue(region, out long pendingRevision) &&
-                pendingRevision >= snapshot.Revision)
+            if ((_pending.TryGetValue(region, out long pendingRevision) &&
+                 pendingRevision >= snapshot.Revision) ||
+                (_readyRevisions.TryGetValue(region, out long readyRevision) &&
+                 readyRevision >= snapshot.Revision))
                 return false;
 
             bool consumedAdmission = governor is not null;
@@ -207,6 +210,14 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
     {
         if (!_ready.TryDequeue(out result))
             return false;
+
+        lock (_pendingSync)
+        {
+            if (_readyRevisions.TryGetValue(result.Region, out long revision) &&
+                revision == result.SourceRevision)
+                _readyRevisions.Remove(result.Region);
+        }
+
         _readySlots.Release();
         return true;
     }
@@ -260,7 +271,11 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
 
                     if (current && ownsPendingSlot)
                     {
-                        _ready.Enqueue(new RegionModelBuildResult(snapshot, geometry));
+                        lock (_pendingSync)
+                        {
+                            _readyRevisions[snapshot.Coordinate] = snapshot.Revision;
+                            _ready.Enqueue(new RegionModelBuildResult(snapshot, geometry));
+                        }
                         Interlocked.Increment(ref _completedJobs);
                     }
                     else
