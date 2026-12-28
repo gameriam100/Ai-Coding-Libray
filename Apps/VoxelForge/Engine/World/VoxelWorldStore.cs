@@ -98,6 +98,18 @@ public sealed class VoxelWorldStore
         }
     }
 
+    public long GetRegionRevision(WorldRegionCoordinate coordinate)
+    {
+        lock (_sync)
+            return _regionRevisionLedger.GetValueOrDefault(coordinate);
+    }
+
+    public bool IsCurrentRegionRevision(WorldRegionCoordinate coordinate, long revision)
+    {
+        lock (_sync)
+            return _regionRevisionLedger.GetValueOrDefault(coordinate) == revision;
+    }
+
     public long GetChunkRevision(ChunkCoordinate coordinate)
     {
         lock (_sync)
