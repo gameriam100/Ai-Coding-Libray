@@ -307,6 +307,7 @@ public partial class MainWindow
     private void OpenInteractiveMenu()
     {
         if (!_isInteractive || _interactiveMenuOpen) return;
+        PlayUi("ui_menu_open");
         var finalMotion = StopMovementFrames(retainLatestCamera: true);
         if (finalMotion is PlayerMotionSnapshot latestMotion)
         {
@@ -335,6 +336,7 @@ public partial class MainWindow
     private void CloseInteractiveMenu()
     {
         if (!_isInteractive || !_interactiveMenuOpen) return;
+        PlayUi("ui_menu_close");
         SaveUserSettingsNow();
         _interactiveMenuOpen = false;
         UpdateFirstPersonInputStatusOverlay();
