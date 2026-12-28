@@ -30,7 +30,7 @@ internal static class NewEngineEditServiceDiagnostics
     {
         var world = new VoxelWorldStore();
         var representations = new RegionRepresentationManager();
-        MakeEditable(representations, new WorldRegionCoordinate(0, 0, 0));
+        MakeEditable(world, representations, new WorldRegionCoordinate(0, 0, 0));
         var edits = new WorldEditService(world, representations);
 
         WorldEditResult tooFar = edits.TryApply(new WorldEditCommand(0, 0, 0, VoxelCell.Solid(3), 4.01f));
@@ -79,10 +79,11 @@ internal static class NewEngineEditServiceDiagnostics
             "Valid batch did not update canonical voxel values.");
     }
 
-    private static void MakeEditable(RegionRepresentationManager manager, WorldRegionCoordinate region)
+    private static void MakeEditable(VoxelWorldStore world, RegionRepresentationManager manager, WorldRegionCoordinate region)
     {
-        RepresentationWorkRequest request = manager.UpdateDistance(region, 0, 0)!.Value;
-        Check(manager.CompleteChunkPreparation(request, true, true, 0), "Could not prepare editable region for test.");
+        RepresentationWorkRequest request = manager.UpdateDistance(
+            region, 0, world.GetRegionRevision(region))!.Value;
+        Check(manager.CompleteChunkPreparation(request, true, true, world), "Could not prepare editable region for test.");
     }
 
     private static void Check(bool condition, string message)
