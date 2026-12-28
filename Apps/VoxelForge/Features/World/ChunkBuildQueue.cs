@@ -343,9 +343,11 @@ public partial class MainWindow
                     int cellCount = 0;
                     foreach (ChunkBlockSpanSnapshot spanSnapshot in blockSpanSnapshots)
                     {
+                        token.ThrowIfCancellationRequested();
                         RleVoxelSpan span = spanSnapshot.Span;
                         for (int y = span.StartY; y < span.StartY + span.Length; y++)
                         {
+                            if ((cellCount & 255) == 0) token.ThrowIfCancellationRequested();
                             var cell = new Cell(span.X, y, span.Z);
                             cells[cellCount++] = new BlockCellSnapshot(cell, spanSnapshot.BlockId);
                             if (spanSnapshot.HasCustomShape)
