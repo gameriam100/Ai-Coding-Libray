@@ -161,7 +161,10 @@ internal sealed class MusicDirector
             _activity * ActivityFade + Interlocked.Exchange(ref _pendingEnergy, 0) / 1000f);
         _activity = eventActivity;
         float movement = Volatile.Read(ref _movementActivity);
-        float target = Math.Max(IdleEnergy, Math.Max(eventActivity, movement));
+        // Running and actively editing reinforce one another. A single activity
+        // source still has a strong effect, but simultaneous sources can reach full energy.
+        float target = Math.Max(IdleEnergy,
+            Math.Clamp(movement * 0.72f + eventActivity * 0.78f, 0f, 1f));
         _energy += (target - _energy) * Smoothing;
 
         Approach(ref _keysGain, 0.62f + 0.38f * Ramp(0.02f, 0.28f));
