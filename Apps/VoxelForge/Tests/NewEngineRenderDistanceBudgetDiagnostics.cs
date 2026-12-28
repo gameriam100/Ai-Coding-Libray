@@ -49,7 +49,10 @@ internal static class NewEngineRenderDistanceBudgetDiagnostics
         Check(decision.FarModelTileAdmissions == 0, "Far models were admitted inside the protected GPU reserve.");
         Check(decision.MaximumRadiusChunks == 8, "Render distance expanded with insufficient GPU headroom.");
         Check(decision.ExpansionPaused, "The decision did not report a paused expansion.");
-        Check(decision.AllowNearChunkPreparation, "The reserve blocked a small nearby chunk despite sufficient near capacity.");
+        Check(decision.AllowNearChunkPreparation && governor.AllowNearChunkPreparation,
+            "The reserve blocked a small nearby chunk despite sufficient near capacity.");
+        Check(governor.TryConsumeNearChunkAdmission(),
+            "Nearby chunk admission was not prioritized while far expansion was paused.");
     }
 
     private static void PausesAfterGpuAllocationFailure()
@@ -60,8 +63,9 @@ internal static class NewEngineRenderDistanceBudgetDiagnostics
         RenderDistanceBudgetDecision first = governor.Update(
             failed, requestedRadiusChunks: 32, currentRadiusChunks: 4, TimeSpan.FromMilliseconds(100));
         Check(first.Pressure == RenderResourcePressure.AllocationBackoff &&
-              first.FarModelTileAdmissions == 0,
-            "A GPU allocation failure did not immediately pause distant expansion.");
+              first.FarModelTileAdmissions == 0 &&
+              !first.AllowNearChunkPreparation,
+            "A GPU allocation failure did not immediately pause new GPU work.");
 
         RenderResourceTelemetry normal = CreateTelemetry();
         RenderDistanceBudgetDecision held = governor.Update(
@@ -126,7 +130,7 @@ internal static class NewEngineRenderDistanceBudgetDiagnostics
     {
         var governor = new RenderDistanceBudgetController();
         RenderDistanceBudgetDecision decision = governor.Update(
-            CreateTelemetry(configuredUploadLimit: 6 * Mb),
+            CreateTelemetry(configuredUploadLimit: 8 * Mb),
             requestedRadiusChunks: 32,
             currentRadiusChunks: 0,
             elapsed: TimeSpan.FromSeconds(2));
