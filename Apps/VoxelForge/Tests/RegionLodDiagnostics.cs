@@ -58,6 +58,8 @@ internal static class RegionLodDiagnostics
             RegionLod.MinimumDistance, "Critical pressure respects the minimum transition distance.");
         Require(RegionLod.AdaptiveSwitchDistance(0, FarLodPressure.Critical, 100, 100) == 0f,
             "Disabled far LOD remains disabled.");
+        Require(RegionLod.AdaptiveSwitchDistance(32, FarLodPressure.Critical, 100, 100) <= 32f,
+            "Adaptive pressure must not move the LOD threshold farther than the configured base distance.");
     }
 
     private static void VerifyLevels()
