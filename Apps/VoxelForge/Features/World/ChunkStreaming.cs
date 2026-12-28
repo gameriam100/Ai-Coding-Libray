@@ -389,7 +389,6 @@ public partial class MainWindow
             if (activeBuilds == 0 && queued == 0)
             {
                 _cpuWorkerScheduler.NoteIdle();
-                ScheduleHeapTrim();
             }
         }
         SetStreamingRecheck(blocked || MemoryBudget.ViewRadiusCap != int.MaxValue);
