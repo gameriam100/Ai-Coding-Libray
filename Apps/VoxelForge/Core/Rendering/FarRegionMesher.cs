@@ -242,7 +242,7 @@ internal sealed class FarChunkBuilder
 /// <summary>
 /// Legacy 32^3 aggregate mesher retained for offline regression comparisons. The live renderer
 /// exclusively uses BuildChunkLod, which builds one chunk at a time and never consults neighbors.
-—
+///
 /// </summary>
 internal static class FarRegionMesher
 {
