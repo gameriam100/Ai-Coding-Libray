@@ -168,10 +168,8 @@ public partial class MainWindow
             for (int i = 0; i < cubes.Length; i++) opaque[i] = cubes[i] != 0;
             connectivity = ChunkVisibilityGraph.ComputeConnectivity(opaque);
         }
-        // Far-only chunks used to upload no geometry at all. A region mesh is built
-        // asynchronously, so the gap between accepting this chunk and uploading that
-        // region could expose an empty region. Keep a temporary level-1 chunk mesh until
-        // the merged mesh is uploaded and its cross-fade completes.
+        // Keep a temporary drawable chunk fallback while its independent far LOD builds.
+        // Shaped data gets the finer fallback; ordinary cubes use a smaller upload.
         PackedVoxelVertex[] fallback = farChunk.IsEmpty
             ? Array.Empty<PackedVoxelVertex>()
             : FarRegionMesher.BuildChunkFallback(farChunk, key.X, key.Y, key.Z, token);
