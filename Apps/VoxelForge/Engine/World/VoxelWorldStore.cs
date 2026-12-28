@@ -293,18 +293,18 @@ public sealed class VoxelWorldStore
     {
         lock (_sync)
         {
-            VoxelChunkSnapshot[] chunks = _chunks.Keys
-                .Where(chunk => WorldRegionCoordinate.FromChunk(chunk) == coordinate)
-                .OrderBy(chunk => chunk.X)
-                .ThenBy(chunk => chunk.Y)
-                .ThenBy(chunk => chunk.Z)
+            VoxelChunkSnapshot[] chunks = coordinate.EnumerateChunks()
+                .Select(CaptureSnapshotLocked)
+                .ToArray();
+            VoxelChunkSnapshot[] boundaryChunks = coordinate.EnumerateBoundaryChunks()
                 .Select(CaptureSnapshotLocked)
                 .ToArray();
 
             return new WorldRegionSnapshot(
                 coordinate,
                 _regionRevisionLedger.GetValueOrDefault(coordinate),
-                chunks);
+                chunks,
+                boundaryChunks);
         }
     }
 
@@ -312,7 +312,15 @@ public sealed class VoxelWorldStore
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         lock (_sync)
-            return _regionRevisionLedger.GetValueOrDefault(snapshot.Coordinate) == snapshot.Revision;
+        {
+            if (_regionRevisionLedger.GetValueOrDefault(snapshot.Coordinate) != snapshot.Revision)
+                return false;
+
+            foreach (ChunkRevision revision in snapshot.SourceRevisions)
+                if (_revisionLedger.GetValueOrDefault(revision.Coordinate) != revision.Revision)
+                    return false;
+            return true;
+        }
     }
 
     public ChunkMeshingSnapshot CaptureChunkNeighborhood(ChunkCoordinate center)
