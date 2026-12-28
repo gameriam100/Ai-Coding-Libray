@@ -81,6 +81,7 @@ public partial class MainWindow
     {
         if (_benchmarkRunning || !_openGlAvailable || _renderShutdown.IsCancellationRequested) return;
 
+        ChunkLifecycleRecorderDiagnostics.RunAll();
         _benchmarkRunning = true;
         _benchmarkCollectRenderSamples = false;
         _benchmarkStageIndex = -1;
