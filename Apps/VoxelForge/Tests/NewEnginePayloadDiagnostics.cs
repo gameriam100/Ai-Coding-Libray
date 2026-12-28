@@ -1,4 +1,7 @@
 using VoxelForge.Engine.World;
+using EngineMicroVoxelBounds = VoxelForge.Engine.World.MicroVoxelBounds;
+using EngineMicroVoxelEncoding = VoxelForge.Engine.World.MicroVoxelEncoding;
+using EngineMicroVoxelRegionDescriptor = VoxelForge.Engine.World.MicroVoxelRegionDescriptor;
 
 namespace VoxelForge.Native;
 
@@ -46,10 +49,10 @@ internal static class NewEnginePayloadDiagnostics
     {
         var world = new VoxelWorldStore();
         ChunkCoordinate owner = new(0, 0, 0);
-        var descriptor = new MicroVoxelRegionDescriptor(
+        var descriptor = new EngineMicroVoxelRegionDescriptor(
             201, owner,
-            new MicroVoxelBounds(0, 0, 0, 15, 15, 15),
-            MicroVoxelEncoding.Uniform,
+            new EngineMicroVoxelBounds(0, 0, 0, 15, 15, 15),
+            EngineMicroVoxelEncoding.Uniform,
             uniformMaterialId: 7);
 
         WorldChangeSet change = world.SetMicroVoxelRegion(descriptor);
@@ -65,10 +68,10 @@ internal static class NewEnginePayloadDiagnostics
     {
         var world = new VoxelWorldStore();
         ulong occupancy = 1UL;
-        var descriptor = new MicroVoxelRegionDescriptor(
+        var descriptor = new EngineMicroVoxelRegionDescriptor(
             202, new ChunkCoordinate(0, 0, 0),
-            new MicroVoxelBounds(0, 0, 0, 7, 0, 0),
-            MicroVoxelEncoding.RepeatedPattern,
+            new EngineMicroVoxelBounds(0, 0, 0, 7, 0, 0),
+            EngineMicroVoxelEncoding.RepeatedPattern,
             patternSizeX: 2,
             patternSizeY: 1,
             patternSizeZ: 1,
@@ -86,18 +89,18 @@ internal static class NewEnginePayloadDiagnostics
     {
         var world = new VoxelWorldStore();
         ChunkCoordinate owner = new(1, 0, -1);
-        var first = new MicroVoxelRegionDescriptor(
+        var first = new EngineMicroVoxelRegionDescriptor(
             301, owner,
-            new MicroVoxelBounds(0, 0, 0, 15, 15, 15),
-            MicroVoxelEncoding.Uniform,
+            new EngineMicroVoxelBounds(0, 0, 0, 15, 15, 15),
+            EngineMicroVoxelEncoding.Uniform,
             uniformMaterialId: 3);
 
         world.SetMicroVoxelRegion(first);
         VoxelChunkSnapshot before = world.CaptureSnapshot(owner);
-        var replacement = new MicroVoxelRegionDescriptor(
+        var replacement = new EngineMicroVoxelRegionDescriptor(
             301, owner,
-            new MicroVoxelBounds(16, 0, 0, 31, 15, 15),
-            MicroVoxelEncoding.Uniform,
+            new EngineMicroVoxelBounds(16, 0, 0, 31, 15, 15),
+            EngineMicroVoxelEncoding.Uniform,
             uniformMaterialId: 5);
         world.SetMicroVoxelRegion(replacement);
 
@@ -112,10 +115,10 @@ internal static class NewEnginePayloadDiagnostics
     {
         var world = new VoxelWorldStore();
         ChunkCoordinate owner = new(-1, 0, -1);
-        world.SetMicroVoxelRegion(new MicroVoxelRegionDescriptor(
+        world.SetMicroVoxelRegion(new EngineMicroVoxelRegionDescriptor(
             401, owner,
-            new MicroVoxelBounds(255, 0, 255, 255, 0, 255),
-            MicroVoxelEncoding.Uniform,
+            new EngineMicroVoxelBounds(255, 0, 255, 255, 0, 255),
+            EngineMicroVoxelEncoding.Uniform,
             uniformMaterialId: 11));
 
         Check(world.GetMicroVoxel(-1, 0, -1) == 11, "Negative microvoxel coordinates did not map to the correct chunk.");
