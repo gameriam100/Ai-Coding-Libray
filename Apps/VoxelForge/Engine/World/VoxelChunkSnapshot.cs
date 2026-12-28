@@ -25,10 +25,17 @@ public sealed class VoxelChunkSnapshot
         HasData = hasData;
         _customShapes = customShapes;
         _microVoxelRegions = microVoxelRegions;
+        long estimatedBytes = (long)_cells.Length * 16;
+        foreach (CustomShapeDescriptor descriptor in _customShapes)
+            estimatedBytes = checked(estimatedBytes + descriptor.EstimatedBytes);
+        foreach (MicroVoxelRegionDescriptor descriptor in _microVoxelRegions)
+            estimatedBytes = checked(estimatedBytes + descriptor.EstimatedBytes);
+        EstimatedBytes = estimatedBytes;
     }
 
     public ChunkCoordinate Coordinate { get; }
     public long Revision { get; }
+    public long EstimatedBytes { get; }
     public bool HasData { get; }
     public ReadOnlyMemory<VoxelCell> Cells => _cells;
     public IReadOnlyList<CustomShapeDescriptor> CustomShapes => Array.AsReadOnly(_customShapes);
