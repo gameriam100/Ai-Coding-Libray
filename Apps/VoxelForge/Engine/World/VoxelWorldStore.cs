@@ -31,6 +31,7 @@ public sealed class VoxelWorldStore
         public int OccupiedCount;
     }
 
+    private static readonly VoxelCell[] EmptyCells = new VoxelCell[WorldCoordinates.VoxelsPerChunk];
     private readonly object _sync = new();
     private readonly Dictionary<ChunkCoordinate, ChunkState> _chunks = new();
     private readonly Dictionary<ChunkCoordinate, long> _revisionLedger = new();
@@ -379,9 +380,10 @@ public sealed class VoxelWorldStore
     private VoxelChunkSnapshot CaptureSnapshotLocked(ChunkCoordinate coordinate)
     {
         long revision = _revisionLedger.GetValueOrDefault(coordinate);
-        VoxelCell[] cells = _chunks.TryGetValue(coordinate, out ChunkState? chunk)
-            ? (VoxelCell[])chunk.Cells.Clone()
-            : new VoxelCell[WorldCoordinates.VoxelsPerChunk];
+        VoxelCell[] cells = _chunks.TryGetValue(coordinate, out ChunkState? chunk) &&
+            chunk.OccupiedCount > 0
+                ? (VoxelCell[])chunk.Cells.Clone()
+                : EmptyCells;
 
         var shapeIds = new HashSet<ulong>();
         foreach (VoxelCell cell in cells)
