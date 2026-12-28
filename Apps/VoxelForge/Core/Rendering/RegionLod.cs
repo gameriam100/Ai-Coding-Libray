@@ -12,6 +12,15 @@ internal static class RegionLod
     public const float MaximumDistance = 224f;
     public const int Levels = 3;
 
+    /// <summary>Only a build from the region's current snapshot may replace its visible mesh.</summary>
+    public static bool CanPublishBuild(long builtRevision, long currentRevision) =>
+        builtRevision == currentRevision;
+
+    /// <summary>Retry a failed build only after its input changes or GPU space is freed.</summary>
+    public static bool CanRetryFailedBuild(long failedRevision, long currentRevision,
+        long refusedAtFree, long currentFreeCount) =>
+        failedRevision != currentRevision || refusedAtFree != currentFreeCount;
+
     /// <summary>
     /// Blocks from the camera beyond which a region is drawn as one mesh: where a
     /// block is about 11 pixels wide, scaled by the hardware tier and never nearer than
