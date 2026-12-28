@@ -196,46 +196,6 @@ public partial class MainWindow
         RequestViewportRender();
     }
 
-    private const double HeapTrimIntervalSeconds = 30;
-    private DispatcherTimer? _heapTrimTimer;
-    private (Point3D Camera, double Yaw, double Pitch) _heapTrimPose;
-    private double _lastHeapTrim = double.NegativeInfinity;
-
-    /// <summary>Streaming is done: once the view has rested, hand unused heap memory back.</summary>
-    private void ScheduleHeapTrim()
-    {
-        if (_heapTrimTimer is null)
-        {
-            _heapTrimTimer = new DispatcherTimer(DispatcherPriority.ApplicationIdle)
-            {
-                Interval = TimeSpan.FromSeconds(3)
-            };
-            _heapTrimTimer.Tick += (_, _) => TrimHeapWhenResting();
-        }
-        if (_heapTrimTimer.IsEnabled) return;
-        _heapTrimPose = (GetBuildPriorityCameraPosition(), _yaw, _pitch);
-        _heapTrimTimer.Start();
-    }
-
-    private void TrimHeapWhenResting()
-    {
-        var pose = (GetBuildPriorityCameraPosition(), _yaw, _pitch);
-        bool resting = pose == _heapTrimPose && !_chunkBuildQueueDirty &&
-            Volatile.Read(ref _activeChunkBuildJobs) == 0 && _renderBackend.PendingChunkUploadCount == 0 &&
-            _streamingClock.Elapsed.TotalSeconds - _lastHeapTrim >= HeapTrimIntervalSeconds;
-        _heapTrimPose = pose;
-        if (_renderShutdown.IsCancellationRequested) _heapTrimTimer!.Stop();
-        else if (resting)
-        {
-            _heapTrimTimer!.Stop();
-            GCMemoryInfo heap = GC.GetGCMemoryInfo();
-            if (!HeapTrim.IsWorthIt(heap.TotalCommittedBytes, heap.HeapSizeBytes - heap.FragmentedBytes))
-                return;
-            _lastHeapTrim = _streamingClock.Elapsed.TotalSeconds;
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        }
-    }
-
     /// <summary>While memory limits streaming, look again although nothing moves.</summary>
     private void SetStreamingRecheck(bool needed)
     {
