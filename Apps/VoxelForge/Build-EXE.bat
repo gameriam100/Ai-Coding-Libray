@@ -8,9 +8,13 @@ set "DEV_DIR=%~dp0bin\dev"
 set "DEV_EXE=%DEV_DIR%\VoxelForge.exe"
 set "PUBLISH_EXE=%~dp0bin\VoxelForge.exe"
 set "BUILD_ONLY=0"
+set "FORCE_RESTORE=0"
 
 if /I "%~1"=="--publish" goto :publish
 if /I "%~1"=="--build-only" set "BUILD_ONLY=1"
+if /I "%~2"=="--build-only" set "BUILD_ONLY=1"
+if /I "%~1"=="--restore" set "FORCE_RESTORE=1"
+if /I "%~2"=="--restore" set "FORCE_RESTORE=1"
 
 where dotnet >nul 2>nul
 if errorlevel 1 (
@@ -36,9 +40,19 @@ echo Output: %DEV_EXE%
 echo Existing build caches are preserved.
 echo.
 
+if "%FORCE_RESTORE%"=="1" goto :restore_dev
+if not exist "%~dp0obj\project.assets.json" goto :restore_dev
+
+echo Skipping NuGet restore; existing dependency assets are present.
+echo Use --restore after changing package references or when refreshing dependencies.
+goto :build_dev
+
+:restore_dev
+echo Restoring NuGet dependencies...
 dotnet restore "%~dp0VoxelForge.Native.csproj" -r %RID%
 if errorlevel 1 goto :failed
 
+:build_dev
 dotnet build "%~dp0VoxelForge.Native.csproj" ^
   --configuration Release ^
   --runtime %RID% ^
