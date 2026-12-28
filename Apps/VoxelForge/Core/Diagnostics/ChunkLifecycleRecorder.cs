@@ -85,7 +85,7 @@ internal static class ChunkLifecycleRecorder
             "Stage counts: " + string.Join(", ", counts.Select(pair => $"{pair.Key}={pair.Value}")),
             "Recent events (oldest to newest):"
         };
-        foreach (ChunkLifecycleEvent entry in events.TakeLast(40))
+        foreach (ChunkLifecycleEvent entry in events.TakeLast(10))
         {
             double ageMs = Math.Max(0, (Stopwatch.GetTimestamp() - entry.TimestampTicks) *
                 1000.0 / Stopwatch.Frequency);
