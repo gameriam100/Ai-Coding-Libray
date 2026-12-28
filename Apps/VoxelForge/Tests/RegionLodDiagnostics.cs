@@ -495,10 +495,19 @@ internal static class RegionLodDiagnostics
         Require(FarRegionMesher.BuildChunkFallback(new FarChunk(null, Array.Empty<FarBox>()),
             -1, -1, -1).Length == 0, "An empty far chunk produced fallback geometry.");
 
-        PackedVoxelVertex[] expected = FarRegionMesher.BuildChunkLod(chunk, 0, 0, 0, level: 1);
-        PackedVoxelVertex[] actual = FarRegionMesher.BuildChunkFallback(chunk, 0, 0, 0);
-        Require(actual.SequenceEqual(expected),
-            "The first far-only fallback must preserve full level-1 chunk geometry.");
+        PackedVoxelVertex[] shapedExpected = FarRegionMesher.BuildChunkLod(chunk, 0, 0, 0, level: 1);
+        PackedVoxelVertex[] shapedFallback = FarRegionMesher.BuildChunkFallback(chunk, 0, 0, 0);
+        Require(shapedFallback.SequenceEqual(shapedExpected),
+            "The far-only fallback must preserve finer geometry for custom and microvoxel content.");
+
+        var cubeBuilder = new FarChunkBuilder();
+        cubeBuilder.SetCube(0, 0, 0, 1);
+        cubeBuilder.SetCube(15, 15, 15, 2);
+        FarChunk cubes = cubeBuilder.Build();
+        PackedVoxelVertex[] cubeExpected = FarRegionMesher.BuildChunkLod(cubes, 0, 0, 0, level: 2);
+        PackedVoxelVertex[] cubeFallback = FarRegionMesher.BuildChunkFallback(cubes, 0, 0, 0);
+        Require(cubeFallback.SequenceEqual(cubeExpected),
+            "Cube-only fallback must retain the lower upload cost of level 2.");
     }
 
     private static void VerifyFirstDrawableLevel()
