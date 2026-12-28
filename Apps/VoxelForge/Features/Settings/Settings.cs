@@ -97,7 +97,9 @@ public partial class MainWindow
         if (!_emergencyFallbackEnabled)
             _emergencyQualityFallbackActive = false;
         UpdateResourceMonitorLifecycle();
-        if (meshingChanged) RebuildWorldVisuals();
+        // These options affect mesh data only. Keep the current GPU meshes visible
+        // until each replacement has been built and uploaded successfully.
+        if (meshingChanged) RemeshBuiltChunks();
         if (wasChunkRenderingEnabled != _renderChunksEnabled)
         {
             if (_renderChunksEnabled)
