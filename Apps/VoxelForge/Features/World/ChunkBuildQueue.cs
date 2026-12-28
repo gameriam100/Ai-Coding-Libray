@@ -20,6 +20,9 @@ public partial class MainWindow
     // Shown in the copied diagnostics. The peak is approximate across workers.
     private double _lastMeshBuildMs, _peakMeshBuildMs;
 
+    private readonly record struct ChunkBlockSpanSnapshot(
+        RleVoxelSpan Span, string BlockId, bool HasCustomShape);
+
     private void QueueChunkBuild(RenderChunkKey key, bool bypassDebounce = false, bool draft = false)
     {
         try
@@ -28,7 +31,7 @@ public partial class MainWindow
         }
         catch (Exception error)
         {
-            // Snapshot preparation runs on the dispatcher before a worker is started.
+            // Dispatcher-side world-data capture runs before the worker is started.
             // If it throws after admission, roll back that reservation so one bad chunk
             // cannot permanently consume a worker slot or remain marked as "known".
             bool hadReservation = _chunkBuildCancellations.Remove(key, out CancellationTokenSource? pending);
@@ -101,41 +104,38 @@ public partial class MainWindow
         bool farOnly = draft || (farNow && (!_chunkMeshesStale.Contains(key) || _farOnlyChunks.Contains(key)));
         draft &= !farNow;
         long snapshotPreparationStart = System.Diagnostics.Stopwatch.GetTimestamp();
-        int indexedCellCount = hasBlocks
-            ? indexedCells!.Sum(span => span.Length)
-            : 0;
-        var cells = new BlockCellSnapshot[indexedCellCount];
-        // Custom shape arrays are immutable after block creation. Sharing them
-        // keeps chunk snapshots allocation-free and lets the baked-shape cache
-        // reuse one CPU geometry result across every chunk containing that block.
+        // Copy the compact RLE span list and resolve each material once on the
+        // dispatcher. Expanding spans into per-voxel snapshots is pure work and now
+        // runs with the mesh worker instead of blocking input/render callbacks.
+        RleVoxelSpan[] indexedSpanSnapshot = hasBlocks ? indexedCells!.ToArray() : [];
+        var blockSpanSnapshots = new ChunkBlockSpanSnapshot[indexedSpanSnapshot.Length];
         var customShapes = new Dictionary<string, BakedCustomShapeSnapshot>(StringComparer.Ordinal);
-        var customShapeCells = new List<BlockCellSnapshot>();
         var partialCustomShapeIds = new HashSet<string>(StringComparer.Ordinal);
-        int cellCount = 0;
-        if (hasBlocks)
+        int blockCellCount = 0;
+        for (int i = 0; i < indexedSpanSnapshot.Length; i++)
         {
-            foreach (RleVoxelSpan span in indexedCells!)
-            for (int y = span.StartY; y < span.StartY + span.Length; y++)
+            RleVoxelSpan span = indexedSpanSnapshot[i];
+            if (!_materials.TryGetBlock(span.VoxelType, out BlockDefinition? block) || block is null)
+                continue;
+            bool hasCustomShape = block.CustomShapeVoxels is { Length: RayShapeData.VoxelCount };
+            if (hasCustomShape && !customShapes.ContainsKey(block.Id))
             {
-                var cell = new Cell(span.X, y, span.Z);
-                if (!_voxels.TryGetValue(cell, out BlockDefinition? block)) continue;
-                if (block.CustomShapeVoxels is { Length: RayShapeData.VoxelCount } shape)
-                {
-                    if (!customShapes.ContainsKey(block.Id))
-                    {
-                        customShapes.Add(block.Id, new BakedCustomShapeSnapshot(
-                            shape,
-                            block.CustomShapeMaterials is { Length: RayShapeData.VoxelCount } materials ? materials : null,
-                            block.CustomShapeColorIds is { Length: > 0 } colorIds ? colorIds : null));
-                        if (Array.IndexOf(shape, false) >= 0)
-                            partialCustomShapeIds.Add(block.Id);
-                    }
-                    customShapeCells.Add(new BlockCellSnapshot(cell, block.Id));
-                }
-                cells[cellCount++] = new BlockCellSnapshot(cell, block.Id);
+                bool[] shape = block.CustomShapeVoxels!;
+                customShapes.Add(block.Id, new BakedCustomShapeSnapshot(
+                    shape,
+                    block.CustomShapeMaterials is { Length: RayShapeData.VoxelCount } materials ? materials : null,
+                    block.CustomShapeColorIds is { Length: > 0 } colorIds ? colorIds : null));
+                if (Array.IndexOf(shape, false) >= 0)
+                    partialCustomShapeIds.Add(block.Id);
             }
+            blockSpanSnapshots[i] = new ChunkBlockSpanSnapshot(span, block.Id, hasCustomShape);
+            blockCellCount = checked(blockCellCount + span.Length);
         }
-        if (cellCount != cells.Length) Array.Resize(ref cells, cellCount);
+        // Custom shape arrays are immutable after block creation. Sharing them
+        // keeps the snapshot small and lets the baked-shape cache reuse one CPU
+        // geometry result across every chunk containing that block.
+        var boundaryCustomShapeCells = new List<BlockCellSnapshot>();
+
         var smallCells = new SmallBlockSnapshot[hasMicroBlocks ? indexedMicroCells!.Count : 0];
         int smallCellCount = 0;
         if (hasMicroBlocks)
@@ -145,27 +145,12 @@ public partial class MainWindow
                     smallCells[smallCellCount++] = new SmallBlockSnapshot(cell, _materials.GetBlock(materialId).Id);
         }
         if (smallCellCount != smallCells.Length) Array.Resize(ref smallCells, smallCellCount);
-        long compressedCellCount = 0;
-        foreach (MicroVoxelRegionDescriptor descriptor in compressedRegions)
-        {
-            long count = descriptor.CountOccupied(microChunkBounds);
-            compressedCellCount = compressedCellCount > long.MaxValue - count
-                ? long.MaxValue
-                : compressedCellCount + count;
-        }
-        long inputCellCountLong = (long)cells.Length + smallCells.Length;
-        inputCellCountLong = inputCellCountLong > long.MaxValue - compressedCellCount
-            ? long.MaxValue
-            : inputCellCountLong + compressedCellCount;
-        int inputCellCount = (int)Math.Min(int.MaxValue, inputCellCountLong);
-
-
         int originX = key.X * RenderChunkSize;
         int originY = key.Y * RenderChunkSize;
         int originZ = key.Z * RenderChunkSize;
 
         bool hasLooseVoxels = smallCells.Length > 0 || hasCompressedRegions;
-        BlockLightSource[] lightSources = cellCount > 0 || smallCells.Length > 0 || compressedRegions.Length > 0
+        BlockLightSource[] lightSources = blockCellCount > 0 || smallCells.Length > 0 || compressedRegions.Length > 0
             ? CaptureBlockLightSourcesForChunk(key)
             : Array.Empty<BlockLightSource>();
         // A far mesh shows shade and lamp light too: a far-only chunk that has either gets
@@ -173,10 +158,10 @@ public partial class MainWindow
         bool lit = !farOnly || lightSources.Length > 0 ||
             // Chunks of small blocks only are shaded by a roof above them too.
             (_blockSunlightShadingEnabled && HasShadedCells(key, hasBlocks ? indexedCells! : []));
-        bool useSunlightShading = lit && _blockSunlightShadingEnabled && (cellCount > 0 || hasLooseVoxels);
+        bool useSunlightShading = lit && _blockSunlightShadingEnabled && (blockCellCount > 0 || hasLooseVoxels);
         SkylightHeightSnapshot skylight = default;
         // Microvoxels only need the surroundings when a block can shade them.
-        bool captureOccupancy = lit && cellCount > 0;
+        bool captureOccupancy = lit && blockCellCount > 0;
         if (useSunlightShading)
         {
             // Cache an 18x18 surface-height halo. The worker uses it to seed open-air
@@ -258,7 +243,7 @@ public partial class MainWindow
         // Partial custom blocks are not full-cell solids for the sunlight flood.
         // Keep only the boundary indices needed to correct the one-cell halo.
         var boundaryPartialCustomIndices = new List<int>();
-        if (lit && cellCount > 0)
+        if (lit && blockCellCount > 0)
         {
             for (int z = 0; z < 18; z++)
             for (int y = 0; y < 18; y++)
@@ -274,7 +259,7 @@ public partial class MainWindow
                         shape,
                         block.CustomShapeMaterials is { Length: RayShapeData.VoxelCount } materials ? materials : null,
                         block.CustomShapeColorIds is { Length: > 0 } colorIds ? colorIds : null));
-                customShapeCells.Add(new BlockCellSnapshot(boundaryCell, block.Id));
+                boundaryCustomShapeCells.Add(new BlockCellSnapshot(boundaryCell, block.Id));
 
                 bool partial = partialCustomShapeIds.Contains(block.Id);
                 if (!partial)
@@ -287,7 +272,7 @@ public partial class MainWindow
             }
         }
         int[] boundaryPartialCustomSnapshot = boundaryPartialCustomIndices.ToArray();
-        BlockCellSnapshot[] customShapeCellsSnapshot = customShapeCells.ToArray();
+        BlockCellSnapshot[] boundaryCustomShapeSnapshot = boundaryCustomShapeCells.ToArray();
         string[] partialCustomShapeIdsSnapshot = partialCustomShapeIds.ToArray();
         // Worker jobs must never read the live UI-owned material lookup while the
         // editor can rebuild it after a texture/resource change.
@@ -326,6 +311,7 @@ public partial class MainWindow
                 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             _performancePhases.RecordChunkMeshQueueWait(queueWaitMs);
             int concurrencyLevel = _cpuWorkerScheduler.WorkerStarted();
+            int inputCellCount = 0;
             try
             {
                 token.ThrowIfCancellationRequested();
@@ -334,6 +320,44 @@ public partial class MainWindow
                 bool buildCompleted = false;
                 try
                 {
+                    long compressedCellCount = 0;
+                    foreach (MicroVoxelRegionDescriptor descriptor in compressedRegions)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        long count = descriptor.CountOccupied(microChunkBounds);
+                        compressedCellCount = compressedCellCount > long.MaxValue - count
+                            ? long.MaxValue
+                            : compressedCellCount + count;
+                    }
+                    long inputCellCountLong = (long)blockCellCount + smallCells.Length;
+                    inputCellCountLong = inputCellCountLong > long.MaxValue - compressedCellCount
+                        ? long.MaxValue
+                        : inputCellCountLong + compressedCellCount;
+                    inputCellCount = (int)Math.Min(int.MaxValue, inputCellCountLong);
+
+                    // Expand immutable RLE spans into the per-cell arrays off the UI
+                    // thread. The material IDs and custom-shape references were captured
+                    // before queue ownership was committed, so this never reads live world state.
+                    var cells = new BlockCellSnapshot[blockCellCount];
+                    var customShapeCells = new List<BlockCellSnapshot>(boundaryCustomShapeSnapshot.Length);
+                    int cellCount = 0;
+                    foreach (ChunkBlockSpanSnapshot spanSnapshot in blockSpanSnapshots)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        RleVoxelSpan span = spanSnapshot.Span;
+                        for (int y = span.StartY; y < span.StartY + span.Length; y++)
+                        {
+                            if ((cellCount & 255) == 0) token.ThrowIfCancellationRequested();
+                            var cell = new Cell(span.X, y, span.Z);
+                            cells[cellCount++] = new BlockCellSnapshot(cell, spanSnapshot.BlockId);
+                            if (spanSnapshot.HasCustomShape)
+                                customShapeCells.Add(new BlockCellSnapshot(cell, spanSnapshot.BlockId));
+                        }
+                    }
+                    if (boundaryCustomShapeSnapshot.Length > 0)
+                        customShapeCells.AddRange(boundaryCustomShapeSnapshot);
+                    BlockCellSnapshot[] customShapeCellsSnapshot = customShapeCells.ToArray();
+
                     byte[] occupancy;
                     if (occupancyColumns.Length > 0)
                     {

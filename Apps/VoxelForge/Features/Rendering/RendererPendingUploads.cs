@@ -68,8 +68,11 @@ internal sealed partial class VoxelOpenGlRenderer
                     if (uploadBytes > chunkUploadByteBudget - selectedUploadBytes)
                     {
                         // Do not let one large mesh block smaller uploads behind it.
-                        // If it is the only work available, the fallback below still
-                        // allows it to progress instead of remaining queued forever.
+                        // The single-upload fallback below is required for eventual progress:
+                        // permanently enforcing the 4 MB batch limit would starve any larger
+                        // chunk forever. A single GL upload cannot be preempted mid-call, so
+                        // record its real size and duration below rather than pretending the
+                        // per-frame budget can bound that one operation.
                         if (!hasOversizedUpload)
                         {
                             oversizedUpload = upload;
@@ -162,7 +165,19 @@ internal sealed partial class VoxelOpenGlRenderer
                 RequeueChunkUpload(pair.Key, pair.Value);
                 continue;
             }
+            long singleUploadStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            long singleUploadBytes = pair.Value.UploadBytes;
             UploadChunkOrMakeRoom(pair.Key, pair.Value, streamCenter);
+            double singleUploadMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(singleUploadStarted).TotalMilliseconds;
+            if (singleUploadBytes > chunkUploadByteBudget || singleUploadMilliseconds > _uploadTimeCapMilliseconds)
+            {
+                System.Diagnostics.Trace.WriteLine(
+                    "[VoxelForge GPU upload budget exceeded] chunk=" + pair.Key +
+                    " bytes=" + singleUploadBytes + " byteBudget=" + chunkUploadByteBudget +
+                    " elapsedMs=" + singleUploadMilliseconds.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) +
+                    " timeBudgetMs=" + _uploadTimeCapMilliseconds.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) +
+                    " reason=single chunk upload is atomic at the renderer level");
+            }
             _frameUploads++;
         }
         _frameUploadMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(uploadStarted).TotalMilliseconds;
