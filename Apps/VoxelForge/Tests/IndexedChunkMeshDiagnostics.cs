@@ -8,6 +8,7 @@ internal static class IndexedChunkMeshDiagnostics
         VerifyEmptyMesh();
         VerifyPackedListBuilder();
         VerifyRayOnlyChunkMesh();
+        VerifyFarFallbackAndRayOnlyClassification();
         VerifyIncompleteQuadIsRejected();
         VerifyUInt32IndexRange();
         VerifySharedQuadIndexLimit();
@@ -109,6 +110,23 @@ internal static class IndexedChunkMeshDiagnostics
         if (mesh.VertexCount != 0 || mesh.IndexCount != 0 || mesh.IsEmpty ||
             mesh.UploadBytes != 4096 * 4 + 512)
             throw new InvalidOperationException("Ray-only chunks must remain resident without allocating triangle vertices.");
+    }
+
+    private static void VerifyFarFallbackAndRayOnlyClassification()
+    {
+        var layers = new ushort[RayShapeData.VoxelCount];
+        layers[7] = 1;
+        var assembler = new RayChunkAssembler();
+        assembler.Add(1, 2, 3, RayShapeEntry.From(layers)!);
+        RayChunkVolume ray = assembler.Build(static (_, _, _) => false)!;
+        IndexedChunkMesh mesh = IndexedChunkMesh.Empty with { Ray = ray, FarOnly = true };
+
+        if (mesh.IsEmpty || !mesh.FarOnly || mesh.Ray is null ||
+            mesh.Ray.Cells.Count(cell => cell != 0) != 1 ||
+            mesh.Ray.Shapes.Length != 1 || mesh.Ray.Boxes.Length == 0)
+            throw new InvalidOperationException("Ray-only fallback mesh lost its ray payload or was misclassified as empty.");
+        if (mesh.FreeToUpload)
+            throw new InvalidOperationException("A ray-only fallback must not use the zero-payload upload fast path.");
     }
 
     private static void VerifyIncompleteQuadIsRejected()
