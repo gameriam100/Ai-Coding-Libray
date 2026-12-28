@@ -2,6 +2,7 @@ name: VoxelForge Windows build and diagnostics
 
 on:
   push:
+    branches: [main]
     paths:
       - "Apps/VoxelForge/**"
       - ".github/workflows/voxel-forge-windows.yml"
