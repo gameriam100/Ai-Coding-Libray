@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -82,48 +83,87 @@ internal static class BakedChunkMesher
     {
         int start = output.Count;
 
-        void BuildOuterFaces(bool useCubeFallback)
+        // Plane rows are temporary merge scratch. Rent once per build and reuse
+        // for outer faces, fallback geometry, and interior faces instead of
+        // allocating a fresh 8 KiB array for every pass and every chunk.
+        PlaneRow[] dense = ArrayPool<PlaneRow>.Shared.Rent(Plane);
+        try
         {
-            var surfaces = new Dictionary<Surface, Dictionary<int, PlaneRow>>();
+            void BuildOuterFaces(bool useCubeFallback)
+            {
+                Array.Clear(dense, 0, Plane);
+                var surfaces = new Dictionary<Surface, Dictionary<int, PlaneRow>>();
+                foreach (BakedPlacement placement in placements)
+                {
+                    token.ThrowIfCancellationRequested();
+                    AddOuterFaces(placement, useCubeFallback ? BakedBlockShape.Cube : placement.Shape,
+                        isSolid, shapeAt, faceLight, cullHiddenFaces, surfaces);
+                }
+                foreach (var pair in surfaces)
+                {
+                    token.ThrowIfCancellationRequested();
+                    Merge(pair.Key, pair.Value, dense, regionOffsetX, regionOffsetY, regionOffsetZ, output);
+                }
+            }
+
+            BuildOuterFaces(useCubeFallback: false);
+            if (output.Count / 4 > IndexedChunkMeshBuilder.MaxQuadsPerChunk)
+            {
+                output.RemoveRange(start, output.Count - start);
+                BuildOuterFaces(useCubeFallback: true);
+            }
+            if (output.Count / 4 > IndexedChunkMeshBuilder.MaxQuadsPerChunk)
+                throw new InvalidOperationException("Custom block outer geometry exceeds the chunk mesh limit.");
+
+            // Interior microvoxel faces are accumulated chunk-wide so compatible
+            // coplanar faces across adjacent placements can share one greedy quad.
+            if (output.Count / 4 + MaxInteriorQuads > IndexedChunkMeshBuilder.MaxQuadsPerChunk) return;
+            Array.Clear(dense, 0, Plane);
+            var innerSurfaces = new Dictionary<Surface, Dictionary<int, PlaneRow>>();
             foreach (BakedPlacement placement in placements)
             {
                 token.ThrowIfCancellationRequested();
-                AddOuterFaces(placement, useCubeFallback ? BakedBlockShape.Cube : placement.Shape,
-                    isSolid, shapeAt, faceLight, cullHiddenFaces, surfaces);
+                if (placement.Shape.DetailQuadCount == 0 ||
+                    (cullHiddenFaces && IsBuried(placement, isSolid, shapeAt))) continue;
+                AddInnerFaces(placement, innerSurfaces);
             }
-            var dense = new PlaneRow[Plane];
-            foreach (var pair in surfaces)
+            foreach (var pair in innerSurfaces)
             {
                 token.ThrowIfCancellationRequested();
-                Merge(pair.Key, pair.Value, dense, regionOffsetX, regionOffsetY, regionOffsetZ, output);
+                Merge(pair.Key, pair.Value, dense, regionOffsetX, regionOffsetY, regionOffsetZ, output, inner: true);
             }
         }
-
-        BuildOuterFaces(useCubeFallback: false);
-        if (output.Count / 4 > IndexedChunkMeshBuilder.MaxQuadsPerChunk)
+        finally
         {
-            output.RemoveRange(start, output.Count - start);
-            BuildOuterFaces(useCubeFallback: true);
+            ArrayPool<PlaneRow>.Shared.Return(dense, clearArray: true);
         }
-        if (output.Count / 4 > IndexedChunkMeshBuilder.MaxQuadsPerChunk)
-            throw new InvalidOperationException("Custom block outer geometry exceeds the chunk mesh limit.");
+    }
 
-        // Interior microvoxel faces follow the outer faces.
-        if (output.Count / 4 + MaxInteriorQuads > IndexedChunkMeshBuilder.MaxQuadsPerChunk) return;
-        foreach (BakedPlacement placement in placements)
+    private static void AddInnerFaces(in BakedPlacement block,
+        Dictionary<Surface, Dictionary<int, PlaneRow>> surfaces)
+    {
+        foreach (BakedQuad quad in block.Shape.Quads)
         {
-            token.ThrowIfCancellationRequested();
-            if (placement.Shape.DetailQuadCount == 0 ||
-                (cullHiddenFaces && IsBuried(placement, isSolid, shapeAt))) continue;
-            foreach (BakedQuad quad in placement.Shape.Quads)
+            if (quad.OnEdge) continue;
+            (int axis, int cellU, int cellV) = quad.Face switch
             {
-                if (quad.OnEdge) continue;
-                int layer = (placement.Layers is not null && quad.Material < placement.Layers.Length
-                    ? placement.Layers[quad.Material] : placement.LayerBase) +
-                    (quad.Face switch { 0 => 0, 1 => 1, _ => 2 });
-                AddQuad(output, quad.Face, quad.Plane, quad.U, quad.V, quad.Width, quad.Height,
-                    layer, 1f, 0f,
-                    regionOffsetX + placement.X, regionOffsetY + placement.Y, regionOffsetZ + placement.Z, inner: true);
+                0 or 1 => (block.Y, block.X, block.Z),
+                2 or 3 => (block.X, block.Z, block.Y),
+                _ => (block.Z, block.X, block.Y)
+            };
+            int layer = (block.Layers is not null && quad.Material < block.Layers.Length
+                ? block.Layers[quad.Material] : block.LayerBase) +
+                (quad.Face switch { 0 => 0, 1 => 1, _ => 2 });
+            // Interior faces use full sunlight and neutral block light, as before.
+            var key = new Surface(layer, quad.Face, axis * Cell + quad.Plane, 7);
+            if (!surfaces.TryGetValue(key, out Dictionary<int, PlaneRow>? rows))
+                surfaces.Add(key, rows = new Dictionary<int, PlaneRow>());
+            int mask = ((1 << quad.Width) - 1) << quad.U;
+            int offset = cellU * Cell;
+            for (int row = quad.V; row < quad.V + quad.Height; row++)
+            {
+                int rowIndex = cellV * Cell + row;
+                CollectionsMarshal.GetValueRefOrAddDefault(rows, rowIndex, out _).Add(offset, mask);
             }
         }
     }
@@ -213,7 +253,7 @@ internal static class BakedChunkMesher
     // Binary greedy merge: runs come from trailing-zero counts and whole rows
     // are tested and cleared a word at a time.
     private static void Merge(in Surface surface, Dictionary<int, PlaneRow> rows, PlaneRow[] dense,
-        int regionOffsetX, int regionOffsetY, int regionOffsetZ, List<PackedVoxelVertex> output)
+        int regionOffsetX, int regionOffsetY, int regionOffsetZ, List<PackedVoxelVertex> output, bool inner = false)
     {
         PlaneRow used = default;
         foreach (var pair in rows)
@@ -264,7 +304,7 @@ internal static class BakedChunkMesher
                     }
 
                     AddQuad(output, surface.Face, surface.Slice, u, v, width, height, surface.Layer,
-                        surface.Sunlight / 7f, 0f, regionOffsetX, regionOffsetY, regionOffsetZ);
+                        surface.Sunlight / 7f, 0f, regionOffsetX, regionOffsetY, regionOffsetZ, inner: inner);
                 }
             }
         }

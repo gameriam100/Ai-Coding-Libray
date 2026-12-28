@@ -123,6 +123,78 @@ internal static class BakedChunkMesherDiagnostics
                 "Interior geometry must remain visible when neighboring custom blocks only partially cover their faces.");
     }
 
+    private static void VerifyCoplanarInteriorFacesMergeAcrossPlacements()
+    {
+        var leftData = new bool[16 * 16 * 16];
+        var rightData = new bool[16 * 16 * 16];
+        leftData[15 + 16 * (8 + 16 * 8)] = true;
+        rightData[0 + 16 * (8 + 16 * 8)] = true;
+        BakedBlockShape left = BakedBlockShape.For(leftData, null, null);
+        BakedBlockShape right = BakedBlockShape.For(rightData, null, null);
+        if (left.DetailQuadCount == 0 || right.DetailQuadCount == 0)
+            throw new InvalidOperationException("The merge fixture must contain interior microvoxel faces.");
+
+        var leftPlacement = new BakedPlacement(0, 0, 0, 12, left, null);
+        var rightPlacement = new BakedPlacement(1, 0, 0, 12, right, null);
+        static int CountInner(IReadOnlyList<PackedVoxelVertex> vertices) =>
+            vertices.Count(vertex => (vertex.Normal & PackedVoxelVertexBuilder.InnerFace) != 0);
+
+        var leftOnly = new List<PackedVoxelVertex>();
+        BakedChunkMesher.Build([leftPlacement], static (_, _, _) => false, static (_, _, _) => null,
+            static (_, _, _, _) => 7, false, 0, 0, 0, leftOnly, CancellationToken.None);
+        var rightOnly = new List<PackedVoxelVertex>();
+        BakedChunkMesher.Build([rightPlacement], static (_, _, _) => false, static (_, _, _) => null,
+            static (_, _, _, _) => 7, false, 0, 0, 0, rightOnly, CancellationToken.None);
+        var combined = new List<PackedVoxelVertex>();
+        BakedChunkMesher.Build([leftPlacement, rightPlacement], static (_, _, _) => false,
+            static (_, _, _) => null, static (_, _, _, _) => 7, false, 0, 0, 0,
+            combined, CancellationToken.None);
+
+        if (CountInner(combined) >= CountInner(leftOnly) + CountInner(rightOnly))
+            throw new InvalidOperationException(
+                "Compatible coplanar interior faces from adjacent placements were not merged.");
+        if (combined.Count % 4 != 0)
+            throw new InvalidOperationException("Merged custom geometry must contain complete quads.");
+        if (combined.Any(vertex => vertex.Layer < 12 || vertex.Layer > 14 ||
+            vertex.Sunlight != byte.MaxValue || vertex.Reserved != 0))
+            throw new InvalidOperationException(
+                "Merging interior faces changed their material or lighting attributes.");
+    }
+
+    private static void VerifyParallelBuildScratchIsolation()
+    {
+        var data = new bool[16 * 16 * 16];
+        for (int y = 4; y < 12; y++)
+        for (int z = 3; z < 13; z++)
+        for (int x = 2; x < 14; x++)
+            data[x + 16 * (z + 16 * y)] = true;
+        BakedBlockShape shape = BakedBlockShape.For(data, null, null);
+        BakedPlacement[] placements =
+        [
+            new BakedPlacement(0, 0, 0, 12, shape, null),
+            new BakedPlacement(1, 0, 0, 12, shape, null),
+            new BakedPlacement(0, 1, 0, 12, shape, null)
+        ];
+
+        List<PackedVoxelVertex> Build()
+        {
+            var result = new List<PackedVoxelVertex>();
+            BakedChunkMesher.Build(placements, static (_, _, _) => false,
+                static (_, _, _) => null, static (_, _, _, _) => 7, false,
+                0, 0, 0, result, CancellationToken.None);
+            return result;
+        }
+
+        PackedVoxelVertex[] expected = Build().ToArray();
+        Parallel.For(0, 8, _ =>
+        {
+            PackedVoxelVertex[] actual = Build().ToArray();
+            if (!actual.SequenceEqual(expected))
+                throw new InvalidOperationException(
+                    "Concurrent chunk meshing shared or corrupted temporary plane-row scratch.");
+        });
+    }
+
     private static void VerifyRaySplit()
     {
         var slabData = new bool[4096];
@@ -171,6 +243,8 @@ internal static class BakedChunkMesherDiagnostics
         VerifyFaceCullingSetting();
         VerifyPartialCustomNeighborsPreserveExposedGeometry();
         VerifyPartialNeighborsDoNotHideCustomBlockDetail();
+        VerifyCoplanarInteriorFacesMergeAcrossPlacements();
+        VerifyParallelBuildScratchIsolation();
         VerifyRaySplit();
 
         var shapeData = new bool[16 * 16 * 16];
