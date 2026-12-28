@@ -66,7 +66,7 @@ public partial class MainWindow
         // until an unrelated settings change happens to remesh the chunk.
         if (_atlasUploadInFlight || _glUploadedAtlasRevision != _glAtlasRevision ||
             _atlasBlockCount != _blocks.Count ||
-            _atlasMaxLayers != Math.Max(1, _renderBackend.MaximumArrayTextureLayers))
+            _atlasMaxLayers != (_renderBackend.MaximumArrayTextureLayers > 0 ? _renderBackend.MaximumArrayTextureLayers : 2048))
         {
             ScheduleChunkStreaming();
             return;
