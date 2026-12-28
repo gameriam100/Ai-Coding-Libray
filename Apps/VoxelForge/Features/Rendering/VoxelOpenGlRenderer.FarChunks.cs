@@ -138,6 +138,8 @@ internal sealed partial class VoxelOpenGlRenderer
             {
                 mesh.RefusedRevision = build.Revision;
                 mesh.RefusedAtFree = _vertexFrees;
+                System.Diagnostics.Trace.WriteLine(
+                    $"[VoxelForge far-chunk LOD build refusal] chunk={build.Chunk} level={build.Level} revision={build.Revision} reason=mesh-build-failed");
                 continue;
             }
             if (build.Vertices.Length == 0)
@@ -174,7 +176,7 @@ internal sealed partial class VoxelOpenGlRenderer
             mesh.RefusedRevision = build.Revision;
             mesh.RefusedAtFree = _vertexFrees;
             System.Diagnostics.Trace.WriteLine(
-                $"[VoxelForge GPU far-chunk upload deferred] chunk={build.Chunk} level={build.Level} " +
+                $"[VoxelForge far-chunk LOD refusal] chunk={build.Chunk} level={build.Level} reason=vertex-buffer-capacity " +
                 $"bytes={(long)vertices.Length * BytesPerVertex} existingMeshRetained={mesh.HasMesh}");
             return false;
         }
@@ -193,6 +195,8 @@ internal sealed partial class VoxelOpenGlRenderer
             MemoryBudget.NoteGpuRefusal(capacity);
             mesh.RefusedRevision = build.Revision;
             mesh.RefusedAtFree = _vertexFrees;
+            System.Diagnostics.Trace.WriteLine(
+                $"[VoxelForge far-chunk LOD refusal] chunk={build.Chunk} level={build.Level} revision={build.Revision} reason=driver-upload-failed bytes={(long)vertices.Length * BytesPerVertex}");
             return false;
         }
         GL.BindVertexArray(0);
