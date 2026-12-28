@@ -24,7 +24,7 @@ internal sealed partial class VoxelOpenGlRenderer
         PackedVoxelVertex[]? Vertices);
 
     private readonly Dictionary<(int X, int Y, int Z), FarChunkLod> _farChunkLods = new();
-    private long FarChunkCapacityEpoch => (long)_vertexFrees + _chunkVertexBufferCapacityBytes +
+    private long FarChunkCapacityEpoch => (long)_vertexFrees + 2L * _chunkVertexBufferCapacityBytes +
         Math.Max(0L, MemoryBudget.GpuLimitBytes - MemoryBudget.GpuBytes);
     private readonly ConcurrentQueue<FarChunkBuild> _farChunkBuilt = new();
     private int _farChunkBuildsInFlight;
