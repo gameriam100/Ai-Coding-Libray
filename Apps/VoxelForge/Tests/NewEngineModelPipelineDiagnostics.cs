@@ -35,6 +35,21 @@ internal static class NewEngineModelPipelineDiagnostics
             Check(result.SourceRevision == world.CaptureRegionSnapshot(region).Revision,
                 "Model result was not built from the latest region revision.");
             Check(result.Geometry.TriangleCount == 1, "Model geometry payload was corrupted.");
+
+            world.ApplyEdits(
+            [
+                new VoxelEdit(0, 0, 0, 0),
+                new VoxelEdit(1, 0, 0, 0)
+            ]);
+            Check(!world.CaptureRegionSnapshot(region).HasData, "Test world did not become empty.");
+            Check(coordinator.TryQueue(region), "Empty model tile was not queued for removal.");
+            Check(SpinWait.SpinUntil(() => coordinator.CompletedJobs == 2, TimeSpan.FromSeconds(5)),
+                "Empty model tile removal result was not published.");
+
+            bool foundEmpty = false;
+            while (coordinator.TryDequeueReady(out RegionModelBuildResult? next))
+                foundEmpty |= next!.Region == region && next.Geometry.IsEmpty;
+            Check(foundEmpty, "Deleting the last source voxels did not produce an empty model tile result.");
         }
         finally
         {
