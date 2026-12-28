@@ -50,35 +50,22 @@ internal sealed partial class VoxelOpenGlRenderer
 
     public int LastFarRegionDrawCount => Volatile.Read(ref _lastFarRegionDrawCount);
 
-    /// <summary>Records a chunk's far data and marks every mesh it can change.</summary>
+    /// <summary>Records far data and invalidates only the owning chunk's LOD state.</summary>
     private void SetFarChunk((int X, int Y, int Z) key, FarChunk? chunk)
     {
         if (chunk is null)
         {
-            if (!_farChunks.Remove(key)) return;
-        }
-        else
-        {
-            // A chunk that gets its full data has the same far form: nothing to rebuild.
-            bool same = _farChunks.TryGetValue(key, out FarChunk? previous) && previous.Same(chunk);
-            _farChunks[key] = chunk;
-            if (same) return;
+            bool removed = _farChunks.Remove(key);
+            FreeFarChunkLod(key);
+            if (!removed) return;
+            return;
         }
 
-        var region = new GraphicsRegionKey(ChunkRegionMath.FloorDivTwo(key.X),
-            ChunkRegionMath.FloorDivTwo(key.Y), ChunkRegionMath.FloorDivTwo(key.Z));
-        Touch(region);
-        // Each chunk is on one outer side of its region per axis; that neighbour culls against it.
-        Touch(region with { X = region.X + (key.X == region.X * 2 ? -1 : 1) });
-        Touch(region with { Y = region.Y + (key.Y == region.Y * 2 ? -1 : 1) });
-        Touch(region with { Z = region.Z + (key.Z == region.Z * 2 ? -1 : 1) });
-
-        void Touch(GraphicsRegionKey touched)
-        {
-            if (!_farRegions.TryGetValue(touched, out FarRegion? state)) return;
+        bool same = _farChunks.TryGetValue(key, out FarChunk? previous) && previous.Same(chunk);
+        _farChunks[key] = chunk;
+        if (same) return;
+        if (_farChunkLods.TryGetValue(key, out FarChunkLod? state))
             state.Revision++;
-            state.ChangedAt = Environment.TickCount64;
-        }
     }
 
     /// <summary>What a region shows this frame; null draws just its chunks.</summary>
@@ -396,6 +383,7 @@ internal sealed partial class VoxelOpenGlRenderer
         foreach (FarRegion state in _farRegions.Values) FreeFarMeshes(state);
         _farRegions.Clear();
         _farChunks.Clear();
+        ClearFarChunkLods();
         _farDrawn.Clear();
         _rayFade.Clear();
     }
