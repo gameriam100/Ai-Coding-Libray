@@ -160,6 +160,7 @@ public partial class MainWindow
         OnStructureTransformKey(flip, ref handled);
         if (handled || _editorMode == "Structures" || _isBuildingCustomBlock) return;
         _placementOrientation = flip ? _placementOrientation.Flip() : _placementOrientation.Rotate();
+        PlayUi(flip ? "tool_flip" : "tool_rotate");
         ShowStatus($"\u21BB {_placementOrientation.Rotation * 90}\u00B0{(_placementOrientation.Flipped ? "  \u21C5" : "")}");
         _lastPreviewSignature = null;
         UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
