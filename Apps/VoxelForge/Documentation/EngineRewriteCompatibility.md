@@ -6,14 +6,14 @@ The replacement engine is being built beside the current app. The current render
 
 | Existing system | Compatibility with the replacement | Required action |
 |---|---|---|
-| `RleVoxelStorage` plus `HierarchicalVoxelWorldStore` | The hierarchy is a lazy cache/write-through layer over the RLE and microvoxel stores. It is not the new engine's one independent source of truth. | Keep current persistence working during the transition. Later import/export through an adapter; do not make the old stores live authorities inside the new engine. |
-| `MicroVoxelStorage` and compressed microvoxel regions | These carry per-cell detail and large compressed descriptors that a plain material ID cannot represent. | Define a canonical voxel-cell payload before migrating custom 3D blocks and microvoxels. |
-| `ChunkBuildQueue` | It prepares legacy RLE, shape, lighting, occupancy, and boundary data before worker meshing. That input contract is tied to the current world stores. | Replace its input with immutable snapshots from the new store. Keep heavy preparation and meshing off input/render threads. |
-| Current near-chunk and far-chunk renderer | Its far-chunk LOD ownership, draw lists, and transitions are coupled to legacy region resources. Runtime merged clusters would add a second competing owner and can create rebuild/upload spikes. | Replace with one per-chunk representation manager. Each chunk keeps its own mesh/LOD resource and can be culled/evicted independently. Do not merge chunk geometry at runtime as the default path. |
-| Region/cave culling and render caches | These are coupled to legacy region and far-chunk draw lists. | Rebuild a simple two-stage culler: small spatial groups for broad-phase rejection, then per-chunk distance/frustum tests. Grouping never merges geometry or owns visibility of a member chunk. Port advanced occlusion only after measurement. |
-| GPU eviction and upload budgets | Current protection rules refer to legacy chunk and far-region resources. | Rebase budgets on independent per-chunk mesh/LOD handles. Preserve active-view protection and bounded per-frame upload budgets; do not require cluster rebuilds for normal edits. |
-| Collision occupancy projection | The current projection reads the legacy world/hierarchy. | Rebuild collision data as derived data from the new authoritative store. It must never become another world-data authority. |
-| Placement, selection, undo, and project save/load | Several paths are coupled to MainWindow and the old stores. | Preserve behavior, but route new edits through engine transactions. Use explicit save/import/export adapters during migration. |
+| RLE plus hierarchical write-through storage | The hierarchy is a cache/write-through layer over RLE and microvoxel backends. It does not satisfy the new single region-source contract. | Import existing projects through a one-time compatibility adapter. The new region source becomes the sole live authority; retire old stores after verified migration. |
+| Microvoxel storage and compressed regions | Existing microvoxels carry per-cell materials and compressed uniform/repeated descriptors. | Preserve these in the canonical region payload and edit journal. Do not retain a second live microvoxel authority. |
+| Legacy chunk build queue | Its snapshot input is coupled to the old RLE, custom-shape, and lighting stores. | Replace with separate revisioned background jobs for far model generation, near chunk materialization, chunk meshing, and collision preparation. |
+| Legacy near/far chunk renderer | Existing far LOD ownership conflicts with model-only distant regions and editable near chunks. | Replace with one representation-state manager: ModelOnly, PreparingChunks, EditableChunks, ReturningToModel. One owner per region. |
+| Region/cave culling and render caches | Existing culling is tied to old region and far-chunk draw lists. | Rebuild culling around bounded model tiles and individually owned editable chunks. Reuse only tested algorithms that respect the new ownership states. |
+| GPU/RAM budgets and eviction | Existing resource rules assume legacy resident chunks and far-region meshes. | Use one budget manager for model tiles, materialized chunks, meshes, and colliders. Protect the edit area and chunk warm-up ring from eviction. |
+| Collision occupancy projection | Existing projection reads legacy stores and may cover more data than the new edit residency. | Rebuild collision from canonical region data for nearby/prepared chunks. A model-only region is not editable block collision authority. |
+| Placement, mining, selection, undo, and project save/load | Existing paths are coupled to MainWindow and old stores; long/infinite reach may bypass the representation state. | Route every edit through engine transactions, enforce the 4-world-block maximum in the engine, and reject ModelOnly/PreparingChunks targets. Preserve import/export with explicit adapters. |
 
 ## Data-model blocker to resolve before feature migration
 
@@ -25,15 +25,16 @@ The first engine foundation uses one `ushort` material ID per grid cell. That is
 
 Before connecting the new store to the player-facing app, define an immutable canonical cell payload and asset/descriptor ownership that can represent ordinary blocks, custom shapes, and microvoxel detail without creating parallel authorities. The material-only store is a tested foundation, not a feature-complete migration format.
 
-## Integration rule
+## Canonical source and model/chunk conversion
 
-Every derived system must identify the exact source chunk revisions it consumed. An edit updates the authoritative store first, invalidates the edited chunk's mesh/collision and only the boundary-neighbor meshes that need it, then marks that chunk's distant LOD cache stale. Jobs run from immutable snapshots. A result may publish only if all recorded source revisions still match. Do not rebuild a group mesh because one chunk changed. Render distance, per-chunk LOD transitions, culling, GPU budgets, and eviction use the same per-chunk representation ownership map.
+The authoritative region source holds all information needed to regenerate the exact world: voxel/material payload, custom-shape occupancy, microvoxel descriptors, procedural generation inputs, asset references, and committed edits. Distant 3D model tiles and nearby 16³ chunks are disposable derived representations of this source. Never reconstruct editable data from simplified GPU triangles.
 
+When a region approaches the player's activation radius, generate its editable chunks, local meshes, and collision from immutable source snapshots on background workers. Keep the model visible and edits disabled until the required chunk state is ready, then atomically transfer ownership. On departure, commit edits to the source, build the current model tile, and release chunk resources only after the model is ready.
 
-## Rendering decision — updated
+## Interaction and render-distance rules
 
-The replacement uses **per-chunk mesh ownership at every distance**. It does not runtime-merge distant chunks into 2³/4³ geometry by default. Spatial groups may hold bounds for broad-phase visibility and streaming priority only.
+The initial hard mining and placement maximum is 4 world blocks; there is no infinite-range mode. Range checks and representation-state checks run in the engine transaction path, not only in pointer/UI code. ModelOnly and PreparingChunks regions never accept block selection, mining, or placement. Start conversion at least one full chunk before the edit boundary, with separate enter/exit thresholds to prevent thrashing.
 
-Draw-call pressure is handled by batching draw submissions by pass/material while retaining per-chunk index ranges and bounds. A batch must not make its member chunks inseparable for edits, culling, LOD swaps, or eviction.
+Render distance applies horizontally and vertically to model tiles and editable chunks. Only the local edit/collision area plus a warm-up ring is materialized as chunks. Farther areas remain model-only. One shared manager controls representation ownership, render distance, streaming priority, culling, memory budgets, upload limits, and eviction.
 
-Distant detail uses cached/precomputed per-chunk LODs. Missing LODs are generated at low priority on workers with strict job/upload budgets; the previous valid chunk mesh stays active until the new LOD is ready. The legacy far-chunk renderer is therefore a replacement target, not a feature to run alongside the new manager. Optional pre-baked cluster geometry is limited to a later measured experiment for static/exported worlds, never the ordinary editable-world path.
+Every derived result records its source revisions and may publish only if they still match. Changes invalidate the affected chunk, boundary neighbors where required, and only the model tile(s) covering changed source data. No synchronous conversion or model rebuild may run in input/draw callbacks.
