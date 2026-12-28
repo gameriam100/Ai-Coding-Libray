@@ -309,7 +309,7 @@ public partial class MainWindow
         _chunkMeshesKnown.Add(key);
         _chunkMeshesRefused.Remove(key);
         ChunkLifecycleRecorder.Record("snapshot", (key.X, key.Y, key.Z),
-            detail: $"blocks={blockCellCount}; micro={smallCellCount}; far={farOnly}; atlas={_glUploadedAtlasRevision}");
+            detail: $"blocks={blockCellCount}; micro={smallCellCount}; compressedRegions={compressedRegions.Length}; far={farOnly}; draft={draft}; atlas={_glUploadedAtlasRevision}");
         ReserveChunkBytes(key);
         _chunkBuildCancellations[key] = buildCancellation;
         Interlocked.Increment(ref _activeChunkBuildJobs);
@@ -530,7 +530,7 @@ public partial class MainWindow
                         IndexedChunkMesh result = task.Result;
                         ChunkLifecycleRecorder.Record("mesh-built", (key.X, key.Y, key.Z),
                             result.VertexCount, result.IndexCount,
-                            $"empty={result.IsEmpty}; far={result.FarOnly}; version={version}");
+                            $"empty={result.IsEmpty}; farOnly={result.FarOnly}; rayCells={result.Ray?.Cells.Count(cell => cell != 0) ?? 0}; rayShapes={result.Ray?.Shapes.Length ?? 0}; rayBoxes={result.Ray?.Boxes.Length ?? 0}; farMesh={result.Far is not null}; version={version}");
                         ApplyChunkBuildResult(key, version, result);
                     }
                     else if (task.IsCanceled && _chunkBuildVersions.IsCurrent(key, version))
