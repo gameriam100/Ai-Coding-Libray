@@ -325,9 +325,10 @@ internal static class FarRegionMesher
         return output.ToArray();
     }
 
-    /// <summary>Full-fidelity temporary mesh kept until the first far LOD is drawable.</summary>
+    /// <summary>Shaped chunks keep finer detail; cube-only chunks use the smaller temporary fallback.</summary>
     public static PackedVoxelVertex[] BuildChunkFallback(FarChunk chunk, int chunkX, int chunkY, int chunkZ,
-        CancellationToken token = default) => BuildChunkLod(chunk, chunkX, chunkY, chunkZ, level: 1, token);
+        CancellationToken token = default) => BuildChunkLod(chunk, chunkX, chunkY, chunkZ,
+            level: chunk.Boxes.Length > 0 ? 1 : 2, token);
 
     private static ushort ShiftRegionPosition(ushort packed, int offset)
     {
