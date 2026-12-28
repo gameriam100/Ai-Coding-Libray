@@ -247,6 +247,7 @@ internal sealed partial class VoxelOpenGlRenderer
                     "Rendering", "GPU chunk upload",
                     "The graphics driver rejected a chunk upload.",
                     "World", $"Chunk {key}; {mesh.UploadBytes} bytes");
+                ChunkLifecycleRecorder.Record("gpu-upload-failed", key, mesh.VertexCount, mesh.IndexCount, "driver error");
                 ThreeDBlockLog.Note("upload", key, "refused: graphics driver error");
                 if (!replacingResidentChunk) _evictedChunks.Add(key);
                 return;
@@ -273,6 +274,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 "Rendering", "GPU memory",
                 "A chunk upload was refused because graphics memory was full.",
                 "World", $"Chunk {key}; {shortage}; {mesh.UploadBytes} bytes");
+            ChunkLifecycleRecorder.Record("gpu-upload-refused", key, mesh.VertexCount, mesh.IndexCount, shortage.ToString());
             ThreeDBlockLog.Note("upload", key, "refused: graphics memory full", (int)shortage);
             NoteDropped(room.Incoming, shortage);
             return;
@@ -286,6 +288,7 @@ internal sealed partial class VoxelOpenGlRenderer
         RemoveChunkLight(key);
         if (_chunks.Remove(key, out var old))
         {
+            ChunkLifecycleRecorder.Record("gpu-evicted", key, old.VertexCount, old.IndexCount, "GPU residency eviction");
             RemoveResidentChunkEntry(key);
             DeleteChunkGpuMesh(old);
         }
@@ -297,6 +300,7 @@ internal sealed partial class VoxelOpenGlRenderer
         shortage = GpuShortage.Light;
         if (mesh.IsEmpty)
         {
+            ChunkLifecycleRecorder.Record("gpu-uploaded-empty", key, 0, 0, "empty geometry; visibility occupancy retained");
             if (_rayChunks.ContainsKey(key)) ThreeDBlockLog.Note("upload", key, "removed: new mesh is empty");
             SetFarChunk(key, mesh.Far);
             RemoveRayChunk(key);
@@ -391,6 +395,8 @@ internal sealed partial class VoxelOpenGlRenderer
         Interlocked.Add(ref _residentChunkVertexCount, uploaded.VertexCount);
         Interlocked.Add(ref _residentChunkIndexCount, uploaded.IndexCount);
         Interlocked.Add(ref _residentChunkVertexBufferBytes, capacity);
+        ChunkLifecycleRecorder.Record("gpu-uploaded", key, uploaded.VertexCount, uploaded.IndexCount,
+            $"far={uploaded.FarOnly}; bytes={capacity}");
         return true;
     }
 
