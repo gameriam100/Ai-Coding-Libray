@@ -274,3 +274,8 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 
 - Added cold-start atlas gating, source snapshot integrity, CPU mesh completeness, atlas layout revision, GPU transaction failure, slot reuse, eviction recovery, six-direction ray hits, visibility changes, and out-of-order worker completion tests.
 - Wired the suite into the app's Run Full Tests button and the standalone regression test project.
+
+## 2026-12-28 — Add the engine host and near/far streaming pipeline
+
+- Added VoxelEngine hosting, near-region meshing/collision, far-tile streaming, upload credits, view-region tracking, and host round-trip diagnostics.
+- Connected hosting diagnostics to the standalone test runner and shared mesh accumulation to far and near geometry.
