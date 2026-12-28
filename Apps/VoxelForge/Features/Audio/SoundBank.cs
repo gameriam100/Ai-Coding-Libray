@@ -4,7 +4,7 @@ namespace VoxelForge.Native;
 internal static class SoundBank
 {
     private static readonly IReadOnlyDictionary<string, float[]> Clips =
-        AudioAssetArchive.LoadDirectory("Assets/SFX", channels: 1);
+        AudioAssetArchive.LoadDirectory("Apps/VoxelForge/Assets/SFX", channels: 1);
 
     public static int ClipCount => Clips.Count;
 
