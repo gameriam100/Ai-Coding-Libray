@@ -114,6 +114,14 @@ public partial class MainWindow
         SaveUserSettings();
     }
 
+    private void CullingDiagnostics_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        VoxelOpenGlRenderer.CaveCulling = CaveCullingBox.IsChecked == true;
+        VoxelOpenGlRenderer.FrustumCulling = FrustumCullingBox.IsChecked == true;
+        RequestViewportRender();
+    }
+
     private void GraphicsPreset_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressUiEvents || !IsLoaded || GraphicsPresetBox.SelectedItem is not ComboBoxItem item) return;
