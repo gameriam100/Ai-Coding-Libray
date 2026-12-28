@@ -279,3 +279,17 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 
 - Added VoxelEngine hosting, near-region meshing/collision, far-tile streaming, upload credits, view-region tracking, and host round-trip diagnostics.
 - Connected hosting diagnostics to the standalone test runner and shared mesh accumulation to far and near geometry.
+
+
+## 2026-12-28 — Remove per-frame ray-batch log traffic
+
+- Keep lifecycle history for meaningful chunk events; ray batch totals remain in renderer counters.
+- Populate the third test tile so the model pipeline verifies the two-tile burst cap.
+
+## 2026-12-28 — Add ray-proxy isolation benchmark
+
+- Compare the normal scene against the same scene with custom-shape and microvoxel ray proxies disabled, keeping other render passes enabled.
+
+## 2026-12-28 — Reference the standalone engine library from the app
+
+- Add the engine project as a Windows app dependency while keeping gameplay on the existing renderer until the production sink and host wiring are ready.
