@@ -48,15 +48,15 @@ internal static class RegionLodDiagnostics
     {
         Require(RegionLod.DistanceToChunk(16, 8, 8, 1, 0, 0) == 0f, "Point inside a chunk.");
         Require(RegionLod.DistanceToChunk(33, 8, 8, 1, 0, 0) == 1f, "Distance to chunk bounds.");
-        Require(RegionLod.AdaptiveSwitchDistance(120, MemoryPressure.Normal, 50, 100) == 120f,
+        Require(RegionLod.AdaptiveSwitchDistance(120, FarLodPressure.Normal, 50, 100) == 120f,
             "Normal GPU pressure preserves the hardware-adjusted threshold.");
-        Require(RegionLod.AdaptiveSwitchDistance(120, MemoryPressure.High, 0, 100) < 120f,
+        Require(RegionLod.AdaptiveSwitchDistance(120, FarLodPressure.High, 0, 100) < 120f,
             "High memory pressure moves simplification closer.");
-        Require(RegionLod.AdaptiveSwitchDistance(120, MemoryPressure.Normal, 95, 100) < 120f,
+        Require(RegionLod.AdaptiveSwitchDistance(120, FarLodPressure.Normal, 95, 100) < 120f,
             "High live vertex-buffer utilization moves simplification closer.");
-        Require(RegionLod.AdaptiveSwitchDistance(120, MemoryPressure.Critical, 0, 100) >=
+        Require(RegionLod.AdaptiveSwitchDistance(120, FarLodPressure.Critical, 0, 100) >=
             RegionLod.MinimumDistance, "Critical pressure respects the minimum transition distance.");
-        Require(RegionLod.AdaptiveSwitchDistance(0, MemoryPressure.Critical, 100, 100) == 0f,
+        Require(RegionLod.AdaptiveSwitchDistance(0, FarLodPressure.Critical, 100, 100) == 0f,
             "Disabled far LOD remains disabled.");
     }
 
