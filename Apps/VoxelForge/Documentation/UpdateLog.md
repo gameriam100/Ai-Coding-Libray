@@ -241,3 +241,7 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 ## 2026-12-28 — Step 13 and startup far-chunk handoff
 
 - Bounded chunk residency; repaired shaped fallback across five-chunk handoff.
+
+## 2026-12-28 — Startup chunk detail stability
+
+- Removed temporary far-only drafts for chunks inside the full-detail radius.
