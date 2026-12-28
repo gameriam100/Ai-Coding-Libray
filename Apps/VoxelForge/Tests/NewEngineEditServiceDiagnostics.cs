@@ -67,15 +67,15 @@ internal static class NewEngineEditServiceDiagnostics
 
         WorldEditResult result = edits.TryApplyBatch(
         [
-            new WorldEditCommand(0, 0, 0, VoxelCell.Solid(6), 2),
-            new WorldEditCommand(15, 0, 0, VoxelCell.Solid(7), 3)
+            new WorldEditCommand(4, 8, 8, VoxelCell.Solid(6), 2),
+            new WorldEditCommand(5, 8, 8, VoxelCell.Solid(7), 3)
         ]);
 
         Check(result.Accepted && result.ChangeSet is { Changed: true }, "Valid chunk edit batch did not commit.");
         Check(result.ChangeSet!.WorldRevision == 1, "Edit batch was not one world transaction.");
         Check(result.ChangeSet.ChangedChunks.Count == 1 && result.ChangeSet.ChangedRegions.Count == 1,
             "Edit batch did not coalesce chunk/region revision changes.");
-        Check(world.GetVoxel(0, 0, 0) == 6 && world.GetVoxel(15, 0, 0) == 7,
+        Check(world.GetVoxel(4, 8, 8) == 6 && world.GetVoxel(5, 8, 8) == 7,
             "Valid batch did not update canonical voxel values.");
     }
 
