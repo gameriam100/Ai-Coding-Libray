@@ -68,7 +68,7 @@ internal static class NewEngineRegionDiagnostics
     private static void ChunkBoundaryDependencies()
     {
         var world = new VoxelWorldStore();
-        WorldChangeSet change = world.SetVoxel(15, 0, 0, 8);
+        WorldChangeSet change = world.SetVoxel(15, 8, 8, 8);
         Check(change.ChangedChunks.Count == 1, "Boundary edit changed more than one authoritative chunk.");
         Check(change.AffectedChunks.Contains(new ChunkCoordinate(0, 0, 0)) &&
               change.AffectedChunks.Contains(new ChunkCoordinate(1, 0, 0)),
@@ -78,10 +78,10 @@ internal static class NewEngineRegionDiagnostics
         ChunkMeshingSnapshot snapshot = world.CaptureChunkNeighborhood(new ChunkCoordinate(0, 0, 0));
         Check(snapshot.Neighborhood.Count == 27 && world.IsCurrent(snapshot),
             "Chunk mesh snapshot did not capture a complete current 3x3x3 neighborhood.");
-        world.SetVoxel(16, 0, 0, 9);
+        world.SetVoxel(16, 8, 8, 9);
         Check(!world.IsCurrent(snapshot), "A changed boundary neighbor did not stale the dependent mesh snapshot.");
 
-        WorldChangeSet tileEdge = world.SetVoxel(31, 0, 0, 10);
+        WorldChangeSet tileEdge = world.SetVoxel(31, 8, 8, 10);
         Check(tileEdge.ChangedRegions.Count == 2,
             "A boundary edit crossing the 2x2x2 tile edge did not invalidate both model tiles.");
     }
