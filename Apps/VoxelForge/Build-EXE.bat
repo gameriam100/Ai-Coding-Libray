@@ -49,6 +49,7 @@ echo.
 
 if "%FORCE_RESTORE%"=="1" goto :restore_dev
 if not exist "%~dp0obj\project.assets.json" goto :restore_dev
+if not exist "%~dp0Engine\obj\project.assets.json" goto :restore_dev
 
 echo Skipping NuGet restore; existing dependency assets are present.
 echo Use --restore after changing package references or when refreshing dependencies.
@@ -107,6 +108,7 @@ if errorlevel 1 (
 
 if /I "%~2"=="--restore" goto :restore_publish
 if not exist "%~dp0obj\project.assets.json" goto :restore_publish
+if not exist "%~dp0Engine\obj\project.assets.json" goto :restore_publish
 
 echo Skipping NuGet restore; existing dependency assets are present.
 goto :publish_app
