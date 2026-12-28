@@ -229,7 +229,7 @@ public sealed class RegionRepresentationManager
 
         lock (_sync)
         {
-            if (!TryGetCurrentEntry(request, RegionRepresentationState.PreparingChunks, out Entry? entry))
+            if (!TryGetCurrentEntry(request, RegionRepresentationState.PreparingChunks, out Entry entry))
                 return false;
 
             entry.State = RegionRepresentationState.EditableChunks;
@@ -249,7 +249,7 @@ public sealed class RegionRepresentationManager
 
         lock (_sync)
         {
-            if (!TryGetCurrentEntry(request, RegionRepresentationState.ReturningToModel, out Entry? entry))
+            if (!TryGetCurrentEntry(request, RegionRepresentationState.ReturningToModel, out Entry entry))
                 return false;
 
             entry.State = RegionRepresentationState.ModelOnly;
