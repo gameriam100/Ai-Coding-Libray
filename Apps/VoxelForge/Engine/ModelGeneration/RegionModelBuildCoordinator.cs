@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using VoxelForge.Engine.World;
+using VoxelForge.Engine.Streaming;
 
 namespace VoxelForge.Engine.ModelGeneration;
 
