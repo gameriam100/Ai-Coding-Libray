@@ -420,8 +420,8 @@ internal sealed partial class VoxelOpenGlRenderer
             RenderChunkEntry chunk = residentChunks[regionEntry.FirstChunkIndex + i];
             if (!IsChunkDrawable(chunk, frustum)) continue;
             var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
-            ChunkLifecycleRecorder.RecordOnce("drawn", key, chunk.Mesh.VertexCount, chunk.Mesh.IndexCount,
-                $"far={chunk.Mesh.FarOnly}");
+            ChunkLifecycleRecorder.RecordOnce("visible-candidate", key,
+                chunk.Mesh.VertexCount, chunk.Mesh.IndexCount, $"far={chunk.Mesh.FarOnly}");
             _farChunkLods.TryGetValue(key, out FarChunkLod? state);
             if (state is null || (!state.Swap.Swapping && state.Swap.Level == 0))
             {
@@ -432,6 +432,8 @@ internal sealed partial class VoxelOpenGlRenderer
                     _multiDrawBaseVertices[fullCount] = chunk.Mesh.BaseVertex;
                     fullCount++;
                     visibleChunks++;
+                    ChunkLifecycleRecorder.RecordOnce("drawn-full", key,
+                        chunk.Mesh.VertexCount, chunk.Mesh.IndexCount, $"baseVertex={chunk.Mesh.BaseVertex}");
                 }
                 continue;
             }
@@ -444,7 +446,15 @@ internal sealed partial class VoxelOpenGlRenderer
                 int toFade = RegionFade.Code(true, step);
                 int fromDrawn = DrawFarChunkForm(chunk, state, swap.From, fromFade, uniforms);
                 int toDrawn = DrawFarChunkForm(chunk, state, swap.Level, toFade, uniforms);
-                if (fromDrawn > 0 || toDrawn > 0) visibleChunks++;
+                if (fromDrawn > 0 || toDrawn > 0)
+                {
+                    visibleChunks++;
+                    ChunkLifecycleRecorder.RecordOnce("drawn-transition", key,
+                        chunk.Mesh.VertexCount, chunk.Mesh.IndexCount, $"from={swap.From}; to={swap.Level}");
+                }
+                else
+                    ChunkLifecycleRecorder.RecordOnce("visible-no-lod-geometry", key,
+                        chunk.Mesh.VertexCount, chunk.Mesh.IndexCount, $"from={swap.From}; to={swap.Level}");
             }
             else if (swap.Level == 0)
             {
@@ -466,6 +476,8 @@ internal sealed partial class VoxelOpenGlRenderer
                 _farMultiDrawBaseVertices[farCount] = mesh.Offset / BytesPerVertex;
                 farCount++;
                 visibleChunks++;
+                ChunkLifecycleRecorder.RecordOnce("drawn-far", key,
+                    mesh.VertexCount, mesh.VertexCount / 4 * 6, $"level={swap.Level}; offset={mesh.Offset}");
                 _farDrawnChunks.Add(key);
             }
         }
