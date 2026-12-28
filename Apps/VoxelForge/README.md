@@ -28,6 +28,10 @@ First-person mode uses creative/fly movement rather than grounded FPS physics. W
 - **Tools > Selection** has copy, cut, paste, move, stack, mirror and the shape tools. **Structures** places saved builds at the cursor.
 - On a touch screen: tap to place, hold to break, drag to look, two fingers to pan, pinch to zoom.
 
+## Replacement engine
+
+The new engine is a separate `net10.0` class library at `Engine/VoxelForge.Engine.csproj`. It is intentionally not connected to the legacy app yet. The standalone tests reference it directly while the world format, editing, streaming, rendering, and collision systems are rebuilt.
+
 ## Tests
 
 Run the standalone tests from the repository root:
@@ -42,7 +46,8 @@ Turn on **Settings > Graphics > Test box**, then use **Run Full Tests** for the 
 
 - `App` — application startup.
 - `Controllers` — focused app and input controllers.
-- `Core` — shared engine and data systems.
+- `Engine` — new standalone .NET engine being built alongside the legacy app.
+- `Core` — legacy engine and data systems retained during the rewrite.
 - `Debug` — feature event logs and recent cross-feature issues.
 - `Features/Blocks` — block tools, modes, placement, selection, and texture makers.
 - `Features` — camera, player, audio, rendering, projects, and settings.
