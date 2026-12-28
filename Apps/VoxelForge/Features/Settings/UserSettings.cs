@@ -96,6 +96,7 @@ public partial class MainWindow
                 RenderEditorOverlaysEnabled = _renderEditorOverlaysEnabled,
                 AdaptiveMeshWorkersEnabled = _adaptiveMeshWorkersEnabled,
                 EmergencyFallbackEnabled = _emergencyFallbackEnabled,
+                RayProxyRenderingEnabled = _rayProxyRenderingEnabled,
                 GraphicsPreset = _graphicsPreset,
                 MemoryBudgetGb = _memoryBudgetGb,
                 SkyTime = _renderBackend.GetSkyTime() ?? _savedSkyTime,
@@ -204,6 +205,8 @@ public partial class MainWindow
             _renderEditorOverlaysEnabled = restorePreviewOverlayDefaults || data.RenderEditorOverlaysEnabled;
             _adaptiveMeshWorkersEnabled = data.AdaptiveMeshWorkersEnabled;
             _emergencyFallbackEnabled = data.EmergencyFallbackEnabled;
+            _rayProxyRenderingEnabled = data.RayProxyRenderingEnabled;
+            VoxelOpenGlRenderer.SetRayChunkDrawingEnabled(_rayProxyRenderingEnabled);
             _memoryBudgetGb = Math.Clamp(data.MemoryBudgetGb, 1,
                 MemoryBudget.MaximumGigabytesFor(CpuHardware.TotalPhysicalMemoryBytes));
             _graphicsPreset = data.GraphicsPreset is "Auto" or "Low" or "Medium" or "High" or "Very High" or "Custom"
@@ -277,6 +280,7 @@ public partial class MainWindow
         RenderEditorOverlaysBox.IsChecked = _renderEditorOverlaysEnabled;
         AdaptiveMeshWorkersBox.IsChecked = _adaptiveMeshWorkersEnabled;
         EmergencyFallbackBox.IsChecked = _emergencyFallbackEnabled;
+        RayProxyRenderingBox.IsChecked = _rayProxyRenderingEnabled;
         MemoryBudgetSlider.Maximum = MemoryBudget.MaximumGigabytesFor(CpuHardware.TotalPhysicalMemoryBytes);
         MemoryBudgetSlider.Value = _memoryBudgetGb;
         MemoryBudgetValue.Text = $"{_memoryBudgetGb} GB";
