@@ -83,6 +83,7 @@ internal static class NewEngineModelPipelineDiagnostics
         world.SetVoxel(0, 0, 0, 1);
         var governor = new RenderDistanceBudgetController();
         var coordinator = new RegionModelBuildCoordinator(world);
+        WorldRegionCoordinate region = new(0, 0, 0);
         try
         {
             var constrained = new RenderResourceTelemetry(
