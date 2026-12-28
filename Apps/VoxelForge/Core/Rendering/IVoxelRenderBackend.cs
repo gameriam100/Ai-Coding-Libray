@@ -114,6 +114,9 @@ internal interface IVoxelRenderBackend : IDisposable
     long LastRayVoxelInstanceCount { get; }
     int LastRayVoxelBatchCount { get; }
     long LastRayVoxelProxyVertexCount { get; }
+    int RayVoxelGpuChunkCount { get; }
+    int RayVoxelGpuShapeCount { get; }
+    long RayVoxelGpuTextureBytes { get; }
     event Action? RenderWorkReady;
     /// <summary>Raised by any call that changes what the next frame shows.</summary>
     event Action? Invalidated;

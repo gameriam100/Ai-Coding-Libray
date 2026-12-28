@@ -183,6 +183,8 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private float[] _pendingPreviewSurfaces = Array.Empty<float>();
     private float[] _pendingSelectionFill = Array.Empty<float>();
     private bool _overlayLinesPending, _previewSurfacesPending, _selectionFillPending;
+    // Diagnostic bypasses let the user isolate visibility bugs without changing mesh data.
+    internal static bool FrustumCulling = true;
     private bool _initialized;
     private int _initializationStage;
     private bool _disposed;

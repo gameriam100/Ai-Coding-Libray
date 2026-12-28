@@ -43,6 +43,9 @@ internal sealed class RenderBackendCoordinator
     public int RenderCalls => Volatile.Read(ref _renderCalls);
     public long LastSnapshotAgeMicroseconds => Interlocked.Read(ref _lastSnapshotAgeMicroseconds);
     public RenderFrameMetrics LastFrameMetrics => _backend.LastFrameMetrics;
+    public int RayVoxelGpuChunkCount => _backend.RayVoxelGpuChunkCount;
+    public int RayVoxelGpuShapeCount => _backend.RayVoxelGpuShapeCount;
+    public long RayVoxelGpuTextureBytes => _backend.RayVoxelGpuTextureBytes;
     public bool IsInitializationPending => _backend.IsInitializationPending;
     public int PendingChunkUploadCount => _backend.PendingChunkUploadCount;
     public bool HasLiveParticles => _backend.HasLiveParticles;
