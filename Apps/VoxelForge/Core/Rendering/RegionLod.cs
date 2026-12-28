@@ -42,6 +42,10 @@ internal static class RegionLod
     public static float Threshold(int level, float switchDistance) =>
         switchDistance * (1 << Math.Max(0, level - 1));
 
+    /// <summary>First resident far mesh that can safely replace an absent chunk fallback.</summary>
+    public static int FirstDrawableLevel(bool level1Ready, bool level2Ready, bool level3Ready) =>
+        level1Ready ? 1 : level2Ready ? 2 : level3Ready ? 3 : 0;
+
     /// <summary>Blocks per cube edge of a far level: full blocks, then 2^3, then 4^3.</summary>
     public static int CubeSize(int level) => level <= 1 ? 1 : 1 << (level - 1);
 
