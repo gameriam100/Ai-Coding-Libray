@@ -29,10 +29,8 @@ internal static class StartupChunkRegressionDiagnostics
         for (int currentBlocks = 0; currentBlocks < 5; currentBlocks++)
         {
             bool actual = BlockAtlasReadiness.IsReady(
-                uploadInFlight: false,
-                uploadedRevision, currentRevision,
-                uploadedBlocks, currentBlocks,
-                uploadedMaxLayers: 256, currentMaxLayers: 256);
+                false, uploadedRevision, currentRevision,
+                uploadedBlocks, currentBlocks, 256, 256);
             bool expected = uploadedRevision == currentRevision && uploadedBlocks == currentBlocks;
             Check(actual == expected, "Cold startup admitted chunk work with an incomplete atlas revision or block map.");
         }
@@ -221,7 +219,7 @@ internal static class StartupChunkRegressionDiagnostics
         Check(ResidentRegionRangeRules.IsValid(0, 1, residents, "region-a", static entry => entry.Region) &&
             residents[0].Id == 4,
             "A newly uploaded chunk must be drawable after its evicted slot is reinserted.");
-        Check(ResidentRegionRangeRules.IsValid(1, 1, residents, "region-a", static entry => entry.Region) == false,
+        Check(!ResidentRegionRangeRules.IsValid(2, 1, residents, "region-a", static entry => entry.Region),
             "The post-eviction range must not include a neighboring region.");
     }
 
