@@ -230,8 +230,8 @@ public sealed class VoxelWorldStore
                     throw new InvalidOperationException("Microvoxel descriptors in one chunk may not overlap.");
             }
 
-            if (regions.TryGetValue(descriptor.Id, out MicroVoxelRegionDescriptor? previous) &&
-                ReferenceEquals(previous, descriptor))
+            regions.TryGetValue(descriptor.Id, out MicroVoxelRegionDescriptor? previous);
+            if (ReferenceEquals(previous, descriptor))
                 return new WorldChangeSet(_worldRevision, 0, Array.Empty<ChunkRevision>(), Array.Empty<ChunkCoordinate>(), Array.Empty<RegionRevision>());
 
             regions[descriptor.Id] = descriptor;
@@ -239,9 +239,12 @@ public sealed class VoxelWorldStore
                 _chunks.Add(descriptor.OwnerChunk, new ChunkState());
 
             ChunkRevision chunkRevision = AdvanceChunkRevisionLocked(descriptor.OwnerChunk);
-            RegionRevision regionRevision = AdvanceRegionRevisionLocked(WorldRegionCoordinate.FromChunk(descriptor.OwnerChunk));
+            ChunkCoordinate[] affected = GetAffectedChunks(descriptor.OwnerChunk, descriptor.Bounds);
+            if (previous is not null)
+                affected = affected.Concat(GetAffectedChunks(descriptor.OwnerChunk, previous.Bounds)).Distinct().ToArray();
+            RegionRevision[] regionRevisions = AdvanceRegionRevisionsLocked(affected);
             _worldRevision = checked(_worldRevision + 1);
-            return new WorldChangeSet(_worldRevision, 0, [chunkRevision], [regionRevision]);
+            return new WorldChangeSet(_worldRevision, 0, [chunkRevision], affected, regionRevisions);
         }
     }
 
@@ -250,17 +253,19 @@ public sealed class VoxelWorldStore
         lock (_sync)
         {
             if (!_microVoxelRegions.TryGetValue(ownerChunk, out Dictionary<ulong, MicroVoxelRegionDescriptor>? regions) ||
-                !regions.Remove(descriptorId))
+                !regions.TryGetValue(descriptorId, out MicroVoxelRegionDescriptor? removed))
                 return new WorldChangeSet(_worldRevision, 0, Array.Empty<ChunkRevision>(), Array.Empty<ChunkCoordinate>(), Array.Empty<RegionRevision>());
 
+            regions.Remove(descriptorId);
             if (regions.Count == 0)
                 _microVoxelRegions.Remove(ownerChunk);
 
             ChunkRevision chunkRevision = AdvanceChunkRevisionLocked(ownerChunk);
-            RegionRevision regionRevision = AdvanceRegionRevisionLocked(WorldRegionCoordinate.FromChunk(ownerChunk));
+            ChunkCoordinate[] affected = GetAffectedChunks(ownerChunk, removed.Bounds);
+            RegionRevision[] regionRevisions = AdvanceRegionRevisionsLocked(affected);
             RemoveChunkIfEmptyLocked(ownerChunk);
             _worldRevision = checked(_worldRevision + 1);
-            return new WorldChangeSet(_worldRevision, 0, [chunkRevision], [regionRevision]);
+            return new WorldChangeSet(_worldRevision, 0, [chunkRevision], affected, regionRevisions);
         }
     }
 
