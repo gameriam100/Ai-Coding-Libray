@@ -289,3 +289,7 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 ## 2026-12-28 — Add ray-proxy isolation benchmark
 
 - Compare the normal scene against the same scene with custom-shape and microvoxel ray proxies disabled, keeping other render passes enabled.
+
+## 2026-12-28 — Reference the standalone engine library from the app
+
+- Add the engine project as a Windows app dependency while keeping gameplay on the existing renderer until the production sink and host wiring are ready.
