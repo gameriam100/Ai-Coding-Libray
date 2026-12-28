@@ -1,3 +1,5 @@
+using VoxelForge.Engine.World;
+
 namespace VoxelForge.Engine.Streaming;
 
 public enum RenderResourcePressure : byte
