@@ -250,6 +250,11 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     public int LastFarLod2RegionCount => Volatile.Read(ref _lastFarLod2RegionCount);
     public int LastFarLod3RegionCount => Volatile.Read(ref _lastFarLod3RegionCount);
     public int LastFarTransitionRegionCount => Volatile.Read(ref _lastFarTransitionRegionCount);
+    public int LastFarLod1ChunkCount => Volatile.Read(ref _lastFarLod1RegionCount);
+    public int LastFarLod2ChunkCount => Volatile.Read(ref _lastFarLod2RegionCount);
+    public int LastFarLod3ChunkCount => Volatile.Read(ref _lastFarLod3RegionCount);
+    public int LastFarTransitionChunkCount => Volatile.Read(ref _lastFarTransitionRegionCount);
+    public int LastFarChunkDrawCount => Volatile.Read(ref _lastFarRegionDrawCount);
     // Legacy property names are retained for existing diagnostics consumers.
     public int PendingFarRegionBuildCount => Volatile.Read(ref _farChunkBuildsInFlight);
     public int PendingFarRegionUploadCount => _farChunkBuilt.Count;
