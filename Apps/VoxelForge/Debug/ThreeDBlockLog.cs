@@ -15,6 +15,7 @@ internal static class ThreeDBlockLog
     private static readonly Queue<string> Pending = new();
     private static int _lines;
     private static bool _writerScheduled;
+    private static bool _firstWrite = true;
 
     public static string FilePath { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoxelForge", "3d-blocks.log");
@@ -65,7 +66,9 @@ internal static class ThreeDBlockLog
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-                File.AppendAllText(FilePath, batch.ToString());
+                if (_firstWrite) File.WriteAllText(FilePath, batch.ToString());
+                else File.AppendAllText(FilePath, batch.ToString());
+                _firstWrite = false;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
