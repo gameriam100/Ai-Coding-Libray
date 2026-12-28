@@ -442,7 +442,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 else
                     ChunkLifecycleRecorder.RecordOnce("visible-no-geometry", key,
                         chunk.Mesh.VertexCount, chunk.Mesh.IndexCount,
-                        $"no triangle indices; far={(chunk.Mesh.Far?.IsEmpty == false)}");
+                        $"no triangle indices; farOnly={chunk.Mesh.FarOnly}");
                 continue;
             }
 
