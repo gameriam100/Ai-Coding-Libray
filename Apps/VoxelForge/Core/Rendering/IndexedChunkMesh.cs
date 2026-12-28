@@ -5,20 +5,20 @@ internal sealed record IndexedChunkMesh(PackedVoxelVertex[] Vertices, int QuadCo
 {
     public static IndexedChunkMesh Empty { get; } = new(Array.Empty<PackedVoxelVertex>(), 0);
     /// <summary>
-    /// Only <see cref="Far"/> is filled: the chunk is seen through its region's far mesh and
-    /// gets its own mesh, light and ray data before the region turns near.
+    /// Only <see cref="Far"/> is filled: the chunk keeps its own far LOD mesh and resident
+    /// entry even when its nearby full-detail mesh has no visible faces.
     /// </summary>
     public bool FarOnly { get; init; }
     /// <summary>Far data without even a light volume: nothing to hand to the GPU.</summary>
     public bool FreeToUpload => FarOnly && Light is null && VertexCount == 0 && Ray is null;
-    public bool IsEmpty => QuadCount == 0 && Ray is null && !(FarOnly && Far is not null);
+    public bool IsEmpty => QuadCount == 0 && Ray is null && (Far is null || Far.IsEmpty);
     /// <summary>RG8 18^3 light volume; null means full skylight and no block light.</summary>
     public byte[]? Light { get; init; }
     /// <summary>Face pairs joined through this chunk, kept even when it has no faces.</summary>
     public ushort Connectivity { get; init; } = ChunkVisibilityGraph.AllConnected;
     /// <summary>Complex custom shapes and microvoxels, drawn by ray tracing.</summary>
     public RayChunkVolume? Ray { get; init; }
-    /// <summary>The chunk's part of its region's far mesh.</summary>
+    /// <summary>Immutable source data for this chunk's independently generated far meshes.</summary>
     public FarChunk? Far { get; init; }
     public int VertexCount => Vertices.Length;
     public int IndexCount => checked(QuadCount * 6);
