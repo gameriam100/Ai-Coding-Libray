@@ -233,58 +233,146 @@ internal sealed class PositionalAudioEngine : IDisposable
 
         private static float[] BuildMusicLoop()
         {
-            const float tempo = 112f;
-            const int stepCount = 32; // four bars of eighth notes
+            // An original, eight-bar instrumental loop. The arrangement changes every
+            // two bars: melody, arpeggio, harmony and percussion enter/leave in sections.
+            // Everything is rendered once here; the real-time audio callback only reads it.
+            const float tempo = 108f;
+            const int bars = 8, stepsPerBar = 8;
+            const int stepCount = bars * stepsPerBar; // eighth-note grid
             double stepSeconds = 60.0 / tempo / 2.0;
+            double barSeconds = stepSeconds * stepsPerBar;
             int frameCount = (int)Math.Round(stepSeconds * stepCount * SampleRate);
             var samples = new float[frameCount * 2];
+
             int[] melody =
             [
-                72, 76, 79, 84, 79, 76, 74, 76,
-                72, 76, 81, 84, 81, 79, 76, 74,
-                67, 72, 76, 79, 84, 79, 76, 72,
-                74, 76, 79, 83, 81, 79, 76, 72
+                72, 0, 76, 79, 84, 79, 76, 0,
+                74, 0, 76, 81, 84, 81, 79, 76,
+                67, 0, 72, 76, 79, 84, 79, 76,
+                74, 0, 76, 79, 83, 81, 79, 0,
+                72, 76, 79, 0, 84, 79, 76, 72,
+                74, 0, 79, 81, 86, 81, 79, 76,
+                67, 72, 76, 79, 84, 0, 81, 79,
+                74, 76, 79, 83, 86, 83, 79, 72
             ];
-            int[] bass = [48, 55, 53, 55, 45, 52, 50, 52, 48, 55, 53, 55, 43, 50, 48, 50];
+            int[] roots = [48, 45, 41, 43, 48, 45, 41, 43]; // C, Am, F, G
+            int[][] chords =
+            [
+                [60, 64, 67, 71],
+                [57, 60, 64, 67],
+                [53, 57, 60, 64],
+                [55, 59, 62, 65],
+                [60, 64, 67, 71],
+                [57, 60, 64, 67],
+                [53, 57, 60, 64],
+                [55, 59, 62, 67]
+            ];
+            int[] arpOrder = [0, 2, 1, 3, 2, 1, 0, 2];
+
+            static double Frequency(int midi) => 440.0 * Math.Pow(2.0, (midi - 69) / 12.0);
+            uint noiseState = 0x6D2B79F5u;
 
             for (int frame = 0; frame < frameCount; frame++)
             {
                 double time = frame / (double)SampleRate;
                 int step = Math.Min(stepCount - 1, (int)(time / stepSeconds));
+                int bar = step / stepsPerBar;
+                int beatStep = step % stepsPerBar;
                 float local = (float)(time - step * stepSeconds);
-                float attack = Math.Clamp(local * 90f, 0f, 1f);
-                float lead = 0f;
+                float barLocal = (float)(time - bar * barSeconds);
+                int section = bar / 2;
+                float sectionGain = section switch { 0 => 0.82f, 1 => 0.94f, 2 => 1.0f, _ => 1.08f };
+
+                // Soft, sustained chord bed; chord voicings change with the progression.
+                int[] chord = chords[bar];
+                float padAttack = Math.Clamp(barLocal * 2.4f, 0f, 1f);
+                float padPulse = 0.94f + 0.06f * MathF.Sin((float)(time * Math.PI * 0.5));
+                float pad = 0f;
+                for (int n = 0; n < 3; n++)
+                {
+                    double frequency = Frequency(chord[n]);
+                    pad += MathF.Sin((float)(time * frequency * (2.0 * Math.PI))) * (n == 0 ? 0.010f : 0.007f);
+                    pad += MathF.Sin((float)(time * frequency * (4.0 * Math.PI))) * 0.0018f;
+                }
+                pad *= padAttack * padPulse * sectionGain;
+
+                // A rounded, plucked arpeggio adds movement without dominating the lead.
+                int arpNote = chord[arpOrder[beatStep]];
+                float arp = 0f;
+                if (section >= 1 && !(section == 1 && beatStep is 3 or 7))
+                {
+                    double arpFrequency = Frequency(arpNote + 12);
+                    float arpEnvelope = MathF.Min(1f, local * 75f) * MathF.Exp(-local * 7.5f);
+                    double arpPhase = time * arpFrequency * (2.0 * Math.PI);
+                    arp = (MathF.Sin((float)arpPhase) * 0.019f +
+                        MathF.Sin((float)(arpPhase * 2.01)) * 0.004f) * arpEnvelope;
+                }
+
+                // The lead changes motif across the eight bars and leaves deliberate rests.
                 int note = melody[step];
+                float lead = 0f;
                 if (note > 0)
                 {
-                    double frequency = 440.0 * Math.Pow(2.0, (note - 69) / 12.0);
-                    double phase = time * frequency % 1.0;
-                    float square = phase < 0.5 ? 1f : -1f;
-                    float envelope = attack * MathF.Exp(-local * 4.2f);
-                    lead = (square * 0.052f +
-                        MathF.Sin((float)(time * frequency * 2.0 * Math.PI)) * 0.018f) * envelope;
+                    double vibrato = 1.0 + Math.Sin(time * 5.1) * 0.0022;
+                    double frequency = Frequency(note) * vibrato;
+                    double phase = time * frequency * (2.0 * Math.PI);
+                    float leadEnvelope = MathF.Min(1f, local * 95f) * MathF.Exp(-local * 3.7f);
+                    lead = (MathF.Sin((float)phase) * 0.040f +
+                        MathF.Sin((float)(phase * 2.0)) * 0.009f +
+                        MathF.Sin((float)(phase * 3.0)) * 0.0025f) * leadEnvelope * sectionGain;
                 }
 
-                int bassNote = bass[(step / 2) % bass.Length];
-                double bassFrequency = 440.0 * Math.Pow(2.0, (bassNote - 69) / 12.0);
-                double bassPhase = time * bassFrequency % 1.0;
-                float triangle = 1f - 4f * Math.Abs((float)bassPhase - 0.5f);
-                float bassEnvelope = MathF.Exp(-local * 2.8f);
-                float low = triangle * 0.045f * bassEnvelope;
+                // A warm bass pulse changes with the chord, with a small octave pickup at phrase ends.
+                int bassNote = roots[bar] + ((beatStep == 6 && bar is 3 or 7) ? 12 : 0);
+                double bassFrequency = Frequency(bassNote);
+                double bassPhase = time * bassFrequency;
+                float triangle = 1f - 4f * Math.Abs((float)(bassPhase - Math.Floor(bassPhase + 0.5)));
+                float bassLocal = (float)(time % (stepSeconds * 2.0));
+                float bass = triangle * 0.052f * MathF.Exp(-bassLocal * 2.2f);
 
-                float kick = 0f;
-                if (step % 8 == 0)
+                // Kick and snare form a steady groove; hats and phrase fills vary by section.
+                float kick = 0f, snare = 0f, hat = 0f;
+                bool kickHit = beatStep is 0 or 4 || (bar is 3 or 7 && beatStep == 7);
+                if (kickHit)
                 {
-                    float kickEnvelope = MathF.Exp(-local * 18f);
-                    float kickFrequency = 92f - 42f * Math.Clamp(local / 0.18f, 0f, 1f);
-                    kick = MathF.Sin((float)(2.0 * Math.PI * kickFrequency * local)) *
-                        kickEnvelope * 0.045f;
+                    float envelope = MathF.Exp(-local * 22f);
+                    float sweep = 82f - 35f * Math.Clamp(local / 0.16f, 0f, 1f);
+                    kick = MathF.Sin((float)(2.0 * Math.PI * sweep * local)) * envelope * 0.060f;
+                }
+                bool snareHit = beatStep is 2 or 6 || (bar is 3 or 7 && beatStep == 7);
+                noiseState = noiseState * 1664525u + 1013904223u;
+                float noise = ((noiseState >> 8) / 16777215f) * 2f - 1f;
+                if (snareHit)
+                {
+                    float envelope = MathF.Exp(-local * 17f);
+                    snare = (noise * 0.026f +
+                        MathF.Sin((float)(2.0 * Math.PI * 185f * local)) * 0.018f) * envelope;
+                }
+                bool hatHit = section >= 1 || (beatStep % 2 == 0);
+                if (hatHit && !(section == 1 && beatStep == 5) && !(section == 3 && beatStep == 3))
+                {
+                    float hatEnvelope = MathF.Exp(-local * (beatStep % 2 == 0 ? 34f : 48f));
+                    hat = noise * (beatStep % 2 == 0 ? 0.008f : 0.0045f) * hatEnvelope;
                 }
 
-                float mixed = lead + low + kick;
-                samples[frame * 2] = mixed * 0.985f;
-                samples[frame * 2 + 1] = mixed;
+                // A brief tom-like fill at the end of the final phrase.
+                float fill = 0f;
+                if (bar == 7 && beatStep >= 4)
+                {
+                    float fillEnvelope = MathF.Exp(-local * 13f);
+                    float fillFrequency = beatStep % 2 == 0 ? 125f : 165f;
+                    fill = MathF.Sin((float)(2.0 * Math.PI * fillFrequency * local)) * fillEnvelope * 0.012f;
+                }
+
+                float mix = pad + arp + lead + bass + kick + snare + hat + fill;
+                // Slight stereo movement separates the layers while keeping the mix mono-safe.
+                float left = mix - arp * 0.10f + pad * 0.05f;
+                float right = mix + arp * 0.10f - pad * 0.05f;
+                float endFade = Math.Clamp((frameCount - frame) / (SampleRate * 0.08f), 0f, 1f);
+                samples[frame * 2] = left * endFade * 0.92f;
+                samples[frame * 2 + 1] = right * endFade * 0.92f;
             }
+
             return samples;
         }
 
