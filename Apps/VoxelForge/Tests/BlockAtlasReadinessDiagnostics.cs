@@ -17,9 +17,9 @@ internal static class BlockAtlasReadinessDiagnostics
         int uploadedBlockCount = 16,
         int uploadedMaxLayers = 2048) =>
         BlockAtlasReadiness.IsReady(
-            uploadInFlight, uploadedRevision, currentRevision: 5,
-            uploadedBlockCount, currentBlockCount: 16,
-            uploadedMaxLayers, currentMaxLayers: 2048);
+            uploadInFlight, uploadedRevision, 5,
+            uploadedBlockCount, 16,
+            uploadedMaxLayers, 2048);
 
     private static void Check(bool condition, string message)
     {
