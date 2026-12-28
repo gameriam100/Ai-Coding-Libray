@@ -57,14 +57,21 @@ Do not remove the planned 75% yet. First capture the same in-game benchmark at l
 - Step 4: initial optimization inventory recorded.
 - Step 5: initial keep/measure/overlap classification recorded.
 - Step 6: waiting for a target-PC baseline; no performance features removed.
-- Steps 7–10: folder/job organization is being started incrementally. Large folder moves remain.
-- Steps 11–13: rendering and world-data review started; changes are gated on profiling and compatibility checks.
-- Step 14: Debug folder established for feature logs and bounded issue history.
-- Step 15: initial cross-feature issue tracker now records input, world-build, and rendering failures together.
-- Step 16: added a regression suite for issue attribution, capacity, ordering, snapshots, and concurrent writes.
-- Step 17: initial cross-feature links cover input/window, world/rendering, and rendering/world failures; broader feature combinations remain.
-- Step 18: copied diagnostics now include recent issues in plain language; report layout can be simplified further.
-- Step 19: incremental file moves are the chosen migration method.
-- Step 20: comparison remains blocked until the target-PC baseline and rewritten build exist.
+- Step 7: started a clearer folder layout while preserving the native app structure.
+- Step 8: moved the first-person pointer-lock controller into `Controllers/`; no class or namespace changes.
+- Step 9: renamed `Features/Building/` to `Features/Blocks/` (43 files); updated test includes and guide references.
+- Step 10: the existing partial-class split is retained. A broader controller/engine/UI separation is still open.
+- Step 11: rendering paths were reviewed, but block drawing code has not been rewritten.
+- Step 12: renderer/grid/snapshot costs are identified for profiling; no performance improvement is claimed.
+- Step 13: the hierarchical store and legacy RLE/microvoxel adapters remain unchanged until a full migration can be validated.
+- Step 14: created `Debug/` for event logs and the shared issue history.
+- Step 15: issue tracking now links input/window, world/rendering, and rendering/world failures.
+- Step 16: added issue-history regression tests for ordering, capacity, snapshot isolation, clearing, and concurrent writes.
+- Step 17: cross-feature failure links are in place for the first three integration points; broader feature coverage remains open.
+- Step 18: copied diagnostics now include recent feature issues; the full report layout has not been simplified.
+- Step 19: completed the first set of safe incremental moves; broader feature moves remain.
+- Step 20: not started; final performance comparison requires a target-PC baseline and a completed rewrite build.
+
+The latest Windows CI run must pass against the final `Features/Blocks/` rename before that move is treated as build-verified.
 
 This review is source analysis, not a claim that runtime performance improved.
