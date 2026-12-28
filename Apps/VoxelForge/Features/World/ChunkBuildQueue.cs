@@ -49,6 +49,9 @@ public partial class MainWindow
             _chunkMeshesRefused.Remove(key);
             _urgentChunkBuilds.Remove(key);
             _chunkBuildQueueDirty = true;
+            FeatureIssueTracker.Record(
+                "World", "Chunk build queue", "A chunk build could not be queued.",
+                "Rendering", error.GetType().Name);
             System.Diagnostics.Trace.WriteLine($"Chunk queue admission failed for {key}: {error}");
             ShowStatus("Chunk queue failed");
             ScheduleChunkStreaming();

@@ -524,6 +524,7 @@ public partial class MainWindow
                 _emergencyPerformanceGuard.ActivationReason,
                 RuntimeOnly = true
             },
+            FeatureIssues = FeatureIssueTracker.GetRecent(50),
             Benchmark = _lastBenchmarkReport,
             LastBenchmarkResourceSample = _lastBenchmarkResourceSnapshot,
             Measurements = _performanceDiagnostics.CreateExportData(),
@@ -580,6 +581,20 @@ public partial class MainWindow
         }
         else
             lines.Add("Usage: live CPU/GPU sample unavailable; run the benchmark to collect resource data.");
+
+        FeatureIssue[] recentIssues = FeatureIssueTracker.GetRecent(12);
+        if (recentIssues.Length == 0)
+            lines.Add("Recent feature issues: none recorded.");
+        else
+        {
+            lines.Add("Recent feature issues (oldest to newest):");
+            foreach (FeatureIssue issue in recentIssues)
+            {
+                string related = string.IsNullOrWhiteSpace(issue.RelatedFeature) ? "" : $" -> {issue.RelatedFeature}";
+                string detail = string.IsNullOrWhiteSpace(issue.Detail) ? "" : $" ({issue.Detail})";
+                lines.Add($"{issue.TimestampUtc:HH:mm:ss} {issue.Feature}{related} / {issue.Operation}: {issue.Message}{detail}");
+            }
+        }
 
         if (_lastBenchmarkReport is { } report)
         {
