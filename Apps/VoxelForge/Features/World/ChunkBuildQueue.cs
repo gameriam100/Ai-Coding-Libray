@@ -68,7 +68,7 @@ public partial class MainWindow
             _atlasBlockCount != _blocks.Count ||
             _atlasMaxLayers != (_renderBackend.MaximumArrayTextureLayers > 0 ? _renderBackend.MaximumArrayTextureLayers : 2048))
         {
-            ScheduleChunkStreaming();
+            // Visibility updates are paused until atlas completion/retry explicitly resumes them.
             return;
         }
         // Always take the key out: a short-circuit here left built chunks "urgent" for
