@@ -53,6 +53,16 @@ public partial class MainWindow
     private AtlasLayoutRegistry _atlasLayout = new();
     private bool _atlasUploadInFlight;
     private long _atlasUploadRetryAfter;
+    private bool IsBlockAtlasReady
+    {
+        get
+        {
+            int maxLayers = _renderBackend.MaximumArrayTextureLayers;
+            if (maxLayers <= 0) maxLayers = 2048;
+            return !_atlasUploadInFlight && _glUploadedAtlasRevision == _glAtlasRevision &&
+                _atlasBlockCount == _blocks.Count && _atlasMaxLayers == maxLayers;
+        }
+    }
     private DispatcherTimer? _atlasRetryTimer;
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<BitmapSource, byte[]> _atlasTiles = new();
     private byte[]? _missingAtlasTile;
@@ -154,6 +164,7 @@ public partial class MainWindow
         // Only remesh after the new texture is live. Failed uploads leave both old
         // assignments and old meshes untouched.
         if (mappingsChanged) RemeshBuiltChunks();
+        UpdateChunkVisibility(true);
         RequestViewportRender();
     }
 
@@ -165,6 +176,8 @@ public partial class MainWindow
             _atlasRetryTimer.Tick += (_, _) =>
             {
                 _atlasRetryTimer.Stop();
+                SyncBlockAtlas();
+                UpdateChunkVisibility(true);
                 RequestViewportRender();
             };
         }
