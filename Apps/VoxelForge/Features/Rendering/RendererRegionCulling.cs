@@ -480,8 +480,14 @@ internal sealed partial class VoxelOpenGlRenderer
     private int DrawFarChunkForm(RenderChunkEntry chunk, FarChunkLod state, int level, int fade,
         in BlockUniforms uniforms)
     {
-        GL.Uniform1(uniforms.Fade, fade);
         var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
+        // A far-only draft with neither triangle nor ray fallback has no outgoing form
+        // to cross-fade from. Show its first uploaded 3D mesh immediately instead of
+        // dissolving from empty space and creating a temporary hole.
+        if (level > 0 && state.Swap.Swapping && state.Swap.From == 0 &&
+            chunk.Mesh.IndexCount == 0 && !_rayChunks.ContainsKey(key))
+            fade = 0;
+        GL.Uniform1(uniforms.Fade, fade);
         if (level == 0)
         {
             if (fade == 0) _rayFadeChunks.Remove(key);
