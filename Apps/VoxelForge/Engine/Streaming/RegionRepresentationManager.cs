@@ -307,13 +307,18 @@ public sealed class RegionRepresentationManager
     private bool TryGetCurrentEntry(
         RepresentationWorkRequest request,
         RegionRepresentationState expectedState,
-        out Entry? entry)
+        out Entry entry)
     {
-        if (!_entries.TryGetValue(request.Region, out entry) ||
-            entry.State != expectedState ||
-            entry.Token != request.Token ||
-            entry.SourceRevision != request.SourceRevision)
-            return false;
-        return true;
+        if (_entries.TryGetValue(request.Region, out Entry? current) &&
+            current.State == expectedState &&
+            current.Token == request.Token &&
+            current.SourceRevision == request.SourceRevision)
+        {
+            entry = current;
+            return true;
+        }
+
+        entry = null!;
+        return false;
     }
 }
