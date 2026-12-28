@@ -285,6 +285,12 @@ public sealed class RenderDistanceBudgetController
         get { lock (_sync) return _admissionsRemaining; }
     }
 
+    public void ReturnFarModelTileAdmission()
+    {
+        lock (_sync)
+            _admissionsRemaining = Math.Min(MaximumAdmissionsPerUpdate, _admissionsRemaining + 1);
+    }
+
     private static long SaturatingAdd(long a, long b)
     {
         if (a > long.MaxValue - b)
