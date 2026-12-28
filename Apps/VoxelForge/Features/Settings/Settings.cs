@@ -29,6 +29,7 @@ public partial class MainWindow
         _activeSettingsPage = "menu";
         SettingsCategoryMenu.Visibility = Visibility.Visible;
         SettingsGraphicsSection.Visibility = Visibility.Collapsed;
+        SettingsFeaturesSection.Visibility = Visibility.Collapsed;
         SettingsTimeSection.Visibility = Visibility.Collapsed;
         SettingsControlsSection.Visibility = Visibility.Collapsed;
         SettingsWorldSection.Visibility = Visibility.Collapsed;
@@ -44,6 +45,7 @@ public partial class MainWindow
         _activeSettingsPage = page;
         SettingsCategoryMenu.Visibility = Visibility.Collapsed;
         SettingsGraphicsSection.Visibility = page == "graphics" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsFeaturesSection.Visibility = page == "features" ? Visibility.Visible : Visibility.Collapsed;
         SettingsTimeSection.Visibility = page == "time" ? Visibility.Visible : Visibility.Collapsed;
         SettingsControlsSection.Visibility = page == "controls" ? Visibility.Visible : Visibility.Collapsed;
         SettingsWorldSection.Visibility = page == "world" ? Visibility.Visible : Visibility.Collapsed;
@@ -53,6 +55,7 @@ public partial class MainWindow
         PaneTitle.Text = page switch
         {
             "graphics" => "Graphics",
+            "features" => "Features",
             "time" => "Time",
             "controls" => "Controls",
             "world" => "World",
@@ -112,6 +115,15 @@ public partial class MainWindow
                 _chunkStreamingTimer.Stop();
             }
         }
+        RequestViewportRender();
+        SaveUserSettings();
+    }
+
+    private void RayProxyRendering_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        _rayProxyRenderingEnabled = RayProxyRenderingBox.IsChecked == true;
+        VoxelOpenGlRenderer.SetRayChunkDrawingEnabled(_rayProxyRenderingEnabled);
         RequestViewportRender();
         SaveUserSettings();
     }

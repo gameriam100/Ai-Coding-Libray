@@ -166,6 +166,7 @@ public partial class MainWindow : Window
         public bool RenderEditorOverlaysEnabled { get; set; } = true;
         public bool AdaptiveMeshWorkersEnabled { get; set; } = true;
         public bool EmergencyFallbackEnabled { get; set; }
+        public bool RayProxyRenderingEnabled { get; set; } = true;
         public string GraphicsPreset { get; set; } = "";
         public int MemoryBudgetGb { get; set; } = 2;
         public double? SkyTime { get; set; }

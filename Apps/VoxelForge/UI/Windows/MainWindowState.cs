@@ -342,6 +342,7 @@ public partial class MainWindow : Window
     private bool _renderEditorOverlaysEnabled = true;
     private bool _adaptiveMeshWorkersEnabled = true;
     private bool _emergencyFallbackEnabled;
+    private bool _rayProxyRenderingEnabled = true;
     private int _memoryBudgetGb = 2;
     private string _graphicsPreset = "Auto";
     private int _motionScalePercent; // 0 = Auto
