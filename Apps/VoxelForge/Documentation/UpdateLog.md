@@ -259,3 +259,8 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 ## 2026-12-28 — Ray-only chunk diagnostics
 
 - Distinguish ray-only chunks from chunks with no geometry and record per-chunk proxy visibility plus submitted ray batches.
+
+## 2026-12-28 — Chunk upload transaction diagnostics
+
+- Record source occupancy, generated ray payloads, upload attempts, ray upload failures, staged slots, and committed GPU residency.
+- Add a regression test ensuring ray-only fallback meshes retain valid geometry and bypass the empty-upload path.
