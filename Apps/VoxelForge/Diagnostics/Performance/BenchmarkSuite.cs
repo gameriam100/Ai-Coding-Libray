@@ -172,6 +172,7 @@ public partial class MainWindow
 
     private void ShutdownBenchmarkSuite()
     {
+        VoxelOpenGlRenderer.SetRayChunkDrawingForDiagnostics(true);
         _benchmarkTimer.Stop();
         if (_benchmarkCompositionRenderingAttached)
         {
