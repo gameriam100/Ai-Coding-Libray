@@ -8,6 +8,7 @@ internal static class RegionLodDiagnostics
         VerifyFarColors();
         VerifySwitchDistance();
         VerifyLevels();
+        VerifyBuildRevision();
         VerifySwap();
         VerifyEdgeBand();
         VerifyShapeMask();
@@ -56,6 +57,12 @@ internal static class RegionLodDiagnostics
         Require(RegionLod.Level(0, 209, 100) == 2 && RegionLod.Level(2, 195, 100) == 2, "Level 2 at two times.");
         Require(RegionLod.Level(0, 409, 100) == 3 && RegionLod.Level(3, 395, 100) == 3, "Level 3 at four times.");
         Require(RegionLod.CubeSize(1) == 1 && RegionLod.CubeSize(2) == 2 && RegionLod.CubeSize(3) == 4, "Cube sizes.");
+    }
+
+    private static void VerifyBuildRevision()
+    {
+        Require(RegionLod.CanPublishBuild(12, 12), "A build from the current region snapshot may publish.");
+        Require(!RegionLod.CanPublishBuild(11, 12), "A stale region build must not replace the current mesh.");
     }
 
     private static void VerifySwap()
