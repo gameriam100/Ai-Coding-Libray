@@ -15,14 +15,14 @@
     <Compile Include="../Features/Projects/WorldPersistenceSourceSelector.cs" Link="Source/WorldPersistenceSourceSelector.cs" />
     <Compile Include="../Platform/Hardware/GraphicsHardware.cs" Link="Source/GraphicsHardware.cs" />
     <Compile Include="../Features/Player/PlayerMovementRules.cs" Link="Source/PlayerMovementRules.cs" />
-    <Compile Include="../Features/Building/FirstPersonPointerInputRules.cs" Link="Source/FirstPersonPointerInputRules.cs" />
+    <Compile Include="../Features/Blocks/FirstPersonPointerInputRules.cs" Link="Source/FirstPersonPointerInputRules.cs" />
     <Compile Include="../Diagnostics/Performance/PerformancePhaseCollector.cs" Link="Source/PerformancePhaseCollector.cs" />
-    <Compile Include="../Features/Building/BuildInteractionRules.cs" Link="Source/BuildInteractionRules.cs" />
-    <Compile Include="../Features/Building/HierarchicalRayTraversal.cs" Link="Source/HierarchicalRayTraversal.cs" />
-    <Compile Include="../Features/Building/BuildModeRules.cs" Link="Source/BuildModeRules.cs" />
-    <Compile Include="../Features/Building/FirstPersonActionRules.cs" Link="Source/FirstPersonActionRules.cs" />
-    <Compile Include="../Features/Building/BakedBlockShape.cs" Link="Source/BakedBlockShape.cs" />
-    <Compile Include="../Features/Building/BakedChunkMesher.cs" Link="Source/BakedChunkMesher.cs" />
+    <Compile Include="../Features/Blocks/BuildInteractionRules.cs" Link="Source/BuildInteractionRules.cs" />
+    <Compile Include="../Features/Blocks/HierarchicalRayTraversal.cs" Link="Source/HierarchicalRayTraversal.cs" />
+    <Compile Include="../Features/Blocks/BuildModeRules.cs" Link="Source/BuildModeRules.cs" />
+    <Compile Include="../Features/Blocks/FirstPersonActionRules.cs" Link="Source/FirstPersonActionRules.cs" />
+    <Compile Include="../Features/Blocks/BakedBlockShape.cs" Link="Source/BakedBlockShape.cs" />
+    <Compile Include="../Features/Blocks/BakedChunkMesher.cs" Link="Source/BakedChunkMesher.cs" />
     <Compile Include="../Diagnostics/Performance/RleVoxelStorageDiagnostics.cs" Link="Source/RleVoxelStorageDiagnostics.cs" />
   </ItemGroup>
   <ItemGroup>

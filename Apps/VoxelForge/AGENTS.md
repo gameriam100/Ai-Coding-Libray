@@ -57,7 +57,7 @@ Read this file before making any change under `Apps/VoxelForge`. These instructi
 - `Core/Performance/`: CPU worker scheduling and performance guards.
 - `Core/Rendering/`: shared render interfaces, indexed chunk meshes, packed vertices, GPU range allocation, and render preparation.
 - `Core/World/`: voxel storage, world representation, collision occupancy, and memory budgeting.
-- `Features/Building/`: block palette, editor modes, placement, selection, microblocks, and texture makers.
+- `Features/Blocks/`: block palette, editor modes, placement, selection, microblocks, and texture makers.
 - `Features/Rendering/` and `Features/World/`: runtime rendering and world/chunk behavior.
 - `Features/Camera/`, `Features/Player/`, `Features/Projects/`, `Features/Settings/`, and `Features/Audio/`: focused runtime features.
 - `Features/Projects/`: project and world persistence.

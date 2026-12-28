@@ -21,7 +21,7 @@ No live FPS or GPU profile was available from the target PC. The following are s
 | RLE world storage | `Core/World/RleVoxelStorage.cs` | Stores vertical block runs in indexed columns; also supports snapshots and undo-friendly copying. | Keep; backed by tests. |
 | Hierarchical occupancy | `Core/World/HierarchicalVoxelWorldStore.cs` and `HierarchicalVoxelChunk.cs` | Provides 64³ regions with 8³/2³ occupancy steps for fast empty-space checks. | Review duplication with legacy stores; migration is still hybrid. |
 | Greedy block meshing | `Core/Rendering/BinaryGreedyMesher.cs` and `Features/World/ChunkBuildQueue.cs` | Combines matching block faces and removes hidden faces before upload. | Keep; measure output and build time. |
-| Custom-shape mesh baking | `Features/Building/BakedChunkMesher.cs` | Builds reusable meshes for supported custom shapes. | Keep; separate from ordinary blocks. |
+| Custom-shape mesh baking | `Features/Blocks/BakedChunkMesher.cs` | Builds reusable meshes for supported custom shapes. | Keep; separate from ordinary blocks. |
 | Ray-volume rendering | `Features/Rendering/VoxelOpenGlRenderer.RayShader.cs` and ray chunk helpers | Draws complex shapes/microvoxels through grouped ray data instead of ordinary triangles. | Measure GPU cost and visual coverage before changing. |
 | Chunk/region batching | `Features/Rendering/RendererRegionCulling.cs` | Groups chunk meshes and submits multi-draw batches per region. | Keep batching; profile region traversal. |
 | Frustum/cave visibility | `Features/Rendering/RendererRegionCulling.cs` | Skips chunks outside the view or hidden behind sealed geometry. | Needs camera-motion measurement; do not remove blindly. |
