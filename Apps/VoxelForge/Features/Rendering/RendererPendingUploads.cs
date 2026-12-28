@@ -229,10 +229,17 @@ internal sealed partial class VoxelOpenGlRenderer
         // If the replacement cannot fit, do not evict the still-valid old mesh here.
         bool replacingResidentChunk = _chunks.ContainsKey(key);
         RoomSearch? room = null;
+        ChunkLifecycleRecorder.Record("gpu-upload-attempt", key, mesh.VertexCount, mesh.IndexCount,
+            $"replace={replacingResidentChunk}; bytes={mesh.UploadBytes}; rayCells={mesh.Ray?.Cells.Count(cell => cell != 0) ?? 0}; rayShapes={mesh.Ray?.Shapes.Length ?? 0}; far={mesh.Far is not null}");
         while (true)
         {
             _chunkGpuUploadFailed = false;
-            if (TryUploadChunk(key, mesh, out GpuShortage shortage)) return;
+            if (TryUploadChunk(key, mesh, out GpuShortage shortage))
+            {
+                ChunkLifecycleRecorder.Record("gpu-upload-accepted", key, mesh.VertexCount, mesh.IndexCount,
+                    $"resident={_chunks.ContainsKey(key)}; rayResident={_rayChunks.ContainsKey(key)}; replace={replacingResidentChunk}");
+                return;
+            }
             if (_chunkGpuUploadFailed)
             {
                 // A driver-side upload error is not a capacity shortage. Do not evict
@@ -322,11 +329,18 @@ internal sealed partial class VoxelOpenGlRenderer
         RayChunkGpu? ray = null;
         if (mesh.Ray is not null && !TryUploadRayChunk(mesh.Ray, out ray, out shortage))
         {
+            ChunkLifecycleRecorder.Record("ray-upload-rejected", key,
+                mesh.Ray.Cells.Count(cell => cell != 0), mesh.Ray.Shapes.Length,
+                $"reason={shortage}; boxes={mesh.Ray.Boxes.Length}; driverFailure={_chunkGpuUploadFailed}");
             // Ray texture writes can fail at the driver even when slot reservation succeeded.
             // Those failures are flagged at the exact upload call in TryUploadRayChunk.
             if (lightAdded) RemoveChunkLight(key);
             return false;
         }
+        if (ray is not null)
+            ChunkLifecycleRecorder.Record("ray-upload-staged", key,
+                mesh.Ray!.Cells.Count(cell => cell != 0), mesh.Ray.Shapes.Length,
+                $"boxes={mesh.Ray.Boxes.Length}; cellSlot={ray.CellSlot}");
 
         // Always stage replacement vertices in a separate range. Reusing or resizing
         // the resident range before the upload succeeds can corrupt the last good mesh.
@@ -396,7 +410,7 @@ internal sealed partial class VoxelOpenGlRenderer
         Interlocked.Add(ref _residentChunkIndexCount, uploaded.IndexCount);
         Interlocked.Add(ref _residentChunkVertexBufferBytes, capacity);
         ChunkLifecycleRecorder.Record("gpu-uploaded", key, uploaded.VertexCount, uploaded.IndexCount,
-            $"far={uploaded.FarOnly}; bytes={capacity}");
+            $"farOnly={uploaded.FarOnly}; bytes={capacity}; rayResident={_rayChunks.ContainsKey(key)}; rayCells={_rayChunks.TryGetValue(key, out RayChunkGpu? committedRay) ? committedRay.Volume.Cells.Count(cell => cell != 0) : 0}; rayShapes={committedRay?.Volume.Shapes.Length ?? 0}; residentCount={_chunks.Count}");
         return true;
     }
 
