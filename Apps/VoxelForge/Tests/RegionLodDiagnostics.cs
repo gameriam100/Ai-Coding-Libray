@@ -7,6 +7,7 @@ internal static class RegionLodDiagnostics
     {
         VerifyFarColors();
         VerifySwitchDistance();
+        VerifyAdaptiveSwitchDistance();
         VerifyLevels();
         VerifyBuildRevision();
         VerifySwap();
@@ -41,6 +42,22 @@ internal static class RegionLodDiagnostics
         Require(RegionLod.SwitchDistance(320, fov, 0.75) == 48f, "A weak tier keeps the minimum.");
         Require(RegionLod.DistanceToRegion(16, 16, 16, 0, 0, 0) == 0f, "Inside a region.");
         Require(RegionLod.DistanceToRegion(-6, 16, 40, 0, 0, 0) == 10f, "Nearest point of a region.");
+    }
+
+    private static void VerifyAdaptiveSwitchDistance()
+    {
+        Require(RegionLod.DistanceToChunk(16, 8, 8, 1, 0, 0) == 0f, "Point inside a chunk.");
+        Require(RegionLod.DistanceToChunk(33, 8, 8, 1, 0, 0) == 1f, "Distance to chunk bounds.");
+        Require(RegionLod.AdaptiveSwitchDistance(120, MemoryPressure.Normal, 50, 100) == 120f,
+            "Normal GPU pressure preserves the hardware-adjusted threshold.");
+        Require(RegionLod.AdaptiveSwitchDistance(120, MemoryPressure.High, 0, 100) < 120f,
+            "High memory pressure moves simplification closer.");
+        Require(RegionLod.AdaptiveSwitchDistance(120, MemoryPressure.Normal, 95, 100) < 120f,
+            "High live vertex-buffer utilization moves simplification closer.");
+        Require(RegionLod.AdaptiveSwitchDistance(120, MemoryPressure.Critical, 0, 100) >=
+            RegionLod.MinimumDistance, "Critical pressure respects the minimum transition distance.");
+        Require(RegionLod.AdaptiveSwitchDistance(0, MemoryPressure.Critical, 100, 100) == 0f,
+            "Disabled far LOD remains disabled.");
     }
 
     private static void VerifyLevels()
