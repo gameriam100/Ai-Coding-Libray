@@ -8,6 +8,8 @@ internal static class SoundBank
 {
     private static readonly IReadOnlyDictionary<string, float[]> Clips = Load();
 
+    public static int ClipCount => Clips.Count;
+
     public static float[]? Get(string name) => Clips.GetValueOrDefault(name);
 
     private static IReadOnlyDictionary<string, float[]> Load()
