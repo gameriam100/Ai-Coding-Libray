@@ -65,7 +65,7 @@ internal static class NewEngineFoundationDiagnostics
         Check(world.IsCurrent(snapshot), "Fresh snapshot was rejected.");
 
         ushort[] copy = snapshot.CopyVoxels();
-        Array.Clear(copy);
+        Array.Clear(copy, 0, copy.Length);
         Check(snapshot.GetVoxel(2, 3, 4) == 9, "Mutating a copied snapshot changed its source.");
 
         world.SetVoxel(2, 3, 4, 10);
@@ -113,7 +113,7 @@ internal static class NewEngineFoundationDiagnostics
         Check(world.MaterializedChunkCount == 1, "Concurrent writes created duplicate chunk owners.");
         Check(world.WorldRevision == 1024, "Concurrent commits lost a world revision.");
         Check(world.GetChunkRevision(new ChunkCoordinate(0, 0, 0)) == 1024, "Concurrent commits lost a chunk revision.");
-        Check(world.GetVoxel(15, 3, 3) == 1024, "Concurrent writes lost voxel data.");
+        Check(world.GetVoxel(15, 15, 3) == 1024, "Concurrent writes lost voxel data.");
     }
 
     private static void Check(bool condition, string message)
