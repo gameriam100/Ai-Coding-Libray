@@ -16,6 +16,21 @@ public partial class MainWindow
     // The camera, its lead and the switch distance the far-only choices were made with.
     private (Point3D Eye, Vector3D Lead, float Switch) _detailView;
 
+    /// <summary>More than DraftBurst wanted chunks currently have no visual representation.</summary>
+    private bool HasManyHoles(Func<RenderChunkKey, bool> wanted)
+    {
+        if (_detailView.Switch <= 0) return false;
+        int holes = 0;
+        foreach (RenderChunkKey key in _cachedRenderChunkKeys)
+        {
+            if (!wanted(key) || _chunkMeshesKnown.Contains(key) || _chunkBuildCancellations.ContainsKey(key) ||
+                _farOnlyChunks.Contains(key) || _chunkMeshesStale.Contains(key) ||
+                StreamingPolicy.IsHidden(key.X, key.Z, _streamingFocus)) continue;
+            if (++holes > StreamingPolicy.DraftBurst) return true;
+        }
+        return false;
+    }
+
     /// <summary>Blocks beyond which a region is drawn as one far mesh; 0 when it never is.</summary>
     private float FarSwitchDistance(int pixelWidth) =>
         _microvoxelLodEnabled && CurrentCamera is PerspectiveCamera camera
