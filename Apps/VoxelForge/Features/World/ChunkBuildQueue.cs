@@ -63,6 +63,17 @@ public partial class MainWindow
         if (!_renderChunksEnabled) return;
         // Layer bases captured below must match the atlas the renderer will hold.
         SyncBlockAtlas();
+        // Atlas uploads complete asynchronously on the GL thread. Never snapshot block
+        // layer indices until the uploaded texture and its published mapping agree.
+        // Otherwise custom blocks can be omitted from this build and remain missing
+        // until an unrelated settings change happens to remesh the chunk.
+        if (_atlasUploadInFlight || _glUploadedAtlasRevision != _glAtlasRevision ||
+            _atlasBlockCount != _blocks.Count ||
+            _atlasMaxLayers != (_renderBackend.MaximumArrayTextureLayers > 0 ? _renderBackend.MaximumArrayTextureLayers : 2048))
+        {
+            // Visibility updates are paused until atlas completion/retry explicitly resumes them.
+            return;
+        }
         // Always take the key out: a short-circuit here left built chunks "urgent" for
         // ever, which kept the streaming loop running after every edit.
         bool urgent = _urgentChunkBuilds.Remove(key) | bypassDebounce;

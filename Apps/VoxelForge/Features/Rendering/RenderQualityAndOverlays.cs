@@ -154,6 +154,8 @@ public partial class MainWindow
         // Only remesh after the new texture is live. Failed uploads leave both old
         // assignments and old meshes untouched.
         if (mappingsChanged) RemeshBuiltChunks();
+        // Chunk requests deferred while the atlas was uploading can now proceed.
+        UpdateChunkVisibility(true);
         RequestViewportRender();
     }
 
@@ -165,6 +167,8 @@ public partial class MainWindow
             _atlasRetryTimer.Tick += (_, _) =>
             {
                 _atlasRetryTimer.Stop();
+                SyncBlockAtlas();
+                UpdateChunkVisibility(true);
                 RequestViewportRender();
             };
         }
