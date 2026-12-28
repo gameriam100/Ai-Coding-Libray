@@ -9,6 +9,7 @@ public partial class MainWindow
     /// <summary>Chunks whose last build made far data only.</summary>
     private readonly HashSet<RenderChunkKey> _farOnlyChunks = new();
     private readonly List<RenderChunkKey> _farOnlyUpgradeBuffer = new();
+    private readonly List<int> _deferredUpgrades = new();
 
     // Far-only chunks that need more, to be sent back once their build has arrived.
     private readonly HashSet<RenderChunkKey> _awaitingUpgrade = new();
