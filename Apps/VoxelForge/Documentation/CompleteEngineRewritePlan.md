@@ -2,112 +2,130 @@
 
 ## Goal
 
-Replace the current world, editing, streaming, collision, and rendering engine with a new standalone .NET engine. The WPF application remains a temporary shell/reference until the replacement reaches feature parity. The target rendering design is **independent per-chunk meshes with chunk-level LOD and batched draw submission**. Do not merge distant chunk geometry at runtime as the default pipeline.
+Replace the current world, editing, streaming, collision, and rendering engine with a new standalone .NET engine. Distant world areas are generated and displayed as **3D model regions**. When the player approaches, those regions are prepared and **materialized into editable 16³ voxel chunks**. When the player leaves, the editable chunks may be cached and later returned to model representation.
+
+The visible model is never the only copy of world data. Both representations come from one authoritative region source, so conversion does not lose block, shape, material, or edit information.
 
 ## Core rules
 
-- One authoritative world store owns all voxel and custom-shape data. Meshes, collision, lighting, and LODs are derived caches.
-- A chunk is the smallest independently editable, invalidatable, cullable, and evictable render unit.
-- Keep geometry ownership per chunk. Reduce draw calls by batching commands, not by joining many chunks into one huge mesh.
-- Spatial groups may help broad-phase culling and job priority, but do not own or replace their member chunks' geometry.
-- Near chunks stay fully editable. Far chunks stay render-only views of the same source data.
-- All heavy work uses immutable snapshots on bounded background workers. No mesh build, LOD conversion, collider rebuild, compression, or disk work in input or draw callbacks.
-- Every chunk has a revision. A derived result is publishable only while all source revisions still match.
-- One representation-ownership manager coordinates render distance, LOD selection, culling, resource budgets, and eviction.
-- Report architecture conflicts before integrating a feature. Replace incompatible systems; do not run two competing owners in parallel.
+- **One source of truth:** authoritative region data stores the generated world content and committed edits. 3D models, editable chunks, collision, lighting, and GPU meshes are derived representations.
+- **Far = model-only:** distant regions render as bounded 3D model tiles. They cannot be mined, placed into, selected as individual blocks, or used as editable voxel collision.
+- **Near = editable chunks:** before a region enters interaction reach, materialize its data into 16³ chunks and prepare the required meshes and collision.
+- **Never convert the GPU mesh back into the world:** materialize chunks from the original region source data or deterministic generation recipe plus edit journal. A rendered triangle mesh may have lost voxel/material detail.
+- **One representation owner:** each region is either model-only, preparing chunks, chunk-editable, or returning to model. Never draw both representations as active geometry for the same region.
+- **Finite interaction range:** remove infinite block reach. Mining and placement use a short hard maximum range; model-only regions always reject edit requests, regardless of pointer ray or UI state.
+- **Prepare ahead of the player:** start chunk materialization before the player can reach the model-only region. If preparation is late, keep editing disabled and do not let the player enter an unprepared region.
+- **Bound all heavy work:** model generation, chunk materialization, meshing, collision generation, compression, and GPU uploads run in budgeted background work, never in input or drawing callbacks.
+- **Reject stale work:** every region and chunk has revisions. A model, chunk, mesh, or collider result publishes only if all source revisions still match.
+- **One coordinated policy:** render distance, model/chunk transitions, edit reach, culling, streaming priority, memory budgets, and eviction use the same region/chunk ownership state.
+- **Replace conflicts:** if a legacy feature assumes a different owner or data format, report it and replace/adapt it before integration. Do not run competing systems side by side.
 
 ## 20-step plan
 
 ### Phase 1 — protect and define
 
-1. **Protect the current app** — Keep the working app and backup branch unchanged. Build the replacement as a separate library.
-2. **Record the baseline** — Capture frame-time consistency, FPS, CPU/GPU use, memory, draw calls, uploads, and known bugs on the target PC. Use the same worlds and actions for later comparisons.
-3. **Lock feature requirements** — Record placement, breaking, hold-to-repeat, preview, selection, undo/redo, save/load, custom 3D blocks, microvoxels, collision, camera/mouse, menus, sound, settings, and horizontal/vertical render distance.
-4. **Audit the old engine** — Mark each old system reusable as a standalone algorithm, replace, or incompatible. Trace ownership and data dependencies; do not copy an old subsystem merely because it already exists.
+1. **Protect the current app** — Keep the working WPF app and backup branch unchanged. Build the replacement as a separate .NET engine library until it is ready to host.
+2. **Record the baseline** — Capture frame-time consistency, FPS, CPU/GPU use, memory, draw calls, upload spikes, loading stalls, and known bugs on the target PC using repeatable worlds and actions.
+3. **Lock feature and range requirements** — Record placement, breaking, held repeat, preview, selection, undo/redo, save/load, custom 3D blocks, microvoxels, collision, camera/mouse, menus, sound, settings, and horizontal/vertical render distance. Remove infinite reach. Set an initial hard mining and placement cap of **4 world blocks** and validate it in play tests.
+4. **Audit the old engine** — Mark each system reusable as a standalone algorithm, replace, or incompatible. Trace world data, model/mesh ownership, render distance, editing, collision, input, saving, and memory dependencies.
 
-### Phase 2 — build the new foundation
+### Phase 2 — establish the authoritative world source
 
-5. **Create the engine boundary** — Keep WPF as the temporary app shell. Define a small host interface for lifecycle, input, viewport size, settings, frame submission, and diagnostics. No WPF or OpenTK types inside the engine core.
-6. **Set up simple engine modules** — Use clear modules for Core, World, Editing, Meshing, Streaming, Rendering, Collision, Assets, Persistence, and Diagnostics. Avoid unnecessary layers.
-7. **Define the complete canonical voxel format** — Support ordinary materials, custom 16³ shape occupancy and per-cell material IDs, microvoxel detail, compressed repeated/uniform regions, and stable asset references. There must be one source of truth, not a material-only world plus separate live stores.
-8. **Add chunk revisions and change events** — Edits increment each affected chunk once per transaction. Change sets identify affected chunks and boundary neighbors. Derived meshes, colliders, lighting, and LOD caches record their source revisions.
+5. **Create the engine boundary** — Keep WPF as the temporary shell. Define a small interface for engine start/stop, input, viewport size, settings, frame submission, and diagnostics. The engine core must not reference WPF, MainWindow, or legacy renderer types.
+6. **Set up simple engine modules** — Use clear owners for Core, World, ModelGeneration, ChunkMaterialization, Editing, Meshing, Streaming, Rendering, Collision, Persistence, Assets, and Diagnostics. Avoid duplicate managers for the same responsibility.
+7. **Define canonical region source data** — Store enough information to reproduce exact voxel contents: material IDs, custom 16³ shape occupancy/materials, microvoxel detail, compressed repeated/uniform data, asset references, and procedural seed/parameters where applicable. Store player edits as authoritative changes to this data. A GPU mesh or simplified model is never the source of truth.
+8. **Add revisions and dependency tracking** — Give each region and materialized chunk a revision. Change sets identify affected chunks, neighbor boundaries, model tiles, collision, and saved data. Derived work records every source revision it consumed.
 
-### Phase 3 — editing and near chunks
+### Phase 3 — generate distant 3D models
 
-9. **Build edit transactions** — Route placement, breaking, strokes, selection tools, undo/redo, and bulk edits through the canonical store. Commit atomically, coalesce repeated writes, and mark only affected data dirty.
-10. **Build independently owned chunk meshes** — Each 16³ chunk owns its bounds, mesh revision, GPU range/handle, and lifecycle. Rebuild only edited chunks and neighbors whose shared boundary faces changed.
-11. **Build the background meshing pipeline** — Workers consume immutable chunk snapshots plus required neighbor boundary data. Bound active jobs and queued bytes; coalesce duplicate requests; cancel or discard stale results.
-12. **Implement the basic chunk mesher** — Start with correct face visibility, indexed geometry, and material groups. Add greedy merging inside an individual chunk where it reduces geometry without increasing edit cost or causing boundary errors. Do not merge geometry across chunk ownership boundaries.
+9. **Build the model-generation pipeline** — Generate far 3D model geometry directly from canonical region source data or its deterministic generation recipe. Run generation on background workers from immutable snapshots. Tag results with region revision and model format version.
+10. **Use bounded model tiles** — Divide distant model representation into small spatial tiles, such as 2³ or 4³ chunk extents. This keeps culling, caching, streaming, and rebuild work local; never combine the entire world into one giant model. Tiles are render-only and cannot own or delete source data.
+11. **Build the representation transition manager** — Define explicit states: ModelOnly, PreparingChunks, EditableChunks, and ReturningToModel. Use separate enter/exit thresholds (hysteresis). Begin materialization at least one full chunk before the player can reach the edit boundary. Keep the model visible while chunks prepare, then atomically swap ownership so there are no holes or double draws.
 
-### Phase 4 — render distance and distant detail without merge spikes
+### Phase 4 — materialize editable chunks and restrict interaction
 
-13. **Keep one mesh owner per chunk at every distance** — Near and far chunks remain independent mesh resources. Render distance determines which chunk coordinates are resident/visible; it does not change data ownership or require merging chunks into one 3D model.
-14. **Add per-chunk LODs, not merged super-meshes** — LOD0 is full detail. Add simpler LODs per chunk only after the base pipeline is stable. LOD meshes are derived caches keyed by chunk revision and LOD algorithm version. For distant chunks, prefer a valid cached/precomputed LOD; otherwise keep the best existing chunk mesh or defer detail upgrades rather than forcing synchronous conversion.
-15. **Use spatial groups only for broad-phase work** — Organize chunk bounds into small 2³ or 4³ groups to reject whole areas quickly and prioritize streaming. After a group passes broad-phase checks, frustum-test and draw its visible chunks individually. Group bounds never suppress a visible member chunk and group membership never transfers mesh ownership.
-16. **Batch draw submission while preserving chunk identity** — Group visible chunk draw commands by pass/material and use multi-draw/instanced submission when supported. Keep per-chunk bounds, index ranges, revisions, and eviction records. If batching is unavailable, use the simplest correct per-chunk path; do not solve draw-call pressure with one world-sized mesh.
-17. **Make LOD preparation spike-safe** — Generate or refresh LODs only on workers from immutable snapshots. Use a low-priority queue, strict worker and byte/time budgets, and at most a small number of uploads per frame. Cache completed LODs optionally on disk using source revision plus algorithm version. Keep the current valid mesh as fallback until the replacement LOD is ready. Edits invalidate affected chunk LODs; they do not synchronously rebuild distant geometry.
+12. **Enforce finite mining and placement reach** — Remove every infinite-range setting, shortcut, and code path. Start with a hard 4-world-block maximum for both mining and placing. Validate target distance and target-region state in the engine transaction, not only in the UI. Reject all edits against ModelOnly or PreparingChunks regions.
+13. **Materialize 16³ chunks from source data** — When a region enters the preparation radius, decode/generate only the required chunk data from the canonical source and edit journal. Use bounded background jobs and memory budgets. Do not voxelize the rendered model or block the camera/input thread. Discard results when source revisions change.
+14. **Prepare near meshes and collision** — Build editable chunk meshes and nearby collision from the same immutable chunk snapshots. Include neighbor boundary data for face correctness. The region remains model-only until the required chunks, mesh, and collision are ready; switch representations atomically.
+15. **Route all editing through transactions** — Placement, mining, drag strokes, selection tools, bulk actions, undo, and redo must validate finite reach and EditableChunks ownership, then commit to canonical region data. Update active chunks immediately and mark the corresponding far model tile stale for later regeneration.
 
-### Phase 5 — integration and runtime control
+### Phase 5 — unify streaming, render distance, and performance
 
-18. **Unify streaming, collision, and resource ownership** — Horizontal and vertical render-distance checks, movement-ahead priority, near edit reach, collision residency, GPU memory budgets, and eviction all consult the same chunk/representation state. Nearby collision derives from canonical data; distant visual meshes are never physics authority. Never evict visible active-view data to admit a less important far upload.
-19. **Add engine-wide diagnostics and integration tests** — Report queue depth, active jobs, stale results, chunk/LOD states, mesh build time, upload bytes/time, draw calls, culling counts, memory, and feature-attributed failures. Test editing during builds, chunk seams, negative coordinates, rapid movement, near/far transitions, memory pressure, save/load, and all user controls.
+16. **Make render distance control both representations** — Apply horizontal and vertical limits to model tiles and editable chunks around the player. Prioritize immediate edit/collision chunks, the chunk-materialization warm-up ring, visible model tiles, then distant model generation. Do not prepare editable chunks across the entire render distance.
+17. **Return distant areas to model representation safely** — When the player moves away, retain recently used chunks for a short cache period, then build/update the model tile from the latest canonical source revision. Keep chunk data until the model is ready; atomically switch and release editable mesh/collision resources only after ownership transfers. Never discard edits during dematerialization.
+18. **Budget culling, GPU uploads, and memory together** — Cull model tiles by bounds, then cull editable chunks individually. Keep model and chunk resource budgets under one manager. Limit model builds, chunk conversions, active worker jobs, upload bytes/time per frame, and retained chunk cache. Protect the active view and the conversion warm-up ring from eviction. A full GPU or RAM budget must defer far work rather than freeze input or evict nearby editable data.
 
-### Phase 6 — switch safely
+### Phase 6 — integrate, test, and switch
 
-20. **Reach parity, compare, and switch** — Repeat baseline workloads on the same target PC. Compare frame pacing, CPU/GPU time, memory, draw calls, upload spikes, edit response, visual correctness, and streaming stability. Switch the app to the new engine only when the completion rules pass. Keep rollback until the new path is proven; then remove obsolete owners and duplicate systems.
+19. **Add engine-wide diagnostics and cross-feature tests** — Report region representation states, model/chunk counts, conversion queue, active jobs, stale results, edit refusals by reason, finite reach checks, model build time, chunk materialization time, mesh/collider time, upload bytes/time, draw calls, culling, memory, and feature-attributed errors. Test edits during conversion, rapid approach/retreat, boundary seams, negative coordinates, vertical render distance, memory pressure, save/load, and all controls.
+20. **Reach feature parity, compare, and switch** — Repeat Step 2 workloads on the same target PC. Compare frame pacing, CPU/GPU use, memory, model/chunk transition spikes, edit response, draw calls, visual correctness, and stability. Switch the app to the new engine only after all completion rules pass. Keep rollback until verified, then remove legacy owners.
 
-## Render strategy decision
+## Representation design
 
-### Per-chunk geometry is the default
+### Authoritative region data
 
-- **Fast edits:** one edit invalidates one chunk and only boundary neighbors; it does not rebuild a multi-chunk mesh.
-- **Culling:** each chunk can be rejected independently by render distance and frustum tests. A large merged mesh forces coarse visibility and can keep hidden geometry resident/drawn.
-- **Streaming:** chunks can arrive, change LOD, or be evicted independently. A single merged object couples the lifetime of many chunks.
-- **Low-end hardware:** avoid large runtime cluster conversions and large one-frame uploads. Load usable chunk geometry first, then make optional upgrades under strict budgets.
+The canonical source contains enough exact information to reproduce both render models and editable chunks. It may use compact voxel data, custom-shape descriptors, microvoxel descriptors, procedural recipes, and an edit journal. It is not a GPU resource. Saving and undo/redo operate on this source, not on rendered triangles.
 
-### Reduce draw calls without merging geometry
+### Distant 3D model regions
 
-Store chunk mesh ranges independently, then batch visible draw commands by material/pass when the graphics backend supports it. A batch is a submission optimization only: chunk bounds, revision, ownership, visibility, and eviction remain independent. Grouping chunks for broad-phase culling is also allowed, but the final visibility and draw decision remains per chunk.
+- Distant world areas appear as 3D model tiles built from the canonical source.
+- Keep tiles bounded (initial target: 2³ or 4³ chunk extents) so visibility, memory, and updates stay local.
+- Model tiles are read-only visual representations. They do not expose individual block hit targets or editable voxel collision.
+- Model tiles can be cached by region revision and generator/mesher version.
+- A change to source data marks only the affected tile dirty; rebuild it later on a worker.
 
-### Distant chunks and optional caches
+### Near editable chunks
 
-Do not dynamically merge every distant chunk into a 2³/4³ cluster mesh during gameplay. The default far path uses independent chunk meshes with lower-detail per-chunk LODs. Reuse a revision-matched cached LOD when available. If absent, the worker may create it gradually at low priority while the existing mesh remains active; when no safe fallback is available, defer the upgrade or keep the chunk outside the active render range. Optional pre-baked cluster geometry may be investigated later for static/exported worlds only, and only if measurements show per-chunk draw submission is still the bottleneck after batching. Such data remains disposable render cache and cannot replace source chunks.
+- Use 16³ chunks as the editable unit.
+- Materialize only chunks within the player interaction and collision area, plus a warm-up ring.
+- Keep per-chunk revision, mesh, collider, and resource ownership.
+- Edits update canonical source data and active chunk state in one transaction; only affected chunks and necessary boundary neighbors are rebuilt.
+- A chunk may be unloaded after its edit state is committed and the replacement model tile is ready.
 
-### One ownership policy for distance and LOD
+### Transition and interaction rules
 
-- Render distance is measured in chunk coordinates and applies independently on horizontal and vertical axes.
-- Every chunk has exactly one active representation at a time: its selected per-chunk LOD or no draw.
-- Use hysteresis between LOD distance bands to avoid rapid toggling while moving near a boundary.
-- The old representation remains visible until its replacement is ready; switch atomically to avoid holes.
-- A chunk edit increments its revision, refreshes local detail as priority, and invalidates that chunk's far LOD cache. Neighbor boundary edits invalidate only adjacent chunk meshes that share the affected face.
-- Spatial groups only accelerate broad-phase visibility/priority; they never cause overlapping chunk and group geometry to be rendered.
+- The initial mining/placement hard cap is 4 world blocks. There is no infinite option.
+- A target is editable only when its owning region is in EditableChunks and the required chunk is resident and current.
+- Being visually close to a model does not make its blocks editable. Pointer hits against model-only regions are ignored.
+- Chunk preparation begins before the player reaches the interaction boundary. If preparation fails or falls behind, keep the model visible, refuse edits, and prevent movement into an unprepared collision region.
+- Use hysteresis so a player moving along a threshold does not repeatedly convert the same region back and forth.
+- At no point may the model and editable chunks both render as active owners of the same region.
 
-## Systems that must not coexist as competing owners
+### Work scheduling
 
-- Legacy RLE and hierarchical write-through stores versus the new canonical world store.
-- Legacy compressed microvoxel storage versus the new canonical payload/descriptor system.
-- Legacy near/far renderer versus the new per-chunk representation and LOD manager.
-- Legacy chunk build queue versus the new revisioned snapshot job pipeline.
-- Legacy collision projections versus the new collision cache derived from the canonical world.
-- Multiple render-distance controllers, GPU eviction policies, or upload budgets. There must be one shared policy.
+Prioritize: (1) current edits and their affected data, (2) collision and chunk materialization immediately around the player, (3) nearby mesh rebuilds, (4) visible model generation, (5) far model refreshes and cache upgrades. Coalesce duplicate requests, reject stale results, cap worker concurrency, and process GPU uploads in small budgets.
+
+## Legacy systems that must be replaced or adapted
+
+- RLE plus hierarchical write-through storage must not remain a second live authority beside the canonical region source.
+- Compressed microvoxel storage must be represented by the canonical region data format and its edit transactions.
+- The old far-chunk/LOD renderer must be replaced by the model-tile and editable-chunk representation manager.
+- The old chunk build queue must be replaced with revisioned model-generation and chunk-materialization jobs.
+- Legacy infinite or long-range edit paths must be removed at the engine transaction layer, not merely hidden in the UI.
+- Collision projections must be rebuilt from canonical data and enabled only for the appropriate nearby editable/materialized area.
+- Render distance, model residency, chunk residency, GPU budgets, RAM budgets, and eviction must share one policy.
 
 ## Completion rules
 
-- The engine builds independently without WPF/OpenTK dependencies.
-- One canonical store supports ordinary blocks, custom shapes, microvoxels, undo, save/load, and metadata.
-- Near and far chunk meshes are independent derived resources; no runtime merged cluster is required for ordinary distant rendering.
-- Chunk revisions reject stale mesh, collision, and LOD results.
-- Render distance, culling, LOD, uploads, and eviction share one ownership model.
-- Edits rebuild only the changed chunk and required boundary neighbors; far LOD regeneration is deferred and bounded.
-- Batching reduces submission overhead without losing per-chunk culling or lifecycle.
-- No heavy mesh conversion or bulk upload occurs on input/draw callbacks.
-- All required controls and features pass individual and cross-feature regression tests.
-- Performance is measured against the same target-PC baseline and workload before switching.
-- Old systems are removed only after the new engine owns all corresponding responsibilities and rollback checks pass.
+- The replacement engine builds independently without WPF/OpenTK dependencies.
+- One canonical region source can reproduce model tiles and editable chunks without losing custom shapes, microvoxels, materials, edits, or metadata.
+- Distant areas render as bounded 3D model tiles; nearby areas become editable 16³ chunks before the player can interact with them.
+- Model-only and preparing regions reject mining and placing at the engine transaction layer.
+- Infinite block range is removed; mining and placement obey the finite 4-world-block cap.
+- Model/chunk transitions have no holes, overlap, lost edits, or repeated thrashing.
+- Chunk revisions prevent stale models, chunks, meshes, and colliders from publishing.
+- Render distance applies horizontally and vertically to both representations.
+- Worker queues, conversion jobs, model generation, GPU uploads, and memory use stay bounded.
+- Placement, breaking, held multi-place, selection, preview, undo/redo, save/load, collision, camera/mouse, menus, sound, and settings pass regression tests.
+- Performance and transition spikes are compared against the same target-PC baseline.
+- Legacy systems are removed only after the replacement owns their responsibilities and rollback checks pass.
 
 ## Implementation guardrails
 
-- Build the replacement beside the legacy app. Do not rename the old architecture and call it a rewrite.
-- Do not add Vulkan, advanced occlusion, runtime cluster geometry merging, adaptive systems, or speculative optimization layers before the simple chunk pipeline is stable and measured.
-- If an existing feature does not fit the new contracts, report the conflict and define its replacement before implementation.
-- Test each major stage. Keep updates short and distinguish tested behavior from planned behavior.
+- Build the replacement beside the old app; do not rename the legacy engine and call it a rewrite.
+- Do not build chunks for the entire render distance. Only materialize the edit area and its warm-up ring.
+- Do not use rendered model triangles as the only data used to reconstruct editable chunks.
+- Do not allow mining, placing, selection, or block-level hit testing on model-only regions.
+- Do not put model generation, chunk conversion, meshing, or collision rebuilds on the input or drawing thread.
+- Do not add extra culling, adaptive, graphics-backend, or compression systems until the simple model/chunk pipeline is stable and measured.
+- Report incompatible features and their replacement before integration. Test each major stage and distinguish verified behavior from planned work.
