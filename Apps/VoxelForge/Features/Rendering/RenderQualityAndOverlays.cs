@@ -59,8 +59,11 @@ public partial class MainWindow
         {
             int maxLayers = _renderBackend.MaximumArrayTextureLayers;
             if (maxLayers <= 0) maxLayers = 2048;
-            return !_atlasUploadInFlight && _glUploadedAtlasRevision == _glAtlasRevision &&
-                _atlasBlockCount == _blocks.Count && _atlasMaxLayers == maxLayers;
+            return BlockAtlasReadiness.IsReady(
+                _atlasUploadInFlight,
+                _glUploadedAtlasRevision, _glAtlasRevision,
+                _atlasBlockCount, _blocks.Count,
+                _atlasMaxLayers, maxLayers);
         }
     }
     private DispatcherTimer? _atlasRetryTimer;
