@@ -316,7 +316,6 @@ public partial class MainWindow
             _deferredUpgrades.Clear();
             // Best chunk of those a slow machine does not draw just now.
             int hidden = -1;
-            bool drafting = HasManyHoles(Wanted);
             for (int i = 0; i < _cachedRenderChunkKeys.Length; i++)
             {
                 if (queued > 0 &&
@@ -349,8 +348,7 @@ public partial class MainWindow
                             horizontalRadiusChunks, verticalRadiusChunks);
                     break;
                 }
-                QueueChunkBuild(key, bypassDebounce: true,
-                    draft: drafting && !beside && !_chunkMeshesStale.Contains(key));
+                QueueChunkBuild(key, bypassDebounce: true);
                 queued++;
                 if (queued >= buildSlots) break;
             }
