@@ -31,7 +31,7 @@ public partial class MainWindow
         }
         catch (Exception error)
         {
-            // Snapshot preparation runs on the dispatcher before a worker is started.
+            // Dispatcher-side world-data capture runs before the worker is started.
             // If it throws after admission, roll back that reservation so one bad chunk
             // cannot permanently consume a worker slot or remain marked as "known".
             bool hadReservation = _chunkBuildCancellations.Remove(key, out CancellationTokenSource? pending);
