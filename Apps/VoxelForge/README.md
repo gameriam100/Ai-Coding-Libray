@@ -41,7 +41,9 @@ Turn on **Settings > Graphics > Test box**, then use **Run Full Tests** for the 
 ## Project layout
 
 - `App` — application startup.
+- `Controllers` — focused app and input controllers.
 - `Core` — shared engine and data systems.
+- `Debug` — lightweight feature event logs.
 - `Features/Building` — block tools, modes, placement, selection, and texture makers.
 - `Features` — camera, player, audio, rendering, projects, and settings.
 - `UI` — windows and controls.

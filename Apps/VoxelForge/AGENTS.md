@@ -13,7 +13,7 @@ Read this file before making any change under `Apps/VoxelForge`. These instructi
 
 ## 2. Keep changes narrow
 
-- Identify the owning subsystem before editing: `App`, `Core`, `Features`, `UI`, `Sky`, `Diagnostics`, or `Tests`.
+- Identify the owning subsystem before editing: `App`, `Controllers`, `Core`, `Features`, `UI`, `Sky`, `Debug`, `Diagnostics`, or `Tests`.
 - Prefer the smallest change that fully fixes the requested behavior. Avoid opportunistic refactors, formatting churn, renames, and unrelated cleanup.
 - Do not duplicate an existing service, cache, scheduler, renderer path, or diagnostic. Search for existing implementations first.
 - Preserve public APIs, serialized formats, save compatibility, user settings, and existing behavior unless the request explicitly requires changing them.
@@ -52,6 +52,7 @@ Read this file before making any change under `Apps/VoxelForge`. These instructi
 ## 6. Project architecture quick map
 
 - `App/`: application startup and lifecycle.
+- `Controllers/`: focused app and OS-facing controllers, including first-person pointer lock.
 - `Core/Concurrency/`: input/frame handoff and concurrency primitives.
 - `Core/Performance/`: CPU worker scheduling and performance guards.
 - `Core/Rendering/`: shared render interfaces, indexed chunk meshes, packed vertices, GPU range allocation, and render preparation.
@@ -62,7 +63,8 @@ Read this file before making any change under `Apps/VoxelForge`. These instructi
 - `Features/Projects/`: project and world persistence.
 - `UI/Windows/`: WPF window layout and lifecycle.
 - `Sky/`: sky configuration, time system, mesh, and shaders.
-- `Diagnostics/` and `Tests/`: diagnostics, benchmarks, and standalone regression checks.
+- `Debug/`: lightweight feature event logs.
+- `Diagnostics/` and `Tests/`: performance/resource diagnostics, benchmarks, and regression checks.
 - `Assets/Textures/`: built-in texture atlases. Preserve source atlas dimensions and nearest-neighbor/pixel-art expectations.
 
 ## 7. Known project constraints
