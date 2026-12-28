@@ -41,7 +41,8 @@ public static class WorldCoordinates
 
     public static int FloorMod(int value, int divisor)
     {
-        int quotient = FloorDiv(value, divisor);
-        return value - quotient * divisor;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(divisor);
+        int remainder = value % divisor;
+        return remainder < 0 ? remainder + divisor : remainder;
     }
 }
