@@ -2,7 +2,7 @@ namespace VoxelForge.Engine.World;
 
 public readonly record struct WorldRegionCoordinate(int X, int Y, int Z)
 {
-    public const int ChunksPerEdge = 4;
+    public const int ChunksPerEdge = 2;
     public const int ChunkCount = ChunksPerEdge * ChunksPerEdge * ChunksPerEdge;
 
     public static WorldRegionCoordinate FromChunk(ChunkCoordinate chunk) => new(
