@@ -48,11 +48,12 @@ internal sealed partial class VoxelOpenGlRenderer
         bool Due(int level) => Stale(level) && RegionLod.CanRetryFailedBuild(
             state.At(level).RefusedRevision, state.Revision, state.At(level).RefusedAtFree, _vertexFrees);
         bool hasChunkFallback = _chunks.TryGetValue(key, out ChunkGpuMesh? fallback) && fallback.IndexCount > 0;
-        bool needsFirstFallback = farOnly && !hasChunkFallback && swap.Level == 0 && !state.At(3).HasMesh;
+        bool hasOldDrawable = hasChunkFallback || _rayChunks.ContainsKey(key);
+        bool needsFirstFallback = !hasOldDrawable && swap.Level == 0 && !state.At(3).HasMesh;
         int build = needsFirstFallback
             ? (Due(3) ? 3 : 0)
             : Due(wanted) ? wanted : Due(swap.Level) ? swap.Level : 0;
-        bool showsNothing = farOnly && swap.Level == 0;
+        bool showsNothing = !hasOldDrawable && swap.Level == 0;
         if (build > 0 && !state.Building &&
             _farChunkBuildsInFlight < (showsNothing ? MaxFirstFarChunkBuildsInFlight : MaxFarChunkBuildsInFlight))
             StartFarChunkBuild(key, state, build);
@@ -63,7 +64,7 @@ internal sealed partial class VoxelOpenGlRenderer
 
         // A far-only draft may have no fallback vertex range at all. Establish its
         // smallest 3D form first, then refine to the distance-selected level.
-        int target = farOnly && !hasChunkFallback && swap.Level == 0 && state.At(3).HasMesh ? 3 : wanted;
+        int target = !hasOldDrawable && swap.Level == 0 && state.At(3).HasMesh ? 3 : wanted;
         bool wasSwapping = swap.Swapping;
         swap.Update(target, target == 0 ||
             (state.At(target).HasMesh && (!Stale(target) || showsNothing)), now);
