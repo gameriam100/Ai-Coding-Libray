@@ -255,3 +255,7 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 
 - Separate visible candidates from actual full-mesh, far-LOD, and transition submissions.
 - Clarify that the draw metric counts region/ray submissions, not individual chunks.
+
+## 2026-12-28 — Ray-only chunk diagnostics
+
+- Distinguish ray-only chunks from chunks with no geometry and record per-chunk proxy visibility plus submitted ray batches.
