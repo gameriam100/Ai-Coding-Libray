@@ -167,6 +167,8 @@ public partial class MainWindow
             _atlasRetryTimer.Tick += (_, _) =>
             {
                 _atlasRetryTimer.Stop();
+                SyncBlockAtlas();
+                UpdateChunkVisibility(true);
                 RequestViewportRender();
             };
         }
