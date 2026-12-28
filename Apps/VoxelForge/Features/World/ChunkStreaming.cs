@@ -322,6 +322,7 @@ public partial class MainWindow
             // A chunk that shows nothing is a hole; one waiting for full detail is already
             // represented by its far mesh. Fill holes first, except immediately beside the camera.
             _deferredUpgrades.Clear();
+            bool drafting = HasManyHoles(Wanted);
             // Best chunk of those a slow machine does not draw just now.
             int hidden = -1;
             for (int i = 0; i < _cachedRenderChunkKeys.Length; i++)
@@ -356,7 +357,8 @@ public partial class MainWindow
                             horizontalRadiusChunks, verticalRadiusChunks);
                     break;
                 }
-                QueueChunkBuild(key, bypassDebounce: true);
+                QueueChunkBuild(key, bypassDebounce: true,
+                    draft: drafting && !beside && !_chunkMeshesStale.Contains(key));
                 queued++;
                 if (queued >= buildSlots) break;
             }
