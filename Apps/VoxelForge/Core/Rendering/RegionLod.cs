@@ -75,6 +75,37 @@ internal static class RegionLod
         return MathF.Sqrt(dx * dx + dy * dy + dz * dz);
     }
 
+    /// <summary>Distance from a point to the nearest point of one 16^3 chunk.</summary>
+    public static float DistanceToChunk(float x, float y, float z, int chunkX, int chunkY, int chunkZ)
+    {
+        static float Gap(float point, int chunk) =>
+            MathF.Max(0f, MathF.Max(chunk * 16f - point, point - (chunk * 16f + 16f)));
+        float dx = Gap(x, chunkX), dy = Gap(y, chunkY), dz = Gap(z, chunkZ);
+        return MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /// <summary>
+    /// Moves far LOD transitions closer as live GPU pressure rises. The base distance is
+    /// already hardware-tier adjusted by the renderer; utilization adds a runtime signal.
+    /// </summary>
+    public static float AdaptiveSwitchDistance(float baseDistance, MemoryPressure pressure,
+        long gpuUsedBytes, long gpuCapacityBytes)
+    {
+        if (baseDistance <= 0f) return 0f;
+        float scale = pressure switch
+        {
+            MemoryPressure.Critical => 0.65f,
+            MemoryPressure.High => 0.82f,
+            _ => 1f
+        };
+        float utilization = gpuCapacityBytes > 0
+            ? Math.Clamp(gpuUsedBytes / (float)gpuCapacityBytes, 0f, 1f) : 0f;
+        if (utilization >= 0.90f) scale = Math.Min(scale, 0.65f);
+        else if (utilization >= 0.80f) scale = Math.Min(scale, 0.78f);
+        else if (utilization >= 0.70f) scale = Math.Min(scale, 0.90f);
+        return Math.Max(MinimumDistance, baseDistance * scale);
+    }
+
     /// <summary>
     /// True when part of the region lies beyond where the dot dissolve starts, so it must be
     /// drawn with the shader that can discard.
