@@ -24,6 +24,8 @@ internal sealed partial class VoxelOpenGlRenderer
         PackedVoxelVertex[]? Vertices);
 
     private readonly Dictionary<(int X, int Y, int Z), FarChunkLod> _farChunkLods = new();
+    private long FarChunkCapacityEpoch => (long)_vertexFrees + _chunkVertexBufferCapacityBytes +
+        Math.Max(0L, MemoryBudget.GpuLimitBytes - MemoryBudget.GpuBytes);
     private readonly ConcurrentQueue<FarChunkBuild> _farChunkBuilt = new();
     private int _farChunkBuildsInFlight;
     private readonly HashSet<(int X, int Y, int Z)> _farDrawnChunks = new();
@@ -46,7 +48,7 @@ internal sealed partial class VoxelOpenGlRenderer
         LevelSwap swap = state.Swap;
         bool Stale(int level) => level > 0 && state.At(level).BuiltRevision != state.Revision;
         bool Due(int level) => Stale(level) && RegionLod.CanRetryFailedBuild(
-            state.At(level).RefusedRevision, state.Revision, state.At(level).RefusedAtFree, _vertexFrees);
+            state.At(level).RefusedRevision, state.Revision, state.At(level).RefusedAtCapacityEpoch, FarChunkCapacityEpoch);
         bool hasChunkFallback = _chunks.TryGetValue(key, out ChunkGpuMesh? fallback) && fallback.IndexCount > 0;
         bool hasOldDrawable = hasChunkFallback || _rayChunks.ContainsKey(key);
         bool needsFirstFallback = !hasOldDrawable && swap.Level == 0 && !state.At(3).HasMesh;
@@ -137,7 +139,7 @@ internal sealed partial class VoxelOpenGlRenderer
             if (build.Vertices is null)
             {
                 mesh.RefusedRevision = build.Revision;
-                mesh.RefusedAtFree = _vertexFrees;
+                mesh.RefusedAtCapacityEpoch = FarChunkCapacityEpoch;
                 System.Diagnostics.Trace.WriteLine(
                     $"[VoxelForge far-chunk LOD build refusal] chunk={build.Chunk} level={build.Level} revision={build.Revision} reason=mesh-build-failed");
                 continue;
@@ -148,7 +150,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 // unexpected empty result as a failed build so the old representation
                 // is not replaced by an invisible mesh.
                 mesh.RefusedRevision = build.Revision;
-                mesh.RefusedAtFree = _vertexFrees;
+                mesh.RefusedAtCapacityEpoch = FarChunkCapacityEpoch;
                 System.Diagnostics.Trace.WriteLine(
                     $"[VoxelForge far-chunk LOD build refusal] chunk={build.Chunk} level={build.Level} revision={build.Revision} reason=empty-output");
                 continue;
@@ -178,7 +180,7 @@ internal sealed partial class VoxelOpenGlRenderer
             Interlocked.Exchange(ref _lastRejectedUploadBytes, (long)vertices.Length * BytesPerVertex);
             MemoryBudget.NoteGpuRefusal(capacity);
             mesh.RefusedRevision = build.Revision;
-            mesh.RefusedAtFree = _vertexFrees;
+            mesh.RefusedAtCapacityEpoch = FarChunkCapacityEpoch;
             System.Diagnostics.Trace.WriteLine(
                 $"[VoxelForge far-chunk LOD refusal] chunk={build.Chunk} level={build.Level} reason=vertex-buffer-capacity " +
                 $"bytes={(long)vertices.Length * BytesPerVertex} existingMeshRetained={mesh.HasMesh}");
@@ -198,7 +200,7 @@ internal sealed partial class VoxelOpenGlRenderer
             Interlocked.Exchange(ref _lastRejectedUploadBytes, (long)vertices.Length * BytesPerVertex);
             MemoryBudget.NoteGpuRefusal(capacity);
             mesh.RefusedRevision = build.Revision;
-            mesh.RefusedAtFree = _vertexFrees;
+            mesh.RefusedAtCapacityEpoch = FarChunkCapacityEpoch;
             System.Diagnostics.Trace.WriteLine(
                 $"[VoxelForge far-chunk LOD refusal] chunk={build.Chunk} level={build.Level} revision={build.Revision} reason=driver-upload-failed bytes={(long)vertices.Length * BytesPerVertex}");
             return false;
@@ -246,12 +248,12 @@ internal sealed partial class VoxelOpenGlRenderer
         victim.Swap.Drop();
         for (int level = 1; level <= RegionLod.Levels; level++)
             FreeFarMesh(victim.At(level), forget: true);
-        long refusedAtFree = _vertexFrees;
+        long refusedAtFree = FarChunkCapacityEpoch;
         for (int level = 1; level <= RegionLod.Levels; level++)
         {
             FarMesh mesh = victim.At(level);
             mesh.RefusedRevision = victim.Revision;
-            mesh.RefusedAtFree = refusedAtFree;
+            mesh.RefusedAtCapacityEpoch = refusedAtFree;
         }
         System.Diagnostics.Trace.WriteLine(
             $"[VoxelForge GPU far-chunk LOD eviction] chunk={victimKey} reason=vertex-buffer pressure fallbackRetained=true");
