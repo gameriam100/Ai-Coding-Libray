@@ -63,6 +63,11 @@ public partial class MainWindow
         if (!_renderChunksEnabled) return;
         // Layer bases captured below must match the atlas the renderer will hold.
         SyncBlockAtlas();
+        if (!IsBlockAtlasReady)
+        {
+            _chunkBuildQueueDirty = true;
+            return;
+        }
         // Always take the key out: a short-circuit here left built chunks "urgent" for
         // ever, which kept the streaming loop running after every edit.
         bool urgent = _urgentChunkBuilds.Remove(key) | bypassDebounce;
