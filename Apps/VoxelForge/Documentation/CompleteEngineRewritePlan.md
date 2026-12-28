@@ -53,7 +53,7 @@ The visible model is never the only copy of world data. Both representations com
 
 16. **Make render distance control both representations** — Apply horizontal and vertical limits to model tiles and editable chunks around the player. Prioritize immediate edit/collision chunks, the chunk-materialization warm-up ring, visible model tiles, then distant model generation. Do not prepare editable chunks across the entire render distance.
 17. **Return distant areas to model representation safely** — When the player moves away, retain recently used chunks for a short cache period, then build/update the model tile from the latest canonical source revision. Keep chunk data until the model is ready; atomically switch and release editable mesh/collision resources only after ownership transfers. Never discard edits during dematerialization.
-18. **Budget culling, GPU uploads, and memory together** — Cull model tiles by bounds, then cull editable chunks individually. Keep model and chunk resource budgets under one manager. Limit model builds, chunk conversions, active worker jobs, upload bytes/time per frame, and retained chunk cache. Protect the active view and the conversion warm-up ring from eviction. A full GPU or RAM budget must defer far work rather than freeze input or evict nearby editable data.
+18. **Apply low-cost far rendering and budget all resources together** — Disable shadow casting for distant model tiles and distant chunks; generate/use shadows only for the close gameplay ring. Use higher texture mip levels, shared basic far materials, and simple lighting with no expensive specular or extra far-material passes. Blend far model silhouettes into atmospheric fog at the configured render edge. Add a small load/unload hysteresis buffer: prepare tiles just inside the visible edge and retain them slightly beyond it, while fog keeps the actual visible boundary fixed. Cull model tiles by bounds and editable chunks individually. Limit model builds, chunk conversions, active worker jobs, shadow work, upload bytes/time per frame, and retained memory. Protect the active view and conversion warm-up ring from eviction. A full GPU or RAM budget must defer far work rather than freeze input or evict nearby editable data.
 
 ### Phase 6 — integrate, test, and switch
 
@@ -81,6 +81,15 @@ The canonical source contains enough exact information to reproduce both render 
 - Keep per-chunk revision, mesh, collider, and resource ownership.
 - Edits update canonical source data and active chunk state in one transaction; only affected chunks and necessary boundary neighbors are rebuilt.
 - A chunk may be unloaded after its edit state is committed and the replacement model tile is ready.
+
+### Far rendering quality and edge behavior
+
+- **Shadows:** far 3D model tiles and distant chunks do not cast shadows. Only the close gameplay ring contributes shadow casters and shadow-map work. Shadow distance follows the same active representation/range manager; do not maintain a separate far-shadow distance that can disagree with render distance.
+- **Far shaders:** use a simple far-material variant with basic diffuse/ambient lighting. Disable expensive specular response and additional material passes for distant representations. Avoid per-model shader variants that increase state changes.
+- **Textures/materials:** select lower-resolution mip levels as distance increases, with safe mip selection and filtering. Share a small set of far materials/texture bindings across model tiles and distant chunks. Keep near materials and texture quality unchanged.
+- **Fog:** blend distant model colors and silhouettes into atmospheric fog that matches the current sky/horizon. Fog is a visual boundary treatment only; it must not alter canonical data, chunk conversion, edit reach, collision, or streaming ownership.
+- **Hysteresis:** begin loading/refreshing visible model tiles just inside the configured render edge. Retain already-loaded tiles a small distance beyond that edge before unloading. Keep the actual visible limit at the configured distance using fog/fade, so the buffer prevents pop-in without silently increasing render distance.
+- **No duplicate owners:** the far shader, fog, and shadow rules apply according to the same ModelOnly/PreparingChunks/EditableChunks state. They are not additional render-distance controllers.
 
 ### Transition and interaction rules
 
@@ -113,6 +122,9 @@ Prioritize: (1) current edits and their affected data, (2) collision and chunk m
 - Model-only and preparing regions reject mining and placing at the engine transaction layer.
 - Infinite block range is removed; mining and placement obey the finite 4-world-block cap.
 - Model/chunk transitions have no holes, overlap, lost edits, or repeated thrashing.
+- Distant model tiles/chunks do not cast shadows; shadow-map work is limited to the close gameplay ring.
+- Far materials use simple lighting, shared material state, and distance-appropriate texture mips; near material quality remains unchanged.
+- Atmospheric fog hides the outer model edge without changing world data or render-distance ownership; hysteresis prevents edge popping while respecting the configured visible limit.
 - Chunk revisions prevent stale models, chunks, meshes, and colliders from publishing.
 - Render distance applies horizontally and vertically to both representations.
 - Worker queues, conversion jobs, model generation, GPU uploads, and memory use stay bounded.
@@ -127,5 +139,7 @@ Prioritize: (1) current edits and their affected data, (2) collision and chunk m
 - Do not use rendered model triangles as the only data used to reconstruct editable chunks.
 - Do not allow mining, placing, selection, or block-level hit testing on model-only regions.
 - Do not put model generation, chunk conversion, meshing, or collision rebuilds on the input or drawing thread.
+- Do not render far model/chunk shadow casters or enable expensive far shader passes by default.
+- Do not let fog or hysteresis silently expand the configured visible render distance.
 - Do not add extra culling, adaptive, graphics-backend, or compression systems until the simple model/chunk pipeline is stable and measured.
 - Report incompatible features and their replacement before integration. Test each major stage and distinguish verified behavior from planned work.
