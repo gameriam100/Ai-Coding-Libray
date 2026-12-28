@@ -99,3 +99,13 @@ The model mesh is not the source of truth. The canonical region payload/generati
 Interaction is finite: remove all infinite-range paths and start with a hard maximum of 4 world blocks for both mining and placing. ModelOnly and PreparingChunks regions reject selection and edits at the engine transaction layer. Start chunk preparation at least one 16-block chunk before the player can reach that interaction boundary.
 
 The representation manager owns ModelOnly, PreparingChunks, EditableChunks, and ReturningToModel transitions with hysteresis. Render distance, culling, collision residency, memory/eviction, and GPU upload budgets all use this same ownership state. Chunks may return to model representation only after edits are committed and the updated model is ready.
+
+## Far model visual-cost plan
+
+The far-rendering plan now includes three low-end GPU measures, owned by the shared model/chunk distance manager:
+
+1. **Shadows:** distant model tiles and distant chunks do not cast shadows. Restrict shadow-map work to the close gameplay ring.
+2. **Shaders and textures:** far representations use simple lighting without expensive specular or extra material passes, a small shared material set, and progressively lower-resolution texture mips. Preserve near-quality materials.
+3. **Outer edge:** blend far model silhouettes into sky-matched atmospheric fog. Use a small residency hysteresis buffer so models are prepared just inside the configured render edge and retained slightly beyond it before unload. Fog keeps the visible limit unchanged.
+
+These are plan requirements, not implemented or measured optimizations yet. Validate GPU shadow cost, material state changes, mip selection, fog seams, and edge flicker on the target PC after the model-to-chunk pipeline exists.
