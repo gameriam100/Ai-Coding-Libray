@@ -398,7 +398,12 @@ internal sealed partial class VoxelOpenGlRenderer
         Vector3 sunDirection, float ambientIntensity, float directIntensity, Vector3 sunColor)
     {
         if (Volatile.Read(ref _rayChunkDrawingEnabled) == 0 || _rayPlain.Handle == 0 || _rayChunks.Count == 0)
+        {
+            Interlocked.Exchange(ref _lastRayVoxelInstanceCount, 0);
+            Volatile.Write(ref _lastRayVoxelBatchCount, 0);
+            Interlocked.Exchange(ref _lastRayVoxelProxyVertexCount, 0);
             return (0, 0);
+        }
 
         // Boxes the near plane can cut are drawn from the inside.
         float margin = camera.NearPlane * 2f + 0.05f;
