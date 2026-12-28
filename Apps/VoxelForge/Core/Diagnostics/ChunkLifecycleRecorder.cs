@@ -35,6 +35,19 @@ internal static class ChunkLifecycleRecorder
         }
     }
 
+    private static long _lastFrameRecordTicks;
+
+    public static void RecordFrameIfDue(int resident, int drawable, int frustumCulled,
+        int caveCulled, int missingFarFallback)
+    {
+        long now = Stopwatch.GetTimestamp();
+        long previous = Interlocked.Read(ref _lastFrameRecordTicks);
+        if (previous != 0 && (now - previous) < Stopwatch.Frequency) return;
+        if (Interlocked.CompareExchange(ref _lastFrameRecordTicks, now, previous) != previous) return;
+        Record("draw-frame", (0, 0, 0), resident, drawable,
+            $"frustum={frustumCulled}; cave={caveCulled}; missingFar={missingFarFallback}");
+    }
+
     public static ChunkLifecycleEvent[] Snapshot()
     {
         lock (Sync)
@@ -60,7 +73,7 @@ internal static class ChunkLifecycleRecorder
             "Stage counts: " + string.Join(", ", counts.Select(pair => $"{pair.Key}={pair.Value}")),
             "Recent events (oldest to newest):"
         };
-        foreach (ChunkLifecycleEvent entry in events)
+        foreach (ChunkLifecycleEvent entry in events.TakeLast(40))
         {
             double ageMs = Math.Max(0, (Stopwatch.GetTimestamp() - entry.TimestampTicks) *
                 1000.0 / Stopwatch.Frequency);
@@ -79,6 +92,7 @@ internal static class ChunkLifecycleRecorder
             _next = 0;
             _count = 0;
             _sequence = 0;
+            _lastFrameRecordTicks = 0;
         }
     }
 }
