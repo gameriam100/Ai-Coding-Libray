@@ -3,9 +3,8 @@ namespace VoxelForge.Native;
 internal enum FarLodPressure { Normal, High, Critical }
 
 /// <summary>
-/// Rules for swapping a 32^3 region between its chunks (level 0) and its far meshes
-/// (1 = blocks, 2 = cubes of 2x2x2 blocks, 3 = cubes of 4x4x4), and for choosing what to
-/// give up when GPU memory runs out.
+/// Rules for swapping one 16^3 chunk between its original mesh (level 0) and its independent
+/// far meshes (1 = blocks, 2 = cubes of 2x2x2 blocks, 3 = cubes of 4x4x4).
 /// </summary>
 internal static class RegionLod
 {
@@ -46,7 +45,7 @@ internal static class RegionLod
     /// <summary>Blocks per cube edge of a far level: full blocks, then 2^3, then 4^3.</summary>
     public static int CubeSize(int level) => level <= 1 ? 1 : 1 << (level - 1);
 
-    /// <summary>A region keeps its current level inside the hysteresis band.</summary>
+    /// <summary>A chunk keeps its current level inside the hysteresis band.</summary>
     public static int Level(int current, float distance, float switchDistance)
     {
         int level = 0;
@@ -56,8 +55,8 @@ internal static class RegionLod
     }
 
     /// <summary>
-    /// The level a region should show. A chunk with far data only forces a far mesh; such a
-    /// mesh does not count for the hysteresis, so a near region goes back to its chunks.
+    /// The level a chunk should show. A chunk with far data only forces a far mesh; such a
+    /// mesh does not count for the hysteresis, so a near chunk goes back to its fallback mesh.
     /// </summary>
     /// <param name="forced">The last result's value for this region.</param>
     public static (int Level, bool Forced) Wanted(int shown, bool forced, float distance, float switchDistance,
@@ -130,7 +129,7 @@ internal static class RegionLod
 }
 
 /// <summary>
-/// The cross-dissolve between two levels. The 16 dot values of the edge pattern are split:
+/// The per-chunk cross-dissolve between two levels. The 16 dot values of the edge pattern are split:
 /// the incoming level shows the dots below the step, the outgoing one the rest, so together
 /// they cover every pixel once.
 /// </summary>
@@ -150,7 +149,7 @@ internal static class RegionFade
     public static bool Keeps(int code, int dot) => code == 0 || (code >= Incoming) == (dot < (code & 31));
 }
 
-/// <summary>Which level a region shows, and the one it is dissolving from.</summary>
+/// <summary>Which level a chunk shows, and the one it is dissolving from.</summary>
 internal sealed class LevelSwap
 {
     private double _started;
