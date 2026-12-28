@@ -1,5 +1,7 @@
 namespace VoxelForge.Native;
 
+internal enum FarLodPressure { Normal, High, Critical }
+
 /// <summary>
 /// Rules for swapping a 32^3 region between its chunks (level 0) and its far meshes
 /// (1 = blocks, 2 = cubes of 2x2x2 blocks, 3 = cubes of 4x4x4), and for choosing what to
@@ -88,14 +90,14 @@ internal static class RegionLod
     /// Moves far LOD transitions closer as live GPU pressure rises. The base distance is
     /// already hardware-tier adjusted by the renderer; utilization adds a runtime signal.
     /// </summary>
-    public static float AdaptiveSwitchDistance(float baseDistance, MemoryPressure pressure,
+    public static float AdaptiveSwitchDistance(float baseDistance, FarLodPressure pressure,
         long gpuUsedBytes, long gpuCapacityBytes)
     {
         if (baseDistance <= 0f) return 0f;
         float scale = pressure switch
         {
-            MemoryPressure.Critical => 0.65f,
-            MemoryPressure.High => 0.82f,
+            FarLodPressure.Critical => 0.65f,
+            FarLodPressure.High => 0.82f,
             _ => 1f
         };
         float utilization = gpuCapacityBytes > 0
