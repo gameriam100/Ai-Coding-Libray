@@ -12,6 +12,7 @@ The replacement engine is being built beside the current app. The current render
 | Legacy near/far chunk renderer | Existing far LOD ownership conflicts with model-only distant regions and editable near chunks. | Replace with one representation-state manager: ModelOnly, PreparingChunks, EditableChunks, ReturningToModel. One owner per region. |
 | Region/cave culling and render caches | Existing culling is tied to old region and far-chunk draw lists. | Rebuild culling around bounded model tiles and individually owned editable chunks. Reuse only tested algorithms that respect the new ownership states. |
 | GPU/RAM budgets and eviction | Existing resource rules assume legacy resident chunks and far-region meshes. | Use one budget manager for model tiles, materialized chunks, meshes, and colliders. Protect the edit area and chunk warm-up ring from eviction. |
+| Far shadow, material, and edge effects | Legacy rendering features can schedule shadows, shader variants, texture bindings, and distance fades independently of model/chunk ownership. | Replace with distance-tiered render policy: only the close gameplay ring casts shadows; far representations use shared simple materials, lower texture mips, and no expensive specular/extra passes. Fog controls the visible edge while a small residency hysteresis buffer prevents pop-in. |
 | Collision occupancy projection | Existing projection reads legacy stores and may cover more data than the new edit residency. | Rebuild collision from canonical region data for nearby/prepared chunks. A model-only region is not editable block collision authority. |
 | Placement, mining, selection, undo, and project save/load | Existing paths are coupled to MainWindow and old stores; long/infinite reach may bypass the representation state. | Route every edit through engine transactions, enforce the 4-world-block maximum in the engine, and reject ModelOnly/PreparingChunks targets. Preserve import/export with explicit adapters. |
 
@@ -38,3 +39,13 @@ The initial hard mining and placement maximum is 4 world blocks; there is no inf
 Render distance applies horizontally and vertically to model tiles and editable chunks. Only the local edit/collision area plus a warm-up ring is materialized as chunks. Farther areas remain model-only. One shared manager controls representation ownership, render distance, streaming priority, culling, memory budgets, upload limits, and eviction.
 
 Every derived result records its source revisions and may publish only if they still match. Changes invalidate the affected chunk, boundary neighbors where required, and only the model tile(s) covering changed source data. No synchronous conversion or model rebuild may run in input/draw callbacks.
+
+
+## Far rendering quality rules
+
+- Far model tiles and distant chunks are not shadow casters. Limit shadow-map rendering to the close gameplay ring and use the same distance/representation manager that controls model-to-chunk ownership.
+- Far representations use a lightweight shader/material variant: basic lighting, no expensive specular response, no additional material passes, and a small shared material set to reduce state changes.
+- Select lower-resolution texture mips as distance increases. Keep near materials and texture quality unchanged.
+- Blend the outer model silhouettes into atmospheric fog matched to the sky/horizon. Fog is purely visual and must not affect canonical data, edit reach, collision, or model/chunk conversion.
+- Load/refresh model tiles just inside the configured edge and retain them slightly beyond it before unloading. Fog keeps the visible distance at the configured limit; hysteresis only stabilizes residency.
+- Do not introduce separate shadow distance, fog distance, or model residency controllers. All derive from the shared render-distance/representation policy.
