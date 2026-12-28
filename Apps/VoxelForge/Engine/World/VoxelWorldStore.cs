@@ -6,16 +6,18 @@ public readonly record struct VoxelWorldCoordinate(int X, int Y, int Z);
 
 public sealed class WorldChangeSet
 {
-    internal WorldChangeSet(long worldRevision, int changedVoxelCount, ChunkRevision[] changedChunks)
+    internal WorldChangeSet(long worldRevision, int changedVoxelCount, ChunkRevision[] changedChunks, RegionRevision[] changedRegions)
     {
         WorldRevision = worldRevision;
         ChangedVoxelCount = changedVoxelCount;
         ChangedChunks = Array.AsReadOnly(changedChunks);
+        ChangedRegions = Array.AsReadOnly(changedRegions);
     }
 
     public long WorldRevision { get; }
     public int ChangedVoxelCount { get; }
     public IReadOnlyList<ChunkRevision> ChangedChunks { get; }
+    public IReadOnlyList<RegionRevision> ChangedRegions { get; }
     public bool Changed => ChangedVoxelCount != 0 || ChangedChunks.Count != 0;
 }
 
@@ -30,6 +32,7 @@ public sealed class VoxelWorldStore
     private readonly object _sync = new();
     private readonly Dictionary<ChunkCoordinate, ChunkState> _chunks = new();
     private readonly Dictionary<ChunkCoordinate, long> _revisionLedger = new();
+    private readonly Dictionary<WorldRegionCoordinate, long> _regionRevisionLedger = new();
     private readonly Dictionary<ulong, CustomShapeDescriptor> _shapeDescriptors = new();
     private readonly Dictionary<ChunkCoordinate, Dictionary<ulong, MicroVoxelRegionDescriptor>> _microVoxelRegions = new();
     private long _worldRevision;
@@ -148,7 +151,7 @@ public sealed class VoxelWorldStore
         lock (_sync)
         {
             if (finalEdits.Count == 0)
-                return new WorldChangeSet(_worldRevision, 0, Array.Empty<ChunkRevision>());
+                return new WorldChangeSet(_worldRevision, 0, Array.Empty<ChunkRevision>(), Array.Empty<RegionRevision>());
 
             foreach (VoxelCell cell in finalEdits.Values)
                 if (cell.Kind == VoxelCellKind.CustomShape && !_shapeDescriptors.ContainsKey(cell.ShapeDescriptorId))
@@ -190,7 +193,7 @@ public sealed class VoxelWorldStore
             }
 
             if (changedVoxelCount == 0)
-                return new WorldChangeSet(_worldRevision, 0, Array.Empty<ChunkRevision>());
+                return new WorldChangeSet(_worldRevision, 0, Array.Empty<ChunkRevision>(), Array.Empty<RegionRevision>());
 
             var revisions = new List<ChunkRevision>(changedChunks.Count);
             foreach (ChunkCoordinate coordinate in changedChunks
@@ -198,14 +201,13 @@ public sealed class VoxelWorldStore
                 .ThenBy(value => value.Y)
                 .ThenBy(value => value.Z))
             {
-                long revision = checked(_revisionLedger.GetValueOrDefault(coordinate) + 1);
-                _revisionLedger[coordinate] = revision;
+                revisions.Add(AdvanceChunkRevisionLocked(coordinate));
                 RemoveChunkIfEmptyLocked(coordinate);
-                revisions.Add(new ChunkRevision(coordinate, revision));
             }
 
+            RegionRevision[] regionRevisions = AdvanceRegionRevisionsLocked(changedChunks);
             _worldRevision = checked(_worldRevision + 1);
-            return new WorldChangeSet(_worldRevision, changedVoxelCount, revisions.ToArray());
+            return new WorldChangeSet(_worldRevision, changedVoxelCount, revisions.ToArray(), regionRevisions);
         }
     }
 
@@ -225,16 +227,16 @@ public sealed class VoxelWorldStore
 
             if (regions.TryGetValue(descriptor.Id, out MicroVoxelRegionDescriptor? previous) &&
                 ReferenceEquals(previous, descriptor))
-                return new WorldChangeSet(_worldRevision, 0, Array.Empty<ChunkRevision>());
+                return new WorldChangeSet(_worldRevision, 0, Array.Empty<ChunkRevision>(), Array.Empty<RegionRevision>());
 
             regions[descriptor.Id] = descriptor;
             if (!_chunks.ContainsKey(descriptor.OwnerChunk))
                 _chunks.Add(descriptor.OwnerChunk, new ChunkState());
 
-            long revision = checked(_revisionLedger.GetValueOrDefault(descriptor.OwnerChunk) + 1);
-            _revisionLedger[descriptor.OwnerChunk] = revision;
+            ChunkRevision chunkRevision = AdvanceChunkRevisionLocked(descriptor.OwnerChunk);
+            RegionRevision regionRevision = AdvanceRegionRevisionLocked(WorldRegionCoordinate.FromChunk(descriptor.OwnerChunk));
             _worldRevision = checked(_worldRevision + 1);
-            return new WorldChangeSet(_worldRevision, 0, [new ChunkRevision(descriptor.OwnerChunk, revision)]);
+            return new WorldChangeSet(_worldRevision, 0, [chunkRevision], [regionRevision]);
         }
     }
 
@@ -244,16 +246,16 @@ public sealed class VoxelWorldStore
         {
             if (!_microVoxelRegions.TryGetValue(ownerChunk, out Dictionary<ulong, MicroVoxelRegionDescriptor>? regions) ||
                 !regions.Remove(descriptorId))
-                return new WorldChangeSet(_worldRevision, 0, Array.Empty<ChunkRevision>());
+                return new WorldChangeSet(_worldRevision, 0, Array.Empty<ChunkRevision>(), Array.Empty<RegionRevision>());
 
             if (regions.Count == 0)
                 _microVoxelRegions.Remove(ownerChunk);
 
-            long revision = checked(_revisionLedger.GetValueOrDefault(ownerChunk) + 1);
-            _revisionLedger[ownerChunk] = revision;
+            ChunkRevision chunkRevision = AdvanceChunkRevisionLocked(ownerChunk);
+            RegionRevision regionRevision = AdvanceRegionRevisionLocked(WorldRegionCoordinate.FromChunk(ownerChunk));
             RemoveChunkIfEmptyLocked(ownerChunk);
             _worldRevision = checked(_worldRevision + 1);
-            return new WorldChangeSet(_worldRevision, 0, [new ChunkRevision(ownerChunk, revision)]);
+            return new WorldChangeSet(_worldRevision, 0, [chunkRevision], [regionRevision]);
         }
     }
 
@@ -275,6 +277,32 @@ public sealed class VoxelWorldStore
 
         lock (_sync)
             return ordered.Select(CaptureSnapshotLocked).ToArray();
+    }
+
+    public WorldRegionSnapshot CaptureRegionSnapshot(WorldRegionCoordinate coordinate)
+    {
+        lock (_sync)
+        {
+            VoxelChunkSnapshot[] chunks = _chunks.Keys
+                .Where(chunk => WorldRegionCoordinate.FromChunk(chunk) == coordinate)
+                .OrderBy(chunk => chunk.X)
+                .ThenBy(chunk => chunk.Y)
+                .ThenBy(chunk => chunk.Z)
+                .Select(CaptureSnapshotLocked)
+                .ToArray();
+
+            return new WorldRegionSnapshot(
+                coordinate,
+                _regionRevisionLedger.GetValueOrDefault(coordinate),
+                chunks);
+        }
+    }
+
+    public bool IsCurrent(WorldRegionSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        lock (_sync)
+            return _regionRevisionLedger.GetValueOrDefault(snapshot.Coordinate) == snapshot.Revision;
     }
 
     public bool IsCurrent(VoxelChunkSnapshot snapshot)
@@ -323,6 +351,30 @@ public sealed class VoxelWorldStore
 
         bool hasData = (chunk?.OccupiedCount ?? 0) > 0 || microRegions.Length > 0;
         return new VoxelChunkSnapshot(coordinate, revision, cells, hasData, shapes, microRegions);
+    }
+
+    private ChunkRevision AdvanceChunkRevisionLocked(ChunkCoordinate coordinate)
+    {
+        long revision = checked(_revisionLedger.GetValueOrDefault(coordinate) + 1);
+        _revisionLedger[coordinate] = revision;
+        return new ChunkRevision(coordinate, revision);
+    }
+
+    private RegionRevision[] AdvanceRegionRevisionsLocked(IEnumerable<ChunkCoordinate> changedChunks) =>
+        changedChunks
+            .Select(WorldRegionCoordinate.FromChunk)
+            .Distinct()
+            .OrderBy(region => region.X)
+            .ThenBy(region => region.Y)
+            .ThenBy(region => region.Z)
+            .Select(AdvanceRegionRevisionLocked)
+            .ToArray();
+
+    private RegionRevision AdvanceRegionRevisionLocked(WorldRegionCoordinate coordinate)
+    {
+        long revision = checked(_regionRevisionLedger.GetValueOrDefault(coordinate) + 1);
+        _regionRevisionLedger[coordinate] = revision;
+        return new RegionRevision(coordinate, revision);
     }
 
     private void RemoveChunkIfEmptyLocked(ChunkCoordinate coordinate)
