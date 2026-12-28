@@ -110,7 +110,8 @@ public partial class MainWindow : Window
             timestamp => Interlocked.Exchange(ref _lastInteractiveInputTimestamp, timestamp),
             RequestViewportRender,
             MoveCameraForSimulation,
-            _performancePhases);
+            _performancePhases,
+            speed => _positionalAudio?.SetMovementSpeed(speed));
         _rawMouseInput = new RawMouseInputService(
             this,
             () => _isInteractive && !_interactiveMenuOpen && IsActive,
@@ -234,6 +235,7 @@ public partial class MainWindow : Window
         // Movement, edit-queue and particle timers are started only while active.
         Loaded += (_, _) =>
         {
+            InitializePositionalAudio();
             UpdateCamera();
             UpdateSelectionActionDescription();
             if (_editorStateInitialized) UpdateChunkVisibility(true);
