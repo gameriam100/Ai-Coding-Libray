@@ -22,6 +22,10 @@ internal static class ChunkLifecycleRecorderDiagnostics
         string report = ChunkLifecycleRecorder.BuildReport();
         Check(report.Contains("gpu-uploaded=1") && report.Contains("upload-queued=1"),
             "Lifecycle report must include per-stage counts.");
+        ChunkLifecycleRecorder.RecordOnce("drawn", key);
+        ChunkLifecycleRecorder.RecordOnce("drawn", key);
+        Check(ChunkLifecycleRecorder.Snapshot().Count(entry => entry.Stage == "drawn") == 1,
+            "Per-chunk draw/culling markers must be recorded only once.");
 
         ChunkLifecycleRecorder.ResetForTests();
         for (int i = 0; i < 600; i++)
