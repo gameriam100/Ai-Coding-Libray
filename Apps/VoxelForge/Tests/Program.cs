@@ -14,6 +14,7 @@ internal static class Program
             NewEngineModelPipelineDiagnostics.RunAll();
             NewEngineModelBuilderDiagnostics.RunAll();
             NewEngineRenderDistanceBudgetDiagnostics.RunAll();
+            NewEngineHostingDiagnostics.RunAll();
             BlockAtlasReadinessDiagnostics.RunAll();
             ChunkLifecycleRecorderDiagnostics.RunAll();
             NewEngineChunkMaterializationDiagnostics.RunAll();
