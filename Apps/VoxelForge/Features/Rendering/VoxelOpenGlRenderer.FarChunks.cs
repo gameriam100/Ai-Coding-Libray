@@ -49,8 +49,9 @@ internal sealed partial class VoxelOpenGlRenderer
             state.At(level).RefusedRevision, state.Revision, state.At(level).RefusedAtFree, _vertexFrees);
         bool hasChunkFallback = _chunks.TryGetValue(key, out ChunkGpuMesh? fallback) && fallback.IndexCount > 0;
         bool needsFirstFallback = farOnly && !hasChunkFallback && swap.Level == 0 && !state.At(3).HasMesh;
-        int build = Due(wanted) ? wanted : Due(swap.Level) ? swap.Level : 0;
-        if (needsFirstFallback && Due(3)) build = 3;
+        int build = needsFirstFallback
+            ? (Due(3) ? 3 : 0)
+            : Due(wanted) ? wanted : Due(swap.Level) ? swap.Level : 0;
         bool showsNothing = farOnly && swap.Level == 0;
         if (build > 0 && !state.Building &&
             _farChunkBuildsInFlight < (showsNothing ? MaxFirstFarChunkBuildsInFlight : MaxFarChunkBuildsInFlight))
