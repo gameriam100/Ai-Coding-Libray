@@ -131,3 +131,10 @@ Remaining compatibility blockers:
 - The model-build coordinator currently depends on an injected `IRegionModelBuilder`; a production builder for ordinary blocks, custom shapes, and microvoxels is not implemented.
 - Chunk materialization is not yet a separate bounded cache/service; canonical source and live chunk residency are not fully separated.
 - The new engine is not connected to WPF/OpenTK or the player's edit tools.
+
+
+## Initial far model geometry implementation
+
+The replacement now has an injected model-build worker pipeline plus a default CPU builder for ordinary solid blocks. It removes hidden faces within a tile and across adjacent chunk/tile boundaries using eight core chunk snapshots and 24 six-face halo snapshots. Results are revision-checked before they enter a bounded ready queue; an emptied region produces an explicit empty model result so deleted geometry can be removed safely.
+
+The initial builder deliberately throws a clear unsupported-payload error when a tile contains custom 3D shapes or microvoxels. It does not approximate those features as cubes or silently omit them. Those two geometry paths, GPU upload/rendering, and real residency/cache integration remain open. The model path is therefore functional for standard solid blocks only at this stage.
