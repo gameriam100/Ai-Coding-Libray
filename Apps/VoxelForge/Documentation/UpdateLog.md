@@ -284,3 +284,4 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 ## 2026-12-28 — Remove per-frame ray-batch log traffic
 
 - Keep lifecycle history for meaningful chunk events; ray batch totals remain in renderer counters.
+- Populate the third test tile so the model pipeline verifies the two-tile burst cap.
