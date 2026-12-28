@@ -289,22 +289,53 @@ internal static class FarRegionMesher
     }
 
     /// <summary>
-    /// Builds a temporary, chunk-local far representation in the owning 32^3 region's
-    /// coordinate space. It is uploaded with the far-only chunk and keeps it drawable
-    /// until the asynchronous merged-region mesh is ready.
+    /// Builds one independently owned chunk mesh. The input contains exactly one chunk;
+    /// neighboring chunk data is never consulted, so boundary faces remain owned by this
+    /// chunk and cannot disappear when another chunk is rebuilt or evicted.
+    /// Vertices are placed in the owning 32^3 region's coordinate space for the existing
+    /// region transform, but the geometry is clipped to this chunk's 16^3 bounds.
     /// </summary>
-    public static PackedVoxelVertex[] BuildChunkFallback(FarChunk chunk, int chunkX, int chunkY, int chunkZ,
-        CancellationToken token = default)
+    public static PackedVoxelVertex[] BuildChunkLod(FarChunk chunk, int chunkX, int chunkY, int chunkZ,
+        int level, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(chunk);
+        if (level is < 1 or > RegionLod.Levels)
+            throw new ArgumentOutOfRangeException(nameof(level));
+
         var output = new List<PackedVoxelVertex>();
-        int localX = chunkX & 1, localY = chunkY & 1, localZ = chunkZ & 1;
-        // This is a short-lived bridge while the merged region mesh is built. Use LOD2
-        // for ordinary cubes to avoid paying for a duplicate full-detail mesh; partial
-        // shapes still retain their four-by-four-by-four proxy detail.
-        Build((x, y, z) => x == localX && y == localY && z == localZ ? chunk : null,
-            output, token, level: 2);
+        // Build at the origin of the 32^3 region. Since a chunk is 16^3 and all
+        // coarse cube widths (1, 2, 4) divide 16, no coarse cell can cross its boundary.
+        // Supplying no adjacent chunks deliberately preserves all six boundary faces.
+        Build((x, y, z) => x == 0 && y == 0 && z == 0 ? chunk : null,
+            output, token, level: level);
+
+        int offsetX = (chunkX & 1) * 16;
+        int offsetY = (chunkY & 1) * 16;
+        int offsetZ = (chunkZ & 1) * 16;
+        if ((offsetX | offsetY | offsetZ) != 0)
+        {
+            for (int i = 0; i < output.Count; i++)
+            {
+                if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
+                PackedVoxelVertex vertex = output[i];
+                vertex.X = ShiftRegionPosition(vertex.X, offsetX);
+                vertex.Y = ShiftRegionPosition(vertex.Y, offsetY);
+                vertex.Z = ShiftRegionPosition(vertex.Z, offsetZ);
+                output[i] = vertex;
+            }
+        }
         return output.ToArray();
+    }
+
+    /// <summary>Compatibility fallback for far-only chunks; the regular path now uses all three levels.</summary>
+    public static PackedVoxelVertex[] BuildChunkFallback(FarChunk chunk, int chunkX, int chunkY, int chunkZ,
+        CancellationToken token = default) => BuildChunkLod(chunk, chunkX, chunkY, chunkZ, level: 2, token);
+
+    private static ushort ShiftRegionPosition(ushort packed, int offset)
+    {
+        float shifted = (PackedVoxelVertexBuilder.DecodePosition(packed) + offset) /
+            PackedVoxelVertexBuilder.RegionSize;
+        return (ushort)Math.Clamp((int)MathF.Round(shifted * ushort.MaxValue), 0, ushort.MaxValue);
     }
 
     private sealed class Region
