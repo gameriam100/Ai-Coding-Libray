@@ -188,9 +188,17 @@ internal sealed partial class VoxelOpenGlRenderer
             _farBuilt.TryDequeue(out FarBuild build);
             _farBuildsInFlight--;
             build.State.Building = false;
-            // The region may have been freed while its mesh was being built.
-            if (!_farRegions.TryGetValue(build.Region, out FarRegion? state) || !ReferenceEquals(state, build.State))
+            // The region may have been freed or changed while this mesh was being built.
+            // Publishing an older snapshot can replace a newer visible region mesh; for a
+            // far-only region it can also trigger release of the chunk fallback meshes.
+            if (!_farRegions.TryGetValue(build.Region, out FarRegion? state) ||
+                !ReferenceEquals(state, build.State))
                 continue;
+            if (!RegionLod.CanPublishBuild(build.Revision, state.Revision))
+            {
+                Invalidated?.Invoke();
+                continue;
+            }
             FarMesh mesh = state.At(build.Level);
             // A failed or oversized build has no mesh; it is not retried until the region changes.
             if (build.Vertices is not { Length: > 0 })
