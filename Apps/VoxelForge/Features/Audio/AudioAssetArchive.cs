@@ -1,10 +1,11 @@
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using NAudio.Wave;
 
 namespace VoxelForge.Native;
 
 /// <summary>
-/// Reads the compact MP3 audio pack embedded in the executable.
+/// Reads the original WAV assets from the optional embedded audio archive.
 /// Decoding happens once during startup, never on the audio callback.
 /// </summary>
 internal static class AudioAssetArchive
@@ -26,12 +27,19 @@ internal static class AudioAssetArchive
             foreach (ZipArchiveEntry entry in archive.Entries)
             {
                 if (!entry.FullName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
-                    !entry.FullName.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase))
+                    !entry.FullName.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                string name = Path.GetFileNameWithoutExtension(entry.FullName);
-                float[]? samples = Decode(entry, channels);
-                if (samples is { Length: > 0 }) result[name] = samples;
+                try
+                {
+                    string name = Path.GetFileNameWithoutExtension(entry.FullName);
+                    float[]? samples = Decode(entry, channels);
+                    if (samples is { Length: > 0 }) result[name] = samples;
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Trace.WriteLine($"Audio effect decode failed for {entry.FullName}: {ex}");
+                }
             }
         }
         catch (Exception ex)
@@ -66,42 +74,27 @@ internal static class AudioAssetArchive
         using (Stream source = entry.Open()) source.CopyTo(encoded);
         encoded.Position = 0;
 
-        // NAudio 3.4 routes MP3 streams through Windows Media Foundation and
-        // exposes decoded, normalized float samples through AudioFileReader.
-        using var reader = new AudioFileReader(encoded);
-        if (reader.WaveFormat.SampleRate != SampleRate ||
-            reader.WaveFormat.Channels != expectedChannels)
+        using var reader = new WaveFileReader(encoded);
+        WaveFormat format = reader.WaveFormat;
+        if (format.Encoding != WaveFormatEncoding.Pcm ||
+            format.SampleRate != SampleRate ||
+            format.Channels != expectedChannels ||
+            format.BitsPerSample != 16)
         {
             System.Diagnostics.Trace.WriteLine(
-                $"Audio format mismatch for {entry.FullName}: " +
-                $"{reader.WaveFormat.SampleRate} Hz, {reader.WaveFormat.Channels} channel(s).");
+                $"Audio format mismatch for {entry.FullName}: {format.Encoding}, " +
+                $"{format.SampleRate} Hz, {format.Channels} channel(s), {format.BitsPerSample}-bit.");
             return null;
         }
 
-        int maximumSamples = SampleRate * expectedChannels * MaximumDecodedSeconds;
-        int estimated = (int)Math.Clamp(
-            Math.Ceiling(reader.TotalTime.TotalSeconds * SampleRate * expectedChannels) + 8192,
-            8192,
-            maximumSamples);
-        var samples = new float[estimated];
-        int written = 0;
+        if (reader.Length <= 0 || reader.Length > SampleRate * expectedChannels * 2L * MaximumDecodedSeconds)
+            throw new InvalidDataException($"Audio asset has an invalid size: {entry.FullName}");
 
-        while (true)
-        {
-            if (written == samples.Length)
-            {
-                if (samples.Length >= maximumSamples)
-                    throw new InvalidDataException($"Audio asset is too long: {entry.FullName}");
-                Array.Resize(ref samples, Math.Min(maximumSamples, samples.Length * 2));
-            }
-
-            int read = reader.Read(samples, written, samples.Length - written);
-            if (read <= 0) break;
-            written += read;
-        }
-
-        if (written == 0) return null;
-        Array.Resize(ref samples, written);
+        byte[] bytes = new byte[(int)reader.Length];
+        reader.ReadExactly(bytes);
+        ReadOnlySpan<short> pcm = MemoryMarshal.Cast<byte, short>(bytes.AsSpan(0, bytes.Length & ~1));
+        var samples = new float[pcm.Length];
+        for (int i = 0; i < pcm.Length; i++) samples[i] = pcm[i] / 32768f;
         return samples;
     }
 
@@ -112,7 +105,7 @@ internal static class AudioAssetArchive
         if (source is null)
         {
             System.Diagnostics.Trace.WriteLine(
-                "VoxelForge audio archive is not embedded. Rebuild using the bundled Assets/VoxelForge_AudioAssets.zip.");
+                "VoxelForge audio archive is not embedded. Copy the supplied bundle to Assets/VoxelForge_AudioAssets.zip and rebuild.");
             return null;
         }
 
