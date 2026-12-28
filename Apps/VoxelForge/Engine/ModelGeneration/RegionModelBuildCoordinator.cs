@@ -117,6 +117,8 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
     private readonly Channel<WorldRegionSnapshot> _queue;
     private readonly ConcurrentQueue<RegionModelBuildResult> _ready = new();
     private readonly ConcurrentQueue<RegionModelBuildFailure> _failures = new();
+    private readonly SemaphoreSlim _readySlots;
+    private int _failureCount;
     private readonly Dictionary<WorldRegionCoordinate, long> _pending = new();
     private readonly object _pendingSync = new();
     private readonly CancellationTokenSource _shutdown = new();
@@ -131,7 +133,7 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
         VoxelWorldStore world,
         IRegionModelBuilder builder,
         int workerCount = 1,
-        int queueCapacity = 32)
+        int queueCapacity = 4)
     {
         _world = world ?? throw new ArgumentNullException(nameof(world));
         _builder = builder ?? throw new ArgumentNullException(nameof(builder));
@@ -142,6 +144,7 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
 
         QueueCapacity = queueCapacity;
         WorkerCount = workerCount;
+        _readySlots = new SemaphoreSlim(queueCapacity, queueCapacity);
         _queue = Channel.CreateBounded<WorldRegionSnapshot>(new BoundedChannelOptions(queueCapacity)
         {
             FullMode = BoundedChannelFullMode.Wait,
@@ -183,11 +186,21 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
         }
     }
 
-    public bool TryDequeueReady(out RegionModelBuildResult? result) =>
-        _ready.TryDequeue(out result);
+    public bool TryDequeueReady(out RegionModelBuildResult? result)
+    {
+        if (!_ready.TryDequeue(out result))
+            return false;
+        _readySlots.Release();
+        return true;
+    }
 
-    public bool TryDequeueFailure(out RegionModelBuildFailure failure) =>
-        _failures.TryDequeue(out failure);
+    public bool TryDequeueFailure(out RegionModelBuildFailure failure)
+    {
+        if (!_failures.TryDequeue(out failure))
+            return false;
+        Interlocked.Decrement(ref _failureCount);
+        return true;
+    }
 
     private async Task WorkerLoopAsync(CancellationToken cancellationToken)
     {
@@ -210,6 +223,20 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
                     {
                         ownsPendingSlot = _pending.TryGetValue(snapshot.Coordinate, out long pendingRevision) &&
                             pendingRevision == snapshot.Revision;
+                    }
+
+                    if (!current || !ownsPendingSlot)
+                    {
+                        Interlocked.Increment(ref _staleJobs);
+                        continue;
+                    }
+
+                    await _readySlots.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    current = _world.IsCurrent(snapshot);
+                    lock (_pendingSync)
+                    {
+                        ownsPendingSlot = _pending.TryGetValue(snapshot.Coordinate, out long pendingRevision) &&
+                            pendingRevision == snapshot.Revision;
                         if (ownsPendingSlot)
                             _pending.Remove(snapshot.Coordinate);
                     }
@@ -221,6 +248,7 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
                     }
                     else
                     {
+                        _readySlots.Release();
                         Interlocked.Increment(ref _staleJobs);
                     }
                 }
@@ -238,6 +266,9 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
                     }
                     _failures.Enqueue(new RegionModelBuildFailure(
                         snapshot.Coordinate, snapshot.Revision, exception.Message));
+                    int failureCount = Interlocked.Increment(ref _failureCount);
+                    if (failureCount > 64 && _failures.TryDequeue(out _))
+                        Interlocked.Decrement(ref _failureCount);
                     Interlocked.Increment(ref _failedJobs);
                 }
                 finally
@@ -262,6 +293,7 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
         catch (OperationCanceledException)
         {
         }
+        _readySlots.Dispose();
         _shutdown.Dispose();
     }
 }
