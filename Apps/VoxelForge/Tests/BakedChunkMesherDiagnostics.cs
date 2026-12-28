@@ -161,6 +161,40 @@ internal static class BakedChunkMesherDiagnostics
                 "Merging interior faces changed their material or lighting attributes.");
     }
 
+    private static void VerifyParallelBuildScratchIsolation()
+    {
+        var data = new bool[16 * 16 * 16];
+        for (int y = 4; y < 12; y++)
+        for (int z = 3; z < 13; z++)
+        for (int x = 2; x < 14; x++)
+            data[x + 16 * (z + 16 * y)] = true;
+        BakedBlockShape shape = BakedBlockShape.For(data, null, null);
+        BakedPlacement[] placements =
+        [
+            new BakedPlacement(0, 0, 0, 12, shape, null),
+            new BakedPlacement(1, 0, 0, 12, shape, null),
+            new BakedPlacement(0, 1, 0, 12, shape, null)
+        ];
+
+        List<PackedVoxelVertex> Build()
+        {
+            var result = new List<PackedVoxelVertex>();
+            BakedChunkMesher.Build(placements, static (_, _, _) => false,
+                static (_, _, _) => null, static (_, _, _, _) => 7, false,
+                0, 0, 0, result, CancellationToken.None);
+            return result;
+        }
+
+        PackedVoxelVertex[] expected = Build().ToArray();
+        Parallel.For(0, 8, _ =>
+        {
+            PackedVoxelVertex[] actual = Build().ToArray();
+            if (!actual.SequenceEqual(expected))
+                throw new InvalidOperationException(
+                    "Concurrent chunk meshing shared or corrupted temporary plane-row scratch.");
+        });
+    }
+
     private static void VerifyRaySplit()
     {
         var slabData = new bool[4096];
@@ -210,6 +244,7 @@ internal static class BakedChunkMesherDiagnostics
         VerifyPartialCustomNeighborsPreserveExposedGeometry();
         VerifyPartialNeighborsDoNotHideCustomBlockDetail();
         VerifyCoplanarInteriorFacesMergeAcrossPlacements();
+        VerifyParallelBuildScratchIsolation();
         VerifyRaySplit();
 
         var shapeData = new bool[16 * 16 * 16];
