@@ -284,7 +284,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 var regionKey = (build.Region.X, build.Region.Y, build.Region.Z);
                 RoomCandidate regionCandidate = GpuRoom.Region(regionKey,
                     Enumerable.Range(0, 8).Select(i => ChunkOf(regionKey, i)), true, room.Center, room.Focus);
-                if (CanEvict(regionCandidate, room.Focus))
+                if (GpuRoom.CanEvict(regionCandidate, StreamingFocus.Current ?? room.Focus))
                 {
                     int chunksBefore = _evictedChunks.Count;
                     DropRegion(regionKey, "GPU Vertices pressure; far-mesh upload could not fit");
