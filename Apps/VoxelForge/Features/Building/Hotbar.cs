@@ -46,6 +46,7 @@ public partial class MainWindow
     private void SelectHotbarSlot(int index)
     {
         SetPickArmed(false);
+        PlayUi("ui_hotbar_scroll", 0.45f);
         _hotbarIndex = index;
         if (HotbarSlots[index] is string id) SelectBlock(id);
         RefreshHotbar();
