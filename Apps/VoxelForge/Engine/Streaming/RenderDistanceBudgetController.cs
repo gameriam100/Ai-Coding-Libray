@@ -108,7 +108,8 @@ public sealed class RenderDistanceBudgetController
     private int _nearChunkAdmissionsRemaining;
     private double _nearChunkTokens;
     private bool _nearChunkPreparationAllowed;
-    private long _uploadBytesRemaining;
+    private long _nearUploadBytesRemaining;
+    private long _farUploadBytesRemaining;
 
     public RenderDistanceBudgetDecision Update(
         RenderResourceTelemetry telemetry,
@@ -248,12 +249,18 @@ public sealed class RenderDistanceBudgetController
             _nearChunkAdmissionsRemaining = (int)Math.Floor(_nearChunkTokens);
             _nearChunkTokens -= _nearChunkAdmissionsRemaining;
 
-            long uploadBudget = Math.Min(
-                telemetry.ConfiguredUploadLimitBytesPerFrame,
-                gpuForFarWork);
-            if (!canExpand)
-                uploadBudget = 0;
-            _uploadBytesRemaining = uploadBudget;
+            long nearUploadBudget = _nearChunkPreparationAllowed
+                ? Math.Min(telemetry.ConfiguredUploadLimitBytesPerFrame / 2,
+                    telemetry.EstimatedNearChunkGpuBytes)
+                : 0;
+            long farUploadBudget = canExpand
+                ? Math.Min(
+                    Math.Max(0, telemetry.ConfiguredUploadLimitBytesPerFrame - nearUploadBudget),
+                    gpuForFarWork)
+                : 0;
+            _nearUploadBytesRemaining = nearUploadBudget;
+            _farUploadBytesRemaining = farUploadBudget;
+            long uploadBudget = SaturatingAdd(nearUploadBudget, farUploadBudget);
 
             string reason = pressure switch
             {
@@ -330,22 +337,35 @@ public sealed class RenderDistanceBudgetController
             _admissionsRemaining = Math.Min(MaximumAdmissionsPerUpdate, _admissionsRemaining + 1);
     }
 
-    public bool TryConsumeGpuUploadBytes(long bytes)
+    public bool TryConsumeGpuUploadBytes(long bytes, bool nearChunk)
     {
         if (bytes < 0)
             throw new ArgumentOutOfRangeException(nameof(bytes));
         lock (_sync)
         {
-            if (bytes > _uploadBytesRemaining)
+            ref long remaining = ref (nearChunk
+                ? ref _nearUploadBytesRemaining
+                : ref _farUploadBytesRemaining);
+            if (bytes > remaining)
                 return false;
-            _uploadBytesRemaining -= bytes;
+            remaining -= bytes;
             return true;
         }
     }
 
+    public long NearGpuUploadBytesRemaining
+    {
+        get { lock (_sync) return _nearUploadBytesRemaining; }
+    }
+
+    public long FarGpuUploadBytesRemaining
+    {
+        get { lock (_sync) return _farUploadBytesRemaining; }
+    }
+
     public long GpuUploadBytesRemaining
     {
-        get { lock (_sync) return _uploadBytesRemaining; }
+        get { lock (_sync) return SaturatingAdd(_nearUploadBytesRemaining, _farUploadBytesRemaining); }
     }
 
     private static long SaturatingAdd(long a, long b)
