@@ -6,6 +6,9 @@ internal static class Program
     {
         try
         {
+            NewEngineFoundationDiagnostics.RunAll();
+            Console.WriteLine("PASS: new engine chunk addressing, authoritative voxel edits, immutable snapshots, revision invalidation, and concurrent writes completed.");
+
             foreach (RleStorageDiagnosticResult result in RleVoxelStorageDiagnostics.RunAll(CancellationToken.None))
             {
                 Console.WriteLine($"{result.Name}");
