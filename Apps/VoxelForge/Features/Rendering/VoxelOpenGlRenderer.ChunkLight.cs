@@ -12,7 +12,7 @@ internal sealed partial class VoxelOpenGlRenderer
     private readonly Dictionary<(int X, int Y, int Z), int> _chunkLightSlots = new();
 
     /// <summary>Draw chunks hidden behind terrain only when false (used for comparisons).</summary>
-    internal static bool CaveCulling = true;
+    internal static volatile bool CaveCulling = true;
     private readonly ChunkVisibilityGraph _visibility = new();
     private bool _visibilityBoundsValid;
     private long _visibilityBoundsRevision = -1;
