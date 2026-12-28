@@ -50,10 +50,6 @@ internal sealed partial class VoxelOpenGlRenderer
                     if (upload.Value.FreeToUpload) _farOnlyUploads.Add(upload);
                 foreach (var upload in _farOnlyUploads)
                     _pendingChunkUploads.Remove(upload.Key);
-                long selectedUploadBytes = 0;
-                KeyValuePair<(int X, int Y, int Z), IndexedChunkMesh> oversizedUpload = default;
-                bool hasOversizedUpload = false;
-                int uploadLimit = Math.Clamp(chunkUploadBudget, 1, MaxChunkUploadsPerFrame);
                 // Same order as loading: near, then in view, then the rest.
                 StreamingFocus? focus = StreamingFocus.Current;
                 _uploadOrder.Clear();
@@ -61,30 +57,13 @@ internal sealed partial class VoxelOpenGlRenderer
                     _uploadOrder.Add((focus is null ? 0 : StreamingPolicy.Priority(
                         upload.Key.X, upload.Key.Y, upload.Key.Z, focus), upload));
                 _uploadOrder.Sort(static (left, right) => left.Priority.CompareTo(right.Priority));
-                foreach (var (_, upload) in _uploadOrder)
-                {
-                    if (uploadCount >= uploadLimit) break;
-                    long uploadBytes = upload.Value.UploadBytes;
-                    if (uploadBytes > chunkUploadByteBudget - selectedUploadBytes)
-                    {
-                        // Do not let one large mesh block smaller uploads behind it.
-                        // The single-upload fallback below is required for eventual progress:
-                        // permanently enforcing the 4 MB batch limit would starve any larger
-                        // chunk forever. A single GL upload cannot be preempted mid-call, so
-                        // record its real size and duration below rather than pretending the
-                        // per-frame budget can bound that one operation.
-                        if (!hasOversizedUpload)
-                        {
-                            oversizedUpload = upload;
-                            hasOversizedUpload = true;
-                        }
-                        continue;
-                    }
-                    _pendingUploadScratch[uploadCount++] = upload;
-                    selectedUploadBytes += uploadBytes;
-                }
-                if (uploadCount == 0 && hasOversizedUpload)
-                    _pendingUploadScratch[uploadCount++] = oversizedUpload;
+                uploadCount = ChunkUploadBudgetPolicy.Select(
+                    _uploadOrder,
+                    _pendingUploadScratch,
+                    Math.Min(chunkUploadBudget, MaxChunkUploadsPerFrame),
+                    chunkUploadByteBudget,
+                    static candidate => candidate.Upload.Value.UploadBytes,
+                    static candidate => candidate.Upload);
                 for (int i = 0; i < uploadCount; i++)
                     _pendingChunkUploads.Remove(_pendingUploadScratch[i].Key);
                 _uploadOrder.Clear();
