@@ -36,6 +36,8 @@ internal sealed class PositionalAudioEngine : IDisposable
 
     public PositionalAudioEngine()
     {
+        // Decode all effects while this engine is created on the worker thread.
+        _ = SoundBank.ClipCount;
         _provider = new MixerProvider();
 
         IWavePlayer? output = null;
