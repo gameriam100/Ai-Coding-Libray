@@ -2,7 +2,7 @@ namespace VoxelForge.Native;
 
 /// <summary>
 /// Phrase-synchronous, activity-responsive mixer for the six aligned 96 BPM score stems.
-/// MP3 decoding is completed once during construction; Next() allocates nothing.
+/// All WAV decoding happens once during construction; Next() allocates nothing.
 /// </summary>
 internal sealed class MusicDirector
 {
@@ -190,7 +190,8 @@ internal sealed class MusicDirector
     private static float[] Load(string name)
     {
         const int expectedSamples = PhraseFrames * 2;
-        float[]? decoded = AudioAssetArchive.LoadFile($"Assets/Music/{name}.mp3", channels: 2);
+        float[]? decoded = AudioAssetArchive.LoadFile(
+            $"Apps/VoxelForge/Assets/Music/{name}.wav", channels: 2);
         if (decoded is null || decoded.Length == 0)
         {
             System.Diagnostics.Trace.WriteLine($"Music stem missing or unreadable: {name}");
