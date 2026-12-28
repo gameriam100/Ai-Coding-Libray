@@ -203,7 +203,9 @@
         <CheckBox x:Name="MicrovoxelLodBox" Content="Far detail" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
         <CheckBox x:Name="AdaptiveMeshWorkersBox" Content="Auto workers" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
         <CheckBox x:Name="EmergencyFallbackBox" Content="Auto lower quality" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-        <CheckBox x:Name="RayProxyRenderingBox" Content="Ray proxy rendering" IsChecked="True" Checked="RayProxyRendering_Changed" Unchecked="RayProxyRendering_Changed" />
+        <CheckBox x:Name="RayProxyRenderingBox" Content="Ray proxy rendering (off = mesh fallback)" ToolTip="Turns off ray-proxy rendering by rebuilding complex blocks as regular chunk meshes. This can use more memory." IsChecked="True" Checked="RayProxyRendering_Changed" Unchecked="RayProxyRendering_Changed" />
+        <CheckBox x:Name="RayBoundsAccelerationBox" Content="Ray bounds acceleration" IsChecked="True" Checked="AdditionalRenderFeatures_Changed" Unchecked="AdditionalRenderFeatures_Changed" />
+        <CheckBox x:Name="MultiDrawSubmissionBox" Content="Multi-draw batching" IsChecked="True" Checked="AdditionalRenderFeatures_Changed" Unchecked="AdditionalRenderFeatures_Changed" />
     </UniformGrid>
 </StackPanel>
   <StackPanel x:Name="SettingsTimeSection" Visibility="Collapsed">
