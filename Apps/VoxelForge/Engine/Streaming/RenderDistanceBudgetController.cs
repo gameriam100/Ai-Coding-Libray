@@ -249,7 +249,7 @@ public sealed class RenderDistanceBudgetController
             _nearChunkAdmissionsRemaining = (int)Math.Floor(_nearChunkTokens);
             _nearChunkTokens -= _nearChunkAdmissionsRemaining;
 
-            long nearUploadBudget = _nearChunkPreparationAllowed
+            long nearUploadBudget = _nearChunkPreparationAllowed && _nearChunkAdmissionsRemaining > 0
                 ? Math.Min(telemetry.ConfiguredUploadLimitBytesPerFrame / 2,
                     telemetry.EstimatedNearChunkGpuBytes)
                 : 0;
@@ -282,7 +282,7 @@ public sealed class RenderDistanceBudgetController
                 ramHeadroom,
                 ramReserve,
                 uploadBudget,
-                nearChunkCapacityAvailable,
+                _nearChunkPreparationAllowed && _nearChunkAdmissionsRemaining > 0,
                 admissions > 0,
                 admissions == 0 && currentRadiusChunks < requestedRadiusChunks,
                 pressure,
