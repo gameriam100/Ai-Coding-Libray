@@ -23,11 +23,11 @@ public partial class MainWindow
     private readonly record struct ChunkBlockSpanSnapshot(
         RleVoxelSpan Span, string BlockId, bool HasCustomShape);
 
-    private void QueueChunkBuild(RenderChunkKey key, bool bypassDebounce = false)
+    private void QueueChunkBuild(RenderChunkKey key, bool bypassDebounce = false, bool draft = false)
     {
         try
         {
-            QueueChunkBuildCore(key, bypassDebounce);
+            QueueChunkBuildCore(key, bypassDebounce, draft);
         }
         catch (Exception error)
         {
@@ -58,7 +58,7 @@ public partial class MainWindow
         }
     }
 
-    private void QueueChunkBuildCore(RenderChunkKey key, bool bypassDebounce)
+    private void QueueChunkBuildCore(RenderChunkKey key, bool bypassDebounce, bool draft)
     {
         if (!_renderChunksEnabled) return;
         // Layer bases captured below must match the atlas the renderer will hold.
@@ -109,7 +109,8 @@ public partial class MainWindow
         // A rebuild of a chunk that had its full data keeps it, so its look does not change.
         // A draft is far data for a chunk that needs more; it goes back for that.
         bool farNow = IsFarOnlyNow(key);
-        bool farOnly = farNow && (!_chunkMeshesStale.Contains(key) || _farOnlyChunks.Contains(key));
+        bool farOnly = draft || (farNow && (!_chunkMeshesStale.Contains(key) || _farOnlyChunks.Contains(key)));
+        draft &= !farNow;
         long snapshotPreparationStart = System.Diagnostics.Stopwatch.GetTimestamp();
         // Copy the compact RLE span list and resolve each material once on the
         // dispatcher. Expanding spans into per-voxel snapshots is pure work and now
@@ -300,6 +301,7 @@ public partial class MainWindow
         // job that blocks all later chunk admissions.
         var buildCancellation = CancellationTokenSource.CreateLinkedTokenSource(_renderShutdown.Token);
         var token = buildCancellation.Token;
+        if (draft) _awaitingUpgrade.Add(key);
         if (farOnly) _farOnlyChunks.Add(key);
         else _farOnlyChunks.Remove(key);
         _chunkMeshesKnown.Add(key);
