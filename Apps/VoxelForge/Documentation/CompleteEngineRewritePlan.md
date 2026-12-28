@@ -158,9 +158,9 @@ This status records code that exists in the replacement engine. A step is not co
 | 5 | Partial | Independent .NET 10 engine project exists; host lifecycle/input/render integration remains. |
 | 6 | Partial | World, streaming, model generation, and editing modules have started; remaining modules still need implementation. |
 | 7 | Partial | Canonical cell payload now supports ordinary blocks, custom-shape descriptors, per-cell shape materials, and uniform/repeated microvoxel descriptors. Save/load, edit journal, asset metadata, and compact persistent region backing remain. |
-| 8 | Partial | Chunk and model-tile revisions, affected boundary chunks, adjacent tile invalidation, immutable chunk snapshots, and 3x3x3 mesh dependency snapshots exist. Cross-system persisted change events and full lighting/collision dependencies remain. |
+| 8 | Partial | Chunk and model-tile revisions, affected boundary chunks, adjacent tile invalidation, immutable chunk snapshots, 3x3x3 chunk meshing dependency snapshots, and model-tile boundary halo revisions exist. Persistent change events and full lighting/collision dependencies remain. |
 | 9 | Partial | Bounded background model-build queue, builder contract, CPU geometry validation, stale-result rejection, and ready/failure queues exist. A production model mesher for all canonical payload types is still required. |
-| 10 | Started | Bounded 2x2x2-chunk model tile coordinates and sparse region snapshots exist. Concrete far-model geometry/tile cache implementation remains. |
+| 10 | Started | 2x2x2-chunk tiles capture eight core chunks plus 24 six-face boundary snapshots. Initial model geometry can cull shared faces across chunks and adjacent tiles. Persistent tile caching and residency integration remain. |
 | 11 | Started | ModelOnly, PreparingChunks, EditableChunks, and ReturningToModel state machine exists with hysteresis and revision/token checks. Runtime host wiring remains. |
 | 12 | Started | Four-block reach and model-only rejection are enforced by a transaction service, including atomic multi-edit validation. All app edit tools still need to be routed through it. |
 | 13 | Not started | Source-backed asynchronous chunk materialization and cache management remain. |
