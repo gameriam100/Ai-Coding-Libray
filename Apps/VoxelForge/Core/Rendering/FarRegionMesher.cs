@@ -325,9 +325,9 @@ internal static class FarRegionMesher
         return output.ToArray();
     }
 
-    /// <summary>Compatibility fallback for far-only chunks; the regular path now uses all three levels.</summary>
+    /// <summary>Full-fidelity temporary mesh kept until the first far LOD is drawable.</summary>
     public static PackedVoxelVertex[] BuildChunkFallback(FarChunk chunk, int chunkX, int chunkY, int chunkZ,
-        CancellationToken token = default) => BuildChunkLod(chunk, chunkX, chunkY, chunkZ, level: 2, token);
+        CancellationToken token = default) => BuildChunkLod(chunk, chunkX, chunkY, chunkZ, level: 1, token);
 
     private static ushort ShiftRegionPosition(ushort packed, int offset)
     {
