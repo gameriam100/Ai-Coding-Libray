@@ -189,11 +189,16 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
                 pendingRevision >= snapshot.Revision)
                 return false;
 
-            if (governor is not null && !governor.TryConsumeFarModelTileAdmission())
+            bool consumedAdmission = governor is not null;
+            if (consumedAdmission && !governor!.TryConsumeFarModelTileAdmission())
                 return false;
 
             if (!_queue.Writer.TryWrite(snapshot))
+            {
+                if (consumedAdmission)
+                    governor!.ReturnFarModelTileAdmission();
                 return false;
+            }
 
             _pending[region] = snapshot.Revision;
             Interlocked.Increment(ref _queuedJobs);
