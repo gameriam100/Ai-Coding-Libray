@@ -12,6 +12,11 @@ namespace VoxelForge.Native;
 /// </summary>
 internal sealed partial class VoxelOpenGlRenderer
 {
+    private static int _rayChunkDrawingEnabled = 1;
+
+    internal static void SetRayChunkDrawingForDiagnostics(bool enabled) =>
+        Volatile.Write(ref _rayChunkDrawingEnabled, enabled ? 1 : 0);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct RayInstance
     {
@@ -392,7 +397,8 @@ internal sealed partial class VoxelOpenGlRenderer
         Vector3 forward, Vector3 pixelRight, Vector3 pixelUp,
         Vector3 sunDirection, float ambientIntensity, float directIntensity, Vector3 sunColor)
     {
-        if (_rayPlain.Handle == 0 || _rayChunks.Count == 0) return (0, 0);
+        if (Volatile.Read(ref _rayChunkDrawingEnabled) == 0 || _rayPlain.Handle == 0 || _rayChunks.Count == 0)
+            return (0, 0);
 
         // Boxes the near plane can cut are drawn from the inside.
         float margin = camera.NearPlane * 2f + 0.05f;
