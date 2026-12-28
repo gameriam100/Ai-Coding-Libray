@@ -17,10 +17,10 @@ internal static class RegionLod
     public static bool CanPublishBuild(long builtRevision, long currentRevision) =>
         builtRevision == currentRevision;
 
-    /// <summary>Retry a failed build only after its input changes or GPU space is freed.</summary>
+    /// <summary>Retry a failed build only after its input or available GPU capacity changes.</summary>
     public static bool CanRetryFailedBuild(long failedRevision, long currentRevision,
-        long refusedAtFree, long currentFreeCount) =>
-        failedRevision != currentRevision || refusedAtFree != currentFreeCount;
+        long refusedAtCapacityEpoch, long currentCapacityEpoch) =>
+        failedRevision != currentRevision || refusedAtCapacityEpoch != currentCapacityEpoch;
 
     /// <summary>
     /// Blocks from the camera beyond which a region is drawn as one mesh: where a
