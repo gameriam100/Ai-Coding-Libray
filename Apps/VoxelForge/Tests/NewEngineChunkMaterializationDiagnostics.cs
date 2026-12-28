@@ -33,7 +33,9 @@ internal static class NewEngineChunkMaterializationDiagnostics
             EngineMicroVoxelEncoding.Uniform,
             uniformMaterialId: 6));
 
-        using var coordinator = new ChunkMaterializationCoordinator(world, workerCount: 1, queueCapacity: 2, readyCapacity: 2);
+        var coordinator = new ChunkMaterializationCoordinator(world, workerCount: 1, queueCapacity: 2, readyCapacity: 2);
+        try
+        {
         Check(coordinator.TryQueueChunk(new ChunkCoordinate(0, 0, 0)), "Editable chunk was not queued.");
         Check(SpinWait.SpinUntil(() => coordinator.CompletedJobs == 1, TimeSpan.FromSeconds(5)),
             "Editable chunk was not materialized.");
@@ -47,15 +49,21 @@ internal static class NewEngineChunkMaterializationDiagnostics
         Check(chunk.Source.GetVoxel(1, 0, 0) == 5 && chunk.Source.GetMicroVoxel(2, 2, 2) == 6,
             "Materialized snapshot lost source material payload.");
         Check(coordinator.IsCurrent(chunk), "Fresh materialized chunk was marked stale.");
+        }
+        finally
+        {
+            coordinator.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
     }
 
     private static void RegionMaterializationIsBounded()
     {
         var world = new VoxelWorldStore();
-        using var coordinator = new ChunkMaterializationCoordinator(
+        var coordinator = new ChunkMaterializationCoordinator(
             world, workerCount: 1, queueCapacity: WorldRegionCoordinate.ChunkCount,
             readyCapacity: WorldRegionCoordinate.ChunkCount);
-
+        try
+        {
         int queued = coordinator.TryQueueRegion(new WorldRegionCoordinate(-1, 0, 1));
         Check(queued == WorldRegionCoordinate.ChunkCount, "One 2x2x2 model tile did not schedule exactly eight editable chunks.");
         Check(coordinator.QueuedJobs + coordinator.ActiveJobs <= WorldRegionCoordinate.ChunkCount,
@@ -71,6 +79,11 @@ internal static class NewEngineChunkMaterializationDiagnostics
             received++;
         }
         Check(received == WorldRegionCoordinate.ChunkCount, "Region materialization did not publish all eight snapshots.");
+        }
+        finally
+        {
+            coordinator.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
     }
 
     private static void StaleResultsAreRejected()
@@ -80,9 +93,10 @@ internal static class NewEngineChunkMaterializationDiagnostics
         world.SetVoxel(0, 0, 0, 1);
 
         using var materializer = new BlockingFirstMaterializer();
-        using var coordinator = new ChunkMaterializationCoordinator(
+        var coordinator = new ChunkMaterializationCoordinator(
             world, materializer, workerCount: 1, queueCapacity: 1, readyCapacity: 1);
-
+        try
+        {
         Check(coordinator.TryQueueChunk(coordinate), "Initial materialization was not queued.");
         Check(materializer.Started.Wait(TimeSpan.FromSeconds(5)), "Chunk materializer did not start.");
         world.SetVoxel(1, 0, 0, 2);
@@ -97,6 +111,12 @@ internal static class NewEngineChunkMaterializationDiagnostics
         Check(result!.Source.GetVoxel(0, 0, 0) == 1 && result.Source.GetVoxel(1, 0, 0) == 2,
             "Materialized chunk did not use the latest canonical source revision.");
         Check(coordinator.FailedJobs == 0, "Valid chunk materialization was reported as a failure.");
+        }
+        finally
+        {
+            materializer.Release.Set();
+            coordinator.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
     }
 
     private sealed class BlockingFirstMaterializer : IEditableChunkMaterializer, IDisposable
@@ -113,7 +133,7 @@ internal static class NewEngineChunkMaterializationDiagnostics
                 Release.Wait(cancellationToken);
             }
 
-            return new MaterializedVoxelChunkProxy(snapshot).Create();
+            return new DefaultEditableChunkMaterializer().Materialize(snapshot, cancellationToken);
         }
 
         public void Dispose()
@@ -121,13 +141,6 @@ internal static class NewEngineChunkMaterializationDiagnostics
             Started.Dispose();
             Release.Dispose();
         }
-    }
-
-    private sealed class MaterializedVoxelChunkProxy
-    {
-        private readonly VoxelChunkSnapshot _snapshot;
-        public MaterializedVoxelChunkProxy(VoxelChunkSnapshot snapshot) => _snapshot = snapshot;
-        public MaterializedVoxelChunk Create() => MaterializedChunkFactory.Create(_snapshot);
     }
 
     private static void Check(bool condition, string message)
