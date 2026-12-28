@@ -250,3 +250,8 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 
 - Added bounded per-chunk generation, meshing, upload, residency, eviction, and draw-stage recording.
 - Added recorder regression tests for ordering, geometry metadata, and bounded history.
+
+## 2026-12-28 — Correct chunk draw diagnostics
+
+- Separate visible candidates from actual full-mesh, far-LOD, and transition submissions.
+- Clarify that the draw metric counts region/ray submissions, not individual chunks.
