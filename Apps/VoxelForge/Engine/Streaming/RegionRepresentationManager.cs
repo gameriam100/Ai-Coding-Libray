@@ -20,13 +20,18 @@ public enum RepresentationWorkKind : byte
 
 public readonly record struct RepresentationPolicy
 {
+    public const float AbsoluteMaximumEditReachBlocks = 4f;
+
     public RepresentationPolicy(
         float maxEditReachBlocks = 4f,
         float chunkPrepareDistanceBlocks = 20f,
         float returnToModelDistanceBlocks = 36f)
     {
-        if (!float.IsFinite(maxEditReachBlocks) || maxEditReachBlocks <= 0)
-            throw new ArgumentOutOfRangeException(nameof(maxEditReachBlocks));
+        if (!float.IsFinite(maxEditReachBlocks) ||
+            maxEditReachBlocks <= 0 ||
+            maxEditReachBlocks > AbsoluteMaximumEditReachBlocks)
+            throw new ArgumentOutOfRangeException(nameof(maxEditReachBlocks),
+                $"Edit reach must be greater than zero and no more than {AbsoluteMaximumEditReachBlocks:0} blocks.");
         if (!float.IsFinite(chunkPrepareDistanceBlocks) || chunkPrepareDistanceBlocks <= maxEditReachBlocks)
             throw new ArgumentOutOfRangeException(nameof(chunkPrepareDistanceBlocks));
         if (!float.IsFinite(returnToModelDistanceBlocks) || returnToModelDistanceBlocks <= chunkPrepareDistanceBlocks)
