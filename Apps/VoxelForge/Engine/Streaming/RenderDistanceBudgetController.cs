@@ -105,6 +105,7 @@ public sealed class RenderDistanceBudgetController
     private TimeSpan _allocationFailureHold;
     private int _allocationFailureStreak;
     private int _admissionsRemaining;
+    private long _uploadBytesRemaining;
 
     public RenderDistanceBudgetDecision Update(
         RenderResourceTelemetry telemetry,
@@ -240,6 +241,7 @@ public sealed class RenderDistanceBudgetController
                 gpuForFarWork);
             if (!canExpand)
                 uploadBudget = 0;
+            _uploadBytesRemaining = uploadBudget;
 
             string reason = pressure switch
             {
@@ -289,6 +291,24 @@ public sealed class RenderDistanceBudgetController
     {
         lock (_sync)
             _admissionsRemaining = Math.Min(MaximumAdmissionsPerUpdate, _admissionsRemaining + 1);
+    }
+
+    public bool TryConsumeGpuUploadBytes(long bytes)
+    {
+        if (bytes < 0)
+            throw new ArgumentOutOfRangeException(nameof(bytes));
+        lock (_sync)
+        {
+            if (bytes > _uploadBytesRemaining)
+                return false;
+            _uploadBytesRemaining -= bytes;
+            return true;
+        }
+    }
+
+    public long GpuUploadBytesRemaining
+    {
+        get { lock (_sync) return _uploadBytesRemaining; }
     }
 
     private static long SaturatingAdd(long a, long b)
