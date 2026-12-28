@@ -36,11 +36,11 @@ internal sealed class MusicDirector
     private float _drumsGain;
     private int _frame;
     private int _stepFrame;
-    private int _phrasesUntilRest = NextRestPhraseCount();
     private int _restFramesRemaining;
     private bool _resting;
     private bool _useMelodyB;
     private uint _restSeed = 0x4D555349u;
+    private int _phrasesUntilRest = NextRestPhraseCount();
 
     public void SetMovementSpeed(double blocksPerSecond)
     {
@@ -91,30 +91,27 @@ internal sealed class MusicDirector
 
     public void Next(out float left, out float right)
     {
+        // Enter silence only at a phrase boundary, never in the middle of a note.
+        if (!_resting && _frame == 0 && _phrasesUntilRest <= 0)
+        {
+            _resting = true;
+            _restFramesRemaining = RestFrames;
+            _stepFrame = 0;
+        }
+
         if (_resting)
         {
-            if (_restFramesRemaining % StepFrames == 0) Step();
-            _restFramesRemaining--;
-            if (_restFramesRemaining <= 0)
+            if (_stepFrame == 0) Step();
+            _stepFrame = (_stepFrame + 1) % StepFrames;
+            if (--_restFramesRemaining <= 0)
             {
                 _restFramesRemaining = 0;
                 _resting = false;
                 _phrasesUntilRest = NextRestPhraseCount();
+                _stepFrame = 0;
             }
             left = 0f;
             right = 0f;
-            return;
-        }
-
-        // Enter silence only at a musical phrase boundary, never in the middle of a note.
-        if (_frame == 0 && _phrasesUntilRest <= 0)
-        {
-            _resting = true;
-            _restFramesRemaining = RestFrames;
-            Step();
-            left = 0f;
-            right = 0f;
-            _restFramesRemaining--;
             return;
         }
 
