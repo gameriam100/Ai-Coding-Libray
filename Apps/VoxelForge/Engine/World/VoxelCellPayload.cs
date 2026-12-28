@@ -95,6 +95,8 @@ public sealed class CustomShapeDescriptor
     public ReadOnlyMemory<byte> Occupancy => _occupancy;
     public ReadOnlyMemory<byte> MaterialIndices => _materialIndices ?? Array.Empty<byte>();
     public ReadOnlyMemory<ushort> MaterialPalette => _materialPalette;
+    public long EstimatedBytes => _occupancy.LongLength +
+        (_materialIndices?.LongLength ?? 0) + (long)_materialPalette.Length * sizeof(ushort);
 
     public bool IsOccupied(int x, int y, int z) =>
         IsOccupiedIndex(GetIndex(x, y, z));
@@ -238,6 +240,8 @@ public sealed class MicroVoxelRegionDescriptor
     public int PatternOriginX { get; }
     public int PatternOriginY { get; }
     public int PatternOriginZ { get; }
+    public long EstimatedBytes => (long)_occupancy.Length * sizeof(ulong) +
+        (long)_materials.Length * sizeof(ushort);
 
     public bool TryGetMaterial(int localX, int localY, int localZ, out ushort materialId)
     {
