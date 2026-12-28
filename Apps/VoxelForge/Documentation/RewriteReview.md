@@ -89,3 +89,15 @@ The previous incremental-refactor direction is superseded by the standalone engi
 New foundation diagnostics cover signed coordinate boundaries, cross-chunk batch edits, last-write-wins edits, no-op edits, snapshot isolation, stale result rejection, empty-chunk revision retention, and concurrent writes. The tests are included in the standalone test project; a Windows CI result for this new project is still pending.
 
 See `Documentation/EngineRewriteCompatibility.md` for legacy systems that must be replaced or adapted and the custom-shape/microvoxel data-model blocker. No legacy renderer or world store has been connected to the replacement engine.
+
+## Updated hybrid rendering plan
+
+The initial rewrite outline proposed merging distant chunks into cluster meshes. This is no longer the default design because it couples edit invalidation, culling, resource lifetime, and upload cost across multiple chunks.
+
+**Decision:** keep one independent mesh/LOD resource per chunk at all render distances. Reduce draw-call overhead by batching submission commands, not by joining chunk geometry. Use spatial groups only for coarse visibility and streaming priority, then test and draw visible chunks individually.
+
+**Far detail:** use revision-keyed cached/precomputed per-chunk LODs. Build missing LODs from immutable snapshots on low-priority workers with strict job and upload budgets. Keep the current valid mesh until a replacement is ready. Do not run synchronous far-mesh conversion or rebuild a multi-chunk object after an edit. Optional pre-baked cluster geometry is out of scope for the default editable-world path.
+
+This changes the current compatibility table: legacy far-chunk rendering and the old near/far transitions must be replaced by a single per-chunk representation manager. It also changes the scheduler and eviction rule: they must use the same per-chunk owner/LOD state, so distance, culling, LOD, memory pressure, and upload limits cannot disagree.
+
+The canonical material-only store remains a foundation and must be expanded to hold custom block shapes and microvoxel descriptors before those features can migrate.
