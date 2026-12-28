@@ -159,17 +159,32 @@ This status records code that exists in the replacement engine. A step is not co
 | 6 | Partial | World, streaming, model generation, and editing modules have started; remaining modules still need implementation. |
 | 7 | Partial | Canonical cell payload now supports ordinary blocks, custom-shape descriptors, per-cell shape materials, and uniform/repeated microvoxel descriptors. Save/load, edit journal, asset metadata, and compact persistent region backing remain. |
 | 8 | Partial | Chunk and model-tile revisions, affected boundary chunks, adjacent tile invalidation, immutable chunk snapshots, 3x3x3 chunk meshing dependency snapshots, and model-tile boundary halo revisions exist. Persistent change events and full lighting/collision dependencies remain. |
-| 9 | Partial | Bounded background model-build queue, builder contract, CPU geometry validation, stale-result rejection, and ready/failure queues exist. A production model mesher for all canonical payload types is still required. |
+| 9 | Partial | Bounded background model-build queue, CPU geometry validation, stale-result rejection, and empty-tile removal exist. The initial builder renders ordinary solid blocks with cross-chunk/tile face removal; custom-shape and microvoxel far meshing remain unsupported. |
 | 10 | Started | 2x2x2-chunk tiles capture eight core chunks plus 24 six-face boundary snapshots. Initial model geometry can cull shared faces across chunks and adjacent tiles. Persistent tile caching and residency integration remain. |
 | 11 | Started | ModelOnly, PreparingChunks, EditableChunks, and ReturningToModel state machine exists with hysteresis and revision/token checks. Runtime host wiring remains. |
 | 12 | Started | Four-block reach and model-only rejection are enforced by a transaction service, including atomic multi-edit validation. All app edit tools still need to be routed through it. |
-| 13 | Not started | Source-backed asynchronous chunk materialization and cache management remain. |
+| 13 | Started | Bounded worker coordinator materializes immutable 16³ chunk snapshots from canonical data, preserves custom shapes/microvoxel descriptors, rejects stale revisions, and limits queued/ready work. Persistent resident cache and runtime handoff remain. |
 | 14 | Not started | Production near-chunk meshing and collision preparation remain. |
 | 15 | Not started | Placement, mining, selection, undo, and redo have not yet been migrated from the legacy app. |
-| 16 | Not started | Shared horizontal/vertical model and chunk streaming scheduler remains. |
+| 16 | Partial | Resource-aware governor reserves GPU/RAM headroom, slows far tile admissions by free capacity and frame time, rate-limits near chunk conversion, pauses after GPU allocation refusal, and separates near/far upload budgets. Far-model and near-chunk queues require one-use admissions. Live GPU telemetry and application of the returned radius cap to the renderer remain. |
 | 17 | Not started | Safe dematerialization and model refresh from committed edits remain. |
-| 18 | Requirements defined | Far shadows, cheaper shaders/materials, texture mip selection, fog, and residency hysteresis are specified; implementation and target-PC measurement remain. |
-| 19 | Partial | Foundation tests cover payloads, revisions, boundaries, ownership transitions, finite reach, and stale model jobs. Full application integration/stress suite remains. |
+| 18 | Partial | Resource governor now prevents new far work from consuming reserved GPU/RAM headroom and backs off on allocation failures without increasing the configured GPU budget. Close-ring-only shadows, cheap far shaders/materials, lower mips, fog, and final render-edge integration remain planned, unimplemented, and unmeasured. |
+| 19 | Partial | Tests now cover canonical payloads, boundaries, stale model builds, chunk materialization, four-block edit gates, resource admission, near/far upload budgets, and GPU-failure backoff. Windows validation of the latest combined head and full in-game stress tests remain. |
 | 20 | Not started | Final comparison, application switch, and legacy removal remain. |
 
-The latest development pass adds a canonical cell/payload layer, a 2x2x2 model-tile grouping, revisioned region snapshots, boundary-aware dependency invalidation, a background model build coordinator, a representation state machine, and a finite-range world edit service. These pieces establish integration contracts; they do not yet provide a runnable replacement engine inside the game window.
+The latest development pass also adds a source-backed chunk materialization worker and a resource-aware streaming governor. The governor does not raise the GPU allocation limit: it preserves reserve headroom, caps near/far admissions and per-frame uploads, and backs off after allocation failures. Its telemetry source and returned radius cap are not yet connected to a live renderer, so this is not yet a fix to the legacy app's disappearing chunks. The replacement engine still is not hosted in the game window.
+
+
+## Resource-aware render-distance governor
+
+The new controller consumes measured/estimated GPU budget, resident GPU bytes, pending upload bytes, RAM budget and use, estimated near-chunk/far-tile costs, GPU allocation failures, and frame-time telemetry.
+
+- It never raises the configured GPU budget or allocation maximum.
+- Far rendering keeps a protected reserve of at least 32 MiB or 20% of the reported GPU budget, whichever is larger (bounded by the budget), plus capacity for two estimated nearby chunks.
+- RAM keeps at least 64 MiB or 10% of its reported budget, and protects two estimated nearby chunks.
+- Distant model admissions accumulate slowly from remaining capacity (up to 3 tiles/second, with a two-tile burst cap); each coordinator requires a one-use admission.
+- Nearby chunk materialization has its own slower resource-based token rate and has priority over far expansion.
+- GPU allocation failures pause new GPU work temporarily with an increasing backoff. The current valid representation is to remain visible; never clear it merely because a replacement allocation failed.
+- Per-frame upload bytes are divided between near and far work and cannot exceed the existing configured upload limit.
+
+This is implemented as a tested policy/coordinator gate. The real renderer still needs to supply trustworthy telemetry and obey the resulting maximum radius and upload tokens. Until that connection exists, no claim is made that the old app's GPU disappearance problem is fixed.
