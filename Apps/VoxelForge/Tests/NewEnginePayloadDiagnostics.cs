@@ -105,7 +105,7 @@ internal static class NewEnginePayloadDiagnostics
         world.SetMicroVoxelRegion(replacement);
 
         Check(!world.IsCurrent(before), "Replacing a microvoxel descriptor failed to stale the old snapshot.");
-        Check(world.GetMicroVoxel(272, 1, -240) == 5, "Signed chunk-local microvoxel addressing failed.");
+        Check(world.GetMicroVoxel(272, 1, -255) == 5, "Signed chunk-local microvoxel addressing failed.");
         WorldChangeSet removal = world.RemoveMicroVoxelRegion(owner, 301);
         Check(removal.Changed && removal.ChangedChunks.Count == 1, "Removing a microvoxel region did not update revisions.");
         Check(world.CaptureSnapshot(owner).MicroVoxelRegions.Count == 0, "Removed microvoxel descriptor remained in snapshots.");
