@@ -173,6 +173,23 @@ public sealed class RenderDistanceBudgetController
         };
         rate *= frameRateScale;
 
+        double nearHeadroomRatio = Math.Clamp(
+            Math.Min(
+                gpuHeadroom / (double)telemetry.GpuBudgetBytes,
+                ramHeadroom / (double)telemetry.RamBudgetBytes),
+            0,
+            1);
+        double nearChunkRate = nearHeadroomRatio switch
+        {
+            < 0.02 => 0.25,
+            < 0.08 => 0.5,
+            < 0.18 => 1.0,
+            < 0.32 => 2.0,
+            < 0.50 => 4.0,
+            _ => 8.0
+        };
+        nearChunkRate *= frameRateScale;
+
         RenderResourcePressure pressure = availableRatio switch
         {
             < 0.08 => RenderResourcePressure.Critical,
