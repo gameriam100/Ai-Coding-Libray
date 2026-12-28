@@ -245,3 +245,8 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 ## 2026-12-28 — Startup chunk atlas readiness
 
 - Gated startup chunk builds until GPU atlas mappings are fully uploaded.
+
+## 2026-12-28 — Startup chunk lifecycle diagnostics
+
+- Added bounded per-chunk generation, meshing, upload, residency, eviction, and draw-stage recording.
+- Added recorder regression tests for ordering, geometry metadata, and bounded history.
