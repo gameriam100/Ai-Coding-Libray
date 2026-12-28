@@ -236,26 +236,41 @@ internal sealed partial class VoxelOpenGlRenderer
     private bool PlaceFarMesh(in FarBuild build, FarRegion state, FarMesh mesh, Vector3 streamCenter)
     {
         PackedVoxelVertex[] vertices = build.Vertices!;
-        int capacity = NextChunkBufferCapacity(vertices.Length * BytesPerVertex);
+        int requestedCapacity = NextChunkBufferCapacity(vertices.Length * BytesPerVertex);
         bool needed = NeedsMesh(state, build.Level, HasFarOnlyChunk(build.Region));
+        int oldOffset = mesh.Offset;
+        int oldCapacity = mesh.Capacity;
+        bool hasOldMesh = mesh.HasMesh && oldCapacity > 0;
         RoomSearch? room = null;
-        int offset;
-        while (true)
+        int offset = -1;
+        int capacity = requestedCapacity;
+
+        // Stage every replacement in a distinct range. Never overwrite or free the
+        // currently displayed mesh until the new vertex upload has fully succeeded.
+        while (!(EnsureSharedQuadIndexBuffer() && TryAllocateChunkRange(capacity, out offset)))
         {
-            if (mesh.Capacity == capacity) { offset = mesh.Offset; break; }
-            if (EnsureSharedQuadIndexBuffer() && TryAllocateChunkRange(capacity, out offset))
-            {
-                FreeFarMesh(mesh);
-                break;
-            }
-            if (mesh.Capacity > capacity) { (offset, capacity) = (mesh.Offset, mesh.Capacity); break; }
             if (needed)
             {
                 room ??= new RoomSearch(streamCenter, (build.Region.X, build.Region.Y, build.Region.Z), null);
                 if (MakeRoom(room, GpuShortage.Vertices)) continue;
             }
-            // Nothing farther is left: the old mesh's place is the last there is.
-            if (mesh.Capacity > 0) { FreeFarMesh(mesh, forget: true); continue; }
+
+            // A valid old mesh is still useful, even when it represents an older
+            // snapshot. Keep it rather than evicting the region or creating a hole.
+            if (hasOldMesh)
+            {
+                Interlocked.Increment(ref _farUploadRefusalCount);
+                Volatile.Write(ref _lastGpuShortage, (int)GpuShortage.Vertices);
+                Interlocked.Exchange(ref _lastRejectedUploadBytes, (long)vertices.Length * BytesPerVertex);
+                MemoryBudget.NoteGpuRefusal((long)capacity);
+                System.Diagnostics.Trace.WriteLine(
+                    "[VoxelForge GPU far-mesh replacement deferred] region=" + build.Region +
+                    " reason=Vertices bytes=" + (long)vertices.Length * BytesPerVertex +
+                    " oldMeshRetained=true");
+                (mesh.RefusedRevision, mesh.RefusedAtFree) = (build.Revision, _vertexFrees);
+                return false;
+            }
+
             Interlocked.Increment(ref _farUploadRefusalCount);
             Volatile.Write(ref _lastGpuShortage, (int)GpuShortage.Vertices);
             Interlocked.Exchange(ref _lastRejectedUploadBytes, (long)vertices.Length * BytesPerVertex);
@@ -287,17 +302,28 @@ internal sealed partial class VoxelOpenGlRenderer
             (mesh.RefusedRevision, mesh.RefusedAtFree) = (build.Revision, _vertexFrees);
             return false;
         }
+
         GL.BindVertexArray(_chunkVao);
         GL.BindBuffer(BufferTarget.ArrayBuffer, _chunkVbo);
         if (!UploadPackedChunkVertices(offset, vertices, (build.Region.X, build.Region.Y, build.Region.Z)))
         {
+            GL.BindVertexArray(0);
             _chunkGpuUploadFailed = true;
-            if (capacity > 0 && offset != mesh.Offset) { _chunkVertexRanges.Free(offset, capacity); _vertexFrees++; }
+            _chunkVertexRanges.Free(offset, capacity);
+            _vertexFrees++;
             return false;
         }
         GL.BindVertexArray(0);
-        _lastUploadedBytes += (long)vertices.Length * BytesPerVertex;
+
+        // Commit only after the replacement upload succeeded. The old range remains
+        // allocated and drawable through every allocation and upload failure path.
+        if (oldCapacity > 0)
+        {
+            _chunkVertexRanges.Free(oldOffset, oldCapacity);
+            _vertexFrees++;
+        }
         (mesh.Offset, mesh.Capacity) = (offset, capacity);
+        _lastUploadedBytes += (long)vertices.Length * BytesPerVertex;
         return true;
     }
 
