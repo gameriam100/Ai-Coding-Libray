@@ -342,7 +342,7 @@ public partial class MainWindow : Window
     private bool _renderEditorOverlaysEnabled = true;
     private bool _adaptiveMeshWorkersEnabled = true;
     private bool _emergencyFallbackEnabled;
-    private bool _rayProxyRenderingEnabled = true;
+    private volatile bool _rayProxyRenderingEnabled = true;
     private bool _caveCullingEnabled = true;
     private bool _frustumCullingEnabled = true;
     private bool _rayBoundsAccelerationEnabled = true;
