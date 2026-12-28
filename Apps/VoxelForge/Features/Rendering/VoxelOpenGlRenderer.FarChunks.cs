@@ -165,8 +165,8 @@ internal sealed partial class VoxelOpenGlRenderer
 
         while (!(EnsureSharedQuadIndexBuffer() && TryAllocateChunkRange(capacity, out offset)))
         {
-            // Only free far LODs that are not currently displayed. A displayed mesh,
-            // the full-detail chunk mesh, and a far-only fallback are never sacrificed.
+            // A far LOD may be dropped only when this chunk has another drawable
+            // representation (full mesh, ray volume, or retained far-only fallback).
             if (FreeSpareFarChunkMeshes(streamCenter)) continue;
 
             Interlocked.Increment(ref _farUploadRefusalCount);
