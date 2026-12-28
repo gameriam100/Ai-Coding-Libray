@@ -19,7 +19,18 @@ public partial class MainWindow
 {
     private void ApplyChunkBuildResult(RenderChunkKey key, long version, IndexedChunkMesh mesh)
     {
-        if (!_openGlAvailable || _renderShutdown.IsCancellationRequested || !_chunkBuildVersions.IsCurrent(key, version)) return;
+        if (!_openGlAvailable || _renderShutdown.IsCancellationRequested)
+        {
+            ChunkLifecycleRecorder.Record("result-discarded", (key.X, key.Y, key.Z), mesh.VertexCount, mesh.IndexCount,
+                "renderer unavailable or shutting down");
+            return;
+        }
+        if (!_chunkBuildVersions.IsCurrent(key, version))
+        {
+            ChunkLifecycleRecorder.Record("result-stale", (key.X, key.Y, key.Z), mesh.VertexCount, mesh.IndexCount,
+                $"version={version}");
+            return;
+        }
         _chunkDirtySince.Remove(key);
         _chunkMeshesStale.Remove(key);
         SetChunkBytes(key, ChunkCost(mesh));
