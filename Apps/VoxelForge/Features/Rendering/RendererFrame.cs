@@ -78,7 +78,7 @@ internal sealed partial class VoxelOpenGlRenderer
                     uploadCpuMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
         }
-        if (processChunkUploads) ProcessFarChunkBuilds(frame.StreamCenter));
+        if (processChunkUploads) ProcessFarChunkBuilds(frame.StreamCenter);
         MemoryBudget.NoteGpuVertexUse(_chunkVertexBufferCapacityBytes, _chunkVertexRanges.Used, _chunks.Count);
         MemoryBudget.GpuSlots = SlotUses();
         ApplyAtlasTextureFiltering(optimizations.NearestBlockTextures, optimizations.SmoothFarTextures);
