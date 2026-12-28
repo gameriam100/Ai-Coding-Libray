@@ -281,6 +281,10 @@ internal sealed class FirstPersonPointerLockController : IDisposable
             Volatile.Write(ref _lastFailureOperation, (int)operation);
             Volatile.Write(ref _lastWin32ErrorCode, errorCode);
             Interlocked.Increment(ref _failureRevision);
+            FeatureIssueTracker.Record(
+                "Input", operation.ToString(),
+                "The first-person cursor lock could not be updated.",
+                "Window", $"Win32 error {errorCode}");
         }
 
         if (notify)

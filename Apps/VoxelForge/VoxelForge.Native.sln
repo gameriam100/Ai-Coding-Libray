@@ -4,6 +4,8 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "VoxelForge.Native", "VoxelForge.Native.csproj", "{8B9259E4-FD03-44ED-8D89-6D64B2D6C7E1}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "VoxelForge.Engine", "Engine\VoxelForge.Engine.csproj", "{B8B55A1F-7FE3-4B84-8A77-21B1D26E41B9}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -14,5 +16,9 @@ Global
 		{8B9259E4-FD03-44ED-8D89-6D64B2D6C7E1}.Debug|x64.Build.0 = Debug|x64
 		{8B9259E4-FD03-44ED-8D89-6D64B2D6C7E1}.Release|x64.ActiveCfg = Release|x64
 		{8B9259E4-FD03-44ED-8D89-6D64B2D6C7E1}.Release|x64.Build.0 = Release|x64
+		{B8B55A1F-7FE3-4B84-8A77-21B1D26E41B9}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B8B55A1F-7FE3-4B84-8A77-21B1D26E41B9}.Debug|x64.Build.0 = Debug|Any CPU
+		{B8B55A1F-7FE3-4B84-8A77-21B1D26E41B9}.Release|x64.ActiveCfg = Release|Any CPU
+		{B8B55A1F-7FE3-4B84-8A77-21B1D26E41B9}.Release|x64.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

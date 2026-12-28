@@ -6,21 +6,26 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Engine/VoxelForge.Engine.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- New Core files are picked up automatically. Excluded files need OpenTK, WPF, or MainWindow-private types. -->
+    <Compile Include="../Controllers/**/*.cs" LinkBase="Source/Controllers" />
+    <Compile Include="../Debug/**/*.cs" LinkBase="Source/Debug" />
     <Compile Include="../Core/**/*.cs" LinkBase="Source/Core"
              Exclude="../Core/Concurrency/PlayerInputBuffers.cs;../Core/Concurrency/RenderFrameMailbox.cs;../Core/Performance/EmergencyPerformanceGuard.cs;../Core/Rendering/IVoxelRenderBackend.cs;../Core/Rendering/RenderBackendCoordinator.cs;../Core/Rendering/RenderPreparationWorker.cs;../Core/World/MemoryBudget.cs;../Core/World/MicroVoxelStorage.cs;../Core/World/RleVoxelWorld.cs;../Core/World/VoxelMaterialRegistry.cs" />
     <Compile Include="../Features/Projects/BinaryProjectArchiveCodec.cs" Link="Source/BinaryProjectArchiveCodec.cs" />
     <Compile Include="../Features/Projects/WorldPersistenceSourceSelector.cs" Link="Source/WorldPersistenceSourceSelector.cs" />
     <Compile Include="../Platform/Hardware/GraphicsHardware.cs" Link="Source/GraphicsHardware.cs" />
     <Compile Include="../Features/Player/PlayerMovementRules.cs" Link="Source/PlayerMovementRules.cs" />
-    <Compile Include="../Features/Building/FirstPersonPointerInputRules.cs" Link="Source/FirstPersonPointerInputRules.cs" />
+    <Compile Include="../Features/Blocks/FirstPersonPointerInputRules.cs" Link="Source/FirstPersonPointerInputRules.cs" />
     <Compile Include="../Diagnostics/Performance/PerformancePhaseCollector.cs" Link="Source/PerformancePhaseCollector.cs" />
-    <Compile Include="../Features/Building/BuildInteractionRules.cs" Link="Source/BuildInteractionRules.cs" />
-    <Compile Include="../Features/Building/HierarchicalRayTraversal.cs" Link="Source/HierarchicalRayTraversal.cs" />
-    <Compile Include="../Features/Building/BuildModeRules.cs" Link="Source/BuildModeRules.cs" />
-    <Compile Include="../Features/Building/FirstPersonActionRules.cs" Link="Source/FirstPersonActionRules.cs" />
-    <Compile Include="../Features/Building/BakedBlockShape.cs" Link="Source/BakedBlockShape.cs" />
-    <Compile Include="../Features/Building/BakedChunkMesher.cs" Link="Source/BakedChunkMesher.cs" />
+    <Compile Include="../Features/Blocks/BuildInteractionRules.cs" Link="Source/BuildInteractionRules.cs" />
+    <Compile Include="../Features/Blocks/HierarchicalRayTraversal.cs" Link="Source/HierarchicalRayTraversal.cs" />
+    <Compile Include="../Features/Blocks/BuildModeRules.cs" Link="Source/BuildModeRules.cs" />
+    <Compile Include="../Features/Blocks/FirstPersonActionRules.cs" Link="Source/FirstPersonActionRules.cs" />
+    <Compile Include="../Features/Blocks/BakedBlockShape.cs" Link="Source/BakedBlockShape.cs" />
+    <Compile Include="../Features/Blocks/BakedChunkMesher.cs" Link="Source/BakedChunkMesher.cs" />
     <Compile Include="../Diagnostics/Performance/RleVoxelStorageDiagnostics.cs" Link="Source/RleVoxelStorageDiagnostics.cs" />
   </ItemGroup>
   <ItemGroup>

@@ -243,6 +243,10 @@ internal sealed partial class VoxelOpenGlRenderer
                 System.Diagnostics.Trace.WriteLine(
                     "[VoxelForge GPU upload rejected] chunk=" + key +
                     " reason=driver-side upload failure bytes=" + mesh.UploadBytes);
+                FeatureIssueTracker.Record(
+                    "Rendering", "GPU chunk upload",
+                    "The graphics driver rejected a chunk upload.",
+                    "World", $"Chunk {key}; {mesh.UploadBytes} bytes");
                 ThreeDBlockLog.Note("upload", key, "refused: graphics driver error");
                 if (!replacingResidentChunk) _evictedChunks.Add(key);
                 return;
@@ -265,6 +269,10 @@ internal sealed partial class VoxelOpenGlRenderer
                 EvictChunk(key);
                 _evictedChunks.Add(key);
             }
+            FeatureIssueTracker.Record(
+                "Rendering", "GPU memory",
+                "A chunk upload was refused because graphics memory was full.",
+                "World", $"Chunk {key}; {shortage}; {mesh.UploadBytes} bytes");
             ThreeDBlockLog.Note("upload", key, "refused: graphics memory full", (int)shortage);
             NoteDropped(room.Incoming, shortage);
             return;
