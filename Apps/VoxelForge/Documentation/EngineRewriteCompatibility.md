@@ -65,3 +65,10 @@ These modules are engine foundations only. The production model builder, storage
 ## Initial far model builder limitation
 
 The replacement's first `VoxelRegionModelBuilder` builds ordinary solid-block geometry with visible-face removal. It reads the 2×2×2 tile interior and six-face boundary snapshots, so internal faces are removed across chunk and tile edges. It fails the build explicitly when custom-shape descriptors or microvoxel regions are present. The existing valid model must remain visible on this failure; do not substitute a cube or discard detail. Custom-shape and microvoxel model meshing must be implemented and tested before the new far renderer can be considered feature-complete.
+
+
+## GPU pressure and render-distance speed
+
+The replacement now has a `RenderDistanceBudgetController`. It accepts GPU/RAM budget and resident use, pending uploads, estimated near/far resource costs, allocation-refusal counts, and average frame time. It does not modify or increase the configured GPU limit. It keeps a protected reserve, admits distant model tiles at a resource- and frame-time-dependent rate, gives nearby chunk materialization its own priority/rate, and limits per-frame near/far upload bytes to the existing configured cap. A GPU allocation refusal triggers a temporary increasing backoff; a failed upload must leave the previous valid representation active.
+
+The model and chunk queues require one-use resource admissions, have bounded work/result capacity, and avoid duplicate builds while a current result is awaiting installation. The live telemetry adapter, actual render-radius cap, GPU resource install/rollback, and integration with the renderer are not implemented yet. Do not describe the current engine code as having fixed the legacy disappearing-chunk symptom until those paths are connected and tested on the target GPU.
