@@ -131,12 +131,12 @@ public sealed class RegionModelBuildCoordinator : IAsyncDisposable
 
     public RegionModelBuildCoordinator(
         VoxelWorldStore world,
-        IRegionModelBuilder builder,
+        IRegionModelBuilder? builder = null,
         int workerCount = 1,
         int queueCapacity = 4)
     {
         _world = world ?? throw new ArgumentNullException(nameof(world));
-        _builder = builder ?? throw new ArgumentNullException(nameof(builder));
+        _builder = builder ?? new VoxelRegionModelBuilder();
         if (workerCount is < 1 or > 8)
             throw new ArgumentOutOfRangeException(nameof(workerCount));
         if (queueCapacity is < 1 or > 4096)
