@@ -332,11 +332,12 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private bool IsChunkDrawable(in RenderChunkEntry chunk, in RenderFrustum frustum) =>
         _visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ) &&
-        frustum.IntersectsSphere(new Vector3(chunk.ChunkX * 16f + 8f, chunk.ChunkY * 16f + 8f,
-            chunk.ChunkZ * 16f + 8f), 13.8565f);
+        (!FrustumCulling || frustum.IntersectsSphere(
+            new Vector3(chunk.ChunkX * 16f + 8f, chunk.ChunkY * 16f + 8f, chunk.ChunkZ * 16f + 8f), 13.8565f));
 
     private static bool IsRegionInFrustum(GraphicsRegionKey region, RenderFrustum frustum)
     {
+        if (!FrustumCulling) return true;
         const float regionBoundingRadius = 27.713f;
         Vector3 center = new(region.X * 32f + 16f, region.Y * 32f + 16f, region.Z * 32f + 16f);
         return frustum.IntersectsSphere(center, regionBoundingRadius);
@@ -367,7 +368,7 @@ internal sealed partial class VoxelOpenGlRenderer
             RenderChunkEntry chunk = residentChunks[regionEntry.FirstChunkIndex + i];
             Vector3 center = new(chunk.ChunkX * 16f + 8f, chunk.ChunkY * 16f + 8f,
                 chunk.ChunkZ * 16f + 8f);
-            if (!frustum.IntersectsSphere(center, 13.8565f))
+            if (FrustumCulling && !frustum.IntersectsSphere(center, 13.8565f))
             {
                 frustumCulled++;
                 continue;
