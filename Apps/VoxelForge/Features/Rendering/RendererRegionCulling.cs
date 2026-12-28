@@ -392,7 +392,7 @@ internal sealed partial class VoxelOpenGlRenderer
     private int DrawChunkRegion(RenderRegionEntry regionEntry, in BlockUniforms uniforms,
         List<RenderChunkEntry> residentChunks, RenderFrustum frustum, Matrix4 viewProjection, double now)
     {
-        int fullCount = 0, farCount = 0, transitionDraws = 0;
+        int fullCount = 0, farCount = 0, visibleChunks = 0;
         Array.Clear(_regionLightSlots);
         GraphicsRegionKey region = regionEntry.Region;
         for (int i = 0; i < regionEntry.ChunkCount; i++)
@@ -423,6 +423,7 @@ internal sealed partial class VoxelOpenGlRenderer
                     _multiDrawOffsets[fullCount] = IntPtr.Zero;
                     _multiDrawBaseVertices[fullCount] = chunk.Mesh.BaseVertex;
                     fullCount++;
+                    visibleChunks++;
                 }
                 continue;
             }
@@ -433,8 +434,9 @@ internal sealed partial class VoxelOpenGlRenderer
                 int step = swap.Step(now);
                 int fromFade = RegionFade.Code(false, step);
                 int toFade = RegionFade.Code(true, step);
-                transitionDraws += DrawFarChunkForm(chunk, state, swap.From, fromFade, uniforms);
-                transitionDraws += DrawFarChunkForm(chunk, state, swap.Level, toFade, uniforms);
+                int fromDrawn = DrawFarChunkForm(chunk, state, swap.From, fromFade, uniforms);
+                int toDrawn = DrawFarChunkForm(chunk, state, swap.Level, toFade, uniforms);
+                if (fromDrawn > 0 || toDrawn > 0) visibleChunks++;
             }
             else if (swap.Level == 0)
             {
@@ -444,6 +446,7 @@ internal sealed partial class VoxelOpenGlRenderer
                     _multiDrawOffsets[fullCount] = IntPtr.Zero;
                     _multiDrawBaseVertices[fullCount] = chunk.Mesh.BaseVertex;
                     fullCount++;
+                    visibleChunks++;
                 }
             }
             else
@@ -454,17 +457,16 @@ internal sealed partial class VoxelOpenGlRenderer
                 _farMultiDrawOffsets[farCount] = IntPtr.Zero;
                 _farMultiDrawBaseVertices[farCount] = mesh.Offset / BytesPerVertex;
                 farCount++;
+                visibleChunks++;
                 _farDrawnChunks.Add(key);
             }
         }
 
-        int submissions = transitionDraws;
         if (fullCount > 0)
         {
             GL.Uniform1(uniforms.Fade, 0);
             GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles, _multiDrawCounts,
                 DrawElementsType.UnsignedInt, _multiDrawOffsets, fullCount, _multiDrawBaseVertices);
-            submissions++;
         }
         if (farCount > 0)
         {
@@ -472,9 +474,8 @@ internal sealed partial class VoxelOpenGlRenderer
             GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles, _farMultiDrawCounts,
                 DrawElementsType.UnsignedInt, _farMultiDrawOffsets, farCount, _farMultiDrawBaseVertices);
             Interlocked.Add(ref _lastFarRegionDrawCount, farCount);
-            submissions++;
         }
-        return submissions;
+        return visibleChunks;
     }
 
     private int DrawFarChunkForm(RenderChunkEntry chunk, FarChunkLod state, int level, int fade,
