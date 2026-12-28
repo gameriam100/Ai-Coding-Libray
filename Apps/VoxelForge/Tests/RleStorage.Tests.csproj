@@ -8,6 +8,7 @@
   <ItemGroup>
     <!-- New Core files are picked up automatically. Excluded files need OpenTK, WPF, or MainWindow-private types. -->
     <Compile Include="../Controllers/**/*.cs" LinkBase="Source/Controllers" />
+    <Compile Include="../Debug/**/*.cs" LinkBase="Source/Debug" />
     <Compile Include="../Core/**/*.cs" LinkBase="Source/Core"
              Exclude="../Core/Concurrency/PlayerInputBuffers.cs;../Core/Concurrency/RenderFrameMailbox.cs;../Core/Performance/EmergencyPerformanceGuard.cs;../Core/Rendering/IVoxelRenderBackend.cs;../Core/Rendering/RenderBackendCoordinator.cs;../Core/Rendering/RenderPreparationWorker.cs;../Core/World/MemoryBudget.cs;../Core/World/MicroVoxelStorage.cs;../Core/World/RleVoxelWorld.cs;../Core/World/VoxelMaterialRegistry.cs" />
     <Compile Include="../Features/Projects/BinaryProjectArchiveCodec.cs" Link="Source/BinaryProjectArchiveCodec.cs" />

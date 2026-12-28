@@ -63,7 +63,7 @@ Read this file before making any change under `Apps/VoxelForge`. These instructi
 - `Features/Projects/`: project and world persistence.
 - `UI/Windows/`: WPF window layout and lifecycle.
 - `Sky/`: sky configuration, time system, mesh, and shaders.
-- `Debug/`: lightweight feature event logs.
+- `Debug/`: lightweight feature event logs and bounded cross-feature issue history.
 - `Diagnostics/` and `Tests/`: performance/resource diagnostics, benchmarks, and regression checks.
 - `Assets/Textures/`: built-in texture atlases. Preserve source atlas dimensions and nearest-neighbor/pixel-art expectations.
 

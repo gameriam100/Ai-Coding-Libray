@@ -14,7 +14,7 @@
   - `App/`: startup and application resources.
   - `Controllers/`: focused app controllers, including first-person pointer locking.
   - `Core/`: shared engine systems, input/frame handoff, performance, rendering, world storage and collision.
-  - `Debug/`: lightweight feature event logs.
+  - `Debug/`: lightweight feature event logs and bounded cross-feature issue history.
   - `Features/Building/`: all block, placement, selection, and build-mode code.
   - `Features/`: camera, player, audio, projects, rendering, and settings.
   - `UI/`: WPF windows and controls.

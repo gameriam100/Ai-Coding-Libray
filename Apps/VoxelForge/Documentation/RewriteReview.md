@@ -59,7 +59,11 @@ Do not remove the planned 75% yet. First capture the same in-game benchmark at l
 - Step 6: waiting for a target-PC baseline; no performance features removed.
 - Steps 7–10: folder/job organization is being started incrementally. Large folder moves remain.
 - Steps 11–13: rendering and world-data review started; changes are gated on profiling and compatibility checks.
-- Steps 14, 16–18: existing diagnostics/tests/reports reviewed; the first Debug folder is being established. A cross-feature issue tracker and simpler report summary remain.
+- Step 14: Debug folder established for feature logs and bounded issue history.
+- Step 15: initial cross-feature issue tracker now records input, world-build, and rendering failures together.
+- Step 16: added a regression suite for issue attribution, capacity, ordering, snapshots, and concurrent writes.
+- Step 17: initial cross-feature links cover input/window, world/rendering, and rendering/world failures; broader feature combinations remain.
+- Step 18: copied diagnostics now include recent issues in plain language; report layout can be simplified further.
 - Step 19: incremental file moves are the chosen migration method.
 - Step 20: comparison remains blocked until the target-PC baseline and rewritten build exist.
 
