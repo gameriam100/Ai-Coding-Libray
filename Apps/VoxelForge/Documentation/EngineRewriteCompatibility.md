@@ -49,3 +49,14 @@ Every derived result records its source revisions and may publish only if they s
 - Blend the outer model silhouettes into atmospheric fog matched to the sky/horizon. Fog is purely visual and must not affect canonical data, edit reach, collision, or model/chunk conversion.
 - Load/refresh model tiles just inside the configured edge and retain them slightly beyond it before unloading. Fog keeps the visible distance at the configured limit; hysteresis only stabilizes residency.
 - Do not introduce separate shadow distance, fog distance, or model residency controllers. All derive from the shared render-distance/representation policy.
+
+
+## Additional replacement modules now present
+
+- `VoxelCellPayload.cs` defines compact ordinary/custom-shape cells, immutable 16³ shape descriptors with material palettes, and uniform/repeated microvoxel descriptors owned by a block chunk.
+- `VoxelWorldStore` snapshots now preserve shape descriptors and microvoxel payloads; source changes advance chunk and 2³-chunk model-tile revisions.
+- Boundary edits report affected neighboring chunks and invalidate adjacent model tiles when a 2-chunk tile border is crossed. Chunk meshing snapshots capture the full 3×3×3 revision neighborhood.
+- `RegionModelBuildCoordinator` runs an injected CPU model builder on a bounded worker queue, validates immutable output geometry, rejects stale results, and leaves GPU upload to the host.
+- `RegionRepresentationManager` owns the four model/chunk states and the hysteresis policy. `WorldEditService` checks edit distance and editable ownership under the same transition lock before committing edits atomically.
+
+These modules are engine foundations only. The production model builder, storage serialization/edit journal, chunk materialization worker, near renderer, collision builder, and application host are still required.
