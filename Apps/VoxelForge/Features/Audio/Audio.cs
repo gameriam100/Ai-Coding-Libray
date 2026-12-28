@@ -130,6 +130,14 @@ public partial class MainWindow
         {
             "wool" => BlockSoundProfile.Wool,
             "concrete" => BlockSoundProfile.Concrete,
+            _ when block.Id.Contains("snow", StringComparison.OrdinalIgnoreCase) => BlockSoundProfile.Snow,
+            _ when block.Id.Contains("glass", StringComparison.OrdinalIgnoreCase) => BlockSoundProfile.Glass,
+            _ when block.Id.Contains("wood", StringComparison.OrdinalIgnoreCase) ||
+                   block.Id.Contains("plank", StringComparison.OrdinalIgnoreCase) => BlockSoundProfile.Wood,
+            _ when block.Id.Contains("metal", StringComparison.OrdinalIgnoreCase) ||
+                   block.Id.Contains("iron", StringComparison.OrdinalIgnoreCase) => BlockSoundProfile.Metal,
+            _ when block.Id.Contains("marble", StringComparison.OrdinalIgnoreCase) ||
+                   block.Id.Contains("slate", StringComparison.OrdinalIgnoreCase) => BlockSoundProfile.Stone,
             _ when block.Id.Contains("grass", StringComparison.OrdinalIgnoreCase) ||
                    block.Id.Contains("dirt", StringComparison.OrdinalIgnoreCase) => BlockSoundProfile.Grass,
             _ when block.Id.Contains("stone", StringComparison.OrdinalIgnoreCase) ||
