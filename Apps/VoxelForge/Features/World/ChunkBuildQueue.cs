@@ -35,6 +35,8 @@ public partial class MainWindow
             // If it throws after admission, roll back that reservation so one bad chunk
             // cannot permanently consume a worker slot or remain marked as "known".
             bool hadReservation = _chunkBuildCancellations.Remove(key, out CancellationTokenSource? pending);
+            ChunkLifecycleRecorder.Record("queue-failed", (key.X, key.Y, key.Z),
+                detail: error.GetType().Name + ": " + error.Message);
             if (pending is not null)
             {
                 try { pending.Cancel(); } catch (ObjectDisposedException) { }
