@@ -185,6 +185,12 @@ internal sealed partial class VoxelOpenGlRenderer
             _chunkGpuUploadFailed = true;
             _chunkVertexRanges.Free(offset, capacity);
             _vertexFrees++;
+            Interlocked.Increment(ref _farUploadRefusalCount);
+            Volatile.Write(ref _lastGpuShortage, (int)GpuShortage.Vertices);
+            Interlocked.Exchange(ref _lastRejectedUploadBytes, (long)vertices.Length * BytesPerVertex);
+            MemoryBudget.NoteGpuRefusal(capacity);
+            mesh.RefusedRevision = build.Revision;
+            mesh.RefusedAtFree = _vertexFrees;
             return false;
         }
         GL.BindVertexArray(0);
