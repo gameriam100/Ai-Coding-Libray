@@ -67,7 +67,8 @@ internal sealed partial class VoxelOpenGlRenderer
         // What is beyond the view already costs nothing that is in it.
         if (!room.Incoming.Cached && room.Incoming.Radius > GpuViewCap.Radius) return false;
         if (!GpuRoom.TryNext(room.Candidates!, ref room.Cursor, room.Incoming,
-                candidate => Frees(candidate, shortage) && CanEvict(candidate, room.Focus), out RoomCandidate victim))
+                candidate => Frees(candidate, shortage) &&
+                GpuRoom.CanEvict(candidate, StreamingFocus.Current ?? room.Focus), out RoomCandidate victim))
             return false;
         NoteDropped(victim, shortage);
         string reason = "GPU " + shortage + " pressure; farthest eligible allocation";
@@ -129,26 +130,6 @@ internal sealed partial class VoxelOpenGlRenderer
                 true, room.Center, room.Focus);
         GpuRoom.Sort(candidates);
         room.Candidates = candidates;
-    }
-
-    private bool CanEvict(in RoomCandidate candidate, StreamingFocus? focus)
-    {
-        // Cached means cheaper to rebuild, not safe to remove from the visible view.
-        // Cached candidates still obey the active-distance guard; only distant cached
-        // chunks get the first-priority eviction preference.
-        if (focus is null) return true;
-        double radius = focus.ActiveRenderBlocks;
-        if (focus.DrawnBlocks > 0) radius = radius > 0 ? Math.Min(radius, focus.DrawnBlocks) : focus.DrawnBlocks;
-        if (radius <= 0) return true;
-        int count = candidate.Region ? 8 : 1;
-        for (int i = 0; i < count; i++)
-        {
-            var key = candidate.Region ? ChunkOf(candidate.Key, i) : candidate.Key;
-            if (StreamingPolicy.IsWithinActiveRenderDistance(
-                key.X, key.Y, key.Z, focus.X, focus.Y, focus.Z, radius,
-                focus.ActiveVerticalChunks)) return false;
-        }
-        return true;
     }
 
     private bool Frees(in RoomCandidate candidate, GpuShortage shortage)
