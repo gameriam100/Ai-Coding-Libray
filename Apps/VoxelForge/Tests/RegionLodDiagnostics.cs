@@ -22,6 +22,7 @@ internal static class RegionLodDiagnostics
         VerifyFarContent();
         VerifyInsideCube();
         VerifyFarChunkFallback();
+        VerifyFirstDrawableLevel();
         VerifyIndependentChunkLods();
         VerifyFarPicture();
         Console.WriteLine("Region LOD diagnostics passed.");
@@ -493,6 +494,22 @@ internal static class RegionLodDiagnostics
 
         Require(FarRegionMesher.BuildChunkFallback(new FarChunk(null, Array.Empty<FarBox>()),
             -1, -1, -1).Length == 0, "An empty far chunk produced fallback geometry.");
+
+        PackedVoxelVertex[] expected = FarRegionMesher.BuildChunkLod(chunk, 0, 0, 0, level: 1);
+        PackedVoxelVertex[] actual = FarRegionMesher.BuildChunkFallback(chunk, 0, 0, 0);
+        Require(actual.SequenceEqual(expected),
+            "The first far-only fallback must preserve full level-1 chunk geometry.");
+    }
+
+    private static void VerifyFirstDrawableLevel()
+    {
+        Require(RegionLod.FirstDrawableLevel(false, false, false) == 0,
+            "No unavailable far mesh may be treated as drawable.");
+        Require(RegionLod.FirstDrawableLevel(true, true, true) == 1,
+            "The full-fidelity far mesh must be preferred as the first visible fallback.");
+        Require(RegionLod.FirstDrawableLevel(false, true, true) == 2 &&
+            RegionLod.FirstDrawableLevel(false, false, true) == 3,
+            "A coarser far mesh is selected only when all finer levels are unavailable.");
     }
 
     private static void VerifyIndependentChunkLods()
