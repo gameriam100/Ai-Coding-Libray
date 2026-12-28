@@ -33,10 +33,10 @@ internal sealed class ViewRegions(EngineContext context)
     internal bool IsWithin(WorldRegionCoordinate region, int radiusChunks)
     {
         int radius = ToRegions(radiusChunks);
-        long x = region.X - _center.X;
-        long z = region.Z - _center.Z;
+        long x = (long)region.X - _center.X;
+        long z = (long)region.Z - _center.Z;
         return x * x + z * z <= (long)radius * radius &&
-            Math.Abs(region.Y - _center.Y) <= ToRegions(context.Settings.VerticalRadiusChunks);
+            Math.Abs((long)region.Y - _center.Y) <= ToRegions(context.Settings.VerticalRadiusChunks);
     }
 
     internal bool IsExpired(WorldRegionCoordinate region) =>
