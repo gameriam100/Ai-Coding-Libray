@@ -311,9 +311,9 @@ internal sealed partial class VoxelOpenGlRenderer
             vec4 texel = textureGrad(uAtlas, vec3(uv, float(layer)),
                 FaceUv(PlaneStep(uPixelRight, direction, normal, range), normal) * flip,
                 FaceUv(PlaneStep(uPixelUp, direction, normal, range), normal) * flip);
-            // Regular 3D blocks use stable daylight; tiny microvoxels retain volume lighting.
-            vec3 color = !micro ? ShadeInner(texel.rgb, normal)
-                : Shade(texel.rgb, normal, ChunkLight(int(vData.y), local, normal));
+            vec2 light = ChunkLight(int(vData.y), local, normal);
+            if (!micro) light.r = 1.0;
+            vec3 color = Shade(texel.rgb, normal, light);
             FragColor = vec4(ApplyHaze(color, fromCamera), 1.0);
             vec4 clip = vec4(world, 1.0) * uModelViewProjection;
             gl_FragDepth = clamp((clip.z / clip.w) * 0.5 + 0.5, 0.0, 1.0);

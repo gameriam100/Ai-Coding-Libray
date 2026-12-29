@@ -96,7 +96,7 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             float sun = max(dot(normal, normalize(uSunDirection)), 0.0);
             float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * sun);
-            float exposure = mix(0.04, 1.0, light.r);
+            float exposure = mix(0.12, 1.0, light.r);
             float orientation = mix(0.62, 1.0, clamp(normal.y * 0.5 + 0.5, 0.0, 1.0));
             // The 1.6 steps (FaceShading); skylight with soft corners stays smooth on top.
             float faceStep = 0.04 + floor(clamp((faceLight * orientation - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0 * 0.96;
@@ -105,12 +105,6 @@ internal sealed partial class VoxelOpenGlRenderer
             vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(light.g * 0.55, 0.0, 0.55));
             return albedo * brightness * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
         }
-        // Stable daylight for regular 3D-block faces; tiny microvoxels keep full volume lighting.
-        vec3 ShadeInner(vec3 albedo, vec3 normal)
-        {
-            return albedo * (0.72 + 0.28 * max(dot(normal, normalize(uSunDirection)), 0.0));
-        }
-
         """;
 
     private const string BlockVertexShader = """
@@ -172,8 +166,10 @@ internal sealed partial class VoxelOpenGlRenderer
         #endif
             vec3 owner = clamp(floor((vRegionPosition - vNormal * 0.01) / 16.0), 0.0, 1.0);
             int slot = uLightSlots[int(owner.x + 2.0 * owner.y + 4.0 * owner.z)];
-            vec2 light = ChunkLight(slot, vRegionPosition - owner * 16.0, vNormal);
-            vec3 color = vSimplifiedLight != 0 ? ShadeInner(texel.rgb, vNormal) : Shade(texel.rgb, vNormal, light);
+            vec2 light = ChunkLight(slot & 0xFFFF, vRegionPosition - owner * 16.0, vNormal);
+            if ((slot & 0x40000000) != 0) light.r = 1.0;
+            if (vSimplifiedLight != 0) light.r = 1.0;
+            vec3 color = Shade(texel.rgb, vNormal, light);
             FragColor = vec4(ApplyHaze(color, vWorldPosition - uCameraPosition), texel.a);
         }
         """;
