@@ -18,11 +18,18 @@ internal static class FaceShading
         Floor + MathF.Floor(Math.Clamp((raw - Floor) / 0.96f, 0f, 1f) * 7f + 0.5f) / 7f * 0.96f;
 
     /// <summary>
-    /// Sun and face direction are stepped, so open flat faces match 1.6; skylight with soft
-    /// corners (<paramref name="exposure"/>) and lamps stay smooth, so shadows do not band.
+    /// Open faces keep the 1.6 sun steps. Skylight smoothly blends full sun with half-strength
+    /// ambient-only light, so missing sky samples cannot make daylight surfaces black.
     /// </summary>
-    public static float Outer(float faceLight, float orientation, float exposure, float blockLight) =>
-        Math.Clamp(Math.Max(Step(faceLight * orientation) * exposure, blockLight * 0.96f), Floor, 1f);
+    public static float Outer(float ambient, float direct, float sun, float orientation,
+        float skyVisibility, float blockLight)
+    {
+        float sky = Math.Clamp(skyVisibility, 0f, 1f);
+        float ambientStep = Step(Math.Max(0f, ambient) * orientation);
+        float fullSunStep = Step(Math.Max(0f, ambient + direct * Math.Clamp(sun, 0f, 1f)) * orientation);
+        float brightness = ambientStep * 0.50f + (fullSunStep - ambientStep * 0.50f) * sky;
+        return Math.Clamp(Math.Max(brightness, blockLight * 0.96f), Floor, 1f);
+    }
 
     /// <summary>Faces inside a 3D block: a fixed floor plus the sun, no skylight or lamps.</summary>
     public static float Inner(float sun) => 0.72f + 0.28f * sun;

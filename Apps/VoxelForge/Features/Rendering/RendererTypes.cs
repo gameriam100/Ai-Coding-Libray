@@ -95,13 +95,15 @@ internal sealed partial class VoxelOpenGlRenderer
         vec3 Shade(vec3 albedo, vec3 normal, vec2 light)
         {
             float sun = max(dot(normal, normalize(uSunDirection)), 0.0);
-            float faceLight = max(0.0, uAmbientIntensity + uDirectIntensity * sun);
-            float exposure = mix(0.12, 1.0, light.r);
+            float skyVisibility = clamp(light.r, 0.0, 1.0);
             float orientation = mix(0.62, 1.0, clamp(normal.y * 0.5 + 0.5, 0.0, 1.0));
-            // The 1.6 steps (FaceShading); skylight with soft corners stays smooth on top.
-            float faceStep = 0.04 + floor(clamp((faceLight * orientation - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0 * 0.96;
-            float brightness = clamp(max(faceStep * exposure, light.g * 0.96), 0.04, 1.0);
-            float warmSun = clamp(uDirectIntensity * sun * 0.40, 0.0, 0.40) * light.r;
+            // Keep the 1.6 stepped response, but blend it smoothly with ambient-only light.
+            float ambientLight = max(0.0, uAmbientIntensity) * orientation;
+            float fullLight = max(0.0, uAmbientIntensity + uDirectIntensity * sun) * orientation;
+            float ambientStep = 0.04 + floor(clamp((ambientLight - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0 * 0.96;
+            float faceStep = 0.04 + floor(clamp((fullLight - 0.04) / 0.96, 0.0, 1.0) * 7.0 + 0.5) / 7.0 * 0.96;
+            float brightness = clamp(max(mix(ambientStep * 0.50, faceStep, skyVisibility), light.g * 0.96), 0.04, 1.0);
+            float warmSun = clamp(uDirectIntensity * sun * 0.40, 0.0, 0.40) * skyVisibility;
             vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(light.g * 0.55, 0.0, 0.55));
             return albedo * brightness * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
         }

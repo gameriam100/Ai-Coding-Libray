@@ -53,7 +53,7 @@ internal static class PreviewGhost
         float up = quad.Face == 0 ? 1f : quad.Face == 1 ? -1f : 0f;
         float sun = quad.Face == 0 ? 0.94f : quad.Face == 2 ? 0.35f : 0f;
         return quad.OnEdge
-            ? FaceShading.Outer(0.72f + 0.28f * sun, FaceShading.Orientation(up), 1f, 0f)
+            ? FaceShading.Outer(0.72f, 0.28f, sun, FaceShading.Orientation(up), 1f, 0f)
             : FaceShading.Inner(sun);
     }
 
