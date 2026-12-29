@@ -95,6 +95,7 @@ internal interface IVoxelRenderBackend : IDisposable
     int LastChunkResidentTestCount { get; }
     int LastChunkDrawSubmissionCount { get; }
     int LastChunkFrustumCulledCount { get; }
+    int LastChunkRenderDistanceCulledCount { get; }
     int LastChunkCaveCulledCount { get; }
     int LastFarFallbackChunkCount { get; }
     int LastFarFallbackMissingChunkCount { get; }

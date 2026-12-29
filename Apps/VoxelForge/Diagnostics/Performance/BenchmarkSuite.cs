@@ -305,7 +305,7 @@ public partial class MainWindow
         }
         _benchmarkCollectRenderSamples = false;
         _benchmarkRenderStage = BenchmarkRenderStage.CurrentSettings;
-        VoxelOpenGlRenderer.SetRayChunkDrawingForDiagnostics(true);
+        VoxelOpenGlRenderer.SetRayChunkDrawingForDiagnostics(_benchmarkOriginalRayDrawingEnabled);
         _benchmarkRunning = false;
         StopDispatcherLatencyProbe();
         _lastBenchmarkResourceSnapshot = _systemResourceMonitor?.Latest;

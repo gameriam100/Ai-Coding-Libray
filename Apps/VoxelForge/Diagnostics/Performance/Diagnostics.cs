@@ -334,6 +334,7 @@ public partial class MainWindow
                     DrawSubmissions = _renderBackend.LastChunkDrawSubmissionCount,
                     FarRegionsDrawn = _renderBackend.LastFarRegionDrawCount,
                     FrustumCulledChunks = _renderBackend.LastChunkFrustumCulledCount,
+                    RenderDistanceCulledChunks = _renderBackend.LastChunkRenderDistanceCulledCount,
                     CaveCulledChunks = _renderBackend.LastChunkCaveCulledCount,
                     TemporaryFarFallbackChunks = _renderBackend.LastFarFallbackChunkCount,
                     TemporaryFarFallbackMissingChunks = _renderBackend.LastFarFallbackMissingChunkCount,

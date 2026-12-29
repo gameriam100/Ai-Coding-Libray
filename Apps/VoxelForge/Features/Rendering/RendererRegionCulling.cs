@@ -140,7 +140,7 @@ internal sealed partial class VoxelOpenGlRenderer
         if (residentChunkCount == 0 || (regionBatching && _residentRegions.Count == 0))
         {
             PublishChunkSubmissionMetrics(residentChunkCount, 0, 0);
-            PublishChunkVisibilityDiagnostics(0, 0, 0, 0, 0, 0, 0, 0);
+            PublishChunkVisibilityDiagnostics(0, 0, 0, 0, 0, 0, 0, 0, 0);
             return;
         }
 
@@ -329,19 +329,20 @@ internal sealed partial class VoxelOpenGlRenderer
             skyLighting.Item1, skyLighting.Item2, skyLighting.Item3, skyLighting.Item4);
         PublishChunkSubmissionMetrics(residentChunkCount,
             visibleChunkCount + rayChunkCount, drawSubmissionCount + rayDrawCalls);
-        PublishChunkVisibilityDiagnostics(frustumCulled + renderDistanceCulled, caveCulled, farFallbackChunks,
-            farFallbackMissingChunks, farLod1, farLod2, farLod3, farTransitions);
+        PublishChunkVisibilityDiagnostics(frustumCulled, renderDistanceCulled, caveCulled,
+            farFallbackChunks, farFallbackMissingChunks, farLod1, farLod2, farLod3, farTransitions);
         ChunkLifecycleRecorder.RecordFrameIfDue(
             residentChunkCount, visibleChunkCount + rayChunkCount,
             frustumCulled, renderDistanceCulled, caveCulled, farFallbackMissingChunks);
         GL.BindVertexArray(0);
     }
 
-    private void PublishChunkVisibilityDiagnostics(int frustumCulled, int caveCulled,
-        int farFallbackChunks, int farFallbackMissingChunks, int farLod1, int farLod2,
-        int farLod3, int farTransitions)
+    private void PublishChunkVisibilityDiagnostics(int frustumCulled, int renderDistanceCulled,
+        int caveCulled, int farFallbackChunks, int farFallbackMissingChunks, int farLod1,
+        int farLod2, int farLod3, int farTransitions)
     {
         Volatile.Write(ref _lastChunkFrustumCulledCount, frustumCulled);
+        Volatile.Write(ref _lastChunkRenderDistanceCulledCount, renderDistanceCulled);
         Volatile.Write(ref _lastChunkCaveCulledCount, caveCulled);
         Volatile.Write(ref _lastFarFallbackChunkCount, farFallbackChunks);
         Volatile.Write(ref _lastFarFallbackMissingChunkCount, farFallbackMissingChunks);

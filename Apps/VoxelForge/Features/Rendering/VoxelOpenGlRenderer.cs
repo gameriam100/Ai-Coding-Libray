@@ -91,7 +91,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _lastChunkCandidateCount;
     private int _lastChunkResidentTestCount;
     private int _lastChunkDrawSubmissionCount;
-    private int _lastChunkFrustumCulledCount, _lastChunkCaveCulledCount;
+    private int _lastChunkFrustumCulledCount, _lastChunkRenderDistanceCulledCount, _lastChunkCaveCulledCount;
     private int _lastFarFallbackChunkCount, _lastFarFallbackMissingChunkCount;
     private int _lastFarLod1RegionCount, _lastFarLod2RegionCount, _lastFarLod3RegionCount;
     private int _lastFarTransitionRegionCount;
@@ -250,6 +250,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     public int LastChunkResidentTestCount => Volatile.Read(ref _lastChunkResidentTestCount);
     public int LastChunkDrawSubmissionCount => Volatile.Read(ref _lastChunkDrawSubmissionCount);
     public int LastChunkFrustumCulledCount => Volatile.Read(ref _lastChunkFrustumCulledCount);
+    public int LastChunkRenderDistanceCulledCount => Volatile.Read(ref _lastChunkRenderDistanceCulledCount);
     public int LastChunkCaveCulledCount => Volatile.Read(ref _lastChunkCaveCulledCount);
     public int LastFarFallbackChunkCount => Volatile.Read(ref _lastFarFallbackChunkCount);
     public int LastFarFallbackMissingChunkCount => Volatile.Read(ref _lastFarFallbackMissingChunkCount);
