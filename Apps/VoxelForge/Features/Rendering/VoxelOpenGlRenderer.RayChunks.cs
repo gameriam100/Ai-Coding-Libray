@@ -79,7 +79,8 @@ internal sealed partial class VoxelOpenGlRenderer
     /// Puts a chunk's shapes and cells into free slots. Nothing is taken when it does
     /// not all fit.
     /// </summary>
-    private bool TryUploadRayChunk(RayChunkVolume volume, out RayChunkGpu? chunk, out GpuShortage shortage)
+    private bool TryUploadRayChunk((int X, int Y, int Z) key, RayChunkVolume volume,
+        out RayChunkGpu? chunk, out GpuShortage shortage)
     {
         chunk = null;
         shortage = GpuShortage.Shapes;
@@ -124,7 +125,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 if (!_shapeMaterials.Upload(materialSlot, shape.Materials.ToArray()))
                 {
                     _chunkGpuUploadFailed = true;
-                    ChunkLifecycleRecorder.Record("ray-texture-upload-failed", (0, 0, 0),
+                    ChunkLifecycleRecorder.Record("ray-texture-upload-failed", key,
                         slot, materialSlot, "texture=materials");
                     ReleaseAcquiredRayShapes(keys);
                     return false;
@@ -135,7 +136,7 @@ internal sealed partial class VoxelOpenGlRenderer
             if (!_shapeBits.Upload(slot, shape.Bits.ToArray()))
             {
                 _chunkGpuUploadFailed = true;
-                ChunkLifecycleRecorder.Record("ray-texture-upload-failed", (0, 0, 0),
+                ChunkLifecycleRecorder.Record("ray-texture-upload-failed", key,
                     slot, 0, "texture=shape-bits");
                 ReleaseAcquiredRayShapes(keys);
                 return false;
@@ -146,7 +147,7 @@ internal sealed partial class VoxelOpenGlRenderer
             }))
             {
                 _chunkGpuUploadFailed = true;
-                ChunkLifecycleRecorder.Record("ray-texture-upload-failed", (0, 0, 0),
+                ChunkLifecycleRecorder.Record("ray-texture-upload-failed", key,
                     slot, 0, "texture=shape-meta");
                 ReleaseAcquiredRayShapes(keys);
                 return false;
@@ -171,7 +172,7 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             _cellSlots.Free(cellSlot);
             _chunkGpuUploadFailed = true;
-            ChunkLifecycleRecorder.Record("ray-texture-upload-failed", (0, 0, 0),
+            ChunkLifecycleRecorder.Record("ray-texture-upload-failed", key,
                 cellSlot, 0, "texture=cells");
             ReleaseAcquiredRayShapes(keys);
             return false;

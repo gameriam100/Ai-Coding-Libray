@@ -306,7 +306,7 @@ internal sealed partial class VoxelOpenGlRenderer
         // Ray data goes into its own slots first; the previous slots stay in use
         // until the whole replacement is known to fit.
         RayChunkGpu? ray = null;
-        if (mesh.Ray is not null && !TryUploadRayChunk(mesh.Ray, out ray, out shortage))
+        if (mesh.Ray is not null && !TryUploadRayChunk(key, mesh.Ray, out ray, out shortage))
         {
             ChunkLifecycleRecorder.Record("ray-upload-rejected", key,
                 mesh.Ray.Cells.Count(cell => cell != 0), mesh.Ray.Shapes.Length,
