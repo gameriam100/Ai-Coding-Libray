@@ -21,8 +21,14 @@ internal static class FaceShading
     /// Sun and face direction are stepped, so open flat faces match 1.6; skylight with soft
     /// corners (<paramref name="exposure"/>) and lamps stay smooth, so shadows do not band.
     /// </summary>
-    public static float Outer(float faceLight, float orientation, float exposure, float blockLight) =>
-        Math.Clamp(Math.Max(Step(faceLight * orientation) * exposure, blockLight * 0.96f), Floor, 1f);
+    public static float Outer(float ambient, float direct, float sun, float orientation,
+        float skyVisibility, float blockLight)
+    {
+        float sky = Math.Clamp(skyVisibility, 0f, 1f);
+        float faceLight = Math.Max(0f,
+            ambient * (0.50f + 0.50f * sky) + direct * Math.Clamp(sun, 0f, 1f) * sky);
+        return Math.Clamp(Math.Max(Step(faceLight * orientation), blockLight * 0.96f), Floor, 1f);
+    }
 
     /// <summary>Faces inside a 3D block: a fixed floor plus the sun, no skylight or lamps.</summary>
     public static float Inner(float sun) => 0.72f + 0.28f * sun;
