@@ -71,7 +71,7 @@ internal static class ChunkLightVolume
         // A separable 3x3x3 max filter gives the same neighbourhood maxima as
         // 27 reads per solid cell, but only scans the light volume three times.
         // Keep the original texels intact: the opposing-air wall test below reads them.
-        if (solidCount > 0)
+        if (solidCount > count / 3)
         {
             byte[]? first = null;
             byte[]? second = null;
@@ -112,6 +112,38 @@ internal static class ChunkLightVolume
             {
                 if (first is not null) ArrayPool<byte>.Shared.Return(first);
                 if (second is not null) ArrayPool<byte>.Shared.Return(second);
+            }
+        }
+        else if (solidCount > 0)
+        {
+            // Sparse chunks are cheaper with the direct scan; avoid filtering mostly empty volumes.
+            for (int z = padding; z < padding + Edge; z++)
+            for (int y = padding; y < padding + Edge; y++)
+            for (int x = padding; x < padding + Edge; x++)
+            {
+                int i = x + edge * (y + edge * z);
+                if (occupancy[i] == 0) continue;
+                int sun = 0, block = 0;
+                for (int nz = Math.Max(0, z - 1); nz <= Math.Min(edge - 1, z + 1); nz++)
+                for (int ny = Math.Max(0, y - 1); ny <= Math.Min(edge - 1, y + 1); ny++)
+                for (int nx = Math.Max(0, x - 1); nx <= Math.Min(edge - 1, x + 1); nx++)
+                {
+                    int n = nx + edge * (ny + edge * nz);
+                    if (occupancy[n] != 0) continue;
+                    sun = Math.Max(sun, texels[n * 2]);
+                    block = Math.Max(block, texels[n * 2 + 1]);
+                }
+                for (int stride = 1; stride <= edge * edge; stride *= edge)
+                {
+                    int along = stride == 1 ? x : stride == edge ? y : z;
+                    if (along == 0 || along == edge - 1) continue;
+                    int low = i - stride, high = i + stride;
+                    if (occupancy[low] != 0 || occupancy[high] != 0) continue;
+                    sun = Math.Min(sun, Math.Min((int)texels[low * 2], texels[high * 2]));
+                    block = Math.Min(block, Math.Min((int)texels[low * 2 + 1], texels[high * 2 + 1]));
+                }
+                texels[i * 2] = (byte)MathF.Round(sun * solidFactor);
+                texels[i * 2 + 1] = (byte)MathF.Round(block * solidFactor);
             }
         }
 
