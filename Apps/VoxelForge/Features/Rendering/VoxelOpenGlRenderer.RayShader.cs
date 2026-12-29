@@ -409,8 +409,6 @@ internal sealed partial class VoxelOpenGlRenderer
         Vector3 forward, Vector3 pixelRight, Vector3 pixelUp,
         Vector3 sunDirection, float ambientIntensity, float directIntensity, Vector3 sunColor)
     {
-        if (Volatile.Read(ref _rayChunkDrawingEnabled) == 0 || _rayPlain.Handle == 0 || _rayChunks.Count == 0)
-        {
         if (Volatile.Read(ref _rayChunkDrawingEnabled) == 0 ||
             _rayPlain.Handle == 0 || _rayChunks.Count == 0)
         {
