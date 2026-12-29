@@ -3,6 +3,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <EnableNETAnalyzers Condition="'$(EnableVoxelForgeAnalyzers)' != 'true'">false</EnableNETAnalyzers>
+    <RunAnalyzersDuringBuild Condition="'$(EnableVoxelForgeAnalyzers)' != 'true'">false</RunAnalyzersDuringBuild>
     <RootNamespace>VoxelForge.Engine</RootNamespace>
     <AssemblyName>VoxelForge.Engine</AssemblyName>
     <LangVersion>latest</LangVersion>

@@ -64,32 +64,36 @@ public partial class MainWindow
         _waypoints.Remove(waypoint); PersistWaypoints();
     }
 
-    private void LoadWaypoints()
+    private async Task LoadWaypointsAsync()
     {
-        try
+        List<WaypointRecord> records = await Task.Run(() =>
         {
-            if (File.Exists(WaypointsPath))
+            var loaded = new List<WaypointRecord>();
+            try
             {
-                var records = JsonSerializer.Deserialize<List<WaypointRecord>>(File.ReadAllText(WaypointsPath), JsonOptions);
-                if (records is not null)
+                if (!File.Exists(WaypointsPath)) return loaded;
+                var saved = JsonSerializer.Deserialize<List<WaypointRecord>>(File.ReadAllText(WaypointsPath), JsonOptions);
+                if (saved is null) return loaded;
+                foreach (WaypointRecord? item in saved.Take(100))
                 {
-                    foreach (var item in records.Take(100))
-                    {
-                        if (item is null) continue;
-                        if (!double.IsFinite(item.X) || !double.IsFinite(item.Y) || !double.IsFinite(item.Z)) continue;
-                        item.Name = string.IsNullOrWhiteSpace(item.Name) ? "Waypoint" : item.Name.Trim();
-                        item.X = Math.Clamp(item.X, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate);
-                        item.Y = Math.Clamp(item.Y, 0, WorldHeight + 10);
-                        item.Z = Math.Clamp(item.Z, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate);
-                        item.Yaw = double.IsFinite(item.Yaw) ? item.Yaw : 0.78;
-                        item.Pitch = double.IsFinite(item.Pitch) ? Math.Clamp(item.Pitch, -1.48, 1.48) : 0.48;
-                        item.Distance = double.IsFinite(item.Distance) ? Math.Clamp(item.Distance, 3.5, 500) : 25;
-                        _waypoints.Add(item);
-                    }
+                    if (item is null || !double.IsFinite(item.X) || !double.IsFinite(item.Y) || !double.IsFinite(item.Z)) continue;
+                    item.Name = string.IsNullOrWhiteSpace(item.Name) ? "Waypoint" : item.Name.Trim();
+                    item.X = Math.Clamp(item.X, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate);
+                    item.Y = Math.Clamp(item.Y, 0, WorldHeight + 10);
+                    item.Z = Math.Clamp(item.Z, -MaxHorizontalBlockCoordinate, MaxHorizontalBlockCoordinate);
+                    item.Yaw = double.IsFinite(item.Yaw) ? item.Yaw : 0.78;
+                    item.Pitch = double.IsFinite(item.Pitch) ? Math.Clamp(item.Pitch, -1.48, 1.48) : 0.48;
+                    item.Distance = double.IsFinite(item.Distance) ? Math.Clamp(item.Distance, 3.5, 500) : 25;
+                    loaded.Add(item);
                 }
             }
-        }
-        catch { _waypoints.Clear(); }
+            catch { loaded.Clear(); }
+            return loaded;
+        });
+
+        if (_renderShutdown.IsCancellationRequested) return;
+        _waypoints.Clear();
+        foreach (WaypointRecord waypoint in records) _waypoints.Add(waypoint);
     }
 
     private void PersistWaypoints()

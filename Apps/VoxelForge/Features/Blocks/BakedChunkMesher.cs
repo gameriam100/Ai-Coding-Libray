@@ -102,7 +102,7 @@ internal static class BakedChunkMesher
                 foreach (var pair in surfaces)
                 {
                     token.ThrowIfCancellationRequested();
-                    Merge(pair.Key, pair.Value, dense, regionOffsetX, regionOffsetY, regionOffsetZ, output);
+                    Merge(pair.Key, pair.Value, dense, regionOffsetX, regionOffsetY, regionOffsetZ, output, inner: true);
                 }
             }
 

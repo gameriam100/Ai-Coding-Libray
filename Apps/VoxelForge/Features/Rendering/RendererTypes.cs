@@ -105,7 +105,7 @@ internal sealed partial class VoxelOpenGlRenderer
             vec3 lightTint = mix(vec3(1.0), vec3(1.0, 0.86, 0.68), clamp(light.g * 0.55, 0.0, 0.55));
             return albedo * brightness * mix(vec3(1.0), uSunColor, warmSun) * lightTint;
         }
-        // Faces inside a 3D block, as 1.6 lit them: no skylight, lamps or tint.
+        // Stable daylight for regular 3D-block faces; tiny microvoxels keep full volume lighting.
         vec3 ShadeInner(vec3 albedo, vec3 normal)
         {
             return albedo * (0.72 + 0.28 * max(dot(normal, normalize(uSunDirection)), 0.0));

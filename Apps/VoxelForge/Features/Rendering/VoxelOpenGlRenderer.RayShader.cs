@@ -311,7 +311,6 @@ internal sealed partial class VoxelOpenGlRenderer
                 FaceUv(PlaneStep(uPixelRight, direction, normal, range), normal) * flip,
                 FaceUv(PlaneStep(uPixelUp, direction, normal, range), normal) * flip);
             // Faces inside a 3D block (not on the cell border); microvoxels are lit like cubes.
-            int plane = l[axis] + (normal[axis] > 0.0 ? 1 : 0);
             vec3 color = !micro && plane != 0 && plane != 16 ? ShadeInner(texel.rgb, normal)
                 : Shade(texel.rgb, normal, ChunkLight(int(vData.y), local, normal));
             FragColor = vec4(ApplyHaze(color, fromCamera), 1.0);
