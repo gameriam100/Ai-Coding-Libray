@@ -310,7 +310,7 @@ internal sealed partial class VoxelOpenGlRenderer
             vec4 texel = textureGrad(uAtlas, vec3(uv, float(layer)),
                 FaceUv(PlaneStep(uPixelRight, direction, normal, range), normal) * flip,
                 FaceUv(PlaneStep(uPixelUp, direction, normal, range), normal) * flip);
-            // Faces inside a 3D block (not on the cell border); microvoxels are lit like cubes.
+            // Regular 3D blocks use stable daylight; tiny microvoxels retain volume lighting.
             vec3 color = !micro ? ShadeInner(texel.rgb, normal)
                 : Shade(texel.rgb, normal, ChunkLight(int(vData.y), local, normal));
             FragColor = vec4(ApplyHaze(color, fromCamera), 1.0);
