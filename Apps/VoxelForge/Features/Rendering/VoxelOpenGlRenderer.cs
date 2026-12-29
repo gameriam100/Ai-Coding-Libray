@@ -91,7 +91,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private int _lastChunkCandidateCount;
     private int _lastChunkResidentTestCount;
     private int _lastChunkDrawSubmissionCount;
-    private int _lastChunkFrustumCulledCount, _lastChunkCaveCulledCount;
+    private int _lastChunkFrustumCulledCount, _lastChunkRenderDistanceCulledCount, _lastChunkCaveCulledCount;
     private int _lastFarFallbackChunkCount, _lastFarFallbackMissingChunkCount;
     private int _lastFarLod1RegionCount, _lastFarLod2RegionCount, _lastFarLod3RegionCount;
     private int _lastFarTransitionRegionCount;
@@ -184,7 +184,12 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private float[] _pendingSelectionFill = Array.Empty<float>();
     private bool _overlayLinesPending, _previewSurfacesPending, _selectionFillPending;
     // Diagnostic bypasses let the user isolate visibility bugs without changing mesh data.
-    internal static bool FrustumCulling = true;
+    internal static volatile bool FrustumCulling = true;
+    internal static volatile bool RenderDistanceCulling = true;
+    internal static volatile bool RegionFrustumCulling = true;
+    internal static volatile bool RegionBatchingEnabled = true;
+    internal static volatile bool FrontToBackRegionSortingEnabled = true;
+    internal static volatile bool MultiDrawSubmissionEnabled = true;
     private bool _initialized;
     private int _initializationStage;
     private bool _disposed;
@@ -245,6 +250,7 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     public int LastChunkResidentTestCount => Volatile.Read(ref _lastChunkResidentTestCount);
     public int LastChunkDrawSubmissionCount => Volatile.Read(ref _lastChunkDrawSubmissionCount);
     public int LastChunkFrustumCulledCount => Volatile.Read(ref _lastChunkFrustumCulledCount);
+    public int LastChunkRenderDistanceCulledCount => Volatile.Read(ref _lastChunkRenderDistanceCulledCount);
     public int LastChunkCaveCulledCount => Volatile.Read(ref _lastChunkCaveCulledCount);
     public int LastFarFallbackChunkCount => Volatile.Read(ref _lastFarFallbackChunkCount);
     public int LastFarFallbackMissingChunkCount => Volatile.Read(ref _lastFarFallbackMissingChunkCount);

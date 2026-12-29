@@ -51,8 +51,13 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets/VoxelForge_AudioAssets.zip"
-                      Condition="Exists('Assets/VoxelForge_AudioAssets.zip')"
+                      Condition="Exists('Assets/VoxelForge_AudioAssets.zip') And '$(EmbedAudioAssets)' != 'false'"
                       LogicalName="VoxelForge.AudioAssets.zip" />
+    <Content Include="Assets/VoxelForge_AudioAssets.zip"
+             Condition="Exists('Assets/VoxelForge_AudioAssets.zip') And '$(EmbedAudioAssets)' == 'false'"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest"
+             TargetPath="Assets/VoxelForge_AudioAssets.zip" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Assets/Textures/block_texture_atlas_16x16.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -83,6 +88,7 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="Engine\VoxelForge.Engine.csproj" />
     <PackageReference Include="OpenTK" Version="4.9.4" />
     <PackageReference Include="NAudio.Wasapi" Version="3.4.0" />
     <PackageReference Include="NAudio.WinMM" Version="3.4.0" />

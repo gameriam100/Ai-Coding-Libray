@@ -29,6 +29,7 @@ public partial class MainWindow
         _activeSettingsPage = "menu";
         SettingsCategoryMenu.Visibility = Visibility.Visible;
         SettingsGraphicsSection.Visibility = Visibility.Collapsed;
+        SettingsFeaturesSection.Visibility = Visibility.Collapsed;
         SettingsTimeSection.Visibility = Visibility.Collapsed;
         SettingsControlsSection.Visibility = Visibility.Collapsed;
         SettingsWorldSection.Visibility = Visibility.Collapsed;
@@ -44,6 +45,7 @@ public partial class MainWindow
         _activeSettingsPage = page;
         SettingsCategoryMenu.Visibility = Visibility.Collapsed;
         SettingsGraphicsSection.Visibility = page == "graphics" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsFeaturesSection.Visibility = page == "features" ? Visibility.Visible : Visibility.Collapsed;
         SettingsTimeSection.Visibility = page == "time" ? Visibility.Visible : Visibility.Collapsed;
         SettingsControlsSection.Visibility = page == "controls" ? Visibility.Visible : Visibility.Collapsed;
         SettingsWorldSection.Visibility = page == "world" ? Visibility.Visible : Visibility.Collapsed;
@@ -53,6 +55,7 @@ public partial class MainWindow
         PaneTitle.Text = page switch
         {
             "graphics" => "Graphics",
+            "features" => "Features",
             "time" => "Time",
             "controls" => "Controls",
             "world" => "World",
@@ -116,12 +119,77 @@ public partial class MainWindow
         SaveUserSettings();
     }
 
+    private void RayProxyRendering_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        bool enabled = RayProxyRenderingBox.IsChecked == true;
+        if (_rayProxyRenderingEnabled == enabled && (!enabled || _rayProxyDrawingEnabled)) return;
+        _rayProxyRenderingEnabled = enabled;
+        if (enabled && !_rayProxyDrawingEnabled)
+        {
+            _rayProxyDrawingEnabled = true;
+            RayProxyDrawingBox.IsChecked = true;
+        }
+        VoxelOpenGlRenderer.SetRayChunkDrawingEnabled(_rayProxyDrawingEnabled);
+        RemeshBuiltChunks();
+        RequestViewportRender();
+        SaveUserSettingsNow();
+    }
+
+    private void RayProxyDrawing_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        bool enabled = RayProxyDrawingBox.IsChecked == true;
+        if (_rayProxyDrawingEnabled == enabled) return;
+        _rayProxyDrawingEnabled = enabled;
+        if (!enabled && _rayProxyRenderingEnabled)
+        {
+            _rayProxyRenderingEnabled = false;
+            RayProxyRenderingBox.IsChecked = false;
+            RemeshBuiltChunks();
+        }
+        VoxelOpenGlRenderer.SetRayChunkDrawingEnabled(enabled);
+        RequestViewportRender();
+        SaveUserSettingsNow();
+    }
+
+    private void StreamingRetention_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        _streamingRetentionEnabled = StreamingRetentionBox.IsChecked == true;
+        _chunkBuildQueueDirty = true;
+        UpdateChunkVisibility(force: true);
+        SaveUserSettingsNow();
+    }
+
     private void CullingDiagnostics_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents || !IsLoaded) return;
-        VoxelOpenGlRenderer.CaveCulling = CaveCullingBox.IsChecked == true;
-        VoxelOpenGlRenderer.FrustumCulling = FrustumCullingBox.IsChecked == true;
+        _caveCullingEnabled = CaveCullingBox.IsChecked == true;
+        _frustumCullingEnabled = FrustumCullingBox.IsChecked == true;
+        _renderDistanceCullingEnabled = RenderDistanceCullingBox.IsChecked == true;
+        VoxelOpenGlRenderer.CaveCulling = _caveCullingEnabled;
+        VoxelOpenGlRenderer.FrustumCulling = _frustumCullingEnabled;
+        VoxelOpenGlRenderer.RenderDistanceCulling = _renderDistanceCullingEnabled;
         RequestViewportRender();
+        SaveUserSettingsNow();
+    }
+
+    private void AdditionalRenderFeatures_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        _rayBoundsAccelerationEnabled = RayBoundsAccelerationBox.IsChecked == true;
+        _multiDrawSubmissionEnabled = MultiDrawSubmissionBox.IsChecked == true;
+        _regionFrustumCullingEnabled = RegionFrustumCullingBox.IsChecked == true;
+        _regionBatchingEnabled = RegionBatchingBox.IsChecked == true;
+        _frontToBackRegionSortingEnabled = FrontToBackRegionSortingBox.IsChecked == true;
+        VoxelOpenGlRenderer.SetRayBoundsAccelerationEnabled(_rayBoundsAccelerationEnabled);
+        VoxelOpenGlRenderer.MultiDrawSubmissionEnabled = _multiDrawSubmissionEnabled;
+        VoxelOpenGlRenderer.RegionFrustumCulling = _regionFrustumCullingEnabled;
+        VoxelOpenGlRenderer.RegionBatchingEnabled = _regionBatchingEnabled;
+        VoxelOpenGlRenderer.FrontToBackRegionSortingEnabled = _frontToBackRegionSortingEnabled;
+        RequestViewportRender();
+        SaveUserSettingsNow();
     }
 
     private void GraphicsPreset_SelectionChanged(object sender, SelectionChangedEventArgs e)

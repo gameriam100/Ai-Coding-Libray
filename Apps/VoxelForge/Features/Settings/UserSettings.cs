@@ -96,6 +96,17 @@ public partial class MainWindow
                 RenderEditorOverlaysEnabled = _renderEditorOverlaysEnabled,
                 AdaptiveMeshWorkersEnabled = _adaptiveMeshWorkersEnabled,
                 EmergencyFallbackEnabled = _emergencyFallbackEnabled,
+                RayProxyRenderingEnabled = _rayProxyRenderingEnabled,
+                RayProxyDrawingEnabled = _rayProxyDrawingEnabled,
+                CaveCullingEnabled = _caveCullingEnabled,
+                FrustumCullingEnabled = _frustumCullingEnabled,
+                RenderDistanceCullingEnabled = _renderDistanceCullingEnabled,
+                RayBoundsAccelerationEnabled = _rayBoundsAccelerationEnabled,
+                MultiDrawSubmissionEnabled = _multiDrawSubmissionEnabled,
+                RegionFrustumCullingEnabled = _regionFrustumCullingEnabled,
+                RegionBatchingEnabled = _regionBatchingEnabled,
+                FrontToBackRegionSortingEnabled = _frontToBackRegionSortingEnabled,
+                StreamingRetentionEnabled = _streamingRetentionEnabled,
                 GraphicsPreset = _graphicsPreset,
                 MemoryBudgetGb = _memoryBudgetGb,
                 SkyTime = _renderBackend.GetSkyTime() ?? _savedSkyTime,
@@ -143,7 +154,7 @@ public partial class MainWindow
             _activeTab = data.ActiveTab is "menu" or "modes" or "blocks" or "maker" or
                 "waypoints" or "attributes" or "settings" or "worlds" or "export" or "keybinds"
                 ? data.ActiveTab : "menu";
-            _activeSettingsPage = data.ActiveSettingsPage is "menu" or "graphics" or "time" or
+            _activeSettingsPage = data.ActiveSettingsPage is "menu" or "graphics" or "features" or "time" or
                 "controls" or "world" or "effects" or "attribution"
                 ? data.ActiveSettingsPage : "menu";
             _drawingPlane = data.DrawingPlane; _brushShape = data.BrushShape;
@@ -204,6 +215,28 @@ public partial class MainWindow
             _renderEditorOverlaysEnabled = restorePreviewOverlayDefaults || data.RenderEditorOverlaysEnabled;
             _adaptiveMeshWorkersEnabled = data.AdaptiveMeshWorkersEnabled;
             _emergencyFallbackEnabled = data.EmergencyFallbackEnabled;
+            _rayProxyRenderingEnabled = data.RayProxyRenderingEnabled;
+            // Old settings could leave proxy generation enabled with its draw pass disabled.
+            // Keep existing worlds drawable by normalizing that incompatible combination.
+            _rayProxyDrawingEnabled = data.RayProxyDrawingEnabled || data.RayProxyRenderingEnabled;
+            _caveCullingEnabled = data.CaveCullingEnabled;
+            _frustumCullingEnabled = data.FrustumCullingEnabled;
+            _renderDistanceCullingEnabled = data.RenderDistanceCullingEnabled;
+            _rayBoundsAccelerationEnabled = data.RayBoundsAccelerationEnabled;
+            _multiDrawSubmissionEnabled = data.MultiDrawSubmissionEnabled;
+            _regionFrustumCullingEnabled = data.RegionFrustumCullingEnabled;
+            _regionBatchingEnabled = data.RegionBatchingEnabled;
+            _frontToBackRegionSortingEnabled = data.FrontToBackRegionSortingEnabled;
+            _streamingRetentionEnabled = data.StreamingRetentionEnabled;
+            VoxelOpenGlRenderer.CaveCulling = _caveCullingEnabled;
+            VoxelOpenGlRenderer.FrustumCulling = _frustumCullingEnabled;
+            VoxelOpenGlRenderer.RenderDistanceCulling = _renderDistanceCullingEnabled;
+            VoxelOpenGlRenderer.SetRayBoundsAccelerationEnabled(_rayBoundsAccelerationEnabled);
+            VoxelOpenGlRenderer.SetRayChunkDrawingEnabled(_rayProxyDrawingEnabled);
+            VoxelOpenGlRenderer.MultiDrawSubmissionEnabled = _multiDrawSubmissionEnabled;
+            VoxelOpenGlRenderer.RegionFrustumCulling = _regionFrustumCullingEnabled;
+            VoxelOpenGlRenderer.RegionBatchingEnabled = _regionBatchingEnabled;
+            VoxelOpenGlRenderer.FrontToBackRegionSortingEnabled = _frontToBackRegionSortingEnabled;
             _memoryBudgetGb = Math.Clamp(data.MemoryBudgetGb, 1,
                 MemoryBudget.MaximumGigabytesFor(CpuHardware.TotalPhysicalMemoryBytes));
             _graphicsPreset = data.GraphicsPreset is "Auto" or "Low" or "Medium" or "High" or "Very High" or "Custom"
@@ -277,6 +310,17 @@ public partial class MainWindow
         RenderEditorOverlaysBox.IsChecked = _renderEditorOverlaysEnabled;
         AdaptiveMeshWorkersBox.IsChecked = _adaptiveMeshWorkersEnabled;
         EmergencyFallbackBox.IsChecked = _emergencyFallbackEnabled;
+        RayProxyRenderingBox.IsChecked = _rayProxyRenderingEnabled;
+        RayProxyDrawingBox.IsChecked = _rayProxyDrawingEnabled;
+        CaveCullingBox.IsChecked = _caveCullingEnabled;
+        FrustumCullingBox.IsChecked = _frustumCullingEnabled;
+        RenderDistanceCullingBox.IsChecked = _renderDistanceCullingEnabled;
+        RayBoundsAccelerationBox.IsChecked = _rayBoundsAccelerationEnabled;
+        MultiDrawSubmissionBox.IsChecked = _multiDrawSubmissionEnabled;
+        RegionFrustumCullingBox.IsChecked = _regionFrustumCullingEnabled;
+        RegionBatchingBox.IsChecked = _regionBatchingEnabled;
+        FrontToBackRegionSortingBox.IsChecked = _frontToBackRegionSortingEnabled;
+        StreamingRetentionBox.IsChecked = _streamingRetentionEnabled;
         MemoryBudgetSlider.Maximum = MemoryBudget.MaximumGigabytesFor(CpuHardware.TotalPhysicalMemoryBytes);
         MemoryBudgetSlider.Value = _memoryBudgetGb;
         MemoryBudgetValue.Text = $"{_memoryBudgetGb} GB";

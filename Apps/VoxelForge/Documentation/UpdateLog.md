@@ -282,6 +282,7 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 - Added VoxelEngine hosting, near-region meshing/collision, far-tile streaming, upload credits, view-region tracking, and host round-trip diagnostics.
 - Connected hosting diagnostics to the standalone test runner and shared mesh accumulation to far and near geometry.
 
+
 ## 2026-12-28 — Remove per-frame ray-batch log traffic
 
 - Keep lifecycle history for meaningful chunk events; ray batch totals remain in renderer counters.
@@ -290,3 +291,23 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 ## 2026-12-28 — Add ray-proxy isolation benchmark
 
 - Compare the normal scene against the same scene with custom-shape and microvoxel ray proxies disabled, keeping other render passes enabled.
+
+## 2026-12-28 — Reference the standalone engine library from the app
+
+- Add the engine project as a Windows app dependency while keeping gameplay on the existing renderer until the production sink and host wiring are ready.
+
+
+## 2026-12-28 — Add compact feature and optimization controls
+
+- Group optional renderer and engine switches in one page, including ray-proxy rendering.
+
+
+## 2026-12-28 — Keep complex blocks visible with ray proxies disabled
+
+- Route complex custom shapes through regular chunk meshes when ray proxies are disabled; retain current proxies until replacement meshes upload.
+- Save cave/frustum culling preferences and add ray-bounds and multi-draw diagnostic switches.
+
+## 2026-12-28 — Speed up incremental development builds
+
+- Keep the audio archive external in development builds; retain embedding for single-file publishing.
+- Skip nonessential SDK analyzers and debug symbols in quick development builds.

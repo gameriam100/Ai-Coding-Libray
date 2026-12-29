@@ -22,11 +22,35 @@ internal sealed partial class VoxelOpenGlRenderer
         public int SlotsPerLayer => grid.SlotsPerLayer;
         // Known from the first growth on; every pool is reserved at the start.
         private int _layerLimit;
+        public bool LastReserveFailedByDriver { get; private set; }
         public int SpareLayers => Math.Max(0, _layerLimit - Layers);
+
+        private static ErrorCode TakeFirstError()
+        {
+            ErrorCode first = ErrorCode.NoError;
+            for (int i = 0; i < 16; i++)
+            {
+                ErrorCode error = GL.GetError();
+                if (error == ErrorCode.NoError) break;
+                if (first == ErrorCode.NoError) first = error;
+            }
+            if (first == ErrorCode.OutOfMemory) MemoryBudget.NoteGpuOutOfMemory();
+            return first;
+        }
+
+        private bool ReportGrowthError(string stage, ErrorCode error)
+        {
+            if (error == ErrorCode.NoError) return false;
+            LastReserveFailedByDriver = true;
+            System.Diagnostics.Trace.WriteLine(
+                $"3D chunk texture growth aborted: stage={stage}; OpenGL {error}; existing texture retained.");
+            return true;
+        }
 
         /// <summary>Makes room for at least <paramref name="slots"/> slots; false at a limit.</summary>
         public bool Reserve(int slots)
         {
+            LastReserveFailedByDriver = false;
             if (slots <= Capacity) return true;
             GL.GetInteger((GetPName)0x8073, out int maximumEdge); // GL_MAX_3D_TEXTURE_SIZE
             int limit = _layerLimit = Math.Min(maximumLayers, Math.Max(1, maximumEdge / grid.SizeZ));
@@ -43,18 +67,26 @@ internal sealed partial class VoxelOpenGlRenderer
                 return false;
             }
 
-            int texture = GL.GenTexture();
             DrainGlErrors();
             GL.ActiveTexture(TextureUnit.Texture7);
+            int texture = GL.GenTexture();
+            if (texture == 0)
+            {
+                ErrorCode error = TakeFirstError();
+                ReportGrowthError("create-texture", error == ErrorCode.NoError ? ErrorCode.OutOfMemory : error);
+                GL.ActiveTexture(TextureUnit.Texture0);
+                return false;
+            }
             GL.BindTexture(TextureTarget.Texture3D, texture);
             GL.TexImage3D(TextureTarget.Texture3D, 0, internalFormat, Width, Height, layers * grid.SizeZ, 0,
                 format, type, IntPtr.Zero);
-            if (RefusedByDriver())
+            if (ReportGrowthError("allocate-texture", TakeFirstError()))
             {
                 GL.DeleteTexture(texture);
                 GL.ActiveTexture(TextureUnit.Texture0);
                 return false;
             }
+
             int filter = (int)(linear ? All.Linear : All.Nearest);
             GL.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureMinFilter, filter);
             GL.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureMagFilter, filter);
@@ -62,30 +94,50 @@ internal sealed partial class VoxelOpenGlRenderer
             GL.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
             GL.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
             GL.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureWrapR, (int)TextureWrapMode.ClampToEdge);
+            if (ReportGrowthError("texture-parameters", TakeFirstError()))
+            {
+                GL.DeleteTexture(texture);
+                GL.ActiveTexture(TextureUnit.Texture0);
+                return false;
+            }
+
             if (Texture != 0)
             {
-                // GL 3.3 has no texture-to-texture copy.
+                // GL 3.3 has no texture-to-texture copy. Keep the old texture alive until
+                // both readback and upload succeed; any GL error must abort the replacement.
                 int buffer = GL.GenBuffer();
-                DrainGlErrors();
+                if (buffer == 0)
+                {
+                    ErrorCode error = TakeFirstError();
+                    ReportGrowthError("create-copy-buffer", error == ErrorCode.NoError ? ErrorCode.OutOfMemory : error);
+                    GL.DeleteTexture(texture);
+                    GL.ActiveTexture(TextureUnit.Texture0);
+                    return false;
+                }
+
                 GL.BindBuffer(BufferTarget.PixelPackBuffer, buffer);
                 GL.BufferData(BufferTarget.PixelPackBuffer, (IntPtr)Bytes, IntPtr.Zero, BufferUsageHint.StreamCopy);
-                bool refused = RefusedByDriver();
-                if (!refused)
+                bool copyFailed = ReportGrowthError("allocate-copy-buffer", TakeFirstError());
+                if (!copyFailed)
                 {
                     GL.BindTexture(TextureTarget.Texture3D, Texture);
                     GL.GetTexImage(TextureTarget.Texture3D, 0, format, type, IntPtr.Zero);
+                    copyFailed = ReportGrowthError("read-old-texture", TakeFirstError());
+                }
+                if (!copyFailed)
+                {
                     GL.BindBuffer(BufferTarget.PixelPackBuffer, 0);
                     GL.BindBuffer(BufferTarget.PixelUnpackBuffer, buffer);
                     GL.BindTexture(TextureTarget.Texture3D, texture);
                     GL.TexSubImage3D(TextureTarget.Texture3D, 0, 0, 0, 0, Width, Height, Depth, format, type, IntPtr.Zero);
-                    refused = RefusedByDriver();
+                    copyFailed = ReportGrowthError("copy-old-texture", TakeFirstError());
                 }
+
                 GL.BindBuffer(BufferTarget.PixelPackBuffer, 0);
                 GL.BindBuffer(BufferTarget.PixelUnpackBuffer, 0);
                 GL.DeleteBuffer(buffer);
-                if (refused)
+                if (copyFailed)
                 {
-                    // The old texture still holds everything; keep drawing from it.
                     GL.DeleteTexture(texture);
                     GL.ActiveTexture(TextureUnit.Texture0);
                     return false;

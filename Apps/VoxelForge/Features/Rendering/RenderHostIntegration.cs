@@ -297,6 +297,34 @@ public partial class MainWindow
     /// still in range stays known, or it would be built and dropped again for ever; it is
     /// tried again once something changes (RetryRefusedChunks).
     /// </summary>
+    // Chunks built as triangles because their ray data did not fit.
+    private readonly HashSet<RenderChunkKey> _rayFallbackChunks = new();
+
+    private void RayFallback_Requested()
+    {
+        try { Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(RebuildRayFallbackChunks)); }
+        catch (InvalidOperationException) { }
+    }
+
+    private void RebuildRayFallbackChunks()
+    {
+        if (_renderShutdown.IsCancellationRequested) return;
+        bool any = false;
+        while (RayFallback.TryTake(out var chunk))
+        {
+            var key = new RenderChunkKey(chunk.X, chunk.Y, chunk.Z);
+            if (!_chunkMeshesKnown.Contains(key) && !_chunkBuildCancellations.ContainsKey(key)) continue;
+            _rayFallbackChunks.Add(key);
+            _meshCache.Remove(CacheKey(key));
+            if (_chunkMeshesKnown.Remove(key)) _chunkMeshesStale.Add(key);
+            _urgentChunkBuilds.Add(key);
+            any = true;
+        }
+        if (!any) return;
+        _chunkBuildQueueDirty = true;
+        DrainUrgentChunkBuilds();
+    }
+
     private void ForgetEvictedChunks(IReadOnlyList<(int X, int Y, int Z)> evicted)
     {
         Point3D camera = GetBuildPriorityCameraPosition();
@@ -305,8 +333,11 @@ public partial class MainWindow
         foreach (var (cx, cy, cz) in evicted)
         {
             var key = new RenderChunkKey(cx, cy, cz);
-            if (!IsChunkWithinRenderRange(key, x, y, z,
-                HorizontalRenderDistanceChunks, VerticalRenderDistanceChunks))
+            bool inRequestedRange = IsChunkWithinRenderRange(key, x, y, z,
+                HorizontalRenderDistanceChunks, VerticalRenderDistanceChunks);
+            ChunkLifecycleRecorder.Record("gpu-evicted", (cx, cy, cz),
+                detail: $"inRequestedRange={inRequestedRange}; known={_chunkMeshesKnown.Contains(key)}");
+            if (!inRequestedRange)
             {
                 RemoveChunkVisual(key, invalidateViewport: false);
             }

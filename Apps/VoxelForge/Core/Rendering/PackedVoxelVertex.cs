@@ -24,6 +24,7 @@ internal static class PackedVoxelVertexBuilder
     /// <summary>Added to the normal index of a face inside a 3D block; it is lit as 1.6 lit it.</summary>
     public const byte InnerFace = 8;
     /// <summary>Marks exterior 3D-block faces that use stable daylight instead of the light volume.</summary>
+    /// <summary>Added to exterior 3D-block faces that use stable daylight instead of the light volume.</summary>
     public const byte SimpleLightingFace = 16;
     private const float UvRange = 16f;
     private const int SourceFloatsPerVertex = IndexedChunkMeshBuilder.FloatsPerVertex;

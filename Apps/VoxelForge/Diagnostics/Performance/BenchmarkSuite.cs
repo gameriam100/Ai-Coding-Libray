@@ -64,6 +64,7 @@ public partial class MainWindow
     private readonly List<double> _benchmarkPassCpuSamples = new();
     private readonly List<SystemResourceSnapshot> _benchmarkResourceSamples = new();
     private bool _benchmarkRunning;
+    private bool _benchmarkOriginalRayDrawingEnabled = true;
     private bool _benchmarkCollectRenderSamples;
     private int _benchmarkStageIndex = -1;
     private long _benchmarkStageStartTimestamp;
@@ -83,6 +84,7 @@ public partial class MainWindow
     {
         if (_benchmarkRunning || !_openGlAvailable || _renderShutdown.IsCancellationRequested) return;
 
+        _benchmarkOriginalRayDrawingEnabled = VoxelOpenGlRenderer.RayChunkDrawingEnabled;
         _benchmarkRunning = true;
         _benchmarkCollectRenderSamples = false;
         _benchmarkStageIndex = -1;
@@ -173,6 +175,7 @@ public partial class MainWindow
     private void ShutdownBenchmarkSuite()
     {
         VoxelOpenGlRenderer.SetRayChunkDrawingForDiagnostics(true);
+        VoxelOpenGlRenderer.SetRayChunkDrawingForDiagnostics(_benchmarkOriginalRayDrawingEnabled);
         _benchmarkTimer.Stop();
         if (_benchmarkCompositionRenderingAttached)
         {
@@ -208,6 +211,7 @@ public partial class MainWindow
         _benchmarkRenderStage = item.Stage;
         VoxelOpenGlRenderer.SetRayChunkDrawingForDiagnostics(
             _benchmarkRenderStage != BenchmarkRenderStage.CurrentSettingsWithoutRayProxies);
+            _benchmarkStageIndex != 1 && _benchmarkOriginalRayDrawingEnabled);
         _benchmarkStageStartTimestamp = Stopwatch.GetTimestamp();
         _benchmarkMeasureStartTimestamp = _benchmarkStageStartTimestamp + (long)(0.25 * Stopwatch.Frequency);
         _benchmarkCpuSamples.Clear();
@@ -304,6 +308,7 @@ public partial class MainWindow
         _benchmarkCollectRenderSamples = false;
         _benchmarkRenderStage = BenchmarkRenderStage.CurrentSettings;
         VoxelOpenGlRenderer.SetRayChunkDrawingForDiagnostics(true);
+        VoxelOpenGlRenderer.SetRayChunkDrawingForDiagnostics(_benchmarkOriginalRayDrawingEnabled);
         _benchmarkRunning = false;
         StopDispatcherLatencyProbe();
         _lastBenchmarkResourceSnapshot = _systemResourceMonitor?.Latest;

@@ -29,6 +29,13 @@ internal static class ChunkLifecycleRecorderDiagnostics
             "Per-chunk draw/culling markers must be recorded only once.");
 
         ChunkLifecycleRecorder.ResetForTests();
+        ChunkLifecycleRecorder.RecordOnce("drawn-full", key);
+        ChunkLifecycleRecorder.Record("stream-removed", key, detail: "left view");
+        ChunkLifecycleRecorder.RecordOnce("drawn-full", key);
+        Check(ChunkLifecycleRecorder.Snapshot().Count(entry => entry.Stage == "drawn-full") == 2,
+            "The same chunk's draw stage must be recorded again after removal and re-entry.");
+
+        ChunkLifecycleRecorder.ResetForTests();
         for (int i = 0; i < 600; i++)
             ChunkLifecycleRecorder.Record("frame", (i, 0, 0));
         events = ChunkLifecycleRecorder.Snapshot();

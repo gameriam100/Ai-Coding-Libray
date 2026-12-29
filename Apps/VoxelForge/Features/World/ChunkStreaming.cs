@@ -83,11 +83,13 @@ public partial class MainWindow
         int horizontalCandidateRadius = checked(
             (int)Math.Min(int.MaxValue,
                 Math.Abs((long)HorizontalRenderDistanceChunks) +
-                MemoryBudget.RetentionBufferChunks + travelMarginChunks + lead));
+                ChunkStreamingRetentionPolicy.EffectiveBuffer(_streamingRetentionEnabled, MemoryBudget.RetentionBufferChunks) +
+                travelMarginChunks + lead));
         int verticalCandidateRadius = checked(
             (int)Math.Min(int.MaxValue,
                 Math.Max(0L, VerticalRenderDistanceChunks) +
-                MemoryBudget.RetentionBufferChunks + travelMarginChunks));
+                ChunkStreamingRetentionPolicy.EffectiveBuffer(_streamingRetentionEnabled, MemoryBudget.RetentionBufferChunks) +
+                travelMarginChunks));
         _gatheredChunkKeys = GetRenderableChunkKeys(
             cameraChunkX, cameraChunkY, cameraChunkZ,
             horizontalCandidateRadius, verticalCandidateRadius);
@@ -209,7 +211,8 @@ public partial class MainWindow
         int cameraChunkZ = (int)Math.Floor(camera.Z / RenderChunkSize);
         int horizontalRadiusChunks = HorizontalRenderDistanceChunks;
         int verticalRadiusChunks = VerticalRenderDistanceChunks;
-        int retentionBufferChunks = MemoryBudget.RetentionBufferChunks;
+        int retentionBufferChunks = ChunkStreamingRetentionPolicy.EffectiveBuffer(
+            _streamingRetentionEnabled, MemoryBudget.RetentionBufferChunks);
         int streamHorizontalRadiusChunks = horizontalRadiusChunks + retentionBufferChunks;
         int streamVerticalRadiusChunks = verticalRadiusChunks + retentionBufferChunks;
         bool manifestChanged = _publishedChunkManifestRevision != _chunkManifestRevision;
@@ -262,8 +265,11 @@ public partial class MainWindow
         // Chunks around the predicted position are loaded early, unless memory is short.
         int aheadChunkX = StreamingPolicy.Chunk(focus.AheadX), aheadChunkY = StreamingPolicy.Chunk(focus.AheadY),
             aheadChunkZ = StreamingPolicy.Chunk(focus.AheadZ);
-        bool lookAhead = MemoryBudget.ViewRadiusCap == int.MaxValue && MemoryBudget.Pressure == MemoryPressure.Normal &&
-            (aheadChunkX != cameraChunkX || aheadChunkY != cameraChunkY || aheadChunkZ != cameraChunkZ);
+        bool lookAhead = ChunkStreamingRetentionPolicy.ShouldLookAhead(
+            _streamingRetentionEnabled,
+            MemoryBudget.ViewRadiusCap == int.MaxValue,
+            MemoryBudget.Pressure == MemoryPressure.Normal,
+            aheadChunkX != cameraChunkX || aheadChunkY != cameraChunkY || aheadChunkZ != cameraChunkZ);
         bool Wanted(RenderChunkKey key) =>
             IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
                 streamHorizontalRadiusChunks, streamVerticalRadiusChunks) ||

@@ -138,6 +138,7 @@ public partial class MainWindow : Window
 
         _renderBackend.RenderWorkReady += RenderBackend_RenderWorkReady;
         _renderBackend.ViewDistanceLowered += RenderBackend_ViewDistanceLowered;
+        RayFallback.Requested = RayFallback_Requested;
         SourceInitialized += Window_SourceInitialized;
         ShowSideTab(tools: false);
         BuildColorSwatches();

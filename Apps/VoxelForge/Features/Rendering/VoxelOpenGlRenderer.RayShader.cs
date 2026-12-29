@@ -17,6 +17,19 @@ internal sealed partial class VoxelOpenGlRenderer
     internal static void SetRayChunkDrawingForDiagnostics(bool enabled) =>
         Volatile.Write(ref _rayChunkDrawingEnabled, enabled ? 1 : 0);
 
+    private static int _rayBoundsAccelerationEnabled = 1;
+
+    internal static bool RayChunkDrawingEnabled => Volatile.Read(ref _rayChunkDrawingEnabled) != 0;
+
+    internal static void SetRayBoundsAccelerationEnabled(bool enabled) =>
+        Volatile.Write(ref _rayBoundsAccelerationEnabled, enabled ? 1 : 0);
+
+    internal static void SetRayChunkDrawingEnabled(bool enabled) =>
+        Volatile.Write(ref _rayChunkDrawingEnabled, enabled ? 1 : 0);
+
+    internal static void SetRayChunkDrawingForDiagnostics(bool enabled) =>
+        SetRayChunkDrawingEnabled(enabled);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct RayInstance
     {
@@ -398,6 +411,14 @@ internal sealed partial class VoxelOpenGlRenderer
     {
         if (Volatile.Read(ref _rayChunkDrawingEnabled) == 0 || _rayPlain.Handle == 0 || _rayChunks.Count == 0)
         {
+        if (Volatile.Read(ref _rayChunkDrawingEnabled) == 0 ||
+            _rayPlain.Handle == 0 || _rayChunks.Count == 0)
+        {
+            string stage = Volatile.Read(ref _rayChunkDrawingEnabled) == 0
+                ? "ray-draw-pass-disabled"
+                : _rayPlain.Handle == 0 ? "ray-shader-unavailable" : "ray-no-resident-chunks";
+            ChunkLifecycleRecorder.RecordOnce(stage, (0, 0, 0),
+                _rayChunks.Count, _rayPlain.Handle, "ray draw pass did not submit instances");
             Interlocked.Exchange(ref _lastRayVoxelInstanceCount, 0);
             Volatile.Write(ref _lastRayVoxelBatchCount, 0);
             Interlocked.Exchange(ref _lastRayVoxelProxyVertexCount, 0);
@@ -414,14 +435,37 @@ internal sealed partial class VoxelOpenGlRenderer
             if (!_rayChunks.TryGetValue(key, out RayChunkGpu? ray)) continue;
             if (_farDrawnChunks.Contains(key))
             {
+                _farChunkLods.TryGetValue(key, out FarChunkLod? farState);
+                int level = farState?.Swap.Level ?? 0;
+                int farVertices = level > 0 ? farState!.At(level).VertexCount : 0;
+                ChunkLifecycleRecorder.RecordOnce("ray-skipped-far-lod", key,
+                    farVertices, level, farState?.Swap.Swapping == true ? "far LOD transition" : "far LOD active");
                 ThreeDBlockLog.Note("draw", key, "skipped: far view is showing");
                 continue;
             }
-            if (!IsChunkDrawable(chunk, frustum))
+            // Ray volumes already stop at opaque cube cells and use their own
+            // proxy-room visibility. The coarse chunk graph can hide them when a
+            // later chunk changes cube connectivity, so keep only distance/frustum tests.
+            if (CaveCulling && !_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
+                ChunkLifecycleRecorder.RecordOnce("ray-cave-culling-bypassed", key,
+                    ray.Volume.Boxes.Length, ray.Volume.Shapes.Length,
+                    "ray traversal uses per-cell occlusion; coarse chunk cave culling skipped");
+            ChunkCullReason cullReason = GetChunkCullReason(chunk, frustum, includeCaveCulling: false);
+            if (cullReason != ChunkCullReason.Drawable)
             {
-                // Off-screen is normal and not logged.
-                if (!_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
-                    ThreeDBlockLog.Note("draw", key, "skipped: cave culling");
+                switch (cullReason)
+                {
+                    case ChunkCullReason.Cave:
+                        ChunkLifecycleRecorder.RecordOnce("ray-skipped-cave", key);
+                        ThreeDBlockLog.Note("draw", key, "skipped: cave culling");
+                        break;
+                    case ChunkCullReason.RenderDistance:
+                        ChunkLifecycleRecorder.RecordOnce("ray-skipped-distance", key);
+                        break;
+                    case ChunkCullReason.Frustum:
+                        ChunkLifecycleRecorder.RecordOnce("ray-skipped-frustum", key);
+                        break;
+                }
                 continue;
             }
             chunks++;
@@ -451,6 +495,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 bool inside = Around(box, out Vector3 min, out Vector3 max);
                 Vector3 center = (min + max) * 0.5f - camera.Position;
                 float distance = camera.Orthographic ? Vector3.Dot(center, forward) : center.LengthSquared;
+                int boundsTest = volume.TestsBounds && Volatile.Read(ref _rayBoundsAccelerationEnabled) != 0 ? 1 : 0;
                 _rayVisible.Add((distance, new RayInstance
                 {
                     Origin = origin,
@@ -458,7 +503,7 @@ internal sealed partial class VoxelOpenGlRenderer
                     MaxX = (ushort)box.MaxX, MaxY = (ushort)box.MaxY, MaxZ = (ushort)box.MaxZ,
                     CellSlot = (uint)ray.CellSlot | ((uint)_rayFadeChunks.GetValueOrDefault((chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ)) << 16), LightSlot = (uint)chunk.Mesh.LightSlot,
                     MaskLow = (uint)volume.CoarseMask, MaskHigh = (uint)(volume.CoarseMask >> 32)
-                }, (volume.TestsBounds ? 1 : 0) | (inside ? 2 : 0)));
+                }, boundsTest | (inside ? 2 : 0)));
             }
             int submittedBoxes = _rayVisible.Count - before;
             ChunkLifecycleRecorder.RecordOnce(submittedBoxes > 0 ? "ray-proxies-visible" : "ray-no-visible-proxies",

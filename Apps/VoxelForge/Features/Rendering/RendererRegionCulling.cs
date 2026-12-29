@@ -59,28 +59,27 @@ internal sealed partial class VoxelOpenGlRenderer
             _verticalRenderLimit = camera.Orthographic ? float.MaxValue : (float)verticalRenderDistance;
         }
 
-        public bool IntersectsSphere(Vector3 center, float radius)
+        public bool IntersectsRenderDistance(Vector3 center, float radius)
         {
             Vector3 delta = center - _position;
-            float horizontalLimit = _horizontalRenderLimit + radius;
-            float horizontalDistanceSquared = delta.X * delta.X + delta.Z * delta.Z;
-            if (horizontalDistanceSquared > horizontalLimit * horizontalLimit ||
-                MathF.Abs(delta.Y) > _verticalRenderLimit + radius)
-                return false;
-
-            float depth = Vector3.Dot(delta, _forward);
-            if (depth + radius < _nearPlane || depth - radius > _farPlane)
-                return false;
-
-            float horizontal = MathF.Abs(Vector3.Dot(delta, _right));
-            float vertical = MathF.Abs(Vector3.Dot(delta, _up));
-            if (_orthographic)
-                return horizontal <= _halfWidth + radius &&
-                       vertical <= _halfHeight + radius;
-
-            return horizontal - depth * _horizontalTan <= radius * _horizontalPlaneRadiusScale &&
-                   vertical - depth * _verticalTan <= radius * _verticalPlaneRadiusScale;
+            return ChunkViewCullingPolicy.IntersectsRenderDistance(
+                delta.X, delta.Y, delta.Z, _horizontalRenderLimit, _verticalRenderLimit, radius);
         }
+
+        public bool IntersectsViewFrustum(Vector3 center, float radius)
+        {
+            Vector3 delta = center - _position;
+            return ChunkViewCullingPolicy.IntersectsViewFrustum(
+                Vector3.Dot(delta, _forward),
+                MathF.Abs(Vector3.Dot(delta, _right)),
+                MathF.Abs(Vector3.Dot(delta, _up)),
+                _orthographic, _halfWidth, _halfHeight, _horizontalTan, _verticalTan,
+                _horizontalPlaneRadiusScale, _verticalPlaneRadiusScale,
+                _nearPlane, _farPlane, radius);
+        }
+
+        public bool IntersectsSphere(Vector3 center, float radius) =>
+            IntersectsRenderDistance(center, radius) && IntersectsViewFrustum(center, radius);
     }
 
     private readonly record struct HazeLocations(int Horizon, int Upper, int Zenith, int Fog, int Dots, int Cap)
@@ -109,6 +108,7 @@ internal sealed partial class VoxelOpenGlRenderer
     private Vector4 _dotRange;
     private float _hazeCap = 1f;
     private readonly List<RenderRegionEntry> _dottedRegions = new();
+    private readonly List<ChunkSubmissionRange> _unbatchedSubmissionRanges = new();
     private int[] _farMultiDrawCounts = Array.Empty<int>();
     private IntPtr[] _farMultiDrawOffsets = Array.Empty<IntPtr>();
     private int[] _farMultiDrawBaseVertices = Array.Empty<int>();
@@ -136,10 +136,11 @@ internal sealed partial class VoxelOpenGlRenderer
         int residentChunkCount = residentChunks.Count;
         // Ray-only chunks intentionally do not allocate the legacy triangle VAO.
         // Do not return here: their DDA instances are submitted below.
-        if (residentChunkCount == 0 || _residentRegions.Count == 0)
+        bool regionBatching = RegionBatchingEnabled;
+        if (residentChunkCount == 0 || (regionBatching && _residentRegions.Count == 0))
         {
             PublishChunkSubmissionMetrics(residentChunkCount, 0, 0);
-            PublishChunkVisibilityDiagnostics(0, 0, 0, 0, 0, 0, 0, 0);
+            PublishChunkVisibilityDiagnostics(0, 0, 0, 0, 0, 0, 0, 0, 0);
             return;
         }
 
@@ -158,8 +159,22 @@ internal sealed partial class VoxelOpenGlRenderer
 
         _regionSortCameraPosition = camera.Position;
         _frontToBackRegions.Clear();
-        _frontToBackRegions.AddRange(_residentRegions);
-        _frontToBackRegions.Sort(_frontToBackRegionComparer);
+        if (regionBatching)
+        {
+            _frontToBackRegions.AddRange(_residentRegions);
+        }
+        else
+        {
+            ChunkSubmissionBatchPolicy.FillUnbatched(residentChunkCount, _unbatchedSubmissionRanges);
+            foreach (ChunkSubmissionRange range in _unbatchedSubmissionRanges)
+            {
+                RenderChunkEntry chunk = residentChunks[range.FirstChunkIndex];
+                _frontToBackRegions.Add(new RenderRegionEntry(
+                    chunk.Region, chunk.RegionModel, range.FirstChunkIndex, range.ChunkCount));
+            }
+        }
+        if (regionBatching && FrontToBackRegionSortingEnabled)
+            _frontToBackRegions.Sort(_frontToBackRegionComparer);
         UpdateCaveVisibility(camera, renderDistance, verticalRenderDistance);
 
         Vector3 forward = camera.Forward.LengthSquared > 1e-8f
@@ -212,13 +227,13 @@ internal sealed partial class VoxelOpenGlRenderer
 
         int visibleChunkCount = 0;
         int drawSubmissionCount = 0;
-        void Count(int drawn)
+        void Count((int VisibleChunks, int DrawCalls) result)
         {
-            if (drawn == 0) return;
-            visibleChunkCount += drawn;
-            drawSubmissionCount++;
-            _lastChunkDrawCalls++;
-            _lastTotalDrawCalls++;
+            if (result.VisibleChunks == 0) return;
+            visibleChunkCount += result.VisibleChunks;
+            drawSubmissionCount += result.DrawCalls;
+            _lastChunkDrawCalls += result.DrawCalls;
+            _lastTotalDrawCalls += result.DrawCalls;
         }
 
         _farDrawnChunks.Clear();
@@ -226,7 +241,7 @@ internal sealed partial class VoxelOpenGlRenderer
         _dottedRegions.Clear();
         double now = System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalMilliseconds;
         bool swapping = false;
-        int frustumCulled = 0, caveCulled = 0;
+        int frustumCulled = 0, renderDistanceCulled = 0, caveCulled = 0;
         int farFallbackChunks = 0, farFallbackMissingChunks = 0;
         int farLod1 = 0, farLod2 = 0, farLod3 = 0, farTransitions = 0;
         FarLodPressure pressure = MemoryBudget.Pressure switch
@@ -240,19 +255,22 @@ internal sealed partial class VoxelOpenGlRenderer
         UseBlockProgram(_blockProgram, _blockSolid);
         foreach (RenderRegionEntry regionEntry in _frontToBackRegions)
         {
-            if (!IsRegionInFrustum(regionEntry.Region, frustum))
+            if (regionBatching && !IsRegionDrawable(regionEntry.Region, frustum, out bool regionDistanceRejected))
             {
-                frustumCulled += regionEntry.ChunkCount;
+                if (regionDistanceRejected) renderDistanceCulled += regionEntry.ChunkCount;
+                else frustumCulled += regionEntry.ChunkCount;
                 continue;
             }
             if (!HasDrawableChunk(regionEntry, residentChunks, frustum,
-                out int regionFrustumCulled, out int regionCaveCulled))
+                out int regionFrustumCulled, out int regionDistanceChunkCulled, out int regionCaveCulled))
             {
                 frustumCulled += regionFrustumCulled;
+                renderDistanceCulled += regionDistanceChunkCulled;
                 caveCulled += regionCaveCulled;
                 continue;
             }
             frustumCulled += regionFrustumCulled;
+            renderDistanceCulled += regionDistanceChunkCulled;
             caveCulled += regionCaveCulled;
             GraphicsRegionKey region = regionEntry.Region;
             bool regionTransition = false;
@@ -260,7 +278,8 @@ internal sealed partial class VoxelOpenGlRenderer
             {
                 RenderChunkEntry chunk = residentChunks[regionEntry.FirstChunkIndex + i];
                 var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
-                FarChunkLod? state = UpdateFarChunk(key, camera.Position, chunkFarSwitchDistance,
+                FarChunkLod? state = UpdateFarChunk(key, camera.Position,
+                    _rayChunks.ContainsKey(key) ? chunkFarSwitchDistance * RayFarSwitchScale : chunkFarSwitchDistance,
                     chunk.Mesh.FarOnly, now);
                 if (state is not null)
                 {
@@ -311,19 +330,20 @@ internal sealed partial class VoxelOpenGlRenderer
             skyLighting.Item1, skyLighting.Item2, skyLighting.Item3, skyLighting.Item4);
         PublishChunkSubmissionMetrics(residentChunkCount,
             visibleChunkCount + rayChunkCount, drawSubmissionCount + rayDrawCalls);
-        PublishChunkVisibilityDiagnostics(frustumCulled, caveCulled, farFallbackChunks,
-            farFallbackMissingChunks, farLod1, farLod2, farLod3, farTransitions);
+        PublishChunkVisibilityDiagnostics(frustumCulled, renderDistanceCulled, caveCulled,
+            farFallbackChunks, farFallbackMissingChunks, farLod1, farLod2, farLod3, farTransitions);
         ChunkLifecycleRecorder.RecordFrameIfDue(
             residentChunkCount, visibleChunkCount + rayChunkCount,
-            frustumCulled, caveCulled, farFallbackMissingChunks);
+            frustumCulled, renderDistanceCulled, caveCulled, farFallbackMissingChunks);
         GL.BindVertexArray(0);
     }
 
-    private void PublishChunkVisibilityDiagnostics(int frustumCulled, int caveCulled,
-        int farFallbackChunks, int farFallbackMissingChunks, int farLod1, int farLod2,
-        int farLod3, int farTransitions)
+    private void PublishChunkVisibilityDiagnostics(int frustumCulled, int renderDistanceCulled,
+        int caveCulled, int farFallbackChunks, int farFallbackMissingChunks, int farLod1,
+        int farLod2, int farLod3, int farTransitions)
     {
         Volatile.Write(ref _lastChunkFrustumCulledCount, frustumCulled);
+        Volatile.Write(ref _lastChunkRenderDistanceCulledCount, renderDistanceCulled);
         Volatile.Write(ref _lastChunkCaveCulledCount, caveCulled);
         Volatile.Write(ref _lastFarFallbackChunkCount, farFallbackChunks);
         Volatile.Write(ref _lastFarFallbackMissingChunkCount, farFallbackMissingChunks);
@@ -333,57 +353,93 @@ internal sealed partial class VoxelOpenGlRenderer
         Volatile.Write(ref _lastFarTransitionRegionCount, farTransitions);
     }
 
-    private bool IsChunkDrawable(in RenderChunkEntry chunk, in RenderFrustum frustum) =>
-        _visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ) &&
-        (!FrustumCulling || frustum.IntersectsSphere(
-            new Vector3(chunk.ChunkX * 16f + 8f, chunk.ChunkY * 16f + 8f, chunk.ChunkZ * 16f + 8f), 13.8565f));
-
-    private static bool IsRegionInFrustum(GraphicsRegionKey region, RenderFrustum frustum)
+    private enum ChunkCullReason : byte
     {
-        if (!FrustumCulling) return true;
-        const float regionBoundingRadius = 27.713f;
-        Vector3 center = new(region.X * 32f + 16f, region.Y * 32f + 16f, region.Z * 32f + 16f);
-        return frustum.IntersectsSphere(center, regionBoundingRadius);
+        Drawable,
+        RenderDistance,
+        Frustum,
+        Cave
     }
 
-    // Cave culling and the frustum decide on the chunks, also when a far mesh stands in.
+    private ChunkCullReason GetChunkCullReason(in RenderChunkEntry chunk, in RenderFrustum frustum,
+        bool includeCaveCulling = true)
+    {
+        Vector3 center = new(chunk.ChunkX * 16f + 8f, chunk.ChunkY * 16f + 8f,
+            chunk.ChunkZ * 16f + 8f);
+        if (RenderDistanceCulling && !frustum.IntersectsRenderDistance(center, 13.8565f))
+            return ChunkCullReason.RenderDistance;
+        if (FrustumCulling && !frustum.IntersectsViewFrustum(center, 13.8565f))
+            return ChunkCullReason.Frustum;
+        if (includeCaveCulling && CaveCulling &&
+            !_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
+            return ChunkCullReason.Cave;
+        return ChunkCullReason.Drawable;
+    }
+
+    private bool IsChunkDrawable(in RenderChunkEntry chunk, in RenderFrustum frustum) =>
+        GetChunkCullReason(chunk, frustum) == ChunkCullReason.Drawable;
+
+    private static bool IsRegionDrawable(GraphicsRegionKey region, RenderFrustum frustum,
+        out bool renderDistanceRejected)
+    {
+        renderDistanceRejected = false;
+        if (!RegionBatchingEnabled || !RegionFrustumCulling ||
+            (!FrustumCulling && !RenderDistanceCulling))
+            return true;
+
+        const float regionBoundingRadius = 27.713f;
+        Vector3 center = new(region.X * 32f + 16f, region.Y * 32f + 16f, region.Z * 32f + 16f);
+        if (RenderDistanceCulling && !frustum.IntersectsRenderDistance(center, regionBoundingRadius))
+        {
+            renderDistanceRejected = true;
+            return false;
+        }
+        return !FrustumCulling || frustum.IntersectsViewFrustum(center, regionBoundingRadius);
+    }
+
     private bool HasDrawableChunk(RenderRegionEntry regionEntry, List<RenderChunkEntry> residentChunks,
-        in RenderFrustum frustum, out int frustumCulled, out int caveCulled)
+        in RenderFrustum frustum, out int frustumCulled, out int renderDistanceCulled, out int caveCulled)
     {
         frustumCulled = 0;
+        renderDistanceCulled = 0;
         caveCulled = 0;
-        // Treat stale or malformed region metadata as an empty region rather than
-        // allowing an index exception to abort the entire GL frame (including grid
-        // and editor overlays). Validate both bounds and the identity of every
-        // chunk in the range: a stale in-bounds count can otherwise bleed into
-        // the next region after a rapid remove/reinsert batch.
         if (!ResidentRegionRangeRules.IsValid(
             regionEntry.FirstChunkIndex,
             regionEntry.ChunkCount,
             residentChunks,
             regionEntry.Region,
             static chunk => chunk.Region))
+        {
+            ChunkLifecycleRecorder.RecordOnce("region-range-invalid",
+                (regionEntry.Region.X, regionEntry.Region.Y, regionEntry.Region.Z),
+                regionEntry.FirstChunkIndex, regionEntry.ChunkCount,
+                $"residentChunks={residentChunks.Count}; batching={RegionBatchingEnabled}");
             return false;
+        }
 
         bool anyDrawable = false;
         for (int i = 0; i < regionEntry.ChunkCount; i++)
         {
             RenderChunkEntry chunk = residentChunks[regionEntry.FirstChunkIndex + i];
-            Vector3 center = new(chunk.ChunkX * 16f + 8f, chunk.ChunkY * 16f + 8f,
-                chunk.ChunkZ * 16f + 8f);
-            if (FrustumCulling && !frustum.IntersectsSphere(center, 13.8565f))
+            var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
+            switch (GetChunkCullReason(chunk, frustum))
             {
-                ChunkLifecycleRecorder.RecordOnce("culled-frustum", (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ));
-                frustumCulled++;
-                continue;
+                case ChunkCullReason.Frustum:
+                    ChunkLifecycleRecorder.RecordOnce("culled-frustum", key);
+                    frustumCulled++;
+                    break;
+                case ChunkCullReason.RenderDistance:
+                    ChunkLifecycleRecorder.RecordOnce("culled-render-distance", key);
+                    renderDistanceCulled++;
+                    break;
+                case ChunkCullReason.Cave:
+                    ChunkLifecycleRecorder.RecordOnce("culled-cave", key);
+                    caveCulled++;
+                    break;
+                default:
+                    anyDrawable = true;
+                    break;
             }
-            if (!_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
-            {
-                ChunkLifecycleRecorder.RecordOnce("culled-cave", (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ));
-                caveCulled++;
-                continue;
-            }
-            anyDrawable = true;
         }
         return anyDrawable;
     }
@@ -395,10 +451,10 @@ internal sealed partial class VoxelOpenGlRenderer
         return false;
     }
 
-    private int DrawChunkRegion(RenderRegionEntry regionEntry, in BlockUniforms uniforms,
+    private (int VisibleChunks, int DrawCalls) DrawChunkRegion(RenderRegionEntry regionEntry, in BlockUniforms uniforms,
         List<RenderChunkEntry> residentChunks, RenderFrustum frustum, Matrix4 viewProjection, double now)
     {
-        int fullCount = 0, farCount = 0, visibleChunks = 0;
+        int fullCount = 0, farCount = 0, visibleChunks = 0, drawCalls = 0;
         Array.Clear(_regionLightSlots);
         GraphicsRegionKey region = regionEntry.Region;
         for (int i = 0; i < regionEntry.ChunkCount; i++)
@@ -497,17 +553,43 @@ internal sealed partial class VoxelOpenGlRenderer
         if (fullCount > 0)
         {
             GL.Uniform1(uniforms.Fade, 0);
-            GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles, _multiDrawCounts,
-                DrawElementsType.UnsignedInt, _multiDrawOffsets, fullCount, _multiDrawBaseVertices);
+            if (MultiDrawSubmissionEnabled)
+            {
+                GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles, _multiDrawCounts,
+                    DrawElementsType.UnsignedInt, _multiDrawOffsets, fullCount, _multiDrawBaseVertices);
+                drawCalls++;
+            }
+            else
+            {
+                for (int i = 0; i < fullCount; i++)
+                {
+                    GL.DrawElementsBaseVertex(PrimitiveType.Triangles, _multiDrawCounts[i],
+                        DrawElementsType.UnsignedInt, _multiDrawOffsets[i], _multiDrawBaseVertices[i]);
+                    drawCalls++;
+                }
+            }
         }
         if (farCount > 0)
         {
             GL.Uniform1(uniforms.Fade, 0);
-            GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles, _farMultiDrawCounts,
-                DrawElementsType.UnsignedInt, _farMultiDrawOffsets, farCount, _farMultiDrawBaseVertices);
+            if (MultiDrawSubmissionEnabled)
+            {
+                GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles, _farMultiDrawCounts,
+                    DrawElementsType.UnsignedInt, _farMultiDrawOffsets, farCount, _farMultiDrawBaseVertices);
+                drawCalls++;
+            }
+            else
+            {
+                for (int i = 0; i < farCount; i++)
+                {
+                    GL.DrawElementsBaseVertex(PrimitiveType.Triangles, _farMultiDrawCounts[i],
+                        DrawElementsType.UnsignedInt, _farMultiDrawOffsets[i], _farMultiDrawBaseVertices[i]);
+                    drawCalls++;
+                }
+            }
             Interlocked.Add(ref _lastFarRegionDrawCount, farCount);
         }
-        return visibleChunks;
+        return (visibleChunks, drawCalls);
     }
 
     private int DrawFarChunkForm(RenderChunkEntry chunk, FarChunkLod state, int level, int fade,

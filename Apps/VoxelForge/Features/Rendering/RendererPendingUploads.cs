@@ -219,6 +219,20 @@ internal sealed partial class VoxelOpenGlRenderer
                     $"resident={_chunks.ContainsKey(key)}; rayResident={_rayChunks.ContainsKey(key)}; replace={replacingResidentChunk}");
                 return;
             }
+            // Ray storage did not fit: rebuild this chunk as triangles instead of
+            // evicting other chunks or losing its 3D blocks.
+            if (mesh.Ray is not null && !mesh.MeshOnly &&
+                shortage is GpuShortage.Ray or GpuShortage.Shapes or GpuShortage.Materials)
+            {
+                RayFallback.Request(key, _chunkGpuUploadFailed);
+                ChunkLifecycleRecorder.Record("ray-mesh-backup", key,
+                    mesh.VertexCount, mesh.IndexCount, shortage.ToString());
+                ThreeDBlockLog.Note("upload", key, "ray data did not fit: rebuilding as triangles", (int)shortage);
+                // A resident chunk stays on screen until its triangle version arrives.
+                if (replacingResidentChunk) return;
+                mesh = mesh with { Ray = null };
+                continue;
+            }
             if (_chunkGpuUploadFailed)
             {
                 // A driver-side upload error is not a capacity shortage. Do not evict
@@ -240,6 +254,15 @@ internal sealed partial class VoxelOpenGlRenderer
             }
             room ??= new RoomSearch(streamCenter, RegionOf(key), key);
             if (MakeRoom(room, shortage)) continue;
+            if ((!replacingResidentChunk || !_rayChunks.ContainsKey(key)) && mesh.Ray is not null && mesh.VertexCount > 0 &&
+                shortage is GpuShortage.Ray or GpuShortage.Shapes or GpuShortage.Materials)
+            {
+                ChunkLifecycleRecorder.Record("ray-dropped-for-budget", key,
+                    mesh.VertexCount, mesh.IndexCount, shortage.ToString());
+                ThreeDBlockLog.Note("upload", key, "ray data dropped: graphics memory full", (int)shortage);
+                mesh = mesh with { Ray = null };
+                continue;
+            }
             // At this point no lower-priority allocation can be sacrificed without
             // exceeding the active view budget. Record the exact failed upload so the
             // next diagnostics identify GPU pressure instead of looking like a build stall.
@@ -306,7 +329,7 @@ internal sealed partial class VoxelOpenGlRenderer
         // Ray data goes into its own slots first; the previous slots stay in use
         // until the whole replacement is known to fit.
         RayChunkGpu? ray = null;
-        if (mesh.Ray is not null && !TryUploadRayChunk(mesh.Ray, out ray, out shortage))
+        if (mesh.Ray is not null && !TryUploadRayChunk(key, mesh.Ray, out ray, out shortage))
         {
             ChunkLifecycleRecorder.Record("ray-upload-rejected", key,
                 mesh.Ray.Cells.Count(cell => cell != 0), mesh.Ray.Shapes.Length,

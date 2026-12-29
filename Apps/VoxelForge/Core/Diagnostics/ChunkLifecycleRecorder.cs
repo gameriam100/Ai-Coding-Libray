@@ -17,7 +17,7 @@ internal static class ChunkLifecycleRecorder
     private const int Capacity = 512;
     private static readonly object Sync = new();
     private static readonly ChunkLifecycleEvent[] Events = new ChunkLifecycleEvent[Capacity];
-    private static readonly HashSet<(string Stage, int X, int Y, int Z)> Once = new();
+    private static readonly Dictionary<(int X, int Y, int Z), HashSet<string>> Once = new();
     private static int _next;
     private static int _count;
     private static long _sequence;
@@ -27,6 +27,8 @@ internal static class ChunkLifecycleRecorder
     {
         lock (Sync)
         {
+            if (stage is "stream-removed" or "gpu-evicted")
+                Once.Remove(key);
             Events[_next] = new ChunkLifecycleEvent(
                 Stopwatch.GetTimestamp(), stage, key.X, key.Y, key.Z,
                 vertices, indices, detail.Length > 180 ? detail[..180] : detail);
@@ -39,25 +41,33 @@ internal static class ChunkLifecycleRecorder
     public static void RecordOnce(string stage, (int X, int Y, int Z) key,
         int vertices = 0, int indices = 0, string detail = "")
     {
+        if (TryClaim(stage, key)) Record(stage, key, vertices, indices, detail);
+    }
+
+    public static bool TryClaim(string stage, (int X, int Y, int Z) key)
+    {
         lock (Sync)
         {
-            if (!Once.Add((stage, key.X, key.Y, key.Z))) return;
-            if (Once.Count > 4096) Once.Clear();
+            if (!Once.TryGetValue(key, out HashSet<string>? stages))
+            {
+                if (Once.Count >= 8192) Once.Clear();
+                Once.Add(key, stages = new HashSet<string>(StringComparer.Ordinal));
+            }
+            return stages.Add(stage);
         }
-        Record(stage, key, vertices, indices, detail);
     }
 
     private static long _lastFrameRecordTicks;
 
     public static void RecordFrameIfDue(int resident, int drawable, int frustumCulled,
-        int caveCulled, int missingFarFallback)
+        int renderDistanceCulled, int caveCulled, int missingFarFallback)
     {
         long now = Stopwatch.GetTimestamp();
         long previous = Interlocked.Read(ref _lastFrameRecordTicks);
         if (previous != 0 && (now - previous) < Stopwatch.Frequency) return;
         if (Interlocked.CompareExchange(ref _lastFrameRecordTicks, now, previous) != previous) return;
         Record("draw-frame", (0, 0, 0), resident, drawable,
-            $"frustum={frustumCulled}; cave={caveCulled}; missingFar={missingFarFallback}");
+            $"frustum={frustumCulled}; distance={renderDistanceCulled}; cave={caveCulled}; missingFar={missingFarFallback}");
     }
 
     public static ChunkLifecycleEvent[] Snapshot()
@@ -85,7 +95,7 @@ internal static class ChunkLifecycleRecorder
             "Stage counts: " + string.Join(", ", counts.Select(pair => $"{pair.Key}={pair.Value}")),
             "Recent events (oldest to newest):"
         };
-        foreach (ChunkLifecycleEvent entry in events.TakeLast(10))
+        foreach (ChunkLifecycleEvent entry in events.TakeLast(18))
         {
             double ageMs = Math.Max(0, (Stopwatch.GetTimestamp() - entry.TimestampTicks) *
                 1000.0 / Stopwatch.Frequency);

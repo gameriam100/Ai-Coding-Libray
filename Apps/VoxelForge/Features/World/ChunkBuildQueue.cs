@@ -19,6 +19,7 @@ public partial class MainWindow
 {
     // Shown in the copied diagnostics. The peak is approximate across workers.
     private double _lastMeshBuildMs, _peakMeshBuildMs;
+    private long _lastChunkFailureStatusTicks;
 
     private readonly record struct ChunkBlockSpanSnapshot(
         RleVoxelSpan Span, string BlockId, bool HasCustomShape);
@@ -297,6 +298,7 @@ public partial class MainWindow
         bool greedyMeshing = _greedyMeshingEnabled;
         bool faceCulling = _blockFaceCullingEnabled;
         bool ambientOcclusion = _blockAmbientOcclusionEnabled;
+        bool rayProxyRenderingEnabled = _rayProxyRenderingEnabled && !_rayFallbackChunks.Contains(key);
 
         // Commit queue ownership only after every dispatcher-side snapshot has been
         // captured successfully. A snapshot exception must not leave a phantom active
@@ -333,6 +335,7 @@ public partial class MainWindow
                 bool buildCompleted = false;
                 try
                 {
+                    int rayFallbackVertexCount = 0;
                     long compressedCellCount = 0;
                     foreach (MicroVoxelRegionDescriptor descriptor in compressedRegions)
                     {
@@ -464,8 +467,9 @@ public partial class MainWindow
                                 bakedInstances.Add(new BakedBlockInstance(entry.Cell, entry.BlockId, baked));
 
                         if (bakedInstances.Count > 0)
-                            BuildCustomBlocks(key, bakedInstances, customShapes, occupancy, shapeAt,
-                                layerBasesSnapshot, faceCulling, vertices, assembler, rayCells, far, token);
+                            rayFallbackVertexCount += BuildCustomBlocks(key, bakedInstances, customShapes, occupancy, shapeAt,
+                                layerBasesSnapshot, faceCulling, rayProxyRenderingEnabled,
+                                vertices, assembler, rayCells, far, token);
                     }
 
                     AddMicroVoxels(assembler, key, smallCells, compressedRegions,
@@ -474,6 +478,11 @@ public partial class MainWindow
                     RayChunkVolume? ray = assembler.IsEmpty ? null : assembler.Build((x, y, z) =>
                         IsChunkOccupied(occupancy, x, y, z) && !rayCells.Contains(x + 16 * (y + 16 * z)),
                         faceCulling ? (x, y, z) => IsChunkOccupied(occupancy, x, y, z) : null);
+                    if (rayProxyRenderingEnabled)
+                        ChunkLifecycleRecorder.Record(ray is null ? "ray-volume-empty" : "ray-volume-built",
+                            (key.X, key.Y, key.Z), ray?.Cells.Count(cell => cell != 0) ?? 0,
+                            ray?.Boxes.Length ?? 0,
+                            $"shapes={ray?.Shapes.Length ?? 0}; rayCells={rayCells.Count}; meshVertices={vertices.Count}");
                     assembler.AddTo(far);
                     if (customShapes.Count > 0)
                         ThreeDBlockLog.Note("build", (key.X, key.Y, key.Z),
@@ -485,8 +494,9 @@ public partial class MainWindow
                     IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.BuildPacked(vertices, token)
                         with
                         {
-                            Ray = ray, Light = light, Connectivity = connectivity,
-                            Far = farChunk.IsEmpty ? null : farChunk
+                            Ray = ray, MeshOnly = !rayProxyRenderingEnabled, Light = light, Connectivity = connectivity,
+                            Far = farChunk.IsEmpty ? null : farChunk,
+                            RayFallbackVertexCount = rayFallbackVertexCount
                         };
                     buildCompleted = true;
                     return indexedMesh;
@@ -512,7 +522,8 @@ public partial class MainWindow
             }
         }, token).ContinueWith(task =>
         {
-            string? error = task.IsFaulted ? task.Exception?.GetBaseException().Message : null;
+            Exception? failure = task.IsFaulted ? task.Exception?.GetBaseException() : null;
+            string? error = failure is null ? null : $"{failure.GetType().Name}: {failure.Message}";
             if (task.IsCanceled) _cpuWorkerScheduler.RecordCancelled();
             else if (task.IsFaulted) _cpuWorkerScheduler.RecordFailed();
             buildCancellation.Dispose();
@@ -530,7 +541,7 @@ public partial class MainWindow
                         IndexedChunkMesh result = task.Result;
                         ChunkLifecycleRecorder.Record("mesh-built", (key.X, key.Y, key.Z),
                             result.VertexCount, result.IndexCount,
-                            $"empty={result.IsEmpty}; farOnly={result.FarOnly}; rayCells={result.Ray?.Cells.Count(cell => cell != 0) ?? 0}; rayShapes={result.Ray?.Shapes.Length ?? 0}; rayBoxes={result.Ray?.Boxes.Length ?? 0}; farMesh={result.Far is not null}; version={version}");
+                            $"v={version}; mode={(rayProxyRenderingEnabled ? "ray" : "mesh")}; fallbackVtx={result.RayFallbackVertexCount}; empty={result.IsEmpty}; farOnly={result.FarOnly}; rayCells={result.Ray?.Cells.Count(cell => cell != 0) ?? 0}; rayShapes={result.Ray?.Shapes.Length ?? 0}; rayBoxes={result.Ray?.Boxes.Length ?? 0}; far={result.Far is not null}");
                         ApplyChunkBuildResult(key, version, result);
                     }
                     else if (task.IsCanceled && _chunkBuildVersions.IsCurrent(key, version))
@@ -546,8 +557,14 @@ public partial class MainWindow
                         _chunkMeshesKnown.Remove(key);
                         SetChunkBytes(key, 0);
                         ChunkLifecycleRecorder.Record("build-failed", (key.X, key.Y, key.Z), detail: error ?? "unknown");
-                        System.Diagnostics.Trace.WriteLine($"Chunk render failed: {error}");
-                        ShowStatus("Chunk failed");
+                        System.Diagnostics.Trace.WriteLine($"Chunk render failed for {key}: {failure}");
+                        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                        if (_lastChunkFailureStatusTicks == 0 ||
+                            now - _lastChunkFailureStatusTicks >= 3L * System.Diagnostics.Stopwatch.Frequency)
+                        {
+                            _lastChunkFailureStatusTicks = now;
+                            ShowStatus("Chunk failed");
+                        }
                     }
 
                     DrainUrgentChunkBuilds();
@@ -628,6 +645,7 @@ public partial class MainWindow
         }
         _chunkMeshesStale.UnionWith(_chunkMeshesKnown);
         _chunkMeshesKnown.Clear();
+        _rayFallbackChunks.Clear();
         _chunkMeshesRefused.Clear();
         _chunkBuildQueueDirty = true;
         UpdateChunkVisibility(true);

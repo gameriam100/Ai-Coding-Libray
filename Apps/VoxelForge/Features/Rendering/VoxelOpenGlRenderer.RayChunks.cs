@@ -31,12 +31,15 @@ internal sealed partial class VoxelOpenGlRenderer
     public int RayVoxelGpuChunkCount => _rayChunks.Count;
     public long RayVoxelGpuTextureBytes => _shapeBits.Bytes + _shapeMeta.Bytes + _shapeMaterials.Bytes + _cells.Bytes;
 
-    /// <summary>One layer of each pool, so a ray draw always has textures.</summary>
+    // Reserved at start so the textures rarely grow (and get copied) during play.
+    private const int StartingRayChunks = 1024, StartingMaterialShapes = 1024;
+
+    /// <summary>Room for a typical view; one layer each when the driver refuses that.</summary>
     private void ReserveStartingRayPools()
     {
-        ReserveShapes(1);
-        ReserveMaterials(1);
-        _cells.Reserve(1);
+        ReserveShapes(1, out _);
+        if (!ReserveMaterials(StartingMaterialShapes, out _)) ReserveMaterials(1, out _);
+        if (!_cells.Reserve(StartingRayChunks)) _cells.Reserve(1);
         _cellSlots.Grow(_cells.Capacity);
     }
 
@@ -61,16 +64,31 @@ internal sealed partial class VoxelOpenGlRenderer
         ShrinkChunkBuffer();
     }
 
-    private bool ReserveShapes(int slots)
+    private bool ReserveShapes(int slots, out bool driverFailure)
     {
-        if (!_shapeBits.Reserve(slots) || !_shapeMeta.Reserve(slots)) return false;
+        driverFailure = false;
+        if (!_shapeBits.Reserve(slots))
+        {
+            driverFailure = _shapeBits.LastReserveFailedByDriver;
+            return false;
+        }
+        if (!_shapeMeta.Reserve(slots))
+        {
+            driverFailure = _shapeMeta.LastReserveFailedByDriver;
+            return false;
+        }
         _shapeSlots.Grow(Math.Min(_shapeBits.Capacity, _shapeMeta.Capacity));
         return true;
     }
 
-    private bool ReserveMaterials(int slots)
+    private bool ReserveMaterials(int slots, out bool driverFailure)
     {
-        if (!_shapeMaterials.Reserve(slots)) return false;
+        driverFailure = false;
+        if (!_shapeMaterials.Reserve(slots))
+        {
+            driverFailure = _shapeMaterials.LastReserveFailedByDriver;
+            return false;
+        }
         _materialSlots.Grow(_shapeMaterials.Capacity);
         return true;
     }
@@ -79,7 +97,8 @@ internal sealed partial class VoxelOpenGlRenderer
     /// Puts a chunk's shapes and cells into free slots. Nothing is taken when it does
     /// not all fit.
     /// </summary>
-    private bool TryUploadRayChunk(RayChunkVolume volume, out RayChunkGpu? chunk, out GpuShortage shortage)
+    private bool TryUploadRayChunk((int X, int Y, int Z) key, RayChunkVolume volume,
+        out RayChunkGpu? chunk, out GpuShortage shortage)
     {
         chunk = null;
         shortage = GpuShortage.Shapes;
@@ -93,14 +112,42 @@ internal sealed partial class VoxelOpenGlRenderer
             missing++;
             if (shapes[i].HasMaterials) missingMaterials++;
         }
-        if (missing > _shapeSlots.FreeCount && !ReserveShapes(_shapeSlots.UsedCount + missing)) return false;
+        if (missing > _shapeSlots.FreeCount &&
+            !ReserveShapes(_shapeSlots.UsedCount + missing, out bool shapeDriverFailure))
+        {
+            if (shapeDriverFailure)
+            {
+                _chunkGpuUploadFailed = true;
+                ChunkLifecycleRecorder.Record("ray-texture-growth-failed", key,
+                    missing, 0, "texture=shape-bits-or-meta");
+            }
+            return false;
+        }
         shortage = GpuShortage.Materials;
         if (missingMaterials > _materialSlots.FreeCount &&
-            !ReserveMaterials(_materialSlots.UsedCount + missingMaterials)) return false;
+            !ReserveMaterials(_materialSlots.UsedCount + missingMaterials, out bool materialDriverFailure))
+        {
+            if (materialDriverFailure)
+            {
+                _chunkGpuUploadFailed = true;
+                ChunkLifecycleRecorder.Record("ray-texture-growth-failed", key,
+                    missingMaterials, 0, "texture=shape-materials");
+            }
+            return false;
+        }
         shortage = GpuShortage.Ray;
         if (_cellSlots.FreeCount == 0)
         {
-            if (!_cells.Reserve(_cellSlots.UsedCount + 1)) return false;
+            if (!_cells.Reserve(_cellSlots.UsedCount + 1))
+            {
+                if (_cells.LastReserveFailedByDriver)
+                {
+                    _chunkGpuUploadFailed = true;
+                    ChunkLifecycleRecorder.Record("ray-texture-growth-failed", key,
+                        _cellSlots.UsedCount + 1, 0, "texture=cells");
+                }
+                return false;
+            }
             _cellSlots.Grow(_cells.Capacity);
         }
 
@@ -114,25 +161,41 @@ internal sealed partial class VoxelOpenGlRenderer
             int slot = slots[index], material = 0;
             if (shape.HasMaterials)
             {
-                _materialSlots.TryAllocate(out int materialSlot);
+                if (!_materialSlots.TryAllocate(out int materialSlot))
+                {
+                    shortage = GpuShortage.Materials;
+                    ReleaseAcquiredRayShapes(keys);
+                    return false;
+                }
                 _shapeMaterialSlots[slot] = materialSlot;
                 if (!_shapeMaterials.Upload(materialSlot, shape.Materials.ToArray()))
                 {
                     _chunkGpuUploadFailed = true;
-                    ReleaseAcquiredRayShapes(keys, added);
+                    ChunkLifecycleRecorder.Record("ray-texture-upload-failed", key,
+                        slot, materialSlot, "texture=materials");
+                    ReleaseAcquiredRayShapes(keys);
                     return false;
                 }
                 material = materialSlot + 1;
                 _lastUploadedBytes += RayShapeData.VoxelCount * 2;
             }
-            if (!_shapeBits.Upload(slot, shape.Bits.ToArray()) ||
-                !_shapeMeta.Upload(slot, new[]
-                {
-                    (uint)shape.CoarseMask, (uint)(shape.CoarseMask >> 32), shape.PackedBounds, (uint)material
-                }))
+            if (!_shapeBits.Upload(slot, shape.Bits.ToArray()))
             {
                 _chunkGpuUploadFailed = true;
-                ReleaseAcquiredRayShapes(keys, added);
+                ChunkLifecycleRecorder.Record("ray-texture-upload-failed", key,
+                    slot, 0, "texture=shape-bits");
+                ReleaseAcquiredRayShapes(keys);
+                return false;
+            }
+            if (!_shapeMeta.Upload(slot, new[]
+            {
+                (uint)shape.CoarseMask, (uint)(shape.CoarseMask >> 32), shape.PackedBounds, (uint)material
+            }))
+            {
+                _chunkGpuUploadFailed = true;
+                ChunkLifecycleRecorder.Record("ray-texture-upload-failed", key,
+                    slot, 0, "texture=shape-meta");
+                ReleaseAcquiredRayShapes(keys);
                 return false;
             }
             _lastUploadedBytes += RayShapeData.WordCount * 4 + 16;
@@ -145,12 +208,19 @@ internal sealed partial class VoxelOpenGlRenderer
             if (local != 0 && local != RayChunkVolume.StopMarker)
                 cells[i] = (cells[i] & 0xFFFF0000u) | (uint)(slots[local - 1] + 1);
         }
-        _cellSlots.TryAllocate(out int cellSlot);
+        if (!_cellSlots.TryAllocate(out int cellSlot))
+        {
+            shortage = GpuShortage.Ray;
+            ReleaseAcquiredRayShapes(keys);
+            return false;
+        }
         if (!_cells.Upload(cellSlot, cells))
         {
             _cellSlots.Free(cellSlot);
             _chunkGpuUploadFailed = true;
-            ReleaseAcquiredRayShapes(keys, added);
+            ChunkLifecycleRecorder.Record("ray-texture-upload-failed", key,
+                cellSlot, 0, "texture=cells");
+            ReleaseAcquiredRayShapes(keys);
             return false;
         }
         _lastUploadedBytes += cells.Length * 4;
@@ -158,17 +228,16 @@ internal sealed partial class VoxelOpenGlRenderer
         return true;
     }
 
-    private void ReleaseAcquiredRayShapes(string[] keys, List<int> added)
+    private void ReleaseAcquiredRayShapes(string[] keys)
     {
-        // Roll back only references acquired by this upload. Releasing pre-existing
-        // shared shapes here would corrupt reference counts for other resident chunks.
-        foreach (int index in added)
+        // TryAcquireAll increments references for every key, including slots already
+        // shared by resident chunks. A failed upload must roll back every increment;
+        // only final releases may return the slot and its material allocation.
+        _shapeSlots.ReleaseAll(keys, slot =>
         {
-            string key = keys[index];
-            if (_shapeSlots.TryGetSlot(key, out int slot) && _shapeSlots.Release(key) &&
-                _shapeMaterialSlots.Remove(slot, out int material))
+            if (_shapeMaterialSlots.Remove(slot, out int material))
                 _materialSlots.Free(material);
-        }
+        });
     }
 
     private void ReleaseRayChunk(RayChunkGpu? chunk)
