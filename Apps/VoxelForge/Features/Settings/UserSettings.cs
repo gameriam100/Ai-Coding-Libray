@@ -216,7 +216,9 @@ public partial class MainWindow
             _adaptiveMeshWorkersEnabled = data.AdaptiveMeshWorkersEnabled;
             _emergencyFallbackEnabled = data.EmergencyFallbackEnabled;
             _rayProxyRenderingEnabled = data.RayProxyRenderingEnabled;
-            _rayProxyDrawingEnabled = data.RayProxyDrawingEnabled;
+            // Old settings could leave proxy generation enabled with its draw pass disabled.
+            // Keep existing worlds drawable by normalizing that incompatible combination.
+            _rayProxyDrawingEnabled = data.RayProxyDrawingEnabled || data.RayProxyRenderingEnabled;
             _caveCullingEnabled = data.CaveCullingEnabled;
             _frustumCullingEnabled = data.FrustumCullingEnabled;
             _renderDistanceCullingEnabled = data.RenderDistanceCullingEnabled;

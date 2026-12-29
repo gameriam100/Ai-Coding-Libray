@@ -123,8 +123,14 @@ public partial class MainWindow
     {
         if (_suppressUiEvents || !IsLoaded) return;
         bool enabled = RayProxyRenderingBox.IsChecked == true;
-        if (_rayProxyRenderingEnabled == enabled) return;
+        if (_rayProxyRenderingEnabled == enabled && (!enabled || _rayProxyDrawingEnabled)) return;
         _rayProxyRenderingEnabled = enabled;
+        if (enabled && !_rayProxyDrawingEnabled)
+        {
+            _rayProxyDrawingEnabled = true;
+            RayProxyDrawingBox.IsChecked = true;
+        }
+        VoxelOpenGlRenderer.SetRayChunkDrawingEnabled(_rayProxyDrawingEnabled);
         RemeshBuiltChunks();
         RequestViewportRender();
         SaveUserSettingsNow();
@@ -133,8 +139,16 @@ public partial class MainWindow
     private void RayProxyDrawing_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents || !IsLoaded) return;
-        _rayProxyDrawingEnabled = RayProxyDrawingBox.IsChecked == true;
-        VoxelOpenGlRenderer.SetRayChunkDrawingEnabled(_rayProxyDrawingEnabled);
+        bool enabled = RayProxyDrawingBox.IsChecked == true;
+        if (_rayProxyDrawingEnabled == enabled) return;
+        _rayProxyDrawingEnabled = enabled;
+        if (!enabled && _rayProxyRenderingEnabled)
+        {
+            _rayProxyRenderingEnabled = false;
+            RayProxyRenderingBox.IsChecked = false;
+            RemeshBuiltChunks();
+        }
+        VoxelOpenGlRenderer.SetRayChunkDrawingEnabled(enabled);
         RequestViewportRender();
         SaveUserSettingsNow();
     }
