@@ -8,6 +8,7 @@ internal static class GpuSlotPoolDiagnostics
         VerifyAllocator();
         VerifyRefCounts();
         VerifyAllOrNothing();
+        VerifyFailedRayUploadRollback();
     }
 
     private static void Check(bool condition, string message)
@@ -48,6 +49,26 @@ internal static class GpuSlotPoolDiagnostics
         bool threw = false;
         try { pool.Release("a"); } catch (InvalidOperationException) { threw = true; }
         Check(threw, "Releasing an unheld key must throw.");
+    }
+
+    private static void VerifyFailedRayUploadRollback()
+    {
+        var pool = new GpuSlotPool<string>(3);
+        Check(pool.TryAcquire("shared-shape", out _, out _), "A resident chunk holds a shared shape.");
+        string[] replacementKeys = ["shared-shape", "new-shape-a", "new-shape-b"];
+        var newKeys = new List<int>();
+        var slots = new int[replacementKeys.Length];
+        Check(pool.TryAcquireAll(replacementKeys, slots, newKeys) && newKeys.Count == 2,
+            "Replacement acquires shared and new shape references before upload.");
+
+        var freedSlots = new List<int>();
+        pool.ReleaseAll(replacementKeys, freedSlots.Add);
+        Check(pool.References("shared-shape") == 1,
+            "Rollback must release the replacement's reference to a shape still used by the resident chunk.");
+        Check(pool.References("new-shape-a") == 0 && pool.References("new-shape-b") == 0,
+            "Rollback must remove all newly created shape references.");
+        Check(freedSlots.Count == 2 && pool.UsedCount == 1 && pool.FreeCount == 2,
+            "Rollback must free only the slots created by the failed replacement.");
     }
 
     private static void VerifyAllOrNothing()

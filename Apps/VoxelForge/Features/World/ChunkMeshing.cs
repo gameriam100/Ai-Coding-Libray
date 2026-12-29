@@ -51,7 +51,7 @@ public partial class MainWindow
         RenderChunkKey key, List<BakedBlockInstance> instances,
         IReadOnlyDictionary<string, BakedCustomShapeSnapshot> customShapes,
         byte[] occupancy, BakedBlockShape?[] shapeAt,
-        IReadOnlyDictionary<string, int> layerBases, bool cullHiddenFaces,
+        IReadOnlyDictionary<string, int> layerBases, bool cullHiddenFaces, bool rayProxyRenderingEnabled,
         List<PackedVoxelVertex> output, RayChunkAssembler assembler, HashSet<int> rayCells,
         FarChunkBuilder far, CancellationToken token)
     {
@@ -108,7 +108,7 @@ public partial class MainWindow
 
         bool Solid(int x, int y, int z) => IsChunkOccupied(occupancy, x, y, z);
         BakedBlockShape? ShapeAt(int x, int y, int z) => shapeAt[x + 1 + 18 * (y + 1 + 18 * (z + 1))];
-        List<BakedPlacement>? fallbackRay = _rayProxyRenderingEnabled ? null : new List<BakedPlacement>(ray.Count);
+        List<BakedPlacement>? fallbackRay = rayProxyRenderingEnabled ? null : new List<BakedPlacement>(ray.Count);
         foreach (BakedPlacement placement in ray)
         {
             token.ThrowIfCancellationRequested();

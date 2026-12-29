@@ -124,6 +124,21 @@ internal sealed class GpuSlotPool<TKey> where TKey : notnull
         return true;
     }
 
+    /// <summary>
+    /// Releases one reference for each key acquired by a transaction. The callback is
+    /// invoked only when the final reference frees a slot.
+    /// </summary>
+    public void ReleaseAll(IReadOnlyList<TKey> keys, Action<int>? onSlotFreed = null)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        foreach (TKey key in keys)
+        {
+            if (!_entries.TryGetValue(key, out var entry))
+                throw new InvalidOperationException("Released a GPU slot key that is not held.");
+            if (Release(key)) onSlotFreed?.Invoke(entry.Slot);
+        }
+    }
+
     /// <summary>Drops one reference; true when the slot became free.</summary>
     public bool Release(TKey key)
     {

@@ -119,7 +119,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 if (!_shapeMaterials.Upload(materialSlot, shape.Materials.ToArray()))
                 {
                     _chunkGpuUploadFailed = true;
-                    ReleaseAcquiredRayShapes(keys, added);
+                    ReleaseAcquiredRayShapes(keys);
                     return false;
                 }
                 material = materialSlot + 1;
@@ -132,7 +132,7 @@ internal sealed partial class VoxelOpenGlRenderer
                 }))
             {
                 _chunkGpuUploadFailed = true;
-                ReleaseAcquiredRayShapes(keys, added);
+                ReleaseAcquiredRayShapes(keys);
                 return false;
             }
             _lastUploadedBytes += RayShapeData.WordCount * 4 + 16;
@@ -145,12 +145,17 @@ internal sealed partial class VoxelOpenGlRenderer
             if (local != 0 && local != RayChunkVolume.StopMarker)
                 cells[i] = (cells[i] & 0xFFFF0000u) | (uint)(slots[local - 1] + 1);
         }
-        _cellSlots.TryAllocate(out int cellSlot);
+        if (!_cellSlots.TryAllocate(out int cellSlot))
+        {
+            shortage = GpuShortage.Ray;
+            ReleaseAcquiredRayShapes(keys);
+            return false;
+        }
         if (!_cells.Upload(cellSlot, cells))
         {
             _cellSlots.Free(cellSlot);
             _chunkGpuUploadFailed = true;
-            ReleaseAcquiredRayShapes(keys, added);
+            ReleaseAcquiredRayShapes(keys);
             return false;
         }
         _lastUploadedBytes += cells.Length * 4;
@@ -158,17 +163,16 @@ internal sealed partial class VoxelOpenGlRenderer
         return true;
     }
 
-    private void ReleaseAcquiredRayShapes(string[] keys, List<int> added)
+    private void ReleaseAcquiredRayShapes(string[] keys)
     {
-        // Roll back only references acquired by this upload. Releasing pre-existing
-        // shared shapes here would corrupt reference counts for other resident chunks.
-        foreach (int index in added)
+        // TryAcquireAll increments references for every key, including slots already
+        // shared by resident chunks. A failed upload must roll back every increment;
+        // only final releases may return the slot and its material allocation.
+        _shapeSlots.ReleaseAll(keys, slot =>
         {
-            string key = keys[index];
-            if (_shapeSlots.TryGetSlot(key, out int slot) && _shapeSlots.Release(key) &&
-                _shapeMaterialSlots.Remove(slot, out int material))
+            if (_shapeMaterialSlots.Remove(slot, out int material))
                 _materialSlots.Free(material);
-        }
+        });
     }
 
     private void ReleaseRayChunk(RayChunkGpu? chunk)
