@@ -108,48 +108,45 @@ public partial class MainWindow
 
         bool Solid(int x, int y, int z) => IsChunkOccupied(occupancy, x, y, z);
         BakedBlockShape? ShapeAt(int x, int y, int z) => shapeAt[x + 1 + 18 * (y + 1 + 18 * (z + 1))];
-        FarChunkBuilder? fallbackFar = rayProxyRenderingEnabled ? null : new FarChunkBuilder();
-        int fallbackPlacementCount = 0;
+        List<BakedPlacement>? fallbackRay = rayProxyRenderingEnabled ? null : new List<BakedPlacement>(ray.Count);
         foreach (BakedPlacement placement in ray)
         {
             token.ThrowIfCancellationRequested();
             rayCells.Add(placement.X + 16 * (placement.Y + 16 * placement.Z));
             if (cullHiddenFaces && BakedChunkMesher.IsBuried(placement, Solid, ShapeAt)) continue;
             if (EntryFor(placement) is not { } entry) continue;
-            if (fallbackFar is null)
+            if (fallbackRay is null)
                 assembler.Add(placement.X, placement.Y, placement.Z, entry);
             else
             {
                 entry.AddTo(far, placement.X, placement.Y, placement.Z);
-                entry.AddTo(fallbackFar, placement.X, placement.Y, placement.Z);
-                fallbackPlacementCount++;
+                fallbackRay.Add(placement);
             }
         }
 
         int offsetX = (key.X & 1) * RenderChunkSize;
         int offsetY = (key.Y & 1) * RenderChunkSize;
         int offsetZ = (key.Z & 1) * RenderChunkSize;
+        int fallbackVertexStart = output.Count;
         int fallbackVertexCount = 0;
-        if (fallbackFar is not null && fallbackPlacementCount > 0)
+        if (fallbackRay is { Count: > 0 })
         {
             ChunkLifecycleRecorder.Record("ray-fallback-start", (key.X, key.Y, key.Z),
-                fallbackPlacementCount, 0, "representation=bounded-chunk-mesh");
+                fallbackRay.Count, fallbackRay.Sum(placement => placement.Shape.Quads.Length),
+                $"meshBefore={output.Count}; detail={fallbackRay.Sum(placement => placement.Shape.DetailQuadCount)}");
             try
             {
-                FarChunk fallbackChunk = fallbackFar.Build();
-                PackedVoxelVertex[] fallbackVertices = fallbackChunk.IsEmpty
-                    ? Array.Empty<PackedVoxelVertex>()
-                    : FarRegionMesher.BuildChunkFallback(fallbackChunk, key.X, key.Y, key.Z, token);
-                output.AddRange(fallbackVertices);
-                fallbackVertexCount = fallbackVertices.Length;
+                BakedChunkMesher.Build(fallbackRay, Solid, ShapeAt, static (_, _, _, _) => 7, cullHiddenFaces,
+                    offsetX, offsetY, offsetZ, output, token);
+                fallbackVertexCount = output.Count - fallbackVertexStart;
                 ChunkLifecycleRecorder.Record("ray-fallback-built", (key.X, key.Y, key.Z),
-                    fallbackPlacementCount, fallbackVertexCount,
-                    $"representation=bounded-chunk-mesh; meshAfter={output.Count}");
+                    fallbackRay.Count, fallbackVertexCount,
+                    $"meshBefore={fallbackVertexStart}; meshAfter={output.Count}");
             }
             catch (Exception exception)
             {
                 ChunkLifecycleRecorder.Record("ray-fallback-failed", (key.X, key.Y, key.Z),
-                    fallbackPlacementCount, fallbackVertexCount,
+                    fallbackRay.Count, output.Count - fallbackVertexStart,
                     $"{exception.GetType().Name}: {exception.Message}");
                 throw;
             }
