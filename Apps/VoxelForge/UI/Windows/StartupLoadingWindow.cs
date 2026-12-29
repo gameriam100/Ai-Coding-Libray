@@ -20,6 +20,7 @@ internal sealed class StartupLoadingWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
         ShowActivated = false;
+        Topmost = true;
         Background = new SolidColorBrush(Color.FromRgb(22, 27, 34));
         Foreground = new SolidColorBrush(Color.FromRgb(238, 242, 247));
         Content = CreateContent();
