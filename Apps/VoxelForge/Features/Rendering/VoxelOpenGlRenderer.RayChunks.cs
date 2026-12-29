@@ -124,19 +124,30 @@ internal sealed partial class VoxelOpenGlRenderer
                 if (!_shapeMaterials.Upload(materialSlot, shape.Materials.ToArray()))
                 {
                     _chunkGpuUploadFailed = true;
+                    ChunkLifecycleRecorder.Record("ray-texture-upload-failed", (0, 0, 0),
+                        slot, materialSlot, "texture=materials");
                     ReleaseAcquiredRayShapes(keys);
                     return false;
                 }
                 material = materialSlot + 1;
                 _lastUploadedBytes += RayShapeData.VoxelCount * 2;
             }
-            if (!_shapeBits.Upload(slot, shape.Bits.ToArray()) ||
-                !_shapeMeta.Upload(slot, new[]
-                {
-                    (uint)shape.CoarseMask, (uint)(shape.CoarseMask >> 32), shape.PackedBounds, (uint)material
-                }))
+            if (!_shapeBits.Upload(slot, shape.Bits.ToArray()))
             {
                 _chunkGpuUploadFailed = true;
+                ChunkLifecycleRecorder.Record("ray-texture-upload-failed", (0, 0, 0),
+                    slot, 0, "texture=shape-bits");
+                ReleaseAcquiredRayShapes(keys);
+                return false;
+            }
+            if (!_shapeMeta.Upload(slot, new[]
+            {
+                (uint)shape.CoarseMask, (uint)(shape.CoarseMask >> 32), shape.PackedBounds, (uint)material
+            }))
+            {
+                _chunkGpuUploadFailed = true;
+                ChunkLifecycleRecorder.Record("ray-texture-upload-failed", (0, 0, 0),
+                    slot, 0, "texture=shape-meta");
                 ReleaseAcquiredRayShapes(keys);
                 return false;
             }
@@ -160,6 +171,8 @@ internal sealed partial class VoxelOpenGlRenderer
         {
             _cellSlots.Free(cellSlot);
             _chunkGpuUploadFailed = true;
+            ChunkLifecycleRecorder.Record("ray-texture-upload-failed", (0, 0, 0),
+                cellSlot, 0, "texture=cells");
             ReleaseAcquiredRayShapes(keys);
             return false;
         }

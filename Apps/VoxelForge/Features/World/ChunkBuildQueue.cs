@@ -477,6 +477,11 @@ public partial class MainWindow
                     RayChunkVolume? ray = assembler.IsEmpty ? null : assembler.Build((x, y, z) =>
                         IsChunkOccupied(occupancy, x, y, z) && !rayCells.Contains(x + 16 * (y + 16 * z)),
                         faceCulling ? (x, y, z) => IsChunkOccupied(occupancy, x, y, z) : null);
+                    if (rayProxyRenderingEnabled)
+                        ChunkLifecycleRecorder.Record(ray is null ? "ray-volume-empty" : "ray-volume-built",
+                            (key.X, key.Y, key.Z), ray?.Cells.Count(cell => cell != 0) ?? 0,
+                            ray?.Boxes.Length ?? 0,
+                            $"shapes={ray?.Shapes.Length ?? 0}; rayCells={rayCells.Count}; meshVertices={vertices.Count}");
                     assembler.AddTo(far);
                     if (customShapes.Count > 0)
                         ThreeDBlockLog.Note("build", (key.X, key.Y, key.Z),

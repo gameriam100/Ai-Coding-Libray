@@ -128,10 +128,29 @@ public partial class MainWindow
         int offsetY = (key.Y & 1) * RenderChunkSize;
         int offsetZ = (key.Z & 1) * RenderChunkSize;
         int fallbackVertexStart = output.Count;
+        int fallbackVertexCount = 0;
         if (fallbackRay is { Count: > 0 })
-            BakedChunkMesher.Build(fallbackRay, Solid, ShapeAt, static (_, _, _, _) => 7, cullHiddenFaces,
-                offsetX, offsetY, offsetZ, output, token);
-        int fallbackVertexCount = output.Count - fallbackVertexStart;
+        {
+            ChunkLifecycleRecorder.Record("ray-fallback-start", (key.X, key.Y, key.Z),
+                fallbackRay.Count, fallbackRay.Sum(placement => placement.Shape.Quads.Length),
+                $"meshBefore={output.Count}; detail={fallbackRay.Sum(placement => placement.Shape.DetailQuadCount)}");
+            try
+            {
+                BakedChunkMesher.Build(fallbackRay, Solid, ShapeAt, static (_, _, _, _) => 7, cullHiddenFaces,
+                    offsetX, offsetY, offsetZ, output, token);
+                fallbackVertexCount = output.Count - fallbackVertexStart;
+                ChunkLifecycleRecorder.Record("ray-fallback-built", (key.X, key.Y, key.Z),
+                    fallbackRay.Count, fallbackVertexCount,
+                    $"meshBefore={fallbackVertexStart}; meshAfter={output.Count}");
+            }
+            catch (Exception exception)
+            {
+                ChunkLifecycleRecorder.Record("ray-fallback-failed", (key.X, key.Y, key.Z),
+                    fallbackRay.Count, output.Count - fallbackVertexStart,
+                    $"{exception.GetType().Name}: {exception.Message}");
+                throw;
+            }
+        }
         BakedChunkMesher.Build(meshed, Solid, ShapeAt, static (_, _, _, _) => 7, cullHiddenFaces,
             offsetX, offsetY, offsetZ, output, token);
         return fallbackVertexCount;
