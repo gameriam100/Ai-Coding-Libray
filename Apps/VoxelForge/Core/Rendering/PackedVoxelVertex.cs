@@ -23,6 +23,8 @@ internal static class PackedVoxelVertexBuilder
     public const float RegionSize = 32f;
     /// <summary>Added to the normal index of a face inside a 3D block; it is lit as 1.6 lit it.</summary>
     public const byte InnerFace = 8;
+    /// <summary>Marks exterior 3D-block faces that use stable daylight instead of the light volume.</summary>
+    public const byte SimpleLightingFace = 16;
     private const float UvRange = 16f;
     private const int SourceFloatsPerVertex = IndexedChunkMeshBuilder.FloatsPerVertex;
 
@@ -52,14 +54,16 @@ internal static class PackedVoxelVertexBuilder
     public static PackedVoxelVertex PackVertex(float x, float y, float z,
         float normalX, float normalY, float normalZ, float u, float v,
         float layer, float ambientOcclusion, float sunlight,
-        int regionOffsetX, int regionOffsetY, int regionOffsetZ, float blockLight = 0f, bool inner = false)
+        int regionOffsetX, int regionOffsetY, int regionOffsetZ, float blockLight = 0f,
+        bool inner = false, bool simpleLighting = false)
     {
         return new PackedVoxelVertex
         {
             X = PackNormalized16((x + regionOffsetX) / RegionSize),
             Y = PackNormalized16((y + regionOffsetY) / RegionSize),
             Z = PackNormalized16((z + regionOffsetZ) / RegionSize),
-            Normal = (byte)(PackNormal(normalX, normalY, normalZ) + (inner ? InnerFace : 0)),
+            Normal = (byte)(PackNormal(normalX, normalY, normalZ) +
+                (inner ? InnerFace : 0) + (simpleLighting ? SimpleLightingFace : 0)),
             Reserved = PackNormalized8(blockLight),
             U = PackNormalized16(u / UvRange),
             V = PackNormalized16(v / UvRange),

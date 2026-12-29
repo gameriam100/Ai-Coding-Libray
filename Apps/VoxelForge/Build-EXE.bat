@@ -9,6 +9,9 @@ set "DEV_EXE=%DEV_DIR%\VoxelForge.exe"
 set "PUBLISH_EXE=%~dp0bin\VoxelForge.exe"
 set "BUILD_ONLY=0"
 set "FORCE_RESTORE=0"
+set "ANALYZER_FLAGS=-p:EnableVoxelForgeAnalyzers=false"
+if /I "%~1"=="--analyzers" set "ANALYZER_FLAGS=-p:EnableVoxelForgeAnalyzers=true"
+if /I "%~2"=="--analyzers" set "ANALYZER_FLAGS=-p:EnableVoxelForgeAnalyzers=true"
 
 if /I "%~1"=="--publish" goto :publish
 if /I "%~1"=="--build-only" set "BUILD_ONLY=1"
@@ -67,6 +70,7 @@ dotnet build "%~dp0VoxelForge.Native.csproj" ^
   -p:PlatformTarget=x64 ^
   -p:PublishSingleFile=false ^
   -p:DebugType=embedded ^
+  %ANALYZER_FLAGS% ^
   -o "%DEV_DIR%"
 if errorlevel 1 goto :failed
 
@@ -133,6 +137,7 @@ dotnet publish "%~dp0VoxelForge.Native.csproj" ^
   -p:PublishReadyToRun=false ^
   -p:DebugType=None ^
   -p:DebugSymbols=false ^
+  %ANALYZER_FLAGS% ^
   -o "%~dp0bin"
 if errorlevel 1 goto :failed
 

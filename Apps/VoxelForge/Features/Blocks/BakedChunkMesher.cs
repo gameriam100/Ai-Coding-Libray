@@ -102,7 +102,7 @@ internal static class BakedChunkMesher
                 foreach (var pair in surfaces)
                 {
                     token.ThrowIfCancellationRequested();
-                    Merge(pair.Key, pair.Value, dense, regionOffsetX, regionOffsetY, regionOffsetZ, output);
+                    Merge(pair.Key, pair.Value, dense, regionOffsetX, regionOffsetY, regionOffsetZ, output, simpleLighting: true);
                 }
             }
 
@@ -253,7 +253,8 @@ internal static class BakedChunkMesher
     // Binary greedy merge: runs come from trailing-zero counts and whole rows
     // are tested and cleared a word at a time.
     private static void Merge(in Surface surface, Dictionary<int, PlaneRow> rows, PlaneRow[] dense,
-        int regionOffsetX, int regionOffsetY, int regionOffsetZ, List<PackedVoxelVertex> output, bool inner = false)
+        int regionOffsetX, int regionOffsetY, int regionOffsetZ, List<PackedVoxelVertex> output,
+        bool inner = false, bool simpleLighting = false)
     {
         PlaneRow used = default;
         foreach (var pair in rows)
@@ -304,7 +305,8 @@ internal static class BakedChunkMesher
                     }
 
                     AddQuad(output, surface.Face, surface.Slice, u, v, width, height, surface.Layer,
-                        surface.Sunlight / 7f, 0f, regionOffsetX, regionOffsetY, regionOffsetZ, inner: inner);
+                        surface.Sunlight / 7f, 0f, regionOffsetX, regionOffsetY, regionOffsetZ,
+                        inner: inner, simpleLighting: simpleLighting);
                 }
             }
         }
@@ -312,7 +314,7 @@ internal static class BakedChunkMesher
 
     private static void AddQuad(List<PackedVoxelVertex> output, int face, int slice, int u, int v,
         int width, int height, int layer, float sunlight, float blockLight, int rox, int roy, int roz,
-        bool inner = false)
+        bool inner = false, bool simpleLighting = false)
     {
         const float unit = 1f / Cell;
         float normal = face % 2 == 0 ? 1f : -1f;
@@ -325,7 +327,7 @@ internal static class BakedChunkMesher
             };
             output.Add(PackedVoxelVertexBuilder.PackVertex(x * unit, y * unit, z * unit,
                 face is 2 or 3 ? normal : 0, face is 0 or 1 ? normal : 0, face is 4 or 5 ? normal : 0,
-                cu * unit, cv * unit, layer, 1f, sunlight, rox, roy, roz, blockLight, inner));
+                cu * unit, cv * unit, layer, 1f, sunlight, rox, roy, roz, blockLight, inner, simpleLighting));
         }
     }
 }

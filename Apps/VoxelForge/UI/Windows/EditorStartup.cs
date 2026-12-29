@@ -23,9 +23,11 @@ public partial class MainWindow : Window
         if (_editorInitializationStarted || _renderShutdown.IsCancellationRequested) return;
         _editorInitializationStarted = true;
         LoadQuickAccess();
-        InitializeWorldLibrary();
         LoadStructures();
-        LoadWaypoints();
+        Task worldLibraryTask = InitializeWorldLibraryAsync();
+        Task waypointsTask = LoadWaypointsAsync();
+        await Task.WhenAll(worldLibraryTask, waypointsTask);
+        if (_renderShutdown.IsCancellationRequested || _exitPersistenceDisabled) return;
         InitializeWorldView();
 
         _editHistory.SetBudget(HistoryBudgetBytes(), HistoryCost);

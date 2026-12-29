@@ -316,6 +316,10 @@ public partial class MainWindow
             _pitch = latestMotion.Pitch;
             UpdateCamera(updateVisibility: false, refreshSelectionOverlay: false, invalidateViewport: false);
         }
+        else
+        {
+            CaptureCurrentInteractiveCameraPose();
+        }
         CancelActiveEditStroke();
         if (_editorStateInitialized) ScheduleAutosave();
         _interactiveMenuOpen = true;

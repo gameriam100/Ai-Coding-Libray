@@ -283,8 +283,7 @@ public partial class MainWindow
                 chunkSpans.Add(span with { StartY = clippedStart, Length = clippedEnd - clippedStart });
             }
 
-            for (int y = span.StartY; y < span.StartY + span.Length; y++)
-                _collisionOccupancy.SetOccupied(new Cell(span.X, y, span.Z));
+            _collisionOccupancy.SetOccupiedVerticalSpan(span.X, span.Z, span.StartY, span.Length);
         }
 
         foreach (KeyValuePair<Cell, BlockDefinition> pair in _voxels)
