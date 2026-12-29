@@ -12,7 +12,6 @@ set "FORCE_RESTORE=0"
 set "ANALYZER_FLAGS=-p:EnableVoxelForgeAnalyzers=false"
 if /I "%~1"=="--analyzers" set "ANALYZER_FLAGS=-p:EnableVoxelForgeAnalyzers=true"
 if /I "%~2"=="--analyzers" set "ANALYZER_FLAGS=-p:EnableVoxelForgeAnalyzers=true"
-set "ANALYZER_FLAGS=-p:RunAnalyzers=false -p:EnableNETAnalyzers=false"
 
 if /I "%~1"=="--publish" goto :publish
 if /I "%~1"=="--analyzers" set "ANALYZER_FLAGS=-p:EnableVoxelForgeAnalyzers=true"
@@ -75,14 +74,12 @@ dotnet build "%~dp0VoxelForge.Native.csproj" ^
   --no-restore ^
   -p:PlatformTarget=x64 ^
   -p:PublishSingleFile=false ^
-  -p:DebugType=embedded ^
   %ANALYZER_FLAGS% ^
   -p:EmbedAudioAssets=false ^
   -p:DebugType=None ^
   -p:DebugSymbols=false ^
   -p:UseSharedCompilation=true ^
   -p:BuildInParallel=true ^
-  %ANALYZER_FLAGS% ^
   -m ^
   -o "%DEV_DIR%"
 if errorlevel 1 goto :failed
