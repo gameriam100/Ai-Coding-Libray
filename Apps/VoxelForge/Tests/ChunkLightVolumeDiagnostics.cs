@@ -106,11 +106,9 @@ internal static class ChunkLightVolumeDiagnostics
                 occupancy[i] = (byte)(random.Next(100) < (sample % 4 == 0 ? 12 : 48) ? 1 : 0);
                 sun[i] = (byte)random.Next(8);
             }
-            var sources = new[]
-            {
-                new ChunkLightSource(3, 6, 9, 11),
-                new ChunkLightSource(13, 12, 2, 6)
-            };
+            var sources = Enumerable.Range(1, 16)
+                .Select(range => new ChunkLightSource(range - 1, range % 16, range * 7 % 16, range))
+                .ToArray();
             float solidFactor = sample % 2 == 0 ? 0.55f : 1f;
             byte[]? expected = BuildReference(occupancy, sun, sources, solidFactor, padding);
             byte[]? actual = ChunkLightVolume.Build(occupancy, sun, sources, solidFactor, padding);
