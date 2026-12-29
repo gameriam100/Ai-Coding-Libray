@@ -494,7 +494,8 @@ public partial class MainWindow
                         with
                         {
                             Ray = ray, Light = light, Connectivity = connectivity,
-                            Far = farChunk.IsEmpty ? null : farChunk
+                            Far = farChunk.IsEmpty ? null : farChunk,
+                            RayFallbackVertexCount = rayFallbackVertexCount
                         };
                     buildCompleted = true;
                     return indexedMesh;
@@ -538,7 +539,7 @@ public partial class MainWindow
                         IndexedChunkMesh result = task.Result;
                         ChunkLifecycleRecorder.Record("mesh-built", (key.X, key.Y, key.Z),
                             result.VertexCount, result.IndexCount,
-                            $"v={version}; mode={(rayProxyRenderingEnabled ? "ray" : "mesh")}; fallbackVtx={rayFallbackVertexCount}; empty={result.IsEmpty}; farOnly={result.FarOnly}; rayCells={result.Ray?.Cells.Count(cell => cell != 0) ?? 0}; rayShapes={result.Ray?.Shapes.Length ?? 0}; rayBoxes={result.Ray?.Boxes.Length ?? 0}; far={result.Far is not null}");
+                            $"v={version}; mode={(rayProxyRenderingEnabled ? "ray" : "mesh")}; fallbackVtx={result.RayFallbackVertexCount}; empty={result.IsEmpty}; farOnly={result.FarOnly}; rayCells={result.Ray?.Cells.Count(cell => cell != 0) ?? 0}; rayShapes={result.Ray?.Shapes.Length ?? 0}; rayBoxes={result.Ray?.Boxes.Length ?? 0}; far={result.Far is not null}");
                         ApplyChunkBuildResult(key, version, result);
                     }
                     else if (task.IsCanceled && _chunkBuildVersions.IsCurrent(key, version))

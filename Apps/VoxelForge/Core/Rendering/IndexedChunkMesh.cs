@@ -9,6 +9,8 @@ internal sealed record IndexedChunkMesh(PackedVoxelVertex[] Vertices, int QuadCo
     /// entry even when its nearby full-detail mesh has no visible faces.
     /// </summary>
     public bool FarOnly { get; init; }
+    /// <summary>Vertices produced by the ray-to-triangle fallback for this exact chunk build.</summary>
+    public int RayFallbackVertexCount { get; init; }
     /// <summary>Far data without even a light volume: nothing to hand to the GPU.</summary>
     public bool FreeToUpload => FarOnly && Light is null && VertexCount == 0 && Ray is null;
     public bool IsEmpty => QuadCount == 0 && Ray is null && (Far is null || Far.IsEmpty);
