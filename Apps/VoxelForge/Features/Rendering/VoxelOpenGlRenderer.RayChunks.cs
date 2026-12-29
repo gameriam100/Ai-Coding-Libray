@@ -114,7 +114,12 @@ internal sealed partial class VoxelOpenGlRenderer
             int slot = slots[index], material = 0;
             if (shape.HasMaterials)
             {
-                _materialSlots.TryAllocate(out int materialSlot);
+                if (!_materialSlots.TryAllocate(out int materialSlot))
+                {
+                    shortage = GpuShortage.Materials;
+                    ReleaseAcquiredRayShapes(keys);
+                    return false;
+                }
                 _shapeMaterialSlots[slot] = materialSlot;
                 if (!_shapeMaterials.Upload(materialSlot, shape.Materials.ToArray()))
                 {

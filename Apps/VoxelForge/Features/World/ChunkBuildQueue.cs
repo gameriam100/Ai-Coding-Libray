@@ -334,6 +334,7 @@ public partial class MainWindow
                 bool buildCompleted = false;
                 try
                 {
+                    int rayFallbackVertexCount = 0;
                     long compressedCellCount = 0;
                     foreach (MicroVoxelRegionDescriptor descriptor in compressedRegions)
                     {
@@ -465,7 +466,7 @@ public partial class MainWindow
                                 bakedInstances.Add(new BakedBlockInstance(entry.Cell, entry.BlockId, baked));
 
                         if (bakedInstances.Count > 0)
-                            BuildCustomBlocks(key, bakedInstances, customShapes, occupancy, shapeAt,
+                            rayFallbackVertexCount += BuildCustomBlocks(key, bakedInstances, customShapes, occupancy, shapeAt,
                                 layerBasesSnapshot, faceCulling, rayProxyRenderingEnabled,
                                 vertices, assembler, rayCells, far, token);
                     }
@@ -532,7 +533,7 @@ public partial class MainWindow
                         IndexedChunkMesh result = task.Result;
                         ChunkLifecycleRecorder.Record("mesh-built", (key.X, key.Y, key.Z),
                             result.VertexCount, result.IndexCount,
-                            $"empty={result.IsEmpty}; rayMode={(rayProxyRenderingEnabled ? "proxy" : "mesh")}; farOnly={result.FarOnly}; rayCells={result.Ray?.Cells.Count(cell => cell != 0) ?? 0}; rayShapes={result.Ray?.Shapes.Length ?? 0}; rayBoxes={result.Ray?.Boxes.Length ?? 0}; farMesh={result.Far is not null}; version={version}");
+                            $"v={version}; mode={(rayProxyRenderingEnabled ? "ray" : "mesh")}; fallbackVtx={rayFallbackVertexCount}; empty={result.IsEmpty}; farOnly={result.FarOnly}; rayCells={result.Ray?.Cells.Count(cell => cell != 0) ?? 0}; rayShapes={result.Ray?.Shapes.Length ?? 0}; rayBoxes={result.Ray?.Boxes.Length ?? 0}; far={result.Far is not null}");
                         ApplyChunkBuildResult(key, version, result);
                     }
                     else if (task.IsCanceled && _chunkBuildVersions.IsCurrent(key, version))

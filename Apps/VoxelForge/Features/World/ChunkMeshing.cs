@@ -47,7 +47,7 @@ public partial class MainWindow
     /// interior faces; the rest go to the ray volume, where their neighbours still cull
     /// against them.
     /// </summary>
-    private void BuildCustomBlocks(
+    private int BuildCustomBlocks(
         RenderChunkKey key, List<BakedBlockInstance> instances,
         IReadOnlyDictionary<string, BakedCustomShapeSnapshot> customShapes,
         byte[] occupancy, BakedBlockShape?[] shapeAt,
@@ -127,11 +127,14 @@ public partial class MainWindow
         int offsetX = (key.X & 1) * RenderChunkSize;
         int offsetY = (key.Y & 1) * RenderChunkSize;
         int offsetZ = (key.Z & 1) * RenderChunkSize;
+        int fallbackVertexStart = output.Count;
         if (fallbackRay is { Count: > 0 })
             BakedChunkMesher.Build(fallbackRay, Solid, ShapeAt, static (_, _, _, _) => 7, cullHiddenFaces,
                 offsetX, offsetY, offsetZ, output, token);
+        int fallbackVertexCount = output.Count - fallbackVertexStart;
         BakedChunkMesher.Build(meshed, Solid, ShapeAt, static (_, _, _, _) => 7, cullHiddenFaces,
             offsetX, offsetY, offsetZ, output, token);
+        return fallbackVertexCount;
     }
 
     private static Cell OffsetCell(Cell cell, int axis, int amount) => axis switch
