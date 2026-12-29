@@ -31,6 +31,9 @@ internal sealed partial class VoxelOpenGlRenderer
     private readonly HashSet<(int X, int Y, int Z)> _farDrawnChunks = new();
     private readonly Dictionary<(int X, int Y, int Z), int> _rayFadeChunks = new();
 
+    // Ray-traced chunks cost more per pixel, so they turn simple a bit nearer.
+    private const float RayFarSwitchScale = 0.75f;
+
     private FarChunkLod? UpdateFarChunk((int X, int Y, int Z) key, Vector3 eye,
         float switchDistance, bool farOnly, double now)
     {

@@ -412,6 +412,7 @@ public partial class MainWindow
         ResetStreamingDistance();
         _renderBackend.ClearChunks();
         _chunkMeshesKnown.Clear();
+        _rayFallbackChunks.Clear();
         _chunkMeshesRefused.Clear();
         _chunkDirtySince.Clear();
         _urgentChunkBuilds.Clear();

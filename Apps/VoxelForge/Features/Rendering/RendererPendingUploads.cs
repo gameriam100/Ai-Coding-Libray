@@ -219,6 +219,20 @@ internal sealed partial class VoxelOpenGlRenderer
                     $"resident={_chunks.ContainsKey(key)}; rayResident={_rayChunks.ContainsKey(key)}; replace={replacingResidentChunk}");
                 return;
             }
+            // Ray storage did not fit: rebuild this chunk as triangles instead of
+            // evicting other chunks or losing its 3D blocks.
+            if (mesh.Ray is not null && !mesh.MeshOnly &&
+                shortage is GpuShortage.Ray or GpuShortage.Shapes or GpuShortage.Materials)
+            {
+                RayFallback.Request(key, _chunkGpuUploadFailed);
+                ChunkLifecycleRecorder.Record("ray-mesh-backup", key,
+                    mesh.VertexCount, mesh.IndexCount, shortage.ToString());
+                ThreeDBlockLog.Note("upload", key, "ray data did not fit: rebuilding as triangles", (int)shortage);
+                // A resident chunk stays on screen until its triangle version arrives.
+                if (replacingResidentChunk) return;
+                mesh = mesh with { Ray = null };
+                continue;
+            }
             if (_chunkGpuUploadFailed)
             {
                 // A driver-side upload error is not a capacity shortage. Do not evict
@@ -240,7 +254,7 @@ internal sealed partial class VoxelOpenGlRenderer
             }
             room ??= new RoomSearch(streamCenter, RegionOf(key), key);
             if (MakeRoom(room, shortage)) continue;
-            if (!replacingResidentChunk && mesh.Ray is not null && mesh.VertexCount > 0 &&
+            if ((!replacingResidentChunk || !_rayChunks.ContainsKey(key)) && mesh.Ray is not null && mesh.VertexCount > 0 &&
                 shortage is GpuShortage.Ray or GpuShortage.Shapes or GpuShortage.Materials)
             {
                 ChunkLifecycleRecorder.Record("ray-dropped-for-budget", key,

@@ -31,12 +31,15 @@ internal sealed partial class VoxelOpenGlRenderer
     public int RayVoxelGpuChunkCount => _rayChunks.Count;
     public long RayVoxelGpuTextureBytes => _shapeBits.Bytes + _shapeMeta.Bytes + _shapeMaterials.Bytes + _cells.Bytes;
 
-    /// <summary>One layer of each pool, so a ray draw always has textures.</summary>
+    // Reserved at start so the textures rarely grow (and get copied) during play.
+    private const int StartingRayChunks = 1024, StartingMaterialShapes = 1024;
+
+    /// <summary>Room for a typical view; one layer each when the driver refuses that.</summary>
     private void ReserveStartingRayPools()
     {
         ReserveShapes(1, out _);
-        ReserveMaterials(1, out _);
-        _cells.Reserve(1);
+        if (!ReserveMaterials(StartingMaterialShapes, out _)) ReserveMaterials(1, out _);
+        if (!_cells.Reserve(StartingRayChunks)) _cells.Reserve(1);
         _cellSlots.Grow(_cells.Capacity);
     }
 

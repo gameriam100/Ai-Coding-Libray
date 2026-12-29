@@ -298,7 +298,7 @@ public partial class MainWindow
         bool greedyMeshing = _greedyMeshingEnabled;
         bool faceCulling = _blockFaceCullingEnabled;
         bool ambientOcclusion = _blockAmbientOcclusionEnabled;
-        bool rayProxyRenderingEnabled = _rayProxyRenderingEnabled;
+        bool rayProxyRenderingEnabled = _rayProxyRenderingEnabled && !_rayFallbackChunks.Contains(key);
 
         // Commit queue ownership only after every dispatcher-side snapshot has been
         // captured successfully. A snapshot exception must not leave a phantom active
@@ -494,7 +494,7 @@ public partial class MainWindow
                     IndexedChunkMesh indexedMesh = IndexedChunkMeshBuilder.BuildPacked(vertices, token)
                         with
                         {
-                            Ray = ray, Light = light, Connectivity = connectivity,
+                            Ray = ray, MeshOnly = !rayProxyRenderingEnabled, Light = light, Connectivity = connectivity,
                             Far = farChunk.IsEmpty ? null : farChunk,
                             RayFallbackVertexCount = rayFallbackVertexCount
                         };
@@ -645,6 +645,7 @@ public partial class MainWindow
         }
         _chunkMeshesStale.UnionWith(_chunkMeshesKnown);
         _chunkMeshesKnown.Clear();
+        _rayFallbackChunks.Clear();
         _chunkMeshesRefused.Clear();
         _chunkBuildQueueDirty = true;
         UpdateChunkVisibility(true);

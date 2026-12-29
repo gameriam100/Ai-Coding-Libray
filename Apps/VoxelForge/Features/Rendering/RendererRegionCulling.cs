@@ -278,7 +278,8 @@ internal sealed partial class VoxelOpenGlRenderer
             {
                 RenderChunkEntry chunk = residentChunks[regionEntry.FirstChunkIndex + i];
                 var key = (chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ);
-                FarChunkLod? state = UpdateFarChunk(key, camera.Position, chunkFarSwitchDistance,
+                FarChunkLod? state = UpdateFarChunk(key, camera.Position,
+                    _rayChunks.ContainsKey(key) ? chunkFarSwitchDistance * RayFarSwitchScale : chunkFarSwitchDistance,
                     chunk.Mesh.FarOnly, now);
                 if (state is not null)
                 {

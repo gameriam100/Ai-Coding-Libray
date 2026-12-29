@@ -57,6 +57,7 @@ public partial class MainWindow
         _chunkMeshesStale.Remove(key);
         _chunkMeshesRefused.Remove(key);
         _farOnlyChunks.Remove(key);
+        _rayFallbackChunks.Remove(key);
         _meshCache.Remove(CacheKey(key));
         SetChunkBytes(key, 0);
         if (_chunkBuildCancellations.Remove(key, out var pending))

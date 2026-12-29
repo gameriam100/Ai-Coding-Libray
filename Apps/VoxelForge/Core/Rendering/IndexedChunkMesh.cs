@@ -20,6 +20,8 @@ internal sealed record IndexedChunkMesh(PackedVoxelVertex[] Vertices, int QuadCo
     public ushort Connectivity { get; init; } = ChunkVisibilityGraph.AllConnected;
     /// <summary>Complex custom shapes and microvoxels, drawn by ray tracing.</summary>
     public RayChunkVolume? Ray { get; init; }
+    /// <summary>Complex shapes were built as triangles (ray proxy off, or the backup).</summary>
+    public bool MeshOnly { get; init; }
     /// <summary>Immutable source data for this chunk's independently generated far meshes.</summary>
     public FarChunk? Far { get; init; }
     public int VertexCount => Vertices.Length;
