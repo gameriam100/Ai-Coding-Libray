@@ -438,7 +438,14 @@ internal sealed partial class VoxelOpenGlRenderer
                 ThreeDBlockLog.Note("draw", key, "skipped: far view is showing");
                 continue;
             }
-            ChunkCullReason cullReason = GetChunkCullReason(chunk, frustum);
+            // Ray volumes already stop at opaque cube cells and use their own
+            // proxy-room visibility. The coarse chunk graph can hide them when a
+            // later chunk changes cube connectivity, so keep only distance/frustum tests.
+            if (CaveCulling && !_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
+                ChunkLifecycleRecorder.RecordOnce("ray-cave-culling-bypassed", key,
+                    ray.Volume.Boxes.Length, ray.Volume.Shapes.Length,
+                    "ray traversal uses per-cell occlusion; coarse chunk cave culling skipped");
+            ChunkCullReason cullReason = GetChunkCullReason(chunk, frustum, includeCaveCulling: false);
             if (cullReason != ChunkCullReason.Drawable)
             {
                 switch (cullReason)

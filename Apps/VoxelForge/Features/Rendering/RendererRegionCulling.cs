@@ -360,7 +360,8 @@ internal sealed partial class VoxelOpenGlRenderer
         Cave
     }
 
-    private ChunkCullReason GetChunkCullReason(in RenderChunkEntry chunk, in RenderFrustum frustum)
+    private ChunkCullReason GetChunkCullReason(in RenderChunkEntry chunk, in RenderFrustum frustum,
+        bool includeCaveCulling = true)
     {
         Vector3 center = new(chunk.ChunkX * 16f + 8f, chunk.ChunkY * 16f + 8f,
             chunk.ChunkZ * 16f + 8f);
@@ -368,7 +369,8 @@ internal sealed partial class VoxelOpenGlRenderer
             return ChunkCullReason.RenderDistance;
         if (FrustumCulling && !frustum.IntersectsViewFrustum(center, 13.8565f))
             return ChunkCullReason.Frustum;
-        if (CaveCulling && !_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
+        if (includeCaveCulling && CaveCulling &&
+            !_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
             return ChunkCullReason.Cave;
         return ChunkCullReason.Drawable;
     }
