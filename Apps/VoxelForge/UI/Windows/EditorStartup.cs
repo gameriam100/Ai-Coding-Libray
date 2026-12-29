@@ -18,6 +18,10 @@ namespace VoxelForge.Native;
 
 public partial class MainWindow : Window
 {
+    internal event EventHandler? StartupReady;
+
+    private void NotifyStartupReady() => StartupReady?.Invoke(this, EventArgs.Empty);
+
     private async void InitializeEditorAfterFirstPaint()
     {
         if (_editorInitializationStarted || _renderShutdown.IsCancellationRequested) return;
@@ -123,6 +127,7 @@ public partial class MainWindow : Window
             Interval = TimeSpan.FromMilliseconds(300)
         };
         int idleTicks = 0, elapsedTicks = 0;
+        bool retriedRefusedChunks = false;
         timer.Tick += (_, _) =>
         {
             if (_renderShutdown.IsCancellationRequested || !_editorStateInitialized ||
@@ -158,16 +163,25 @@ public partial class MainWindow : Window
                 timer.Stop();
                 System.Diagnostics.Trace.WriteLine(
                     "Initial GPU chunk retry skipped: startup streaming did not become idle within 60 seconds.");
+                NotifyStartupReady();
+                return;
+            }
+
+            if (_chunkMeshesRefused.Count > 0 && !retriedRefusedChunks)
+            {
+                retriedRefusedChunks = true;
+                int refusedBeforeRetry = _chunkMeshesRefused.Count;
+                RetryRefusedChunks();
+                UpdateChunkVisibility(true);
+                idleTicks = 0;
+                elapsedTicks = 0;
+                System.Diagnostics.Trace.WriteLine(
+                    $"Initial GPU chunk retry queued after startup settled: {refusedBeforeRetry} refused chunks.");
                 return;
             }
 
             timer.Stop();
-            if (_chunkMeshesRefused.Count == 0) return;
-            int refusedBeforeRetry = _chunkMeshesRefused.Count;
-            RetryRefusedChunks();
-            UpdateChunkVisibility(true);
-            System.Diagnostics.Trace.WriteLine(
-                $"Initial GPU chunk retry queued after startup settled: {refusedBeforeRetry} refused chunks.");
+            NotifyStartupReady();
         };
         timer.Start();
     }
