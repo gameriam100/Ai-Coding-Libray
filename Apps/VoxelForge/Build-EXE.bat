@@ -9,8 +9,11 @@ set "DEV_EXE=%DEV_DIR%\VoxelForge.exe"
 set "PUBLISH_EXE=%~dp0bin\VoxelForge.exe"
 set "BUILD_ONLY=0"
 set "FORCE_RESTORE=0"
+set "ANALYZER_FLAGS=-p:RunAnalyzers=false -p:EnableNETAnalyzers=false"
 
 if /I "%~1"=="--publish" goto :publish
+if /I "%~1"=="--analyzers" set "ANALYZER_FLAGS="
+if /I "%~2"=="--analyzers" set "ANALYZER_FLAGS="
 if /I "%~1"=="--build-only" set "BUILD_ONLY=1"
 if /I "%~2"=="--build-only" set "BUILD_ONLY=1"
 if /I "%~1"=="--restore" set "FORCE_RESTORE=1"
@@ -32,7 +35,7 @@ if errorlevel 1 (
 )
 
 if exist "%~dp0Assets\VoxelForge_AudioAssets.zip" (
-  echo Audio asset pack found; music and effects will be embedded.
+  echo Audio asset pack found; development build will copy it beside the EXE.
 ) else (
   echo WARNING: Audio pack not found. VoxelForge will start without music or sound effects.
   echo Copy VoxelForge_AudioAssets.zip into "%~dp0Assets" before building for audio.
@@ -45,6 +48,8 @@ echo.
 echo Building VoxelForge incrementally for development...
 echo Output: %DEV_EXE%
 echo Existing build caches are preserved.
+echo Large audio files stay outside the development EXE to avoid resource recompiles.
+echo SDK analyzers are skipped; pass --analyzers to run them.
 echo.
 
 if "%FORCE_RESTORE%"=="1" goto :restore_dev
@@ -67,7 +72,13 @@ dotnet build "%~dp0VoxelForge.Native.csproj" ^
   --no-restore ^
   -p:PlatformTarget=x64 ^
   -p:PublishSingleFile=false ^
-  -p:DebugType=embedded ^
+  -p:EmbedAudioAssets=false ^
+  -p:DebugType=None ^
+  -p:DebugSymbols=false ^
+  -p:UseSharedCompilation=true ^
+  -p:BuildInParallel=true ^
+  %ANALYZER_FLAGS% ^
+  -m ^
   -o "%DEV_DIR%"
 if errorlevel 1 goto :failed
 

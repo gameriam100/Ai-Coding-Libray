@@ -14,7 +14,7 @@
 4. Run `Build-EXE.bat --publish` only when you need the distributable, self-contained single-file executable at `bin/VoxelForge.exe`.
 5. Run `Build-EXE.bat --build-only` to compile the development build without launching it.
 
-The development and publish outputs are kept separate. Intermediate build caches are retained for subsequent incremental builds.
+The development and publish outputs are kept separate. Development builds keep the 25 MB audio archive outside the EXE and copy it only when it changes; the final publish embeds it for a self-contained app. Development builds also skip SDK code analyzers and debug-symbol generation. Pass `--analyzers` to run analyzers during a development build. Intermediate caches are retained for incremental builds.
 
 VoxelForge is x64-only. It does not support 32-bit Windows.
 

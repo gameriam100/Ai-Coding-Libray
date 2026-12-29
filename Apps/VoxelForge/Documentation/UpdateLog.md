@@ -304,3 +304,8 @@ Phase 1 — Reduce selection-fill overhead by querying occupied microvoxel pages
 
 - Route complex custom shapes through regular chunk meshes when ray proxies are disabled; retain current proxies until replacement meshes upload.
 - Save cave/frustum culling preferences and add ray-bounds and multi-draw diagnostic switches.
+
+## 2026-12-28 — Speed up incremental development builds
+
+- Keep the audio archive external in development builds; retain embedding for single-file publishing.
+- Skip nonessential SDK analyzers and debug symbols in quick development builds.

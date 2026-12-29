@@ -6,8 +6,8 @@ using NAudio.Wave;
 namespace VoxelForge.Native;
 
 /// <summary>
-/// Reads the original WAV assets from the optional embedded audio archive.
-/// Decoding happens once during startup, never on the audio callback.
+/// Reads the WAV assets from the embedded publish archive or the adjacent
+/// development archive. Decoding happens once during startup.
 /// </summary>
 internal static class AudioAssetArchive
 {
@@ -101,17 +101,20 @@ internal static class AudioAssetArchive
 
     private static byte[]? ReadArchive()
     {
-        using Stream? source = typeof(AudioAssetArchive).Assembly
+        using Stream? embedded = typeof(AudioAssetArchive).Assembly
             .GetManifestResourceStream("VoxelForge.AudioAssets.zip");
-        if (source is null)
+        if (embedded is not null)
         {
-            System.Diagnostics.Trace.WriteLine(
-                "VoxelForge audio archive is not embedded. Copy the supplied bundle to Assets/VoxelForge_AudioAssets.zip and rebuild.");
-            return null;
+            using var buffer = new MemoryStream();
+            embedded.CopyTo(buffer);
+            return buffer.ToArray();
         }
 
-        using var buffer = new MemoryStream();
-        source.CopyTo(buffer);
-        return buffer.ToArray();
+        string path = Path.Combine(AppContext.BaseDirectory, "Assets", "VoxelForge_AudioAssets.zip");
+        if (File.Exists(path)) return File.ReadAllBytes(path);
+
+        System.Diagnostics.Trace.WriteLine(
+            "VoxelForge audio archive is missing. Add Assets/VoxelForge_AudioAssets.zip before building.");
+        return null;
     }
 }
