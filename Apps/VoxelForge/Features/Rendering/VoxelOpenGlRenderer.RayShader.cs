@@ -13,6 +13,10 @@ namespace VoxelForge.Native;
 internal sealed partial class VoxelOpenGlRenderer
 {
     private static int _rayChunkDrawingEnabled = 1;
+
+    internal static void SetRayChunkDrawingForDiagnostics(bool enabled) =>
+        Volatile.Write(ref _rayChunkDrawingEnabled, enabled ? 1 : 0);
+
     private static int _rayBoundsAccelerationEnabled = 1;
 
     internal static bool RayChunkDrawingEnabled => Volatile.Read(ref _rayChunkDrawingEnabled) != 0;
@@ -405,6 +409,8 @@ internal sealed partial class VoxelOpenGlRenderer
         Vector3 forward, Vector3 pixelRight, Vector3 pixelUp,
         Vector3 sunDirection, float ambientIntensity, float directIntensity, Vector3 sunColor)
     {
+        if (Volatile.Read(ref _rayChunkDrawingEnabled) == 0 || _rayPlain.Handle == 0 || _rayChunks.Count == 0)
+        {
         if (Volatile.Read(ref _rayChunkDrawingEnabled) == 0 ||
             _rayPlain.Handle == 0 || _rayChunks.Count == 0)
         {

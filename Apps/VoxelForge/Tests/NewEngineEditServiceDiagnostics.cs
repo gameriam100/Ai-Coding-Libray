@@ -67,6 +67,8 @@ internal static class NewEngineEditServiceDiagnostics
 
         WorldEditResult result = edits.TryApplyBatch(
         [
+            new WorldEditCommand(4, 8, 8, VoxelCell.Solid(6), 2),
+            new WorldEditCommand(5, 8, 8, VoxelCell.Solid(7), 3)
             new WorldEditCommand(1, 8, 8, VoxelCell.Solid(6), 2),
             new WorldEditCommand(14, 8, 8, VoxelCell.Solid(7), 3)
         ]);
@@ -75,6 +77,7 @@ internal static class NewEngineEditServiceDiagnostics
         Check(result.ChangeSet!.WorldRevision == 1, "Edit batch was not one world transaction.");
         Check(result.ChangeSet.ChangedChunks.Count == 1 && result.ChangeSet.ChangedRegions.Count == 1,
             "Edit batch did not coalesce chunk/region revision changes.");
+        Check(world.GetVoxel(4, 8, 8) == 6 && world.GetVoxel(5, 8, 8) == 7,
         Check(world.GetVoxel(1, 8, 8) == 6 && world.GetVoxel(14, 8, 8) == 7,
             "Valid batch did not update canonical voxel values.");
     }

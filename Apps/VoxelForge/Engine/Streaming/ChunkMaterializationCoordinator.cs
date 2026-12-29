@@ -329,24 +329,25 @@ public sealed class ChunkMaterializationCoordinator : IAsyncDisposable
 
                     await _readySlots.WaitAsync(cancellationToken).ConfigureAwait(false);
                     bool current = _world.IsCurrent(snapshot);
-                    ownsPending = false;
+                    bool published = false;
                     lock (_pendingSync)
                     {
                         ownsPending = _pending.TryGetValue(request.Chunk, out long pendingRevision) &&
                             pendingRevision == request.SourceRevision;
                         if (ownsPending)
+                        {
                             _pending.Remove(request.Chunk);
+                            if (current)
+                            {
+                                _readyRevisions[request.Chunk] = request.SourceRevision;
+                                _ready.Enqueue(materialized);
+                                published = true;
+                            }
+                        }
                     }
 
-                    if (current && ownsPending)
-                    {
-                        lock (_pendingSync)
-                        {
-                            _readyRevisions[request.Chunk] = request.SourceRevision;
-                            _ready.Enqueue(materialized);
-                        }
+                    if (published)
                         Interlocked.Increment(ref _completedJobs);
-                    }
                     else
                     {
                         _readySlots.Release();
