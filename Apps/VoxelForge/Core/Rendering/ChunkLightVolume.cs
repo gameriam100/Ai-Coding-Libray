@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace VoxelForge.Native;
 
 /// <summary>A light block in chunk-local block coordinates (may lie outside the chunk).</summary>
@@ -36,9 +38,10 @@ internal static class ChunkLightVolume
 
         var texels = new byte[count * 2];
         bool anyAir = false;
+        int solidCount = 0;
         for (int i = 0; i < count; i++)
         {
-            if (occupancy[i] != 0) continue;
+            if (occupancy[i] != 0) { solidCount++; continue; }
             anyAir = true;
             texels[i * 2] = sunLevels.IsEmpty ? byte.MaxValue : (byte)((Math.Min((int)sunLevels[i], 7) * 255 + 3) / 7);
         }
@@ -65,37 +68,80 @@ internal static class ChunkLightVolume
             }
         }
 
-        // Solid cells read only air texels, so one pass in place is enough.
-        for (int z = padding; z < padding + Edge; z++)
-        for (int y = padding; y < padding + Edge; y++)
-        for (int x = padding; x < padding + Edge; x++)
+        // A separable 3x3x3 max filter gives the same neighbourhood maxima as
+        // 27 reads per solid cell, but only scans the light volume three times.
+        // Keep the original texels intact: the opposing-air wall test below reads them.
+        if (solidCount > 0)
         {
-            int i = x + edge * (y + edge * z);
-            if (occupancy[i] == 0) continue;
-            int sun = 0, block = 0;
-            for (int nz = Math.Max(0, z - 1); nz <= Math.Min(edge - 1, z + 1); nz++)
-            for (int ny = Math.Max(0, y - 1); ny <= Math.Min(edge - 1, y + 1); ny++)
-            for (int nx = Math.Max(0, x - 1); nx <= Math.Min(edge - 1, x + 1); nx++)
+            byte[]? first = null;
+            byte[]? second = null;
+            try
             {
-                int n = nx + edge * (ny + edge * nz);
-                if (occupancy[n] != 0) continue;
-                sun = Math.Max(sun, texels[n * 2]);
-                block = Math.Max(block, texels[n * 2 + 1]);
+                first = ArrayPool<byte>.Shared.Rent(count * 2);
+                second = ArrayPool<byte>.Shared.Rent(count * 2);
+                Span<byte> firstSpan = first.AsSpan(0, count * 2);
+                Span<byte> secondSpan = second.AsSpan(0, count * 2);
+                MaxFilterAxis(texels, firstSpan, edge, 0);
+                MaxFilterAxis(firstSpan, secondSpan, edge, 1);
+                MaxFilterAxis(secondSpan, firstSpan, edge, 2);
+
+                for (int z = padding; z < padding + Edge; z++)
+                for (int y = padding; y < padding + Edge; y++)
+                for (int x = padding; x < padding + Edge; x++)
+                {
+                    int i = x + edge * (y + edge * z);
+                    if (occupancy[i] == 0) continue;
+                    int sun = firstSpan[i * 2], block = firstSpan[i * 2 + 1];
+
+                    // A one-block wall has air on both sides of an axis: keep the darker
+                    // side, or daylight shows as a bright line inside a closed room.
+                    for (int stride = 1; stride <= edge * edge; stride *= edge)
+                    {
+                        int along = stride == 1 ? x : stride == edge ? y : z;
+                        if (along == 0 || along == edge - 1) continue;
+                        int low = i - stride, high = i + stride;
+                        if (occupancy[low] != 0 || occupancy[high] != 0) continue;
+                        sun = Math.Min(sun, Math.Min((int)texels[low * 2], texels[high * 2]));
+                        block = Math.Min(block, Math.Min((int)texels[low * 2 + 1], texels[high * 2 + 1]));
+                    }
+                    texels[i * 2] = (byte)MathF.Round(sun * solidFactor);
+                    texels[i * 2 + 1] = (byte)MathF.Round(block * solidFactor);
+                }
             }
-            // A one-block wall has air on both sides of an axis: keep the darker side,
-            // or daylight shows as a bright line inside a closed room.
-            for (int stride = 1; stride <= edge * edge; stride *= edge)
+            finally
             {
-                int along = stride == 1 ? x : stride == edge ? y : z;
-                if (along == 0 || along == edge - 1) continue;
-                int low = i - stride, high = i + stride;
-                if (occupancy[low] != 0 || occupancy[high] != 0) continue;
-                sun = Math.Min(sun, Math.Min((int)texels[low * 2], texels[high * 2]));
-                block = Math.Min(block, Math.Min((int)texels[low * 2 + 1], texels[high * 2 + 1]));
+                if (first is not null) ArrayPool<byte>.Shared.Return(first);
+                if (second is not null) ArrayPool<byte>.Shared.Return(second);
             }
-            texels[i * 2] = (byte)MathF.Round(sun * solidFactor);
-            texels[i * 2 + 1] = (byte)MathF.Round(block * solidFactor);
         }
+
+
+    private static void MaxFilterAxis(ReadOnlySpan<byte> source, Span<byte> destination, int edge, int axis)
+    {
+        int stride = axis switch { 0 => 1, 1 => edge, _ => edge * edge };
+        for (int z = 0; z < edge; z++)
+        for (int y = 0; y < edge; y++)
+        for (int x = 0; x < edge; x++)
+        {
+            int coordinate = axis == 0 ? x : axis == 1 ? y : z;
+            int offset = (x + edge * (y + edge * z)) * 2;
+            int sun = source[offset], block = source[offset + 1];
+            if (coordinate > 0)
+            {
+                int neighbour = offset - stride * 2;
+                sun = Math.Max(sun, source[neighbour]);
+                block = Math.Max(block, source[neighbour + 1]);
+            }
+            if (coordinate + 1 < edge)
+            {
+                int neighbour = offset + stride * 2;
+                sun = Math.Max(sun, source[neighbour]);
+                block = Math.Max(block, source[neighbour + 1]);
+            }
+            destination[offset] = (byte)sun;
+            destination[offset + 1] = (byte)block;
+        }
+    }
 
         if (padding > 0)
         {
