@@ -142,16 +142,35 @@ internal sealed partial class VoxelOpenGlRenderer
 
     private bool Frees(in RoomCandidate candidate, GpuShortage shortage)
     {
+        if (shortage is GpuShortage.Shapes or GpuShortage.Materials)
+            return FreesShapeSlot(candidate, shortage == GpuShortage.Materials);
         bool Chunk((int X, int Y, int Z) key) => shortage switch
         {
             GpuShortage.Light => _chunkLightSlots.ContainsKey(key),
-            GpuShortage.Ray or GpuShortage.Shapes or GpuShortage.Materials => _rayChunks.ContainsKey(key),
+            GpuShortage.Ray => _rayChunks.ContainsKey(key),
             _ => _chunks.TryGetValue(key, out ChunkGpuMesh? mesh) && mesh.VertexCapacityBytes > 0
         };
         if (!candidate.Region) return Chunk(candidate.Key);
         for (int i = 0; i < 8; i++)
             if (Chunk(ChunkOf(candidate.Key, i))) return true;
         return shortage == GpuShortage.Vertices && FarMeshBytes(candidate.Key) > 0;
+    }
+
+    private bool FreesShapeSlot(in RoomCandidate candidate, bool materials)
+    {
+        var held = new Dictionary<string, int>();
+        int count = candidate.Region ? 8 : 1;
+        for (int i = 0; i < count; i++)
+        {
+            var key = candidate.Region ? ChunkOf(candidate.Key, i) : candidate.Key;
+            if (!_rayChunks.TryGetValue(key, out RayChunkGpu? ray)) continue;
+            foreach (RayShapeData shape in ray.Volume.Shapes)
+                if (!materials || shape.HasMaterials)
+                    held[shape.ContentKey] = held.GetValueOrDefault(shape.ContentKey) + 1;
+        }
+        foreach (var (content, references) in held)
+            if (_shapeSlots.References(content) <= references) return true;
+        return false;
     }
 
     /// <summary>All chunks and far meshes of a region, at once.</summary>

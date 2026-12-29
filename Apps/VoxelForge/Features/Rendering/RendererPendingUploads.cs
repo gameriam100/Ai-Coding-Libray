@@ -245,6 +245,7 @@ internal sealed partial class VoxelOpenGlRenderer
             {
                 ChunkLifecycleRecorder.Record("ray-dropped-for-budget", key,
                     mesh.VertexCount, mesh.IndexCount, shortage.ToString());
+                ThreeDBlockLog.Note("upload", key, "ray data dropped: graphics memory full", (int)shortage);
                 mesh = mesh with { Ray = null };
                 continue;
             }

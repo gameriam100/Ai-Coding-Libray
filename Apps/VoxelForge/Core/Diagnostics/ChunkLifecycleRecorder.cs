@@ -17,7 +17,7 @@ internal static class ChunkLifecycleRecorder
     private const int Capacity = 512;
     private static readonly object Sync = new();
     private static readonly ChunkLifecycleEvent[] Events = new ChunkLifecycleEvent[Capacity];
-    private static readonly HashSet<(string Stage, int X, int Y, int Z)> Once = new();
+    private static readonly Dictionary<(int X, int Y, int Z), HashSet<string>> Once = new();
     private static int _next;
     private static int _count;
     private static long _sequence;
@@ -28,7 +28,7 @@ internal static class ChunkLifecycleRecorder
         lock (Sync)
         {
             if (stage is "stream-removed" or "gpu-evicted")
-                Once.RemoveWhere(entry => entry.X == key.X && entry.Y == key.Y && entry.Z == key.Z);
+                Once.Remove(key);
             Events[_next] = new ChunkLifecycleEvent(
                 Stopwatch.GetTimestamp(), stage, key.X, key.Y, key.Z,
                 vertices, indices, detail.Length > 180 ? detail[..180] : detail);
@@ -41,12 +41,20 @@ internal static class ChunkLifecycleRecorder
     public static void RecordOnce(string stage, (int X, int Y, int Z) key,
         int vertices = 0, int indices = 0, string detail = "")
     {
+        if (TryClaim(stage, key)) Record(stage, key, vertices, indices, detail);
+    }
+
+    public static bool TryClaim(string stage, (int X, int Y, int Z) key)
+    {
         lock (Sync)
         {
-            if (!Once.Add((stage, key.X, key.Y, key.Z))) return;
-            if (Once.Count > 65536) Once.Clear();
+            if (!Once.TryGetValue(key, out HashSet<string>? stages))
+            {
+                if (Once.Count >= 8192) Once.Clear();
+                Once.Add(key, stages = new HashSet<string>(StringComparer.Ordinal));
+            }
+            return stages.Add(stage);
         }
-        Record(stage, key, vertices, indices, detail);
     }
 
     private static long _lastFrameRecordTicks;
