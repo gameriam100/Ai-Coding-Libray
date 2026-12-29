@@ -329,7 +329,7 @@ public partial class MainWindow
             }
             ShowStatus($"{(breaking ? "Broke" : "Replaced")} {changedCells.Count:N0}");
         }
-        catch (Exception exception)
+        catch (Exception)
         {
             ShowStatus("Edit failed");
         }
