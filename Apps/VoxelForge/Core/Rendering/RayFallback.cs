@@ -25,5 +25,22 @@ internal static class RayFallback
         Requested?.Invoke();
     }
 
+    private static readonly ConcurrentQueue<(int X, int Y, int Z)> Reloads = new();
+    private static int _hiddenUnloads, _simpleForms;
+
+    public static int HiddenUnloads => Volatile.Read(ref _hiddenUnloads);
+    public static int SimpleForms => Volatile.Read(ref _simpleForms);
+    public static void NoteHiddenUnload() => Interlocked.Increment(ref _hiddenUnloads);
+    public static void NoteSimpleForm() => Interlocked.Increment(ref _simpleForms);
+
+    /// <summary>An unloaded chunk is seen again.</summary>
+    public static void RequestReload((int X, int Y, int Z) key)
+    {
+        Reloads.Enqueue(key);
+        Requested?.Invoke();
+    }
+
+    public static bool TryTakeReload(out (int X, int Y, int Z) key) => Reloads.TryDequeue(out key);
+
     public static bool TryTake(out (int X, int Y, int Z) key) => Pending.TryDequeue(out key);
 }
