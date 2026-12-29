@@ -53,43 +53,54 @@ public partial class MainWindow
     private string WorldFilePath(string id) => Path.Combine(WorldFolder(id), "world.vxf");
     private string WorldMetadataPath(string id) => Path.Combine(WorldFolder(id), "world.json");
 
-    private void InitializeWorldLibrary()
+    private async Task InitializeWorldLibraryAsync()
     {
-        Directory.CreateDirectory(WorldsFolder);
-        _worlds.Clear();
-        foreach (string folder in Directory.EnumerateDirectories(WorldsFolder))
+        var result = await Task.Run(() =>
         {
-            try
+            Directory.CreateDirectory(WorldsFolder);
+            var worlds = new List<WorldRecord>();
+            foreach (string folder in Directory.EnumerateDirectories(WorldsFolder))
             {
-                string id = Path.GetFileName(folder);
-                if (!Guid.TryParseExact(id, "N", out _)) continue;
-                string metadataPath = Path.Combine(folder, "world.json");
-                if (!File.Exists(metadataPath)) continue;
-                WorldRecord? record = JsonSerializer.Deserialize<WorldRecord>(File.ReadAllText(metadataPath), JsonOptions);
-                if (record is null || record.Id != id || string.IsNullOrWhiteSpace(record.Name)) continue;
-                _worlds.Add(record);
+                try
+                {
+                    string id = Path.GetFileName(folder);
+                    if (!Guid.TryParseExact(id, "N", out _)) continue;
+                    string metadataPath = Path.Combine(folder, "world.json");
+                    if (!File.Exists(metadataPath)) continue;
+                    WorldRecord? record = JsonSerializer.Deserialize<WorldRecord>(File.ReadAllText(metadataPath), JsonOptions);
+                    if (record is null || record.Id != id || string.IsNullOrWhiteSpace(record.Name)) continue;
+                    worlds.Add(record);
+                }
+                catch { }
             }
-            catch { }
-        }
 
-        if (_worlds.Count == 0)
-        {
-            _legacyWorldMigrationPending = true;
-            File.WriteAllText(LegacyMigrationMarkerPath, "pending");
-            var firstWorld = new WorldRecord
+            bool migrationPending;
+            if (worlds.Count == 0)
             {
-                Id = Guid.NewGuid().ToString("N"),
-                Name = "My World",
-                CreatedUtc = DateTime.UtcNow,
-                UpdatedUtc = DateTime.UtcNow
-            };
-            _worlds.Add(firstWorld);
-            SaveWorldMetadata(firstWorld);
-        }
-        else
-        {
-            _legacyWorldMigrationPending = File.Exists(LegacyMigrationMarkerPath);
-        }
+                migrationPending = true;
+                File.WriteAllText(LegacyMigrationMarkerPath, "pending");
+                var firstWorld = new WorldRecord
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Name = "My World",
+                    CreatedUtc = DateTime.UtcNow,
+                    UpdatedUtc = DateTime.UtcNow
+                };
+                worlds.Add(firstWorld);
+                SaveWorldMetadata(firstWorld);
+            }
+            else
+            {
+                migrationPending = File.Exists(LegacyMigrationMarkerPath);
+            }
+
+            return (Worlds: worlds, MigrationPending: migrationPending);
+        });
+
+        if (_renderShutdown.IsCancellationRequested || _exitPersistenceDisabled) return;
+        _worlds.Clear();
+        foreach (WorldRecord world in result.Worlds) _worlds.Add(world);
+        _legacyWorldMigrationPending = result.MigrationPending;
 
         if (!_worlds.Any(world => world.Id == _activeWorldId))
             _activeWorldId = _worlds[0].Id;

@@ -44,7 +44,13 @@ internal sealed partial class VoxelOpenGlRenderer
         _lastBufferOrphanCount = 0;
         _lastBufferOrphanedBytes = 0;
         _lastGridBuildMilliseconds = 0;
-        if (!EnsureInitialized()) return;
+        if (!_initialized)
+        {
+            GL.Viewport(0, 0, pixelWidth, pixelHeight);
+            GL.ClearColor(0.018f, 0.028f, 0.045f, 1f);
+            GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
+            if (!EnsureInitialized()) return;
+        }
         double gpuMillisecondsCompleted = 0;
         int gpuSamplesCompleted = 0;
         double uploadCpuMilliseconds = 0;
