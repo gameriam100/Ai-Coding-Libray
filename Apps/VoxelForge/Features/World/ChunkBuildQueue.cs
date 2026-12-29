@@ -19,6 +19,7 @@ public partial class MainWindow
 {
     // Shown in the copied diagnostics. The peak is approximate across workers.
     private double _lastMeshBuildMs, _peakMeshBuildMs;
+    private long _lastChunkFailureStatusTicks;
 
     private readonly record struct ChunkBlockSpanSnapshot(
         RleVoxelSpan Span, string BlockId, bool HasCustomShape);
@@ -521,7 +522,8 @@ public partial class MainWindow
             }
         }, token).ContinueWith(task =>
         {
-            string? error = task.IsFaulted ? task.Exception?.GetBaseException().Message : null;
+            Exception? failure = task.IsFaulted ? task.Exception?.GetBaseException() : null;
+            string? error = failure is null ? null : $"{failure.GetType().Name}: {failure.Message}";
             if (task.IsCanceled) _cpuWorkerScheduler.RecordCancelled();
             else if (task.IsFaulted) _cpuWorkerScheduler.RecordFailed();
             buildCancellation.Dispose();
@@ -555,8 +557,14 @@ public partial class MainWindow
                         _chunkMeshesKnown.Remove(key);
                         SetChunkBytes(key, 0);
                         ChunkLifecycleRecorder.Record("build-failed", (key.X, key.Y, key.Z), detail: error ?? "unknown");
-                        System.Diagnostics.Trace.WriteLine($"Chunk render failed: {error}");
-                        ShowStatus("Chunk failed");
+                        System.Diagnostics.Trace.WriteLine($"Chunk render failed for {key}: {failure}");
+                        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                        if (_lastChunkFailureStatusTicks == 0 ||
+                            now - _lastChunkFailureStatusTicks >= 3L * System.Diagnostics.Stopwatch.Frequency)
+                        {
+                            _lastChunkFailureStatusTicks = now;
+                            ShowStatus("Chunk failed");
+                        }
                     }
 
                     DrainUrgentChunkBuilds();

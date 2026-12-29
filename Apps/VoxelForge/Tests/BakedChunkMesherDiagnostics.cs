@@ -195,6 +195,25 @@ internal static class BakedChunkMesherDiagnostics
         });
     }
 
+    private static void VerifyCoarseRayFallbackRemainsDrawable()
+    {
+        var layers = new ushort[4096];
+        for (int i = 0; i < layers.Length; i++)
+        {
+            int x = i & 15, z = (i >> 4) & 15, y = i >> 8;
+            if (((x + y + z) & 1) == 0) layers[i] = 13;
+        }
+
+        RayShapeEntry entry = RayShapeEntry.From(layers) ??
+            throw new InvalidOperationException("The fallback fixture did not create a ray shape.");
+        var builder = new FarChunkBuilder();
+        entry.AddTo(builder, 2, 3, 4);
+        FarChunk fallbackChunk = builder.Build();
+        PackedVoxelVertex[] fallback = FarRegionMesher.BuildChunkFallback(fallbackChunk, 0, 0, 0);
+        if (fallback.Length == 0 || (fallback.Length & 3) != 0)
+            throw new InvalidOperationException("A complex ray shape must produce complete fallback mesh quads.");
+    }
+
     private static void VerifyRaySplit()
     {
         var slabData = new bool[4096];
@@ -246,6 +265,7 @@ internal static class BakedChunkMesherDiagnostics
         VerifyCoplanarInteriorFacesMergeAcrossPlacements();
         VerifyParallelBuildScratchIsolation();
         VerifyRaySplit();
+        VerifyCoarseRayFallbackRemainsDrawable();
 
         var shapeData = new bool[16 * 16 * 16];
         shapeData[0] = true;
