@@ -14,8 +14,6 @@ if /I "%~1"=="--analyzers" set "ANALYZER_FLAGS=-p:EnableVoxelForgeAnalyzers=true
 if /I "%~2"=="--analyzers" set "ANALYZER_FLAGS=-p:EnableVoxelForgeAnalyzers=true"
 
 if /I "%~1"=="--publish" goto :publish
-if /I "%~1"=="--analyzers" set "ANALYZER_FLAGS=-p:EnableVoxelForgeAnalyzers=true"
-if /I "%~2"=="--analyzers" set "ANALYZER_FLAGS=-p:EnableVoxelForgeAnalyzers=true"
 if /I "%~1"=="--build-only" set "BUILD_ONLY=1"
 if /I "%~2"=="--build-only" set "BUILD_ONLY=1"
 if /I "%~1"=="--restore" set "FORCE_RESTORE=1"
