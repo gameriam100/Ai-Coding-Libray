@@ -16,6 +16,28 @@ internal static class ChunkLightVolume
     public const int CellCount = Edge * Edge * Edge;
     public const int ByteLength = CellCount * 2;
     public const float DefaultSolidFactor = 0.55f;
+    private const int MaximumLightRange = 16;
+    private const int MaximumLightDelta = MaximumLightRange + 2;
+    private static readonly byte[][] SourceFalloff = CreateSourceFalloff();
+
+    private static byte[][] CreateSourceFalloff()
+    {
+        int maximumDistanceSquared = 3 * MaximumLightDelta * MaximumLightDelta;
+        var tables = new byte[MaximumLightRange + 1][];
+        for (int range = 1; range <= MaximumLightRange; range++)
+        {
+            float radius = range + 1f;
+            var table = new byte[maximumDistanceSquared + 1];
+            for (int squaredDistance = 0; squaredDistance <= maximumDistanceSquared; squaredDistance++)
+            {
+                float distance = MathF.Max(0f, MathF.Sqrt(squaredDistance) - 1f);
+                if (distance >= radius) continue;
+                table[squaredDistance] = (byte)MathF.Round((1f - distance / radius) * 255f);
+            }
+            tables[range] = table;
+        }
+        return tables;
+    }
 
     /// <param name="occupancy">(18 + 2 * padding)^3 cells; nonzero cells are solid.</param>
     /// <param name="sunLevels">Skylight levels 0..7 in the same layout, or empty for full skylight.</param>
@@ -49,8 +71,9 @@ internal static class ChunkLightVolume
 
         foreach (ChunkLightSource source in sources)
         {
-            float radius = Math.Clamp(source.Range, 1, 16) + 1f;
-            int reach = (int)radius + 1;
+            int range = Math.Clamp(source.Range, 1, MaximumLightRange);
+            int reach = range + 2;
+            byte[] falloff = SourceFalloff[range];
             int sx = source.X + 1 + padding, sy = source.Y + 1 + padding, sz = source.Z + 1 + padding;
             for (int z = Math.Max(0, sz - reach); z <= Math.Min(edge - 1, sz + reach); z++)
             for (int y = Math.Max(0, sy - reach); y <= Math.Min(edge - 1, sy + reach); y++)
@@ -58,12 +81,8 @@ internal static class ChunkLightVolume
             {
                 int i = x + edge * (y + edge * z);
                 if (occupancy[i] != 0) continue;
-                float dx = x - sx, dy = y - sy, dz = z - sz;
-                // The sampled air cell is one step in front of the lit surface, so
-                // a light block's own faces stay at full brightness.
-                float distance = MathF.Max(0f, MathF.Sqrt(dx * dx + dy * dy + dz * dz) - 1f);
-                if (distance >= radius) continue;
-                byte value = (byte)MathF.Round((1f - distance / radius) * 255f);
+                int dx = x - sx, dy = y - sy, dz = z - sz;
+                byte value = falloff[dx * dx + dy * dy + dz * dz];
                 if (value > texels[i * 2 + 1]) texels[i * 2 + 1] = value;
             }
         }
