@@ -61,6 +61,9 @@ internal static class Program
             GpuRangeAllocatorDiagnostics.RunAll();
             ResidentRegionRangeDiagnostics.RunAll();
             ResidentRegionRangeIndexDiagnostics.RunAll();
+            ChunkSubmissionBatchPolicyDiagnostics.RunAll();
+            ChunkViewCullingPolicyDiagnostics.RunAll();
+            ChunkStreamingRetentionPolicyDiagnostics.RunAll();
             GpuObjectPairTransactionDiagnostics.RunAll();
             Console.WriteLine("PASS: paired GPU resource allocation, initialization, and partial-failure cleanup completed.");
             Console.WriteLine("PASS: incremental resident-region insert/remove index matches full rebuilds.");

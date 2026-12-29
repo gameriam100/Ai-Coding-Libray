@@ -130,13 +130,33 @@ public partial class MainWindow
         SaveUserSettingsNow();
     }
 
+    private void RayProxyDrawing_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        _rayProxyDrawingEnabled = RayProxyDrawingBox.IsChecked == true;
+        VoxelOpenGlRenderer.SetRayChunkDrawingEnabled(_rayProxyDrawingEnabled);
+        RequestViewportRender();
+        SaveUserSettingsNow();
+    }
+
+    private void StreamingRetention_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        _streamingRetentionEnabled = StreamingRetentionBox.IsChecked == true;
+        _chunkBuildQueueDirty = true;
+        UpdateChunkVisibility(force: true);
+        SaveUserSettingsNow();
+    }
+
     private void CullingDiagnostics_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents || !IsLoaded) return;
         _caveCullingEnabled = CaveCullingBox.IsChecked == true;
         _frustumCullingEnabled = FrustumCullingBox.IsChecked == true;
+        _renderDistanceCullingEnabled = RenderDistanceCullingBox.IsChecked == true;
         VoxelOpenGlRenderer.CaveCulling = _caveCullingEnabled;
         VoxelOpenGlRenderer.FrustumCulling = _frustumCullingEnabled;
+        VoxelOpenGlRenderer.RenderDistanceCulling = _renderDistanceCullingEnabled;
         RequestViewportRender();
         SaveUserSettingsNow();
     }
@@ -147,10 +167,12 @@ public partial class MainWindow
         _rayBoundsAccelerationEnabled = RayBoundsAccelerationBox.IsChecked == true;
         _multiDrawSubmissionEnabled = MultiDrawSubmissionBox.IsChecked == true;
         _regionFrustumCullingEnabled = RegionFrustumCullingBox.IsChecked == true;
+        _regionBatchingEnabled = RegionBatchingBox.IsChecked == true;
         _frontToBackRegionSortingEnabled = FrontToBackRegionSortingBox.IsChecked == true;
         VoxelOpenGlRenderer.SetRayBoundsAccelerationEnabled(_rayBoundsAccelerationEnabled);
         VoxelOpenGlRenderer.MultiDrawSubmissionEnabled = _multiDrawSubmissionEnabled;
         VoxelOpenGlRenderer.RegionFrustumCulling = _regionFrustumCullingEnabled;
+        VoxelOpenGlRenderer.RegionBatchingEnabled = _regionBatchingEnabled;
         VoxelOpenGlRenderer.FrontToBackRegionSortingEnabled = _frontToBackRegionSortingEnabled;
         RequestViewportRender();
         SaveUserSettingsNow();

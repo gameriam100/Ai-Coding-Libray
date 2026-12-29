@@ -343,12 +343,16 @@ public partial class MainWindow : Window
     private bool _adaptiveMeshWorkersEnabled = true;
     private bool _emergencyFallbackEnabled;
     private volatile bool _rayProxyRenderingEnabled = true;
+    private bool _rayProxyDrawingEnabled = true;
     private bool _caveCullingEnabled = true;
     private bool _frustumCullingEnabled = true;
+    private bool _renderDistanceCullingEnabled = true;
     private bool _rayBoundsAccelerationEnabled = true;
     private bool _multiDrawSubmissionEnabled = true;
     private bool _regionFrustumCullingEnabled = true;
+    private bool _regionBatchingEnabled = true;
     private bool _frontToBackRegionSortingEnabled = true;
+    private bool _streamingRetentionEnabled = true;
     private int _memoryBudgetGb = 2;
     private string _graphicsPreset = "Auto";
     private int _motionScalePercent; // 0 = Auto

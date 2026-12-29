@@ -185,7 +185,9 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private bool _overlayLinesPending, _previewSurfacesPending, _selectionFillPending;
     // Diagnostic bypasses let the user isolate visibility bugs without changing mesh data.
     internal static volatile bool FrustumCulling = true;
+    internal static volatile bool RenderDistanceCulling = true;
     internal static volatile bool RegionFrustumCulling = true;
+    internal static volatile bool RegionBatchingEnabled = true;
     internal static volatile bool FrontToBackRegionSortingEnabled = true;
     internal static volatile bool MultiDrawSubmissionEnabled = true;
     private bool _initialized;

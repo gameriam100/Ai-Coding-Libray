@@ -305,8 +305,11 @@ public partial class MainWindow
         foreach (var (cx, cy, cz) in evicted)
         {
             var key = new RenderChunkKey(cx, cy, cz);
-            if (!IsChunkWithinRenderRange(key, x, y, z,
-                HorizontalRenderDistanceChunks, VerticalRenderDistanceChunks))
+            bool inRequestedRange = IsChunkWithinRenderRange(key, x, y, z,
+                HorizontalRenderDistanceChunks, VerticalRenderDistanceChunks);
+            ChunkLifecycleRecorder.Record("gpu-evicted", (cx, cy, cz),
+                detail: $"inRequestedRange={inRequestedRange}; known={_chunkMeshesKnown.Contains(key)}");
+            if (!inRequestedRange)
             {
                 RemoveChunkVisual(key, invalidateViewport: false);
             }
