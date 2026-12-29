@@ -451,6 +451,9 @@ internal sealed partial class VoxelOpenGlRenderer
         return false;
     }
 
+    private const int FullSkyFlag = 0x40000000;
+    private readonly int[] _farLightSlots = new int[8];
+
     private (int VisibleChunks, int DrawCalls) DrawChunkRegion(RenderRegionEntry regionEntry, in BlockUniforms uniforms,
         List<RenderChunkEntry> residentChunks, RenderFrustum frustum, Matrix4 viewProjection, double now)
     {
@@ -462,8 +465,10 @@ internal sealed partial class VoxelOpenGlRenderer
             RenderChunkEntry chunk = residentChunks[regionEntry.FirstChunkIndex + i];
             int lightIndex = (chunk.ChunkX - region.X * 2) + 2 * (chunk.ChunkY - region.Y * 2) +
                 4 * (chunk.ChunkZ - region.Z * 2);
-            _regionLightSlots[lightIndex] = chunk.Mesh.LightSlot;
+            _regionLightSlots[lightIndex] = chunk.Mesh.LightSlot | (chunk.Mesh.FarOnly ? FullSkyFlag : 0);
         }
+        for (int i = 0; i < _farLightSlots.Length; i++)
+            _farLightSlots[i] = _regionLightSlots[i] | FullSkyFlag;
 
         Matrix4 modelViewProjection = regionEntry.RegionModel * viewProjection;
         GL.UniformMatrix4(uniforms.Mvp, true, ref modelViewProjection);
@@ -572,6 +577,7 @@ internal sealed partial class VoxelOpenGlRenderer
         if (farCount > 0)
         {
             GL.Uniform1(uniforms.Fade, 0);
+            GL.Uniform1(uniforms.LightSlots, 8, _farLightSlots);
             if (MultiDrawSubmissionEnabled)
             {
                 GL.MultiDrawElementsBaseVertex(PrimitiveType.Triangles, _farMultiDrawCounts,
@@ -620,8 +626,10 @@ internal sealed partial class VoxelOpenGlRenderer
         if (mesh.VertexCount <= 0) return 0;
         if (!(state.Swap.Swapping && (state.Swap.From == 0 || state.Swap.Level == 0)))
             _farDrawnChunks.Add(key);
+        GL.Uniform1(uniforms.LightSlots, 8, _farLightSlots);
         GL.DrawElementsBaseVertex(PrimitiveType.Triangles, mesh.VertexCount / 4 * 6,
             DrawElementsType.UnsignedInt, IntPtr.Zero, mesh.Offset / BytesPerVertex);
+        GL.Uniform1(uniforms.LightSlots, 8, _regionLightSlots);
         Interlocked.Increment(ref _lastFarRegionDrawCount);
         return 1;
     }
