@@ -167,6 +167,22 @@ internal static class ChunkLightVolume
         }
 
 
+
+        if (padding > 0)
+        {
+            var halo = new byte[ByteLength];
+            for (int z = 0; z < Edge; z++)
+            for (int y = 0; y < Edge; y++)
+                Array.Copy(texels, (padding + edge * (y + padding + edge * (z + padding))) * 2,
+                    halo, Edge * (y + Edge * z) * 2, Edge * 2);
+            texels = halo;
+        }
+
+        for (int i = 0; i < CellCount; i++)
+            if (texels[i * 2] != byte.MaxValue || texels[i * 2 + 1] != 0) return texels;
+        return null;
+    }
+
     private static void MaxFilterAxis(ReadOnlySpan<byte> source, Span<byte> destination, int edge, int axis)
     {
         int stride = axis switch { 0 => 1, 1 => edge, _ => edge * edge };
@@ -194,18 +210,4 @@ internal static class ChunkLightVolume
         }
     }
 
-        if (padding > 0)
-        {
-            var halo = new byte[ByteLength];
-            for (int z = 0; z < Edge; z++)
-            for (int y = 0; y < Edge; y++)
-                Array.Copy(texels, (padding + edge * (y + padding + edge * (z + padding))) * 2,
-                    halo, Edge * (y + Edge * z) * 2, Edge * 2);
-            texels = halo;
-        }
-
-        for (int i = 0; i < CellCount; i++)
-            if (texels[i * 2] != byte.MaxValue || texels[i * 2 + 1] != 0) return texels;
-        return null;
-    }
 }
