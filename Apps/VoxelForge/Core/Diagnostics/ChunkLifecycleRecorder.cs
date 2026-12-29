@@ -44,7 +44,7 @@ internal static class ChunkLifecycleRecorder
         lock (Sync)
         {
             if (!Once.Add((stage, key.X, key.Y, key.Z))) return;
-            if (Once.Count > 4096) Once.Clear();
+            if (Once.Count > 65536) Once.Clear();
         }
         Record(stage, key, vertices, indices, detail);
     }

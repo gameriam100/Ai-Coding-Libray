@@ -240,6 +240,14 @@ internal sealed partial class VoxelOpenGlRenderer
             }
             room ??= new RoomSearch(streamCenter, RegionOf(key), key);
             if (MakeRoom(room, shortage)) continue;
+            if (!replacingResidentChunk && mesh.Ray is not null && mesh.VertexCount > 0 &&
+                shortage is GpuShortage.Ray or GpuShortage.Shapes or GpuShortage.Materials)
+            {
+                ChunkLifecycleRecorder.Record("ray-dropped-for-budget", key,
+                    mesh.VertexCount, mesh.IndexCount, shortage.ToString());
+                mesh = mesh with { Ray = null };
+                continue;
+            }
             // At this point no lower-priority allocation can be sacrificed without
             // exceeding the active view budget. Record the exact failed upload so the
             // next diagnostics identify GPU pressure instead of looking like a build stall.
