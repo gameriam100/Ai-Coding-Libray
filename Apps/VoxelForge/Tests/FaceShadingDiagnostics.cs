@@ -8,6 +8,13 @@ internal static class FaceShadingDiagnostics
         if (!condition) throw new InvalidOperationException(message);
     }
 
+    private static float Old(float faceLight, float orientation)
+    {
+        float raw = faceLight * 1f * 1f * orientation;
+        float step = MathF.Floor(Math.Clamp((raw - 0.04f) / 0.96f, 0f, 1f) * 7f + 0.5f) / 7f;
+        return 0.04f + step * 0.96f;
+    }
+
     /// <summary>Open faces retain the original stepped sun response when skylight is full.</summary>
     private static void OpenFacesMatchTheOldSteps()
     {
