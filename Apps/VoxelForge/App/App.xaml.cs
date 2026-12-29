@@ -2,6 +2,7 @@ using System.IO;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Threading;
 
 namespace VoxelForge.Native;
 
@@ -48,9 +49,31 @@ public partial class App : Application
         // Before the first window exists, so nothing shows in the other colours.
         AppTheme.Apply(theme);
         var mainWindow = new MainWindow();
+        var loadingWindow = new StartupLoadingWindow { Owner = mainWindow };
+        bool loadingClosed = false;
+        var loadingTimeout = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(90)
+        };
+
+        void CloseLoadingWindow()
+        {
+            if (loadingClosed) return;
+            loadingClosed = true;
+            loadingTimeout.Stop();
+            if (loadingWindow.IsVisible) loadingWindow.Close();
+        }
+
+        mainWindow.StartupReady += (_, _) =>
+            mainWindow.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CloseLoadingWindow));
+        mainWindow.Closed += (_, _) => CloseLoadingWindow();
+        loadingTimeout.Tick += (_, _) => CloseLoadingWindow();
+
         AppTheme.Follow(mainWindow);
         MainWindow = mainWindow;
         mainWindow.Show();
+        loadingWindow.Show();
+        loadingTimeout.Start();
     }
 
     /// <summary>The two settings needed before the editor exists.</summary>
