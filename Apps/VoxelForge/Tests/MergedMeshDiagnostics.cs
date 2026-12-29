@@ -237,7 +237,8 @@ internal static class MergedMeshDiagnostics
             for (int q = 0; q < output.Count; q += 4)
             {
                 int face = output[q].Normal & 7;
-                bool inner = output[q].Normal >= PackedVoxelVertexBuilder.InnerFace;
+                bool inner = (output[q].Normal & PackedVoxelVertexBuilder.InnerFace) != 0;
+                bool simpleLighting = (output[q].Normal & PackedVoxelVertexBuilder.SimpleLightingFace) != 0;
                 int minU = int.MaxValue, minV = int.MaxValue, maxU = 0, maxV = 0, slice = 0;
                 for (int i = 0; i < 4; i++)
                 {
@@ -251,6 +252,7 @@ internal static class MergedMeshDiagnostics
                     minV = Math.Min(minV, v); maxV = Math.Max(maxV, v);
                 }
                 Check(inner == (slice % 16 != 0), "Exactly the faces inside a block are marked as inner.");
+                Check(simpleLighting == !inner, "Exterior 3D-block faces use the separate simplified-light flag.");
                 for (int v = minV; v < maxV; v++)
                 for (int u = minU; u < maxU; u++)
                     Check(expected.Remove((face, slice, u, v, output[q].Layer)),
