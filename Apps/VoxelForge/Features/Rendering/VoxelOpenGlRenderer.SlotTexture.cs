@@ -22,6 +22,7 @@ internal sealed partial class VoxelOpenGlRenderer
         public int SlotsPerLayer => grid.SlotsPerLayer;
         // Known from the first growth on; every pool is reserved at the start.
         private int _layerLimit;
+        public bool LastReserveFailedByDriver { get; private set; }
         public int SpareLayers => Math.Max(0, _layerLimit - Layers);
 
         private static ErrorCode TakeFirstError()
@@ -37,9 +38,10 @@ internal sealed partial class VoxelOpenGlRenderer
             return first;
         }
 
-        private static bool ReportGrowthError(string stage, ErrorCode error)
+        private bool ReportGrowthError(string stage, ErrorCode error)
         {
             if (error == ErrorCode.NoError) return false;
+            LastReserveFailedByDriver = true;
             System.Diagnostics.Trace.WriteLine(
                 $"3D chunk texture growth aborted: stage={stage}; OpenGL {error}; existing texture retained.");
             return true;
@@ -48,6 +50,7 @@ internal sealed partial class VoxelOpenGlRenderer
         /// <summary>Makes room for at least <paramref name="slots"/> slots; false at a limit.</summary>
         public bool Reserve(int slots)
         {
+            LastReserveFailedByDriver = false;
             if (slots <= Capacity) return true;
             GL.GetInteger((GetPName)0x8073, out int maximumEdge); // GL_MAX_3D_TEXTURE_SIZE
             int limit = _layerLimit = Math.Min(maximumLayers, Math.Max(1, maximumEdge / grid.SizeZ));

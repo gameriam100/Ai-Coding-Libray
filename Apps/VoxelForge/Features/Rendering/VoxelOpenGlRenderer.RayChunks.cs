@@ -94,14 +94,41 @@ internal sealed partial class VoxelOpenGlRenderer
             missing++;
             if (shapes[i].HasMaterials) missingMaterials++;
         }
-        if (missing > _shapeSlots.FreeCount && !ReserveShapes(_shapeSlots.UsedCount + missing)) return false;
+        if (missing > _shapeSlots.FreeCount && !ReserveShapes(_shapeSlots.UsedCount + missing))
+        {
+            if (_shapeBits.LastReserveFailedByDriver || _shapeMeta.LastReserveFailedByDriver)
+            {
+                _chunkGpuUploadFailed = true;
+                ChunkLifecycleRecorder.Record("ray-texture-growth-failed", key,
+                    missing, 0, "texture=shape-bits-or-meta");
+            }
+            return false;
+        }
         shortage = GpuShortage.Materials;
         if (missingMaterials > _materialSlots.FreeCount &&
-            !ReserveMaterials(_materialSlots.UsedCount + missingMaterials)) return false;
+            !ReserveMaterials(_materialSlots.UsedCount + missingMaterials))
+        {
+            if (_shapeMaterials.LastReserveFailedByDriver)
+            {
+                _chunkGpuUploadFailed = true;
+                ChunkLifecycleRecorder.Record("ray-texture-growth-failed", key,
+                    missingMaterials, 0, "texture=shape-materials");
+            }
+            return false;
+        }
         shortage = GpuShortage.Ray;
         if (_cellSlots.FreeCount == 0)
         {
-            if (!_cells.Reserve(_cellSlots.UsedCount + 1)) return false;
+            if (!_cells.Reserve(_cellSlots.UsedCount + 1))
+            {
+                if (_cells.LastReserveFailedByDriver)
+                {
+                    _chunkGpuUploadFailed = true;
+                    ChunkLifecycleRecorder.Record("ray-texture-growth-failed", key,
+                        _cellSlots.UsedCount + 1, 0, "texture=cells");
+                }
+                return false;
+            }
             _cellSlots.Grow(_cells.Capacity);
         }
 
