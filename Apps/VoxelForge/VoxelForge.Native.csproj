@@ -12,6 +12,8 @@
     <EnableDefaultPageItems>false</EnableDefaultPageItems>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <EnableNETAnalyzers Condition="'$(EnableVoxelForgeAnalyzers)' != 'true'">false</EnableNETAnalyzers>
+    <RunAnalyzersDuringBuild Condition="'$(EnableVoxelForgeAnalyzers)' != 'true'">false</RunAnalyzersDuringBuild>
     <RootNamespace>VoxelForge.Native</RootNamespace>
     <AssemblyName>VoxelForge</AssemblyName>
     <Product>VoxelForge</Product>

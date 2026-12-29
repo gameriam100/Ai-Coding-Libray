@@ -1,3 +1,4 @@
+Startup and build pass — move world and waypoint disk reads off the UI thread, batch RLE collision rebuilds, preserve the first-person menu pose, simplify 3D-block daylight, and skip build analyzers by default (opt-in).
 Engine rewrite checkpoint — standalone model/chunk foundation and resource-aware streaming policy merged to main; Windows run #2600 passed diagnostics, x64 publish, and artifact upload. Live renderer integration remains.
 Render streaming governor — add GPU/RAM headroom reserves, resource- and frame-time-based tile admission, near-chunk priority, bounded upload shares, and allocation-failure backoff without increasing the GPU limit. Live renderer telemetry hookup remains.
 Far model generation foundation — add a bounded worker queue, revision checks, six-face tile boundary snapshots, and a CPU mesh builder for ordinary solid blocks. Custom shapes and microvoxels fail explicitly until their far geometry is implemented.
