@@ -409,6 +409,11 @@ internal sealed partial class VoxelOpenGlRenderer
         if (Volatile.Read(ref _rayChunkDrawingEnabled) == 0 ||
             _rayPlain.Handle == 0 || _rayChunks.Count == 0)
         {
+            string stage = Volatile.Read(ref _rayChunkDrawingEnabled) == 0
+                ? "ray-draw-pass-disabled"
+                : _rayPlain.Handle == 0 ? "ray-shader-unavailable" : "ray-no-resident-chunks";
+            ChunkLifecycleRecorder.RecordOnce(stage, (0, 0, 0),
+                _rayChunks.Count, _rayPlain.Handle, "ray draw pass did not submit instances");
             Interlocked.Exchange(ref _lastRayVoxelInstanceCount, 0);
             Volatile.Write(ref _lastRayVoxelBatchCount, 0);
             Interlocked.Exchange(ref _lastRayVoxelProxyVertexCount, 0);
@@ -425,14 +430,30 @@ internal sealed partial class VoxelOpenGlRenderer
             if (!_rayChunks.TryGetValue(key, out RayChunkGpu? ray)) continue;
             if (_farDrawnChunks.Contains(key))
             {
+                _farChunkLods.TryGetValue(key, out FarChunkLod? farState);
+                int level = farState?.Swap.Level ?? 0;
+                int farVertices = level > 0 ? farState!.At(level).VertexCount : 0;
+                ChunkLifecycleRecorder.RecordOnce("ray-skipped-far-lod", key,
+                    farVertices, level, farState?.Swap.Swapping == true ? "far LOD transition" : "far LOD active");
                 ThreeDBlockLog.Note("draw", key, "skipped: far view is showing");
                 continue;
             }
-            if (!IsChunkDrawable(chunk, frustum))
+            ChunkCullReason cullReason = GetChunkCullReason(chunk, frustum);
+            if (cullReason != ChunkCullReason.Drawable)
             {
-                // Off-screen is normal and not logged.
-                if (!_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
-                    ThreeDBlockLog.Note("draw", key, "skipped: cave culling");
+                switch (cullReason)
+                {
+                    case ChunkCullReason.Cave:
+                        ChunkLifecycleRecorder.RecordOnce("ray-skipped-cave", key);
+                        ThreeDBlockLog.Note("draw", key, "skipped: cave culling");
+                        break;
+                    case ChunkCullReason.RenderDistance:
+                        ChunkLifecycleRecorder.RecordOnce("ray-skipped-distance", key);
+                        break;
+                    case ChunkCullReason.Frustum:
+                        ChunkLifecycleRecorder.RecordOnce("ray-skipped-frustum", key);
+                        break;
+                }
                 continue;
             }
             chunks++;
