@@ -34,8 +34,8 @@ internal sealed partial class VoxelOpenGlRenderer
     /// <summary>One layer of each pool, so a ray draw always has textures.</summary>
     private void ReserveStartingRayPools()
     {
-        ReserveShapes(1);
-        ReserveMaterials(1);
+        ReserveShapes(1, out _);
+        ReserveMaterials(1, out _);
         _cells.Reserve(1);
         _cellSlots.Grow(_cells.Capacity);
     }
@@ -61,16 +61,31 @@ internal sealed partial class VoxelOpenGlRenderer
         ShrinkChunkBuffer();
     }
 
-    private bool ReserveShapes(int slots)
+    private bool ReserveShapes(int slots, out bool driverFailure)
     {
-        if (!_shapeBits.Reserve(slots) || !_shapeMeta.Reserve(slots)) return false;
+        driverFailure = false;
+        if (!_shapeBits.Reserve(slots))
+        {
+            driverFailure = _shapeBits.LastReserveFailedByDriver;
+            return false;
+        }
+        if (!_shapeMeta.Reserve(slots))
+        {
+            driverFailure = _shapeMeta.LastReserveFailedByDriver;
+            return false;
+        }
         _shapeSlots.Grow(Math.Min(_shapeBits.Capacity, _shapeMeta.Capacity));
         return true;
     }
 
-    private bool ReserveMaterials(int slots)
+    private bool ReserveMaterials(int slots, out bool driverFailure)
     {
-        if (!_shapeMaterials.Reserve(slots)) return false;
+        driverFailure = false;
+        if (!_shapeMaterials.Reserve(slots))
+        {
+            driverFailure = _shapeMaterials.LastReserveFailedByDriver;
+            return false;
+        }
         _materialSlots.Grow(_shapeMaterials.Capacity);
         return true;
     }
@@ -94,9 +109,10 @@ internal sealed partial class VoxelOpenGlRenderer
             missing++;
             if (shapes[i].HasMaterials) missingMaterials++;
         }
-        if (missing > _shapeSlots.FreeCount && !ReserveShapes(_shapeSlots.UsedCount + missing))
+        if (missing > _shapeSlots.FreeCount &&
+            !ReserveShapes(_shapeSlots.UsedCount + missing, out bool shapeDriverFailure))
         {
-            if (_shapeBits.LastReserveFailedByDriver || _shapeMeta.LastReserveFailedByDriver)
+            if (shapeDriverFailure)
             {
                 _chunkGpuUploadFailed = true;
                 ChunkLifecycleRecorder.Record("ray-texture-growth-failed", key,
@@ -106,9 +122,9 @@ internal sealed partial class VoxelOpenGlRenderer
         }
         shortage = GpuShortage.Materials;
         if (missingMaterials > _materialSlots.FreeCount &&
-            !ReserveMaterials(_materialSlots.UsedCount + missingMaterials))
+            !ReserveMaterials(_materialSlots.UsedCount + missingMaterials, out bool materialDriverFailure))
         {
-            if (_shapeMaterials.LastReserveFailedByDriver)
+            if (materialDriverFailure)
             {
                 _chunkGpuUploadFailed = true;
                 ChunkLifecycleRecorder.Record("ray-texture-growth-failed", key,
