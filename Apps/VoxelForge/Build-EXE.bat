@@ -72,7 +72,8 @@ dotnet build "%~dp0VoxelForge.Native.csproj" ^
   --configuration Release ^
   --no-restore ^
   -p:PlatformTarget=x64 ^
-  -p:BaseOutputPath="%DEV_BASE%" ^
+  -p:BaseOutputPath="%DEV_BASE%/" ^
+  -p:UseAppHost=true ^
   -p:EmbedAudioAssets=false ^
   -p:DebugType=None ^
   -p:DebugSymbols=false ^
