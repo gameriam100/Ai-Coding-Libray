@@ -34,6 +34,7 @@ jobs:
         run: |
           $project = "Apps/VoxelForge/VoxelForge.Native.csproj"
           $outputBase = Join-Path $env:RUNNER_TEMP "VoxelForgeDev"
+          $outputBaseWithSeparator = $outputBase + "/"
           $devExe = Join-Path (Join-Path (Join-Path $outputBase "Release") "net10.0-windows") "VoxelForge.exe"
 
           dotnet restore $project
@@ -44,7 +45,8 @@ jobs:
             "--configuration", "Release",
             "--no-restore",
             "-p:PlatformTarget=x64",
-            "-p:BaseOutputPath=$outputBase",
+            "-p:BaseOutputPath=$outputBaseWithSeparator",
+            "-p:UseAppHost=true",
             "-p:EmbedAudioAssets=false",
             "-p:DebugType=None",
             "-p:DebugSymbols=false",
@@ -56,7 +58,10 @@ jobs:
 
           dotnet build @buildArgs
           if ($LASTEXITCODE -ne 0) { throw "First development build failed." }
-          if (-not (Test-Path $devExe)) { throw "Development build did not create VoxelForge.exe at $devExe." }
+          if (-not (Test-Path $devExe)) {
+            Get-ChildItem $outputBase -Recurse -Filter "VoxelForge*" -ErrorAction SilentlyContinue | Select-Object FullName
+            throw "Development build did not create VoxelForge.exe at $devExe."
+          }
 
           $incrementalLog = Join-Path $env:RUNNER_TEMP "VoxelForge-second-build.log"
           dotnet build @buildArgs --verbosity:normal 2>&1 | Tee-Object -FilePath $incrementalLog
