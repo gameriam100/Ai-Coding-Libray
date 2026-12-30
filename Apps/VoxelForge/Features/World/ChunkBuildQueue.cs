@@ -164,12 +164,17 @@ public partial class MainWindow
         BlockLightSource[] lightSources = blockCellCount > 0 || smallCells.Length > 0 || compressedRegions.Length > 0
             ? CaptureBlockLightSourcesForChunk(key)
             : Array.Empty<BlockLightSource>();
-        // A far mesh shows shade and lamp light too: a far-only chunk that has either gets
-        // its light volume. Under the open sky the default full light is the same.
-        bool lit = !farOnly || lightSources.Length > 0 ||
-            // Chunks of small blocks only are shaded by a roof above them too.
-            (_blockSunlightShadingEnabled && HasShadedCells(key, hasBlocks ? indexedCells! : []));
-        bool useSunlightShading = lit && _blockSunlightShadingEnabled && (blockCellCount > 0 || hasLooseVoxels);
+        // A far mesh needs lighting only when it has a lamp or a real shadow to show.
+        // Full-detail microvoxels keep their existing sunlight path; ordinary full cubes
+        // use the default full-sun slot unless their columns contain covered air.
+        bool hasPartialCustomShapes = partialCustomShapeIds.Count > 0;
+        bool hasShadedCells = _blockSunlightShadingEnabled &&
+            (hasPartialCustomShapes ||
+             ((!hasLooseVoxels || farOnly) && HasShadedCells(key, hasBlocks ? indexedCells! : [])));
+        bool useSunlightShading = ChunkLightBuildPolicy.ShouldBuildSunlightMap(
+            _blockSunlightShadingEnabled, farOnly, blockCellCount > 0, hasLooseVoxels,
+            hasPartialCustomShapes, hasShadedCells);
+        bool lit = !farOnly || lightSources.Length > 0 || useSunlightShading;
         SkylightHeightSnapshot skylight = default;
         // Microvoxels only need the surroundings when a block can shade them.
         bool captureOccupancy = lit && blockCellCount > 0;
@@ -399,7 +404,10 @@ public partial class MainWindow
 
                     byte[]? light = null;
                     ushort connectivity = ChunkVisibilityGraph.AllConnected;
-                    bool anyLight = occupancyColumns.Length > 0 || lightSources.Length > 0;
+                    // The occupancy halo is also used for meshing, but generating its
+                    // RG8 light texture is unnecessary when AO, skylight, and block lights are off.
+                    bool anyLight = lightSources.Length > 0 || useSunlightShading ||
+                        (ambientOcclusion && occupancyColumns.Length > 0);
                     if (cells.Length > 0)
                         connectivity = ComputeChunkConnectivity(occupancy);
                     if (anyLight)
