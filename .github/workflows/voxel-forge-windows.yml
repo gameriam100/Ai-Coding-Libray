@@ -27,43 +27,51 @@ jobs:
       - name: Run standalone storage and rendering diagnostics
         run: dotnet run --project Apps/VoxelForge/Tests/RleStorage.Tests.csproj -c Release
 
-      # The dev build intentionally omits the RID; PlatformTarget still produces
-      # a 64-bit Windows apphost. Publish remains RID-specific below.
-      - name: Build 64-bit development app without a runtime-specific compile
+      # The development build uses a stable project-specific output tree. A
+      # second unchanged build must skip C# compilation instead of rewriting it.
+      - name: Verify incremental 64-bit development build
         shell: pwsh
         run: |
-          dotnet build Apps/VoxelForge/VoxelForge.Native.csproj `
-            --configuration Release `
-            -p:PlatformTarget=x64 `
-            -p:PublishSingleFile=false `
-            -p:EmbedAudioAssets=false `
-            -p:DebugType=None `
-            -p:DebugSymbols=false `
-            -p:UseSharedCompilation=true `
-            -p:BuildInParallel=true `
-            -m `
-            -o "$env:RUNNER_TEMP/VoxelForgeDev"
-          if (-not (Test-Path "$env:RUNNER_TEMP/VoxelForgeDev/VoxelForge.exe")) {
-            throw "Development build did not produce a 64-bit Windows apphost."
+          $project = "Apps/VoxelForge/VoxelForge.Native.csproj"
+          $outputBase = Join-Path $env:RUNNER_TEMP "VoxelForgeDev"
+          $devExe = Join-Path (Join-Path (Join-Path $outputBase "Release") "net10.0-windows") "VoxelForge.exe"
+
+          dotnet restore $project
+          if ($LASTEXITCODE -ne 0) { throw "Development restore failed." }
+
+          $buildArgs = @(
+            $project,
+            "--configuration", "Release",
+            "--no-restore",
+            "-p:PlatformTarget=x64",
+            "-p:BaseOutputPath=$outputBase",
+            "-p:EmbedAudioAssets=false",
+            "-p:DebugType=None",
+            "-p:DebugSymbols=false",
+            "-p:UseSharedCompilation=true",
+            "-p:BuildInParallel=true",
+            "-p:EnableVoxelForgeAnalyzers=false",
+            "-m"
+          )
+
+          dotnet build @buildArgs
+          if ($LASTEXITCODE -ne 0) { throw "First development build failed." }
+          if (-not (Test-Path $devExe)) { throw "Development build did not create VoxelForge.exe at $devExe." }
+
+          $incrementalLog = Join-Path $env:RUNNER_TEMP "VoxelForge-second-build.log"
+          dotnet build @buildArgs --verbosity:normal 2>&1 | Tee-Object -FilePath $incrementalLog
+          if ($LASTEXITCODE -ne 0) { throw "Second development build failed." }
+
+          $logText = Get-Content $incrementalLog -Raw
+          if ($logText -notmatch 'Skipping target "CoreCompile" because all output files are up-to-date') {
+            throw "The unchanged second build did not report CoreCompile as up to date."
           }
 
       - name: Publish 64-bit single-file application
         shell: pwsh
         run: |
-          dotnet publish Apps/VoxelForge/VoxelForge.Native.csproj `
-            --configuration Release `
-            --runtime win-x64 `
-            --self-contained true `
-            -p:PlatformTarget=x64 `
-            -p:PublishSingleFile=true `
-            -p:IncludeNativeLibrariesForSelfExtract=true `
-            -p:EnableCompressionInSingleFile=true `
-            -p:PublishTrimmed=false `
-            -p:PublishReadyToRun=false `
-            -p:DebugType=None `
-            -p:DebugSymbols=false `
-            -o "$env:RUNNER_TEMP/VoxelForgePublish"
-          if (-not (Test-Path "$env:RUNNER_TEMP/VoxelForgePublish/VoxelForge.exe")) {
+          dotnet publish Apps/VoxelForge/VoxelForge.Native.csproj --configuration Release --runtime win-x64 --self-contained true -p:PlatformTarget=x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishTrimmed=false -p:PublishReadyToRun=false -p:DebugType=None -p:DebugSymbols=false -o "artifacts/VoxelForgePublish"
+          if (-not (Test-Path "artifacts/VoxelForgePublish/VoxelForge.exe")) {
             throw "Single-file publish did not produce VoxelForge.exe."
           }
 
@@ -71,6 +79,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: VoxelForge-windows-x64
-          path: ${{ runner.temp }}/VoxelForgePublish/VoxelForge.exe
+          path: artifacts/VoxelForgePublish/VoxelForge.exe
           if-no-files-found: error
           retention-days: 30
