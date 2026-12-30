@@ -8,9 +8,33 @@ namespace VoxelForge.Native;
 
 public partial class App : Application
 {
+    public App()
+    {
+        DispatcherUnhandledException += App_DispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            Exception exception = args.ExceptionObject as Exception
+                ?? new InvalidOperationException("An unknown application error occurred.");
+            WriteStartupFailure("Unhandled background error", exception);
+        };
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
-        base.OnStartup(e);
+        try
+        {
+            base.OnStartup(e);
+            StartEditor();
+        }
+        catch (Exception exception)
+        {
+            ReportStartupFailure("Application startup", exception);
+            Shutdown(-1);
+        }
+    }
+
+    private void StartEditor()
+    {
         (int ramLimitGb, string theme) = ReadStartupSettings();
         string configuredLimit = ramLimitGb.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string appliedLimit = Environment.GetEnvironmentVariable("VOXELFORGE_RAM_LIMIT_GB") ?? string.Empty;
@@ -33,14 +57,23 @@ public partial class App : Application
                     start.Environment["DOTNET_GCHeapHardLimit"] = heapLimitHex;
                     start.Environment["COMPlus_GCHeapHardLimit"] = heapLimitHex;
                     start.Environment["VOXELFORGE_RAM_LIMIT_GB"] = configuredLimit;
-                    Process.Start(start);
-                    Shutdown();
-                    return;
+
+                    Process? relaunched = Process.Start(start);
+                    if (relaunched is not null)
+                    {
+                        Shutdown();
+                        return;
+                    }
+
+                    WriteStartupFailure(
+                        "Memory-limit relaunch",
+                        new InvalidOperationException("Windows did not return a process for the VoxelForge relaunch. The current process will continue."));
                 }
             }
-            catch
+            catch (Exception exception)
             {
-                // Continue in the current process when relaunch is unavailable.
+                // A failed memory-limit relaunch must not close the only running app.
+                WriteStartupFailure("Memory-limit relaunch", exception);
             }
         }
 
@@ -75,6 +108,54 @@ public partial class App : Application
         loadingWindow.Show();
         loadingTimeout.Start();
     }
+
+    private void App_DispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        ReportStartupFailure("WPF UI error", e.Exception);
+        e.Handled = true;
+        Shutdown(-1);
+    }
+
+    private static void ReportStartupFailure(string stage, Exception exception)
+    {
+        WriteStartupFailure(stage, exception);
+        try
+        {
+            MessageBox.Show(
+                "VoxelForge could not continue during " + stage + ".\n\n" +
+                exception.Message + "\n\nFull details were saved to:\n" + StartupLogPath,
+                "VoxelForge startup error",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+        catch
+        {
+            // The log remains available even when Windows cannot show a dialog.
+        }
+    }
+
+    private static void WriteStartupFailure(string stage, Exception exception)
+    {
+        try
+        {
+            string directory = Path.GetDirectoryName(StartupLogPath)!;
+            Directory.CreateDirectory(directory);
+            File.AppendAllText(
+                StartupLogPath,
+                DateTimeOffset.Now.ToString("O") + " [" + stage + "]\r\n" +
+                exception + "\r\n\r\n");
+        }
+        catch
+        {
+            // Startup reporting must never cause another startup failure.
+        }
+    }
+
+    private static string StartupLogPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "VoxelForge",
+        "Logs",
+        "startup-error.log");
 
     /// <summary>The two settings needed before the editor exists.</summary>
     private static (int RamLimitGb, string Theme) ReadStartupSettings()
