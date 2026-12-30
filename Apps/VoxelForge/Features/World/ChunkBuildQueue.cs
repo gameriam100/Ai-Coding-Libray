@@ -19,6 +19,22 @@ public partial class MainWindow
 {
     // Shown in the copied diagnostics. The peak is approximate across workers.
     private double _lastMeshBuildMs, _peakMeshBuildMs;
+    private double _lastSkylightMapMs, _peakSkylightMapMs;
+    private double _lastLightVolumeMs, _peakLightVolumeMs;
+    private double _lastLightingPrepMs, _peakLightingPrepMs;
+
+    private static void RecordLightingElapsed(ref double last, ref double peak, long startedAt)
+    {
+        double elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
+        Volatile.Write(ref last, elapsed);
+        double current;
+        do
+        {
+            current = Volatile.Read(ref peak);
+            if (elapsed <= current) return;
+        }
+        while (Interlocked.CompareExchange(ref peak, elapsed, current) != current);
+    }
     private long _lastChunkFailureStatusTicks;
 
     private readonly record struct ChunkBlockSpanSnapshot(
@@ -413,6 +429,7 @@ public partial class MainWindow
                         connectivity = ComputeChunkConnectivity(occupancy);
                     if (anyLight)
                     {
+                        long lightingStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
                         byte[] lightOccupancy = occupancy;
                         int padding = 0;
                         if (coveredAir)
@@ -421,12 +438,21 @@ public partial class MainWindow
                             lightOccupancy = BuildPaddedOccupancy(occupancy, originY, paddedMinY, paddedMaxY,
                                 paddedColumns, token);
                         }
-                        byte[]? sunLevels = useSunlightShading
-                            ? BuildAmbientLightMap(lightOccupancy, skylight, originY, token, padding)
-                            : null;
+
+                        byte[]? sunLevels = null;
+                        if (useSunlightShading)
+                        {
+                            long skylightStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+                            sunLevels = BuildAmbientLightMap(lightOccupancy, skylight, originY, token, padding);
+                            RecordLightingElapsed(ref _lastSkylightMapMs, ref _peakSkylightMapMs, skylightStartedAt);
+                        }
+
+                        long lightVolumeStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
                         light = ChunkLightVolume.Build(lightOccupancy, sunLevels,
                             ToChunkLightSources(lightSources, originX, originY, originZ),
                             ambientOcclusion ? CornerShadeFactor : 1f, padding);
+                        RecordLightingElapsed(ref _lastLightVolumeMs, ref _peakLightVolumeMs, lightVolumeStartedAt);
+                        RecordLightingElapsed(ref _lastLightingPrepMs, ref _peakLightingPrepMs, lightingStartedAt);
                     }
 
                     if (farOnly)
