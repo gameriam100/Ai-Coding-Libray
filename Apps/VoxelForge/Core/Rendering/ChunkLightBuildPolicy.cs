@@ -13,12 +13,12 @@ internal static class ChunkLightBuildPolicy
         bool hasBlockCells,
         bool hasLooseVoxels,
         bool hasPartialCustomShapes,
-        bool hasShadedCells)
+        bool hasCoveredAir)
     {
         if (!shadingEnabled || (!hasBlockCells && !hasLooseVoxels))
             return false;
 
-        if (hasPartialCustomShapes || hasShadedCells)
+        if (hasPartialCustomShapes || hasCoveredAir)
             return true;
 
         // Detailed meshes still shade loose voxels locally. Far-only meshes can skip
