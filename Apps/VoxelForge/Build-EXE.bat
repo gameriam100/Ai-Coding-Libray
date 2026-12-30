@@ -68,7 +68,6 @@ if errorlevel 1 goto :failed
 :build_dev
 dotnet build "%~dp0VoxelForge.Native.csproj" ^
   --configuration Release ^
-  --runtime %RID% ^
   --no-restore ^
   -p:PlatformTarget=x64 ^
   -p:PublishSingleFile=false ^
