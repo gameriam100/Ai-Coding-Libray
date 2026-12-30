@@ -34,7 +34,6 @@ jobs:
         run: |
           dotnet build Apps/VoxelForge/VoxelForge.Native.csproj `
             --configuration Release `
-            --no-restore `
             -p:PlatformTarget=x64 `
             -p:PublishSingleFile=false `
             -p:EmbedAudioAssets=false `
