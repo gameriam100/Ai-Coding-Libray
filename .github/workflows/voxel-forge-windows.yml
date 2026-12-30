@@ -27,8 +27,26 @@ jobs:
       - name: Run standalone storage and rendering diagnostics
         run: dotnet run --project Apps/VoxelForge/Tests/RleStorage.Tests.csproj -c Release
 
-      # The single-file publish below performs the build and validates the deliverable.
-      # Avoid compiling the same project twice in one CI run.
+      # The dev build intentionally omits the RID; PlatformTarget still produces
+      # a 64-bit Windows apphost. Publish remains RID-specific below.
+      - name: Build 64-bit development app without a runtime-specific compile
+        shell: pwsh
+        run: |
+          dotnet build Apps/VoxelForge/VoxelForge.Native.csproj `
+            --configuration Release `
+            --no-restore `
+            -p:PlatformTarget=x64 `
+            -p:PublishSingleFile=false `
+            -p:EmbedAudioAssets=false `
+            -p:DebugType=None `
+            -p:DebugSymbols=false `
+            -p:UseSharedCompilation=true `
+            -p:BuildInParallel=true `
+            -m `
+            -o "$env:RUNNER_TEMP/VoxelForgeDev"
+          if (-not (Test-Path "$env:RUNNER_TEMP/VoxelForgeDev/VoxelForge.exe")) {
+            throw "Development build did not produce a 64-bit Windows apphost."
+          }
 
       - name: Publish 64-bit single-file application
         shell: pwsh
