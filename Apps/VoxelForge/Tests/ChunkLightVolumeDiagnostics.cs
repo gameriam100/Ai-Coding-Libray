@@ -91,8 +91,28 @@ internal static class ChunkLightVolumeDiagnostics
         return null;
     }
 
+    private static void FullSunMapCanBeSkippedWithoutChangingTexels()
+    {
+        var occupancy = new byte[ChunkLightVolume.CellCount];
+        for (int z = 1; z < ChunkLightVolume.Edge - 1; z++)
+        for (int y = 1; y < ChunkLightVolume.Edge - 1; y++)
+        for (int x = 1; x < ChunkLightVolume.Edge - 1; x++)
+            if ((x + y * 3 + z * 5) % 4 == 0)
+                occupancy[x + ChunkLightVolume.Edge * (y + ChunkLightVolume.Edge * z)] = 1;
+
+        var fullSun = new byte[ChunkLightVolume.CellCount];
+        Array.Fill(fullSun, (byte)7);
+        byte[]? mapped = ChunkLightVolume.Build(occupancy, fullSun,
+            ReadOnlySpan<ChunkLightSource>.Empty, 0.7f);
+        byte[]? implicitSun = ChunkLightVolume.Build(occupancy, ReadOnlySpan<byte>.Empty,
+            ReadOnlySpan<ChunkLightSource>.Empty, 0.7f);
+        Check(mapped is null ? implicitSun is null : implicitSun is not null && mapped.AsSpan().SequenceEqual(implicitSun),
+            "Skipping a full-sun map changed the chunk light texture.");
+    }
+
     public static void RunAll()
     {
+        FullSunMapCanBeSkippedWithoutChangingTexels();
         var random = new Random(77129);
         for (int sample = 0; sample < 12; sample++)
         {

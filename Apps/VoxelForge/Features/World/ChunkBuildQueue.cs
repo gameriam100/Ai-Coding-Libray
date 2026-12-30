@@ -164,16 +164,19 @@ public partial class MainWindow
         BlockLightSource[] lightSources = blockCellCount > 0 || smallCells.Length > 0 || compressedRegions.Length > 0
             ? CaptureBlockLightSourcesForChunk(key)
             : Array.Empty<BlockLightSource>();
-        // A far mesh shows shade and lamp light too: a far-only chunk that has either gets
-        // its light volume. Under the open sky the default full light is the same.
-        bool lit = !farOnly || lightSources.Length > 0 ||
-            // Chunks of small blocks only are shaded by a roof above them too.
-            (_blockSunlightShadingEnabled && HasShadedCells(key, hasBlocks ? indexedCells! : []));
-        bool useSunlightShading = lit && _blockSunlightShadingEnabled && (blockCellCount > 0 || hasLooseVoxels);
+        // Far-only meshes need a light volume only when a lamp or a roof requires it.
+        // Full-detail chunks can inspect their captured columns below before running the
+        // expensive sunlight flood; open full-cube columns stay on the default full-sun slot.
+        bool hasPartialCustomShapes = partialCustomShapeIds.Count > 0;
+        bool farOnlyHasShadows = farOnly && _blockSunlightShadingEnabled &&
+            (hasPartialCustomShapes || HasShadedCells(key, hasBlocks ? indexedCells! : []));
+        bool lit = !farOnly || lightSources.Length > 0 || farOnlyHasShadows;
+        bool considerSunlight = _blockSunlightShadingEnabled &&
+            (blockCellCount > 0 || hasLooseVoxels) && (!farOnly || farOnlyHasShadows);
         SkylightHeightSnapshot skylight = default;
         // Microvoxels only need the surroundings when a block can shade them.
         bool captureOccupancy = lit && blockCellCount > 0;
-        if (useSunlightShading)
+        if (considerSunlight)
         {
             // Cache an 18x18 surface-height halo. The worker uses it to seed open-air
             // light, then propagates that light through connected cave openings.
@@ -217,7 +220,7 @@ public partial class MainWindow
         // Air under a roof gets its skylight through other air, possibly from beyond the
         // one-cell halo. Capture a wider ring then, so neighbouring chunks agree.
         bool coveredAir = false;
-        if (useSunlightShading)
+        if (considerSunlight)
             foreach (ChunkOccupancyColumnSnapshot column in occupancyColumns)
             {
                 if (!ChunkOccupancySnapshotBuilder.HasAirBelow(column.Transitions, column.FallbackOccupied,
@@ -226,6 +229,9 @@ public partial class MainWindow
                 coveredAir = true;
                 break;
             }
+        bool useSunlightShading = ChunkLightBuildPolicy.ShouldBuildSunlightMap(
+            _blockSunlightShadingEnabled, farOnly, blockCellCount > 0, hasLooseVoxels,
+            hasPartialCustomShapes, coveredAir);
         var paddedColumns = Array.Empty<ChunkOccupancyColumnSnapshot>();
         int paddedMinY = Math.Max(0, originY - 1 - LightPadding);
         int paddedMaxY = Math.Min(WorldHeight - 1, originY + RenderChunkSize + LightPadding);
@@ -399,7 +405,10 @@ public partial class MainWindow
 
                     byte[]? light = null;
                     ushort connectivity = ChunkVisibilityGraph.AllConnected;
-                    bool anyLight = occupancyColumns.Length > 0 || lightSources.Length > 0;
+                    // The occupancy halo is also used for meshing, but generating its
+                    // RG8 light texture is unnecessary when AO, skylight, and block lights are off.
+                    bool anyLight = lightSources.Length > 0 || useSunlightShading ||
+                        (ambientOcclusion && occupancyColumns.Length > 0);
                     if (cells.Length > 0)
                         connectivity = ComputeChunkConnectivity(occupancy);
                     if (anyLight)
