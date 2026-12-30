@@ -4,7 +4,8 @@ cd /d "%~dp0"
 title VoxelForge - Incremental Development Build
 
 set "RID=win-x64"
-set "DEV_DIR=%~dp0bin\dev"
+set "DEV_BASE=%~dp0bin\dev"
+set "DEV_DIR=%DEV_BASE%\Release\net10.0-windows"
 set "DEV_EXE=%DEV_DIR%\VoxelForge.exe"
 set "PUBLISH_EXE=%~dp0bin\VoxelForge.exe"
 set "BUILD_ONLY=0"
@@ -41,13 +42,14 @@ if exist "%~dp0Assets\VoxelForge_AudioAssets.zip" (
   echo Copy VoxelForge_AudioAssets.zip into "%~dp0Assets" before building for audio.
 )
 
-if not exist "%DEV_DIR%" mkdir "%DEV_DIR%"
+if not exist "%DEV_BASE%" mkdir "%DEV_BASE%"
 if errorlevel 1 goto :failed
 
 echo.
 echo Building VoxelForge incrementally for development...
 echo Output: %DEV_EXE%
-echo Existing build caches are preserved.
+echo Project-specific build folders are kept between updates.
+echo Only changed source files and their dependents should be rebuilt.
 echo Large audio files stay outside the development EXE to avoid resource recompiles.
 echo SDK analyzers are skipped; pass --analyzers to run them.
 echo.
@@ -61,8 +63,8 @@ echo Use --restore after changing package references or when refreshing dependen
 goto :build_dev
 
 :restore_dev
-echo Restoring NuGet dependencies...
-dotnet restore "%~dp0VoxelForge.Native.csproj" -r %RID%
+echo Restoring NuGet dependencies for the framework-dependent development build...
+dotnet restore "%~dp0VoxelForge.Native.csproj"
 if errorlevel 1 goto :failed
 
 :build_dev
@@ -70,19 +72,19 @@ dotnet build "%~dp0VoxelForge.Native.csproj" ^
   --configuration Release ^
   --no-restore ^
   -p:PlatformTarget=x64 ^
-  -p:PublishSingleFile=false ^
-  %ANALYZER_FLAGS% ^
+  -p:BaseOutputPath="%DEV_BASE%" ^
   -p:EmbedAudioAssets=false ^
   -p:DebugType=None ^
   -p:DebugSymbols=false ^
   -p:UseSharedCompilation=true ^
   -p:BuildInParallel=true ^
-  -m ^
-  -o "%DEV_DIR%"
+  %ANALYZER_FLAGS% ^
+  -m
 if errorlevel 1 goto :failed
 
 if not exist "%DEV_EXE%" (
   echo ERROR: The development build did not produce VoxelForge.exe.
+  echo Expected: %DEV_EXE%
   goto :failed
 )
 
@@ -92,9 +94,13 @@ echo Output: %DEV_EXE%
 
 if "%BUILD_ONLY%"=="1" exit /b 0
 
-echo Launching VoxelForge...
-start "" "%DEV_EXE%"
+echo.
+echo Starting VoxelForge with its working folder set to the project directory...
+start "" /D "%~dp0" "%DEV_EXE%"
 if errorlevel 1 goto :launch_failed
+echo.
+echo If the window closes immediately, check:
+echo %LOCALAPPDATA%\VoxelForge\Logs\startup-error.log
 exit /b 0
 
 :publish
@@ -116,19 +122,10 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if /I "%~2"=="--restore" goto :restore_publish
-if not exist "%~dp0obj\project.assets.json" goto :restore_publish
-if not exist "%~dp0Engine\obj\project.assets.json" goto :restore_publish
-
-echo Skipping NuGet restore; existing dependency assets are present.
-goto :publish_app
-
-:restore_publish
-echo Restoring NuGet dependencies...
+echo Restoring the win-x64 publish target...
 dotnet restore "%~dp0VoxelForge.Native.csproj" -r %RID%
 if errorlevel 1 goto :failed
 
-:publish_app
 if not exist "%~dp0bin" mkdir "%~dp0bin"
 if errorlevel 1 goto :failed
 
@@ -161,7 +158,9 @@ echo.
 exit /b 0
 
 :launch_failed
-echo ERROR: The development build succeeded, but Windows could not launch it.
+echo ERROR: The development build succeeded, but Windows could not start the VoxelForge executable.
+echo Check the startup log at:
+echo %LOCALAPPDATA%\VoxelForge\Logs\startup-error.log
 exit /b 1
 
 :failed
