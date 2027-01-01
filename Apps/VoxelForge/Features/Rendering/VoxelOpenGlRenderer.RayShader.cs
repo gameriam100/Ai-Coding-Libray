@@ -443,15 +443,11 @@ internal sealed partial class VoxelOpenGlRenderer
                 ThreeDBlockLog.Note("draw", key, "skipped: far view is showing");
                 continue;
             }
-            ChunkCullReason cullReason = GetChunkCullReason(chunk, frustum, includeCaveCulling: false);
+            ChunkCullReason cullReason = GetChunkCullReason(chunk, frustum);
             if (cullReason != ChunkCullReason.Drawable)
             {
                 switch (cullReason)
                 {
-                    case ChunkCullReason.Cave:
-                        ChunkLifecycleRecorder.RecordOnce("ray-skipped-cave", key);
-                        ThreeDBlockLog.Note("draw", key, "skipped: cave culling");
-                        break;
                     case ChunkCullReason.RenderDistance:
                         ChunkLifecycleRecorder.RecordOnce("ray-skipped-distance", key);
                         break;
