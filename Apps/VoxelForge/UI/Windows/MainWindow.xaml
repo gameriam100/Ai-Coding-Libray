@@ -172,8 +172,8 @@
 <TextBlock x:Name="AntiAliasingStatusText" Visibility="Collapsed" />
 </StackPanel>
 <StackPanel x:Name="SettingsFeaturesSection" Visibility="Collapsed">
-    <TextBlock Text="Features and optimizations" Style="{StaticResource FieldLabel}" />
-    <TextBlock Text="Toggle optional systems. Changes save automatically." Foreground="{DynamicResource Muted}" Margin="3,0,3,8" />
+    <TextBlock Text="Visual features" Style="{StaticResource FieldLabel}" />
+    <TextBlock Text="Core rendering and streaming optimizations run automatically." Foreground="{DynamicResource Muted}" Margin="3,0,3,8" />
     <DockPanel Margin="3,4,3,8">
         <CheckBox x:Name="ShowEditorGridBox" Content="Editor grid" IsChecked="True" Checked="GridSettings_Changed" Unchecked="GridSettings_Changed" />
         <ComboBox x:Name="GridSizeBox" Width="110" SelectionChanged="GridSettings_Changed" SelectedIndex="2">
@@ -191,27 +191,11 @@
         <CheckBox x:Name="RenderEditorOverlaysBox" Content="Outlines" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
         <CheckBox x:Name="EdgeDotsBox" Content="Edge dots" IsChecked="True" Checked="EdgeDots_Changed" Unchecked="EdgeDots_Changed" />
         <CheckBox x:Name="PixelCrispUpscalingBox" Content="Sharp upscale" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-        <CheckBox x:Name="CaveCullingBox" Content="Cave culling" IsChecked="True" Checked="CullingDiagnostics_Changed" Unchecked="CullingDiagnostics_Changed" />
-        <CheckBox x:Name="FrustumCullingBox" Content="Frustum culling" IsChecked="True" Checked="CullingDiagnostics_Changed" Unchecked="CullingDiagnostics_Changed" />
-        <CheckBox x:Name="RenderDistanceCullingBox" Content="Render-distance culling" ToolTip="Only applies horizontal and vertical distance limits; independent from the view frustum." IsChecked="True" Checked="CullingDiagnostics_Changed" Unchecked="CullingDiagnostics_Changed" />
-        <CheckBox x:Name="RegionFrustumCullingBox" Content="Region pre-cull" ToolTip="Disables the region-level early-out; per-chunk checks remain active." IsChecked="True" Checked="AdditionalRenderFeatures_Changed" Unchecked="AdditionalRenderFeatures_Changed" />
-        <CheckBox x:Name="RegionBatchingBox" Content="Region batching" ToolTip="Off submits each resident chunk separately and bypasses region submission ranges." IsChecked="True" Checked="AdditionalRenderFeatures_Changed" Unchecked="AdditionalRenderFeatures_Changed" />
-        <CheckBox x:Name="FrontToBackRegionSortingBox" Content="Front-to-back order" ToolTip="Sorts region submissions front to back. Off disables sorting." IsChecked="True" Checked="AdditionalRenderFeatures_Changed" Unchecked="AdditionalRenderFeatures_Changed" />
-        <CheckBox x:Name="StreamingRetentionBox" Content="Streaming buffer" ToolTip="Keeps an extra chunk buffer and look-ahead area resident outside the visible radius." IsChecked="True" Checked="StreamingRetention_Changed" Unchecked="StreamingRetention_Changed" />
         <CheckBox x:Name="BlockAmbientOcclusionBox" Content="Soft shadows" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
         <CheckBox x:Name="BlockSunlightShadingBox" Content="Sunlight" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
         <CheckBox x:Name="BlockAtmosphericFadeBox" Content="Far fade" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
         <CheckBox x:Name="NearestBlockTexturesBox" Content="Sharp textures" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
         <CheckBox x:Name="SmoothFarTexturesBox" Content="Smooth far textures" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-        <CheckBox x:Name="GreedyMeshingBox" Content="Greedy mesh" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-        <CheckBox x:Name="BlockFaceCullingBox" Content="Face culling" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-        <CheckBox x:Name="MicrovoxelLodBox" Content="Far detail" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-        <CheckBox x:Name="AdaptiveMeshWorkersBox" Content="Auto workers" IsChecked="True" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-        <CheckBox x:Name="EmergencyFallbackBox" Content="Auto lower quality" IsChecked="False" Checked="RenderTestOptions_Changed" Unchecked="RenderTestOptions_Changed" />
-        <CheckBox x:Name="RayProxyRenderingBox" Content="Ray proxy rendering (off = mesh fallback)" ToolTip="Builds complex blocks as ray proxies. Enabling it also enables the required ray proxy draw pass." IsChecked="True" Checked="RayProxyRendering_Changed" Unchecked="RayProxyRendering_Changed" />
-        <CheckBox x:Name="RayProxyDrawingBox" Content="Ray proxy draw pass" ToolTip="Required when ray proxy rendering is on. Turning this off switches complex blocks back to mesh fallback." IsChecked="True" Checked="RayProxyDrawing_Changed" Unchecked="RayProxyDrawing_Changed" />
-        <CheckBox x:Name="RayBoundsAccelerationBox" Content="Ray bounds acceleration" IsChecked="True" Checked="AdditionalRenderFeatures_Changed" Unchecked="AdditionalRenderFeatures_Changed" />
-        <CheckBox x:Name="MultiDrawSubmissionBox" Content="Multi-draw batching" IsChecked="True" Checked="AdditionalRenderFeatures_Changed" Unchecked="AdditionalRenderFeatures_Changed" />
     </UniformGrid>
 </StackPanel>
   <StackPanel x:Name="SettingsTimeSection" Visibility="Collapsed">
