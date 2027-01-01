@@ -200,18 +200,7 @@ public partial class MainWindow
             
             _emergencyFallbackEnabled = false;
             _rayProxyRenderingEnabled = true;
-            // Old settings could leave proxy generation enabled with its draw pass disabled.
-            // Keep existing worlds drawable by normalizing that incompatible combination.
             _rayProxyDrawingEnabled = true;
-            
-            
-            
-            
-            
-            
-            
-            
-            
             VoxelOpenGlRenderer.SetRayChunkDrawingEnabled(_rayProxyDrawingEnabled);
             _memoryBudgetGb = Math.Clamp(data.MemoryBudgetGb, 1,
                 MemoryBudget.MaximumGigabytesFor(CpuHardware.TotalPhysicalMemoryBytes));
