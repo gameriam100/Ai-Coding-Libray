@@ -194,10 +194,10 @@ public partial class MainWindow
             _blockAtmosphericFadeEnabled = applyVisualDefaults ? false : data.BlockAtmosphericFadeEnabled;
             _nearestBlockTexturesEnabled = data.NearestBlockTexturesEnabled;
             _smoothFarTexturesEnabled = data.SmoothFarTexturesEnabled;
-            
+
             _renderParticlesEnabled = data.RenderParticlesEnabled;
             _renderEditorOverlaysEnabled = restorePreviewOverlayDefaults || data.RenderEditorOverlaysEnabled;
-            
+
             _emergencyFallbackEnabled = false;
             _rayProxyRenderingEnabled = true;
             _rayProxyDrawingEnabled = true;
