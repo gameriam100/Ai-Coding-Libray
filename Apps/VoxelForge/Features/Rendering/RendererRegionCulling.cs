@@ -344,11 +344,9 @@ internal sealed partial class VoxelOpenGlRenderer
         Drawable,
         RenderDistance,
         Frustum,
-        Cave
     }
 
-    private ChunkCullReason GetChunkCullReason(in RenderChunkEntry chunk, in RenderFrustum frustum,
-        bool includeCaveCulling = true)
+    private ChunkCullReason GetChunkCullReason(in RenderChunkEntry chunk, in RenderFrustum frustum)
     {
         Vector3 center = new(chunk.ChunkX * 16f + 8f, chunk.ChunkY * 16f + 8f,
             chunk.ChunkZ * 16f + 8f);
@@ -414,10 +412,6 @@ internal sealed partial class VoxelOpenGlRenderer
                 case ChunkCullReason.RenderDistance:
                     ChunkLifecycleRecorder.RecordOnce("culled-render-distance", key);
                     renderDistanceCulled++;
-                    break;
-                case ChunkCullReason.Cave:
-                    ChunkLifecycleRecorder.RecordOnce("culled-cave", key);
-                    caveCulled++;
                     break;
                 default:
                     anyDrawable = true;
