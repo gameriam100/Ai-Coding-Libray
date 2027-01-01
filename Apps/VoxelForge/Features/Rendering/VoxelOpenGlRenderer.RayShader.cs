@@ -27,9 +27,6 @@ internal sealed partial class VoxelOpenGlRenderer
     internal static void SetRayChunkDrawingEnabled(bool enabled) =>
         Volatile.Write(ref _rayChunkDrawingEnabled, enabled ? 1 : 0);
 
-    internal static void SetRayChunkDrawingForDiagnostics(bool enabled) =>
-        SetRayChunkDrawingEnabled(enabled);
-
     [StructLayout(LayoutKind.Sequential)]
     private struct RayInstance
     {
