@@ -162,7 +162,6 @@ internal sealed partial class VoxelOpenGlRenderer
                     chunk.Region, chunk.RegionModel, range.FirstChunkIndex, range.ChunkCount));
             }
         }
-        UpdateCaveVisibility(camera, renderDistance, verticalRenderDistance);
 
         Vector3 forward = camera.Forward.LengthSquared > 1e-8f
             ? Vector3.Normalize(camera.Forward) : -Vector3.UnitZ;
@@ -357,9 +356,6 @@ internal sealed partial class VoxelOpenGlRenderer
             return ChunkCullReason.RenderDistance;
         if (FrustumCulling && !frustum.IntersectsViewFrustum(center, 13.8565f))
             return ChunkCullReason.Frustum;
-        if (includeCaveCulling && CaveCulling &&
-            !_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
-            return ChunkCullReason.Cave;
         return ChunkCullReason.Drawable;
     }
 
