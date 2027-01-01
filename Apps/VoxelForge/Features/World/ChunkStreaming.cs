@@ -78,10 +78,8 @@ public partial class MainWindow
         // travel margin and the look-ahead around the live streaming radius.
         const int travelMarginChunks = 4;
         StreamingFocus focus = _streamingFocus;
-        int lead = (int)Math.Ceiling(Math.Max(Math.Abs(focus.AheadX - focus.X), Math.Abs(focus.AheadZ - focus.Z)) /
-            RenderChunkSize);
         int horizontalCandidateRadius = checked((int)Math.Min(int.MaxValue,
-            Math.Abs((long)HorizontalRenderDistanceChunks) + travelMarginChunks + lead));
+            Math.Abs((long)HorizontalRenderDistanceChunks) + travelMarginChunks));
         int verticalCandidateRadius = checked((int)Math.Min(int.MaxValue,
             Math.Max(0L, VerticalRenderDistanceChunks) + travelMarginChunks));
         _gatheredChunkKeys = GetRenderableChunkKeys(
@@ -205,8 +203,6 @@ public partial class MainWindow
         int cameraChunkZ = (int)Math.Floor(camera.Z / RenderChunkSize);
         int horizontalRadiusChunks = HorizontalRenderDistanceChunks;
         int verticalRadiusChunks = VerticalRenderDistanceChunks;
-        int streamHorizontalRadiusChunks = horizontalRadiusChunks;
-        int streamVerticalRadiusChunks = verticalRadiusChunks;
         bool manifestChanged = _publishedChunkManifestRevision != _chunkManifestRevision;
         bool cameraChunkChanged = cameraChunkX != _lastStreamCameraChunkX ||
             cameraChunkY != _lastStreamCameraChunkY || cameraChunkZ != _lastStreamCameraChunkZ;
@@ -251,7 +247,7 @@ public partial class MainWindow
         // Schedule only the configured view distance; recently visited chunks use the mesh cache.
         bool Wanted(RenderChunkKey key) =>
             IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
-                streamHorizontalRadiusChunks, streamVerticalRadiusChunks);
+                horizontalRadiusChunks, verticalRadiusChunks);
         // Finished chunks that leave the view are cached, not removed; coming back costs nothing.
         bool removedAny = false;
         _chunkMeshRemovalBuffer.Clear();
