@@ -84,29 +84,13 @@ public partial class MainWindow
                 RenderChunksEnabled = _renderChunksEnabled,
                 GridRegionCacheEnabled = _gridRegionCacheEnabled,
                 PixelCrispUpscalingEnabled = _pixelCrispUpscalingEnabled,
-                GreedyMeshingEnabled = _greedyMeshingEnabled,
-                BlockFaceCullingEnabled = _blockFaceCullingEnabled,
                 BlockAmbientOcclusionEnabled = _blockAmbientOcclusionEnabled,
                 BlockSunlightShadingEnabled = _blockSunlightShadingEnabled,
                 BlockAtmosphericFadeEnabled = _blockAtmosphericFadeEnabled,
                 NearestBlockTexturesEnabled = _nearestBlockTexturesEnabled,
                 SmoothFarTexturesEnabled = _smoothFarTexturesEnabled,
-                MicrovoxelLodEnabled = _microvoxelLodEnabled,
                 RenderParticlesEnabled = _renderParticlesEnabled,
                 RenderEditorOverlaysEnabled = _renderEditorOverlaysEnabled,
-                AdaptiveMeshWorkersEnabled = _adaptiveMeshWorkersEnabled,
-                EmergencyFallbackEnabled = _emergencyFallbackEnabled,
-                RayProxyRenderingEnabled = _rayProxyRenderingEnabled,
-                RayProxyDrawingEnabled = _rayProxyDrawingEnabled,
-                CaveCullingEnabled = _caveCullingEnabled,
-                FrustumCullingEnabled = _frustumCullingEnabled,
-                RenderDistanceCullingEnabled = _renderDistanceCullingEnabled,
-                RayBoundsAccelerationEnabled = _rayBoundsAccelerationEnabled,
-                MultiDrawSubmissionEnabled = _multiDrawSubmissionEnabled,
-                RegionFrustumCullingEnabled = _regionFrustumCullingEnabled,
-                RegionBatchingEnabled = _regionBatchingEnabled,
-                FrontToBackRegionSortingEnabled = _frontToBackRegionSortingEnabled,
-                StreamingRetentionEnabled = _streamingRetentionEnabled,
                 GraphicsPreset = _graphicsPreset,
                 MemoryBudgetGb = _memoryBudgetGb,
                 SkyTime = _renderBackend.GetSkyTime() ?? _savedSkyTime,
@@ -203,40 +187,21 @@ public partial class MainWindow
             _renderChunksEnabled = restoreWorldRenderDefaults || data.RenderChunksEnabled;
             _gridRegionCacheEnabled = true;
             _pixelCrispUpscalingEnabled = data.PixelCrispUpscalingEnabled;
-            _greedyMeshingEnabled = data.GreedyMeshingEnabled;
-            _blockFaceCullingEnabled = data.BlockFaceCullingEnabled;
+            _greedyMeshingEnabled = true;
+            _blockFaceCullingEnabled = true;
             _blockAmbientOcclusionEnabled = data.BlockAmbientOcclusionEnabled;
             _blockSunlightShadingEnabled = applyVisualDefaults || data.SkylightLightingVersion < 1 || data.BlockSunlightShadingEnabled;
             _blockAtmosphericFadeEnabled = applyVisualDefaults ? false : data.BlockAtmosphericFadeEnabled;
             _nearestBlockTexturesEnabled = data.NearestBlockTexturesEnabled;
             _smoothFarTexturesEnabled = data.SmoothFarTexturesEnabled;
-            _microvoxelLodEnabled = data.MicrovoxelLodEnabled;
+
             _renderParticlesEnabled = data.RenderParticlesEnabled;
             _renderEditorOverlaysEnabled = restorePreviewOverlayDefaults || data.RenderEditorOverlaysEnabled;
-            _adaptiveMeshWorkersEnabled = data.AdaptiveMeshWorkersEnabled;
-            _emergencyFallbackEnabled = data.EmergencyFallbackEnabled;
-            _rayProxyRenderingEnabled = data.RayProxyRenderingEnabled;
-            // Old settings could leave proxy generation enabled with its draw pass disabled.
-            // Keep existing worlds drawable by normalizing that incompatible combination.
-            _rayProxyDrawingEnabled = data.RayProxyDrawingEnabled || data.RayProxyRenderingEnabled;
-            _caveCullingEnabled = data.CaveCullingEnabled;
-            _frustumCullingEnabled = data.FrustumCullingEnabled;
-            _renderDistanceCullingEnabled = data.RenderDistanceCullingEnabled;
-            _rayBoundsAccelerationEnabled = data.RayBoundsAccelerationEnabled;
-            _multiDrawSubmissionEnabled = data.MultiDrawSubmissionEnabled;
-            _regionFrustumCullingEnabled = data.RegionFrustumCullingEnabled;
-            _regionBatchingEnabled = data.RegionBatchingEnabled;
-            _frontToBackRegionSortingEnabled = data.FrontToBackRegionSortingEnabled;
-            _streamingRetentionEnabled = data.StreamingRetentionEnabled;
-            VoxelOpenGlRenderer.CaveCulling = _caveCullingEnabled;
-            VoxelOpenGlRenderer.FrustumCulling = _frustumCullingEnabled;
-            VoxelOpenGlRenderer.RenderDistanceCulling = _renderDistanceCullingEnabled;
-            VoxelOpenGlRenderer.SetRayBoundsAccelerationEnabled(_rayBoundsAccelerationEnabled);
+
+            _emergencyFallbackEnabled = false;
+            _rayProxyRenderingEnabled = true;
+            _rayProxyDrawingEnabled = true;
             VoxelOpenGlRenderer.SetRayChunkDrawingEnabled(_rayProxyDrawingEnabled);
-            VoxelOpenGlRenderer.MultiDrawSubmissionEnabled = _multiDrawSubmissionEnabled;
-            VoxelOpenGlRenderer.RegionFrustumCulling = _regionFrustumCullingEnabled;
-            VoxelOpenGlRenderer.RegionBatchingEnabled = _regionBatchingEnabled;
-            VoxelOpenGlRenderer.FrontToBackRegionSortingEnabled = _frontToBackRegionSortingEnabled;
             _memoryBudgetGb = Math.Clamp(data.MemoryBudgetGb, 1,
                 MemoryBudget.MaximumGigabytesFor(CpuHardware.TotalPhysicalMemoryBytes));
             _graphicsPreset = data.GraphicsPreset is "Auto" or "Low" or "Medium" or "High" or "Very High" or "Custom"
@@ -298,29 +263,13 @@ public partial class MainWindow
         RenderGridPassBox.IsChecked = _renderGridEnabled;
         RenderChunksBox.IsChecked = _renderChunksEnabled;
         PixelCrispUpscalingBox.IsChecked = _pixelCrispUpscalingEnabled;
-        GreedyMeshingBox.IsChecked = _greedyMeshingEnabled;
-        BlockFaceCullingBox.IsChecked = _blockFaceCullingEnabled;
         BlockAmbientOcclusionBox.IsChecked = _blockAmbientOcclusionEnabled;
         BlockSunlightShadingBox.IsChecked = _blockSunlightShadingEnabled;
         BlockAtmosphericFadeBox.IsChecked = _blockAtmosphericFadeEnabled;
         NearestBlockTexturesBox.IsChecked = _nearestBlockTexturesEnabled;
         SmoothFarTexturesBox.IsChecked = _smoothFarTexturesEnabled;
-        MicrovoxelLodBox.IsChecked = _microvoxelLodEnabled;
         RenderParticlesBox.IsChecked = _renderParticlesEnabled;
         RenderEditorOverlaysBox.IsChecked = _renderEditorOverlaysEnabled;
-        AdaptiveMeshWorkersBox.IsChecked = _adaptiveMeshWorkersEnabled;
-        EmergencyFallbackBox.IsChecked = _emergencyFallbackEnabled;
-        RayProxyRenderingBox.IsChecked = _rayProxyRenderingEnabled;
-        RayProxyDrawingBox.IsChecked = _rayProxyDrawingEnabled;
-        CaveCullingBox.IsChecked = _caveCullingEnabled;
-        FrustumCullingBox.IsChecked = _frustumCullingEnabled;
-        RenderDistanceCullingBox.IsChecked = _renderDistanceCullingEnabled;
-        RayBoundsAccelerationBox.IsChecked = _rayBoundsAccelerationEnabled;
-        MultiDrawSubmissionBox.IsChecked = _multiDrawSubmissionEnabled;
-        RegionFrustumCullingBox.IsChecked = _regionFrustumCullingEnabled;
-        RegionBatchingBox.IsChecked = _regionBatchingEnabled;
-        FrontToBackRegionSortingBox.IsChecked = _frontToBackRegionSortingEnabled;
-        StreamingRetentionBox.IsChecked = _streamingRetentionEnabled;
         MemoryBudgetSlider.Maximum = MemoryBudget.MaximumGigabytesFor(CpuHardware.TotalPhysicalMemoryBytes);
         MemoryBudgetSlider.Value = _memoryBudgetGb;
         MemoryBudgetValue.Text = $"{_memoryBudgetGb} GB";

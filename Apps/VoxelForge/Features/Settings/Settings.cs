@@ -76,32 +76,21 @@ public partial class MainWindow
         bool wasChunkRenderingEnabled = _renderChunksEnabled;
         _renderChunksEnabled = RenderChunksBox.IsChecked == true;
         _pixelCrispUpscalingEnabled = PixelCrispUpscalingBox.IsChecked == true;
-        bool meshingChanged = _greedyMeshingEnabled != (GreedyMeshingBox.IsChecked == true) ||
-            _blockFaceCullingEnabled != (BlockFaceCullingBox.IsChecked == true) ||
+        bool meshingChanged =
             _blockAmbientOcclusionEnabled != (BlockAmbientOcclusionBox.IsChecked == true) ||
             _blockSunlightShadingEnabled != (BlockSunlightShadingBox.IsChecked == true);
-        _greedyMeshingEnabled = GreedyMeshingBox.IsChecked == true;
-        _blockFaceCullingEnabled = BlockFaceCullingBox.IsChecked == true;
         _blockAmbientOcclusionEnabled = BlockAmbientOcclusionBox.IsChecked == true;
         _blockSunlightShadingEnabled = BlockSunlightShadingBox.IsChecked == true;
         _blockAtmosphericFadeEnabled = BlockAtmosphericFadeBox.IsChecked == true;
         _nearestBlockTexturesEnabled = NearestBlockTexturesBox.IsChecked == true;
         _smoothFarTexturesEnabled = SmoothFarTexturesBox.IsChecked == true;
-        _microvoxelLodEnabled = MicrovoxelLodBox.IsChecked == true;
         _renderParticlesEnabled = RenderParticlesBox.IsChecked == true;
         bool editorOverlaysWereEnabled = _renderEditorOverlaysEnabled;
         _renderEditorOverlaysEnabled = RenderEditorOverlaysBox.IsChecked == true;
         if (_renderEditorOverlaysEnabled && !editorOverlaysWereEnabled)
             UpdatePreview(_lastPreviewPoint, minimumIntervalMilliseconds: 0);
-        _adaptiveMeshWorkersEnabled = AdaptiveMeshWorkersBox.IsChecked == true;
-        if (!_adaptiveMeshWorkersEnabled)
-            _cpuWorkerScheduler.SetFixedLimit(MaximumConcurrentChunkBuildJobs);
-        _emergencyFallbackEnabled = EmergencyFallbackBox.IsChecked == true;
-        if (!_emergencyFallbackEnabled)
-            _emergencyQualityFallbackActive = false;
         UpdateResourceMonitorLifecycle();
-        // These options affect mesh data only. Keep the current GPU meshes visible
-        // until each replacement has been built and uploaded successfully.
+        // Core meshing options stay enabled. Only these lighting choices require rebuilding.
         if (meshingChanged) RemeshBuiltChunks();
         if (wasChunkRenderingEnabled != _renderChunksEnabled)
         {
@@ -117,79 +106,6 @@ public partial class MainWindow
         }
         RequestViewportRender();
         SaveUserSettings();
-    }
-
-    private void RayProxyRendering_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_suppressUiEvents || !IsLoaded) return;
-        bool enabled = RayProxyRenderingBox.IsChecked == true;
-        if (_rayProxyRenderingEnabled == enabled && (!enabled || _rayProxyDrawingEnabled)) return;
-        _rayProxyRenderingEnabled = enabled;
-        if (enabled && !_rayProxyDrawingEnabled)
-        {
-            _rayProxyDrawingEnabled = true;
-            RayProxyDrawingBox.IsChecked = true;
-        }
-        VoxelOpenGlRenderer.SetRayChunkDrawingEnabled(_rayProxyDrawingEnabled);
-        RemeshBuiltChunks();
-        RequestViewportRender();
-        SaveUserSettingsNow();
-    }
-
-    private void RayProxyDrawing_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_suppressUiEvents || !IsLoaded) return;
-        bool enabled = RayProxyDrawingBox.IsChecked == true;
-        if (_rayProxyDrawingEnabled == enabled) return;
-        _rayProxyDrawingEnabled = enabled;
-        if (!enabled && _rayProxyRenderingEnabled)
-        {
-            _rayProxyRenderingEnabled = false;
-            RayProxyRenderingBox.IsChecked = false;
-            RemeshBuiltChunks();
-        }
-        VoxelOpenGlRenderer.SetRayChunkDrawingEnabled(enabled);
-        RequestViewportRender();
-        SaveUserSettingsNow();
-    }
-
-    private void StreamingRetention_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_suppressUiEvents || !IsLoaded) return;
-        _streamingRetentionEnabled = StreamingRetentionBox.IsChecked == true;
-        _chunkBuildQueueDirty = true;
-        UpdateChunkVisibility(force: true);
-        SaveUserSettingsNow();
-    }
-
-    private void CullingDiagnostics_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_suppressUiEvents || !IsLoaded) return;
-        _caveCullingEnabled = CaveCullingBox.IsChecked == true;
-        _frustumCullingEnabled = FrustumCullingBox.IsChecked == true;
-        _renderDistanceCullingEnabled = RenderDistanceCullingBox.IsChecked == true;
-        VoxelOpenGlRenderer.CaveCulling = _caveCullingEnabled;
-        VoxelOpenGlRenderer.FrustumCulling = _frustumCullingEnabled;
-        VoxelOpenGlRenderer.RenderDistanceCulling = _renderDistanceCullingEnabled;
-        RequestViewportRender();
-        SaveUserSettingsNow();
-    }
-
-    private void AdditionalRenderFeatures_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_suppressUiEvents || !IsLoaded) return;
-        _rayBoundsAccelerationEnabled = RayBoundsAccelerationBox.IsChecked == true;
-        _multiDrawSubmissionEnabled = MultiDrawSubmissionBox.IsChecked == true;
-        _regionFrustumCullingEnabled = RegionFrustumCullingBox.IsChecked == true;
-        _regionBatchingEnabled = RegionBatchingBox.IsChecked == true;
-        _frontToBackRegionSortingEnabled = FrontToBackRegionSortingBox.IsChecked == true;
-        VoxelOpenGlRenderer.SetRayBoundsAccelerationEnabled(_rayBoundsAccelerationEnabled);
-        VoxelOpenGlRenderer.MultiDrawSubmissionEnabled = _multiDrawSubmissionEnabled;
-        VoxelOpenGlRenderer.RegionFrustumCulling = _regionFrustumCullingEnabled;
-        VoxelOpenGlRenderer.RegionBatchingEnabled = _regionBatchingEnabled;
-        VoxelOpenGlRenderer.FrontToBackRegionSortingEnabled = _frontToBackRegionSortingEnabled;
-        RequestViewportRender();
-        SaveUserSettingsNow();
     }
 
     private void GraphicsPreset_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -268,9 +184,8 @@ public partial class MainWindow
         }
 
         // These are baked into the chunk meshes and their light.
-        bool remesh = (_greedyMeshingEnabled, _blockFaceCullingEnabled, _blockAmbientOcclusionEnabled,
-            _blockSunlightShadingEnabled) != (true, true, ambientOcclusion, sunlightShading) &&
-            _chunkMeshesKnown.Count > 0;
+        bool remesh = (_blockAmbientOcclusionEnabled, _blockSunlightShadingEnabled) !=
+            (ambientOcclusion, sunlightShading) && _chunkMeshesKnown.Count > 0;
         _graphicsPresetInitialized = true;
         bool wasSuppressed = _suppressUiEvents;
         _suppressUiEvents = true;
@@ -294,7 +209,6 @@ public partial class MainWindow
         _smoothFarTexturesEnabled = false;
         _renderParticlesEnabled = particles;
         _renderEditorOverlaysEnabled = true;
-        _adaptiveMeshWorkersEnabled = true;
         _emergencyFallbackEnabled = false;
 
         HorizontalRenderDistanceSlider.Value = renderDistanceChunks;
@@ -311,8 +225,6 @@ public partial class MainWindow
         RenderSkyBox.IsChecked = _renderSkyEnabled;
         RenderVoidBox.IsChecked = _renderVoidEnabled;
         RenderChunksBox.IsChecked = _renderChunksEnabled;
-        GreedyMeshingBox.IsChecked = _greedyMeshingEnabled;
-        BlockFaceCullingBox.IsChecked = _blockFaceCullingEnabled;
         BlockAmbientOcclusionBox.IsChecked = _blockAmbientOcclusionEnabled;
         BlockSunlightShadingBox.IsChecked = _blockSunlightShadingEnabled;
         BlockAtmosphericFadeBox.IsChecked = _blockAtmosphericFadeEnabled;
@@ -320,8 +232,6 @@ public partial class MainWindow
         SmoothFarTexturesBox.IsChecked = _smoothFarTexturesEnabled;
         RenderParticlesBox.IsChecked = _renderParticlesEnabled;
         RenderEditorOverlaysBox.IsChecked = _renderEditorOverlaysEnabled;
-        AdaptiveMeshWorkersBox.IsChecked = _adaptiveMeshWorkersEnabled;
-        EmergencyFallbackBox.IsChecked = _emergencyFallbackEnabled;
         _suppressUiEvents = wasSuppressed;
         if (remesh) RemeshBuiltChunks();
 

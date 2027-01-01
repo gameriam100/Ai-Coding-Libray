@@ -33,7 +33,7 @@ public partial class MainWindow
 
     /// <summary>Blocks beyond which a region is drawn as one far mesh; 0 when it never is.</summary>
     private float FarSwitchDistance(int pixelWidth) =>
-        _microvoxelLodEnabled && CurrentCamera is PerspectiveCamera camera
+        CurrentCamera is PerspectiveCamera camera
             ? RegionLod.SwitchDistance(pixelWidth * _renderResolutionScale, camera.FieldOfView * Math.PI / 180.0,
                 _hardwareTuning.Tier switch { HardwareTier.Low => 0.75, HardwareTier.High => 1.25, _ => 1.0 })
             : 0f;

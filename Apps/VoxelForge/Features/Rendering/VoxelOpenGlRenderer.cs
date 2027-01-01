@@ -69,8 +69,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     private readonly List<RenderChunkEntry> _residentChunks = new();
     private readonly List<RenderRegionEntry> _residentRegions = new();
     private readonly List<RenderRegionEntry> _frontToBackRegions = new();
-    private Vector3 _regionSortCameraPosition;
-    private readonly Comparison<RenderRegionEntry> _frontToBackRegionComparer;
     private int _chunkVao;
     private int _chunkVbo;
     private int _chunkEbo;
@@ -188,7 +186,6 @@ internal sealed partial class VoxelOpenGlRenderer : IVoxelRenderBackend
     internal static volatile bool RenderDistanceCulling = true;
     internal static volatile bool RegionFrustumCulling = true;
     internal static volatile bool RegionBatchingEnabled = true;
-    internal static volatile bool FrontToBackRegionSortingEnabled = true;
     internal static volatile bool MultiDrawSubmissionEnabled = true;
     private bool _initialized;
     private int _initializationStage;

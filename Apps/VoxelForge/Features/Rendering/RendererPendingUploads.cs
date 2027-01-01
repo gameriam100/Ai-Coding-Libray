@@ -107,7 +107,6 @@ internal sealed partial class VoxelOpenGlRenderer
             ClearFarRegions();
             ClearRayChunks();
             ClearChunkLight();
-            _visibility.Clear();
             foreach (var old in _chunks.Values)
                 DeleteChunkGpuMesh(old);
             _chunks.Clear();
@@ -123,7 +122,6 @@ internal sealed partial class VoxelOpenGlRenderer
                 SetFarChunk(key, null);
                 RemoveRayChunk(key);
                 RemoveChunkLight(key);
-                _visibility.Remove(key);
                 if (_chunks.Remove(key, out var old))
                     DeleteChunkGpuMesh(old);
             }
@@ -315,7 +313,6 @@ internal sealed partial class VoxelOpenGlRenderer
             RemoveRayChunk(key);
             RemoveChunkLight(key);
             // A chunk without faces can still block the view (solid rock).
-            _visibility.Set(key, mesh.Connectivity);
             if (_chunks.Remove(key, out var emptyOld))
             {
                 RemoveResidentChunkEntry(key);
@@ -390,7 +387,6 @@ internal sealed partial class VoxelOpenGlRenderer
 
         var uploaded = new ChunkGpuMesh(offset, mesh.VertexCount, mesh.IndexCount, capacity,
             lightSlot, mesh.FarOnly);
-        _visibility.Set(key, mesh.Connectivity);
         UpsertResidentChunkEntry(key, uploaded);
         _chunks[key] = uploaded;
         if (mesh.Ray is not null) ThreeDBlockLog.Note("upload", key, "ray data stored");

@@ -59,7 +59,7 @@ public partial class MainWindow
     private void OnPerformancePhaseWindowCompleted(PerformancePhaseSnapshot phaseWindow)
     {
         _lastPerformancePhaseWindow = phaseWindow;
-        if (_benchmarkRunning || !_adaptiveMeshWorkersEnabled) return;
+        if (_benchmarkRunning) return;
         _lastPerformancePhaseWindowUtc = DateTime.UtcNow;
         bool backlog = _chunkBuildQueueDirty || _urgentChunkBuilds.Count > 0;
         CpuWorkerAdjustment adjustment = _cpuWorkerScheduler.Evaluate(
@@ -507,7 +507,7 @@ public partial class MainWindow
                 RenderTests = new { _renderSkyEnabled, _renderVoidEnabled, _renderFloorEnabled, _renderGridEnabled, _renderChunksEnabled,
                     _gridRegionCacheEnabled, _greedyMeshingEnabled,
                     _blockFaceCullingEnabled, _blockAmbientOcclusionEnabled, _blockSunlightShadingEnabled, _blockAtmosphericFadeEnabled,
-                    _pixelCrispUpscalingEnabled, _nearestBlockTexturesEnabled, _renderParticlesEnabled, _renderEditorOverlaysEnabled, _adaptiveMeshWorkersEnabled,
+                    _pixelCrispUpscalingEnabled, _nearestBlockTexturesEnabled, _renderParticlesEnabled, _renderEditorOverlaysEnabled,
                     _emergencyFallbackEnabled },
                 GridVisible = _showEditorGrid,
                 GridDetail = _gridDetail,

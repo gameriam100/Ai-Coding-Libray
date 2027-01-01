@@ -210,7 +210,7 @@ public partial class MainWindow
         var item = BenchmarkRenderPlan[_benchmarkStageIndex];
         _benchmarkRenderStage = item.Stage;
         VoxelOpenGlRenderer.SetRayChunkDrawingForDiagnostics(
-            _benchmarkRenderStage != BenchmarkRenderStage.CurrentSettingsWithoutRayProxies);
+            _benchmarkRenderStage != BenchmarkRenderStage.CurrentSettingsWithoutRayProxies &&
             _benchmarkStageIndex != 1 && _benchmarkOriginalRayDrawingEnabled);
         _benchmarkStageStartTimestamp = Stopwatch.GetTimestamp();
         _benchmarkMeasureStartTimestamp = _benchmarkStageStartTimestamp + (long)(0.25 * Stopwatch.Frequency);

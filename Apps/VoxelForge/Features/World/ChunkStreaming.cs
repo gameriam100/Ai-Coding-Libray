@@ -74,22 +74,13 @@ public partial class MainWindow
         _lastChunkPrioritySortX = cameraChunkX;
         _lastChunkPrioritySortY = cameraChunkY;
         _lastChunkPrioritySortZ = cameraChunkZ;
-        // Gathering is deferred until the camera has travelled four chunks. Include that
-        // travel margin and the look-ahead around the live streaming radius.
+        // Gathering is deferred until the camera has travelled four chunks.
+        // Include that margin so the candidate list stays current.
         const int travelMarginChunks = 4;
-        StreamingFocus focus = _streamingFocus;
-        int lead = (int)Math.Ceiling(Math.Max(Math.Abs(focus.AheadX - focus.X), Math.Abs(focus.AheadZ - focus.Z)) /
-            RenderChunkSize);
-        int horizontalCandidateRadius = checked(
-            (int)Math.Min(int.MaxValue,
-                Math.Abs((long)HorizontalRenderDistanceChunks) +
-                ChunkStreamingRetentionPolicy.EffectiveBuffer(_streamingRetentionEnabled, MemoryBudget.RetentionBufferChunks) +
-                travelMarginChunks + lead));
-        int verticalCandidateRadius = checked(
-            (int)Math.Min(int.MaxValue,
-                Math.Max(0L, VerticalRenderDistanceChunks) +
-                ChunkStreamingRetentionPolicy.EffectiveBuffer(_streamingRetentionEnabled, MemoryBudget.RetentionBufferChunks) +
-                travelMarginChunks));
+        int horizontalCandidateRadius = checked((int)Math.Min(int.MaxValue,
+            Math.Abs((long)HorizontalRenderDistanceChunks) + travelMarginChunks));
+        int verticalCandidateRadius = checked((int)Math.Min(int.MaxValue,
+            Math.Max(0L, VerticalRenderDistanceChunks) + travelMarginChunks));
         _gatheredChunkKeys = GetRenderableChunkKeys(
             cameraChunkX, cameraChunkY, cameraChunkZ,
             horizontalCandidateRadius, verticalCandidateRadius);
@@ -211,17 +202,11 @@ public partial class MainWindow
         int cameraChunkZ = (int)Math.Floor(camera.Z / RenderChunkSize);
         int horizontalRadiusChunks = HorizontalRenderDistanceChunks;
         int verticalRadiusChunks = VerticalRenderDistanceChunks;
-        int retentionBufferChunks = ChunkStreamingRetentionPolicy.EffectiveBuffer(
-            _streamingRetentionEnabled, MemoryBudget.RetentionBufferChunks);
-        int streamHorizontalRadiusChunks = horizontalRadiusChunks + retentionBufferChunks;
-        int streamVerticalRadiusChunks = verticalRadiusChunks + retentionBufferChunks;
         bool manifestChanged = _publishedChunkManifestRevision != _chunkManifestRevision;
         bool cameraChunkChanged = cameraChunkX != _lastStreamCameraChunkX ||
             cameraChunkY != _lastStreamCameraChunkY || cameraChunkZ != _lastStreamCameraChunkZ;
-        bool retentionChanged = retentionBufferChunks != _lastStreamRetentionBufferChunks;
         bool rangeChanged = horizontalRadiusChunks != _lastStreamRenderRadius ||
-            verticalRadiusChunks != _lastStreamVerticalRenderRadius ||
-            retentionChanged;
+            verticalRadiusChunks != _lastStreamVerticalRenderRadius;
 
         if (manifestChanged)
             _publishedChunkManifestRevision = _chunkManifestRevision;
@@ -244,7 +229,6 @@ public partial class MainWindow
             _lastStreamCameraChunkZ = cameraChunkZ;
             _lastStreamRenderRadius = horizontalRadiusChunks;
             _lastStreamVerticalRenderRadius = verticalRadiusChunks;
-            _lastStreamRetentionBufferChunks = retentionBufferChunks;
             _chunkBuildQueueDirty = true;
             if (gatherDue) GatherChunkCandidates(cameraChunkX, cameraChunkY, cameraChunkZ);
             else if (orderStale) RequestChunkPrioritySort();
@@ -259,22 +243,10 @@ public partial class MainWindow
             (!_chunkBuildQueueDirty || _chunkStreamingTimer.IsEnabled))
             return;
 
-        // Retain and prebuild one chunk ring beyond the visible radius. This prevents
-        // chunks at the edge of the view from being evicted and rebuilt as the player
-        // moves across chunk boundaries, while keeping residency bounded.
-        // Chunks around the predicted position are loaded early, unless memory is short.
-        int aheadChunkX = StreamingPolicy.Chunk(focus.AheadX), aheadChunkY = StreamingPolicy.Chunk(focus.AheadY),
-            aheadChunkZ = StreamingPolicy.Chunk(focus.AheadZ);
-        bool lookAhead = ChunkStreamingRetentionPolicy.ShouldLookAhead(
-            _streamingRetentionEnabled,
-            MemoryBudget.ViewRadiusCap == int.MaxValue,
-            MemoryBudget.Pressure == MemoryPressure.Normal,
-            aheadChunkX != cameraChunkX || aheadChunkY != cameraChunkY || aheadChunkZ != cameraChunkZ);
+        // Schedule only the configured view distance; recently visited chunks use the mesh cache.
         bool Wanted(RenderChunkKey key) =>
             IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
-                streamHorizontalRadiusChunks, streamVerticalRadiusChunks) ||
-            (lookAhead && IsChunkWithinRenderRange(key, aheadChunkX, aheadChunkY, aheadChunkZ,
-                horizontalRadiusChunks, verticalRadiusChunks));
+                horizontalRadiusChunks, verticalRadiusChunks);
         // Finished chunks that leave the view are cached, not removed; coming back costs nothing.
         bool removedAny = false;
         _chunkMeshRemovalBuffer.Clear();

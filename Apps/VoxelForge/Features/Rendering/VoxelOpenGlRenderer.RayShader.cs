@@ -27,9 +27,6 @@ internal sealed partial class VoxelOpenGlRenderer
     internal static void SetRayChunkDrawingEnabled(bool enabled) =>
         Volatile.Write(ref _rayChunkDrawingEnabled, enabled ? 1 : 0);
 
-    internal static void SetRayChunkDrawingForDiagnostics(bool enabled) =>
-        SetRayChunkDrawingEnabled(enabled);
-
     [StructLayout(LayoutKind.Sequential)]
     private struct RayInstance
     {
@@ -409,8 +406,6 @@ internal sealed partial class VoxelOpenGlRenderer
         Vector3 forward, Vector3 pixelRight, Vector3 pixelUp,
         Vector3 sunDirection, float ambientIntensity, float directIntensity, Vector3 sunColor)
     {
-        if (Volatile.Read(ref _rayChunkDrawingEnabled) == 0 || _rayPlain.Handle == 0 || _rayChunks.Count == 0)
-        {
         if (Volatile.Read(ref _rayChunkDrawingEnabled) == 0 ||
             _rayPlain.Handle == 0 || _rayChunks.Count == 0)
         {
@@ -443,22 +438,11 @@ internal sealed partial class VoxelOpenGlRenderer
                 ThreeDBlockLog.Note("draw", key, "skipped: far view is showing");
                 continue;
             }
-            // Ray volumes already stop at opaque cube cells and use their own
-            // proxy-room visibility. The coarse chunk graph can hide them when a
-            // later chunk changes cube connectivity, so keep only distance/frustum tests.
-            if (CaveCulling && !_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
-                ChunkLifecycleRecorder.RecordOnce("ray-cave-culling-bypassed", key,
-                    ray.Volume.Boxes.Length, ray.Volume.Shapes.Length,
-                    "ray traversal uses per-cell occlusion; coarse chunk cave culling skipped");
-            ChunkCullReason cullReason = GetChunkCullReason(chunk, frustum, includeCaveCulling: false);
+            ChunkCullReason cullReason = GetChunkCullReason(chunk, frustum);
             if (cullReason != ChunkCullReason.Drawable)
             {
                 switch (cullReason)
                 {
-                    case ChunkCullReason.Cave:
-                        ChunkLifecycleRecorder.RecordOnce("ray-skipped-cave", key);
-                        ThreeDBlockLog.Note("draw", key, "skipped: cave culling");
-                        break;
                     case ChunkCullReason.RenderDistance:
                         ChunkLifecycleRecorder.RecordOnce("ray-skipped-distance", key);
                         break;

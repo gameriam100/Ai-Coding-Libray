@@ -154,29 +154,13 @@ public partial class MainWindow : Window
         public bool RenderChunksEnabled { get; set; } = true;
         public bool GridRegionCacheEnabled { get; set; } = true;
         public bool PixelCrispUpscalingEnabled { get; set; } = true;
-        public bool GreedyMeshingEnabled { get; set; } = true;
-        public bool BlockFaceCullingEnabled { get; set; } = true;
         public bool BlockAmbientOcclusionEnabled { get; set; } = true;
         public bool BlockSunlightShadingEnabled { get; set; } = true;
         public bool BlockAtmosphericFadeEnabled { get; set; }
         public bool NearestBlockTexturesEnabled { get; set; } = true;
         public bool SmoothFarTexturesEnabled { get; set; }
-        public bool MicrovoxelLodEnabled { get; set; } = true;
         public bool RenderParticlesEnabled { get; set; } = true;
         public bool RenderEditorOverlaysEnabled { get; set; } = true;
-        public bool AdaptiveMeshWorkersEnabled { get; set; } = true;
-        public bool EmergencyFallbackEnabled { get; set; }
-        public bool RayProxyRenderingEnabled { get; set; } = true;
-        public bool RayProxyDrawingEnabled { get; set; } = true;
-        public bool CaveCullingEnabled { get; set; } = true;
-        public bool FrustumCullingEnabled { get; set; } = true;
-        public bool RenderDistanceCullingEnabled { get; set; } = true;
-        public bool RayBoundsAccelerationEnabled { get; set; } = true;
-        public bool MultiDrawSubmissionEnabled { get; set; } = true;
-        public bool RegionFrustumCullingEnabled { get; set; } = true;
-        public bool RegionBatchingEnabled { get; set; } = true;
-        public bool FrontToBackRegionSortingEnabled { get; set; } = true;
-        public bool StreamingRetentionEnabled { get; set; } = true;
         public string GraphicsPreset { get; set; } = "";
         public int MemoryBudgetGb { get; set; } = 2;
         public double? SkyTime { get; set; }

@@ -5,16 +5,6 @@ using OpenTK.Mathematics;
 namespace VoxelForge.Native;
 internal sealed partial class VoxelOpenGlRenderer
 {
-    private int CompareRegionsFrontToBack(RenderRegionEntry left, RenderRegionEntry right)
-    {
-        Vector3 leftCenter = new(left.Region.X * 32f + 16f, left.Region.Y * 32f + 16f, left.Region.Z * 32f + 16f);
-        Vector3 rightCenter = new(right.Region.X * 32f + 16f, right.Region.Y * 32f + 16f, right.Region.Z * 32f + 16f);
-        float leftDistance = (leftCenter - _regionSortCameraPosition).LengthSquared;
-        float rightDistance = (rightCenter - _regionSortCameraPosition).LengthSquared;
-        int distanceOrder = leftDistance.CompareTo(rightDistance);
-        return distanceOrder != 0 ? distanceOrder : CompareRegionKeys(left.Region, right.Region);
-    }
-
     // Built once per render frame. All chunk/region tests reuse these camera values,
     // avoiding per-chunk trigonometry and square roots in the hot draw loop.
     private readonly struct RenderFrustum
@@ -157,7 +147,6 @@ internal sealed partial class VoxelOpenGlRenderer
             _farMultiDrawBaseVertices = new int[residentChunkCount];
         }
 
-        _regionSortCameraPosition = camera.Position;
         _frontToBackRegions.Clear();
         if (regionBatching)
         {
@@ -173,9 +162,6 @@ internal sealed partial class VoxelOpenGlRenderer
                     chunk.Region, chunk.RegionModel, range.FirstChunkIndex, range.ChunkCount));
             }
         }
-        if (regionBatching && FrontToBackRegionSortingEnabled)
-            _frontToBackRegions.Sort(_frontToBackRegionComparer);
-        UpdateCaveVisibility(camera, renderDistance, verticalRenderDistance);
 
         Vector3 forward = camera.Forward.LengthSquared > 1e-8f
             ? Vector3.Normalize(camera.Forward) : -Vector3.UnitZ;
@@ -358,11 +344,9 @@ internal sealed partial class VoxelOpenGlRenderer
         Drawable,
         RenderDistance,
         Frustum,
-        Cave
     }
 
-    private ChunkCullReason GetChunkCullReason(in RenderChunkEntry chunk, in RenderFrustum frustum,
-        bool includeCaveCulling = true)
+    private ChunkCullReason GetChunkCullReason(in RenderChunkEntry chunk, in RenderFrustum frustum)
     {
         Vector3 center = new(chunk.ChunkX * 16f + 8f, chunk.ChunkY * 16f + 8f,
             chunk.ChunkZ * 16f + 8f);
@@ -370,9 +354,6 @@ internal sealed partial class VoxelOpenGlRenderer
             return ChunkCullReason.RenderDistance;
         if (FrustumCulling && !frustum.IntersectsViewFrustum(center, 13.8565f))
             return ChunkCullReason.Frustum;
-        if (includeCaveCulling && CaveCulling &&
-            !_visibility.IsVisible(chunk.ChunkX, chunk.ChunkY, chunk.ChunkZ))
-            return ChunkCullReason.Cave;
         return ChunkCullReason.Drawable;
     }
 
@@ -431,10 +412,6 @@ internal sealed partial class VoxelOpenGlRenderer
                 case ChunkCullReason.RenderDistance:
                     ChunkLifecycleRecorder.RecordOnce("culled-render-distance", key);
                     renderDistanceCulled++;
-                    break;
-                case ChunkCullReason.Cave:
-                    ChunkLifecycleRecorder.RecordOnce("culled-cave", key);
-                    caveCulled++;
                     break;
                 default:
                     anyDrawable = true;

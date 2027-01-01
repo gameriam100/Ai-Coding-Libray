@@ -398,10 +398,9 @@ public partial class MainWindow
                     }
 
                     byte[]? light = null;
-                    ushort connectivity = ChunkVisibilityGraph.AllConnected;
+                    // Cave visibility culling is disabled; avoid the per-chunk flood fill.
+                    ushort connectivity = 0x7FFF;
                     bool anyLight = occupancyColumns.Length > 0 || lightSources.Length > 0;
-                    if (cells.Length > 0)
-                        connectivity = ComputeChunkConnectivity(occupancy);
                     if (anyLight)
                     {
                         byte[] lightOccupancy = occupancy;
@@ -591,16 +590,6 @@ public partial class MainWindow
     /// <summary>Brightness of a solid cell next to lit air: sets how dark corners get.</summary>
     private const float CornerShadeFactor = 0.7f;
     private readonly HashSet<RenderChunkKey> _chunksWithCoveredAir = new();
-
-    private static ushort ComputeChunkConnectivity(byte[] occupancy)
-    {
-        var opaque = new bool[4096];
-        for (int z = 0, i = 0; z < 16; z++)
-        for (int y = 0; y < 16; y++)
-        for (int x = 0; x < 16; x++, i++)
-            opaque[i] = occupancy[x + 1 + 18 * (y + 1 + 18 * (z + 1))] != 0;
-        return ChunkVisibilityGraph.ComputeConnectivity(opaque);
-    }
 
     private static byte[] BuildPaddedOccupancy(byte[] halo, int originY, int minY, int maxY,
         ChunkOccupancyColumnSnapshot[] columns, CancellationToken token)
