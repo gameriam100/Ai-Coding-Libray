@@ -248,10 +248,7 @@ public partial class MainWindow
             (!_chunkBuildQueueDirty || _chunkStreamingTimer.IsEnabled))
             return;
 
-        // Retain and prebuild one chunk ring beyond the visible radius. This prevents
-        // chunks at the edge of the view from being evicted and rebuilt as the player
-        // moves across chunk boundaries, while keeping residency bounded.
-        // Chunks around the predicted position are loaded early, unless memory is short.
+        // Schedule only the configured view distance; recently visited chunks use the mesh cache.
         bool Wanted(RenderChunkKey key) =>
             IsChunkWithinRenderRange(key, cameraChunkX, cameraChunkY, cameraChunkZ,
                 streamHorizontalRadiusChunks, streamVerticalRadiusChunks);
