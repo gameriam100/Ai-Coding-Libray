@@ -101,7 +101,6 @@ internal sealed partial class VoxelOpenGlRenderer
 
     public VoxelOpenGlRenderer(PerformancePhaseCollector phaseTimings)
     {
-        _frontToBackRegionComparer = CompareRegionsFrontToBack;
         _renderPreparation = new RenderPreparationWorker(phaseTimings);
         _renderPreparationReadyHandler = () => RenderWorkReady?.Invoke();
         _renderPreparation.WorkCompleted += _renderPreparationReadyHandler;
