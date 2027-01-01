@@ -399,7 +399,7 @@ public partial class MainWindow
 
                     byte[]? light = null;
                     // Cave visibility culling is disabled; avoid the per-chunk flood fill.
-                    ushort connectivity = ChunkVisibilityGraph.AllConnected;
+                    ushort connectivity = 0x7FFF;
                     bool anyLight = occupancyColumns.Length > 0 || lightSources.Length > 0;
                     if (anyLight)
                     {
