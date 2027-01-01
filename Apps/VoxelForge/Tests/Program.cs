@@ -63,6 +63,7 @@ internal static class Program
             ResidentRegionRangeIndexDiagnostics.RunAll();
             ChunkSubmissionBatchPolicyDiagnostics.RunAll();
             ChunkViewCullingPolicyDiagnostics.RunAll();
+            // Extra retention-ring and predicted look-ahead policy tests were retired with that feature.
             GpuObjectPairTransactionDiagnostics.RunAll();
             Console.WriteLine("PASS: paired GPU resource allocation, initialization, and partial-failure cleanup completed.");
             Console.WriteLine("PASS: incremental resident-region insert/remove index matches full rebuilds.");
