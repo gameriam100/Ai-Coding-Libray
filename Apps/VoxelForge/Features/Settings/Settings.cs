@@ -209,7 +209,6 @@ public partial class MainWindow
         _smoothFarTexturesEnabled = false;
         _renderParticlesEnabled = particles;
         _renderEditorOverlaysEnabled = true;
-        _adaptiveMeshWorkersEnabled = true;
         _emergencyFallbackEnabled = false;
 
         HorizontalRenderDistanceSlider.Value = renderDistanceChunks;
