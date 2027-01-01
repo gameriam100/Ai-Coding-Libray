@@ -74,10 +74,9 @@ public partial class MainWindow
         _lastChunkPrioritySortX = cameraChunkX;
         _lastChunkPrioritySortY = cameraChunkY;
         _lastChunkPrioritySortZ = cameraChunkZ;
-        // Gathering is deferred until the camera has travelled four chunks. Include that
-        // travel margin and the look-ahead around the live streaming radius.
+        // Gathering is deferred until the camera has travelled four chunks.
+        // Include that margin so the candidate list stays current.
         const int travelMarginChunks = 4;
-        StreamingFocus focus = _streamingFocus;
         int horizontalCandidateRadius = checked((int)Math.Min(int.MaxValue,
             Math.Abs((long)HorizontalRenderDistanceChunks) + travelMarginChunks));
         int verticalCandidateRadius = checked((int)Math.Min(int.MaxValue,
