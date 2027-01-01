@@ -5,16 +5,6 @@ using OpenTK.Mathematics;
 namespace VoxelForge.Native;
 internal sealed partial class VoxelOpenGlRenderer
 {
-    private int CompareRegionsFrontToBack(RenderRegionEntry left, RenderRegionEntry right)
-    {
-        Vector3 leftCenter = new(left.Region.X * 32f + 16f, left.Region.Y * 32f + 16f, left.Region.Z * 32f + 16f);
-        Vector3 rightCenter = new(right.Region.X * 32f + 16f, right.Region.Y * 32f + 16f, right.Region.Z * 32f + 16f);
-        float leftDistance = (leftCenter - _regionSortCameraPosition).LengthSquared;
-        float rightDistance = (rightCenter - _regionSortCameraPosition).LengthSquared;
-        int distanceOrder = leftDistance.CompareTo(rightDistance);
-        return distanceOrder != 0 ? distanceOrder : CompareRegionKeys(left.Region, right.Region);
-    }
-
     // Built once per render frame. All chunk/region tests reuse these camera values,
     // avoiding per-chunk trigonometry and square roots in the hot draw loop.
     private readonly struct RenderFrustum
@@ -157,7 +147,6 @@ internal sealed partial class VoxelOpenGlRenderer
             _farMultiDrawBaseVertices = new int[residentChunkCount];
         }
 
-        _regionSortCameraPosition = camera.Position;
         _frontToBackRegions.Clear();
         if (regionBatching)
         {
@@ -173,8 +162,6 @@ internal sealed partial class VoxelOpenGlRenderer
                     chunk.Region, chunk.RegionModel, range.FirstChunkIndex, range.ChunkCount));
             }
         }
-        if (regionBatching && FrontToBackRegionSortingEnabled)
-            _frontToBackRegions.Sort(_frontToBackRegionComparer);
         UpdateCaveVisibility(camera, renderDistance, verticalRenderDistance);
 
         Vector3 forward = camera.Forward.LengthSquared > 1e-8f
